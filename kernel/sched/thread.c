@@ -98,7 +98,6 @@ static size_t          scheduler_cursor;
  * separate lookup table is needed. */
 static kernel_thread_t  *current_by_cpu[SMP_MAX_CPUS];
 static thread_context_t  scheduler_context_by_cpu[SMP_MAX_CPUS];
-static bool               switching_by_cpu[SMP_MAX_CPUS];
 
 static inline size_t cpu_index(void)
 {
@@ -108,7 +107,6 @@ static inline size_t cpu_index(void)
 
 #define current             (current_by_cpu[cpu_index()])
 #define scheduler_context    (scheduler_context_by_cpu[cpu_index()])
-#define scheduler_switching  (switching_by_cpu[cpu_index()])
 
 static void context_return(void)
 {
@@ -136,7 +134,6 @@ void thread_init(void)
     memset(threads, 0, sizeof(threads));
     memset(current_by_cpu, 0, sizeof(current_by_cpu));
     memset(scheduler_context_by_cpu, 0, sizeof(scheduler_context_by_cpu));
-    memset(switching_by_cpu, 0, sizeof(switching_by_cpu));
     spin_init(&pool_lock);
     next_id = 1;
     preemption_enabled = false;
@@ -145,7 +142,8 @@ void thread_init(void)
 
 static void thread_bootstrap(void)
 {
-    scheduler_switching = false;
+    /* A fresh worker has no saved interrupt state. Its stack is live now. */
+    sti();
     context_return();
 }
 
@@ -198,10 +196,16 @@ static void wait_remove_locked(kernel_thread_t *thread)
  * which is the one moment both cores agree the handoff is done. */
 static void switch_to_scheduler(void)
 {
+    /* Keep the PIT out until thread_run() has cleared current on the
+     * scheduler stack. A tick in that gap would save the scheduler's
+     * interrupt frame as this worker's resume point. */
+    bool enabled = irq_save();
     kernel_thread_t *thread = current;
+    thread->irq_frame_valid = false;
     fpu_save(thread->fpu);
     arch_context_switch(&thread->context, &scheduler_context);
     fpu_restore(thread->fpu);
+    irq_restore(enabled);
 }
 
 static kernel_thread_t *thread_spawn_internal(const char *name,
@@ -274,7 +278,6 @@ void thread_yield(void)
 {
     if (!current)
         return;
-    current->irq_frame_valid = false;
     current->pending_state = THREAD_READY;
     switch_to_scheduler();
 }
@@ -283,7 +286,6 @@ void thread_sleep(uint32_t milliseconds)
 {
     if (!current)
         return;
-    current->irq_frame_valid = false;
     current->wake_at = timer_ticks() + milliseconds;
     current->pending_state = THREAD_SLEEPING;
     switch_to_scheduler();
@@ -293,7 +295,6 @@ void thread_block(void)
 {
     if (!current)
         return;
-    current->irq_frame_valid = false;
     current->pending_state = THREAD_BLOCKED;
     switch_to_scheduler();
 }
@@ -308,7 +309,6 @@ void thread_block_on(thread_wait_queue_t *queue)
      * in the queue and unlink it again (thread_wake_one() does that
      * unconditionally) before `state` ever actually became BLOCKED, so
      * the wakeup would be silently lost. */
-    current->irq_frame_valid = false;
     current->pending_state = THREAD_BLOCKED;
     current->pending_queue = queue;
     switch_to_scheduler();
@@ -491,16 +491,9 @@ size_t thread_run(size_t budget)
         if (!thread)
             break;
 
-        /* scheduler_switching must go true before `current` is published:
-         * thread_preempt() (on another core, or this same core via a
-         * nested interrupt) uses "current set && scheduler_switching
-         * clear" to know a thread is genuinely running on its own stack.
-         * Setting `current` first left a window where a timer tick could
-         * see this thread as "current" and preempt it while its stack
-         * switch (the arch_context_switch() below) had not happened yet -
-         * capturing an interrupt frame that pointed at the *caller's*
-         * stack, not the thread's, and corrupting the resume later. */
-        scheduler_switching = true;
+        /* The PIT must see current and ESP change together. The worker
+         * restores its own IF in bootstrap, switch_to_scheduler or iret. */
+        bool enabled = irq_save();
         current = thread;
         /* Only a thread resuming mid-instruction after a timer preemption
          * needs its FPU state restored here - a first-ever run has none
@@ -520,7 +513,7 @@ size_t thread_run(size_t budget)
          * actually returned to this context. */
         thread = current;
         current = NULL;
-        scheduler_switching = false;
+        irq_restore(enabled);
         KASSERT(thread != NULL);
         ran++;
 
@@ -593,7 +586,7 @@ static void prepare_cooperative_frame(kernel_thread_t *thread)
  * returned frame with iret. */
 regs_t *thread_preempt(regs_t *frame)
 {
-    if (!preemption_enabled || scheduler_switching || !current ||
+    if (!preemption_enabled || !current ||
         current->state != THREAD_RUNNING)
         return frame;
 

@@ -13,6 +13,7 @@
 #include <ciel/fs.h>
 #include <ciel/gfx.h>
 #include <ciel/heap.h>
+#include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/mm.h>
 #include <ciel/path.h>
@@ -27,7 +28,7 @@
 static int checks;
 static int failures;
 static volatile uint32_t thread_probe;
-static volatile uint32_t preempt_a_running;
+static volatile uint32_t preempt_a_phase; /* 0: waiting, 1: busy, 2: done */
 static volatile uint32_t preempt_interleaved;
 
 static void check(bool condition, const char *what)
@@ -123,7 +124,10 @@ static void thread_probe_entry(void *arg)
 {
     UNUSED(arg);
     thread_probe = 1;
+    bool enabled = irq_save();
     thread_yield();
+    check(!(eflags_read() & 0x200), "yield preserves worker interrupt mask");
+    irq_restore(enabled);
     thread_probe = 2;
     thread_yield();
     thread_probe = 3;
@@ -132,12 +136,14 @@ static void thread_probe_entry(void *arg)
 static void test_threads(void)
 {
     thread_probe = 0;
-    kernel_thread_t *thread = thread_spawn("selftest", thread_probe_entry,
-                                           NULL);
+    kernel_thread_t *thread = thread_spawn_pinned("selftest", thread_probe_entry,
+                                                  NULL);
     check(thread != NULL,
           "thread_spawn creates a kernel thread");
     check(thread_run(1) == 1 && thread_probe == 1,
           "thread starts on its private stack");
+    check(eflags_read() & 0x200, "worker interrupt mask does not leak to scheduler");
+    sti(); /* Keep the remaining tests running even if the check failed. */
     check(thread_run(1) == 1 && thread_probe == 2,
           "thread_yield returns to the scheduler");
     check(thread_run(1) == 1 && thread_probe == 3 && thread_active() == 0,
@@ -197,34 +203,36 @@ static void test_sync_and_queue(void)
 static void preempt_a_entry(void *arg)
 {
     UNUSED(arg);
-    preempt_a_running = 1;
+    /* Require preemption after a cooperative resume, not just on bootstrap. */
+    thread_yield();
+    preempt_a_phase = 1;
     for (volatile uint32_t i = 0; i < 10000000u; i++)
         ;
-    preempt_a_running = 0;
+    preempt_a_phase = 2;
 }
 
 static void preempt_b_entry(void *arg)
 {
     UNUSED(arg);
-    if (!preempt_a_running)
+    while (preempt_a_phase == 0)
         thread_yield();
-    if (preempt_a_running)
+    if (preempt_a_phase == 1)
         preempt_interleaved = 1;
 }
 
 static void test_preemption(void)
 {
-    preempt_a_running = 0;
+    preempt_a_phase = 0;
     preempt_interleaved = 0;
-    kernel_thread_t *a = thread_spawn("preempt-a", preempt_a_entry, NULL);
-    kernel_thread_t *b = thread_spawn("preempt-b", preempt_b_entry, NULL);
+    kernel_thread_t *a = thread_spawn_pinned("preempt-a", preempt_a_entry, NULL);
+    kernel_thread_t *b = thread_spawn_pinned("preempt-b", preempt_b_entry, NULL);
     check(a && b, "preemption test creates workers");
     for (int i = 0; i < 2000 && thread_active(); i++) {
         thread_run(8);
         timer_sleep(1);
     }
     check(preempt_interleaved != 0,
-          "PIT preempts a worker before it voluntarily yields");
+          "PIT preempts a worker after it resumes from yield");
     check(a && thread_join(a) == 0, "preemption worker A joins");
     check(b && thread_join(b) == 0, "preemption worker B joins");
 }
