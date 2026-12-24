@@ -12,11 +12,10 @@
   build/ciel.elf` after kernel changes. Test GUI changes at `--mem 8`.
 
 ## Icons
-- Icons are vector-drawn in `tools/draw_icons.py` and committed as
-  `resources/icons/<name>[@16|@48].bmp` (32-bit BMP with alpha). After editing
-  run `python3 tools/draw_icons.py resources/icons`.
-- `tools/gen_icons.py` builds the palettised kernel atlas at build time.
-  Userland gets icons through `CIEL_SYS_ICON` (`ciel_canvas_icon`), never a
+- The kernel links `resources/icons/atlas.bin` directly. Keep the full-colour
+  BMPs, packed pixels and `desktop/icons.h` in sync; there is no generation
+  step. Preserve the Crystal SVG notice and source artwork.
+- Userland gets icons through `CIEL_SYS_ICON` (`ciel_canvas_icon`), never a
   linked copy.
 
 ## Apps

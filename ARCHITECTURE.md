@@ -198,9 +198,9 @@ can still stall this loop.
   be allocated. The compositor
   supplies a size-negotiated semantic palette (old 40-byte callers only
   receive that many bytes). `libraries/libc/widgets.c` handles layout,
-  reusable controls, signals and a ring-3 canvas painter. Its icon set is
-  downsampled from `resources/icons/` during the userspace build instead of
-  linking the large kernel atlas into every app. Explorer, Calculator,
+  reusable controls, signals and a ring-3 canvas painter. It fetches icons
+  from the shared `resources/icons/atlas.bin` via `CIEL_SYS_ICON` instead of
+  linking the kernel atlas into every app. Explorer, Calculator,
   Editor, About, System Information, Control Panel, Image Viewer and Media
   Player paint old-style views through it; Terminal keeps the text-cell
   console. No app-supplied callbacks cross into the compositor.
