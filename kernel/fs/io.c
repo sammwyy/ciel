@@ -1,11 +1,11 @@
 /* Asynchronous VFS reads. Device I/O may block inside a private worker, but
  * completion callbacks always run from the desktop's normal context. */
 
-#include <tinos/fs.h>
-#include <tinos/heap.h>
-#include <tinos/string.h>
-#ifndef TINOS_HOST
-#include <tinos/thread.h>
+#include <ciel/fs.h>
+#include <ciel/heap.h>
+#include <ciel/string.h>
+#ifndef CIEL_HOST
+#include <ciel/thread.h>
 #endif
 
 struct fs_io_request {
@@ -20,14 +20,14 @@ struct fs_io_request {
     struct fs_io_request *next;
     fs_io_complete_fn complete;
     void *arg;
-#ifndef TINOS_HOST
+#ifndef CIEL_HOST
     kernel_thread_t *worker;
 #endif
 };
 
 static fs_io_request_t *requests;
 
-#ifndef TINOS_HOST
+#ifndef CIEL_HOST
 static void io_worker(void *arg)
 {
     fs_io_request_t *request = arg;
@@ -64,7 +64,7 @@ fs_io_request_t *fs_read_all_async(const fs_node_t *file,
             return NULL;
         }
     }
-#ifdef TINOS_HOST
+#ifdef CIEL_HOST
     request->ok = !request->size || fs_read_at(file, 0, request->data,
                                                request->size);
     request->completed = true;
@@ -95,7 +95,7 @@ void fs_io_cancel(fs_io_request_t *request)
 {
     if (!request)
         return;
-#ifndef TINOS_HOST
+#ifndef CIEL_HOST
     if (request->worker) {
         request->cancelled = true;
         thread_cancel(request->worker);
@@ -130,7 +130,7 @@ void fs_io_release(fs_io_request_t *request)
             break;
         }
     }
-#ifndef TINOS_HOST
+#ifndef CIEL_HOST
     if (request->worker && thread_state(request->worker) != THREAD_DEAD) {
         request->released = true;
         return;

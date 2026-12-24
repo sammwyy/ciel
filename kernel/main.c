@@ -1,4 +1,4 @@
-/* TinOS kernel entry point and boot sequence.
+/* Ciel kernel entry point and boot sequence.
  *
  * kmain() runs the text-mode stage: it brings up the descriptor tables,
  * interrupts, memory, input, the filesystem and finally the graphics mode,
@@ -7,39 +7,39 @@
  * never returns.
  */
 
-#include <tinos/arch.h>
-#include <tinos/async.h>
-#include <tinos/audio.h>
-#include <tinos/bus.h>
-#include <tinos/codec.h>
-#include <tinos/ata.h>
-#include <tinos/storage.h>
-#include <tinos/uhci.h>
-#include <tinos/virtio_blk.h>
-#include <tinos/console.h>
-#include <tinos/desktop.h>
-#include <tinos/driver.h>
-#include <tinos/e1000.h>
-#include <tinos/fs.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/image.h>
-#include <tinos/input.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/mm.h>
-#include <tinos/net.h>
-#include <tinos/boot_info.h>
-#include <tinos/pci.h>
-#include <tinos/printf.h>
-#include <tinos/runloop.h>
-#include <tinos/selftest.h>
-#include <tinos/smp.h>
-#include <tinos/string.h>
-#include <tinos/tar.h>
-#include <tinos/thread.h>
-#include <tinos/timer.h>
-#include <tinos/tty.h>
+#include <ciel/arch.h>
+#include <ciel/async.h>
+#include <ciel/audio.h>
+#include <ciel/bus.h>
+#include <ciel/codec.h>
+#include <ciel/ata.h>
+#include <ciel/storage.h>
+#include <ciel/uhci.h>
+#include <ciel/virtio_blk.h>
+#include <ciel/console.h>
+#include <ciel/desktop.h>
+#include <ciel/driver.h>
+#include <ciel/e1000.h>
+#include <ciel/fs.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/image.h>
+#include <ciel/input.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/mm.h>
+#include <ciel/net.h>
+#include <ciel/boot_info.h>
+#include <ciel/pci.h>
+#include <ciel/printf.h>
+#include <ciel/runloop.h>
+#include <ciel/selftest.h>
+#include <ciel/smp.h>
+#include <ciel/string.h>
+#include <ciel/tar.h>
+#include <ciel/thread.h>
+#include <ciel/timer.h>
+#include <ciel/tty.h>
 
 typedef struct {
     int width;
@@ -73,7 +73,7 @@ static void storage_mount_worker(void *arg)
 static void boot_banner(void)
 {
     vga_text_set_color(VGA_LCYAN, VGA_BLACK);
-    vga_text_write("\n  " TINOS_NAME " " TINOS_VERSION
+    vga_text_write("\n  " CIEL_NAME " " CIEL_VERSION
                    " - a small graphical operating system\n");
     vga_text_set_color(VGA_DGRAY, VGA_BLACK);
     vga_text_write("  ============================================="
@@ -177,20 +177,20 @@ void kmain(uint32_t magic, uint32_t info_addr)
     vga_text_init();
     boot_banner();
 
-    klog("[boot] " TINOS_NAME " " TINOS_VERSION " starting, magic=0x%08x "
+    klog("[boot] " CIEL_NAME " " CIEL_VERSION " starting, magic=0x%08x "
          "boot_info=0x%08x\n",
          magic, info_addr);
 
-    if (magic != TINOS_BOOT_MAGIC || !info ||
+    if (magic != CIEL_BOOT_MAGIC || !info ||
         info->size != sizeof(*info) ||
-        info->version != TINOS_BOOT_VERSION ||
+        info->version != CIEL_BOOT_VERSION ||
         info->memory_count > BOOT_MEMORY_ENTRIES) {
         boot_fail("boot: invalid handoff 0x%08x", magic);
         panic("invalid boot information");
     }
 
     boot_cmdline = info->command_line;
-    boot_step("boot: TinOS BIOS loader");
+    boot_step("boot: Ciel BIOS loader");
 
     /* Platform */
     gdt_init();
@@ -199,7 +199,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     boot_step("idt: vectors installed, i8259 PIC remapped");
 
     if (!arch_fpu_init())
-        panic("CPU lacks FXSAVE/SSE2 - TinOS requires them");
+        panic("CPU lacks FXSAVE/SSE2 - Ciel requires them");
     boot_step("fpu: SSE2 (FXSAVE/FXRSTOR) enabled");
 
     paging_init();
@@ -312,7 +312,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
               (uint32_t)device_count(), (uint32_t)bound);
     boot_note("net: %s", network ? "dhcp configured" : "unavailable");
 
-    if (strstr(boot_cmdline, "tinos.mode=text")) {
+    if (strstr(boot_cmdline, "ciel.mode=text")) {
         tty_start();
         kernel_loop_run(tty_step, NULL);
     }

@@ -1,9 +1,9 @@
 /* Growable byte streams: the plumbing behind pipelines and redirection. */
 
-#include <tinos/heap.h>
-#include <tinos/printf.h>
-#include <tinos/sh.h>
-#include <tinos/string.h>
+#include <ciel/heap.h>
+#include <ciel/printf.h>
+#include <ciel/sh.h>
+#include <ciel/string.h>
 
 void stream_init(stream_t *s)
 {

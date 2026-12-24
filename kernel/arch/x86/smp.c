@@ -1,17 +1,17 @@
-/* SMP application-processor bring-up - see tinos/smp.h for the scope of
+/* SMP application-processor bring-up - see ciel/smp.h for the scope of
  * what this does (and deliberately does not yet do). */
 
-#include <tinos/acpi.h>
-#include <tinos/arch.h>
-#include <tinos/heap.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/lapic.h>
-#include <tinos/mm.h>
-#include <tinos/smp.h>
-#include <tinos/string.h>
-#include <tinos/thread.h>
-#include <tinos/timer.h>
+#include <ciel/acpi.h>
+#include <ciel/arch.h>
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/lapic.h>
+#include <ciel/mm.h>
+#include <ciel/smp.h>
+#include <ciel/string.h>
+#include <ciel/thread.h>
+#include <ciel/timer.h>
 
 #define AP_STACK_SIZE (16u * 1024u)
 

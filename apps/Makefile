@@ -6,7 +6,7 @@
 # kernel library files that have no kernel-state dependency (string.c,
 # printf.c, ...), are compiled and linked against apps/link.ld. Everything
 # an app needs from the kernel or the desktop beyond that goes through the
-# ABI table in kernel/include/tinos/abi.h instead.
+# ABI table in kernel/include/ciel/abi.h instead.
 
 CC := gcc
 LD := ld
@@ -41,7 +41,7 @@ APPS     := $(filter-out lib,$(notdir $(APP_DIRS)))
 ELFS     := $(foreach a,$(APPS),$(BUILD)/$(a)/$(a).elf)
 
 # One fixed, non-overlapping 128 KiB slot per app inside the arena
-# kernel/include/tinos/native_app.h reserves (NATIVE_APP_BASE upward);
+# kernel/include/ciel/native_app.h reserves (NATIVE_APP_BASE upward);
 # --defsym feeds the chosen address into link.ld's NATIVE_APP_LOAD_ADDR.
 # A new app just needs a new line here, at the next free 0x00020000 step.
 NATIVE_APP_SLOT_calculator    := 0x00600000

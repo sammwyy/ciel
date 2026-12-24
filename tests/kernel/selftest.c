@@ -9,20 +9,20 @@
  * boot sequence can report it on screen.
  */
 
-#include <tinos/arch.h>
-#include <tinos/fs.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/mm.h>
-#include <tinos/path.h>
-#include <tinos/queue.h>
-#include <tinos/runloop.h>
-#include <tinos/selftest.h>
-#include <tinos/sh.h>
-#include <tinos/string.h>
-#include <tinos/sync.h>
-#include <tinos/thread.h>
+#include <ciel/arch.h>
+#include <ciel/fs.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/mm.h>
+#include <ciel/path.h>
+#include <ciel/queue.h>
+#include <ciel/runloop.h>
+#include <ciel/selftest.h>
+#include <ciel/sh.h>
+#include <ciel/string.h>
+#include <ciel/sync.h>
+#include <ciel/thread.h>
 
 static int checks;
 static int failures;
@@ -246,8 +246,8 @@ static void test_filesystem(void)
 {
     fs_node_t *node = NULL;
 
-    check(fs_resolve(fs_root(), TINOS_DEFAULT_HOME, &node) == FS_OK,
-          TINOS_DEFAULT_HOME " exists");
+    check(fs_resolve(fs_root(), CIEL_DEFAULT_HOME, &node) == FS_OK,
+          CIEL_DEFAULT_HOME " exists");
     check(fs_resolve(fs_root(), "/system/motd.txt", &node) == FS_OK,
           "/system/motd.txt exists");
     check(fs_resolve(fs_root(), "/nope", &node) == FS_ERR_NOENT,
@@ -349,7 +349,7 @@ int selftest_run(void)
     checks   = 0;
     failures = 0;
 
-    klog("[test] ---- TinOS kernel self-test ----\n");
+    klog("[test] ---- Ciel kernel self-test ----\n");
     uint64_t start = timer_ticks();
 
     test_heap();

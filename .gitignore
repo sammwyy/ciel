@@ -16,3 +16,7 @@ __pycache__/
 
 # Report (internal notes, not source)
 REPORT.md
+
+# Reference image and temporary screenshots
+ref.png
+tmp/

@@ -5,15 +5,15 @@
  * and by the `edit` shell command.
  */
 
-#include <tinos/arch.h>
-#include <tinos/fs.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/path.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
-#include <tinos/ui.h>
+#include <ciel/arch.h>
+#include <ciel/fs.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/path.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
 
 #define PADDING          6
 #define STATUS_H         20

@@ -1,14 +1,14 @@
 /* Polling Intel PRO/1000 driver for QEMU's 82540EM device. */
 
-#include <tinos/arch.h>
-#include <tinos/dma.h>
-#include <tinos/driver.h>
-#include <tinos/e1000.h>
-#include <tinos/heap.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/pci.h>
-#include <tinos/string.h>
+#include <ciel/arch.h>
+#include <ciel/dma.h>
+#include <ciel/driver.h>
+#include <ciel/e1000.h>
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/pci.h>
+#include <ciel/string.h>
 
 #define E1000_VENDOR 0x8086
 #define E1000_DEVICE 0x100e

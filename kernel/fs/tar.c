@@ -1,8 +1,8 @@
-#include <tinos/fs.h>
-#include <tinos/kernel.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
-#include <tinos/tar.h>
+#include <ciel/fs.h>
+#include <ciel/kernel.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+#include <ciel/tar.h>
 
 #define TAR_BLOCK_SIZE 512
 

@@ -1,11 +1,11 @@
-#include <tinos/abi.h>
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/arch.h>
+#include <ciel/abi.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/arch.h>
 
-tinos_abi_t tinos_abi_build(void)
+ciel_abi_t ciel_abi_build(void)
 {
-    return (tinos_abi_t){
+    return (ciel_abi_t){
         .wm_open              = wm_open,
         .wm_close             = wm_close,
         .wm_invalidate        = wm_invalidate,

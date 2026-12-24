@@ -1,4 +1,4 @@
-# TinOS Architecture
+# Ciel Architecture
 
 This document describes two things:
 
@@ -29,7 +29,7 @@ exit without blocking the boot processor.
 | Property            | Today                                                        |
 |---------------------|--------------------------------------------------------------|
 | CPU target          | i386 (`-m32`), protected mode                                |
-| Boot                | TinOS El Torito loader, BIOS only, VGA text console at handoff |
+| Boot                | Ciel El Torito loader, BIOS only, VGA text console at handoff |
 | Privilege           | Kernel/shell/desktop ring 0; executable apps ring 3          |
 | Paging              | Supervisor identity map (PSE); 4 KiB user pages per process  |
 | Memory isolation    | Ring-3 programs cannot access the kernel or each other       |
@@ -45,7 +45,7 @@ exit without blocking the boot processor.
 ### 1.2 Boot flow
 
 ```
-TinOS BIOS loader (boot/x86/loader.asm, El Torito boot image)
+Ciel BIOS loader (boot/x86/loader.asm, El Torito boot image)
   -> BIOS E820 memory map, optional initrd, ACPI RSDP -> boot_info_t v1
   -> load kernel at 1 MiB, enter 32-bit protected mode
   -> kernel/arch/x86/boot.S     _start, 64 KiB boot stack
@@ -58,7 +58,7 @@ TinOS BIOS loader (boot/x86/loader.asm, El Torito boot image)
        PS/2 keyboard + mouse, ATA PIO, tmpfs root, FAT mounts
        import_userland(): expose ring-3 ELF files under /apps without executing them
        PCI scan, driver binding (e1000, virtio-blk, AC'97), UHCI, network + DHCP
-       if tinos.mode=text: tty_start(); kernel_loop_run(tty_step)
+       if ciel.mode=text: tty_start(); kernel_loop_run(tty_step)
        desktop command resumes kmain
        try gfx_init(1024x768, 800x600, 640x480)
        if no supported mode or not enough RAM: tty_start(); kernel_loop_run(tty_step)
@@ -93,7 +93,7 @@ Floating-point instructions trap until per-process FPU state exists.
 | Core        | `kernel/core/`                        | spinlocks, async state machines, timers, event bus, driver model, logging, panic, app ABI table |
 | Scheduling  | `kernel/sched/`                       | kernel loop, threads, mutexes/events |
 | Loader      | `kernel/proc/`                        | native and ring-3 ELF loaders, asynchronous process lifecycle |
-| Syscalls    | `kernel/syscall/`, `kernel/include/uapi/tinos/` | `int 0x80` ABI, user pointer validation |
+| Syscalls    | `kernel/syscall/`, `kernel/include/uapi/ciel/` | `int 0x80` ABI, user pointer validation |
 | Userspace   | `libraries/libc/`, `userland/bin/`   | freestanding crt0, syscall stubs and ELF32 command-line programs |
 | Memory      | `kernel/mm/`                          | first-fit coalescing heap, DMA buffers |
 | Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, PS/2 keyboard/mouse, ATA PIO, virtio-blk, e1000, UHCI, USB mass storage, AC'97, PC speaker |
@@ -169,7 +169,7 @@ can still stall this loop.
   per-module bounds in its thread control block, and bounded `PT_TLS`
   templates. The loader handles `R_386_TLS_TPOFF`, `R_386_TLS_DTPMOD32`
   and `R_386_TLS_DTPOFF32`, including symbols imported from a dependency.
-  The ring-3 `libtinosrt.so` implements the i386 `___tls_get_addr` entry.
+  The ring-3 `libcielrt.so` implements the i386 `___tls_get_addr` entry.
   `dlsym` returns process-local pointers for exported TLS. Bounded ELF
   `DT_VERSYM`/`DT_VERDEF`/`DT_VERNEED` records select matching symbol
   definitions for imports, including transitive libraries; `dlvsym`
@@ -235,7 +235,7 @@ can still stall this loop.
   Other clients can open the same raw PCM device with a fixed-width format
   (U8/S16, mono/stereo, 8–48 kHz). Each syscall validates and copies up to
   256 frames; the trusted audio boundary converts them to stereo S16
-  before AC'97 DMA. `tinos_pcm_wait()` blocks only the owner process until
+  before AC'97 DMA. `ciel_pcm_wait()` blocks only the owner process until
   a chosen queue threshold is reached, with wakeups from the kernel loop.
   There is no audio capture or virtual audio-device filesystem node yet.
   The terminal handles simple commands itself and bridges its children's
@@ -248,7 +248,7 @@ can still stall this loop.
 ### 1.6 Dependency direction today
 
 ```
-userland/bin       ->  libraries/libc + userland/lib/include + kernel/include/uapi/tinos
+userland/bin       ->  libraries/libc + userland/lib/include + kernel/include/uapi/ciel
 kernel/main.c      ->  desktop_start()/kernel_loop_run(), codec registration
 desktop/registry.c ->  filesystem executable paths (not app code)
 desktop            ->  kernel internals (gfx, fs, net, threads, input, shell)
@@ -436,16 +436,16 @@ against them; the compositor only needs windows, buffers and input routing.
 
 Boot modes:
 
-- `tinos.mode=text` (kernel command line, or init configuration): init starts
+- `ciel.mode=text` (kernel command line, or init configuration): init starts
   a getty and the shell on the console. No graphics code runs.
-- `tinos.mode=desktop`: init starts `/bin/desktop`.
+- `ciel.mode=desktop`: init starts `/bin/desktop`.
 - From a text session, running `desktop` starts it on demand; exiting it
   returns to the TTY.
 
 ### 2.7 Third-party software
 
 - `toolchain/`: scripts that build the cross binutils/GCC and assemble a
-  sysroot (libc headers and libraries) for the TinOS target.
+  sysroot (libc headers and libraries) for the Ciel target.
 - `ports/`: one directory per ported package with its fetch, patch and build
   recipe, built against the sysroot.
 - `third_party/`: vendored single-file libraries used by `libraries/`.
@@ -483,8 +483,8 @@ kernel/
     video/                 VGA text, Bochs DISPI
     audio/                 AC'97, PC speaker
     char/                  serial
-  include/tinos/           kernel-internal headers
-  include/uapi/tinos/ (placeholder) headers shared with userspace
+  include/ciel/           kernel-internal headers
+  include/uapi/ciel/ (placeholder) headers shared with userspace
 userland/
   init/      (placeholder) PID 1
   sh/        (placeholder) <- kernel/sh/

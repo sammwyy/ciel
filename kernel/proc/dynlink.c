@@ -1,9 +1,9 @@
-#include <tinos/dynlink.h>
-#include <tinos/fs.h>
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/mm.h>
-#include <tinos/string.h>
+#include <ciel/dynlink.h>
+#include <ciel/fs.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/mm.h>
+#include <ciel/string.h>
 
 #define LIB_START (USER_BASE + 0x100000u)
 #define LIB_END USER_TLS_BASE
@@ -246,8 +246,8 @@ static bool load_tls(const void *image, const elf_header_t *header,
             state->tls_used = end;
         state->tls_end[slot] = end;
         state->tls_size[slot] = ph[i].memsz;
-        ((uint32_t *)USER_TLS_TOP)[TINOS_TLS_BASE_WORD(slot)] = block;
-        ((uint32_t *)USER_TLS_TOP)[TINOS_TLS_SIZE_WORD(slot)] = ph[i].memsz;
+        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_BASE_WORD(slot)] = block;
+        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_SIZE_WORD(slot)] = ph[i].memsz;
         return true;
     }
     return true;
@@ -544,8 +544,8 @@ int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state)
         for (unsigned p = 0; p < libraries[i].span / PAGE_SIZE; p++)
             user_space_unmap(space, libraries[i].base + p * PAGE_SIZE);
         state->dependencies[i] = 0;
-        ((uint32_t *)USER_TLS_TOP)[TINOS_TLS_BASE_WORD(i)] = 0;
-        ((uint32_t *)USER_TLS_TOP)[TINOS_TLS_SIZE_WORD(i)] = 0;
+        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_BASE_WORD(i)] = 0;
+        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_SIZE_WORD(i)] = 0;
     }
     state->mask &= reachable;
     unsigned remaining = state->next_initializer;

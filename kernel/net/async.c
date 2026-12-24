@@ -6,13 +6,13 @@
  * stall input or rendering.
  */
 
-#include <tinos/arch.h>
-#include <tinos/heap.h>
-#include <tinos/io.h>
-#include <tinos/net.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
-#include <tinos/thread.h>
+#include <ciel/arch.h>
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/net.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+#include <ciel/thread.h>
 
 #define NET_JOB_QUEUE 16
 #define NET_JOB_TEXT  128

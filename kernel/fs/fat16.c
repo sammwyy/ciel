@@ -6,12 +6,12 @@
  * through the node backend only when an application asks for them.
  */
 
-#include <tinos/fat16.h>
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/string.h>
-#ifndef TINOS_HOST
-#include <tinos/thread.h>
+#include <ciel/fat16.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/string.h>
+#ifndef CIEL_HOST
+#include <ciel/thread.h>
 #endif
 
 #define FAT16_MAX_DEPTH 16
@@ -19,7 +19,7 @@
 #define FAT16_BAD        0xFFF7u
 #define FAT_READ_BATCH   64u
 
-#ifdef TINOS_HOST
+#ifdef CIEL_HOST
 #define FAT_READ_CANCELLED() false
 #else
 #define FAT_READ_CANCELLED() thread_cancelled()

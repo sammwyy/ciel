@@ -1,11 +1,11 @@
-#include <tinos/arch.h>
-#include <tinos/fs.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/printf.h>
-#include <tinos/sh.h>
-#include <tinos/ui.h>
+#include <ciel/arch.h>
+#include <ciel/fs.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/printf.h>
+#include <ciel/sh.h>
+#include <ciel/ui.h>
 
 typedef struct {
     uint32_t last_second;
@@ -46,7 +46,7 @@ static void sysinfo_on_draw(window_t *win, rect_t client)
     int y = client.y + 70;
     char buf[80], buf2[32];
 
-    row(x, &y, "system", TINOS_NAME " " TINOS_VERSION);
+    row(x, &y, "system", CIEL_NAME " " CIEL_VERSION);
     row(x, &y, "platform", info.platform);
     row(x, &y, "cpu", info.cpu);
 

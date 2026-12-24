@@ -8,5 +8,5 @@ unsigned version_two(void)
     return 202;
 }
 
-__asm__(".symver version_one,tinos_versioned@TINOS_1");
-__asm__(".symver version_two,tinos_versioned@@TINOS_2");
+__asm__(".symver version_one,ciel_versioned@CIEL_1");
+__asm__(".symver version_two,ciel_versioned@@CIEL_2");

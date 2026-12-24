@@ -3,7 +3,7 @@
  * (this is not POSIX ERE - no groups, no alternation, no back-references).
  */
 
-#include <tinos/regex.h>
+#include <ciel/regex.h>
 
 static char re_lower(char c)
 {

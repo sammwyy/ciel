@@ -4,14 +4,14 @@
  * reuse the filesystem stack without introducing a scheduler dependency.
  */
 
-#include <tinos/dma.h>
-#include <tinos/driver.h>
-#include <tinos/kernel.h>
-#include <tinos/io.h>
-#include <tinos/pci.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
-#include <tinos/virtio_blk.h>
+#include <ciel/dma.h>
+#include <ciel/driver.h>
+#include <ciel/kernel.h>
+#include <ciel/io.h>
+#include <ciel/pci.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+#include <ciel/virtio_blk.h>
 
 #define VIRTIO_VENDOR             0x1AF4
 #define VIRTIO_BLK_LEGACY         0x1001

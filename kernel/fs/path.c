@@ -1,9 +1,9 @@
 /* Path string manipulation shared by the shell, the terminal prompt and the
  * file explorer.  Purely textual: nothing here touches the node tree. */
 
-#include <tinos/fs.h>
-#include <tinos/path.h>
-#include <tinos/string.h>
+#include <ciel/fs.h>
+#include <ciel/path.h>
+#include <ciel/string.h>
 
 void path_normalize(const char *path, char *out, size_t size)
 {

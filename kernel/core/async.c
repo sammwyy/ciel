@@ -1,12 +1,12 @@
 /* Stackless cooperative task scheduler.
  * Tasks run only from normal kernel context, never from an ISR. */
 
-#include <tinos/arch.h>
-#include <tinos/async.h>
-#include <tinos/heap.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/string.h>
+#include <ciel/arch.h>
+#include <ciel/async.h>
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/string.h>
 
 typedef struct {
     async_work_fn work;

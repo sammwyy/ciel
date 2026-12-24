@@ -1,5 +1,5 @@
-#include <tinos/string.h>
-#include <tinos/widgets.h>
+#include <ciel/string.h>
+#include <ciel/widgets.h>
 
 /* Icons live once, in the kernel's shared atlas; each process keeps a small
  * cache of the few it is currently drawing. A window repaints in 64x64
@@ -32,19 +32,19 @@ static const icon_slot_t *icon_lookup(const char *name, unsigned size)
     if (slot_count == ICON_SLOTS || arena_used + words > ICON_ARENA_WORDS)
         slot_count = arena_used = 0;
     icon_slot_t *slot = &slots[slot_count++];
-    tinos_strlcpy(slot->name, name, sizeof(slot->name));
+    ciel_strlcpy(slot->name, name, sizeof(slot->name));
     slot->size = size;
     slot->offset = arena_used;
-    slot->missing = tinos_icon(name, size, arena + arena_used) != 0;
+    slot->missing = ciel_icon(name, size, arena + arena_used) != 0;
     if (!slot->missing)
         arena_used += words;
     return slot;
 }
 
-void tinos_canvas_icon(tinos_canvas_t *canvas, const char *name,
+void ciel_canvas_icon(ciel_canvas_t *canvas, const char *name,
                        int x, int y, unsigned size)
 {
-    if (!canvas || !name || size < 1 || size > TINOS_ICON_MAX)
+    if (!canvas || !name || size < 1 || size > CIEL_ICON_MAX)
         return;
     if (x >= canvas->tx + canvas->width ||
         y >= canvas->ty + canvas->height ||
@@ -55,7 +55,7 @@ void tinos_canvas_icon(tinos_canvas_t *canvas, const char *name,
     if (!slot || slot->missing)
         return;
     const uint32_t *pixels = arena + slot->offset;
-    tinos_widget_view_t *view = canvas->view;
+    ciel_widget_view_t *view = canvas->view;
     int top = y < canvas->ty ? canvas->ty - y : 0;
     int left = x < canvas->tx ? canvas->tx - x : 0;
     int bottom = y + (int)size > canvas->ty + canvas->height ?

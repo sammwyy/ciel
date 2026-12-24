@@ -1,11 +1,11 @@
 /* Networking core: device state, frame dispatch and public utilities. */
 
-#include <tinos/e1000.h>
-#include <tinos/bus.h>
-#include <tinos/kernel.h>
-#include <tinos/net.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
+#include <ciel/e1000.h>
+#include <ciel/bus.h>
+#include <ciel/kernel.h>
+#include <ciel/net.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
 
 #include "net_internal.h"
 

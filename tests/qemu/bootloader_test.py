@@ -3,11 +3,11 @@
 
 import argparse
 
-from qemu_test import Tinos
+from qemu_test import Ciel
 
 
 def boot_selftest(iso):
-    vm = Tinos(iso, mem=16, verbose=False)
+    vm = Ciel(iso, mem=16, verbose=False)
     try:
         vm.start()
         vm.key("down")
@@ -21,7 +21,7 @@ def boot_selftest(iso):
 
 
 def boot_secondary_cpu(iso):
-    vm = Tinos(iso, mem=64, cpus=2, verbose=False)
+    vm = Ciel(iso, mem=64, cpus=2, verbose=False)
     try:
         vm.start()
         assert vm.wait_for_serial("[smp ] cpu apic=1 up (2 online)",
@@ -34,7 +34,7 @@ def boot_secondary_cpu(iso):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/tinos.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
     args = parser.parse_args()
 
     boot_selftest(args.iso)

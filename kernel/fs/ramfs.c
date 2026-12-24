@@ -10,9 +10,9 @@
  * of any hardware dependency.
  */
 
-#include <tinos/fs.h>
-#include <tinos/heap.h>
-#include <tinos/string.h>
+#include <ciel/fs.h>
+#include <ciel/heap.h>
+#include <ciel/string.h>
 
 static fs_node_t *root;
 static size_t     node_count;
@@ -119,14 +119,14 @@ static void node_free_tree(fs_node_t *node)
 /* Initial tree */
 
 static const char readme_txt[] =
-    "Welcome to TinOS!\n"
+    "Welcome to Ciel!\n"
     "\n"
     "This is an in-memory filesystem: everything you create lives in RAM\n"
     "and disappears when the machine is reset.\n"
     "\n"
     "Try this in the Terminal:\n"
     "  ls /\n"
-    "  cd " TINOS_DEFAULT_HOME "\n"
+    "  cd " CIEL_DEFAULT_HOME "\n"
     "  echo hello > greeting.txt\n"
     "  cat greeting.txt\n"
     "  cat greeting.txt | grep hell\n"
@@ -134,7 +134,7 @@ static const char readme_txt[] =
     "Then press F5 in the File Explorer to see the new file appear.\n";
 
 static const char help_txt[] =
-    "TinOS quick reference\n"
+    "Ciel quick reference\n"
     "======================\n"
     "\n"
     "Desktop\n"
@@ -154,7 +154,7 @@ static const char help_txt[] =
     "  Ctrl+C copy, Ctrl+V paste, Ctrl+N new folder, Ctrl+T new file\n";
 
 static const char motd_txt[] =
-    "TinOS 0.1.0\n"
+    "Ciel 0.1.0\n"
     "A tiny, fast graphical operating system.\n"
     "Use the start menu to open apps, and read /README.txt to get started.\n";
 
@@ -208,7 +208,7 @@ void fs_init(void)
     seed_dir(var, "lib");
     seed_dir(var, "log");
 
-    fs_node_t *user = seed_dir(users, TINOS_DEFAULT_USER);
+    fs_node_t *user = seed_dir(users, CIEL_DEFAULT_USER);
     fs_node_t *apps_user = seed_dir(user, ".apps");
     fs_node_t *data_user = seed_dir(user, ".data");
     seed_dir(user, "documents");

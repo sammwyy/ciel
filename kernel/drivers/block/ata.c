@@ -7,11 +7,11 @@
  * FAT and future filesystems independent from the transport.
  */
 
-#include <tinos/ata.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
+#include <ciel/ata.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
 
 #define ATA_PRIMARY_IO       0x1F0
 #define ATA_PRIMARY_CONTROL  0x3F6

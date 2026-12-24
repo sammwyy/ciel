@@ -5,7 +5,7 @@ import argparse
 import os
 import time
 
-from qemu_test import Screen, Tinos, menu_launch
+from qemu_test import Screen, Ciel, menu_launch
 
 
 def capture(vm, path):
@@ -16,7 +16,7 @@ def capture(vm, path):
 
 def launch(vm, path, name, number):
     assert menu_launch(vm, name), vm.serial()
-    title = {"calculator": "Calculator", "about": "About TinOS",
+    title = {"calculator": "Calculator", "about": "About Ciel",
              "explorer": "File Explorer",
              "control_panel": "Control Panel"}[name]
     assert vm.wait_for_serial(f"opened window {number} '{title}'",
@@ -25,10 +25,10 @@ def launch(vm, path, name, number):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/tinos.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
     parser.add_argument("--mem", type=int, default=8)
     args = parser.parse_args()
-    vm = Tinos(args.iso, mem=args.mem, verbose=False)
+    vm = Ciel(args.iso, mem=args.mem, verbose=False)
     try:
         vm.start()
         assert vm.wait_for_serial("desktop starting", timeout=30), vm.serial()
@@ -72,11 +72,11 @@ def main():
 
         launch(vm, path, "about", 4)
         screen = capture(vm, path)
-        assert screen.has("TinOS") and screen.has("desktop")
+        assert screen.has("Ciel") and screen.has("desktop")
         assert screen.image.getpixel((63, 75)) != \
                screen.image.getpixel((63, 125)), "old gradient is missing"
         vm.key("alt", "f4")
-        assert vm.wait_for_serial("closed window 4 'About TinOS'",
+        assert vm.wait_for_serial("closed window 4 'About Ciel'",
                                   timeout=15), vm.serial()
 
         launch(vm, path, "explorer", 5)

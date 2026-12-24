@@ -4,8 +4,8 @@
  * which the taskbar clock, the cursor blink and timer_sleep() all build on.
  */
 
-#include <tinos/arch.h>
-#include <tinos/io.h>
+#include <ciel/arch.h>
+#include <ciel/io.h>
 
 #define PIT_CHANNEL0 0x40
 #define PIT_COMMAND  0x43

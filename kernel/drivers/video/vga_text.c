@@ -5,10 +5,10 @@
  * driver switches the adapter into a linear framebuffer mode.
  */
 
-#include <tinos/console.h>
-#include <tinos/io.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
+#include <ciel/console.h>
+#include <ciel/io.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
 
 #define VGA_MEM    ((volatile uint16_t *)0xB8000)
 #define VGA_COLS   80

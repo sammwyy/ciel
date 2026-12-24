@@ -4,7 +4,7 @@
 import argparse
 
 from actions_test import entry_matches, launch, shot, wait_text
-from qemu_test import Tinos
+from qemu_test import Ciel
 
 
 def click_text(vm, text, region):
@@ -94,9 +94,9 @@ def playlist(vm):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/tinos.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
     args = parser.parse_args()
-    vm = Tinos(args.iso, mem=16, verbose=False)
+    vm = Ciel(args.iso, mem=16, verbose=False)
     try:
         vm.start()
         assert vm.wait_for_serial("desktop starting", timeout=30), vm.serial()

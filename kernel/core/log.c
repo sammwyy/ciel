@@ -4,9 +4,9 @@
  * screen stays readable; the boot sequence in main.c decides what the user
  * sees on the console. */
 
-#include <tinos/console.h>
-#include <tinos/kernel.h>
-#include <tinos/printf.h>
+#include <ciel/console.h>
+#include <ciel/kernel.h>
+#include <ciel/printf.h>
 
 /* klog() itself is variadic and so cannot be forwarded through a plain
  * function pointer; native apps format locally (they link printf.c

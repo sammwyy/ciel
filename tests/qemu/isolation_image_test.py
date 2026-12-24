@@ -9,7 +9,7 @@ import tarfile
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--kernel", default="build/tinos.elf")
+    parser.add_argument("--kernel", default="build/ciel.elf")
     parser.add_argument("--initrd", default="build/ramfs.tar")
     args = parser.parse_args()
 
@@ -18,13 +18,13 @@ def main():
         assert names and "hello.elf" in names, names
         assert "media/demo.bmp" in names, names
         assert "media/demo.wav" in names, names
-        libraries = ("lib/libtinosbmp.so", "lib/libtinoswav.so",
-                     "lib/libtinostate.so", "lib/libtinoschain.so",
-                     "lib/libtinostls.so", "lib/libtinosrt.so",
-                     "lib/libtinosgd.so", "lib/libtinosconsumer.so",
-                     "lib/libtinosversioned.so",
-                     "lib/libtinosversionconsumer.so",
-                     "lib/libtinoslarge.so")
+        libraries = ("lib/libcielbmp.so", "lib/libcielwav.so",
+                     "lib/libcielstate.so", "lib/libcielchain.so",
+                     "lib/libcieltls.so", "lib/libcielrt.so",
+                     "lib/libcielgd.so", "lib/libcielconsumer.so",
+                     "lib/libcielversioned.so",
+                     "lib/libcielversionconsumer.so",
+                     "lib/libciellarge.so")
         for library in libraries:
             assert library in names, names
             header = archive.extractfile(library).read(20)
@@ -46,7 +46,7 @@ def main():
             ("/" not in member.name or member.name.startswith("gui/")) and
             member.name.endswith(".elf")) for member in archive), names
     symbols = subprocess.check_output(["nm", "-g", args.kernel], text=True)
-    for forbidden in ("tinos_abi_build", "load_native_apps", "apps_register"):
+    for forbidden in ("ciel_abi_build", "load_native_apps", "apps_register"):
         assert forbidden not in symbols, forbidden
     print("boot image contains ring-3 ELF programs, shared objects, media "
           "and no native ABI: OK")

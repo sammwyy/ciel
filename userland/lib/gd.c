@@ -1,17 +1,17 @@
-__thread unsigned tinos_gd_counter = 3;
-__thread unsigned tinos_gd_zero;
+__thread unsigned ciel_gd_counter = 3;
+__thread unsigned ciel_gd_zero;
 
-unsigned tinos_gd_next(void)
+unsigned ciel_gd_next(void)
 {
-    return ++tinos_gd_counter;
+    return ++ciel_gd_counter;
 }
 
-unsigned *tinos_gd_pointer(void)
+unsigned *ciel_gd_pointer(void)
 {
-    return &tinos_gd_counter;
+    return &ciel_gd_counter;
 }
 
-unsigned tinos_gd_zero_next(void)
+unsigned ciel_gd_zero_next(void)
 {
-    return ++tinos_gd_zero;
+    return ++ciel_gd_zero;
 }

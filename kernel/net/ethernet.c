@@ -1,7 +1,7 @@
 /* Ethernet framing over the e1000 device. */
 
-#include <tinos/e1000.h>
-#include <tinos/string.h>
+#include <ciel/e1000.h>
+#include <ciel/string.h>
 
 #include "net_internal.h"
 

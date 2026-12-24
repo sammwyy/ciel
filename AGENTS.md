@@ -1,7 +1,7 @@
-# TinOS agent notes
+# Ciel agent notes
 
 ## Build and verify
-- `make -j16` builds kernel, libc, userland and `build/tinos.iso`.
+- `make -j16` builds kernel, libc, userland and `build/ciel.iso`.
 - `make test` runs host unit tests; `make check` runs host tests plus every
   QEMU scenario sequentially (about 10 minutes). `make check` stops at the
   first failure, so when iterating run the individual
@@ -9,14 +9,14 @@
 - QEMU tests use QMP on port 4455 by default: do not run two at once.
 - Target devices have 4-16 MiB of RAM: keep static buffers small, prefer
   allocating per-window/per-process state on demand, and check `size
-  build/tinos.elf` after kernel changes. Test GUI changes at `--mem 8`.
+  build/ciel.elf` after kernel changes. Test GUI changes at `--mem 8`.
 
 ## Icons
 - Icons are vector-drawn in `tools/draw_icons.py` and committed as
   `resources/icons/<name>[@16|@48].bmp` (32-bit BMP with alpha). After editing
   run `python3 tools/draw_icons.py resources/icons`.
 - `tools/gen_icons.py` builds the palettised kernel atlas at build time.
-  Userland gets icons through `TINOS_SYS_ICON` (`tinos_canvas_icon`), never a
+  Userland gets icons through `CIEL_SYS_ICON` (`ciel_canvas_icon`), never a
   linked copy.
 
 ## Apps

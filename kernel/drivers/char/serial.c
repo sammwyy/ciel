@@ -4,8 +4,8 @@
  * automated tests observe what the kernel is doing.
  */
 
-#include <tinos/console.h>
-#include <tinos/io.h>
+#include <ciel/console.h>
+#include <ciel/io.h>
 
 #define COM1 0x3F8
 

@@ -1,6 +1,6 @@
-# TinOS TODO
+# Ciel TODO
 
-Technical backlog for turning TinOS into a kernel with a userspace,
+Technical backlog for turning Ciel into a kernel with a userspace,
 a text-mode base system and an optional
 desktop process. The target design is described in
 [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -27,20 +27,20 @@ kernel.
 |------|----|-------------|
 | `kernel/sh/{shell,parse,stream,regex}.c` | `userland/sh/` | Phase 2: processes, syscalls, libc, pipes |
 | `kernel/sh/commands.c` (split per command) | `userland/bin/` | Same as above, plus `spawn`/`wait` |
-| `kernel/include/tinos/{sh,regex}.h` | `userland/sh/` | With `kernel/sh` |
+| `kernel/include/ciel/{sh,regex}.h` | `userland/sh/` | With `kernel/sh` |
 | `apps/lib/shim.[ch]` (retired, not moved) | `libraries/libc/` | Port each app against the userspace libc, without the old shim |
 | `kernel/lib/{string,printf}.c` (userspace copy) | `libraries/libc/` | Phase 2: libc build and sysroot exist; kernel keeps its own copy |
 | `kernel/fs/path.c` (userspace copy) | `libraries/libc/` | Same as above |
 | `kernel/gfx/gfx.c`, `font8x16.c` | `libraries/gfx/` | Phase 2 console done (kernel has its own text renderer) and Phase 3 framebuffer device exists |
-| `kernel/include/tinos/gfx.h` | `libraries/gfx/include/tinos/` | With `kernel/gfx` |
-| `desktop/widgets.c`, widget and `text_input_*` part of `desktop/include/tinos/ui.h` | `libraries/ui/` | A new userspace widget toolkit exists in `libraries/libc/widgets.c`; extracting the desktop's trusted controls and sharing more widgets remains pending |
-| Retired `kernel/core/abi.c`, `kernel/include/tinos/{abi,native_app}.h` | remove after preserving porting references | The kernel no longer links the ABI or reserves the arena |
+| `kernel/include/ciel/gfx.h` | `libraries/gfx/include/ciel/` | With `kernel/gfx` |
+| `desktop/widgets.c`, widget and `text_input_*` part of `desktop/include/ciel/ui.h` | `libraries/ui/` | A new userspace widget toolkit exists in `libraries/libc/widgets.c`; extracting the desktop's trusted controls and sharing more widgets remains pending |
+| Retired `kernel/core/abi.c`, `kernel/include/ciel/{abi,native_app}.h` | remove after preserving porting references | The kernel no longer links the ABI or reserves the arena |
 | `libraries/image`, `libraries/audio` (leave the kernel link; no path change) | - | Phase 3: apps link them directly |
 | `resources/icons` generated atlas (`icons_generated.[ch]`) | image files in the root filesystem | Phase 3: desktop loads icons at runtime |
 | `kernel/drivers/video/vga_text.c` console logic | `kernel/tty/` | Phase 2: TTY core and console driver interface exist |
 | Bitmap allocator part of `kernel/arch/x86/pmm.c` | `kernel/mm/` | Phase 1: PMM split (needs code change, not a plain move) |
 | Driver-private headers (`e1000.h`, `ata.h`, `uhci.h`, `virtio_blk.h`, `usb_msc.h`, `vbe.h`) | next to each driver in `kernel/drivers/<class>/` | Phase 1: initcall table (so `kernel/main.c` stops including them) |
-| Public error codes and shared structs (new files) | `kernel/include/uapi/tinos/` | Once the existing syscall numbers need structured results |
+| Public error codes and shared structs (new files) | `kernel/include/uapi/ciel/` | Once the existing syscall numbers need structured results |
 | README sections (build, shell, filesystem, testing) | `docs/` | Any time; pure documentation |
 
 Placeholder directories that stay empty until their phase: `kernel/ipc`,
@@ -109,7 +109,7 @@ Placeholder directories that stay empty until their phase: `kernel/ipc`,
       to private writable pages. Verify a PIC library with initialized
       pointers and another library importing both code and mutable data;
       reject invalid relocation targets and missing dependencies in QEMU.
-- [x] Execute bounded `DT_INIT`/`DT_INIT_ARRAY` constructors from TinOS
+- [x] Execute bounded `DT_INIT`/`DT_INIT_ARRAY` constructors from Ciel
       `crt0` or `dlopen` in ring 3, after relocating dependencies, with
       malformed initializer rejection and 8/16 MiB tests.
 - [x] Resolve ELF32 symbols with either bounded SysV `DT_HASH` or GNU
@@ -128,7 +128,7 @@ Placeholder directories that stay empty until their phase: `kernel/ipc`,
       TLS rejection.
 - [x] Add global-dynamic i386 TLS: resolve `R_386_TLS_DTPMOD32` and
       `R_386_TLS_DTPOFF32` across `.so` dependencies and run
-      `___tls_get_addr` in ring 3 through `libtinosrt.so`. Verify malformed
+      `___tls_get_addr` in ring 3 through `libcielrt.so`. Verify malformed
       imports and isolated TLS at 8/16 MiB.
 - [x] Validate bounded `DT_VERSYM`, `DT_VERDEF` and `DT_VERNEED` tables.
       Resolve executable and library imports by required version, expose
@@ -141,7 +141,7 @@ Placeholder directories that stay empty until their phase: `kernel/ipc`,
       weak-version fallbacks, eviction of globally cached read-only pages
       and more flexible address-space allocation. Reject unsupported ELF
       metadata instead of skipping it.
-- [ ] Define the target for glibc compatibility: a TinOS source port or
+- [ ] Define the target for glibc compatibility: a Ciel source port or
       unmodified Linux/i386 binaries. The latter needs a Linux-compatible
       syscall, process, signal, filesystem and threading ABI, not just ELF
       metadata or matching libc function names.
@@ -192,7 +192,7 @@ graphics; this is not yet a claim of support for arbitrary PCs.
       BIOS loader does not drop the module under memory pressure.
 - [x] Grow heap in 256 KiB minimum arenas rather than reserving 4 MiB at
       initialization; allow a 16 MiB machine to boot the full desktop.
-- [x] Replace GRUB/Multiboot2 with a TinOS El Torito BIOS loader. At 4 MiB
+- [x] Replace GRUB/Multiboot2 with a Ciel El Torito BIOS loader. At 4 MiB
       it omits the executable initrd, enters the kernel in protected mode
       and boots the TTY. The previous GRUB2 relocator failed before handoff.
 - [ ] Implement a BIOS disk boot path (raw USB/HDD image). The current boot
@@ -251,8 +251,8 @@ graphics; this is not yet a claim of support for arbitrary PCs.
   - References `REPORT.md`, which is git-ignored.
 - [ ] Split `README.md` (40 KB) into `docs/`: build, shell reference,
       filesystem, testing. Keep README to overview and quick start.
-- [ ] `TINOS_DEFAULT_USER "sammy"` is hard-coded in
-      `kernel/include/tinos/fs.h`.
+- [ ] `CIEL_DEFAULT_USER "sammy"` is hard-coded in
+      `kernel/include/ciel/fs.h`.
 - [ ] `.gitignore` is missing a trailing newline; `tools/__pycache__` exists
       in the tree on disk.
 
@@ -268,7 +268,7 @@ graphics; this is not yet a claim of support for arbitrary PCs.
 - [ ] Build with cross-compilers (`i686-elf-gcc`,
       `arm-none-eabi-gcc`) instead of host `gcc -m32`; scripts go in
       `toolchain/`. `CC`/`LD` are hard-coded to `gcc`/`ld` in both Makefiles.
-- [x] Use TinOS's own BIOS El Torito loader and a versionable `boot_info_t`
+- [x] Use Ciel's own BIOS El Torito loader and a versionable `boot_info_t`
       handoff. An independent UEFI boot path remains future work.
 
 ### Scheduler independent of the desktop
@@ -323,7 +323,7 @@ The items below are what any second architecture trips over.
 
 - [x] Replace `sti; hlt` in the desktop, TTY, network waits and timer sleep
       with `arch_idle()`, implemented by `kernel/arch/x86/cpu.c`.
-- [ ] `kernel/include/tinos/arch.h` is the x86 interface, not an arch-neutral
+- [ ] `kernel/include/ciel/arch.h` is the x86 interface, not an arch-neutral
       one: it exposes `regs_t` with x86 registers, `pic_*`, `irq_install()`
       with 8259 IRQ numbers and CPUID helpers, and is included by generic
       code (`kernel/core`, `kernel/sched/thread.c`, `kernel/net`,
@@ -331,7 +331,7 @@ The items below are what any second architecture trips over.
       (`arch_irq_save/restore`, `arch_idle`, `arch_context_switch`,
       `arch_irq_register`, `arch_cpu_count`, `arch_reboot`) and move the x86
       details to `kernel/arch/x86/include/`.
-- [ ] `kernel/include/tinos/io.h` (x86 port I/O) is in the shared include
+- [ ] `kernel/include/ciel/io.h` (x86 port I/O) is in the shared include
       tree. Move it under `kernel/arch/x86/include/` and add an MMIO accessor
       API (`mmio_read32` etc.) for portable drivers.
 - [ ] 11 of the 13 drivers call `inb`/`outb` directly; only `net/e1000.c` and
@@ -382,7 +382,7 @@ types) so a 64-bit port stays possible.
       ACPI, CPUID) versus per-mode code (`boot.S`, `context.S`, `isr.S`,
       `trampoline.S`, `gdt.c`, `idt.c`, `paging.c`). Either
       `arch/x86/{32,64}/` or `arch/i386` + `arch/x86_64` + `arch/x86-common`.
-- [ ] Boot: the TinOS BIOS loader enters in 32-bit protected mode; add the long-mode
+- [ ] Boot: the Ciel BIOS loader enters in 32-bit protected mode; add the long-mode
       transition in the boot stub (enable PAE, set `EFER.LME`, load a 64-bit
       GDT, far jump), or switch to a bootloader that enters in long mode
       (Limine) **(decision)**.
@@ -584,7 +584,7 @@ Testing:
 - [ ] Remove `DRIVER_MAX` = 32 and `DEVICE_MAX` = 64 static limits.
 - [ ] `device_bus_t` only knows PCI; add USB and platform buses.
 - [ ] Driver-private headers (`e1000.h`, `ata.h`, `uhci.h`, `virtio_blk.h`,
-      `usb_msc.h`, `vbe.h`) sit in the shared `kernel/include/tinos/`; move
+      `usb_msc.h`, `vbe.h`) sit in the shared `kernel/include/ciel/`; move
       them next to their drivers.
 - [ ] USB: only UHCI exists; add EHCI/xHCI and a HID class driver.
 - [ ] Graphics: only Bochs DISPI is supported; accept a bootloader-provided
@@ -671,7 +671,7 @@ Testing:
       console `write`, read-only `open`/`read`/`close` for memory-backed VFS
       files, `getpid`, `spawn` and `wait`.
 - [ ] Add a fast syscall entry if useful after the ABI stabilizes.
-- [x] Place the current syscall numbers under `kernel/include/uapi/tinos/`;
+- [x] Place the current syscall numbers under `kernel/include/uapi/ciel/`;
       the sample userspace binaries include only this public header.
 - [x] Build a separate `libraries/libc/` with i386 syscall stubs and `crt0`;
       `userland/bin/cat.c` uses no kernel-private headers.
@@ -745,7 +745,7 @@ Testing:
       `kernel/core/spinlock.c`, `kernel/sh/stream.c` in `apps/Makefile`).
 - [ ] Apps stop including `kernel/include`; they build against an installed
       sysroot (`build/sysroot/usr/include`, `usr/lib`).
-- [ ] OS-specific toolchain target (`*-tinos`) so `configure` scripts work.
+- [ ] OS-specific toolchain target (`*-ciel`) so `configure` scripts work.
 - [ ] Dynamic linking: later, after static binaries work.
 
 ### Base system
@@ -760,11 +760,11 @@ Testing:
 - [ ] Commands that reach into kernel internals (`crash`, network
       configuration, desktop control) become syscalls, device ioctls, or
       desktop IPC requests.
-- [x] `tinos.mode=text` boots an interactive VGA shell, and its `desktop`
+- [x] `ciel.mode=text` boots an interactive VGA shell, and its `desktop`
       command starts the existing graphical session (still ring 0).
 - [ ] `kmain()` ends by starting `init`, rather than entering the desktop's
       kernel loop directly.
-- [ ] Complete kernel command line parsing for `tinos.mode=text|desktop`,
+- [ ] Complete kernel command line parsing for `ciel.mode=text|desktop`,
       `init=`, `root=`; current text mode checks for a substring.
 
 ---
@@ -775,8 +775,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 ### Decouple the kernel from the desktop
 
-- [ ] Remove `#include <tinos/desktop.h>`, `<tinos/ui.h>`, `<tinos/image.h>`
-      and `<tinos/codec.h>` from `kernel/main.c` as the desktop migrates.
+- [ ] Remove `#include <ciel/desktop.h>`, `<ciel/ui.h>`, `<ciel/image.h>`
+      and `<ciel/codec.h>` from `kernel/main.c` as the desktop migrates.
 - [x] Remove `parse_manifest()`, `load_icon()` and `load_native_apps()` from
       kernel boot. The desktop currently discovers plain `/apps/*.elf` paths;
       a userspace desktop will parse versioned manifests once VFS syscalls exist.
@@ -846,7 +846,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 ## Phase 4 - Porting and ecosystem
 
 - [ ] `toolchain/`: reproducible cross-toolchain build with pinned binutils
-      and GCC versions and TinOS target patches.
+      and GCC versions and Ciel target patches.
 - [ ] `ports/`: recipe format (source URL, checksum, patches, build steps)
       and a driver script.
 - [ ] First ports, in increasing difficulty: a small C program, `zlib`, a
@@ -880,7 +880,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 ### Kernel hygiene
 
-- [ ] Split `kernel/include/tinos/` (50 flat headers) by subsystem.
+- [ ] Split `kernel/include/ciel/` (50 flat headers) by subsystem.
 - [ ] Kernel configuration mechanism to enable or disable drivers and
       subsystems at build time.
 - [ ] Stack traces with symbol names in the panic output.

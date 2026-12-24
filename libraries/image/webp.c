@@ -1,6 +1,6 @@
-#include <tinos/image.h>
-#include <tinos/heap.h>
-#include <tinos/string.h>
+#include <ciel/image.h>
+#include <ciel/heap.h>
+#include <ciel/string.h>
 
 typedef struct simplewebp simplewebp_t;
 typedef struct simplewebp_allocator {

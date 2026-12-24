@@ -6,22 +6,22 @@
  * tests work without any special cases.
  */
 
-#include <tinos/audio.h>
-#include <tinos/heap.h>
-#include <tinos/speaker.h>
-#include <tinos/path.h>
-#include <tinos/printf.h>
-#include <tinos/net.h>
-#include <tinos/regex.h>
-#include <tinos/sh.h>
-#include <tinos/string.h>
-#ifndef TINOS_HOST
-#include <tinos/console.h>
-#include <tinos/process.h>
-#include <tinos/thread.h>
+#include <ciel/audio.h>
+#include <ciel/heap.h>
+#include <ciel/speaker.h>
+#include <ciel/path.h>
+#include <ciel/printf.h>
+#include <ciel/net.h>
+#include <ciel/regex.h>
+#include <ciel/sh.h>
+#include <ciel/string.h>
+#ifndef CIEL_HOST
+#include <ciel/console.h>
+#include <ciel/process.h>
+#include <ciel/thread.h>
 #endif
 
-#ifndef TINOS_HOST
+#ifndef CIEL_HOST
 static volatile bool doremi_running;
 
 static void doremi_worker(void *arg)
@@ -150,7 +150,7 @@ static int cmd_pwd(shell_t *sh, int argc, char **argv, stream_t *in,
 static int cmd_cd(shell_t *sh, int argc, char **argv, stream_t *in,
                   stream_t *out, stream_t *err)
 {
-    const char *target = argc > 1 ? argv[1] : TINOS_DEFAULT_HOME;
+    const char *target = argc > 1 ? argv[1] : CIEL_DEFAULT_HOME;
     char        resolved[FS_PATH_MAX];
 
     if (argc > 2) {
@@ -543,7 +543,7 @@ static int cmd_doremi(shell_t *sh, int argc, char **argv, stream_t *in,
         stream_puts(err, "doremi: AC'97 audio test unavailable\n");
         return 1;
     }
-#ifdef TINOS_HOST
+#ifdef CIEL_HOST
     if (!audio_play_doremi()) {
         stream_puts(err, "doremi: AC'97 audio test unavailable\n");
         return 1;
@@ -936,10 +936,10 @@ static int cmd_uname(shell_t *sh, int argc, char **argv, stream_t *in,
     sys_info_t info;
     sys_info_get(&info);
     if (argc > 1 && strcmp(argv[1], "-a") == 0)
-        stream_printf(out, "%s %s %s\n", TINOS_NAME " " TINOS_VERSION,
+        stream_printf(out, "%s %s %s\n", CIEL_NAME " " CIEL_VERSION,
                       info.platform, info.cpu);
     else
-        stream_printf(out, "%s\n", TINOS_NAME);
+        stream_printf(out, "%s\n", CIEL_NAME);
     return 0;
 }
 
@@ -981,7 +981,7 @@ static int cmd_help(shell_t *sh, int argc, char **argv, stream_t *in,
         return 0;
     }
 
-    stream_puts(out, "TinOS shell - built-in commands\n\n");
+    stream_puts(out, "Ciel shell - built-in commands\n\n");
     for (size_t i = 0; i < count; i++)
         stream_printf(out, "  %-10s %s\n", cmds[i].name, cmds[i].summary);
     stream_puts(out,
@@ -1086,7 +1086,7 @@ static int cmd_sysinfo(shell_t *sh, int argc, char **argv, stream_t *in,
     format_size((size_t)info.mem_total, total, sizeof(total));
     format_size((size_t)info.mem_free, freebuf, sizeof(freebuf));
 
-    stream_printf(out, "%s %s\n", TINOS_NAME, TINOS_VERSION);
+    stream_printf(out, "%s %s\n", CIEL_NAME, CIEL_VERSION);
     stream_printf(out, "  platform : %s\n", info.platform);
     stream_printf(out, "  cpu      : %s\n", info.cpu);
     stream_printf(out, "  memory   : %s (%s free)\n", total, freebuf);
@@ -1105,7 +1105,7 @@ static int cmd_about(shell_t *sh, int argc, char **argv, stream_t *in,
 {
     shell_request(sh, SH_REQ_ABOUT, NULL);
     stream_printf(out, "%s %s - a small graphical operating system\n",
-                  TINOS_NAME, TINOS_VERSION);
+                  CIEL_NAME, CIEL_VERSION);
     return 0;
 }
 
@@ -1117,7 +1117,7 @@ static int cmd_crash(shell_t *sh, int argc, char **argv, stream_t *in,
 {
     if (argc < 2) {
         stream_puts(out,
-                    "crash: halts TinOS on purpose to show the kernel's\n"
+                    "crash: halts Ciel on purpose to show the kernel's\n"
                     "       diagnostic panic screen. Pick a fault:\n"
                     "         crash divide   division by zero (exception 0)\n"
                     "         crash opcode   invalid instruction (exception 6)\n"
@@ -1140,7 +1140,7 @@ static int cmd_crash(shell_t *sh, int argc, char **argv, stream_t *in,
     } else if (strcmp(argv[1], "opcode") == 0) {
         __asm__ volatile("ud2");
     } else if (strcmp(argv[1], "gpf") == 0) {
-        /* TinOS runs without paging, so a wild pointer write does not fault;
+        /* Ciel runs without paging, so a wild pointer write does not fault;
          * loading an invalid selector reliably does. */
         __asm__ volatile("movl $0x1234, %%eax\n\t"
                          "movl %%eax, %%ds"
@@ -1180,7 +1180,7 @@ static int cmd_desktop(shell_t *sh, int argc, char **argv, stream_t *in,
     return 0;
 }
 
-#ifndef TINOS_HOST
+#ifndef CIEL_HOST
 static int cmd_run(shell_t *sh, int argc, char **argv, stream_t *in,
                    stream_t *out, stream_t *err)
 {
@@ -1395,7 +1395,7 @@ static const sh_command_def_t commands[] = {
       "restart the machine",                         cmd_reboot },
     { "rm",       "rm [-rf] path...",
       "remove files and directories",                cmd_rm },
-#ifndef TINOS_HOST
+#ifndef CIEL_HOST
     { "jobs",     "jobs", "list user processes",       cmd_jobs },
     { "kill",     "kill <pid>", "stop a user process",  cmd_kill },
     { "reap",     "reap <pid>", "release an exited job", cmd_reap },

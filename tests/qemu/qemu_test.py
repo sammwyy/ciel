@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Automated TinOS boot/GUI test driver.
+"""Automated Ciel boot/GUI test driver.
 
 Boots the ISO in a headless QEMU, drives it through the QMP monitor
 (keystrokes, mouse, screenshots) and checks the serial log, so the desktop
 can be exercised without a human at the keyboard.
 
-    tests/qemu/qemu_test.py --iso build/tinos.iso            run the full scenario
+    tests/qemu/qemu_test.py --iso build/ciel.iso            run the full scenario
     tests/qemu/qemu_test.py --legacy                         run the retired
                                                     ring-0 app scenario
     tests/qemu/qemu_test.py --shots-dir /tmp/shots          keep the screenshots
@@ -45,7 +45,7 @@ SHIFTED = {
 # Start-menu placement of each GUI program: (category, display name), as
 # declared by userland/manifests/<program>.app.
 MENU_APPS = {
-    "about": ("System", "About TinOS"),
+    "about": ("System", "About Ciel"),
     "calculator": ("Accessories", "Calculator"),
     "control_panel": ("System", "Settings"),
     "editor": ("Accessories", "Text Editor"),
@@ -106,13 +106,13 @@ def char_to_keys(ch):
     raise ValueError("cannot type %r" % ch)
 
 
-class Tinos:
+class Ciel:
     def __init__(self, iso, mem=256, qmp_port=4455, serial=None, verbose=True,
                  vga="std", cpus=1):
         self.iso = iso
         self.mem = mem
         self.qmp_port = qmp_port
-        self.tmp = tempfile.mkdtemp(prefix="tinostest-")
+        self.tmp = tempfile.mkdtemp(prefix="cieltest-")
         self.serial_path = serial or os.path.join(self.tmp, "serial.log")
         self.proc = None
         self.sock = None
@@ -130,9 +130,9 @@ class Tinos:
             "-m", str(self.mem),
             "-smp", str(self.cpus),
             "-vga", self.vga,
-            "-machine", "pc,pcspk-audiodev=tinos-audio",
-            "-audiodev", "driver=none,id=tinos-audio",
-            "-device", "AC97,audiodev=tinos-audio",
+            "-machine", "pc,pcspk-audiodev=ciel-audio",
+            "-audiodev", "driver=none,id=ciel-audio",
+            "-device", "AC97,audiodev=ciel-audio",
             "-display", "none",
             "-serial", "file:" + self.serial_path,
             "-qmp", "tcp:127.0.0.1:%d,server,nowait" % self.qmp_port,
@@ -214,7 +214,7 @@ class Tinos:
         self.key("ret")
         time.sleep(0.25)
 
-    # TinOS drives a relative PS/2 mouse, so absolute events are not
+    # Ciel drives a relative PS/2 mouse, so absolute events are not
     # delivered: moves are sent as bounded relative steps and the harness
     # keeps track of where the guest cursor ended up.
     def _rel(self, dx, dy):
@@ -349,7 +349,7 @@ class Screen:
 
 def run_legacy_scenario(iso, shots_dir):
     os.makedirs(shots_dir, exist_ok=True)
-    vm = Tinos(iso, serial=os.path.join(shots_dir, "serial.log"), verbose=False)
+    vm = Ciel(iso, serial=os.path.join(shots_dir, "serial.log"), verbose=False)
     c = Checker()
     shot_index = [0]
 
@@ -365,8 +365,8 @@ def run_legacy_scenario(iso, shots_dir):
 
         # ---------------------------------------------------------------
         print("\n== text mode boot ==")
-        c.check(vm.wait_for_serial("boot: TinOS BIOS loader", timeout=30),
-                "kernel starts through the TinOS BIOS loader")
+        c.check(vm.wait_for_serial("boot: Ciel BIOS loader", timeout=30),
+                "kernel starts through the Ciel BIOS loader")
         time.sleep(1.2)
         boot = shot("boot-text", settle=0)
         c.check(boot.size == (720, 400),
@@ -394,7 +394,7 @@ def run_legacy_scenario(iso, shots_dir):
         desk = shot("desktop", settle=1.0)
         c.check(desk.size == (1024, 768),
                 "desktop renders at 1024x768 (%dx%d)" % desk.size)
-        c.check(desk.has("TinOS 1.0"), "wallpaper shows the system name")
+        c.check(desk.has("Ciel 1.0"), "wallpaper shows the system name")
         c.check(desk.has("Start"), "taskbar shows the start button")
 
         # ---------------------------------------------------------------
@@ -408,7 +408,7 @@ def run_legacy_scenario(iso, shots_dir):
         # System is selected by default, so its apps are already in the
         # right-hand submenu; the submenu only ever shows one category's
         # apps at a time.
-        for entry in ["About TinOS", "Control Panel", "System Information",
+        for entry in ["About Ciel", "Control Panel", "System Information",
                       "Terminal"]:
             c.check(menu.has(entry),
                     "start menu shows System's apps by default: '%s'" % entry)
@@ -431,7 +431,7 @@ def run_legacy_scenario(iso, shots_dir):
         # ---------------------------------------------------------------
         print("\n== terminal ==")
         term = shot("terminal", settle=0.8)
-        c.check(term.has("tinos:/users/sammy$"), "terminal shows a prompt with the cwd")
+        c.check(term.has("ciel:/users/sammy$"), "terminal shows a prompt with the cwd")
         c.check(term.has("Terminal - /users/sammy"), "terminal window has a title")
 
         for command in ["cd /users/sammy", "mkdir projects", "cd projects",
@@ -440,7 +440,7 @@ def run_legacy_scenario(iso, shots_dir):
                         "mv backup.txt archive.txt", "ls"]:
             vm.line(command)
         cmds = shot("terminal-commands")
-        c.check(cmds.has("tinos:/users/sammy/projects$"),
+        c.check(cmds.has("ciel:/users/sammy/projects$"),
                 "cd changed the working directory shown in the prompt")
         c.check(cmds.has("kernel test"),
                 "echo > file then cat shows the file contents")
@@ -453,7 +453,7 @@ def run_legacy_scenario(iso, shots_dir):
         pipes = shot("terminal-pipes")
         c.check(len(pipes.find("kernel test")) >= 2,
                 "pipeline 'cat | grep' prints the matching line")
-        c.check(pipes.has("tinos:/users/sammy/projects$"),
+        c.check(pipes.has("ciel:/users/sammy/projects$"),
                 "terminal is still responsive after a pipeline")
 
         vm.line("cat missing.txt")
@@ -672,8 +672,8 @@ def run_legacy_scenario(iso, shots_dir):
             after_size = shot("wm-after-resize")
             # A taller window has more scrollback rows visible below the
             # prompt; the prompt line itself moves down as a result.
-            before_prompt = before_size.find("tinos:")
-            after_prompt = after_size.find("tinos:")
+            before_prompt = before_size.find("ciel:")
+            after_prompt = after_size.find("ciel:")
             c.check(bool(before_prompt) and bool(after_prompt) and
                     after_prompt[-1][1] > before_prompt[-1][1],
                     "dragging the resize grip grows the window")
@@ -684,7 +684,7 @@ def run_legacy_scenario(iso, shots_dir):
 
         vm.key("alt", "f4")
         closed = shot("wm-closed")
-        c.check(closed.missing("tinos:/users/sammy/projects$"),
+        c.check(closed.missing("ciel:/users/sammy/projects$"),
                 "Alt+F4 closes the focused window")
 
         # ---------------------------------------------------------------
@@ -708,7 +708,7 @@ def run_legacy_scenario(iso, shots_dir):
                      "mv", "cp", "grep", "zzz --nope"]:
             vm.line(junk)
         alive = shot("stability")
-        c.check(alive.has("tinos:"),
+        c.check(alive.has("ciel:"),
                 "the shell survives malformed and hostile input")
         vm.line("echo still alive")
         alive2 = shot("stability-after")
@@ -734,7 +734,7 @@ def run_legacy_scenario(iso, shots_dir):
 
 def run_scenario(iso, shots_dir):
     os.makedirs(shots_dir, exist_ok=True)
-    vm = Tinos(iso, serial=os.path.join(shots_dir, "serial.log"), verbose=False)
+    vm = Ciel(iso, serial=os.path.join(shots_dir, "serial.log"), verbose=False)
     c = Checker()
 
     def shot(name, contains=None):
@@ -775,7 +775,7 @@ def run_scenario(iso, shots_dir):
             c.check(vm.wait_for_serial("opened window 1 'Terminal'", timeout=15),
                     "terminal opens from an isolated process")
             terminal = shot("terminal")
-            c.check(terminal.has("tinos:/"), "terminal draws its own prompt")
+            c.check(terminal.has("ciel:/"), "terminal draws its own prompt")
             vm.line("ls /")
             c.check(shot("terminal-ls").has("README.txt"), "directory enumeration")
             vm.line("echo orange > /users/sammy/note.txt")
@@ -893,7 +893,7 @@ def run_scenario(iso, shots_dir):
 
 def run_interactive(iso, seconds, shots_dir):
     os.makedirs(shots_dir, exist_ok=True)
-    vm = Tinos(iso, serial=os.path.join(shots_dir, "serial.log"))
+    vm = Ciel(iso, serial=os.path.join(shots_dir, "serial.log"))
     try:
         vm.start()
         for i in range(seconds):
@@ -908,7 +908,7 @@ def run_interactive(iso, seconds, shots_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--iso", default="build/tinos.iso")
+    ap.add_argument("--iso", default="build/ciel.iso")
     ap.add_argument("--shots-dir", default="build/test-shots")
     ap.add_argument("--interactive", type=int, default=0,
                     help="boot and screenshot once per second for N seconds")

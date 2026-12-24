@@ -1,9 +1,9 @@
-#include <tinos/gfx.h>
-#include <tinos/kernel.h>
-#include <tinos/ui.h>
+#include <ciel/gfx.h>
+#include <ciel/kernel.h>
+#include <ciel/ui.h>
 
 static const char *const about_lines[] = {
-    "TinOS " TINOS_VERSION,
+    "Ciel " CIEL_VERSION,
     "A tiny graphical operating system for your computer.",
     "",
     "It includes a desktop with a start menu, a command",
@@ -21,8 +21,8 @@ static void about_on_draw(window_t *win, rect_t client)
     gfx_fill_rect(client.x, client.y, client.w, client.h, COLOR_WINDOW_BG);
     gfx_gradient_v(client.x, client.y, client.w, 74, COLOR_ACCENT_DARK,
                    COLOR_WINDOW_BG);
-    widget_icon(client.x + 18, client.y + 14, 44, ICON_TINOS);
-    gfx_text(client.x + 76, client.y + 22, TINOS_NAME " " TINOS_VERSION,
+    widget_icon(client.x + 18, client.y + 14, 44, ICON_CIEL);
+    gfx_text(client.x + 76, client.y + 22, CIEL_NAME " " CIEL_VERSION,
              COLOR_TEXT);
     gfx_text(client.x + 76, client.y + 42, "Lightweight and built to run on anything",
              COLOR_TEXT_DIM);
@@ -40,5 +40,5 @@ static const app_class_t about_class = {
 
 window_t *app_about_open(const char *arg)
 {
-    return wm_open(&about_class, 512, 420, "About TinOS", arg);
+    return wm_open(&about_class, 512, 420, "About Ciel", arg);
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the TinOS icon gallery into resources/icons/.
+"""Render the Ciel icon gallery into resources/icons/.
 
 Every icon is described once with signed-distance shapes in a 32x32 design
 space and rasterised, anti-aliased, at each size it ships in.  The result is
@@ -22,31 +22,33 @@ import sys
 
 # --- palette ------------------------------------------------------------
 
-INK = (34, 38, 54)
+INK = (30, 44, 74)
 WHITE = (255, 255, 255)
-PAPER = (246, 247, 251)
-PAPER_SHADE = (208, 213, 226)
-LINE = (150, 158, 178)
-BLUE = (74, 120, 206)
-BLUE_LIGHT = (128, 172, 240)
-BLUE_DARK = (40, 72, 150)
-VIOLET = (110, 100, 190)
-VIOLET_LIGHT = (160, 150, 230)
-GREEN = (70, 176, 98)
-GREEN_LIGHT = (130, 220, 140)
-GREEN_DARK = (36, 116, 64)
+PAPER = (250, 252, 255)
+PAPER_SHADE = (218, 226, 238)
+LINE = (146, 158, 178)
+BLUE = (64, 122, 214)
+BLUE_LIGHT = (146, 192, 248)
+BLUE_SKY = (176, 214, 254)
+BLUE_DARK = (32, 68, 146)
+NAVY = (12, 38, 118)
+VIOLET = (104, 108, 198)
+VIOLET_LIGHT = (168, 170, 236)
+GREEN = (62, 174, 88)
+GREEN_LIGHT = (138, 226, 136)
+GREEN_DARK = (32, 116, 56)
 RED = (214, 72, 72)
-RED_LIGHT = (246, 130, 120)
+RED_LIGHT = (246, 136, 122)
 RED_DARK = (150, 40, 44)
-YELLOW = (246, 196, 72)
-YELLOW_LIGHT = (255, 226, 130)
-YELLOW_DARK = (196, 140, 36)
-ORANGE = (236, 140, 56)
-GREY = (150, 154, 168)
-GREY_LIGHT = (200, 203, 214)
-GREY_DARK = (92, 96, 112)
-SCREEN = (20, 26, 38)
-TEAL = (52, 170, 180)
+YELLOW = (244, 194, 64)
+YELLOW_LIGHT = (255, 230, 126)
+YELLOW_DARK = (188, 134, 30)
+ORANGE = (232, 132, 52)
+GREY = (148, 160, 178)
+GREY_LIGHT = (224, 232, 242)
+GREY_DARK = (76, 88, 108)
+SCREEN = (18, 26, 44)
+TEAL = (52, 174, 194)
 
 
 def clamp(value, low=0.0, high=1.0):
@@ -238,10 +240,12 @@ def text_lines(c, x0, x1, y0, count, gap=4, color=LINE):
 
 
 def monitor(c, screen_paint=SCREEN, x0=3, y0=4, x1=29, y1=23):
-    c.fill(rrect(12, y1 - 1, 20, y1 + 4, 0), GREY_DARK)
-    c.fill(rrect(8, y1 + 3, 24, y1 + 6, 1), GREY)
-    c.fill(rrect(x0, y0, x1, y1, 3), vgrad(GREY_LIGHT, GREY))
-    c.fill(rrect(x0 + 3, y0 + 3, x1 - 3, y1 - 3, 1), screen_paint)
+    c.fill(rrect(12, y1 - 1, 20, y1 + 4, 0), vgrad(GREY, GREY_DARK, y1 - 1, y1 + 4))
+    c.fill(rrect(8, y1 + 3, 24, y1 + 6, 1.5), vgrad(GREY_LIGHT, GREY, y1 + 3, y1 + 6))
+    c.fill(rrect(x0, y0, x1, y1, 3), vgrad(WHITE, GREY, y0, y1))
+    c.fill(rrect(x0 + 2.5, y0 + 2.5, x1 - 2.5, y1 - 3, 1), screen_paint)
+    c.ink(poly([(x0 + 3.5, y0 + 3.5), (x1 - 5, y0 + 3.5), (x0 + 3.5, y0 + 11)]),
+          WHITE, opacity=0.22)
 
 
 def arrow(c, direction, color=BLUE, light=BLUE_LIGHT):
@@ -251,7 +255,10 @@ def arrow(c, direction, color=BLUE, light=BLUE_LIGHT):
         "up": [(16, 3), (27, 15), (21, 15), (21, 28), (11, 28), (11, 15), (5, 15)],
         "down": [(16, 29), (27, 17), (21, 17), (21, 4), (11, 4), (11, 17), (5, 17)],
     }
-    c.fill(poly(shapes[direction]), vgrad(light, color))
+    c.fill(poly(shapes[direction]), vgrad(light, color, 5, 27))
+    if direction in ("left", "right"):
+        c.ink(rrect(8 if direction == "left" else 6, 12,
+                    26 if direction == "left" else 24, 15, 1), WHITE, opacity=0.35)
 
 
 def curved_arrow(c, mirror, color=BLUE, light=BLUE_LIGHT):
@@ -271,16 +278,31 @@ def curved_arrow(c, mirror, color=BLUE, light=BLUE_LIGHT):
 
 
 def speaker(c, color=GREY_DARK):
-    c.fill(poly([(3, 12), (9, 12), (16, 5), (16, 27), (9, 20), (3, 20)]),
-           vgrad(GREY_LIGHT, GREY))
+    c.fill(poly([(4, 12), (9, 12), (16, 6), (16, 26), (9, 20), (4, 20)]),
+           vgrad(GREY_LIGHT, GREY_DARK, 6, 26))
+    c.ink(poly([(5, 13), (9, 13), (14, 9), (14, 14), (5, 15)]),
+          WHITE, opacity=0.3)
+
+
+def swallow_shape():
+    # Stylized swallow/swift flying up-right, matching the Ciel emblem.
+    body = poly([
+        (7.0, 5.5), (15.0, 7.6), (20.2, 9.8), (22.6, 11.4),
+        (25.2, 9.6), (27.6, 9.8), (29.5, 10.6), (27.8, 11.8),
+        (26.5, 14.2), (24.0, 17.2), (20.0, 19.6), (14.4, 22.8),
+        (7.2, 27.6), (11.6, 22.0), (15.4, 18.0), (13.6, 17.8),
+        (8.6, 18.9), (2.2, 20.6), (9.4, 17.6), (4.6, 17.4),
+        (11.6, 16.0), (15.4, 14.4), (17.2, 12.8), (15.2, 10.0),
+    ])
+    return body
 
 
 # --- icons ---------------------------------------------------------------
 
 ICONS = {}
-LARGE = {"tinos", "computer", "terminal", "folder", "info", "warning",
-         "error", "question", "taskmgr", "settings", "play", "pause",
-         "stop"}
+LARGE = {"ciel", "ciel_white", "computer", "terminal", "folder", "editor",
+         "info", "warning", "error", "question", "taskmgr", "settings",
+         "play", "pause", "stop"}
 
 
 def icon(name):
@@ -290,53 +312,59 @@ def icon(name):
     return register
 
 
-@icon("tinos")
-def _tinos(c):
-    c.fill(rrect(2, 2, 30, 30, 7), dgrad(VIOLET_LIGHT, BLUE_DARK))
-    c.ink(rrect(5, 4, 27, 10, 3), WHITE, opacity=0.22)
-    w = 5 if c.small else 4
-    c.ink(seg(14, 8, 14, 21, w), WHITE)
-    c.ink(arc(19, 21, 5, 90, 180, w), WHITE)
-    c.ink(seg(9, 13, 21, 13, w), WHITE)
-    c.ink(circle(23.5, 23.5, 2.6), YELLOW_LIGHT)
+@icon("ciel")
+def _ciel(c):
+    c.fill(swallow_shape(), dgrad((18, 56, 152), NAVY), outline=None)
+
+
+@icon("ciel_white")
+def _ciel_white(c):
+    c.fill(swallow_shape(), WHITE, outline=None)
 
 
 @icon("terminal")
 def _terminal(c):
-    c.fill(rrect(2, 4, 30, 28, 3), SCREEN)
-    c.ink(rrect(3, 5, 29, 9, 1), GREY_DARK)
-    c.ink(circle(6, 7, 1.1), RED_LIGHT)
-    c.ink(circle(9.5, 7, 1.1), YELLOW)
+    c.fill(rrect(2, 4, 30, 28, 3), vgrad((34, 44, 68), (14, 20, 34), 4, 28))
+    c.ink(rrect(3, 5, 29, 9.5, 1.5), vgrad(BLUE_LIGHT, BLUE_DARK, 5, 10))
+    c.ink(rrect(3.5, 5.5, 28.5, 7, 0.5), WHITE, opacity=0.35)
+    c.ink(circle(6.2, 7.2, 1.0), WHITE, opacity=0.85)
+    c.ink(circle(9.5, 7.2, 1.0), WHITE, opacity=0.55)
     w = 3 if c.small else 2.4
-    c.ink(path([(7, 13), (12, 17), (7, 21)], w), GREEN_LIGHT)
-    c.ink(seg(15, 22, 23, 22, w), WHITE)
+    c.ink(path([(7, 13.5), (12.5, 17.5), (7, 21.5)], w), GREEN_LIGHT)
+    c.ink(seg(15.5, 22, 24, 22, w), WHITE)
+    c.ink(sub(rrect(2, 4, 30, 28, 3), rrect(3, 5, 29, 27, 2.2)), INK)
 
 
 @icon("folder")
 def _folder(c):
-    c.fill(poly([(2, 7), (12, 7), (15, 10), (29, 10), (29, 26), (2, 26)]),
-           YELLOW_DARK)
-    c.fill(poly([(2, 13), (30, 13), (28, 27), (2, 27)]),
-           vgrad(YELLOW_LIGHT, YELLOW, 13, 27))
+    back = poly([(3.5, 6.0), (13.0, 6.0), (15.5, 9.0), (27.0, 9.0),
+                 (27.0, 26.0), (3.5, 26.0)])
+    c.fill(back, vgrad((116, 174, 240), BLUE_DARK, 6, 26), outline=NAVY)
+    # Subtle tilted white paper sheet inside folder like ref.png
+    sheet = poly([(7.0, 8.0), (24.5, 6.8), (25.5, 16.5), (6.5, 16.5)])
+    c.fill(sheet, vgrad(WHITE, PAPER_SHADE, 7, 16), outline=GREY_DARK)
+    front = poly([(2.2, 12.2), (29.8, 10.6), (27.6, 27.2), (4.2, 27.2)])
+    c.fill(front, vgrad((168, 218, 255), (52, 114, 208), 10.5, 27.5), outline=NAVY)
+    c.ink(seg(4.2, 13.0, 28.0, 11.6, 1.5), WHITE, opacity=0.7)
+    c.ink(seg(5.2, 26.0, 26.8, 26.0, 1.2), NAVY, opacity=0.25)
 
 
 @icon("folder_open")
 def _folder_open(c):
-    c.fill(poly([(2, 7), (12, 7), (15, 10), (27, 10), (27, 26), (2, 26)]),
-           YELLOW_DARK)
-    c.fill(rrect(6, 6, 24, 22, 0), PAPER)
-    c.fill(poly([(6, 14), (31, 14), (27, 27), (2, 27)]),
-           vgrad(YELLOW_LIGHT, YELLOW, 14, 27))
+    back = poly([(3, 6.5), (12.5, 6.5), (15.2, 9.5), (26.5, 9.5),
+                 (26.5, 25.5), (3, 25.5)])
+    c.fill(back, vgrad(BLUE, BLUE_DARK, 6, 26), outline=BLUE_DARK)
+    c.fill(rrect(6.5, 7, 23.5, 21, 0.5), vgrad(WHITE, PAPER_SHADE, 7, 21))
+    front = poly([(6.0, 14.2), (30.5, 13.0), (27.2, 26.8), (3.5, 26.8)])
+    c.fill(front, vgrad(BLUE_SKY, BLUE, 13, 27), outline=BLUE_DARK)
+    c.ink(seg(7.5, 14.8, 28.5, 13.8, 1.3), WHITE, opacity=0.55)
 
 
 @icon("menu_folder")
 def _menu_folder(c):
-    c.fill(poly([(2, 7), (12, 7), (15, 10), (29, 10), (29, 26), (2, 26)]),
-           BLUE_DARK)
-    c.fill(poly([(2, 13), (30, 13), (28, 27), (2, 27)]),
-           vgrad(BLUE_LIGHT, BLUE, 13, 27))
-    for x in (9, 16, 23):
-        c.ink(rrect(x - 2, 17, x + 2, 21, 0.5), WHITE, opacity=0.9)
+    _folder(c)
+    for x in (10, 16, 22):
+        c.ink(rrect(x - 1.8, 17.5, x + 1.8, 21.1, 0.6), WHITE, opacity=0.88)
 
 
 @icon("file")
@@ -352,48 +380,50 @@ def _text(c):
 
 @icon("editor")
 def _editor(c):
-    page(c, x1=23)
-    text_lines(c, 10, 20, 12, 3)
-    pencil = poly([(28, 9), (31, 12), (16, 27), (12, 28), (13, 24)])
-    c.fill(pencil, vgrad(YELLOW_LIGHT, ORANGE))
-    c.ink(poly([(13, 24), (16, 27), (12, 28)]), INK)
-    c.fill(poly([(26, 11), (29, 14), (31, 12), (28, 9)]), RED_LIGHT)
+    page(c, x0=5, x1=23)
+    text_lines(c, 8, 19, 11.5, 4, gap=3.8)
+    pencil = poly([(27.5, 8.5), (30.5, 11.5), (16.5, 26.5), (12.5, 27.5), (13.5, 23.5)])
+    c.fill(pencil, vgrad(YELLOW_LIGHT, ORANGE, 8, 27))
+    c.ink(poly([(13.5, 23.5), (16.5, 26.5), (12.5, 27.5)]), INK)
+    c.fill(poly([(25.8, 10.2), (28.8, 13.2), (30.5, 11.5), (27.5, 8.5)]), RED_LIGHT)
 
 
 @icon("image")
 def _image(c):
-    c.fill(rrect(2, 5, 30, 27, 2), vgrad(BLUE_LIGHT, (190, 222, 255), 5, 20))
-    c.ink(circle(22, 11, 3), YELLOW)
-    c.ink(poly([(3, 26), (12, 14), (19, 22), (23, 18), (29, 26)]), GREEN)
-    c.ink(poly([(3, 26), (12, 14), (16, 19), (10, 26)]), GREEN_DARK,
-          opacity=0.5)
-    c.ink(sub(rrect(2, 5, 30, 27, 2), rrect(3, 6, 29, 26, 1.5)), INK)
+    c.fill(rrect(2, 5, 30, 27, 2), WHITE)
+    c.ink(rrect(4, 7, 28, 25, 0.5), vgrad(BLUE, BLUE_SKY, 7, 19))
+    c.ink(circle(21, 11, 2.6), WHITE, opacity=0.9)
+    c.ink(circle(23.5, 12, 2.0), WHITE, opacity=0.85)
+    c.ink(rrect(4, 18.5, 28, 22, 0), TEAL)
+    c.ink(poly([(4, 25), (14, 21.5), (28, 20), (28, 25)]), vgrad(YELLOW_LIGHT, (224, 190, 130), 20, 25))
+    c.ink(sub(rrect(2, 5, 30, 27, 2), rrect(3, 6, 29, 26, 1.5)), GREY_DARK)
 
 
 @icon("image_file")
 def _image_file(c):
-    page(c)
-    c.ink(rrect(10, 13, 22, 24, 0), (190, 222, 255))
-    c.ink(poly([(10, 24), (14, 17), (18, 22), (22, 18), (22, 24)]), GREEN)
-    c.ink(circle(19, 15.5, 1.6), YELLOW)
+    _image(c)
 
 
 @icon("music")
 def _music(c):
-    w = 3 if c.small else 2.5
-    c.fill(poly([(12, 6), (27, 3), (27, 8), (12, 11)]), VIOLET)
-    c.fill(seg(13, 7, 13, 23, w + 1), VIOLET_LIGHT)
-    c.fill(seg(26, 4, 26, 20, w + 1), VIOLET_LIGHT)
-    c.fill(ellipse(9.5, 24, 5, 4), vgrad(VIOLET_LIGHT, VIOLET))
-    c.fill(ellipse(22.5, 21, 5, 4), vgrad(VIOLET_LIGHT, VIOLET))
+    # Glossy iridescent CD disc like early-2000s media icons
+    c.fill(circle(16, 16, 13.5), dgrad((244, 248, 255), (176, 198, 228)), outline=GREY_DARK)
+    c.ink(poly([(16, 16), (6, 7), (14, 3)]), (196, 178, 244), opacity=0.55)
+    c.ink(poly([(16, 16), (26, 25), (18, 29)]), (158, 218, 246), opacity=0.55)
+    c.ink(poly([(16, 16), (27, 10), (29, 17)]), (194, 238, 214), opacity=0.45)
+    c.fill(circle(16, 16, 4.6), GREY_LIGHT, outline=GREY_DARK)
+    c.fill(circle(16, 16, 2.3), WHITE, outline=GREY_DARK)
 
 
 @icon("audio_file")
 def _audio_file(c):
     page(c)
-    c.ink(seg(17, 12, 17, 22, 2), VIOLET)
-    c.ink(seg(17, 12, 21, 14, 2), VIOLET)
-    c.ink(ellipse(14.5, 22.5, 3, 2.4), VIOLET)
+    w = 2.6 if c.small else 2.2
+    c.fill(poly([(13, 12), (22, 10.5), (22, 13.5), (13, 15)]), BLUE, outline=BLUE_DARK)
+    c.ink(seg(13.8, 12.5, 13.8, 22, w), BLUE_DARK)
+    c.ink(seg(21.2, 11, 21.2, 20.5, w), BLUE_DARK)
+    c.fill(ellipse(11.6, 22.8, 3.0, 2.3), vgrad(BLUE_LIGHT, BLUE, 20, 25), outline=BLUE_DARK)
+    c.fill(ellipse(19.0, 21.3, 3.0, 2.3), vgrad(BLUE_LIGHT, BLUE, 19, 24), outline=BLUE_DARK)
 
 
 @icon("app")
@@ -468,15 +498,13 @@ def _memory(c):
 
 @icon("computer")
 def _computer(c):
-    monitor(c, vgrad(BLUE_LIGHT, BLUE_DARK))
-    c.ink(poly([(7, 18), (12, 12), (16, 16), (19, 13), (25, 18)]), GREEN,
-          opacity=0.85)
+    monitor(c, vgrad(BLUE_SKY, BLUE_DARK, 6, 20))
 
 
 @icon("display")
 def _display(c):
-    monitor(c, dgrad(VIOLET_LIGHT, BLUE_DARK))
-    c.ink(circle(20, 11, 2.5), YELLOW_LIGHT)
+    monitor(c, dgrad(BLUE_SKY, BLUE_DARK))
+    c.ink(circle(20, 11, 2.5), WHITE, opacity=0.7)
 
 
 @icon("taskmgr")
@@ -489,15 +517,13 @@ def _taskmgr(c):
 
 @icon("network")
 def _network(c):
-    c.fill(rrect(10, 2, 22, 11, 1.5), vgrad(GREY_LIGHT, GREY))
-    c.ink(rrect(12, 4, 20, 9, 0.5), vgrad(BLUE_LIGHT, BLUE))
-    w = 3 if c.small else 2.2
-    c.fill(union(seg(16, 11, 16, 18, w + 1), seg(6, 18, 26, 18, w + 1),
-                 seg(6, 18, 6, 22, w + 1), seg(26, 18, 26, 22, w + 1)),
-           GREY_LIGHT)
-    for x in (6, 26):
-        c.fill(rrect(x - 5, 21, x + 5, 29, 1.5), vgrad(GREY_LIGHT, GREY))
-        c.ink(rrect(x - 3, 23, x + 3, 27, 0.5), vgrad(BLUE_LIGHT, BLUE))
+    # Two overlapping early-2000s blue-screened monitors like ref.png tray
+    c.fill(rrect(15, 20, 27, 23.5, 1), vgrad(GREY_LIGHT, GREY))
+    c.fill(rrect(12, 3, 29, 19.5, 2), vgrad(WHITE, GREY_LIGHT, 3, 19.5))
+    c.ink(rrect(14.5, 5.5, 26.5, 16.5, 0.6), vgrad(BLUE_LIGHT, BLUE_DARK, 5.5, 16.5))
+    c.fill(rrect(5, 26.5, 18, 29.5, 1), vgrad(GREY_LIGHT, GREY))
+    c.fill(rrect(2, 11, 20, 26.5, 2), vgrad(WHITE, GREY_LIGHT, 11, 26.5))
+    c.ink(rrect(4.5, 13.5, 17.5, 23.5, 0.6), vgrad(BLUE_SKY, BLUE, 13.5, 23.5))
 
 
 @icon("network_off")
@@ -511,9 +537,11 @@ def _network_off(c):
 @icon("volume")
 def _volume(c):
     speaker(c)
-    w = 2.8 if c.small else 2.2
-    c.ink(arc(16, 16, 6, -50, 50, w), BLUE)
-    c.ink(arc(16, 16, 11, -50, 50, w), BLUE)
+    w = 2.6 if c.small else 2.0
+    c.ink(arc(16, 16, 5.5, -48, 48, w), GREY_DARK)
+    c.ink(arc(16, 16, 9.5, -52, 52, w), GREY_DARK)
+    if not c.small:
+        c.ink(arc(16, 16, 13.2, -52, 52, w), GREY_DARK)
 
 
 @icon("volume_mute")
@@ -570,11 +598,11 @@ def _down(c):
 
 @icon("home")
 def _home(c):
-    c.fill(rrect(6, 14, 26, 29, 0), vgrad(PAPER, PAPER_SHADE))
-    c.ink(rrect(13, 19, 19, 29, 0.5), ORANGE)
-    c.fill(poly([(16, 2), (31, 16), (27, 16), (16, 6), (5, 16), (1, 16)]),
-           vgrad(RED_LIGHT, RED))
-    c.ink(rrect(21, 4, 25, 10, 0), RED_DARK)
+    c.fill(rrect(6, 14, 26, 29, 0.8), vgrad(WHITE, PAPER_SHADE, 14, 29))
+    c.ink(rrect(13, 19, 19, 29, 0.6), vgrad(ORANGE, (180, 96, 36), 19, 29))
+    c.fill(poly([(16, 2), (31, 16), (26.5, 16), (16, 6), (5.5, 16), (1, 16)]),
+           vgrad((248, 168, 92), (206, 98, 42), 2, 16))
+    c.ink(rrect(21, 4, 25, 10, 0), (186, 86, 36))
 
 
 @icon("drive")
@@ -595,11 +623,11 @@ def _usb(c):
 
 @icon("refresh")
 def _refresh(c):
-    w = 4.5 if c.small else 3.6
-    c.fill(arc(16, 16, 10, 200, 340, w), BLUE, outline=None)
-    c.fill(arc(16, 16, 10, 20, 160, w), BLUE, outline=None)
-    c.ink(poly([(28.5, 9), (28.5, 18), (20, 14)]), BLUE)
-    c.ink(poly([(3.5, 23), (3.5, 14), (12, 18)]), BLUE)
+    w = 4.6 if c.small else 3.8
+    c.fill(arc(16, 16, 9.5, 195, 340, w), vgrad(GREEN_LIGHT, GREEN), outline=GREEN_DARK)
+    c.fill(arc(16, 16, 9.5, 15, 160, w), vgrad(BLUE_LIGHT, BLUE), outline=BLUE_DARK)
+    c.fill(poly([(28.5, 8.5), (28.5, 18), (19.5, 14)]), GREEN, outline=GREEN_DARK)
+    c.fill(poly([(3.5, 23.5), (3.5, 14), (12.5, 18)]), BLUE, outline=BLUE_DARK)
 
 
 @icon("save")
@@ -697,7 +725,8 @@ def _search(c):
 @icon("settings")
 def _settings(c):
     c.fill(sub(gear(16, 16, 10.5, 8, 4), circle(16, 16, 4.5)),
-           dgrad(GREY_LIGHT, GREY_DARK))
+           dgrad(WHITE, GREY_DARK))
+    c.ink(ring(16, 16, 6.4, 2.0), BLUE_LIGHT, opacity=0.65)
 
 
 @icon("calculator")

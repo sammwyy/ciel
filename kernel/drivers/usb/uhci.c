@@ -6,15 +6,15 @@
  * the smallest useful USB transport while keeping BOT/SCSI in usb_msc.c.
  */
 
-#include <tinos/dma.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/pci.h>
-#include <tinos/string.h>
-#include <tinos/thread.h>
-#include <tinos/timer.h>
-#include <tinos/uhci.h>
-#include <tinos/usb_msc.h>
+#include <ciel/dma.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/pci.h>
+#include <ciel/string.h>
+#include <ciel/thread.h>
+#include <ciel/timer.h>
+#include <ciel/uhci.h>
+#include <ciel/usb_msc.h>
 
 #define UHCI_CLASS       0x0C
 #define UHCI_SUBCLASS    0x03

@@ -14,15 +14,15 @@ extern "C" {
 #endif
 
 #include <stddef.h>
-#ifdef SIMPLEWEBP_TINOS
-#include <tinos/types.h>
-#include <tinos/string.h>
-#include <tinos/heap.h>
+#ifdef SIMPLEWEBP_CIEL
+#include <ciel/types.h>
+#include <ciel/string.h>
+#include <ciel/heap.h>
 #else
 #include <stdlib.h>
 #endif
 #if defined(__cplusplus) || (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901)
-#ifndef SIMPLEWEBP_TINOS
+#ifndef SIMPLEWEBP_CIEL
 #include <stdint.h>
 #endif
 
@@ -300,8 +300,8 @@ simplewebp_error simplewebp_load_from_filename(const char *filename, const simpl
 extern "C" {
 #endif
 
-#ifdef SIMPLEWEBP_TINOS
-#include <tinos/string.h>
+#ifdef SIMPLEWEBP_CIEL
+#include <ciel/string.h>
 #define abs(value) ((value) < 0 ? -(value) : (value))
 #else
 #include <assert.h>
@@ -491,7 +491,7 @@ struct simplewebp_memoryinput_data
 static void *swebp__malloc(void *_unused, size_t size)
 {
 	(void)_unused;
-#ifdef SIMPLEWEBP_TINOS
+#ifdef SIMPLEWEBP_CIEL
 	return kmalloc(size);
 #else
 	return malloc(size);
@@ -501,7 +501,7 @@ static void *swebp__malloc(void *_unused, size_t size)
 static void swebp__free(void *_unused, void *mem)
 {
 	(void)_unused;
-#ifdef SIMPLEWEBP_TINOS
+#ifdef SIMPLEWEBP_CIEL
 	kfree(mem);
 #else
 	free(mem);

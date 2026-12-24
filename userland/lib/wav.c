@@ -1,4 +1,4 @@
-#include <tinos/wav.h>
+#include <ciel/wav.h>
 
 static uint16_t le16(const uint8_t *bytes)
 {
@@ -11,7 +11,7 @@ static uint32_t le32(const uint8_t *bytes)
            ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
 }
 
-static int exact(tinos_wav_reader_t read, void *context,
+static int exact(ciel_wav_reader_t read, void *context,
                  uint8_t *bytes, unsigned length)
 {
     while (length) {
@@ -24,7 +24,7 @@ static int exact(tinos_wav_reader_t read, void *context,
     return 0;
 }
 
-int tinos_wav_open(tinos_wav_reader_t read, void *context, tinos_wav_t *wav)
+int ciel_wav_open(ciel_wav_reader_t read, void *context, ciel_wav_t *wav)
 {
     if (!read || !wav)
         return -1;
@@ -45,14 +45,14 @@ int tinos_wav_open(tinos_wav_reader_t read, void *context, tinos_wav_t *wav)
         rate < 8000 || rate > 48000 || le16(header + 32) != channels * 2 ||
         !bytes || bytes % (channels * 2))
         return -1;
-    *wav = (tinos_wav_t){
+    *wav = (ciel_wav_t){
         .sample_rate = rate, .channels = channels,
         .frames_remaining = bytes / (channels * 2),
     };
     return 0;
 }
 
-int tinos_wav_read(tinos_wav_reader_t read, void *context, tinos_wav_t *wav,
+int ciel_wav_read(ciel_wav_reader_t read, void *context, ciel_wav_t *wav,
                    int16_t *stereo, unsigned capacity_frames)
 {
     if (!read || !wav || !stereo || !capacity_frames)

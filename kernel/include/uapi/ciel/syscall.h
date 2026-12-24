@@ -1,0 +1,97 @@
+/* Ciel syscall ABI v1: EAX number, EBX/ECX/EDX arguments, EAX result. */
+#ifndef CIEL_UAPI_SYSCALL_H
+#define CIEL_UAPI_SYSCALL_H
+
+#define CIEL_SYS_EXIT  1u
+#define CIEL_SYS_WRITE 2u
+#define CIEL_SYS_READ  3u
+#define CIEL_SYS_OPEN  4u
+#define CIEL_SYS_CLOSE 5u
+#define CIEL_SYS_GETPID 6u
+#define CIEL_SYS_SPAWN  7u
+#define CIEL_SYS_WAIT   8u
+#define CIEL_SYS_READDIR 9u
+#define CIEL_SYS_STAT   10u
+#define CIEL_SYS_GUI_OPEN 11u
+#define CIEL_SYS_GUI_PRESENT 12u
+#define CIEL_SYS_GUI_EVENT 13u
+#define CIEL_SYS_GUI_CLOSE 14u
+#define CIEL_SYS_MKDIR 15u
+#define CIEL_SYS_UNLINK 16u
+#define CIEL_SYS_SYSINFO 17u
+#define CIEL_SYS_IOCTL  18u
+#define CIEL_SYS_GUI_CONSOLE_ATTACH 19u
+#define CIEL_SYS_GUI_CONSOLE_READ 20u
+#define CIEL_SYS_TTY_SEND 21u
+#define CIEL_SYS_KILL 22u
+#define CIEL_SYS_GUI_BLIT 23u
+#define CIEL_SYS_GUI_TIMER 24u
+#define CIEL_SYS_AUDIO_OPEN 25u
+#define CIEL_SYS_AUDIO_WRITE 26u
+#define CIEL_SYS_AUDIO_CONTROL 27u
+#define CIEL_SYS_DLOPEN 28u
+#define CIEL_SYS_DLSYM 29u
+#define CIEL_SYS_PCM_OPEN 30u
+#define CIEL_SYS_PCM_WAIT 31u
+#define CIEL_SYS_DL_INIT_NEXT 32u
+#define CIEL_SYS_DLCLOSE 33u
+#define CIEL_SYS_DL_FINI_NEXT 34u
+#define CIEL_SYS_DL_CLOSE_PREPARE 35u
+#define CIEL_SYS_DL_CLOSE_FINI_NEXT 36u
+#define CIEL_SYS_DLVSYM 37u
+#define CIEL_SYS_GUI_SURFACE_SIZE 38u
+#define CIEL_SYS_GUI_SURFACE_CONFIG 39u
+#define CIEL_SYS_GUI_SURFACE_TILE 40u
+#define CIEL_SYS_GUI_THEME 41u
+#define CIEL_SYS_RENAME 42u
+#define CIEL_SYS_COPY 43u
+#define CIEL_SYS_CLIPBOARD_SET 44u
+#define CIEL_SYS_CLIPBOARD_GET 45u
+#define CIEL_SYS_SEEK 46u
+#define CIEL_SYS_GUI_SURFACE_UPDATE 47u
+/* icon: EBX NUL-terminated name, ECX edge in pixels (1..64), EDX buffer of
+ * ECX*ECX non-premultiplied ARGB words. Returns 0, or -1 if unknown. */
+#define CIEL_SYS_ICON 48u
+#define CIEL_ICON_MAX 64u
+/* proclist: EBX index, ECX ciel_process_info_t; 1 = filled, 0 = end. */
+#define CIEL_SYS_PROCLIST 49u
+/* terminate: EBX PID of any other running process (task manager). */
+#define CIEL_SYS_TERMINATE 50u
+/* loadinfo: EBX ciel_load_info_t. */
+#define CIEL_SYS_LOADINFO 51u
+
+#define CIEL_CLIPBOARD_MAX 2048u
+#define CIEL_CLIPBOARD_TEXT 1u
+#define CIEL_CLIPBOARD_FILE_COPY 2u
+#define CIEL_CLIPBOARD_FILE_MOVE 3u
+
+#define CIEL_IOCTL_KBD_GET_LAYOUT 0x4B01u
+#define CIEL_IOCTL_KBD_SET_LAYOUT 0x4B02u
+#define CIEL_IOCTL_AUDIO_GET 0x4101u
+#define CIEL_IOCTL_AUDIO_SET 0x4102u
+#define CIEL_IOCTL_NET_GET 0x4E01u
+#define CIEL_IOCTL_NET_MANUAL 0x4E02u
+#define CIEL_IOCTL_NET_DHCP 0x4E03u
+#define CIEL_IOCTL_NET_PING 0x4E04u
+#define CIEL_IOCTL_NET_DNS 0x4E05u
+#define CIEL_IOCTL_WALLPAPER 0x5701u
+#define CIEL_IOCTL_WALLPAPER_GET 0x5702u
+#define CIEL_IOCTL_DISPLAY_MODE 0x4401u
+#define CIEL_KBD_US 0u
+#define CIEL_KBD_ES 1u
+
+/* i386 Linux-compatible open flag values for the implemented subset. */
+#define CIEL_O_RDONLY 0u
+#define CIEL_O_WRONLY 1u
+#define CIEL_O_RDWR   2u
+#define CIEL_O_CREAT  0x40u
+#define CIEL_O_TRUNC  0x200u
+#define CIEL_O_APPEND 0x400u
+
+/* spawn: EBX path, ECX path length, EDX argc, ESI user argv array.
+ * wait: EBX child PID, ECX optional pointer to a 32-bit exit status. */
+
+/* Negative return values indicate syscall errors. */
+#define CIEL_ERR_INVALID (-1)
+
+#endif /* CIEL_UAPI_SYSCALL_H */

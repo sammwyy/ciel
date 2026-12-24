@@ -1,13 +1,13 @@
 /* Interrupt descriptor table and the C side of the interrupt dispatcher. */
 
-#include <tinos/arch.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/process.h>
-#include <tinos/runloop.h>
-#include <tinos/string.h>
-#include <tinos/syscall.h>
-#include <tinos/thread.h>
+#include <ciel/arch.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/process.h>
+#include <ciel/runloop.h>
+#include <ciel/string.h>
+#include <ciel/syscall.h>
+#include <ciel/thread.h>
 
 #define IDT_ENTRIES 256
 
@@ -143,7 +143,7 @@ regs_t *isr_dispatch(regs_t *regs)
         if (regs->int_no == 14)
             __asm__ volatile("movl %%cr2, %0" : "=r"(cr2));
 
-        /* Exceptions are always fatal in TinOS: report them loudly with
+        /* Exceptions are always fatal in Ciel: report them loudly with
          * enough state to identify the faulting instruction. */
         panic("CPU exception %u (%s)\nerror=0x%08x eip=0x%08x cs=0x%04x "
               "eflags=0x%08x cr2=0x%08x\neax=0x%08x ebx=0x%08x ecx=0x%08x "

@@ -1,31 +1,31 @@
-#include <tinos/string.h>
-#include <tinos/ui.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
 
-int tinos_ui_open(tinos_ui_t *ui, const char *title,
+int ciel_ui_open(ciel_ui_t *ui, const char *title,
                   unsigned width, unsigned height)
 {
     if (!ui || width < 180 || height < 120)
         return -1;
-    ui->handle = tinos_gui_open(title, width, height);
+    ui->handle = ciel_gui_open(title, width, height);
     if (ui->handle < 0)
         return -1;
     ui->columns = (width - 4) / 8;
     ui->rows = (height - 22) / 16;
-    if (ui->columns > TINOS_GUI_COLS)
-        ui->columns = TINOS_GUI_COLS;
-    if (ui->rows > TINOS_GUI_ROWS)
-        ui->rows = TINOS_GUI_ROWS;
-    tinos_ui_clear(ui);
+    if (ui->columns > CIEL_GUI_COLS)
+        ui->columns = CIEL_GUI_COLS;
+    if (ui->rows > CIEL_GUI_ROWS)
+        ui->rows = CIEL_GUI_ROWS;
+    ciel_ui_clear(ui);
     return 0;
 }
 
-void tinos_ui_clear(tinos_ui_t *ui)
+void ciel_ui_clear(ciel_ui_t *ui)
 {
     memset(ui->cells, ' ', ui->columns * ui->rows);
     ui->x = ui->y = 0;
 }
 
-void tinos_ui_text(tinos_ui_t *ui, unsigned x, unsigned y, const char *text)
+void ciel_ui_text(ciel_ui_t *ui, unsigned x, unsigned y, const char *text)
 {
     if (y >= ui->rows || x >= ui->columns)
         return;
@@ -33,7 +33,7 @@ void tinos_ui_text(tinos_ui_t *ui, unsigned x, unsigned y, const char *text)
         ui->cells[y * ui->columns + x++] = *text++;
 }
 
-void tinos_ui_puts(tinos_ui_t *ui, const char *text)
+void ciel_ui_puts(ciel_ui_t *ui, const char *text)
 {
     for (; *text; text++) {
         if (*text == '\n' || ui->x == ui->columns) {
@@ -52,7 +52,7 @@ void tinos_ui_puts(tinos_ui_t *ui, const char *text)
     }
 }
 
-int tinos_ui_present(tinos_ui_t *ui)
+int ciel_ui_present(ciel_ui_t *ui)
 {
-    return tinos_gui_present(ui->handle, ui->cells, ui->columns, ui->rows);
+    return ciel_gui_present(ui->handle, ui->cells, ui->columns, ui->rows);
 }

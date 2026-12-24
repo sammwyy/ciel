@@ -2,9 +2,9 @@
  * single line text field.  Everything is drawn with the primitives in
  * gfx.c; icons come from the generated resources/icons atlas. */
 
-#include <tinos/gfx.h>
-#include <tinos/string.h>
-#include <tinos/ui.h>
+#include <ciel/gfx.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
 #include "icons_generated.h"
 
 /* Icons */
@@ -139,7 +139,7 @@ const char *widget_icon_resource(icon_t icon)
         [ICON_POWER] = "power",
         [ICON_RESTART] = "restart",
         [ICON_EDITOR] = "editor",
-        [ICON_TINOS] = "tinos",
+        [ICON_CIEL] = "ciel",
         [ICON_BACK] = "back",
         [ICON_FORWARD] = "forward",
         [ICON_UP] = "up",
@@ -188,26 +188,36 @@ void widget_icon(int x, int y, int size, icon_t icon)
 void widget_panel(rect_t r, color_t fill, color_t border)
 {
     gfx_fill_rect(r.x, r.y, r.w, r.h, fill);
-    gfx_bevel(r.x, r.y, r.w, r.h, COLOR_PANEL_LIGHT, COLOR_BORDER);
+    gfx_bevel(r.x + 1, r.y + 1, r.w - 2, r.h - 2, RGB(0xf8, 0xfa, 0xfe),
+              RGB(0xb4, 0xc4, 0xd9));
     gfx_rect(r.x, r.y, r.w, r.h, border);
 }
 
 void widget_input_frame(rect_t r)
 {
-    gfx_fill_rect(r.x, r.y, r.w, r.h, RGB(0xf4, 0xf3, 0xf6));
-    gfx_bevel(r.x, r.y, r.w, r.h, COLOR_BORDER, COLOR_PANEL_LIGHT);
+    gfx_fill_rect(r.x, r.y, r.w, r.h, RGB(0xff, 0xff, 0xff));
+    gfx_bevel(r.x + 1, r.y + 1, r.w - 2, r.h - 2, RGB(0xc2, 0xcf, 0xe0),
+              RGB(0xf2, 0xf6, 0xfc));
     gfx_rect(r.x, r.y, r.w, r.h, COLOR_BORDER);
 }
 
 void widget_button(rect_t r, const char *label, bool hot, bool pressed)
 {
-    color_t face = pressed ? COLOR_ACCENT_DARK
-                           : (hot ? COLOR_PANEL_LIGHT : COLOR_PANEL);
-    gfx_fill_rect(r.x, r.y, r.w, r.h, face);
-    gfx_bevel(r.x, r.y, r.w, r.h, pressed ? COLOR_BORDER : COLOR_PANEL_LIGHT,
-              pressed ? COLOR_PANEL_LIGHT : COLOR_BORDER);
-    gfx_rect(r.x, r.y, r.w, r.h, hot ? COLOR_ACCENT : COLOR_BORDER);
-    widget_text_centered(r, label, COLOR_TEXT);
+    if (pressed) {
+        gfx_gradient_v(r.x, r.y, r.w, r.h, RGB(0x4b, 0x76, 0xbe),
+                       RGB(0x36, 0x5c, 0xa2));
+    } else if (hot) {
+        gfx_gradient_v(r.x, r.y, r.w, r.h, RGB(0xfa, 0xfc, 0xff),
+                       RGB(0xd5, 0xe4, 0xf6));
+    } else {
+        gfx_gradient_v(r.x, r.y, r.w, r.h, RGB(0xf5, 0xf8, 0xfd),
+                       RGB(0xd0, 0xdc, 0xec));
+    }
+    gfx_hline(r.x + 1, r.y + 1, r.w - 2,
+              pressed ? RGB(0x2c, 0x4b, 0x86) : RGB(0xff, 0xff, 0xff));
+    gfx_rect(r.x, r.y, r.w, r.h, hot || pressed ? COLOR_ACCENT : COLOR_BORDER);
+    widget_text_centered(r, label,
+                         pressed ? RGB(0xff, 0xff, 0xff) : COLOR_TEXT);
 }
 
 void widget_button_icon(rect_t r, icon_t icon, const char *label, bool hot,

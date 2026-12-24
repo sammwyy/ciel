@@ -5,10 +5,10 @@
  * then low memory and the kernel image are reserved again.
  */
 
-#include <tinos/kernel.h>
-#include <tinos/mm.h>
-#include <tinos/spinlock.h>
-#include <tinos/string.h>
+#include <ciel/kernel.h>
+#include <ciel/mm.h>
+#include <ciel/spinlock.h>
+#include <ciel/string.h>
 
 #define MAX_FRAMES  (1u << 20) /* 4 GiB / 4 KiB */
 #define BITMAP_WORDS (MAX_FRAMES / 32)

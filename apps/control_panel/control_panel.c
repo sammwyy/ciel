@@ -2,16 +2,16 @@
  * public API, so each section owns its layout here and can grow independently
  * as more driver settings become available. */
 
-#include <tinos/arch.h>
-#include <tinos/audio.h>
-#include <tinos/bus.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/net.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
-#include <tinos/timer.h>
-#include <tinos/ui.h>
+#include <ciel/arch.h>
+#include <ciel/audio.h>
+#include <ciel/bus.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/net.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+#include <ciel/timer.h>
+#include <ciel/ui.h>
 
 #define PANEL_SIDEBAR_W 210
 #define PANEL_HEADER_H   54
@@ -40,7 +40,7 @@ static const panel_subcategory_t network_pages[] = {
 };
 static const panel_subcategory_t display_pages[] = {
     { "Resolution", "Screen mode and text scale", ICON_CHIP },
-    { "Appearance", "Desktop colours, gradients and wallpaper", ICON_TINOS },
+    { "Appearance", "Desktop colours, gradients and wallpaper", ICON_CIEL },
 };
 static const panel_subcategory_t sound_pages[] = {
     { "Output", "Audio device and playback settings", ICON_FILE },

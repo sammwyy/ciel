@@ -1,7 +1,7 @@
 /* Bounded pointer queue backed by counting semaphores. */
 
-#include <tinos/kernel.h>
-#include <tinos/queue.h>
+#include <ciel/kernel.h>
+#include <ciel/queue.h>
 
 void kqueue_init(kqueue_t *queue, void **storage, size_t capacity)
 {

@@ -1,10 +1,10 @@
 #include <stdint.h>
-#include <tinos/libc.h>
+#include <ciel/libc.h>
 
 int main(void)
 {
-    int handle = tinos_dlopen("libtinosbmp.so");
-    uint8_t *code = tinos_dlsym(handle, "tinos_bmp_decode");
+    int handle = ciel_dlopen("libcielbmp.so");
+    uint8_t *code = ciel_dlsym(handle, "ciel_bmp_decode");
     if (handle <= 0 || !code)
         return 1;
     *(volatile uint8_t *)code = 0xc3;

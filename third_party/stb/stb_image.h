@@ -585,8 +585,8 @@ STBIDEF int   stbi_zlib_decode_noheader_buffer(char *obuffer, int olen, const ch
 
 #include <stdarg.h>
 #include <stddef.h> // ptrdiff_t on osx
-#ifdef STBI_TINOS
-#include <tinos/string.h>
+#ifdef STBI_CIEL
+#include <ciel/string.h>
 #define INT_MAX 0x7fffffff
 #define INT_MIN (-INT_MAX - 1)
 #define UINT_MAX 0xffffffffU
@@ -652,8 +652,8 @@ typedef   signed short stbi__int16;
 typedef unsigned int   stbi__uint32;
 typedef   signed int   stbi__int32;
 #else
-#ifdef STBI_TINOS
-#include <tinos/types.h>
+#ifdef STBI_CIEL
+#include <ciel/types.h>
 #else
 #include <stdint.h>
 #endif

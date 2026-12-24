@@ -6,10 +6,10 @@
  * window manager.
  */
 
-#include <tinos/arch.h>
-#include <tinos/input.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
+#include <ciel/arch.h>
+#include <ciel/input.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
 
 #define PS2_DATA   0x60
 #define PS2_STATUS 0x64

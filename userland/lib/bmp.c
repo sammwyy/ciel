@@ -1,4 +1,4 @@
-#include <tinos/bmp.h>
+#include <ciel/bmp.h>
 
 #define BMP_MAX_WIDTH 320u
 #define BMP_MAX_HEIGHT 192u
@@ -14,7 +14,7 @@ static uint32_t le32(const uint8_t *bytes)
            ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
 }
 
-static int exact(tinos_bmp_reader_t read, void *context,
+static int exact(ciel_bmp_reader_t read, void *context,
                  uint8_t *bytes, unsigned length)
 {
     while (length) {
@@ -28,7 +28,7 @@ static int exact(tinos_bmp_reader_t read, void *context,
     return 0;
 }
 
-int tinos_bmp_decode(tinos_bmp_reader_t read, void *context,
+int ciel_bmp_decode(ciel_bmp_reader_t read, void *context,
                      uint32_t *pixels, unsigned capacity,
                      unsigned *width, unsigned *height)
 {

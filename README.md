@@ -1,4 +1,4 @@
-# TinOS
+# Ciel
 
 A small operating system for QEMU, written from scratch: its own 32-bit
 kernel, VGA graphics driver, window manager, in-memory filesystem and text
@@ -8,11 +8,11 @@ optional desktop with a taskbar and a start menu for ring-3 programs.
 It is not based on Linux and contains no Linux userspace: the bootloader
 uses BIOS services for disk and memory discovery, then enters the kernel,
 whose code is from this repository (plus libgcc's arithmetic helpers).
-TinOS also has a small, independently linked ELF32 userspace.
+Ciel also has a small, independently linked ELF32 userspace.
 
 ```
    +-----------------------------------------------------------+
-   |  TinOS BIOS loader  -->  kernel/main.c  (text mode)        |
+   |  Ciel BIOS loader  -->  kernel/main.c  (text mode)        |
    |                              |                             |
    |            gdt -> idt/pic -> pit/rtc -> pmm/heap ->        |
    |            keyboard/mouse -> ramfs -> pci -> vbe           |
@@ -31,11 +31,11 @@ TinOS also has a small, independently linked ELF32 userspace.
 ```sh
 sudo dnf install gcc binutils make nasm xorriso qemu-system-x86 \
                  libgcc.i686           # 32-bit libgcc for -m32 code
-make                                    # builds build/tinos.iso
+make                                    # builds build/ciel.iso
 make run                                # boots it in QEMU
 ```
 
-The first screen is the TinOS boot menu (3 seconds), then the text-mode boot log
+The first screen is the Ciel boot menu (3 seconds), then the text-mode boot log
 for about three seconds, then the desktop.
 
 Press Down twice and Enter in the boot menu to keep the VGA console and run
@@ -91,11 +91,12 @@ possibly `libgcc.i686` and `nasm`.
 
 | Command | Effect |
 |---------|--------|
-| `make` | build `build/tinos.elf` and `build/tinos.iso` |
-| `make run` | build and launch QEMU in a window (serial log to `build/tinos-serial.log`) |
+| `make` | build `build/ciel.elf` and `build/ciel.iso` |
+| `make run` | build and launch QEMU in a window (serial log to `build/ciel-serial.log`) |
 | `make run-serial` | launch with the kernel log on your terminal |
 | `make run-headless` | launch with no display (for the test driver) |
 | `make runvnc` | launch QEMU with the display served over VNC |
+| `make vncweb` | launch QEMU with password-protected VNC in a browser (`0.0.0.0:6080`, override `VNC_WEB_PORT`, `VNC_PASSWORD`, `VNC_WEB_HOST`) |
 | `make usb-image` | create or reuse a sparse 4 GiB FAT32 USB development image |
 | `make test` | build and run the host-side unit tests |
 | `make resources` | compile `resources/icons/*.bmp` into the generated icon atlas |
@@ -117,8 +118,8 @@ edited (`python3 tools/draw_icons.py resources/icons`).
 slightly smaller variant, or box-filters a larger one down, and blends the
 alpha edges. `widget_icon()` maps the legacy `icon_t` handles to names;
 `widget_icon_name(x, y, size, "name")` draws any icon. Ring-3 programs do not
-link a copy of the atlas: `tinos_canvas_icon()` fetches the pixels through
-`TINOS_SYS_ICON` and keeps a 16 KiB per-process cache.
+link a copy of the atlas: `ciel_canvas_icon()` fetches the pixels through
+`CIEL_SYS_ICON` and keeps a 16 KiB per-process cache.
 
 The current File Explorer opens the user's home directory, browses other
 directories, previews text and launches
@@ -138,14 +139,14 @@ restart, timeline seeking and system volume changes. Ogg/Vorbis decoding
 and richer playlist formats are not yet ported.
 
 Other ring-3 applications can play raw PCM through
-`libraries/libc/include/tinos/libc.h`:
-`tinos_pcm_open()` accepts a fixed-width `tinos_pcm_format_t` with a sample
+`libraries/libc/include/ciel/libc.h`:
+`ciel_pcm_open()` accepts a fixed-width `ciel_pcm_format_t` with a sample
 rate of 8-48 kHz, one or two channels, and 8 or 16 bits per sample.
 Samples are interleaved unsigned U8 or signed little-endian S16. Call
-`tinos_pcm_write(handle, buffer, frames)` with at most 256 frames per call;
+`ciel_pcm_write(handle, buffer, frames)` with at most 256 frames per call;
 it returns the number accepted and may return zero when the queue is full.
-`tinos_pcm_wait(handle, maximum_queued_frames)` blocks only that process
-until the queue reaches the threshold. Use `TINOS_AUDIO_DRAIN`, then wait
+`ciel_pcm_wait(handle, maximum_queued_frames)` blocks only that process
+until the queue reaches the threshold. Use `CIEL_AUDIO_DRAIN`, then wait
 with a zero threshold before closing the handle. The kernel converts mono
 and U8 input to stereo S16, owns the DMA buffer and releases the stream
 if the process exits or faults. This API currently provides playback only,
@@ -162,18 +163,18 @@ experiments can still be made with
 The exact QEMU invocation (also in `tools/run.sh`):
 
 ```sh
-qemu-system-i386 -cdrom build/tinos.iso -m 256 -vga std \
-                 -machine pc,pcspk-audiodev=tinos-audio \
-                 -audiodev driver=pipewire,id=tinos-audio \
-                 -device AC97,audiodev=tinos-audio \
+qemu-system-i386 -cdrom build/ciel.iso -m 256 -vga std \
+                 -machine pc,pcspk-audiodev=ciel-audio \
+                 -audiodev driver=pipewire,id=ciel-audio \
+                 -device AC97,audiodev=ciel-audio \
                  -boot order=d -rtc base=localtime \
-                 -drive file=build/tinos-usb.img,if=none,id=tinos-usb-disk,format=raw \
-                 -device piix3-usb-uhci,id=tinos-usb \
-                 -device usb-storage,bus=tinos-usb.0,drive=tinos-usb-disk \
-                 -serial file:build/tinos-serial.log
+                 -drive file=build/ciel-usb.img,if=none,id=ciel-usb-disk,format=raw \
+                 -device piix3-usb-uhci,id=ciel-usb \
+                 -device usb-storage,bus=ciel-usb.0,drive=ciel-usb-disk \
+                 -serial file:build/ciel-serial.log
 ```
 
-The run targets also attach `build/tinos-usb.img` through the emulated UHCI
+The run targets also attach `build/ciel-usb.img` through the emulated UHCI
 controller. The image is sparse, formatted as FAT32 on first use, and reused
 afterwards. Files placed in `build/usb-root/` are copied to its root:
 
@@ -187,23 +188,23 @@ Override the image and source directory with `USB_IMAGE` and `USB_SOURCE`.
 
 `-vga std` matters: the graphics driver programs the Bochs/QEMU **DISPI**
 registers of the standard VGA adapter. `-m 256` is a comfortable default;
-TinOS runs in far less.
+Ciel runs in far less.
 
 The default QEMU run uses an AC'97 device with the PipeWire audio backend, so
 `beep` is audible through the host sound server. Set `AUDIODEV`,
-for example to `driver=pa,id=tinos-audio` or `driver=none,id=tinos-audio`, when
+for example to `driver=pa,id=ciel-audio` or `driver=none,id=ciel-audio`, when
 another backend is required. Automated headless tests select `none` explicitly.
 The `doremi` shell command remains a blocking AC'97 hardware test. The
 current userspace Media Player handles standard PCM16 WAV files; the
 former kernel-side player is not installed.
 
-The TinOS boot menu has three selections (Down/Up, then Enter):
+The Ciel boot menu has three selections (Down/Up, then Enter):
 
-* **TinOS** - the normal desktop.
-* **TinOS (kernel self-test on serial)** - runs the in-kernel assertions over
+* **Ciel** - the normal desktop.
+* **Ciel (kernel self-test on serial)** - runs the in-kernel assertions over
   the heap, path handling, filesystem and shell before starting the desktop
   and prints the results to the serial port.
-* **TinOS (text console)** - stays on the VGA console until `desktop` is
+* **Ciel (text console)** - stays on the VGA console until `desktop` is
   requested.
 
 ## Controls
@@ -250,8 +251,8 @@ bar maximises, and dragging a maximised window restores it.
 Task Manager (`/apps/gui/taskmgr.elf`) samples once a second: a minute of
 CPU and memory history, every process with its state, mapped user memory and
 CPU share, and *End task* (or `Delete`) for any other process. It reads
-`TINOS_SYS_PROCLIST`, `TINOS_SYS_LOADINFO` and ends tasks with
-`TINOS_SYS_TERMINATE`; CPU load is measured from the ticks the kernel loop
+`CIEL_SYS_PROCLIST`, `CIEL_SYS_LOADINFO` and ends tasks with
+`CIEL_SYS_TERMINATE`; CPU load is measured from the ticks the kernel loop
 spends halted. Applications use `int 0x80` to open a window,
 submit bounded text-cell frames or tiled XRGB8888 surfaces, and block while
 awaiting keyboard/mouse/resize events. Terminal supports `ls`, `cd`, `pwd`,
@@ -274,16 +275,16 @@ It also reads/configures network addresses, tests connectivity on request,
 controls AC'97 volume/mute and switches wallpaper or supported display
 modes. Configuration requests accept fixed-size values, not app callbacks.
 
-`libraries/libc/include/tinos/widgets.h` provides a ring-3 UI toolkit:
+`libraries/libc/include/ciel/widgets.h` provides a ring-3 UI toolkit:
 column/row layouts, banners, panels, labels, editable fields, selectable
 lists and buttons. Row layouts stack vertically when their minimum widths
 do not fit. Widget actions and
 signal subscriptions run entirely in the owning process; a changed signal
-marks the view dirty, and `tinos_widget_flush()` paints it on demand.
+marks the view dirty, and `ciel_widget_flush()` paints it on demand.
 Colors come from the compositor's semantic system palette; an application
 can override its local palette without changing the system theme. A userspace
 canvas painter and a compact, generated copy of the original bitmap icons
-also let custom widgets keep the historical TinOS designs without running
+also let custom widgets keep the historical Ciel designs without running
 application drawing callbacks in ring 0. Explorer, Calculator, Editor, About,
 System Information, Control Panel, Image Viewer and Media Player now paint
 their old-style views through this toolkit; Terminal keeps its dark,
@@ -442,7 +443,7 @@ rm archive.txt
 
 ## Filesystem
 
-TinOS uses one hierarchical namespace. The canonical top-level layout is:
+Ciel uses one hierarchical namespace. The canonical top-level layout is:
 
 ```
 /
@@ -572,7 +573,7 @@ perspective; the in-memory filesystem remains writable for the session.
 
 ### Storage
 
-TinOS currently supports several block transports. ATA PIO is the simplest
+Ciel currently supports several block transports. ATA PIO is the simplest
 legacy path and uses polling with 28-bit LBA over 512-byte sectors. VirtIO-blk
 is available for virtual machines, and USB Mass Storage uses a polling UHCI
 host controller plus BOT/SCSI. All of them feed the same partition and
@@ -583,7 +584,7 @@ For example, a QEMU disk can be prepared and attached with:
 ```sh
 qemu-img create -f raw build/disk.img 64M
 mkfs.fat -F 16 build/disk.img
-qemu-system-i386 -cdrom build/tinos.iso \
+qemu-system-i386 -cdrom build/ciel.iso \
                  -drive file=build/disk.img,format=raw,if=ide,index=1
 ```
 
@@ -617,11 +618,11 @@ to the nearest surviving ancestor.
 | Applications | `userland/bin/`, `kernel/proc/`, `kernel/fs/tar.c` | ELF32 programs packed into the initrd and started in ring 3; `apps/` is an unbuilt porting reference |
 
 Each self-contained unit owns its own public headers under its own
-`include/tinos/` tree - `kernel/include/tinos/` for the kernel core (shared
+`include/ciel/` tree - `kernel/include/ciel/` for the kernel core (shared
 by everything, since `dev`/`fs`/`net`/`core` are tightly coupled),
-`desktop/include/tinos/` for the window manager API, and
-`libraries/image/include/tinos/` / `libraries/audio/include/tinos/` for the
-format codecs. `#include <tinos/...>` never changes when a file moves within
+`desktop/include/ciel/` for the window manager API, and
+`libraries/image/include/ciel/` / `libraries/audio/include/ciel/` for the
+format codecs. `#include <ciel/...>` never changes when a file moves within
 a unit; only that unit's `-I` flag would need to go if it were ever pulled
 out.
 
@@ -761,11 +762,11 @@ descriptors and path-based metadata. Writes are limited to
 64 KiB per file, the installed `/apps` tree is read-only to userspace,
 as are `/system` and read-only `/drive` mounts,
 and persistent disk writes, pipes and PTYs are not yet implemented.
-`tinos_rename()` (also moves paths) and `tinos_copy()` reject an existing
+`ciel_rename()` (also moves paths) and `ciel_copy()` reject an existing
 target instead of replacing it; copying is bounded to 128 nodes, 16
 levels and 256 KiB per operation to protect small machines. Read-only
 FAT-backed source files are copied in chunks without populating a full
-read cache. `tinos_seek()` implements absolute offsets on read-only
+read cache. `ciel_seek()` implements absolute offsets on read-only
 snapshot descriptors. The global settings `ioctl`s validate scalar values
 and copied structures but do not provide user accounts or per-app
 permissions yet.
@@ -777,9 +778,9 @@ a process. It accepts SysV `DT_HASH` and bounded GNU `DT_GNU_HASH` symbol
 tables, including libraries and executables linked with GNU hash alone.
 Library code can call into another `.so` and use its own private
 mutable state.
-Image Viewer and Media Player use `libtinosbmp.so` and `libtinoswav.so`
-for their userspace decoders. Programs can also call `tinos_dlopen()` and
-`tinos_dlsym()` with a library basename from `/apps/lib`. Up to twelve
+Image Viewer and Media Player use `libcielbmp.so` and `libcielwav.so`
+for their userspace decoders. Programs can also call `ciel_dlopen()` and
+`ciel_dlsym()` with a library basename from `/apps/lib`. Up to twelve
 shared objects receive page-aligned regions sized to their ELF load
 segments inside the 4 MiB i386 user address space. There is no 64 KiB
 per-library limit; the shared objects together must fit between the
@@ -792,26 +793,26 @@ private state across processes, dependency resolution, rejection of
 malformed relocation targets and missing dependencies, invalid GNU hash
 tables, and a ring-3 write to shared code.
 `DT_INIT` and
-`DT_INIT_ARRAY` constructors run in dependency order through the TinOS
-userspace startup or `tinos_dlopen()` wrapper, never inside the kernel.
-`tinos_dlclose()` releases a process's private library pages when neither
+`DT_INIT_ARRAY` constructors run in dependency order through the Ciel
+userspace startup or `ciel_dlopen()` wrapper, never inside the kernel.
+`ciel_dlclose()` releases a process's private library pages when neither
 an open handle nor a dependency needs them; reopening the library creates
 fresh writable state and runs its constructors again. Outstanding function
 pointers must not be called after the final close. The read-only code cache
 remains pinned globally for reuse. `DT_FINI` and `DT_FINI_ARRAY` destructors
 run in reverse dependency order in ring 3 on a clean return from `main`,
-`tinos_exit()` or `tinos_dlclose()`. A kill or fault releases resources
+`ciel_exit()` or `ciel_dlclose()`. A kill or fault releases resources
 without running untrusted cleanup code.
 ELF32 i386 TLS in a shared object has a private, bounded process block
 addressed through `%gs`. The loader supports initial-exec
 `R_386_TLS_TPOFF`, global-dynamic `R_386_TLS_DTPMOD32` and
 `R_386_TLS_DTPOFF32`, including imports from another `.so`. The freestanding
-`libtinosrt.so` supplies `___tls_get_addr` in ring 3. `dlsym` on exported
+`libcielrt.so` supplies `___tls_get_addr` in ring 3. `dlsym` on exported
 TLS variables returns a process-local pointer; reopening a library resets
 its TLS template without moving other loaded modules.
 Bounded `DT_VERSYM`, `DT_VERDEF` and `DT_VERNEED` metadata select the
-required library version for ELF relocations; `tinos_dlvsym()` selects an
-explicit version, while `tinos_dlsym()` chooses the default export.
+required library version for ELF relocations; `ciel_dlvsym()` selects an
+explicit version, while `ciel_dlsym()` chooses the default export.
 Malformed tables and unavailable versions fail the load.
 
 This is an initial ELF dynamic-linking subset, not a Linux/glibc loader:
@@ -821,11 +822,11 @@ per process and a single page for all modules. Multiple user threads,
 weak-version fallbacks, text relocations and lazy binding remain
 unsupported; their ELF
 requirements are rejected instead of running them incorrectly. Executables
-still use a fixed load address and TinOS startup code; the small shared-object
+still use a fixed load address and Ciel startup code; the small shared-object
 cache is pinned until reboot. `PT_INTERP`, Linux syscalls, glibc's thread,
 signal, memory-mapping and file-descriptor contracts are not implemented:
 these features make ELF linking more capable, but do not make unmodified
-glibc binaries runnable on TinOS.
+glibc binaries runnable on Ciel.
 
 ## Error handling
 
@@ -935,7 +936,7 @@ kernel/
   lib/           freestanding string and printf routines
   mm/            portable kernel heap (arch-specific page allocation and
                  paging live under arch/<ARCH>/)
-  include/tinos/  public headers for all of the above
+  include/ciel/  public headers for all of the above
 desktop/         window manager, widgets, icons, application registry,
                  taskbar/start menu/event loop
 userland/bin/    programs built against libc for ring 3

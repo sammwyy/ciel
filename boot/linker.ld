@@ -1,7 +1,7 @@
 /*
- * TinOS kernel linker script.
+ * Ciel kernel linker script.
  *
- * The kernel is linked at 1 MiB for the TinOS BIOS bootloader. Paging is
+ * The kernel is linked at 1 MiB for the Ciel BIOS bootloader. Paging is
  * disabled at entry, so link addresses are physical addresses.
  */
 

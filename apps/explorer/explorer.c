@@ -8,16 +8,16 @@
  * not on list entries.
  */
 
-#include <tinos/arch.h>
-#include <tinos/fs.h>
-#include <tinos/image.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/path.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
-#include <tinos/ui.h>
+#include <ciel/arch.h>
+#include <ciel/fs.h>
+#include <ciel/image.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/path.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
 
 #define TOOLBAR_H    28
 #define PATHBAR_H    24
@@ -417,7 +417,7 @@ static void do_toolbar_action(window_t *win, explorer_t *ex, int action)
         explorer_navigate(win, ex, "..");
         break;
     case BTN_HOME:
-        explorer_navigate(win, ex, TINOS_DEFAULT_HOME);
+        explorer_navigate(win, ex, CIEL_DEFAULT_HOME);
         break;
     case BTN_NEWDIR:
         begin_prompt(ex, MODE_NEW_DIR, "");
@@ -483,7 +483,7 @@ static void dotted_vline(int x, int y, int length, color_t color)
 static fs_node_t *explorer_home_node(void)
 {
     fs_node_t *home = NULL;
-    if (fs_resolve(fs_root(), TINOS_DEFAULT_HOME, &home) == FS_OK &&
+    if (fs_resolve(fs_root(), CIEL_DEFAULT_HOME, &home) == FS_OK &&
         home->type == FS_DIR)
         return home;
     return NULL;
@@ -509,7 +509,7 @@ static bool explorer_sidebar_click(window_t *win, explorer_t *ex, int ly)
     int y = list_top + 28;
     fs_node_t *home = explorer_home_node();
     if (ly >= y - 16 && ly < y + 4) {
-        explorer_navigate(win, ex, TINOS_DEFAULT_HOME);
+        explorer_navigate(win, ex, CIEL_DEFAULT_HOME);
         return true;
     }
     if (home) {
@@ -1029,7 +1029,7 @@ static void explorer_on_open(window_t *win, const char *arg)
     }
     win->priv      = ex;
     ex->hot_button = -1;
-    path_normalize(arg && arg[0] ? arg : TINOS_DEFAULT_HOME, ex->cwd,
+    path_normalize(arg && arg[0] ? arg : CIEL_DEFAULT_HOME, ex->cwd,
                    sizeof(ex->cwd));
 
     fs_node_t *node = NULL;

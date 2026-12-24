@@ -1,11 +1,11 @@
-#include <tinos/arch.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/mm.h>
-#include <tinos/process.h>
-#include <tinos/string.h>
-#include <tinos/ui.h>
-#include <tinos/user_window.h>
+#include <ciel/arch.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/mm.h>
+#include <ciel/process.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
+#include <ciel/user_window.h>
 
 #define GUI_QUEUE 64
 #define GUI_CONSOLE_BUFFER 4096
@@ -14,9 +14,9 @@
 typedef struct {
     uint32_t pid;
     window_t *window;
-    char cells[TINOS_GUI_TEXT_SIZE];
+    char cells[CIEL_GUI_TEXT_SIZE];
     size_t columns, rows;
-    tinos_gui_event_t events[GUI_QUEUE];
+    ciel_gui_event_t events[GUI_QUEUE];
     unsigned head, tail;
     char console[GUI_CONSOLE_BUFFER];
     unsigned console_head, console_tail;
@@ -51,19 +51,19 @@ uint32_t desktop_user_window_pid(const struct window *window)
     return 0;
 }
 
-static void enqueue(gui_client_t *client, tinos_gui_event_t event)
+static void enqueue(gui_client_t *client, ciel_gui_event_t event)
 {
-    if (event.type == TINOS_GUI_TIMER) {
+    if (event.type == CIEL_GUI_TIMER) {
         for (unsigned i = client->head; i != client->tail;
              i = (i + 1) % GUI_QUEUE)
-            if (client->events[i].type == TINOS_GUI_TIMER)
+            if (client->events[i].type == CIEL_GUI_TIMER)
                 return;
     }
-    if (event.type == TINOS_GUI_MOUSE && !event.code &&
+    if (event.type == CIEL_GUI_MOUSE && !event.code &&
         !(event.mods >> 8) && !(int32_t)event.ch &&
         client->head != client->tail) {
         unsigned last = (client->tail + GUI_QUEUE - 1) % GUI_QUEUE;
-        if (client->events[last].type == TINOS_GUI_MOUSE &&
+        if (client->events[last].type == CIEL_GUI_MOUSE &&
             !client->events[last].code &&
             !(client->events[last].mods >> 8)) {
             client->events[last] = event;
@@ -72,8 +72,8 @@ static void enqueue(gui_client_t *client, tinos_gui_event_t event)
     }
     unsigned next = (client->tail + 1) % GUI_QUEUE;
     if (next == client->head) {
-        if (event.type == TINOS_GUI_TIMER ||
-            (event.type == TINOS_GUI_MOUSE && !event.code &&
+        if (event.type == CIEL_GUI_TIMER ||
+            (event.type == CIEL_GUI_MOUSE && !event.code &&
              !(event.mods >> 8)))
             return;
         client->head = (client->head + 1) % GUI_QUEUE;
@@ -105,7 +105,7 @@ static void user_draw(window_t *window, rect_t area)
                        client->pixels, client->pixel_width, client->pixel_height);
     for (size_t row = 0; row < client->rows && (int)(row + 1) * FONT_H <= area.h;
          row++) {
-        char line[TINOS_GUI_COLS + 1];
+        char line[CIEL_GUI_COLS + 1];
         size_t columns = MIN(client->columns, (size_t)area.w / FONT_W);
         for (size_t col = 0; col < columns; col++) {
             unsigned char c = client->cells[row * client->columns + col];
@@ -119,8 +119,8 @@ static void user_draw(window_t *window, rect_t area)
 static bool user_key(window_t *window, const key_event_t *key)
 {
     gui_client_t *client = window->priv;
-    enqueue(client, (tinos_gui_event_t){
-        .type = TINOS_GUI_KEY, .code = key->code, .ch = (uint8_t)key->ch,
+    enqueue(client, (ciel_gui_event_t){
+        .type = CIEL_GUI_KEY, .code = key->code, .ch = (uint8_t)key->ch,
         .mods = key->mods,
     });
     return true;
@@ -130,8 +130,8 @@ static bool user_mouse(window_t *window, const mouse_event_t *mouse, int x, int 
 {
     if (mouse->pressed || mouse->released || mouse->wheel ||
         (mouse->moved && (mouse->buttons & MOUSE_LEFT)))
-        enqueue(window->priv, (tinos_gui_event_t){
-            .type = TINOS_GUI_MOUSE, .code = mouse->pressed,
+        enqueue(window->priv, (ciel_gui_event_t){
+            .type = CIEL_GUI_MOUSE, .code = mouse->pressed,
             .mods = mouse->buttons | (mouse->released << 8),
             .ch = (uint32_t)mouse->wheel, .x = x, .y = y,
         });
@@ -140,8 +140,8 @@ static bool user_mouse(window_t *window, const mouse_event_t *mouse, int x, int 
 
 static void user_resize(window_t *window, rect_t area)
 {
-    enqueue(window->priv, (tinos_gui_event_t){
-        .type = TINOS_GUI_RESIZE, .x = area.w / FONT_W,
+    enqueue(window->priv, (ciel_gui_event_t){
+        .type = CIEL_GUI_RESIZE, .x = area.w / FONT_W,
         .y = area.h / FONT_H,
     });
 }
@@ -152,7 +152,7 @@ static bool user_tick(window_t *window)
     uint64_t now = timer_ticks();
     if (client->timer_interval && now >= client->next_timer) {
         client->next_timer = now + client->timer_interval;
-        enqueue(client, (tinos_gui_event_t){ .type = TINOS_GUI_TIMER });
+        enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_TIMER });
     }
     return false;
 }
@@ -168,7 +168,7 @@ static void user_close(window_t *window)
     kfree(client->surface);
     client->surface = NULL;
     client->head = client->tail = 0;
-    enqueue(client, (tinos_gui_event_t){ .type = TINOS_GUI_CLOSE });
+    enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_CLOSE });
 }
 
 static const app_class_t user_class = {
@@ -218,9 +218,9 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
 {
     gui_client_t *client = client_for(pid);
     if (handle != 1 || !client || !client->window ||
-        !columns || columns > TINOS_GUI_COLS ||
-        !length || length > TINOS_GUI_TEXT_SIZE ||
-        length % columns || length / columns > TINOS_GUI_ROWS)
+        !columns || columns > CIEL_GUI_COLS ||
+        !length || length > CIEL_GUI_TEXT_SIZE ||
+        length % columns || length / columns > CIEL_GUI_ROWS)
         return -1;
     memcpy(client->cells, cells, length);
     client->columns = columns;
@@ -229,7 +229,7 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
     return 0;
 }
 
-int desktop_user_window_next(uint32_t pid, int handle, tinos_gui_event_t *event)
+int desktop_user_window_next(uint32_t pid, int handle, ciel_gui_event_t *event)
 {
     gui_client_t *client = client_for(pid);
     if (handle != 1 || !client)
@@ -266,7 +266,7 @@ void desktop_user_window_release(uint32_t pid)
 }
 
 int desktop_user_window_size(uint32_t pid, int handle,
-                             tinos_gui_size_t *size)
+                             ciel_gui_size_t *size)
 {
     gui_client_t *client = client_for(pid);
     if (!size || handle != 1 || !client || !client->window)
@@ -283,8 +283,8 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
     gui_client_t *client = client_for(pid);
     if (handle != 1 || !client || !client->window ||
         !width || !height ||
-        width > TINOS_GUI_SURFACE_MAX_WIDTH ||
-        height > TINOS_GUI_SURFACE_MAX_HEIGHT)
+        width > CIEL_GUI_SURFACE_MAX_WIDTH ||
+        height > CIEL_GUI_SURFACE_MAX_HEIGHT)
         return -1;
     rect_t area = wm_client_rect(client->window);
     if (width > (uint32_t)area.w || height > (uint32_t)area.h)
@@ -320,15 +320,15 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
 }
 
 int desktop_user_window_surface_tile(uint32_t pid,
-                                     const tinos_gui_tile_t *tile,
+                                     const ciel_gui_tile_t *tile,
                                      const uint32_t *pixels)
 {
     gui_client_t *client = client_for(pid);
     if (!tile || !pixels || tile->handle != 1 || !client ||
         !client->window || !client->surface ||
         !tile->width || !tile->height ||
-        tile->width > TINOS_GUI_TILE_MAX_WIDTH ||
-        tile->height > TINOS_GUI_TILE_MAX_HEIGHT ||
+        tile->width > CIEL_GUI_TILE_MAX_WIDTH ||
+        tile->height > CIEL_GUI_TILE_MAX_HEIGHT ||
         tile->x >= client->surface_width ||
         tile->y >= client->surface_height ||
         tile->width > client->surface_width - tile->x ||
@@ -362,9 +362,9 @@ int desktop_user_window_surface_update(uint32_t pid, int handle,
     return 0;
 }
 
-void desktop_user_window_theme(tinos_gui_theme_t *theme)
+void desktop_user_window_theme(ciel_gui_theme_t *theme)
 {
-    *theme = (tinos_gui_theme_t){
+    *theme = (ciel_gui_theme_t){
         .revision = 2,
         .background = COLOR_WINDOW_BG, .surface = COLOR_PANEL_LIGHT,
         .foreground = COLOR_TEXT, .muted = COLOR_TEXT_DIM,
@@ -384,7 +384,7 @@ int desktop_user_window_blit(uint32_t pid, int handle, const uint32_t *pixels,
 {
     gui_client_t *client = client_for(pid);
     if (handle != 1 || !client || !client->window || !width || !height ||
-        width > TINOS_GUI_IMAGE_WIDTH || height > TINOS_GUI_IMAGE_HEIGHT)
+        width > CIEL_GUI_IMAGE_WIDTH || height > CIEL_GUI_IMAGE_HEIGHT)
         return -1;
     if (width != client->pixel_width || height != client->pixel_height) {
         uint32_t *replacement = kmalloc((size_t)width * height * sizeof(uint32_t));
@@ -436,7 +436,7 @@ int desktop_user_window_console_write(uint32_t pid, const char *data,
         client->console_tail = next;
     }
     if (empty && written)
-        enqueue(client, (tinos_gui_event_t){ .type = TINOS_GUI_OUTPUT });
+        enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_OUTPUT });
     return (int)written;
 }
 
@@ -460,7 +460,7 @@ void desktop_user_window_child_exit(uint32_t pid, uint32_t child, int status)
 {
     gui_client_t *client = client_for(pid);
     if (client && client->window)
-        enqueue(client, (tinos_gui_event_t){
-            .type = TINOS_GUI_CHILD_EXIT, .code = child, .x = status,
+        enqueue(client, (ciel_gui_event_t){
+            .type = CIEL_GUI_CHILD_EXIT, .code = child, .x = status,
         });
 }

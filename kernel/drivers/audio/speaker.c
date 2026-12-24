@@ -1,6 +1,6 @@
-#include <tinos/arch.h>
-#include <tinos/io.h>
-#include <tinos/speaker.h>
+#include <ciel/arch.h>
+#include <ciel/io.h>
+#include <ciel/speaker.h>
 
 #define PIT_CHANNEL2 0x42
 #define PIT_COMMAND  0x43

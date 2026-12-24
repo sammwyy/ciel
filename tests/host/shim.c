@@ -7,12 +7,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <tinos/fs.h>
-#include <tinos/audio.h>
-#include <tinos/heap.h>
-#include <tinos/speaker.h>
-#include <tinos/net.h>
-#include <tinos/sh.h>
+#include <ciel/fs.h>
+#include <ciel/audio.h>
+#include <ciel/heap.h>
+#include <ciel/speaker.h>
+#include <ciel/net.h>
+#include <ciel/sh.h>
 
 /* Heap */
 
@@ -82,7 +82,7 @@ void klog(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    if (getenv("TINOS_TEST_VERBOSE"))
+    if (getenv("CIEL_TEST_VERBOSE"))
         vfprintf(stderr, fmt, ap);
     va_end(ap);
 }

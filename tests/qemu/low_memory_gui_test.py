@@ -5,15 +5,15 @@ import argparse
 import os
 import time
 
-from qemu_test import Screen, Tinos, menu_launch
+from qemu_test import Screen, Ciel, menu_launch
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/tinos.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
     args = parser.parse_args()
 
-    vm = Tinos(args.iso, mem=8, verbose=False)
+    vm = Ciel(args.iso, mem=8, verbose=False)
     try:
         vm.start()
         assert vm.wait_for_serial("desktop starting", timeout=30), vm.serial()

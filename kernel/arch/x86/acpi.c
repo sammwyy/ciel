@@ -1,9 +1,9 @@
 /* RSDP -> RSDT/XSDT -> MADT walk. Paging is identity-mapped, so every
  * physical address ACPI hands us is already a valid pointer. */
 
-#include <tinos/acpi.h>
-#include <tinos/kernel.h>
-#include <tinos/string.h>
+#include <ciel/acpi.h>
+#include <ciel/kernel.h>
+#include <ciel/string.h>
 
 typedef struct PACKED {
     char     sig[8]; /* "RSD PTR " */

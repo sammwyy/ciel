@@ -4,10 +4,10 @@
  * /apps/gui/<app>.app manifest supplies its display name, menu category,
  * icon and summary as `key=value` lines; without one the name is derived
  * from the file name. Entries are kept sorted by category, then name. */
-#include <tinos/fs.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
-#include <tinos/ui.h>
+#include <ciel/fs.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
 
 #define REGISTRY_CAPACITY 16
 #define GUI_DIR "/apps/gui/"

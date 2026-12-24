@@ -1,16 +1,16 @@
-#include <tinos/audio.h>
-#include <tinos/arch.h>
-#include <tinos/codec.h>
-#include <tinos/fs.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/printf.h>
-#include <tinos/spinlock.h>
-#include <tinos/string.h>
-#include <tinos/thread.h>
-#include <tinos/ui.h>
+#include <ciel/audio.h>
+#include <ciel/arch.h>
+#include <ciel/codec.h>
+#include <ciel/fs.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/printf.h>
+#include <ciel/spinlock.h>
+#include <ciel/string.h>
+#include <ciel/thread.h>
+#include <ciel/ui.h>
 
 #define PLAYER_MAX_TRACKS 64
 #define PLAYER_PATH_MAX  FS_PATH_MAX

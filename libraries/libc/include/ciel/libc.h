@@ -1,0 +1,67 @@
+/* Minimal userspace I/O API. No kernel-private types cross this boundary. */
+#ifndef CIEL_LIBC_H
+#define CIEL_LIBC_H
+
+#include <ciel/desktop.h>
+#include <ciel/audio.h>
+#include <ciel/settings.h>
+#include <ciel/syscall.h>
+
+int ciel_open(const char *path);
+int ciel_open_flags(const char *path, unsigned flags);
+int ciel_mkdir(const char *path);
+int ciel_unlink(const char *path);
+/* No-overwrite path operations; return -1 when the target already exists. */
+int ciel_rename(const char *source, const char *destination);
+int ciel_copy(const char *source, const char *destination);
+int ciel_clipboard_set(const void *data, unsigned length, unsigned kind);
+int ciel_clipboard_get(void *data, unsigned capacity, unsigned *kind);
+int ciel_close(int fd);
+int ciel_read(int fd, void *buffer, unsigned length);
+/* Absolute SEEK_SET on an open read-only file descriptor. */
+int ciel_seek(int fd, unsigned offset);
+int ciel_write(int fd, const void *buffer, unsigned length);
+int ciel_spawn(const char *path, unsigned argc, const char *const argv[]);
+int ciel_wait(int pid, int *status);
+int ciel_getpid(void);
+int ciel_readdir(const char *path, unsigned index, ciel_dirent_t *entry);
+int ciel_stat(const char *path, ciel_dirent_t *entry);
+int ciel_sysinfo(ciel_system_info_t *info);
+int ciel_ioctl(int fd, unsigned request, unsigned value);
+int ciel_gui_open(const char *title, unsigned width, unsigned height);
+int ciel_gui_present(int handle, const char *cells, unsigned columns,
+                      unsigned rows);
+int ciel_gui_event(int handle, ciel_gui_event_t *event);
+int ciel_gui_close(int handle);
+int ciel_gui_blit(int handle, const uint32_t *pixels,
+                   unsigned width, unsigned height);
+int ciel_gui_timer(int handle, unsigned interval_ms);
+int ciel_gui_surface_size(int handle, ciel_gui_size_t *size);
+int ciel_gui_surface_config(int handle, unsigned width, unsigned height);
+int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
+                           unsigned width, unsigned height,
+                           const uint32_t *pixels);
+int ciel_gui_surface_update(int handle, unsigned commit);
+int ciel_gui_theme(ciel_gui_theme_t *theme);
+/* Copy a system icon, rendered at size x size, as ARGB words. */
+int ciel_icon(const char *name, unsigned size, uint32_t *pixels);
+int ciel_proclist(unsigned index, ciel_process_info_t *info);
+int ciel_terminate(int pid);
+int ciel_loadinfo(ciel_load_info_t *info);
+int ciel_audio_open(unsigned sample_rate);
+int ciel_audio_write(int handle, const int16_t *samples, unsigned frames);
+int ciel_audio_control(int handle, unsigned command);
+int ciel_pcm_open(const ciel_pcm_format_t *format);
+int ciel_pcm_write(int handle, const void *data, unsigned frames);
+int ciel_pcm_wait(int handle, unsigned maximum_queued_frames);
+int ciel_dlopen(const char *name);
+int ciel_dlclose(int handle);
+void *ciel_dlsym(int handle, const char *symbol);
+void *ciel_dlvsym(int handle, const char *symbol, const char *version);
+int ciel_gui_console_attach(int handle);
+int ciel_gui_console_read(int handle, char *buffer, unsigned length);
+int ciel_tty_send(int child_pid, char ch);
+int ciel_kill(int child_pid);
+__attribute__((noreturn)) void ciel_exit(int status);
+
+#endif /* CIEL_LIBC_H */

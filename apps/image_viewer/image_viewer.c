@@ -1,12 +1,12 @@
-#include <tinos/fs.h>
-#include <tinos/heap.h>
-#include <tinos/image.h>
-#include <tinos/io.h>
-#include <tinos/printf.h>
-#include <tinos/spinlock.h>
-#include <tinos/string.h>
-#include <tinos/thread.h>
-#include <tinos/ui.h>
+#include <ciel/fs.h>
+#include <ciel/heap.h>
+#include <ciel/image.h>
+#include <ciel/io.h>
+#include <ciel/printf.h>
+#include <ciel/spinlock.h>
+#include <ciel/string.h>
+#include <ciel/thread.h>
+#include <ciel/ui.h>
 
 typedef struct {
     image_t image;

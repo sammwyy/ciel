@@ -8,13 +8,13 @@
  * of being fixed at boot.
  */
 
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/mm.h>
-#include <tinos/spinlock.h>
-#include <tinos/string.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/mm.h>
+#include <ciel/spinlock.h>
+#include <ciel/string.h>
 
-#define HEAP_MAGIC      0x4E4F5641u /* "TINOS" */
+#define HEAP_MAGIC      0x4E4F5641u /* "CIEL" */
 #define HEAP_ALIGN      8u
 #define ARENA_MIN_PAGES 64u         /* 256 KiB minimum growth increment */
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Launch TinOS in QEMU.
+# Launch Ciel in QEMU.
 #
-#   tools/run.sh                 graphical window, serial log to tinos-serial.log
+#   tools/run.sh                 graphical window, serial log to ciel-serial.log
 #   tools/run.sh --serial-stdio  serial log multiplexed onto the terminal
 #   tools/run.sh --headless      no display (used by the automated tests)
 #   tools/run.sh --vnc           no local window, serve the display over VNC
@@ -12,12 +12,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-ISO=${ISO:-build/tinos.iso}
+ISO=${ISO:-build/ciel.iso}
 MEM=${MEM:-256}
 QEMU=${QEMU:-qemu-system-i386}
-USB_IMAGE=${USB_IMAGE:-build/tinos-usb.img}
+USB_IMAGE=${USB_IMAGE:-build/ciel-usb.img}
 USB_SOURCE=${USB_SOURCE:-build/usb-root}
-AUDIODEV=${AUDIODEV:-driver=pipewire,id=tinos-audio}
+AUDIODEV=${AUDIODEV:-driver=pipewire,id=ciel-audio}
 
 if [[ ! -f $ISO ]]; then
     echo "$ISO not found - run 'make' first" >&2
@@ -27,27 +27,27 @@ fi
 USB_IMAGE="$USB_IMAGE" USB_SOURCE="$USB_SOURCE" tools/make_usb_image.sh
 
 # -vga std selects the Bochs-compatible adapter whose DISPI registers the
-# TinOS graphics driver programs.  -rtc base=localtime makes the taskbar
+# Ciel graphics driver programs.  -rtc base=localtime makes the taskbar
 # clock agree with the host.
 args=(
     -cdrom "$ISO"
     -boot order=d
     -m "$MEM"
     -vga std
-    -machine "pc,pcspk-audiodev=tinos-audio"
+    -machine "pc,pcspk-audiodev=ciel-audio"
     -rtc base=localtime
-    -name "TinOS"
+    -name "Ciel"
     -audiodev "$AUDIODEV"
-    -device AC97,audiodev=tinos-audio
-    -netdev user,id=tinosnet
-    -device e1000,netdev=tinosnet
-    -drive "file=$USB_IMAGE,if=none,id=tinos-usb-disk,format=raw"
-    -device piix3-usb-uhci,id=tinos-usb
-    -device usb-storage,bus=tinos-usb.0,drive=tinos-usb-disk
+    -device AC97,audiodev=ciel-audio
+    -netdev user,id=cielnet
+    -device e1000,netdev=cielnet
+    -drive "file=$USB_IMAGE,if=none,id=ciel-usb-disk,format=raw"
+    -device piix3-usb-uhci,id=ciel-usb
+    -device usb-storage,bus=ciel-usb.0,drive=ciel-usb-disk
 )
 
 display="default"
-serial="file:build/tinos-serial.log"
+serial="file:build/ciel-serial.log"
 
 for arg in "$@"; do
     case "$arg" in

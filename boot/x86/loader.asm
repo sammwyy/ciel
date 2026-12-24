@@ -13,7 +13,7 @@ org 0x7c00
 %define BOOT_MAX_MAP    128
 %define BOUNCE_SEGMENT  0x1000
 %define BOUNCE_ADDRESS  0x10000
-%define TINOS_MAGIC     0x54494e4f
+%define CIEL_MAGIC     0x4349454c
 
     jmp 0:entry
     times 8-($-$$) db 0
@@ -382,12 +382,12 @@ drive: db 0
 selection: db 0
 read_count: dw 0
 remaining: dw 0
-message: db 13, 10, 'TinOS boot: Enter=boot, Down=select (0 OS, 1 tests, 2 text)', 13, 10, 0
+message: db 13, 10, 'Ciel boot: Enter=boot, Down=select (0 OS, 1 tests, 2 text)', 13, 10, 0
 mode_desktop: db '  > Desktop', 13, 10, 0
 mode_selftest: db '  > Kernel self-test', 13, 10, 0
 mode_text: db '  > Text console', 13, 10, 0
-error_message: db 13, 10, 'TinOS boot: BIOS disk/memory error', 13, 10, 0
-text_command: db 'tinos.mode=text', 0
+error_message: db 13, 10, 'Ciel boot: BIOS disk/memory error', 13, 10, 0
+text_command: db 'ciel.mode=text', 0
 selftest_command: db 'selftest', 0
 
 bits 32
@@ -403,7 +403,7 @@ protected_entry:
     mov ecx, BSS_END - BSS_START
     xor eax, eax
     rep stosb
-    mov eax, TINOS_MAGIC
+    mov eax, CIEL_MAGIC
     mov ebx, BOOT_INFO
     mov edx, KERNEL_ENTRY
     jmp edx

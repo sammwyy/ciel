@@ -93,7 +93,7 @@ irq\num:
 /*
  * Common trampoline.  Stack on entry (low -> high):
  *   [esp+0] vector, [esp+4] error code, then EIP/CS/EFLAGS from the CPU.
- * The layout produced below must match regs_t in <tinos/arch.h>.
+ * The layout produced below must match regs_t in <ciel/arch.h>.
  */
 .extern isr_dispatch
 .type isr_common, @function

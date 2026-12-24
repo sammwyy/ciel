@@ -1,11 +1,11 @@
-extern __thread unsigned tinos_gd_counter;
+extern __thread unsigned ciel_gd_counter;
 
-unsigned tinos_gd_consumer_next(void)
+unsigned ciel_gd_consumer_next(void)
 {
-    return ++tinos_gd_counter;
+    return ++ciel_gd_counter;
 }
 
-unsigned *tinos_gd_consumer_pointer(void)
+unsigned *ciel_gd_consumer_pointer(void)
 {
-    return &tinos_gd_counter;
+    return &ciel_gd_counter;
 }

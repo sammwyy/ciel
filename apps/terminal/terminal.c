@@ -6,18 +6,18 @@
  * carried out here.
  */
 
-#include <tinos/arch.h>
-#include <tinos/desktop.h>
-#include <tinos/fs.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/net.h>
-#include <tinos/path.h>
-#include <tinos/printf.h>
-#include <tinos/sh.h>
-#include <tinos/string.h>
-#include <tinos/ui.h>
+#include <ciel/arch.h>
+#include <ciel/desktop.h>
+#include <ciel/fs.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/net.h>
+#include <ciel/path.h>
+#include <ciel/printf.h>
+#include <ciel/sh.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
 
 #define INPUT_MAX      512
 #define PADDING        6
@@ -115,7 +115,7 @@ static void term_clear(terminal_t *t)
 
 static void term_prompt_text(terminal_t *t, char *buf, size_t size)
 {
-    ksnprintf(buf, size, "tinos:%s$ ", shell_cwd(t->shell));
+    ksnprintf(buf, size, "ciel:%s$ ", shell_cwd(t->shell));
 }
 
 static void term_update_title(window_t *win, terminal_t *t)
@@ -180,7 +180,7 @@ static void term_run(window_t *win, terminal_t *t)
         launch_named("Text Editor", arg);
         break;
     case SH_REQ_ABOUT:
-        launch_named("About TinOS", NULL);
+        launch_named("About Ciel", NULL);
         break;
     case SH_REQ_SYSINFO:
         launch_named("System Information", NULL);
@@ -295,15 +295,15 @@ static void terminal_on_open(window_t *win, const char *arg)
     rect_t client = wm_client_rect(win);
     t->cols       = (client.w - 2 * PADDING) / FONT_W;
     t->rows       = (client.h - 2 * PADDING) / FONT_H;
-    t->shell      = shell_create(arg && arg[0] ? arg : TINOS_DEFAULT_HOME);
+    t->shell      = shell_create(arg && arg[0] ? arg : CIEL_DEFAULT_HOME);
     if (!t->shell) {
         klog("[term] could not create a shell\n");
         return;
     }
     t->history_pos = 0;
 
-    term_printf(t, "%s %s - type 'help' for the list of commands", TINOS_NAME,
-                TINOS_VERSION);
+    term_printf(t, "%s %s - type 'help' for the list of commands", CIEL_NAME,
+                CIEL_VERSION);
     term_printf(t, "");
     term_update_title(win, t);
     term_scroll_to_bottom(t);
@@ -396,7 +396,7 @@ static bool terminal_on_key(window_t *win, const key_event_t *ev)
             return true;
         case 'c':
         case 'C':
-            term_printf(t, "tinos:%s$ %s^C", shell_cwd(t->shell), t->input);
+            term_printf(t, "ciel:%s$ %s^C", shell_cwd(t->shell), t->input);
             term_set_input(t, "");
             term_scroll_to_bottom(t);
             wm_invalidate(win);

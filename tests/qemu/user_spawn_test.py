@@ -4,7 +4,7 @@
 import argparse
 import time
 
-from qemu_test import Tinos
+from qemu_test import Ciel
 
 
 def wait_count(vm, marker, count, timeout=15):
@@ -16,11 +16,11 @@ def wait_count(vm, marker, count, timeout=15):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/tinos.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
     parser.add_argument("--mem", type=int, default=16)
     args = parser.parse_args()
 
-    vm = Tinos(args.iso, mem=args.mem, verbose=False)
+    vm = Ciel(args.iso, mem=args.mem, verbose=False)
     try:
         vm.start()
         vm.key("down")

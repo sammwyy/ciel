@@ -1,12 +1,12 @@
 /* printf-style formatting and a handful of string helpers.
  *
  * Shared between the kernel and the host test harness, so it must not touch
- * anything but <tinos/string.h> and the heap interface.
+ * anything but <ciel/string.h> and the heap interface.
  */
 
-#include <tinos/heap.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
+#include <ciel/heap.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
 
 typedef struct {
     char  *buf;

@@ -7,11 +7,11 @@
  * stage into a stream that becomes the next stage's input.
  */
 
-#include <tinos/heap.h>
-#include <tinos/path.h>
-#include <tinos/printf.h>
-#include <tinos/sh.h>
-#include <tinos/string.h>
+#include <ciel/heap.h>
+#include <ciel/path.h>
+#include <ciel/printf.h>
+#include <ciel/sh.h>
+#include <ciel/string.h>
 
 struct shell {
     char         cwd[FS_PATH_MAX];
@@ -154,7 +154,7 @@ static int run_stage(shell_t *sh, sh_command_t *cmd, stream_t *in,
 {
     const sh_command_def_t *def = sh_find_command(cmd->argv[0]);
     if (!def) {
-        stream_printf(err, "tinos: %s: command not found\n", cmd->argv[0]);
+        stream_printf(err, "ciel: %s: command not found\n", cmd->argv[0]);
         stream_puts(err, "      type 'help' to list the built-in commands\n");
         return 127;
     }
@@ -204,7 +204,7 @@ static int run_pipeline(shell_t *sh, sh_segment_t *segment, stream_t *out)
                 shell_cwd_node(sh), cmd->redirect_path, pipe_out.data,
                 pipe_out.size, cmd->redirect == SH_REDIR_APPEND);
             if (r != FS_OK) {
-                stream_printf(out, "tinos: %s: %s\n", cmd->redirect_path,
+                stream_printf(out, "ciel: %s: %s\n", cmd->redirect_path,
                               fs_strerror(r));
                 status = 1;
             }
@@ -230,7 +230,7 @@ int shell_execute(shell_t *sh, const char *input, stream_t *out)
 
     sh_line_t line;
     if (!sh_parse(input, &line)) {
-        stream_printf(out, "tinos: %s\n", line.error);
+        stream_printf(out, "ciel: %s\n", line.error);
         sh_line_free(&line);
         sh->last_status = 2;
         return 2;

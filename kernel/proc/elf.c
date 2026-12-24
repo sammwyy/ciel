@@ -1,8 +1,8 @@
-#include <tinos/elf.h>
-#include <tinos/kernel.h>
-#include <tinos/string.h>
-#ifndef TINOS_HOST
-#include <tinos/user_vm.h>
+#include <ciel/elf.h>
+#include <ciel/kernel.h>
+#include <ciel/string.h>
+#ifndef CIEL_HOST
+#include <ciel/user_vm.h>
 #endif
 
 #define EI_NIDENT   16
@@ -126,7 +126,7 @@ bool elf_load(const void *image, size_t image_size, uintptr_t region_base,
     return true;
 }
 
-#ifndef TINOS_HOST
+#ifndef CIEL_HOST
 bool elf_user_load(const void *image, size_t image_size,
                    bool (*map)(void *ctx, uintptr_t page), void *ctx,
                    void (*protect)(void *ctx, uintptr_t page),

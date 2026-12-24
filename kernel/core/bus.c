@@ -1,5 +1,5 @@
-#include <tinos/bus.h>
-#include <tinos/kernel.h>
+#include <ciel/bus.h>
+#include <ciel/kernel.h>
 
 #define BUS_MAX_LISTENERS 32
 #define BUS_QUEUE_SIZE    64

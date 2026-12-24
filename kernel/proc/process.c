@@ -1,20 +1,20 @@
-#include <tinos/arch.h>
-#include <tinos/dynlink.h>
-#include <tinos/elf.h>
-#include <tinos/fs.h>
-#include <tinos/heap.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/lapic.h>
-#include <tinos/mm.h>
-#include <tinos/process.h>
-#include <tinos/smp.h>
-#include <tinos/string.h>
-#include <tinos/thread.h>
-#include <tinos/user_vm.h>
-#include <tinos/user_window.h>
-#include <tinos/user_audio.h>
-#include <uapi/tinos/syscall.h>
+#include <ciel/arch.h>
+#include <ciel/dynlink.h>
+#include <ciel/elf.h>
+#include <ciel/fs.h>
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/lapic.h>
+#include <ciel/mm.h>
+#include <ciel/process.h>
+#include <ciel/smp.h>
+#include <ciel/string.h>
+#include <ciel/thread.h>
+#include <ciel/user_vm.h>
+#include <ciel/user_window.h>
+#include <ciel/user_audio.h>
+#include <uapi/ciel/syscall.h>
 
 extern int arch_enter_user(uintptr_t entry, uintptr_t stack);
 extern int arch_resume_user(const regs_t *frame);
@@ -371,13 +371,13 @@ static bool writable_path(const char *path)
 
 int process_file_open(const char *path, uint32_t flags)
 {
-    bool writable = (flags & 3u) != TINOS_O_RDONLY;
+    bool writable = (flags & 3u) != CIEL_O_RDONLY;
     if (!running || path[0] != '/' ||
-        (flags & ~(TINOS_O_WRONLY | TINOS_O_RDWR | TINOS_O_CREAT |
-                   TINOS_O_TRUNC | TINOS_O_APPEND)) ||
+        (flags & ~(CIEL_O_WRONLY | CIEL_O_RDWR | CIEL_O_CREAT |
+                   CIEL_O_TRUNC | CIEL_O_APPEND)) ||
         (flags & 3u) == 3u ||
-        (!writable && (flags & (TINOS_O_CREAT | TINOS_O_TRUNC |
-                                TINOS_O_APPEND))) ||
+        (!writable && (flags & (CIEL_O_CREAT | CIEL_O_TRUNC |
+                                CIEL_O_APPEND))) ||
         (writable && !writable_path(path)))
         return -1;
     int available = -1;
@@ -391,7 +391,7 @@ int process_file_open(const char *path, uint32_t flags)
         return -1;
     fs_node_t *node;
     fs_result_t result = fs_resolve(fs_root(), path, &node);
-    if (result == FS_ERR_NOENT && (flags & TINOS_O_CREAT))
+    if (result == FS_ERR_NOENT && (flags & CIEL_O_CREAT))
         result = fs_create(fs_root(), path, &node);
     if (result != FS_OK || node->type != FS_FILE || node->backend ||
         (!node->data && node->size))
@@ -401,13 +401,13 @@ int process_file_open(const char *path, uint32_t flags)
         char *copy = kstrdup(path);
         if (!copy)
             return -1;
-        if ((flags & TINOS_O_TRUNC) && fs_write(node, NULL, 0) != FS_OK) {
+        if ((flags & CIEL_O_TRUNC) && fs_write(node, NULL, 0) != FS_OK) {
             kfree(copy);
             return -1;
         }
         *file = (process_file_t){
             .path = copy, .flags = flags, .offset =
-                (flags & TINOS_O_APPEND) ? node->size : 0, .open = true,
+                (flags & CIEL_O_APPEND) ? node->size : 0, .open = true,
         };
     } else {
         uint8_t *copy = NULL;
@@ -436,7 +436,7 @@ int process_file_read(int fd, void *buffer, size_t length)
     fs_node_t *node = NULL;
     size_t size = file->size;
     if (file->path) {
-        if ((file->flags & 3u) == TINOS_O_WRONLY ||
+        if ((file->flags & 3u) == CIEL_O_WRONLY ||
             fs_resolve(fs_root(), file->path, &node) != FS_OK ||
             node->type != FS_FILE || node->backend)
             return -1;
@@ -477,7 +477,7 @@ int process_file_write(int fd, const void *buffer, size_t length)
     if (fs_resolve(fs_root(), file->path, &node) != FS_OK ||
         node->type != FS_FILE || node->backend)
         return -1;
-    size_t offset = (file->flags & TINOS_O_APPEND) ? node->size : file->offset;
+    size_t offset = (file->flags & CIEL_O_APPEND) ? node->size : file->offset;
     if (offset > 64 * 1024 || length > 64 * 1024 - offset ||
         fs_write_at(node, offset, buffer, length) != FS_OK)
         return -1;
@@ -775,7 +775,7 @@ void process_schedule(void)
         p->blocked_output = false;
     }
     if (p->blocked_gui_address) {
-        tinos_gui_event_t event;
+        ciel_gui_event_t event;
         KASSERT(desktop_user_window_next(p->pid, 1, &event) == 1);
         memcpy((void *)p->blocked_gui_address, &event, sizeof(event));
         p->frame.eax = 1;

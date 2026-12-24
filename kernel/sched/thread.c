@@ -16,17 +16,17 @@
  * a global to race on.
  */
 
-#include <tinos/arch.h>
-#include <tinos/heap.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/lapic.h>
-#include <tinos/smp.h>
-#include <tinos/spinlock.h>
-#include <tinos/string.h>
-#include <tinos/thread.h>
+#include <ciel/arch.h>
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/lapic.h>
+#include <ciel/smp.h>
+#include <ciel/spinlock.h>
+#include <ciel/string.h>
+#include <ciel/thread.h>
 
-#define SMP_MAX_CPUS 32 /* matches ACPI_MAX_CPUS (tinos/acpi.h) */
+#define SMP_MAX_CPUS 32 /* matches ACPI_MAX_CPUS (ciel/acpi.h) */
 
 typedef struct {
     uint32_t ebx, esi, edi, ebp, esp, eip;

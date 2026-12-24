@@ -1,4 +1,4 @@
-#include <tinos/string.h>
+#include <ciel/string.h>
 
 size_t strlen(const char *s)
 {
@@ -64,7 +64,7 @@ void *memset(void *dst, int value, size_t n)
     return dst;
 }
 
-size_t tinos_strlcpy(char *dst, const char *src, size_t size)
+size_t ciel_strlcpy(char *dst, const char *src, size_t size)
 {
     size_t length = strlen(src);
     if (size) {
@@ -75,7 +75,7 @@ size_t tinos_strlcpy(char *dst, const char *src, size_t size)
     return length;
 }
 
-void tinos_u32(char out[11], uint32_t value)
+void ciel_u32(char out[11], uint32_t value)
 {
     char digits[10];
     unsigned count = 0;

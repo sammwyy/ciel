@@ -4,12 +4,12 @@
  * on directly, it just links against this instead of the real kernel
  * objects.
  */
-#include <tinos/abi.h>
-#include <tinos/printf.h>
+#include <ciel/abi.h>
+#include <ciel/printf.h>
 
-static const tinos_abi_t *abi;
+static const ciel_abi_t *abi;
 
-void tinos_abi_install(const tinos_abi_t *table)
+void ciel_abi_install(const ciel_abi_t *table)
 {
     abi = table;
 }

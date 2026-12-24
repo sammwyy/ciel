@@ -1,9 +1,9 @@
 /* Minimal TCP client used by the HTTP helper. */
 
-#include <tinos/arch.h>
-#include <tinos/string.h>
-#include <tinos/timer.h>
-#include <tinos/printf.h>
+#include <ciel/arch.h>
+#include <ciel/string.h>
+#include <ciel/timer.h>
+#include <ciel/printf.h>
 
 #include "net_internal.h"
 

@@ -1,10 +1,10 @@
-#ifndef TINOS_NATIVE_SHIM_H
-#define TINOS_NATIVE_SHIM_H
+#ifndef CIEL_NATIVE_SHIM_H
+#define CIEL_NATIVE_SHIM_H
 
-#include <tinos/abi.h>
+#include <ciel/abi.h>
 
 /* Must be the first thing app_main() does: every other wrapper in shim.c
  * forwards through the table stashed here. */
-void tinos_abi_install(const tinos_abi_t *table);
+void ciel_abi_install(const ciel_abi_t *table);
 
-#endif /* TINOS_NATIVE_SHIM_H */
+#endif /* CIEL_NATIVE_SHIM_H */

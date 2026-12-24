@@ -1,9 +1,9 @@
 /* Driver registry and deterministic device binding. */
 
-#include <tinos/driver.h>
-#include <tinos/kernel.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
+#include <ciel/driver.h>
+#include <ciel/kernel.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
 
 static kernel_driver_t *drivers[DRIVER_MAX];
 static kernel_device_t devices[DEVICE_MAX];

@@ -1,11 +1,11 @@
-#include <tinos/string.h>
-#include <tinos/widgets.h>
+#include <ciel/string.h>
+#include <ciel/widgets.h>
 
-static tinos_widget_view_t ui;
-static tinos_system_info_t info;
+static ciel_widget_view_t ui;
+static ciel_system_info_t info;
 static int category, page = -1, keyboard_layout;
-static tinos_net_settings_t network;
-static tinos_audio_settings_t audio;
+static ciel_net_settings_t network;
+static ciel_audio_settings_t audio;
 static int wallpaper, active_field = -1;
 static bool field_select_all;
 static char fields[4][16], message[96];
@@ -15,10 +15,10 @@ static void ip_text(uint32_t address, char out[16])
     out[0] = '\0';
     for (int i = 3; i >= 0; i--) {
         char digits[11];
-        tinos_u32(digits, (address >> (i * 8)) & 255u);
-        tinos_strlcpy(out + strlen(out), digits, 16 - strlen(out));
+        ciel_u32(digits, (address >> (i * 8)) & 255u);
+        ciel_strlcpy(out + strlen(out), digits, 16 - strlen(out));
         if (i)
-            tinos_strlcpy(out + strlen(out), ".", 16 - strlen(out));
+            ciel_strlcpy(out + strlen(out), ".", 16 - strlen(out));
     }
 }
 
@@ -55,7 +55,7 @@ static void load_network_fields(void)
 
 static void status(const char *text)
 {
-    tinos_strlcpy(message, text, sizeof(message));
+    ciel_strlcpy(message, text, sizeof(message));
     ui.dirty = true;
 }
 
@@ -105,26 +105,26 @@ static int category_y(unsigned index)
     return y;
 }
 
-static void value_row(tinos_canvas_t *canvas, int x, int y, int width,
+static void value_row(ciel_canvas_t *canvas, int x, int y, int width,
                       const char *label, const char *value,
-                      const tinos_gui_theme_t *theme)
+                      const ciel_gui_theme_t *theme)
 {
-    tinos_canvas_text(canvas, x, y, 100, label, theme->muted);
-    tinos_canvas_text(canvas, x + 104, y, width - 104, value,
+    ciel_canvas_text(canvas, x, y, 100, label, theme->muted);
+    ciel_canvas_text(canvas, x + 104, y, width - 104, value,
                       theme->foreground);
 }
 
-static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
+static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                   void *context)
 {
     (void)context;
-    const tinos_gui_theme_t *theme = &view->theme;
+    const ciel_gui_theme_t *theme = &view->theme;
     int w = (int)view->width, h = (int)view->height;
     int sidebar = sidebar_width(), content = w - sidebar;
-    tinos_canvas_fill(canvas, 0, 0, w, h, theme->background);
-    tinos_canvas_fill(canvas, 0, 0, sidebar, h, 0xe1e0e7u);
-    tinos_canvas_fill(canvas, sidebar, 0, 1, h, theme->border);
-    tinos_canvas_text(canvas, 16, 10, sidebar - 28,
+    ciel_canvas_fill(canvas, 0, 0, w, h, theme->background);
+    ciel_canvas_fill(canvas, 0, 0, sidebar, h, 0xe1e0e7u);
+    ciel_canvas_fill(canvas, sidebar, 0, 1, h, theme->border);
+    ciel_canvas_text(canvas, 16, 10, sidebar - 28,
                       "Control Panel", theme->foreground);
 
     for (unsigned i = 0; i < 4; i++) {
@@ -132,10 +132,10 @@ static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
         if (y + 28 > h)
             break;
         if ((int)i == category)
-            tinos_canvas_fill(canvas, 8, y, sidebar - 16, 28,
+            ciel_canvas_fill(canvas, 8, y, sidebar - 16, 28,
                               theme->selection);
-        tinos_canvas_icon(canvas, categories[i].icon, 16, y + 5, 18);
-        tinos_canvas_text(canvas, 42, y + 6, sidebar - 50,
+        ciel_canvas_icon(canvas, categories[i].icon, 16, y + 5, 18);
+        ciel_canvas_text(canvas, 42, y + 6, sidebar - 50,
                           categories[i].name,
                           (int)i == category ? 0xffffffu :
                                                theme->foreground);
@@ -144,12 +144,12 @@ static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
             if (sy + page_step() - 2 > h)
                 break;
             if ((int)i == category && (int)j == page)
-                tinos_canvas_fill(canvas, 24, sy, sidebar - 32,
+                ciel_canvas_fill(canvas, 24, sy, sidebar - 32,
                                   page_step() - 2,
                                   theme->accent);
-            tinos_canvas_icon(canvas, categories[i].pages[j].icon,
+            ciel_canvas_icon(canvas, categories[i].pages[j].icon,
                               28, sy + 3, 16);
-            tinos_canvas_text(canvas, 49, sy + 3, sidebar - 54,
+            ciel_canvas_text(canvas, 49, sy + 3, sidebar - 54,
                               categories[i].pages[j].name,
                               (int)i == category && (int)j == page ?
                               0xffffffu : theme->muted);
@@ -161,9 +161,9 @@ static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
     const char *summary = page < 0 ? categories[category].summary :
                           categories[category].pages[page].summary;
     int x = sidebar + 22;
-    tinos_canvas_text(canvas, x, 16, content - 44, title, theme->foreground);
-    tinos_canvas_text(canvas, x, 36, content - 44, summary, theme->muted);
-    tinos_canvas_fill(canvas, sidebar + 18, 54, content - 36, 1,
+    ciel_canvas_text(canvas, x, 16, content - 44, title, theme->foreground);
+    ciel_canvas_text(canvas, x, 36, content - 44, summary, theme->muted);
+    ciel_canvas_fill(canvas, sidebar + 18, 54, content - 36, 1,
                       theme->border);
     if (page < 0) {
         unsigned cards = categories[category].count;
@@ -175,30 +175,30 @@ static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
             int cy = 76 + (i / cols) * (ch + 12);
             if (cy + ch > h)
                 break;
-            tinos_canvas_fill(canvas, cx, cy, cw, ch, theme->panel_light);
-            tinos_canvas_frame(canvas, cx, cy, cw, ch, theme->border);
-            tinos_canvas_icon(canvas, categories[category].pages[i].icon,
+            ciel_canvas_fill(canvas, cx, cy, cw, ch, theme->panel_light);
+            ciel_canvas_frame(canvas, cx, cy, cw, ch, theme->border);
+            ciel_canvas_icon(canvas, categories[category].pages[i].icon,
                               cx + 14, cy + 16, 32);
-            tinos_canvas_text(canvas, cx + 56, cy + 14, cw - 62,
+            ciel_canvas_text(canvas, cx + 56, cy + 14, cw - 62,
                               categories[category].pages[i].name,
                               theme->foreground);
-            tinos_canvas_text(canvas, cx + 56, cy + 34, cw - 62,
+            ciel_canvas_text(canvas, cx + 56, cy + 34, cw - 62,
                               categories[category].pages[i].summary,
                               theme->muted);
         }
     } else if (category == 3) {
-        tinos_canvas_icon(canvas, "keyboard", x, 78, 32);
-        tinos_canvas_text(canvas, x + 44, 83, content - 72,
+        ciel_canvas_icon(canvas, "keyboard", x, 78, 32);
+        ciel_canvas_text(canvas, x + 44, 83, content - 72,
                           "Keyboard layout", theme->foreground);
-        tinos_canvas_text(canvas, x, 130, content - 44,
-                          keyboard_layout == TINOS_KBD_ES ?
+        ciel_canvas_text(canvas, x, 130, content - 44,
+                          keyboard_layout == CIEL_KBD_ES ?
                           "Spanish (ES)" : "English (US)", theme->foreground);
-        tinos_canvas_button(canvas, x, 162, 116, 30, "English", false);
-        tinos_canvas_button(canvas, x + 126, 162, 116, 30, "Spanish", false);
-        tinos_canvas_text(canvas, x, 211, content - 44,
+        ciel_canvas_button(canvas, x, 162, 116, 30, "English", false);
+        ciel_canvas_button(canvas, x + 126, 162, 116, 30, "Spanish", false);
+        ciel_canvas_text(canvas, x, 211, content - 44,
                           "Press 1 for US or 2 for ES", theme->muted);
     } else if (category == 0 && page == 0) {
-        tinos_canvas_text(canvas, x, 84, content - 44,
+        ciel_canvas_text(canvas, x, 84, content - 44,
                           network.available ? "Adapter available" :
                                               "Adapter unavailable",
                           network.available ? theme->foreground :
@@ -217,9 +217,9 @@ static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
                   network.configured ? "configured" : "offline", theme);
     } else if (category == 0 && page == 1) {
         bool compact = h < 320;
-        tinos_canvas_button(canvas, x, compact ? 58 : 72, 115,
+        ciel_canvas_button(canvas, x, compact ? 58 : 72, 115,
                             compact ? 24 : 30, "DHCP", false);
-        tinos_canvas_button(canvas, x + 125, compact ? 58 : 72, 115,
+        ciel_canvas_button(canvas, x + 125, compact ? 58 : 72, 115,
                             compact ? 24 : 30, "Manual", false);
         static const char *const labels[4] = {
             "IP address", "Netmask", "Gateway", "DNS",
@@ -231,80 +231,80 @@ static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
         for (int i = 0; i < 4; i++) {
             int y = (compact ? 86 : 112) + i * gap;
             int input_x = x + (compact ? 68 : 102);
-            tinos_canvas_text(canvas, x, y + 6, compact ? 60 : 96,
+            ciel_canvas_text(canvas, x, y + 6, compact ? 60 : 96,
                               compact ? short_labels[i] : labels[i],
                               theme->muted);
-            tinos_canvas_fill(canvas, input_x, y,
+            ciel_canvas_fill(canvas, input_x, y,
                               content - (compact ? 84 : 152),
                               compact ? 22 : 30,
                               0xf4f3f6u);
-            tinos_canvas_frame(canvas, input_x, y,
+            ciel_canvas_frame(canvas, input_x, y,
                                content - (compact ? 84 : 152),
                                compact ? 22 : 30,
                                active_field == i ? theme->accent :
                                                    theme->border);
-            tinos_canvas_text(canvas, input_x + 4,
+            ciel_canvas_text(canvas, input_x + 4,
                               y + (compact ? 3 : 6),
                               content - (compact ? 92 : 164),
                               fields[i], theme->foreground);
         }
         int buttons_y = (compact ? 86 : 112) + gap * 4 + 4;
-        tinos_canvas_button(canvas, x, buttons_y, 108,
+        ciel_canvas_button(canvas, x, buttons_y, 108,
                             compact ? 24 : 28, "Apply", false);
-        tinos_canvas_button(canvas, x + 118, buttons_y, 108,
+        ciel_canvas_button(canvas, x + 118, buttons_y, 108,
                             compact ? 24 : 28,
                             "Auto DHCP", false);
     } else if (category == 0 && page == 2) {
-        tinos_canvas_text(canvas, x, 90, content - 44,
+        ciel_canvas_text(canvas, x, 90, content - 44,
                           "DNS example.com and ping gateway", theme->foreground);
-        tinos_canvas_button(canvas, x, 124, 150, 32,
+        ciel_canvas_button(canvas, x, 124, 150, 32,
                             "Run diagnostics", false);
     } else if (category == 1 && page == 0) {
         char number[11];
-        tinos_u32(number, info.screen_width);
-        tinos_canvas_text(canvas, x, 90, content - 44,
+        ciel_u32(number, info.screen_width);
+        ciel_canvas_text(canvas, x, 90, content - 44,
                           "Screen resolution", theme->foreground);
-        tinos_canvas_text(canvas, x, 118, content - 44, number,
+        ciel_canvas_text(canvas, x, 118, content - 44, number,
                           theme->foreground);
-        tinos_u32(number, info.screen_height);
-        tinos_canvas_text(canvas, x + 52, 118, content - 96, "x",
+        ciel_u32(number, info.screen_height);
+        ciel_canvas_text(canvas, x + 52, 118, content - 96, "x",
                           theme->muted);
-        tinos_canvas_text(canvas, x + 72, 118, content - 116, number,
+        ciel_canvas_text(canvas, x + 72, 118, content - 116, number,
                           theme->foreground);
-        tinos_canvas_button(canvas, x, 170, 110, 32, "1024 x 768", false);
-        tinos_canvas_button(canvas, x + 120, 170, 110, 32,
+        ciel_canvas_button(canvas, x, 170, 110, 32, "1024 x 768", false);
+        ciel_canvas_button(canvas, x + 120, 170, 110, 32,
                             "800 x 600", false);
     } else if (category == 1 && page == 1) {
-        tinos_canvas_text(canvas, x, 90, content - 44,
+        ciel_canvas_text(canvas, x, 90, content - 44,
                           "Desktop wallpaper", theme->foreground);
-        tinos_canvas_button(canvas, x, 130, 96, 32, "Default",
-                            wallpaper == TINOS_WALLPAPER_DEFAULT);
-        tinos_canvas_button(canvas, x + 106, 130, 86, 32, "Solid",
-                            wallpaper == TINOS_WALLPAPER_SOLID);
-        tinos_canvas_button(canvas, x + 202, 130, 96, 32, "Gradient",
-                            wallpaper == TINOS_WALLPAPER_GRADIENT);
+        ciel_canvas_button(canvas, x, 130, 96, 32, "Default",
+                            wallpaper == CIEL_WALLPAPER_DEFAULT);
+        ciel_canvas_button(canvas, x + 106, 130, 86, 32, "Solid",
+                            wallpaper == CIEL_WALLPAPER_SOLID);
+        ciel_canvas_button(canvas, x + 202, 130, 96, 32, "Gradient",
+                            wallpaper == CIEL_WALLPAPER_GRADIENT);
     } else if (category == 2 && page == 0) {
         char level[11];
-        tinos_u32(level, audio.volume);
-        tinos_canvas_text(canvas, x, 90, content - 44,
+        ciel_u32(level, audio.volume);
+        ciel_canvas_text(canvas, x, 90, content - 44,
                           "Output volume", theme->foreground);
-        tinos_canvas_text(canvas, x + 142, 90, 80, level,
+        ciel_canvas_text(canvas, x + 142, 90, 80, level,
                           theme->foreground);
-        tinos_canvas_button(canvas, x, 146, 64, 32, "-", false);
-        tinos_canvas_button(canvas, x + 74, 146, 64, 32, "+", false);
-        tinos_canvas_button(canvas, x + 148, 146, 92, 32,
+        ciel_canvas_button(canvas, x, 146, 64, 32, "-", false);
+        ciel_canvas_button(canvas, x + 74, 146, 64, 32, "+", false);
+        ciel_canvas_button(canvas, x + 148, 146, 92, 32,
                             audio.muted ? "Unmute" : "Mute", false);
-        tinos_canvas_fill(canvas, x, 198, content - 64, 14, theme->border);
-        tinos_canvas_fill(canvas, x + 2, 200,
+        ciel_canvas_fill(canvas, x, 198, content - 64, 14, theme->border);
+        ciel_canvas_fill(canvas, x + 2, 200,
                           (content - 68) * (int)audio.volume / 100,
                           10, theme->accent_light);
-        tinos_canvas_frame(canvas, x, 198, content - 64, 14, theme->border);
+        ciel_canvas_frame(canvas, x, 198, content - 64, 14, theme->border);
     } else {
-        tinos_canvas_text(canvas, x, 92, content - 44,
+        ciel_canvas_text(canvas, x, 92, content - 44,
                           "Select an action on the left.", theme->muted);
     }
     if (message[0])
-        tinos_canvas_text(canvas, x,
+        ciel_canvas_text(canvas, x,
                           category == 0 && page == 1 && h < 320 ?
                           h - 18 : h - 25, content - 44,
                           message, theme->muted);
@@ -312,18 +312,18 @@ static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
 
 static void show_settings(void)
 {
-    tinos_sysinfo(&info);
-    keyboard_layout = tinos_ioctl(0, TINOS_IOCTL_KBD_GET_LAYOUT, 0);
-    tinos_ioctl(0, TINOS_IOCTL_NET_GET, (unsigned)(uintptr_t)&network);
-    tinos_ioctl(0, TINOS_IOCTL_AUDIO_GET, (unsigned)(uintptr_t)&audio);
-    wallpaper = tinos_ioctl(0, TINOS_IOCTL_WALLPAPER_GET, 0);
+    ciel_sysinfo(&info);
+    keyboard_layout = ciel_ioctl(0, CIEL_IOCTL_KBD_GET_LAYOUT, 0);
+    ciel_ioctl(0, CIEL_IOCTL_NET_GET, (unsigned)(uintptr_t)&network);
+    ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET, (unsigned)(uintptr_t)&audio);
+    wallpaper = ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0);
     ui.dirty = true;
-    tinos_widget_flush(&ui);
+    ciel_widget_flush(&ui);
 }
 
 static void apply_manual(void)
 {
-    tinos_net_settings_t settings = network;
+    ciel_net_settings_t settings = network;
     uint32_t *values[] = {
         &settings.address, &settings.netmask,
         &settings.gateway, &settings.dns,
@@ -333,7 +333,7 @@ static void apply_manual(void)
             status("Invalid IPv4 address");
             return;
         }
-    if (tinos_ioctl(0, TINOS_IOCTL_NET_MANUAL,
+    if (ciel_ioctl(0, CIEL_IOCTL_NET_MANUAL,
                     (unsigned)(uintptr_t)&settings) < 0)
         status("Network unavailable or invalid netmask");
     else {
@@ -344,7 +344,7 @@ static void apply_manual(void)
 
 static void request_dhcp(void)
 {
-    if (tinos_ioctl(0, TINOS_IOCTL_NET_DHCP, 0) < 0)
+    if (ciel_ioctl(0, CIEL_IOCTL_NET_DHCP, 0) < 0)
         status("DHCP request failed");
     else {
         status("DHCP lease acquired");
@@ -355,11 +355,11 @@ static void request_dhcp(void)
 
 static void diagnostics(void)
 {
-    tinos_dns_probe_t probe = { .host = "example.com" };
-    bool dns = tinos_ioctl(0, TINOS_IOCTL_NET_DNS,
+    ciel_dns_probe_t probe = { .host = "example.com" };
+    bool dns = ciel_ioctl(0, CIEL_IOCTL_NET_DNS,
                            (unsigned)(uintptr_t)&probe) == 0;
     int ping = network.gateway ?
-        tinos_ioctl(0, TINOS_IOCTL_NET_PING, network.gateway) : -1;
+        ciel_ioctl(0, CIEL_IOCTL_NET_PING, network.gateway) : -1;
     status(dns && ping >= 0 ? "DNS OK, gateway ping OK" :
            dns ? "DNS OK, gateway ping failed" :
            ping >= 0 ? "DNS failed, gateway ping OK" :
@@ -368,14 +368,14 @@ static void diagnostics(void)
 
 static void change_audio(int step, bool toggle_mute)
 {
-    if (tinos_ioctl(0, TINOS_IOCTL_AUDIO_GET,
+    if (ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET,
                     (unsigned)(uintptr_t)&audio) < 0)
         return;
     int level = (int)audio.volume + step;
     audio.volume = (unsigned)(level < 0 ? 0 : level > 100 ? 100 : level);
     if (toggle_mute)
         audio.muted = !audio.muted;
-    if (tinos_ioctl(0, TINOS_IOCTL_AUDIO_SET,
+    if (ciel_ioctl(0, CIEL_IOCTL_AUDIO_SET,
                     (unsigned)(uintptr_t)&audio) < 0)
         status("Audio device unavailable");
     show_settings();
@@ -383,26 +383,26 @@ static void change_audio(int step, bool toggle_mute)
 
 int main(void)
 {
-    tinos_system_info_t system;
-    bool roomy = tinos_sysinfo(&system) == 0 &&
+    ciel_system_info_t system;
+    bool roomy = ciel_sysinfo(&system) == 0 &&
                  system.memory_total_kib >= 12288;
-    if (tinos_widget_open(&ui, "Control Panel",
+    if (ciel_widget_open(&ui, "Control Panel",
                           roomy ? 720 : 480, roomy ? 470 : 350) < 0)
         return 1;
     ui.on_paint = paint;
     show_settings();
     load_network_fields();
     ui.dirty = true;
-    tinos_widget_flush(&ui);
-    tinos_gui_event_t event;
-    while (tinos_gui_event(ui.handle, &event) == 1) {
-        if (event.type == TINOS_GUI_CLOSE ||
-            (event.type == TINOS_GUI_KEY &&
-             event.code == TINOS_KEY_ESCAPE && active_field < 0))
+    ciel_widget_flush(&ui);
+    ciel_gui_event_t event;
+    while (ciel_gui_event(ui.handle, &event) == 1) {
+        if (event.type == CIEL_GUI_CLOSE ||
+            (event.type == CIEL_GUI_KEY &&
+             event.code == CIEL_KEY_ESCAPE && active_field < 0))
             break;
-        if (event.type == TINOS_GUI_RESIZE)
+        if (event.type == CIEL_GUI_RESIZE)
             show_settings();
-        if (event.type == TINOS_GUI_MOUSE && event.code == 1) {
+        if (event.type == CIEL_GUI_MOUSE && event.code == 1) {
             int sidebar = sidebar_width();
             if (event.x < sidebar) {
                 for (unsigned i = 0; i < 4; i++) {
@@ -485,7 +485,7 @@ int main(void)
                 unsigned mode = event.x >= sidebar + 22 + 120 ?
                                 (800u << 16 | 600u) :
                                 (1024u << 16 | 768u);
-                if (tinos_ioctl(0, TINOS_IOCTL_DISPLAY_MODE, mode) < 0)
+                if (ciel_ioctl(0, CIEL_IOCTL_DISPLAY_MODE, mode) < 0)
                     status("Display mode unavailable");
                 else
                     status("Display mode changed");
@@ -493,10 +493,10 @@ int main(void)
             } else if (category == 1 && page == 1 &&
                        event.y >= 130 && event.y < 162) {
                 unsigned mode = event.x >= sidebar + 22 + 202 ?
-                    TINOS_WALLPAPER_GRADIENT :
+                    CIEL_WALLPAPER_GRADIENT :
                     event.x >= sidebar + 22 + 106 ?
-                    TINOS_WALLPAPER_SOLID : TINOS_WALLPAPER_DEFAULT;
-                if (tinos_ioctl(0, TINOS_IOCTL_WALLPAPER, mode) < 0)
+                    CIEL_WALLPAPER_SOLID : CIEL_WALLPAPER_DEFAULT;
+                if (ciel_ioctl(0, CIEL_IOCTL_WALLPAPER, mode) < 0)
                     status("Wallpaper unavailable");
                 else
                     status("Wallpaper applied");
@@ -512,11 +512,11 @@ int main(void)
                         change_audio(0, true);
                 } else if (event.y >= 198 && event.y < 212 &&
                            event.x >= x && event.x < (int)ui.width - 42) {
-                    if (tinos_ioctl(0, TINOS_IOCTL_AUDIO_GET,
+                    if (ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET,
                                     (unsigned)(uintptr_t)&audio) == 0) {
                         audio.volume = (event.x - x) * 100 /
                                        (ui.width - sidebar - 64);
-                        tinos_ioctl(0, TINOS_IOCTL_AUDIO_SET,
+                        ciel_ioctl(0, CIEL_IOCTL_AUDIO_SET,
                                     (unsigned)(uintptr_t)&audio);
                         show_settings();
                     }
@@ -524,23 +524,23 @@ int main(void)
             } else if (category == 3 && page == 0 &&
                        event.y >= 162 && event.y < 192) {
                 int key = event.x >= sidebar + 22 + 126 ?
-                          TINOS_KBD_ES : TINOS_KBD_US;
-                tinos_ioctl(0, TINOS_IOCTL_KBD_SET_LAYOUT, key);
+                          CIEL_KBD_ES : CIEL_KBD_US;
+                ciel_ioctl(0, CIEL_IOCTL_KBD_SET_LAYOUT, key);
                 show_settings();
             }
         }
-        if (event.type == TINOS_GUI_KEY && active_field >= 0) {
-            if (event.code == TINOS_KEY_ESCAPE)
+        if (event.type == CIEL_GUI_KEY && active_field >= 0) {
+            if (event.code == CIEL_KEY_ESCAPE)
                 active_field = -1;
-            else if (event.code == TINOS_KEY_TAB) {
+            else if (event.code == CIEL_KEY_TAB) {
                 active_field = (active_field + 1) % 4;
                 field_select_all = true;
-            } else if ((event.mods & TINOS_MOD_CTRL) &&
+            } else if ((event.mods & CIEL_MOD_CTRL) &&
                        (event.ch == 'a' || event.ch == 'A')) {
                 field_select_all = true;
-            } else if (event.code == TINOS_KEY_ENTER)
+            } else if (event.code == CIEL_KEY_ENTER)
                 apply_manual();
-            else if (event.code == TINOS_KEY_BACKSPACE) {
+            else if (event.code == CIEL_KEY_BACKSPACE) {
                 size_t len = strlen(fields[active_field]);
                 if (field_select_all)
                     fields[active_field][0] = '\0';
@@ -561,7 +561,7 @@ int main(void)
             show_settings();
             continue;
         }
-        if (event.type == TINOS_GUI_KEY && category == 2 && page == 0) {
+        if (event.type == CIEL_GUI_KEY && category == 2 && page == 0) {
             if (event.ch == '+')
                 change_audio(10, false);
             else if (event.ch == '-')
@@ -569,15 +569,15 @@ int main(void)
             else if (event.ch == 'm' || event.ch == 'M')
                 change_audio(0, true);
         }
-        if (event.type == TINOS_GUI_KEY &&
+        if (event.type == CIEL_GUI_KEY &&
             (event.ch == '1' || event.ch == '2')) {
-            tinos_ioctl(0, TINOS_IOCTL_KBD_SET_LAYOUT,
-                        event.ch == '1' ? TINOS_KBD_US : TINOS_KBD_ES);
+            ciel_ioctl(0, CIEL_IOCTL_KBD_SET_LAYOUT,
+                        event.ch == '1' ? CIEL_KBD_US : CIEL_KBD_ES);
             category = 3;
             page = 0;
             show_settings();
         }
     }
-    tinos_widget_close(&ui);
+    ciel_widget_close(&ui);
     return 0;
 }

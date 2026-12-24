@@ -5,8 +5,8 @@
  * NIC RX paths and makes the later preemptive scheduler easier to introduce.
  */
 
-#include <tinos/kernel.h>
-#include <tinos/sync.h>
+#include <ciel/kernel.h>
+#include <ciel/sync.h>
 
 void kmutex_init(kmutex_t *mutex)
 {

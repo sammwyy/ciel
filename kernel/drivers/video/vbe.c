@@ -10,11 +10,11 @@
  * device, so we do not have to hardcode QEMU's 0xFD000000.
  */
 
-#include <tinos/gfx.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/pci.h>
-#include <tinos/vbe.h>
+#include <ciel/gfx.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/pci.h>
+#include <ciel/vbe.h>
 
 #define VBE_DISPI_IOPORT_INDEX 0x01CE
 #define VBE_DISPI_IOPORT_DATA  0x01CF

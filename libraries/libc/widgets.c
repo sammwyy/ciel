@@ -1,26 +1,26 @@
-#include <tinos/string.h>
-#include <tinos/widgets.h>
+#include <ciel/string.h>
+#include <ciel/widgets.h>
 
 extern const uint8_t font8x16[256][16];
 
 static int minimum(int a, int b) { return a < b ? a : b; }
 static int maximum(int a, int b) { return a > b ? a : b; }
 
-static void layout(tinos_widget_view_t *view, unsigned parent, unsigned depth)
+static void layout(ciel_widget_view_t *view, unsigned parent, unsigned depth)
 {
-    if (depth >= TINOS_WIDGET_LIMIT)
+    if (depth >= CIEL_WIDGET_LIMIT)
         return;
-    tinos_widget_t *container = &view->nodes[parent];
-    if (container->kind != TINOS_WIDGET_COLUMN &&
-        container->kind != TINOS_WIDGET_ROW &&
-        container->kind != TINOS_WIDGET_PANEL)
+    ciel_widget_t *container = &view->nodes[parent];
+    if (container->kind != CIEL_WIDGET_COLUMN &&
+        container->kind != CIEL_WIDGET_ROW &&
+        container->kind != CIEL_WIDGET_PANEL)
         return;
-    const int padding = container->kind == TINOS_WIDGET_PANEL ? 10 : 8;
+    const int padding = container->kind == CIEL_WIDGET_PANEL ? 10 : 8;
     const int gap = 7;
     unsigned children = 0, flex_total = 0;
     int min_horizontal = 0, min_vertical = 0;
     for (unsigned i = parent + 1; i < view->count; i++) {
-        tinos_widget_t *node = &view->nodes[i];
+        ciel_widget_t *node = &view->nodes[i];
         if (node->parent != parent)
             continue;
         children++;
@@ -30,7 +30,7 @@ static void layout(tinos_widget_view_t *view, unsigned parent, unsigned depth)
     }
     if (!children)
         return;
-    bool horizontal = container->kind == TINOS_WIDGET_ROW &&
+    bool horizontal = container->kind == CIEL_WIDGET_ROW &&
                       container->width - padding * 2 >=
                           min_horizontal + (int)(children - 1) * gap;
     int available = (horizontal ? container->width : container->height) -
@@ -39,7 +39,7 @@ static void layout(tinos_widget_view_t *view, unsigned parent, unsigned depth)
                             (horizontal ? min_horizontal : min_vertical));
     int cursor = (horizontal ? container->x : container->y) + padding;
     for (unsigned i = parent + 1; i < view->count; i++) {
-        tinos_widget_t *node = &view->nodes[i];
+        ciel_widget_t *node = &view->nodes[i];
         if (node->parent != parent)
             continue;
         int size = (horizontal ? node->min_width : node->min_height) +
@@ -60,7 +60,7 @@ static void layout(tinos_widget_view_t *view, unsigned parent, unsigned depth)
     }
 }
 
-static void fill(tinos_widget_view_t *view, int tx, int ty, int tw, int th,
+static void fill(ciel_widget_view_t *view, int tx, int ty, int tw, int th,
                  int x, int y, int w, int h, uint32_t color)
 {
     int left = maximum(x, tx), top = maximum(y, ty);
@@ -75,7 +75,7 @@ static void fill(tinos_widget_view_t *view, int tx, int ty, int tw, int th,
     }
 }
 
-static void text(tinos_widget_view_t *view, int tx, int ty, int tw, int th,
+static void text(ciel_widget_view_t *view, int tx, int ty, int tw, int th,
                  int x, int y, int max_width, const char *value, uint32_t color)
 {
     if (!value || max_width < 8)
@@ -98,42 +98,42 @@ static void text(tinos_widget_view_t *view, int tx, int ty, int tw, int th,
     }
 }
 
-static void paint(tinos_widget_view_t *view, int tx, int ty, int tw, int th)
+static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
 {
-    const tinos_gui_theme_t *theme = &view->theme;
+    const ciel_gui_theme_t *theme = &view->theme;
     fill(view, tx, ty, tw, th, tx, ty, tw, th, theme->background);
     for (unsigned i = 1; i < view->count; i++) {
-        tinos_widget_t *node = &view->nodes[i];
+        ciel_widget_t *node = &view->nodes[i];
         int x = node->x, y = node->y, w = node->width, h = node->height;
         if (w <= 0 || h <= 0 || x >= tx + tw || y >= ty + th ||
             x + w <= tx || y + h <= ty)
             continue;
         switch (node->kind) {
-        case TINOS_WIDGET_BANNER:
+        case CIEL_WIDGET_BANNER:
             fill(view, tx, ty, tw, th, x, y, w, h, theme->accent);
             text(view, tx, ty, tw, th, x + 12, y + (h - 16) / 2,
                  maximum(0, w - 24), node->text, theme->accent_text);
             break;
-        case TINOS_WIDGET_PANEL:
+        case CIEL_WIDGET_PANEL:
             fill(view, tx, ty, tw, th, x, y, w, h, theme->border);
             fill(view, tx, ty, tw, th, x + 1, y + 1,
                  maximum(0, w - 2), maximum(0, h - 2), theme->surface);
             break;
-        case TINOS_WIDGET_BUTTON:
-        case TINOS_WIDGET_FIELD: {
+        case CIEL_WIDGET_BUTTON:
+        case CIEL_WIDGET_FIELD: {
             bool focused = view->focused == (int)i;
-            uint32_t background = node->kind == TINOS_WIDGET_BUTTON && focused
+            uint32_t background = node->kind == CIEL_WIDGET_BUTTON && focused
                                       ? theme->accent : theme->surface;
             fill(view, tx, ty, tw, th, x, y, w, h, theme->border);
             fill(view, tx, ty, tw, th, x + 1, y + 1,
                  maximum(0, w - 2), maximum(0, h - 2), background);
-            const char *label = node->kind == TINOS_WIDGET_FIELD ?
+            const char *label = node->kind == CIEL_WIDGET_FIELD ?
                                 (node->input ? node->input : "") : node->text;
             text(view, tx, ty, tw, th, x + 8, y + (h - 16) / 2,
                  maximum(0, w - 16),
-                 label, focused && node->kind == TINOS_WIDGET_BUTTON ?
+                 label, focused && node->kind == CIEL_WIDGET_BUTTON ?
                         theme->accent_text : theme->foreground);
-            if (focused && node->kind == TINOS_WIDGET_FIELD && node->input) {
+            if (focused && node->kind == CIEL_WIDGET_FIELD && node->input) {
                 int caret = x + 8 +
                     minimum((int)strlen(label), maximum(0, (w - 18) / 8)) * 8;
                 fill(view, tx, ty, tw, th, caret, y + h - 5, 7, 1,
@@ -141,11 +141,11 @@ static void paint(tinos_widget_view_t *view, int tx, int ty, int tw, int th)
             }
             break;
         }
-        case TINOS_WIDGET_LABEL:
+        case CIEL_WIDGET_LABEL:
             text(view, tx, ty, tw, th, x + 2, y + (h - 16) / 2,
                  maximum(0, w - 4), node->text, theme->foreground);
             break;
-        case TINOS_WIDGET_LIST: {
+        case CIEL_WIDGET_LIST: {
             fill(view, tx, ty, tw, th, x, y, w, h, theme->border);
             fill(view, tx, ty, tw, th, x + 1, y + 1,
                  maximum(0, w - 2), maximum(0, h - 2), theme->surface);
@@ -176,12 +176,12 @@ static void paint(tinos_widget_view_t *view, int tx, int ty, int tw, int th)
         }
     }
     if (view->on_paint) {
-        tinos_canvas_t canvas = { view, tx, ty, tw, th };
+        ciel_canvas_t canvas = { view, tx, ty, tw, th };
         view->on_paint(view, &canvas, view->context);
     }
 }
 
-void tinos_canvas_fill(tinos_canvas_t *canvas, int x, int y, int width,
+void ciel_canvas_fill(ciel_canvas_t *canvas, int x, int y, int width,
                        int height, uint32_t color)
 {
     if (canvas && width > 0 && height > 0)
@@ -189,16 +189,16 @@ void tinos_canvas_fill(tinos_canvas_t *canvas, int x, int y, int width,
              canvas->height, x, y, width, height, color);
 }
 
-void tinos_canvas_frame(tinos_canvas_t *canvas, int x, int y, int width,
+void ciel_canvas_frame(ciel_canvas_t *canvas, int x, int y, int width,
                         int height, uint32_t color)
 {
-    tinos_canvas_fill(canvas, x, y, width, 1, color);
-    tinos_canvas_fill(canvas, x, y + height - 1, width, 1, color);
-    tinos_canvas_fill(canvas, x, y, 1, height, color);
-    tinos_canvas_fill(canvas, x + width - 1, y, 1, height, color);
+    ciel_canvas_fill(canvas, x, y, width, 1, color);
+    ciel_canvas_fill(canvas, x, y + height - 1, width, 1, color);
+    ciel_canvas_fill(canvas, x, y, 1, height, color);
+    ciel_canvas_fill(canvas, x + width - 1, y, 1, height, color);
 }
 
-void tinos_canvas_text(tinos_canvas_t *canvas, int x, int y, int max_width,
+void ciel_canvas_text(ciel_canvas_t *canvas, int x, int y, int max_width,
                        const char *value, uint32_t color)
 {
     if (canvas)
@@ -206,7 +206,7 @@ void tinos_canvas_text(tinos_canvas_t *canvas, int x, int y, int max_width,
              canvas->height, x, y, max_width, value, color);
 }
 
-void tinos_canvas_gradient(tinos_canvas_t *canvas, int x, int y, int width,
+void ciel_canvas_gradient(ciel_canvas_t *canvas, int x, int y, int width,
                            int height, uint32_t top, uint32_t bottom)
 {
     if (!canvas || height <= 0)
@@ -221,33 +221,32 @@ void tinos_canvas_gradient(tinos_canvas_t *canvas, int x, int y, int width,
             uint32_t b = (bottom >> shift) & 255u;
             color |= ((a * (d - t) + b * t) / (uint32_t)d) << shift;
         }
-        tinos_canvas_fill(canvas, x, py, width, 1, color);
+        ciel_canvas_fill(canvas, x, py, width, 1, color);
     }
 }
 
-void tinos_canvas_button(tinos_canvas_t *canvas, int x, int y, int width,
+void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
                          int height, const char *label, bool active)
 {
     if (!canvas || width < 4 || height < 4)
         return;
-    const tinos_gui_theme_t *theme = &canvas->view->theme;
-    tinos_canvas_fill(canvas, x, y, width, height,
-                      active ? theme->panel_light : theme->panel);
-    tinos_canvas_fill(canvas, x, y, width, 1, theme->panel_light);
-    tinos_canvas_fill(canvas, x, y, 1, height, theme->panel_light);
-    tinos_canvas_fill(canvas, x, y + height - 1, width, 1, theme->border);
-    tinos_canvas_fill(canvas, x + width - 1, y, 1, height, theme->border);
-    tinos_canvas_frame(canvas, x, y, width, height,
-                       active ? theme->accent_light : theme->border);
+    const ciel_gui_theme_t *theme = &canvas->view->theme;
+    ciel_canvas_gradient(canvas, x + 1, y + 1, width - 2, height - 2,
+                         active ? 0xd8e8fcu : 0xf4f8fdu,
+                         active ? 0xa6c4ecu : 0xd0dcecu);
+    ciel_canvas_fill(canvas, x + 1, y + 1, width - 2, 1,
+                     active ? 0xeef5ffu : 0xffffffu);
+    ciel_canvas_frame(canvas, x, y, width, height,
+                       active ? theme->accent : theme->border);
     if (label) {
         int length = minimum((int)strlen(label), (width - 8) / 8);
         int left = x + (width - length * 8) / 2;
-        tinos_canvas_text(canvas, left, y + (height - 16) / 2,
+        ciel_canvas_text(canvas, left, y + (height - 16) / 2,
                           width - (left - x), label, theme->foreground);
     }
 }
 
-void tinos_canvas_image(tinos_canvas_t *canvas, int x, int y, int width,
+void ciel_canvas_image(ciel_canvas_t *canvas, int x, int y, int width,
                         int height, const uint32_t *pixels,
                         unsigned source_width, unsigned source_height)
 {
@@ -284,29 +283,29 @@ void tinos_canvas_image(tinos_canvas_t *canvas, int x, int y, int width,
         }
 }
 
-int tinos_widget_open(tinos_widget_view_t *view, const char *title,
+int ciel_widget_open(ciel_widget_view_t *view, const char *title,
                       unsigned width, unsigned height)
 {
-    if (!view || tinos_gui_theme(&view->theme) < 0)
+    if (!view || ciel_gui_theme(&view->theme) < 0)
         return -1;
     view->handle = -1;
     unsigned configured_width = 0, configured_height = 0;
     for (unsigned attempt = 0; attempt < 3; attempt++) {
-        int handle = tinos_gui_open(title, width, height);
+        int handle = ciel_gui_open(title, width, height);
         if (handle >= 0) {
-            tinos_gui_size_t size;
-            if (tinos_gui_surface_size(handle, &size) == 0 &&
-                tinos_gui_surface_config(handle,
-                    minimum(size.width, TINOS_GUI_SURFACE_MAX_WIDTH),
-                    minimum(size.height, TINOS_GUI_SURFACE_MAX_HEIGHT)) == 0) {
+            ciel_gui_size_t size;
+            if (ciel_gui_surface_size(handle, &size) == 0 &&
+                ciel_gui_surface_config(handle,
+                    minimum(size.width, CIEL_GUI_SURFACE_MAX_WIDTH),
+                    minimum(size.height, CIEL_GUI_SURFACE_MAX_HEIGHT)) == 0) {
                 view->handle = handle;
                 configured_width = minimum(size.width,
-                                           TINOS_GUI_SURFACE_MAX_WIDTH);
+                                           CIEL_GUI_SURFACE_MAX_WIDTH);
                 configured_height = minimum(size.height,
-                                            TINOS_GUI_SURFACE_MAX_HEIGHT);
+                                            CIEL_GUI_SURFACE_MAX_HEIGHT);
                 break;
             }
-            tinos_gui_close(handle);
+            ciel_gui_close(handle);
         }
         width = maximum(200, width * 3 / 4);
         height = maximum(160, height * 3 / 4);
@@ -318,21 +317,21 @@ int tinos_widget_open(tinos_widget_view_t *view, const char *title,
     view->count = 1;
     view->focused = -1;
     view->dirty = true;
-    view->nodes[0] = (tinos_widget_t){ .kind = TINOS_WIDGET_COLUMN };
+    view->nodes[0] = (ciel_widget_t){ .kind = CIEL_WIDGET_COLUMN };
     return view->handle;
 }
 
-int tinos_widget_add(tinos_widget_view_t *view, unsigned parent,
-                     tinos_widget_kind_t kind, unsigned id, const char *label,
+int ciel_widget_add(ciel_widget_view_t *view, unsigned parent,
+                     ciel_widget_kind_t kind, unsigned id, const char *label,
                      unsigned min_width, unsigned min_height, unsigned flex)
 {
-    if (!view || parent >= view->count || view->count == TINOS_WIDGET_LIMIT ||
-        id > UINT16_MAX || kind > TINOS_WIDGET_BANNER ||
+    if (!view || parent >= view->count || view->count == CIEL_WIDGET_LIMIT ||
+        id > UINT16_MAX || kind > CIEL_WIDGET_BANNER ||
         min_width > UINT16_MAX || min_height > UINT16_MAX ||
         flex > UINT16_MAX)
         return -1;
     unsigned index = view->count++;
-    view->nodes[index] = (tinos_widget_t){
+    view->nodes[index] = (ciel_widget_t){
         .kind = kind, .id = id, .parent = parent, .text = label,
         .min_width = min_width, .min_height = min_height, .flex = flex
     };
@@ -340,12 +339,12 @@ int tinos_widget_add(tinos_widget_view_t *view, unsigned parent,
     return index;
 }
 
-int tinos_widget_field(tinos_widget_view_t *view, unsigned parent, unsigned id,
+int ciel_widget_field(ciel_widget_view_t *view, unsigned parent, unsigned id,
                        char *value, unsigned capacity, unsigned flex)
 {
     if (!value || capacity < 2 || capacity > UINT16_MAX)
         return -1;
-    int index = tinos_widget_add(view, parent, TINOS_WIDGET_FIELD, id, NULL,
+    int index = ciel_widget_add(view, parent, CIEL_WIDGET_FIELD, id, NULL,
                                  100, 32, flex);
     if (index >= 0) {
         view->nodes[index].input = value;
@@ -356,24 +355,24 @@ int tinos_widget_field(tinos_widget_view_t *view, unsigned parent, unsigned id,
     return index;
 }
 
-int tinos_widget_list(tinos_widget_view_t *view, unsigned parent, unsigned id,
+int ciel_widget_list(ciel_widget_view_t *view, unsigned parent, unsigned id,
                       unsigned min_height, unsigned flex)
 {
-    int index = tinos_widget_add(view, parent, TINOS_WIDGET_LIST, id, NULL,
+    int index = ciel_widget_add(view, parent, CIEL_WIDGET_LIST, id, NULL,
                                  120, min_height, flex);
     if (index >= 0 && view->focused < 0)
         view->focused = index;
     return index;
 }
 
-void tinos_widget_list_items(tinos_widget_view_t *view, unsigned index,
+void ciel_widget_list_items(ciel_widget_view_t *view, unsigned index,
                              const char *const *items, unsigned count,
                              unsigned selected)
 {
     if (!view || index >= view->count ||
-        view->nodes[index].kind != TINOS_WIDGET_LIST)
+        view->nodes[index].kind != CIEL_WIDGET_LIST)
         return;
-    tinos_widget_t *node = &view->nodes[index];
+    ciel_widget_t *node = &view->nodes[index];
     node->items = items;
     node->item_count = items ? count : 0;
     node->selected = selected < node->item_count ? selected : 0;
@@ -381,27 +380,27 @@ void tinos_widget_list_items(tinos_widget_view_t *view, unsigned index,
     view->dirty = true;
 }
 
-int tinos_widget_flush(tinos_widget_view_t *view)
+int ciel_widget_flush(ciel_widget_view_t *view)
 {
     if (!view || view->handle < 1)
         return -1;
-    tinos_gui_size_t size;
-    if (tinos_gui_surface_size(view->handle, &size) < 0)
+    ciel_gui_size_t size;
+    if (ciel_gui_surface_size(view->handle, &size) < 0)
         return -1;
-    unsigned width = minimum(size.width, TINOS_GUI_SURFACE_MAX_WIDTH);
-    unsigned height = minimum(size.height, TINOS_GUI_SURFACE_MAX_HEIGHT);
+    unsigned width = minimum(size.width, CIEL_GUI_SURFACE_MAX_WIDTH);
+    unsigned height = minimum(size.height, CIEL_GUI_SURFACE_MAX_HEIGHT);
     if (!width || !height)
         return -1;
     if (!view->dirty && view->width == width && view->height == height)
         return 0;
-    if (tinos_gui_surface_update(view->handle, 0) < 0)
+    if (ciel_gui_surface_update(view->handle, 0) < 0)
         return -1;
     if (view->width != width || view->height != height) {
-        if (tinos_gui_surface_config(view->handle, width, height) == 0) {
+        if (ciel_gui_surface_config(view->handle, width, height) == 0) {
             view->width = width;
             view->height = height;
         } else if (!view->width || !view->height) {
-            tinos_gui_surface_update(view->handle, 1);
+            ciel_gui_surface_update(view->handle, 1);
             return -1;
         }
         /* An existing surface remains usable if a larger allocation fails. */
@@ -413,41 +412,41 @@ int tinos_widget_flush(tinos_widget_view_t *view)
     view->nodes[0].width = width;
     view->nodes[0].height = height;
     layout(view, 0, 0);
-    for (unsigned y = 0; y < height; y += TINOS_GUI_TILE_MAX_HEIGHT)
-        for (unsigned x = 0; x < width; x += TINOS_GUI_TILE_MAX_WIDTH) {
-            unsigned tw = minimum(width - x, TINOS_GUI_TILE_MAX_WIDTH);
-            unsigned th = minimum(height - y, TINOS_GUI_TILE_MAX_HEIGHT);
+    for (unsigned y = 0; y < height; y += CIEL_GUI_TILE_MAX_HEIGHT)
+        for (unsigned x = 0; x < width; x += CIEL_GUI_TILE_MAX_WIDTH) {
+            unsigned tw = minimum(width - x, CIEL_GUI_TILE_MAX_WIDTH);
+            unsigned th = minimum(height - y, CIEL_GUI_TILE_MAX_HEIGHT);
             paint(view, x, y, tw, th);
-            if (tinos_gui_surface_tile(view->handle, x, y, tw, th,
+            if (ciel_gui_surface_tile(view->handle, x, y, tw, th,
                                        view->tile) < 0)
                 return -1;
         }
-    if (tinos_gui_surface_update(view->handle, 1) < 0)
+    if (ciel_gui_surface_update(view->handle, 1) < 0)
         return -1;
     view->dirty = false;
     return 0;
 }
 
-int tinos_widget_event(tinos_widget_view_t *view, const tinos_gui_event_t *event)
+int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
 {
     if (!view || !event)
         return -1;
-    if (event->type == TINOS_GUI_RESIZE) {
+    if (event->type == CIEL_GUI_RESIZE) {
         view->dirty = true;
         return 1;
     }
-    if (event->type == TINOS_GUI_MOUSE && (event->code & 1u)) {
+    if (event->type == CIEL_GUI_MOUSE && (event->code & 1u)) {
         for (int i = (int)view->count - 1; i > 0; i--) {
-            tinos_widget_t *node = &view->nodes[i];
-            if ((node->kind == TINOS_WIDGET_BUTTON ||
-                 node->kind == TINOS_WIDGET_FIELD ||
-                 node->kind == TINOS_WIDGET_LIST) &&
+            ciel_widget_t *node = &view->nodes[i];
+            if ((node->kind == CIEL_WIDGET_BUTTON ||
+                 node->kind == CIEL_WIDGET_FIELD ||
+                 node->kind == CIEL_WIDGET_LIST) &&
                 event->x >= node->x && event->y >= node->y &&
                 event->x - node->x < node->width &&
                 event->y - node->y < node->height) {
                 view->focused = i;
                 view->dirty = true;
-                if (node->kind == TINOS_WIDGET_LIST) {
+                if (node->kind == CIEL_WIDGET_LIST) {
                     unsigned row = (unsigned)maximum(0, event->y -
                                                      node->y - 4) / 20u;
                     unsigned selected = node->scroll + row;
@@ -455,19 +454,19 @@ int tinos_widget_event(tinos_widget_view_t *view, const tinos_gui_event_t *event
                         node->selected = selected;
                     return 1;
                 }
-                if (node->kind == TINOS_WIDGET_BUTTON && view->on_action)
+                if (node->kind == CIEL_WIDGET_BUTTON && view->on_action)
                     view->on_action(view, node->id, view->context);
                 return 1;
             }
         }
     }
-    if (event->type != TINOS_GUI_KEY)
+    if (event->type != CIEL_GUI_KEY)
         return 0;
-    if (event->code == TINOS_KEY_TAB) {
+    if (event->code == CIEL_KEY_TAB) {
         for (unsigned i = 1; i <= view->count; i++) {
             unsigned index = (view->focused + i) % view->count;
-            if (view->nodes[index].kind == TINOS_WIDGET_FIELD ||
-                view->nodes[index].kind == TINOS_WIDGET_BUTTON) {
+            if (view->nodes[index].kind == CIEL_WIDGET_FIELD ||
+                view->nodes[index].kind == CIEL_WIDGET_BUTTON) {
                 view->focused = index;
                 view->dirty = true;
                 return 1;
@@ -476,33 +475,33 @@ int tinos_widget_event(tinos_widget_view_t *view, const tinos_gui_event_t *event
     }
     if (view->focused <= 0 || view->focused >= (int)view->count)
         return 0;
-    tinos_widget_t *node = &view->nodes[view->focused];
-    if (node->kind == TINOS_WIDGET_LIST) {
-        if (event->code == TINOS_KEY_UP && node->selected) {
+    ciel_widget_t *node = &view->nodes[view->focused];
+    if (node->kind == CIEL_WIDGET_LIST) {
+        if (event->code == CIEL_KEY_UP && node->selected) {
             node->selected--;
             view->dirty = true;
             return 1;
         }
-        if (event->code == TINOS_KEY_DOWN &&
+        if (event->code == CIEL_KEY_DOWN &&
             node->selected + 1 < node->item_count) {
             node->selected++;
             view->dirty = true;
             return 1;
         }
     }
-    if (event->code == TINOS_KEY_ENTER) {
+    if (event->code == CIEL_KEY_ENTER) {
         if (view->on_action &&
-            (node->kind == TINOS_WIDGET_FIELD ||
-             node->kind == TINOS_WIDGET_BUTTON ||
-             node->kind == TINOS_WIDGET_LIST))
+            (node->kind == CIEL_WIDGET_FIELD ||
+             node->kind == CIEL_WIDGET_BUTTON ||
+             node->kind == CIEL_WIDGET_LIST))
             view->on_action(view, node->id, view->context);
         view->dirty = true;
         return 1;
     }
-    if (node->kind != TINOS_WIDGET_FIELD || !node->input)
+    if (node->kind != CIEL_WIDGET_FIELD || !node->input)
         return 0;
     size_t length = strlen(node->input);
-    if (event->code == TINOS_KEY_BACKSPACE && length) {
+    if (event->code == CIEL_KEY_BACKSPACE && length) {
         node->input[length - 1] = '\0';
     } else if (event->ch >= 32 && event->ch <= 126 &&
                length + 1 < node->input_capacity) {
@@ -515,16 +514,16 @@ int tinos_widget_event(tinos_widget_view_t *view, const tinos_gui_event_t *event
     return 1;
 }
 
-void tinos_widget_close(tinos_widget_view_t *view)
+void ciel_widget_close(ciel_widget_view_t *view)
 {
     if (view && view->handle > 0) {
-        tinos_gui_close(view->handle);
+        ciel_gui_close(view->handle);
         view->handle = 0;
     }
 }
 
-void tinos_widget_theme(tinos_widget_view_t *view,
-                        const tinos_gui_theme_t *theme)
+void ciel_widget_theme(ciel_widget_view_t *view,
+                        const ciel_gui_theme_t *theme)
 {
     if (view && theme) {
         view->theme = *theme;
@@ -532,7 +531,7 @@ void tinos_widget_theme(tinos_widget_view_t *view,
     }
 }
 
-void tinos_signal_init(tinos_signal_t *signal, uint32_t value)
+void ciel_signal_init(ciel_signal_t *signal, uint32_t value)
 {
     if (signal) {
         memset(signal, 0, sizeof(*signal));
@@ -540,7 +539,7 @@ void tinos_signal_init(tinos_signal_t *signal, uint32_t value)
     }
 }
 
-int tinos_signal_watch(tinos_signal_t *signal, tinos_widget_view_t *view)
+int ciel_signal_watch(ciel_signal_t *signal, ciel_widget_view_t *view)
 {
     if (!signal || !view)
         return -1;
@@ -555,7 +554,7 @@ int tinos_signal_watch(tinos_signal_t *signal, tinos_widget_view_t *view)
     return -1;
 }
 
-void tinos_signal_unwatch(tinos_signal_t *signal, tinos_widget_view_t *view)
+void ciel_signal_unwatch(ciel_signal_t *signal, ciel_widget_view_t *view)
 {
     if (!signal)
         return;
@@ -564,7 +563,7 @@ void tinos_signal_unwatch(tinos_signal_t *signal, tinos_widget_view_t *view)
             signal->watchers[i] = NULL;
 }
 
-void tinos_signal_set(tinos_signal_t *signal, uint32_t value)
+void ciel_signal_set(ciel_signal_t *signal, uint32_t value)
 {
     if (!signal || signal->value == value)
         return;
@@ -575,7 +574,7 @@ void tinos_signal_set(tinos_signal_t *signal, uint32_t value)
             signal->watchers[i]->dirty = true;
 }
 
-uint32_t tinos_signal_get(const tinos_signal_t *signal)
+uint32_t ciel_signal_get(const ciel_signal_t *signal)
 {
     return signal ? signal->value : 0;
 }

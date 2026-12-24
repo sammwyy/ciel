@@ -1,6 +1,6 @@
 /* User Datagram Protocol packet construction and receive dispatch. */
 
-#include <tinos/string.h>
+#include <ciel/string.h>
 
 #include "net_internal.h"
 

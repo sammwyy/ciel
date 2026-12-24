@@ -1,9 +1,9 @@
 /* DHCP client and lease parsing. */
 
-#include <tinos/arch.h>
-#include <tinos/kernel.h>
-#include <tinos/string.h>
-#include <tinos/timer.h>
+#include <ciel/arch.h>
+#include <ciel/kernel.h>
+#include <ciel/string.h>
+#include <ciel/timer.h>
 
 #include "net_internal.h"
 
@@ -132,7 +132,7 @@ void net_dhcp_receive(const uint8_t *payload, size_t length)
 
 bool net_dhcp_exchange(void)
 {
-    net.xid = 0x54494E4Fu ^ (uint32_t)timer_ticks();
+    net.xid = 0x4349454Cu ^ (uint32_t)timer_ticks();
     net.config.address = net.config.netmask = net.config.gateway = 0;
     net.config.dns = 0;
     net.config.configured = false;

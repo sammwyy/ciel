@@ -2,12 +2,12 @@
  *
  * The BIOS loader installs an initial flat GDT; the kernel replaces it
  * with its own code and data segments spanning the full address space.
- * TinOS runs in ring 0 with identity-mapped paging.
+ * Ciel runs in ring 0 with identity-mapped paging.
  */
 
-#include <tinos/arch.h>
-#include <tinos/kernel.h>
-#include <tinos/string.h>
+#include <ciel/arch.h>
+#include <ciel/kernel.h>
+#include <ciel/string.h>
 
 typedef struct PACKED {
     uint16_t limit_low;

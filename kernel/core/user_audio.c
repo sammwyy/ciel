@@ -1,17 +1,17 @@
-#include <tinos/audio.h>
-#include <tinos/kernel.h>
-#include <tinos/user_audio.h>
+#include <ciel/audio.h>
+#include <ciel/kernel.h>
+#include <ciel/user_audio.h>
 
 static uint32_t owner_pid;
-static tinos_pcm_format_t input_format;
+static ciel_pcm_format_t input_format;
 
 int user_audio_open(uint32_t pid, uint32_t sample_rate)
 {
-    tinos_pcm_format_t format = { sample_rate, 2, 16 };
+    ciel_pcm_format_t format = { sample_rate, 2, 16 };
     return user_audio_open_format(pid, &format);
 }
 
-int user_audio_open_format(uint32_t pid, const tinos_pcm_format_t *format)
+int user_audio_open_format(uint32_t pid, const ciel_pcm_format_t *format)
 {
     if (!pid || (owner_pid && owner_pid != pid))
         return -1;
@@ -73,18 +73,18 @@ int user_audio_control(uint32_t pid, int handle, uint32_t command)
     if (!pid || pid != owner_pid || handle != 1)
         return -1;
     switch (command) {
-    case TINOS_AUDIO_PAUSE:
+    case CIEL_AUDIO_PAUSE:
         audio_stream_pause(true);
         return 0;
-    case TINOS_AUDIO_RESUME:
+    case CIEL_AUDIO_RESUME:
         audio_stream_pause(false);
         return 0;
-    case TINOS_AUDIO_DRAIN:
+    case CIEL_AUDIO_DRAIN:
         audio_stream_drain();
         return 0;
-    case TINOS_AUDIO_QUEUED:
+    case CIEL_AUDIO_QUEUED:
         return (int)audio_stream_queued_frames();
-    case TINOS_AUDIO_CLOSE:
+    case CIEL_AUDIO_CLOSE:
         user_audio_release(pid);
         return 0;
     default:

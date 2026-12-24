@@ -7,7 +7,7 @@ import os
 import re
 import time
 
-from qemu_test import Screen, Tinos
+from qemu_test import Screen, Ciel
 
 
 def shot(vm, name="shell.png", settle=0.4):
@@ -35,10 +35,10 @@ def wait_text(vm, text, region=None, present=True, tries=12):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/tinos.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
     parser.add_argument("--mem", type=int, default=16)
     args = parser.parse_args()
-    vm = Tinos(args.iso, mem=args.mem, verbose=False)
+    vm = Ciel(args.iso, mem=args.mem, verbose=False)
     try:
         vm.start()
         assert vm.wait_for_serial("desktop starting", timeout=30), vm.serial()
@@ -87,12 +87,12 @@ def main():
         # Win+T opens a new terminal; Win+D hides and restores windows.
         vm.key("meta_l", "t")
         wait_window(vm, "Terminal", count=2)
-        assert wait_text(vm, "tinos:/"), "terminal prompt missing"
+        assert wait_text(vm, "ciel:/"), "terminal prompt missing"
         vm.key("meta_l", "d")
-        assert wait_text(vm, "tinos:/", present=False), \
+        assert wait_text(vm, "ciel:/", present=False), \
             "Win+D did not show the desktop"
         vm.key("meta_l", "d")
-        assert wait_text(vm, "tinos:/"), "Win+D did not restore the windows"
+        assert wait_text(vm, "ciel:/"), "Win+D did not restore the windows"
 
         # The clock opens a calendar with the weekday header.
         vm.mouse_click(width - 30, height - 14)

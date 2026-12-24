@@ -1,7 +1,7 @@
 /* 8259A programmable interrupt controller. */
 
-#include <tinos/arch.h>
-#include <tinos/io.h>
+#include <ciel/arch.h>
+#include <ciel/io.h>
 
 #define PIC1_CMD  0x20
 #define PIC1_DATA 0x21

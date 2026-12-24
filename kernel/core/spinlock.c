@@ -1,5 +1,5 @@
-#include <tinos/spinlock.h>
-#include <tinos/io.h>
+#include <ciel/spinlock.h>
+#include <ciel/io.h>
 
 void spin_init(spinlock_t *lock)
 {

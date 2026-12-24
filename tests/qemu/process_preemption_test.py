@@ -4,7 +4,7 @@
 import argparse
 import time
 
-from qemu_test import Tinos
+from qemu_test import Ciel
 
 
 def wait_count(vm, marker, count, timeout=15):
@@ -16,12 +16,12 @@ def wait_count(vm, marker, count, timeout=15):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/tinos.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
     parser.add_argument("--mem", type=int, default=16)
     parser.add_argument("--cpus", type=int, default=1)
     args = parser.parse_args()
 
-    vm = Tinos(args.iso, mem=args.mem, cpus=args.cpus, verbose=False)
+    vm = Ciel(args.iso, mem=args.mem, cpus=args.cpus, verbose=False)
     try:
         vm.start()
         vm.key("down")
@@ -46,7 +46,7 @@ def main():
         assert vm.wait_for_serial("[proc] killed pid 4", timeout=15), vm.serial()
 
         vm.line("run /apps/cat.elf /README.txt")
-        assert vm.wait_for_serial("Welcome to TinOS!", timeout=15), vm.serial()
+        assert vm.wait_for_serial("Welcome to Ciel!", timeout=15), vm.serial()
         for i in range(2, 6):
             vm.line("run /apps/hello.elf")
             wait_count(vm, "ring3: hello from an isolated ELF", i)

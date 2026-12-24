@@ -1,8 +1,8 @@
 /*
- * TinOS - i386 protected-mode entry point.
+ * Ciel - i386 protected-mode entry point.
  *
  * The BIOS loader loads the image at 1 MiB and passes its boot_info address
- * in EBX, with TINOS_BOOT_MAGIC in EAX. Paging is disabled.
+ * in EBX, with CIEL_BOOT_MAGIC in EAX. Paging is disabled.
  */
 
 /* Boot stack */

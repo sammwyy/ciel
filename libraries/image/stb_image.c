@@ -1,5 +1,5 @@
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
 
 #define STBI_NO_STDIO
 #define STBI_NO_THREAD_LOCALS
@@ -11,7 +11,7 @@
 #define STBI_NO_BMP
 #define STBI_NO_PIC
 #define STBI_NO_PNM
-#define STBI_TINOS
+#define STBI_CIEL
 /* stb_image's own hand-written SSE2 path pulls in GCC's <emmintrin.h>,
  * which (via <mm_malloc.h>) assumes a hosted libc we don't have. The
  * surrounding scalar C still gets vectorized by -ftree-vectorize, so

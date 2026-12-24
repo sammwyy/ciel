@@ -1,6 +1,6 @@
-#include <tinos/codec.h>
-#include <tinos/heap.h>
-#include <tinos/string.h>
+#include <ciel/codec.h>
+#include <ciel/heap.h>
+#include <ciel/string.h>
 
 typedef struct {
     audio_decoder_t base;

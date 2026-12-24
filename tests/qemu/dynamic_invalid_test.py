@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import time
 
-from qemu_test import Tinos
+from qemu_test import Ciel
 
 
 def program_headers(image):
@@ -35,8 +35,8 @@ def invalid_relocation(image):
 
 
 def missing_dependency(image):
-    before = b"libtinostate.so"
-    after = b"libtinobogus.so"
+    before = b"libcielstate.so"
+    after = b"libcielbogus.so"
     assert len(before) == len(after) and image.count(before) >= 1
     return image.replace(before, after)
 
@@ -108,11 +108,11 @@ def version_definition(image, missing):
     if not missing:
         struct.pack_into("<I", image, second + 12, 0xfffffff0)
         return image
-    before, after = b"TINOS_1\x00", b"TINOS_9\x00"
+    before, after = b"CIEL_1\x00", b"CIEL_9\x00"
     assert image.count(before) >= 1 and len(before) == len(after)
     image[:] = image.replace(before, after)
     hash_value = 0
-    for ch in b"TINOS_9":
+    for ch in b"CIEL_9":
         hash_value = (hash_value << 4) + ch
         high = hash_value & 0xf0000000
         if high:
@@ -140,23 +140,23 @@ def boot_variant(source, kernel, loader, mode, temp):
             archive_path, "w", format=tarfile.USTAR_FORMAT) as output:
         for member in archive:
             data = archive.extractfile(member).read()
-            if member.name == "lib/libtinostate.so" and mode == "hash":
+            if member.name == "lib/libcielstate.so" and mode == "hash":
                 data = invalid_gnu_hash(bytearray(data))
-            elif member.name == "lib/libtinostls.so" and mode == "tls":
+            elif member.name == "lib/libcieltls.so" and mode == "tls":
                 data = invalid_tls(bytearray(data))
-            elif (member.name == "lib/libtinoslarge.so" and
+            elif (member.name == "lib/libciellarge.so" and
                   mode == "large_segment"):
                 data = invalid_large_segment(bytearray(data))
-            elif (member.name == "lib/libtinosconsumer.so" and
+            elif (member.name == "lib/libcielconsumer.so" and
                   mode == "tls_import"):
                 data = invalid_tls_import(bytearray(data))
-            elif (member.name == "lib/libtinosversioned.so" and
+            elif (member.name == "lib/libcielversioned.so" and
                   mode in ("version", "version_missing")):
                 data = version_definition(bytearray(data),
                                           mode == "version_missing")
             elif member.name == "versionprobe.elf" and mode == "version_need":
                 data = invalid_version_requirement(bytearray(data))
-            elif member.name == "lib/libtinoschain.so" and mode in (
+            elif member.name == "lib/libcielchain.so" and mode in (
                     "relocation", "dependency", "initializer"):
                 modified = bytearray(data)
                 if mode == "relocation":
@@ -167,21 +167,21 @@ def boot_variant(source, kernel, loader, mode, temp):
                     data = invalid_initializer(modified)
             output.addfile(member, io.BytesIO(data))
 
-    image = temp / "tinos-boot.img"
+    image = temp / "ciel-boot.img"
     subprocess.run(["python3", "boot/x86/build_image.py", str(kernel),
                     str(archive_path), str(loader), str(image)], check=True)
     iso_tree = temp / "iso" / "boot"
     iso_tree.mkdir(parents=True)
-    (iso_tree / "tinos-boot.img").write_bytes(image.read_bytes())
+    (iso_tree / "ciel-boot.img").write_bytes(image.read_bytes())
     iso = temp / "invalid.iso"
     subprocess.run([
-        "xorriso", "-as", "mkisofs", "-o", str(iso), "-volid", "TINOS",
+        "xorriso", "-as", "mkisofs", "-o", str(iso), "-volid", "CIEL",
         "--modification-date=2000010100000000",
         "--set_all_file_dates", "2000010100000000",
-        "-b", "boot/tinos-boot.img", "-no-emul-boot", "-boot-load-size", "4",
+        "-b", "boot/ciel-boot.img", "-no-emul-boot", "-boot-load-size", "4",
         "-boot-info-table", str(temp / "iso"),
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-    vm = Tinos(str(iso), mem=16, verbose=False)
+    vm = Ciel(str(iso), mem=16, verbose=False)
     try:
         vm.start()
         vm.key("down")
@@ -192,20 +192,20 @@ def boot_variant(source, kernel, loader, mode, temp):
             vm.line("run /apps/versionprobe.elf")
             if mode == "version":
                 assert vm.wait_for_serial(
-                    "[ld  ] rejected libtinosversioned.so",
+                    "[ld  ] rejected libcielversioned.so",
                     timeout=15), vm.serial()
             else:
                 if mode == "version_missing":
                     assert vm.wait_for_serial(
-                        "[ld  ] cached libtinosversioned.so",
+                        "[ld  ] cached libcielversioned.so",
                         timeout=15), vm.serial()
                 time.sleep(1)
             assert "ring3: versioned ELF imports resolve correctly" not in vm.serial()
             assert "[proc] spawned pid" not in vm.serial()
         elif mode in ("tls", "tls_import", "large_segment"):
-            libraries = {"tls": "libtinostls.so",
-                         "tls_import": "libtinosconsumer.so",
-                         "large_segment": "libtinoslarge.so"}
+            libraries = {"tls": "libcieltls.so",
+                         "tls_import": "libcielconsumer.so",
+                         "large_segment": "libciellarge.so"}
             programs = {"tls": "tlsprobe.elf",
                         "tls_import": "gd_consumer_probe.elf",
                         "large_segment": "largeprobe.elf"}
@@ -218,7 +218,7 @@ def boot_variant(source, kernel, loader, mode, temp):
                                       timeout=15), vm.serial()
         else:
             vm.line("run /apps/chainprobe.elf")
-            assert vm.wait_for_serial("[ld  ] rejected libtinoschain.so",
+            assert vm.wait_for_serial("[ld  ] rejected libcielchain.so",
                                       timeout=15), vm.serial()
             assert "ring3: chained libraries keep private state" not in vm.serial()
             assert "[proc] spawned pid" not in vm.serial()
@@ -233,14 +233,14 @@ def boot_variant(source, kernel, loader, mode, temp):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--kernel", default="build/tinos.elf")
+    parser.add_argument("--kernel", default="build/ciel.elf")
     parser.add_argument("--initrd", default="build/ramfs.tar")
     parser.add_argument("--loader", default="boot/x86/loader.asm")
     args = parser.parse_args()
     for mode in ("relocation", "dependency", "initializer", "hash", "tls",
                  "tls_import", "version", "version_missing", "version_need",
                  "large_segment"):
-        with tempfile.TemporaryDirectory(prefix="tinos-invalid-so-") as path:
+        with tempfile.TemporaryDirectory(prefix="ciel-invalid-so-") as path:
             boot_variant(args.initrd, pathlib.Path(args.kernel),
                          pathlib.Path(args.loader), mode, pathlib.Path(path))
     print("invalid library relocation, dependency, initializer, GNU hash, "

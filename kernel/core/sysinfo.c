@@ -1,12 +1,12 @@
 /* System information provider used by the shell and the desktop. */
 
-#include <tinos/arch.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/mm.h>
-#include <tinos/printf.h>
-#include <tinos/sh.h>
-#include <tinos/string.h>
+#include <ciel/arch.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/mm.h>
+#include <ciel/printf.h>
+#include <ciel/sh.h>
+#include <ciel/string.h>
 
 void sys_info_get(sys_info_t *out)
 {
@@ -25,7 +25,7 @@ void sys_info_get(sys_info_t *out)
                   "clock unavailable (up %u s)", out->uptime_ms / 1000);
 
     cpu_brand_string(out->cpu, sizeof(out->cpu));
-    strlcpy(out->platform, "i386 protected mode (TinOS BIOS loader)",
+    strlcpy(out->platform, "i386 protected mode (Ciel BIOS loader)",
             sizeof(out->platform));
 
     out->mem_total = pmm_total_bytes();

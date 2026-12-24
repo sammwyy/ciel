@@ -12,13 +12,13 @@
  * sh_line_free().
  */
 
-#include <tinos/heap.h>
-#include <tinos/printf.h>
-#include <tinos/sh.h>
-#include <tinos/string.h>
+#include <ciel/heap.h>
+#include <ciel/printf.h>
+#include <ciel/sh.h>
+#include <ciel/string.h>
 
 #define MAX_TOKENS 256
-#define HOME_DIR   TINOS_DEFAULT_HOME
+#define HOME_DIR   CIEL_DEFAULT_HOME
 
 typedef enum {
     TOK_WORD = 0,

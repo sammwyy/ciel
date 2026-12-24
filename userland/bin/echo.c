@@ -1,8 +1,8 @@
-#include <tinos/syscall.h>
+#include <ciel/syscall.h>
 
 static void write_console(const char *data, unsigned length)
 {
-    unsigned number = TINOS_SYS_WRITE;
+    unsigned number = CIEL_SYS_WRITE;
     __asm__ volatile("int $0x80" : "+a"(number) : "b"(1),
                      "c"(data), "d"(length) : "memory");
 }
@@ -18,7 +18,7 @@ void _start(void)
         char ch;
         unsigned result;
         __asm__ volatile("int $0x80" : "=a"(result)
-                         : "a"(TINOS_SYS_READ), "b"(0), "c"(&ch), "d"(1)
+                         : "a"(CIEL_SYS_READ), "b"(0), "c"(&ch), "d"(1)
                          : "memory");
         if (result != 1)
             break;
@@ -30,7 +30,7 @@ void _start(void)
     write_console(prefix, sizeof(prefix) - 1);
     write_console(line, length);
     write_console("\n", 1);
-    __asm__ volatile("int $0x80" : : "a"(TINOS_SYS_EXIT), "b"(0)
+    __asm__ volatile("int $0x80" : : "a"(CIEL_SYS_EXIT), "b"(0)
                      : "memory");
     for (;;)
         ;

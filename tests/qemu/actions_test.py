@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from qemu_test import Screen, Tinos, menu_launch
+from qemu_test import Screen, Ciel, menu_launch
 
 
 def shot(vm):
@@ -60,7 +60,7 @@ def launch(vm, name, title):
 
 
 def gui(iso, mem):
-    vm = Tinos(iso, mem=mem, verbose=False)
+    vm = Ciel(iso, mem=mem, verbose=False)
     try:
         vm.start()
         assert vm.wait_for_serial("desktop starting", timeout=30), vm.serial()
@@ -139,19 +139,19 @@ def gui(iso, mem):
         assert vm.wait_for_serial(f"closed window {explorer_id} 'File Explorer'",
                                   timeout=15), vm.serial()
         launch(vm, "editor", "Text Editor")
-        vm.type("hello TinOS")
+        vm.type("hello Ciel")
         vm.key("ctrl", "s")
-        assert wait_text(vm, "hello TinOS"), "editor did not insert text"
+        assert wait_text(vm, "hello Ciel"), "editor did not insert text"
         vm.key("ctrl", "a")
         vm.key("ctrl", "c")
         vm.key("ctrl", "n")
         vm.key("ctrl", "n")
         vm.key("ctrl", "v")
-        assert wait_text(vm, "hello TinOS"), "clipboard paste did not restore text"
+        assert wait_text(vm, "hello Ciel"), "clipboard paste did not restore text"
         vm.key("ctrl", "z")
-        assert wait_text(vm, "hello TinOS", False), "undo did not remove paste"
+        assert wait_text(vm, "hello Ciel", False), "undo did not remove paste"
         vm.key("ctrl", "y")
-        assert wait_text(vm, "hello TinOS"), "redo did not restore paste"
+        assert wait_text(vm, "hello Ciel"), "redo did not restore paste"
         assert "KERNEL PANIC" not in vm.serial(), vm.serial()
         print(f"{mem} MiB ring-3 GUI actions: OK")
     finally:
@@ -160,7 +160,7 @@ def gui(iso, mem):
 
 
 def probe(iso):
-    vm = Tinos(iso, mem=16, verbose=False)
+    vm = Ciel(iso, mem=16, verbose=False)
     try:
         vm.start()
         vm.key("down")
@@ -178,7 +178,7 @@ def probe(iso):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/tinos.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
     parser.add_argument("--mem", type=int, default=8)
     parser.add_argument("--probe", action="store_true")
     args = parser.parse_args()

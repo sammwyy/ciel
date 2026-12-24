@@ -1,8 +1,8 @@
 /* Address Resolution Protocol and the IPv4 neighbor cache. */
 
-#include <tinos/arch.h>
-#include <tinos/string.h>
-#include <tinos/timer.h>
+#include <ciel/arch.h>
+#include <ciel/string.h>
+#include <ciel/timer.h>
 
 #include "net_internal.h"
 

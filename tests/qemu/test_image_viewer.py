@@ -8,10 +8,10 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu_test import Tinos, Checker, Screen  # noqa: E402
+from qemu_test import Ciel, Checker, Screen  # noqa: E402
 
 
-class TinosWithUsb(Tinos):
+class CielWithUsb(Ciel):
     def __init__(self, iso, usb_image, **kwargs):
         super().__init__(iso, **kwargs)
         self.usb_image = usb_image
@@ -25,12 +25,12 @@ class TinosWithUsb(Tinos):
             "-boot", "order=d",
             "-m", str(self.mem),
             "-vga", "std",
-            "-machine", "pc,pcspk-audiodev=tinos-audio",
-            "-audiodev", "driver=none,id=tinos-audio",
-            "-device", "AC97,audiodev=tinos-audio",
-            "-drive", "file=%s,if=none,id=tinos-usb-disk,format=raw" % self.usb_image,
-            "-device", "piix3-usb-uhci,id=tinos-usb",
-            "-device", "usb-storage,bus=tinos-usb.0,drive=tinos-usb-disk",
+            "-machine", "pc,pcspk-audiodev=ciel-audio",
+            "-audiodev", "driver=none,id=ciel-audio",
+            "-device", "AC97,audiodev=ciel-audio",
+            "-drive", "file=%s,if=none,id=ciel-usb-disk,format=raw" % self.usb_image,
+            "-device", "piix3-usb-uhci,id=ciel-usb",
+            "-device", "usb-storage,bus=ciel-usb.0,drive=ciel-usb-disk",
             "-display", "none",
             "-serial", "file:" + self.serial_path,
             "-qmp", "tcp:127.0.0.1:%d,server,nowait" % self.qmp_port,
@@ -60,7 +60,7 @@ class TinosWithUsb(Tinos):
 def main():
     shots_dir = "build/test-shots-imgviewer"
     os.makedirs(shots_dir, exist_ok=True)
-    vm = TinosWithUsb("build/tinos.iso", "build/tinos-usb.img",
+    vm = CielWithUsb("build/ciel.iso", "build/ciel-usb.img",
                       serial=os.path.join(shots_dir, "serial.log"))
     c = Checker()
     idx = [0]

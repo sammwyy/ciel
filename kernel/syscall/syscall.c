@@ -1,28 +1,28 @@
-#include <tinos/arch.h>
-#include <tinos/audio.h>
-#include <tinos/console.h>
-#include <tinos/fs.h>
-#include <tinos/gfx.h>
-#include <tinos/kernel.h>
-#include <tinos/input.h>
-#include <tinos/net.h>
-#include <tinos/heap.h>
-#include <tinos/mm.h>
-#include <tinos/process.h>
-#include <tinos/runloop.h>
-#include <tinos/sh.h>
-#include <tinos/syscall.h>
-#include <tinos/string.h>
-#include <tinos/ui.h>
-#include <tinos/user_window.h>
-#include <tinos/user_audio.h>
-#include <uapi/tinos/desktop.h>
-#include <uapi/tinos/settings.h>
-#include <uapi/tinos/syscall.h>
+#include <ciel/arch.h>
+#include <ciel/audio.h>
+#include <ciel/console.h>
+#include <ciel/fs.h>
+#include <ciel/gfx.h>
+#include <ciel/kernel.h>
+#include <ciel/input.h>
+#include <ciel/net.h>
+#include <ciel/heap.h>
+#include <ciel/mm.h>
+#include <ciel/process.h>
+#include <ciel/runloop.h>
+#include <ciel/sh.h>
+#include <ciel/syscall.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
+#include <ciel/user_window.h>
+#include <ciel/user_audio.h>
+#include <uapi/ciel/desktop.h>
+#include <uapi/ciel/settings.h>
+#include <uapi/ciel/syscall.h>
 
 extern NORETURN void arch_leave_user(int status);
 
-static uint8_t clipboard[TINOS_CLIPBOARD_MAX];
+static uint8_t clipboard[CIEL_CLIPBOARD_MAX];
 static uint32_t clipboard_size, clipboard_kind;
 
 static bool copy_user_path(uintptr_t address, size_t length,
@@ -96,7 +96,7 @@ static int stat_user_path(const regs_t *frame, bool directory_entry)
     char path[FS_PATH_MAX];
     uintptr_t output = directory_entry ? frame->esi : frame->edx;
     if (!copy_user_path(frame->ebx, frame->ecx, path) ||
-        !process_user_buffer(output, sizeof(tinos_dirent_t), true) ||
+        !process_user_buffer(output, sizeof(ciel_dirent_t), true) ||
         (directory_entry && frame->edx > 4096))
         return -1;
     fs_node_t *node;
@@ -111,8 +111,8 @@ static int stat_user_path(const regs_t *frame, bool directory_entry)
         if (!node)
             return 0;
     }
-    tinos_dirent_t entry = {
-        .type = node->type == FS_DIR ? TINOS_DIRENT_DIR : TINOS_DIRENT_FILE,
+    ciel_dirent_t entry = {
+        .type = node->type == FS_DIR ? CIEL_DIRENT_DIR : CIEL_DIRENT_FILE,
         .size = fs_size(node),
     };
     strlcpy(entry.name, node->name, sizeof(entry.name));
@@ -128,26 +128,26 @@ void syscall_dispatch(regs_t *frame)
     }
 
     switch (frame->eax) {
-    case TINOS_SYS_EXIT:
+    case CIEL_SYS_EXIT:
         arch_leave_user((int)frame->ebx);
-    case TINOS_SYS_GETPID:
+    case CIEL_SYS_GETPID:
         frame->eax = process_current_pid();
         return;
-    case TINOS_SYS_READDIR:
+    case CIEL_SYS_READDIR:
         frame->eax = (uint32_t)stat_user_path(frame, true);
         return;
-    case TINOS_SYS_STAT:
+    case CIEL_SYS_STAT:
         frame->eax = (uint32_t)stat_user_path(frame, false);
         return;
-    case TINOS_SYS_SYSINFO: {
-        if (!process_user_buffer(frame->ebx, sizeof(tinos_system_info_t),
+    case CIEL_SYS_SYSINFO: {
+        if (!process_user_buffer(frame->ebx, sizeof(ciel_system_info_t),
                                  true)) {
             frame->eax = (uint32_t)-1;
             return;
         }
         sys_info_t current;
         sys_info_get(&current);
-        tinos_system_info_t info = {
+        ciel_system_info_t info = {
             .uptime_ms = current.uptime_ms,
             .memory_total_kib = (uint32_t)(current.mem_total / 1024),
             .memory_free_kib = (uint32_t)(current.mem_free / 1024),
@@ -162,29 +162,29 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = 0;
         return;
     }
-    case TINOS_SYS_IOCTL:
-        if (frame->ebx == 0 && frame->ecx == TINOS_IOCTL_KBD_GET_LAYOUT) {
+    case CIEL_SYS_IOCTL:
+        if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_KBD_GET_LAYOUT) {
             frame->eax = keyboard_get_layout();
         } else if (frame->ebx == 0 &&
-                   frame->ecx == TINOS_IOCTL_KBD_SET_LAYOUT &&
-                   frame->edx <= TINOS_KBD_ES) {
-            keyboard_set_layout(frame->edx == TINOS_KBD_US ?
+                   frame->ecx == CIEL_IOCTL_KBD_SET_LAYOUT &&
+                   frame->edx <= CIEL_KBD_ES) {
+            keyboard_set_layout(frame->edx == CIEL_KBD_US ?
                                 KEYBOARD_LAYOUT_US : KEYBOARD_LAYOUT_ES);
             frame->eax = 0;
         } else if (frame->ebx == 0 &&
-                   frame->ecx == TINOS_IOCTL_AUDIO_GET &&
+                   frame->ecx == CIEL_IOCTL_AUDIO_GET &&
                    process_user_buffer(frame->edx,
-                                       sizeof(tinos_audio_settings_t), true)) {
-            tinos_audio_settings_t settings = {
+                                       sizeof(ciel_audio_settings_t), true)) {
+            ciel_audio_settings_t settings = {
                 .volume = audio_get_volume(), .muted = audio_is_muted(),
             };
             memcpy((void *)(uintptr_t)frame->edx, &settings, sizeof(settings));
             frame->eax = 0;
         } else if (frame->ebx == 0 &&
-                   frame->ecx == TINOS_IOCTL_AUDIO_SET &&
+                   frame->ecx == CIEL_IOCTL_AUDIO_SET &&
                    process_user_buffer(frame->edx,
-                                       sizeof(tinos_audio_settings_t), false)) {
-            tinos_audio_settings_t settings;
+                                       sizeof(ciel_audio_settings_t), false)) {
+            ciel_audio_settings_t settings;
             memcpy(&settings, (const void *)(uintptr_t)frame->edx,
                    sizeof(settings));
             if (settings.volume > 100 || settings.muted > 1) {
@@ -194,21 +194,21 @@ void syscall_dispatch(regs_t *frame)
                 audio_set_muted(settings.muted != 0);
                 frame->eax = 0;
             }
-        } else if (frame->ebx == 0 && frame->ecx == TINOS_IOCTL_NET_GET &&
+        } else if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_NET_GET &&
                    process_user_buffer(frame->edx,
-                                       sizeof(tinos_net_settings_t), true)) {
+                                       sizeof(ciel_net_settings_t), true)) {
             const net_config_t *config = net_config();
-            tinos_net_settings_t settings = {
+            ciel_net_settings_t settings = {
                 .address = config->address, .netmask = config->netmask,
                 .gateway = config->gateway, .dns = config->dns,
                 .configured = config->configured, .available = net_available(),
             };
             memcpy((void *)(uintptr_t)frame->edx, &settings, sizeof(settings));
             frame->eax = 0;
-        } else if (frame->ebx == 0 && frame->ecx == TINOS_IOCTL_NET_MANUAL &&
+        } else if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_NET_MANUAL &&
                    process_user_buffer(frame->edx,
-                                       sizeof(tinos_net_settings_t), false)) {
-            tinos_net_settings_t settings;
+                                       sizeof(ciel_net_settings_t), false)) {
+            ciel_net_settings_t settings;
             memcpy(&settings, (const void *)(uintptr_t)frame->edx,
                    sizeof(settings));
             uint32_t inverse = ~settings.netmask;
@@ -217,17 +217,17 @@ void syscall_dispatch(regs_t *frame)
                 net_configure_manual(settings.address, settings.netmask,
                                      settings.gateway, settings.dns) ?
                 0 : (uint32_t)-1;
-        } else if (frame->ebx == 0 && frame->ecx == TINOS_IOCTL_NET_DHCP) {
+        } else if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_NET_DHCP) {
             frame->eax = net_request_dhcp() ? 0 : (uint32_t)-1;
-        } else if (frame->ebx == 0 && frame->ecx == TINOS_IOCTL_NET_PING &&
+        } else if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_NET_PING &&
                    frame->edx) {
             uint32_t elapsed = 0;
             frame->eax = net_ping(frame->edx, 250, &elapsed) ?
                          elapsed : (uint32_t)-1;
-        } else if (frame->ebx == 0 && frame->ecx == TINOS_IOCTL_NET_DNS &&
+        } else if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_NET_DNS &&
                    process_user_buffer(frame->edx,
-                                       sizeof(tinos_dns_probe_t), true)) {
-            tinos_dns_probe_t probe;
+                                       sizeof(ciel_dns_probe_t), true)) {
+            ciel_dns_probe_t probe;
             memcpy(&probe, (const void *)(uintptr_t)frame->edx,
                    sizeof(probe));
             bool valid = false;
@@ -242,15 +242,15 @@ void syscall_dispatch(regs_t *frame)
                 0 : (uint32_t)-1;
             memcpy((void *)(uintptr_t)frame->edx, &probe, sizeof(probe));
         } else if (frame->ebx == 0 &&
-                   frame->ecx == TINOS_IOCTL_WALLPAPER_GET) {
+                   frame->ecx == CIEL_IOCTL_WALLPAPER_GET) {
             frame->eax = desktop_wallpaper_mode();
-        } else if (frame->ebx == 0 && frame->ecx == TINOS_IOCTL_WALLPAPER &&
-                   frame->edx <= TINOS_WALLPAPER_GRADIENT) {
-            if (frame->edx == TINOS_WALLPAPER_SOLID)
+        } else if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_WALLPAPER &&
+                   frame->edx <= CIEL_WALLPAPER_GRADIENT) {
+            if (frame->edx == CIEL_WALLPAPER_SOLID)
                 desktop_set_wallpaper(DESKTOP_WALLPAPER_SOLID,
                                       RGB(0x24, 0x35, 0x52),
                                       RGB(0x24, 0x35, 0x52));
-            else if (frame->edx == TINOS_WALLPAPER_GRADIENT)
+            else if (frame->edx == CIEL_WALLPAPER_GRADIENT)
                 desktop_set_wallpaper(DESKTOP_WALLPAPER_GRADIENT,
                                       RGB(0x48, 0x2f, 0x70),
                                       RGB(0x16, 0x1b, 0x30));
@@ -258,7 +258,7 @@ void syscall_dispatch(regs_t *frame)
                 desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT,
                                       COLOR_DESKTOP_TOP, COLOR_DESKTOP_BOTTOM);
             frame->eax = 0;
-        } else if (frame->ebx == 0 && frame->ecx == TINOS_IOCTL_DISPLAY_MODE &&
+        } else if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_DISPLAY_MODE &&
                    (frame->edx == (800u << 16 | 600u) ||
                     frame->edx == (1024u << 16 | 768u))) {
             unsigned width = frame->edx >> 16, height = frame->edx & 0xffffu;
@@ -273,8 +273,8 @@ void syscall_dispatch(regs_t *frame)
             frame->eax = (uint32_t)-1;
         }
         return;
-    case TINOS_SYS_RENAME:
-    case TINOS_SYS_COPY: {
+    case CIEL_SYS_RENAME:
+    case CIEL_SYS_COPY: {
         char source[FS_PATH_MAX], destination[FS_PATH_MAX];
         if (!copy_user_path(frame->ebx, frame->ecx, source) ||
             !copy_user_path(frame->edx, frame->esi, destination)) {
@@ -282,13 +282,13 @@ void syscall_dispatch(regs_t *frame)
             return;
         }
         frame->eax = (uint32_t)process_file_transfer(
-            source, destination, frame->eax == TINOS_SYS_COPY);
+            source, destination, frame->eax == CIEL_SYS_COPY);
         return;
     }
-    case TINOS_SYS_CLIPBOARD_SET:
+    case CIEL_SYS_CLIPBOARD_SET:
         if (!frame->ecx || frame->ecx > sizeof(clipboard) ||
-            frame->edx < TINOS_CLIPBOARD_TEXT ||
-            frame->edx > TINOS_CLIPBOARD_FILE_MOVE ||
+            frame->edx < CIEL_CLIPBOARD_TEXT ||
+            frame->edx > CIEL_CLIPBOARD_FILE_MOVE ||
             !process_user_buffer(frame->ebx, frame->ecx, false)) {
             frame->eax = (uint32_t)-1;
             return;
@@ -298,7 +298,7 @@ void syscall_dispatch(regs_t *frame)
         clipboard_kind = frame->edx;
         frame->eax = 0;
         return;
-    case TINOS_SYS_CLIPBOARD_GET:
+    case CIEL_SYS_CLIPBOARD_GET:
         if (!clipboard_size || frame->ecx < clipboard_size ||
             !process_user_buffer(frame->ebx, clipboard_size, true) ||
             !process_user_buffer(frame->edx, sizeof(uint32_t), true)) {
@@ -309,22 +309,22 @@ void syscall_dispatch(regs_t *frame)
         *(uint32_t *)(uintptr_t)frame->edx = clipboard_kind;
         frame->eax = clipboard_size;
         return;
-    case TINOS_SYS_SEEK:
+    case CIEL_SYS_SEEK:
         frame->eax = (uint32_t)process_file_seek((int)frame->ebx, frame->ecx);
         return;
-    case TINOS_SYS_MKDIR:
-    case TINOS_SYS_UNLINK: {
+    case CIEL_SYS_MKDIR:
+    case CIEL_SYS_UNLINK: {
         char path[FS_PATH_MAX];
         if (!copy_user_path(frame->ebx, frame->ecx, path)) {
             frame->eax = (uint32_t)-1;
             return;
         }
-        frame->eax = (uint32_t)(frame->eax == TINOS_SYS_MKDIR ?
+        frame->eax = (uint32_t)(frame->eax == CIEL_SYS_MKDIR ?
                                  process_file_mkdir(path) :
                                  process_file_unlink(path));
         return;
     }
-    case TINOS_SYS_GUI_OPEN: {
+    case CIEL_SYS_GUI_OPEN: {
         if (!frame->ecx || frame->ecx >= 64 ||
             !process_user_buffer(frame->ebx, frame->ecx, false)) {
             frame->eax = (uint32_t)-1;
@@ -337,8 +337,8 @@ void syscall_dispatch(regs_t *frame)
                          title, (int)frame->edx, (int)frame->esi);
         return;
     }
-    case TINOS_SYS_GUI_PRESENT:
-        if (!frame->edx || frame->edx > TINOS_GUI_TEXT_SIZE ||
+    case CIEL_SYS_GUI_PRESENT:
+        if (!frame->edx || frame->edx > CIEL_GUI_TEXT_SIZE ||
             !process_user_buffer(frame->ecx, frame->edx, false)) {
             frame->eax = (uint32_t)-1;
             return;
@@ -347,12 +347,12 @@ void syscall_dispatch(regs_t *frame)
                             frame->ebx, (const char *)(uintptr_t)frame->ecx,
                             frame->edx, frame->esi);
         return;
-    case TINOS_SYS_GUI_EVENT: {
-        if (!process_user_buffer(frame->ecx, sizeof(tinos_gui_event_t), true)) {
+    case CIEL_SYS_GUI_EVENT: {
+        if (!process_user_buffer(frame->ecx, sizeof(ciel_gui_event_t), true)) {
             frame->eax = (uint32_t)-1;
             return;
         }
-        tinos_gui_event_t event;
+        ciel_gui_event_t event;
         int result = desktop_user_window_next(process_current_pid(), frame->ebx,
                                                &event);
         if (result == 0)
@@ -362,14 +362,14 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = (uint32_t)result;
         return;
     }
-    case TINOS_SYS_GUI_CLOSE:
+    case CIEL_SYS_GUI_CLOSE:
         frame->eax = (uint32_t)desktop_user_window_close(process_current_pid(),
                                                           frame->ebx);
         return;
-    case TINOS_SYS_GUI_BLIT: {
+    case CIEL_SYS_GUI_BLIT: {
         if (!frame->edx || !frame->esi ||
-            frame->edx > TINOS_GUI_IMAGE_WIDTH ||
-            frame->esi > TINOS_GUI_IMAGE_HEIGHT ||
+            frame->edx > CIEL_GUI_IMAGE_WIDTH ||
+            frame->esi > CIEL_GUI_IMAGE_HEIGHT ||
             !process_user_buffer(frame->ecx,
                                  frame->edx * frame->esi * sizeof(uint32_t),
                                  false)) {
@@ -381,8 +381,8 @@ void syscall_dispatch(regs_t *frame)
             (const uint32_t *)(uintptr_t)frame->ecx, frame->edx, frame->esi);
         return;
     }
-    case TINOS_SYS_GUI_SURFACE_SIZE: {
-        tinos_gui_size_t size;
+    case CIEL_SYS_GUI_SURFACE_SIZE: {
+        ciel_gui_size_t size;
         if (!process_user_buffer(frame->ecx, sizeof(size), true)) {
             frame->eax = (uint32_t)-1;
             return;
@@ -394,20 +394,20 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = (uint32_t)result;
         return;
     }
-    case TINOS_SYS_GUI_SURFACE_CONFIG:
+    case CIEL_SYS_GUI_SURFACE_CONFIG:
         frame->eax = (uint32_t)desktop_user_window_surface_config(
             process_current_pid(), frame->ebx, frame->ecx, frame->edx);
         return;
-    case TINOS_SYS_GUI_SURFACE_TILE: {
-        tinos_gui_tile_t tile;
+    case CIEL_SYS_GUI_SURFACE_TILE: {
+        ciel_gui_tile_t tile;
         if (!process_user_buffer(frame->ebx, sizeof(tile), false)) {
             frame->eax = (uint32_t)-1;
             return;
         }
         memcpy(&tile, (const void *)(uintptr_t)frame->ebx, sizeof(tile));
         if (!tile.width || !tile.height ||
-            tile.width > TINOS_GUI_TILE_MAX_WIDTH ||
-            tile.height > TINOS_GUI_TILE_MAX_HEIGHT ||
+            tile.width > CIEL_GUI_TILE_MAX_WIDTH ||
+            tile.height > CIEL_GUI_TILE_MAX_HEIGHT ||
             !process_user_buffer(tile.pixels,
                                  (size_t)tile.width * tile.height *
                                      sizeof(uint32_t), false)) {
@@ -419,14 +419,14 @@ void syscall_dispatch(regs_t *frame)
             (const uint32_t *)(uintptr_t)tile.pixels);
         return;
     }
-    case TINOS_SYS_GUI_SURFACE_UPDATE:
+    case CIEL_SYS_GUI_SURFACE_UPDATE:
         frame->eax = (uint32_t)desktop_user_window_surface_update(
             process_current_pid(), frame->ebx, frame->ecx);
         return;
-    case TINOS_SYS_ICON: {
+    case CIEL_SYS_ICON: {
         char name[64];
         uint32_t size = frame->ecx;
-        if (!size || size > TINOS_ICON_MAX ||
+        if (!size || size > CIEL_ICON_MAX ||
             !copy_user_symbol(frame->ebx, name) ||
             !process_user_buffer(frame->edx, size * size * sizeof(uint32_t),
                                  true)) {
@@ -438,10 +438,10 @@ void syscall_dispatch(regs_t *frame)
                                                                     : (uint32_t)-1;
         return;
     }
-    case TINOS_SYS_PROCLIST: {
+    case CIEL_SYS_PROCLIST: {
         process_info_t list[PROCESS_MAX];
         size_t count = process_list(list, PROCESS_MAX);
-        if (!process_user_buffer(frame->ecx, sizeof(tinos_process_info_t),
+        if (!process_user_buffer(frame->ecx, sizeof(ciel_process_info_t),
                                  true)) {
             frame->eax = (uint32_t)-1;
             return;
@@ -451,7 +451,7 @@ void syscall_dispatch(regs_t *frame)
             return;
         }
         const process_info_t *p = &list[frame->ebx];
-        tinos_process_info_t info = {
+        ciel_process_info_t info = {
             .pid = p->pid, .parent_pid = p->parent_pid, .state = p->state,
             .status = p->status, .pages = p->pages,
             .cpu_ms = p->cpu_ticks * (1000u / TIMER_HZ),
@@ -461,12 +461,12 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = 1;
         return;
     }
-    case TINOS_SYS_TERMINATE:
+    case CIEL_SYS_TERMINATE:
         frame->eax = frame->ebx && frame->ebx != process_current_pid() &&
                      process_kill(frame->ebx) ? 0 : (uint32_t)-1;
         return;
-    case TINOS_SYS_LOADINFO: {
-        if (!process_user_buffer(frame->ebx, sizeof(tinos_load_info_t),
+    case CIEL_SYS_LOADINFO: {
+        if (!process_user_buffer(frame->ebx, sizeof(ciel_load_info_t),
                                  true)) {
             frame->eax = (uint32_t)-1;
             return;
@@ -481,7 +481,7 @@ void syscall_dispatch(regs_t *frame)
         }
         heap_stats_t heap;
         heap_get_stats(&heap);
-        tinos_load_info_t info = {
+        ciel_load_info_t info = {
             .uptime_ms = (uint32_t)timer_ticks(),
             .idle_ms = kernel_loop_idle_ticks() * (1000u / TIMER_HZ),
             .user_ms = user_ticks * (1000u / TIMER_HZ) + process_retired_ms(),
@@ -496,44 +496,44 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = 0;
         return;
     }
-    case TINOS_SYS_GUI_THEME: {
-        unsigned bytes = frame->ecx ? frame->ecx : TINOS_GUI_THEME_V1_SIZE;
-        if (bytes != TINOS_GUI_THEME_V1_SIZE &&
-            bytes != sizeof(tinos_gui_theme_t)) {
+    case CIEL_SYS_GUI_THEME: {
+        unsigned bytes = frame->ecx ? frame->ecx : CIEL_GUI_THEME_V1_SIZE;
+        if (bytes != CIEL_GUI_THEME_V1_SIZE &&
+            bytes != sizeof(ciel_gui_theme_t)) {
             frame->eax = (uint32_t)-1;
             return;
         }
-        tinos_gui_theme_t theme;
+        ciel_gui_theme_t theme;
         if (!process_user_buffer(frame->ebx, bytes, true)) {
             frame->eax = (uint32_t)-1;
             return;
         }
         desktop_user_window_theme(&theme);
-        if (bytes == TINOS_GUI_THEME_V1_SIZE)
+        if (bytes == CIEL_GUI_THEME_V1_SIZE)
             theme.revision = 1;
         memcpy((void *)(uintptr_t)frame->ebx, &theme, bytes);
         frame->eax = 0;
         return;
     }
-    case TINOS_SYS_GUI_TIMER:
+    case CIEL_SYS_GUI_TIMER:
         frame->eax = (uint32_t)desktop_user_window_timer(
             process_current_pid(), frame->ebx, frame->ecx);
         return;
-    case TINOS_SYS_AUDIO_OPEN:
+    case CIEL_SYS_AUDIO_OPEN:
         frame->eax = (uint32_t)user_audio_open(process_current_pid(), frame->ebx);
         return;
-    case TINOS_SYS_PCM_OPEN: {
-        if (!process_user_buffer(frame->ebx, sizeof(tinos_pcm_format_t), false)) {
+    case CIEL_SYS_PCM_OPEN: {
+        if (!process_user_buffer(frame->ebx, sizeof(ciel_pcm_format_t), false)) {
             frame->eax = (uint32_t)-1;
             return;
         }
-        tinos_pcm_format_t format;
+        ciel_pcm_format_t format;
         memcpy(&format, (const void *)(uintptr_t)frame->ebx, sizeof(format));
         frame->eax = (uint32_t)user_audio_open_format(process_current_pid(),
                                                       &format);
         return;
     }
-    case TINOS_SYS_AUDIO_WRITE: {
+    case CIEL_SYS_AUDIO_WRITE: {
         int frame_bytes = user_audio_frame_bytes(process_current_pid(),
                                                 (int)frame->ebx);
         if (!frame->edx || frame->edx > 256 ||
@@ -550,11 +550,11 @@ void syscall_dispatch(regs_t *frame)
             process_current_pid(), frame->ebx, samples, frame->edx);
         return;
     }
-    case TINOS_SYS_AUDIO_CONTROL:
+    case CIEL_SYS_AUDIO_CONTROL:
         frame->eax = (uint32_t)user_audio_control(process_current_pid(),
                                                   frame->ebx, frame->ecx);
         return;
-    case TINOS_SYS_PCM_WAIT: {
+    case CIEL_SYS_PCM_WAIT: {
         int ready = user_audio_wait_ready(process_current_pid(),
                                           frame->ebx, frame->ecx);
         if (ready == 0)
@@ -562,7 +562,7 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = ready < 0 ? (uint32_t)-1 : 0;
         return;
     }
-    case TINOS_SYS_DLOPEN: {
+    case CIEL_SYS_DLOPEN: {
         char name[FS_PATH_MAX];
         if (!copy_user_path(frame->ebx, frame->ecx, name)) {
             frame->eax = (uint32_t)-1;
@@ -571,7 +571,7 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = (uint32_t)process_library_open(name);
         return;
     }
-    case TINOS_SYS_DLSYM: {
+    case CIEL_SYS_DLSYM: {
         char name[FS_PATH_MAX];
         if (!copy_user_path(frame->ecx, frame->edx, name)) {
             frame->eax = 0;
@@ -580,7 +580,7 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = (uint32_t)process_library_symbol((int)frame->ebx, name);
         return;
     }
-    case TINOS_SYS_DLVSYM: {
+    case CIEL_SYS_DLVSYM: {
         char name[64], version[64];
         frame->eax = copy_user_symbol(frame->ecx, name) &&
                      copy_user_symbol(frame->edx, version) ?
@@ -588,26 +588,26 @@ void syscall_dispatch(regs_t *frame)
                          (int)frame->ebx, name, version) : 0;
         return;
     }
-    case TINOS_SYS_DLCLOSE:
+    case CIEL_SYS_DLCLOSE:
         frame->eax = (uint32_t)process_library_close((int)frame->ebx);
         return;
-    case TINOS_SYS_DL_CLOSE_PREPARE:
+    case CIEL_SYS_DL_CLOSE_PREPARE:
         frame->eax = (uint32_t)process_library_prepare_close((int)frame->ebx);
         return;
-    case TINOS_SYS_DL_CLOSE_FINI_NEXT:
+    case CIEL_SYS_DL_CLOSE_FINI_NEXT:
         frame->eax = (uint32_t)process_library_close_finalizer();
         return;
-    case TINOS_SYS_DL_INIT_NEXT:
+    case CIEL_SYS_DL_INIT_NEXT:
         frame->eax = (uint32_t)process_library_initializer();
         return;
-    case TINOS_SYS_DL_FINI_NEXT:
+    case CIEL_SYS_DL_FINI_NEXT:
         frame->eax = (uint32_t)process_library_finalizer();
         return;
-    case TINOS_SYS_GUI_CONSOLE_ATTACH:
+    case CIEL_SYS_GUI_CONSOLE_ATTACH:
         frame->eax = (uint32_t)desktop_user_window_console_attach(
             process_current_pid(), frame->ebx);
         return;
-    case TINOS_SYS_GUI_CONSOLE_READ:
+    case CIEL_SYS_GUI_CONSOLE_READ:
         if (frame->edx > 1024 ||
             !process_user_buffer(frame->ecx, frame->edx, true)) {
             frame->eax = (uint32_t)-1;
@@ -617,17 +617,17 @@ void syscall_dispatch(regs_t *frame)
             process_current_pid(), frame->ebx,
             (char *)(uintptr_t)frame->ecx, frame->edx);
         return;
-    case TINOS_SYS_TTY_SEND:
+    case CIEL_SYS_TTY_SEND:
         frame->eax = (uint32_t)(frame->ecx > 255 ? -1 :
                                  process_console_send(frame->ebx, frame->ecx));
         return;
-    case TINOS_SYS_KILL:
+    case CIEL_SYS_KILL:
         frame->eax = (uint32_t)process_kill_child(frame->ebx);
         return;
-    case TINOS_SYS_SPAWN:
+    case CIEL_SYS_SPAWN:
         frame->eax = (uint32_t)spawn_user_process(frame);
         return;
-    case TINOS_SYS_WAIT:
+    case CIEL_SYS_WAIT:
         if (frame->ecx &&
             !process_user_buffer(frame->ecx, sizeof(int), true)) {
             frame->eax = (uint32_t)-1;
@@ -635,7 +635,7 @@ void syscall_dispatch(regs_t *frame)
         }
         frame->eax = (uint32_t)process_wait(frame->ebx, frame->ecx, frame);
         return;
-    case TINOS_SYS_OPEN: {
+    case CIEL_SYS_OPEN: {
         char path[FS_PATH_MAX];
         if (!copy_user_path(frame->ebx, frame->ecx, path)) {
             frame->eax = (uint32_t)-1;
@@ -644,10 +644,10 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = (uint32_t)process_file_open(path, frame->edx);
         return;
     }
-    case TINOS_SYS_CLOSE:
+    case CIEL_SYS_CLOSE:
         frame->eax = (uint32_t)process_file_close((int)frame->ebx);
         return;
-    case TINOS_SYS_READ: {
+    case CIEL_SYS_READ: {
         if (frame->edx > 1024 ||
             !process_user_buffer(frame->ecx, frame->edx, true)) {
             frame->eax = (uint32_t)-1;
@@ -671,7 +671,7 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = (uint32_t)result;
         return;
     }
-    case TINOS_SYS_WRITE:
+    case CIEL_SYS_WRITE:
         if (frame->edx > 1024 ||
             !process_user_buffer(frame->ecx, frame->edx, false)) {
             frame->eax = (uint32_t)-1;

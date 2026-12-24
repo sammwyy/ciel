@@ -6,13 +6,13 @@
  * graphics stack is up.
  */
 
-#include <tinos/arch.h>
-#include <tinos/console.h>
-#include <tinos/gfx.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
+#include <ciel/arch.h>
+#include <ciel/console.h>
+#include <ciel/gfx.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
 
 static bool panicking;
 
@@ -30,7 +30,7 @@ static void draw_graphical_panic(const char *message)
     gfx_text(x + 10, y + 6, "KERNEL PANIC", RGB(255, 255, 255));
     y += 56;
 
-    gfx_text(x, y, TINOS_NAME " " TINOS_VERSION " has stopped to avoid damage.",
+    gfx_text(x, y, CIEL_NAME " " CIEL_VERSION " has stopped to avoid damage.",
              fg);
     y += FONT_H * 2;
 

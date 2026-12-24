@@ -1,12 +1,12 @@
-#include <tinos/arch.h>
-#include <tinos/async.h>
-#include <tinos/audio.h>
-#include <tinos/bus.h>
-#include <tinos/fs.h>
-#include <tinos/process.h>
-#include <tinos/runloop.h>
-#include <tinos/thread.h>
-#include <tinos/timer.h>
+#include <ciel/arch.h>
+#include <ciel/async.h>
+#include <ciel/audio.h>
+#include <ciel/bus.h>
+#include <ciel/fs.h>
+#include <ciel/process.h>
+#include <ciel/runloop.h>
+#include <ciel/thread.h>
+#include <ciel/timer.h>
 
 bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
 {

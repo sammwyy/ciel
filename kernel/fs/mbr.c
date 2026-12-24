@@ -2,9 +2,9 @@
  * for a later partition-table pass; the block-device boundary is already
  * sufficient for FAT32 and other filesystems. */
 
-#include <tinos/mbr.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
+#include <ciel/mbr.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
 
 typedef struct {
     block_device_t *parent;

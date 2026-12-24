@@ -12,24 +12,24 @@
  * as an exposed rectangle when they close.
  */
 
-#include <tinos/arch.h>
-#include <tinos/audio.h>
-#include <tinos/bus.h>
-#include <tinos/desktop.h>
-#include <tinos/fs.h>
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/input.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/mm.h>
-#include <tinos/net.h>
-#include <tinos/printf.h>
-#include <tinos/process.h>
-#include <tinos/sh.h>
-#include <tinos/string.h>
-#include <tinos/ui.h>
-#include <tinos/user_window.h>
+#include <ciel/arch.h>
+#include <ciel/audio.h>
+#include <ciel/bus.h>
+#include <ciel/desktop.h>
+#include <ciel/fs.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/input.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/mm.h>
+#include <ciel/net.h>
+#include <ciel/printf.h>
+#include <ciel/process.h>
+#include <ciel/sh.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
+#include <ciel/user_window.h>
 
 #define MENU_WIDTH      160
 #define MENU_SUBMENU_W  220
@@ -38,21 +38,24 @@
 #define MENU_HEADER_H   38
 #define MENU_MAX_CATS   8
 #define MENU_MAX_ROWS   24
-#define START_BUTTON_W  84
+#define START_BUTTON_W  78
+#define QUICK_COUNT     3
+#define QUICK_ITEM_W    24
+#define TASK_START_X    (START_BUTTON_W + 18 + QUICK_COUNT * QUICK_ITEM_W + 10)
 #define TASK_BUTTON_W   148
-#define CLOCK_WIDTH     58
+#define CLOCK_WIDTH     56
 #define TRAY_ICON_W     22
-#define TRAY_MEMORY_W   44
-#define TRAY_GAP        2
+#define TRAY_MEMORY_W   38
+#define TRAY_GAP        3
 #define TRAY_WIDTH      (TRAY_ICON_W * 2 + TRAY_MEMORY_W + CLOCK_WIDTH + \
-                         TRAY_GAP * 3 + 10)
+                         TRAY_GAP * 3 + 16)
 #define NOTIFY_MS       2600
 #define DOUBLE_CLICK_MS 450
 #define TOOLTIP_DELAY   600
 
 #define DESKTOP_MAX_ICONS 8
-#define DESKTOP_CELL_W    84
-#define DESKTOP_CELL_H    80
+#define DESKTOP_CELL_W    86
+#define DESKTOP_CELL_H    84
 
 #define POPUP_MAX_ITEMS 12
 #define POPUP_ITEM_H    22
@@ -63,6 +66,19 @@
 #define PATH_SETTINGS "/apps/gui/control_panel.elf"
 #define PATH_ABOUT    "/apps/gui/about.elf"
 #define PATH_SYSINFO  "/apps/gui/sysinfo.elf"
+#define PATH_MEDIA    "/apps/gui/media_player.elf"
+
+typedef struct {
+    const char *path;
+    const char *icon;
+    const char *label;
+} quick_item_t;
+
+static const quick_item_t quick_items[QUICK_COUNT] = {
+    { PATH_FILES,    "folder",   "Files" },
+    { PATH_TERMINAL, "terminal", "Terminal" },
+    { PATH_MEDIA,    "music",    "Media Player" },
+};
 
 typedef enum {
     ROW_APP = 0,
@@ -85,8 +101,8 @@ typedef struct {
 } menu_row_t;
 
 typedef enum {
-    TRAY_NETWORK,
     TRAY_VOLUME,
+    TRAY_NETWORK,
     TRAY_MEMORY,
     TRAY_CLOCK,
     TRAY_COUNT,
@@ -293,11 +309,17 @@ static void draw_desktop_label(rect_t cell, const char *name, bool selected)
     }
     size_t second = MIN(length - second_start, max);
     int lines = second ? 2 : 1;
-    int y = cell.y + 42;
+    int y = cell.y + 46;
     if (selected) {
-        int w = (int)MAX(first, second) * FONT_W + 6;
-        gfx_blend_rect(cell.x + (cell.w - w) / 2, y - 1, w, lines * FONT_H + 2,
-                       COLOR_ACCENT_DARK, 220);
+        int w = (int)MAX(first, second) * FONT_W + 10;
+        int px = cell.x + (cell.w - w) / 2;
+        int ph = lines * FONT_H + 3;
+        gfx_gradient_v(px + 1, y - 1, w - 2, ph,
+                       RGB(0x56, 0x88, 0xde), RGB(0x3a, 0x69, 0xc2));
+        gfx_hline(px + 1, y - 2, w - 2, RGB(0x2a, 0x52, 0x9c));
+        gfx_hline(px + 1, y - 1 + ph, w - 2, RGB(0x2a, 0x52, 0x9c));
+        gfx_vline(px, y - 1, ph, RGB(0x2a, 0x52, 0x9c));
+        gfx_vline(px + w - 1, y - 1, ph, RGB(0x2a, 0x52, 0x9c));
     }
     shadow_text(cell.x + (cell.w - (int)first * FONT_W) / 2, y, name, first);
     if (second)
@@ -313,9 +335,9 @@ static void draw_desktop_icons(void)
             continue;
         bool selected = (int)i == desktop_selected;
         if (selected)
-            gfx_blend_rect(cell.x + (cell.w - 40) / 2, cell.y + 2, 40, 38,
-                           COLOR_ACCENT, 110);
-        app_icon_draw(cell.x + (cell.w - 32) / 2, cell.y + 5, 32,
+            gfx_blend_rect(cell.x + (cell.w - 46) / 2, cell.y + 1, 46, 44,
+                           RGB(0x88, 0xb8, 0xf6), 85);
+        app_icon_draw(cell.x + (cell.w - 40) / 2, cell.y + 3, 40,
                       desktop_icons[i]);
         draw_desktop_label(cell, desktop_icons[i]->name, selected);
     }
@@ -342,68 +364,252 @@ static void desktop_select(int index)
 
 /* Wallpaper */
 
-/* A soft radial glow, blended in concentric bands so it fades towards the
- * edges. Drawn per scanline (one blend call each), which keeps it cheap
- * enough to repaint whenever a window uncovers part of the desktop. */
-static void wallpaper_glow(int cx, int cy, int radius, color_t color,
-                           uint8_t max_alpha)
+/* Quarter-wave sine table: index 0..64 maps 0..pi/2, values in 0..1024. */
+static const int16_t sin_quarter[65] = {
+       0,   25,   50,   75,  100,  125,  150,  175,
+     200,  224,  249,  273,  297,  321,  345,  368,
+     392,  415,  438,  460,  483,  505,  526,  548,
+     569,  590,  610,  630,  649,  669,  687,  706,
+     724,  741,  758,  775,  791,  806,  822,  836,
+     850,  864,  877,  890,  902,  913,  924,  935,
+     945,  954,  963,  971,  978,  985,  992,  998,
+    1003, 1008, 1012, 1015, 1018, 1020, 1022, 1023,
+    1024,
+};
+
+/* Smoothly interpolated sine: angle in 0..4095 (full circle), output -1024..1024. */
+static int sin_lut_fine(int angle12)
 {
-    for (int dy = -radius; dy <= radius; dy++) {
-        int span = 0;
-        while (span * span + dy * dy <= radius * radius)
-            span++;
-        span--;
-        if (span <= 0)
-            continue;
-        int dist    = dy < 0 ? -dy : dy;
-        int alpha   = max_alpha * (radius - dist) / radius;
-        gfx_blend_rect(cx - span, cy + dy, span * 2, 1, color, (uint8_t)alpha);
+    angle12 &= 4095;
+    int quad = angle12 >> 10;
+    int pos = angle12 & 1023;
+    if (quad & 1)
+        pos = 1024 - pos;
+    int idx = pos >> 4;
+    int frac = pos & 15;
+    int v0 = sin_quarter[idx];
+    int v1 = idx < 64 ? sin_quarter[idx + 1] : v0;
+    int val = v0 + (((v1 - v0) * frac) >> 4);
+    return (quad & 2) ? -val : val;
+}
+
+static uint32_t isqrt_u32(uint32_t v)
+{
+    uint32_t res = 0, bit = 1u << 30;
+    while (bit > v)
+        bit >>= 2;
+    while (bit) {
+        if (v >= res + bit) {
+            v -= res + bit;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
     }
+    return res;
+}
+
+static void blend_px(int x, int y, color_t color, uint8_t alpha)
+{
+    if (!alpha || !rect_contains(gfx_clip_current(), x, y))
+        return;
+    const fb_info_t *fb = gfx_info();
+    uint32_t *p = fb->back + (size_t)y * fb->width + x;
+    uint32_t d = *p;
+    uint32_t nr = (RGB_R(color) * alpha + RGB_R(d) * (255 - alpha)) / 255;
+    uint32_t ng = (RGB_G(color) * alpha + RGB_G(d) * (255 - alpha)) / 255;
+    uint32_t nb = (RGB_B(color) * alpha + RGB_B(d) * (255 - alpha)) / 255;
+    *p = RGB(nr, ng, nb);
+}
+
+/* Crisp anti-aliased light sans-serif "Ciel" wordmark beside the swallow. */
+static void draw_wordmark_ring(int cx, int cy, int r8, int thick8,
+                               int gap_x, int gap_y0, int gap_y1,
+                               color_t color, int opacity)
+{
+    int rad = (r8 + thick8) / 8 + 2;
+    for (int dy = -rad; dy <= rad; dy++) {
+        for (int dx = -rad; dx <= rad; dx++) {
+            if (gap_x && dx > gap_x && dy >= gap_y0 && dy <= gap_y1)
+                continue;
+            int dist8 = (int)isqrt_u32((uint32_t)((dx * 8) * (dx * 8) +
+                                                  (dy * 8) * (dy * 8)));
+            int diff = dist8 - r8;
+            if (diff < 0)
+                diff = -diff;
+            int cov = thick8 + 4 - diff;
+            if (cov > 0) {
+                if (cov > 8)
+                    cov = 8;
+                blend_px(cx + dx, cy + dy, color,
+                         (uint8_t)(cov * opacity / 8));
+            }
+        }
+    }
+}
+
+static void draw_wordmark_bar(int x0, int y0, int w, int h, color_t color,
+                              int opacity)
+{
+    for (int y = y0; y < y0 + h; y++)
+        for (int x = x0; x < x0 + w; x++)
+            blend_px(x, y, color, (uint8_t)opacity);
+}
+
+static void draw_wallpaper_logo(rect_t space)
+{
+    int bx = space.w - 154;
+    int by = space.h - 92;
+    if (bx < 120 || by < 80)
+        return;
+
+    rect_t logo_area = rect_make(bx, by, 146, 62);
+    if (rect_empty(rect_intersect(logo_area, gfx_clip_current())))
+        return;
+
+    widget_icon_name(bx, by + 4, 48, "ciel_white");
+
+    color_t ink = RGB(0xf0, 0xf6, 0xff);
+    int op = 230;
+    int ox = bx + 58;
+    int base = by + 44;
+
+    /* 'C' */
+    draw_wordmark_ring(ox + 12, base - 13, 96, 8, 5, -7, 7, ink, op);
+    /* 'i' */
+    draw_wordmark_bar(ox + 29, base - 19, 2, 19, ink, op);
+    draw_wordmark_ring(ox + 30, base - 24, 4, 8, 0, 0, 0, ink, op);
+    /* 'e' */
+    draw_wordmark_ring(ox + 45, base - 9, 64, 8, 3, 2, 7, ink, op);
+    draw_wordmark_bar(ox + 38, base - 10, 13, 2, ink, op);
+    /* 'l' */
+    draw_wordmark_bar(ox + 58, base - 27, 2, 27, ink, op);
+
+    rect_t dirty = rect_intersect(logo_area, gfx_clip_current());
+    if (!rect_empty(dirty))
+        gfx_mark_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
 }
 
 static void draw_wallpaper_art(rect_t space)
 {
-    gfx_gradient_v(0, 0, space.w, space.h, COLOR_DESKTOP_TOP,
-                   COLOR_DESKTOP_BOTTOM);
+    const fb_info_t *fb = gfx_info();
+    rect_t area = rect_intersect(space, gfx_clip_current());
+    if (rect_empty(area) || space.w <= 0 || space.h <= 0)
+        return;
 
-    /* A deliberately low-resolution wireframe: metallic planes and violet
-     * construction lines read like an old workstation demo, not a modern
-     * gradient wallpaper. */
-    wallpaper_glow(space.w / 2, space.h / 2 - 80, 300, RGB(0x55, 0x63, 0x9e),
-                   24);
-    int vanishing_x = space.w / 2;
-    int vanishing_y = space.h / 2 + 28;
-    for (int x = -space.h; x < space.w + space.h; x += 48)
-        gfx_vline(x, vanishing_y, space.h - vanishing_y,
-                  RGB(0x28, 0x35, 0x50));
-    for (int y = vanishing_y; y < space.h; y += 28)
-        gfx_hline(0, y, space.w, RGB(0x27, 0x32, 0x4b));
-    for (int i = 1; i < 7; i++) {
-        int y = vanishing_y + i * i * 13;
-        gfx_hline(0, y, space.w, RGB(0x34, 0x42, 0x61));
+    /* Early-2000s sapphire-to-sky gradient with sub-pixel anti-aliased silk
+     * ribbon waves and translucent satin veils, computed directly over the
+     * clipped damage rect in integer arithmetic (zero heap allocation). */
+    int w = space.w, h = space.h;
+    int16_t wave1[64], wave2[64], wave3[64], wave4[64];
+    int16_t thick1[64], thick2[64];
+
+    for (int x0 = area.x; x0 < area.x + area.w; x0 += 64) {
+        int cw = MIN(64, area.x + area.w - x0);
+        for (int i = 0; i < cw; i++) {
+            int x = x0 + i;
+            int t = (x * 4096) / w;
+            /* Sub-pixel Y positions in 1/16 px units with smooth 12-bit sine */
+            int s1 = sin_lut_fine(-608 + (t * 238) / 256);
+            int s2 = sin_lut_fine(352 + (t * 176) / 256);
+            int s3 = sin_lut_fine(-192 + (t * 212) / 256);
+            int s4 = sin_lut_fine(96 + (t * 196) / 256);
+            wave1[i] = (int16_t)(((778 * h) / 1000) * 16 +
+                                 (s1 * 116 * h * 16) / 1024000);
+            wave2[i] = (int16_t)(((822 * h) / 1000) * 16 +
+                                 (s2 * 76 * h * 16) / 1024000);
+            wave3[i] = (int16_t)(((792 * h) / 1000) * 16 +
+                                 (s3 * 98 * h * 16) / 1024000);
+            wave4[i] = (int16_t)(((892 * h) / 1000) * 16 +
+                                 (s4 * 62 * h * 16) / 1024000);
+            int b1 = 76 + (sin_lut_fine((t * 180) / 256) * 34) / 1024;
+            int b2 = 52 + (sin_lut_fine(1024 + (t * 140) / 256) * 24) / 1024;
+            thick1[i] = (int16_t)(CLAMP(b1, 36, 128) * 16);
+            thick2[i] = (int16_t)(CLAMP(b2, 26, 96) * 16);
+        }
+
+        for (int y = area.y; y < area.y + area.h; y++) {
+            uint32_t *row = fb->back + (size_t)y * fb->width + x0;
+            int y16 = y << 4;
+            int ty = (y * 256) / h;
+            /* Deep sapphire upper desktop brightening smoothly into cerulean
+             * sky across the lower half. */
+            int ty2 = (ty * ty) >> 8;
+            int v = (ty * 3 + ty2 * 5) >> 3;
+            int lr = 12 + (82 * v) / 256;
+            int lg = 38 + (108 * v) / 256;
+            int lb = 100 + (120 * v) / 256;
+            int rr = 34 + (78 * v) / 256;
+            int rg = 76 + (86 * v) / 256;
+            int rb = 156 + (74 * v) / 256;
+
+            for (int i = 0; i < cw; i++) {
+                int x = x0 + i;
+                int tx = (x * 256) / w;
+                int r = lr + ((rr - lr) * tx) / 256;
+                int g = lg + ((rg - lg) * tx) / 256;
+                int b = lb + ((rb - lb) * tx) / 256;
+
+                int glow = 0;
+
+                /* Wave 1: broad sweeping satin ribbon + smooth white filament */
+                int d1 = y16 - wave1[i];
+                int ad1 = d1 < 0 ? -d1 : d1;
+                int th1 = thick1[i];
+                if (ad1 < th1) {
+                    int f = (th1 - ad1) >> 4;
+                    int tb = th1 >> 4;
+                    glow += (f * f * (d1 >= 0 ? 112 : 42)) / (tb * tb);
+                }
+                if (ad1 < 28) {
+                    int f = 28 - ad1;
+                    glow += (f * f * 155) / (28 * 28);
+                }
+
+                /* Wave 2: crossing lower silk ribbon + crisp specular edge */
+                int d2 = y16 - wave2[i];
+                int ad2 = d2 < 0 ? -d2 : d2;
+                int th2 = thick2[i];
+                if (ad2 < th2) {
+                    int f = (th2 - ad2) >> 4;
+                    int tb = th2 >> 4;
+                    glow += (f * f * (d2 <= 0 ? 86 : 34)) / (tb * tb);
+                }
+                if (ad2 < 24) {
+                    int f = 24 - ad2;
+                    glow += (f * f * 135) / (24 * 24);
+                }
+
+                /* Wave 3: delicate secondary satin fold nested between ribbons */
+                int d3 = y16 - wave3[i];
+                int ad3 = d3 < 0 ? -d3 : d3;
+                if (ad3 < 640) {
+                    int f = (640 - ad3) >> 4;
+                    glow += (f * f * 58) / (40 * 40);
+                }
+
+                /* Wave 4: soft atmospheric ice-blue glow along lower horizon */
+                int d4 = y16 - wave4[i];
+                int ad4 = d4 < 0 ? -d4 : d4;
+                if (ad4 < 1440) {
+                    int f = (1440 - ad4) >> 4;
+                    glow += (f * f * 56) / (90 * 90);
+                }
+
+                if (glow > 0) {
+                    if (glow > 235)
+                        glow = 235;
+                    r += ((245 - r) * glow) >> 8;
+                    g += ((250 - g) * glow) >> 8;
+                    b += ((255 - b) * glow) >> 8;
+                }
+                row[i] = RGB(r, g, b);
+            }
+        }
     }
-    for (int i = 0; i < 5; i++) {
-        int y = 70 + i * 34;
-        gfx_hline(vanishing_x - 310 + i * 18, y, 620 - i * 36,
-                  RGB(0x4e, 0x4e, 0x80));
-    }
-
-    /* Wordmark in the middle of the desktop. */
-    int cx = space.w / 2;
-    int cy = space.h / 2 - 40;
-    widget_icon(cx - 24, cy - 60, 48, ICON_TINOS);
-
-    const char *title = TINOS_NAME " " TINOS_VERSION;
-    gfx_text(cx - gfx_text_width(title) / 2, cy, title, RGB(0xd5, 0xdb, 0xe7));
-
-    const char *lines[] = {
-        "Press Win or Ctrl+Esc (or click Start) to open the start menu",
-        "Alt+Tab switches windows, Alt+F4 closes the focused one",
-        "Win+D shows the desktop, Ctrl+Shift+Esc opens the Task Manager",
-    };
-    for (size_t i = 0; i < ARRAY_SIZE(lines); i++)
-        gfx_text(cx - gfx_text_width(lines[i]) / 2, cy + 28 + (int)i * 20,
-                 lines[i], RGB(0x9e, 0xaa, 0xc0));
+    gfx_mark_dirty(area.x, area.y, area.w, area.h);
+    draw_wallpaper_logo(space);
 }
 
 /* Callers set the clip: the full workspace for a full repaint, or a single
@@ -449,14 +655,21 @@ static rect_t taskbar_rect(void)
 static rect_t start_button_rect(void)
 {
     rect_t bar = taskbar_rect();
-    return rect_make(bar.x + 4, bar.y + 4, START_BUTTON_W,
-                     TASKBAR_HEIGHT - 8);
+    return rect_make(bar.x + 3, bar.y + 3, START_BUTTON_W,
+                     TASKBAR_HEIGHT - 6);
+}
+
+static rect_t quick_button_rect(size_t index)
+{
+    rect_t bar = taskbar_rect();
+    int x = START_BUTTON_W + 18 + (int)index * QUICK_ITEM_W;
+    return rect_make(x, bar.y + 4, QUICK_ITEM_W - 2, TASKBAR_HEIGHT - 8);
 }
 
 static rect_t task_button_rect(size_t index)
 {
     rect_t bar   = taskbar_rect();
-    int    start = START_BUTTON_W + 12;
+    int    start = TASK_START_X;
     int    width = TASK_BUTTON_W;
     int    avail = bar.w - start - TRAY_WIDTH - 8;
     size_t count = wm_count();
@@ -468,7 +681,7 @@ static rect_t task_button_rect(size_t index)
 
 static bool task_button_visible(rect_t r)
 {
-    return r.x + r.w <= gfx_width() - TRAY_WIDTH;
+    return r.x + r.w <= gfx_width() - TRAY_WIDTH - 4;
 }
 
 static rect_t tray_rect(void)
@@ -484,9 +697,11 @@ static rect_t tray_item_rect(tray_item_t item)
         TRAY_ICON_W, TRAY_ICON_W, TRAY_MEMORY_W, CLOCK_WIDTH,
     };
     rect_t tray = tray_rect();
-    int x = tray.x + 5;
+    int x = tray.x + 6;
     for (int i = 0; i < (int)item; i++)
         x += widths[i] + TRAY_GAP;
+    if (item == TRAY_CLOCK)
+        x += 4;
     return rect_make(x, tray.y + 1, widths[item], tray.h - 2);
 }
 
@@ -513,41 +728,77 @@ static void format_clock(char *buf, size_t size)
     }
 }
 
+/* Rounded 2px early-2000s glossy pill button. */
+static void draw_glossy_pill(rect_t r, color_t top, color_t bot,
+                             color_t shine, color_t border)
+{
+    if (r.w < 4 || r.h < 4)
+        return;
+    gfx_gradient_v(r.x + 1, r.y + 1, r.w - 2, r.h - 2, top, bot);
+    gfx_hline(r.x + 2, r.y + 1, r.w - 4, shine);
+    gfx_hline(r.x + 2, r.y, r.w - 4, border);
+    gfx_hline(r.x + 2, r.y + r.h - 1, r.w - 4, border);
+    gfx_vline(r.x, r.y + 2, r.h - 4, border);
+    gfx_vline(r.x + r.w - 1, r.y + 2, r.h - 4, border);
+    gfx_pixel(r.x + 1, r.y + 1, border);
+    gfx_pixel(r.x + r.w - 2, r.y + 1, border);
+    gfx_pixel(r.x + 1, r.y + r.h - 2, border);
+    gfx_pixel(r.x + r.w - 2, r.y + r.h - 2, border);
+}
+
+static void draw_bevel_divider(int x, int y, int h)
+{
+    gfx_vline(x, y, h, RGB(0x6e, 0x86, 0xaa));
+    gfx_vline(x + 1, y, h, RGB(0xe8, 0xf0, 0xfc));
+}
+
+static void draw_grip_dots(int x, int y)
+{
+    for (int row = 0; row < 4; row++) {
+        for (int col = 0; col < 2; col++) {
+            int dx = x + col * 4;
+            int dy = y + row * 4;
+            gfx_pixel(dx, dy, RGB(0x5b, 0x72, 0x98));
+            gfx_pixel(dx + 1, dy + 1, RGB(0xf2, 0xf7, 0xff));
+        }
+    }
+}
+
 static void draw_tray(void)
 {
     rect_t tray = tray_rect();
-    gfx_fill_rect(tray.x, tray.y, tray.w, tray.h, COLOR_TASKBAR);
-    gfx_bevel(tray.x, tray.y, tray.w, tray.h, COLOR_BORDER, COLOR_PANEL_LIGHT);
-
-    rect_t net = tray_item_rect(TRAY_NETWORK);
-    widget_icon(net.x + 3, net.y + (net.h - 16) / 2, 16,
-                network_online() ? ICON_NETWORK : ICON_NETWORK_OFF);
+    draw_bevel_divider(tray.x, tray.y + 2, tray.h - 4);
 
     rect_t vol = tray_item_rect(TRAY_VOLUME);
     widget_icon(vol.x + 3, vol.y + (vol.h - 16) / 2, 16,
                 !audio_available() || audio_is_muted() ? ICON_VOLUME_MUTE
                                                        : ICON_VOLUME);
 
+    rect_t net = tray_item_rect(TRAY_NETWORK);
+    widget_icon(net.x + 3, net.y + (net.h - 16) / 2, 16,
+                network_online() ? ICON_NETWORK : ICON_NETWORK_OFF);
+
     rect_t mem = tray_item_rect(TRAY_MEMORY);
     uint32_t used, total;
     memory_usage(&used, &total);
-    int gauge_w = mem.w - 8, gauge_h = 8;
-    int gx = mem.x + 4, gy = mem.y + (mem.h - gauge_h) / 2;
+    int gauge_w = mem.w - 6, gauge_h = 8;
+    int gx = mem.x + 3, gy = mem.y + (mem.h - gauge_h) / 2;
     int fill = total ? (int)((uint64_t)used * (gauge_w - 2) / total) : 0;
     color_t level = used * 10 >= total * 9 ? COLOR_DANGER :
-                    used * 4 >= total * 3 ? RGB(0xe0, 0xa0, 0x40) : COLOR_OK;
-    gfx_fill_rect(gx, gy, gauge_w, gauge_h, RGB(0x45, 0x4e, 0x5d));
+                    used * 4 >= total * 3 ? RGB(0xe0, 0x9a, 0x38) : COLOR_OK;
+    gfx_fill_rect(gx, gy, gauge_w, gauge_h, RGB(0xe6, 0xee, 0xf8));
     gfx_fill_rect(gx + 1, gy + 1, CLAMP(fill, 1, gauge_w - 2), gauge_h - 2,
                   level);
-    gfx_rect(gx, gy, gauge_w, gauge_h, COLOR_BORDER);
+    gfx_rect(gx, gy, gauge_w, gauge_h, RGB(0x6c, 0x84, 0xa8));
 
     char clock[16];
     format_clock(clock, sizeof(clock));
     rect_t c = tray_item_rect(TRAY_CLOCK);
-    gfx_vline(c.x - 2, c.y + 2, c.h - 4, COLOR_BORDER);
+    draw_bevel_divider(c.x - 4, c.y + 2, c.h - 4);
     if (popup_kind == POPUP_CALENDAR)
-        gfx_fill_rect(c.x, c.y, c.w, c.h, COLOR_PANEL_LIGHT);
-    widget_text_centered(c, clock, COLOR_TEXT);
+        draw_glossy_pill(c, RGB(0xc4, 0xd8, 0xf6), RGB(0x9b, 0xbc, 0xe9),
+                         RGB(0xec, 0xf5, 0xff), RGB(0x4e, 0x76, 0xb2));
+    widget_text_centered(c, clock, COLOR_TEXT_DARK);
 }
 
 static void draw_taskbar(void)
@@ -556,24 +807,45 @@ static void draw_taskbar(void)
 
     gfx_clip_reset();
     gfx_clip_push(bar);
-    gfx_fill_rect(bar.x, bar.y, bar.w, bar.h, COLOR_TASKBAR);
-    gfx_bevel(bar.x, bar.y, bar.w, bar.h, COLOR_PANEL_LIGHT,
-              COLOR_TASKBAR_EDGE);
+
+    /* Early-2000s glossy ice-silver taskbar gradient matching ref.png */
+    int mid = bar.h / 2;
+    gfx_gradient_v(bar.x, bar.y + 2, bar.w, mid - 2,
+                   RGB(0xd8, 0xe4, 0xf4), RGB(0xbc, 0xcf, 0xea));
+    gfx_gradient_v(bar.x, bar.y + mid, bar.w, bar.h - mid - 1,
+                   RGB(0xb3, 0xc7, 0xe6), RGB(0x9c, 0xb4, 0xd8));
     gfx_hline(bar.x, bar.y, bar.w, COLOR_TASKBAR_EDGE);
+    gfx_hline(bar.x, bar.y + 1, bar.w, RGB(0xf0, 0xf6, 0xff));
+    gfx_hline(bar.x, bar.y + bar.h - 1, bar.w, RGB(0x73, 0x8f, 0xba));
 
-    /* Start button */
+    /* Glossy sky-blue Start button with Ciel swallow emblem */
     rect_t start = start_button_rect();
-    gfx_fill_rect(start.x, start.y, start.w, start.h,
-                  menu_open ? COLOR_ACCENT_DARK : COLOR_PANEL);
-    gfx_bevel(start.x, start.y, start.w, start.h,
-              menu_open ? COLOR_BORDER : COLOR_PANEL_LIGHT,
-              menu_open ? COLOR_PANEL_LIGHT : COLOR_BORDER);
-    gfx_rect(start.x, start.y, start.w, start.h, COLOR_BORDER);
-    widget_icon(start.x + 5, start.y + 2, 16, ICON_TINOS);
-    gfx_text(start.x + 30, start.y + (start.h - FONT_H) / 2, "Start",
-             menu_open ? RGB(0xf0, 0xf2, 0xf5) : COLOR_TEXT);
+    if (menu_open) {
+        draw_glossy_pill(start, RGB(0x46, 0x72, 0xc0), RGB(0x27, 0x4b, 0x8e),
+                         RGB(0x7a, 0xa2, 0xe0), RGB(0x1f, 0x3b, 0x72));
+        widget_icon_name(start.x + 6, start.y + (start.h - 16) / 2, 16,
+                         "ciel_white");
+    } else {
+        draw_glossy_pill(start, RGB(0xf0, 0xf7, 0xff), RGB(0x88, 0xb2, 0xea),
+                         RGB(0xff, 0xff, 0xff), RGB(0x46, 0x70, 0xb0));
+        gfx_gradient_v(start.x + 2, start.y + start.h / 2, start.w - 4,
+                       start.h - start.h / 2 - 1,
+                       RGB(0xa6, 0xc8, 0xf2), RGB(0x86, 0xb0, 0xe8));
+        widget_icon(start.x + 6, start.y + (start.h - 16) / 2, 16, ICON_CIEL);
+    }
+    gfx_text(start.x + 27, start.y + (start.h - FONT_H) / 2, "Start",
+             menu_open ? RGB(0xff, 0xff, 0xff) : RGB(0x0c, 0x22, 0x52));
 
-    /* One button per window, highlighting the focused one. */
+    /* Early-2000s grip dots + Quick Launch icons + divider */
+    draw_grip_dots(start.x + start.w + 5, bar.y + 7);
+    for (size_t i = 0; i < QUICK_COUNT; i++) {
+        rect_t q = quick_button_rect(i);
+        widget_icon_name(q.x + (q.w - 16) / 2, q.y + (q.h - 16) / 2, 16,
+                         quick_items[i].icon);
+    }
+    draw_bevel_divider(TASK_START_X - 6, bar.y + 5, bar.h - 10);
+
+    /* One rounded glossy button per window, highlighting the focused one. */
     window_t *focused = wm_focused();
     size_t    index   = 0;
     for (window_t *w = wm_bottom(); w; w = w->above, index++) {
@@ -581,20 +853,20 @@ static void draw_taskbar(void)
         if (!task_button_visible(r))
             break;
         bool active = (w == focused) && !w->minimized;
-        gfx_fill_rect(r.x, r.y, r.w, r.h,
-                      active ? COLOR_PANEL_LIGHT : COLOR_TASKBAR);
-        gfx_bevel(r.x, r.y, r.w, r.h, active ? COLOR_PANEL_LIGHT : COLOR_PANEL,
-                  active ? COLOR_BORDER : COLOR_TASKBAR_EDGE);
-        gfx_rect(r.x, r.y, r.w, r.h, active ? COLOR_ACCENT : COLOR_BORDER);
-        if (active)
-            gfx_hline(r.x + 1, r.y + r.h - 2, r.w - 2, COLOR_ACCENT);
+        if (active) {
+            draw_glossy_pill(r, RGB(0xc4, 0xd8, 0xf5), RGB(0x98, 0xba, 0xe8),
+                             RGB(0xeb, 0xf4, 0xff), RGB(0x4d, 0x75, 0xb2));
+        } else {
+            draw_glossy_pill(r, RGB(0xf0, 0xf4, 0xfa), RGB(0xc9, 0xd6, 0xe8),
+                             RGB(0xff, 0xff, 0xff), RGB(0x82, 0x97, 0xb5));
+        }
         if (!w->icon_name ||
-            !widget_icon_name(r.x + 4, r.y + 2, 16, w->icon_name))
-            widget_icon(r.x + 4, r.y + 2, 16, ICON_APP);
+            !widget_icon_name(r.x + 5, r.y + (r.h - 16) / 2, 16, w->icon_name))
+            widget_icon(r.x + 5, r.y + (r.h - 16) / 2, 16, ICON_APP);
 
-        gfx_clip_push(rect_make(r.x + 24, r.y, r.w - 28, r.h));
+        gfx_clip_push(rect_make(r.x + 25, r.y, r.w - 30, r.h));
         gfx_text(r.x + 26, r.y + (r.h - FONT_H) / 2, w->title,
-                 w->minimized ? COLOR_TEXT_DIM : COLOR_TEXT);
+                 w->minimized ? COLOR_TEXT_DIM : COLOR_TEXT_DARK);
         gfx_clip_pop();
     }
 
@@ -729,13 +1001,14 @@ static void draw_menu_row(size_t i, rect_t item, bool selected)
 
     if (row->kind == ROW_CATEGORY) {
         if (selected) {
-            gfx_fill_rect(item.x, item.y, item.w, item.h, COLOR_ACCENT_DARK);
-            gfx_rect(item.x, item.y, item.w, item.h, COLOR_ACCENT);
+            gfx_gradient_v(item.x, item.y, item.w, item.h,
+                           RGB(0x55, 0x85, 0xdb), RGB(0x3a, 0x67, 0xbe));
+            gfx_rect(item.x, item.y, item.w, item.h, RGB(0x2f, 0x55, 0xa0));
         }
         widget_icon(item.x + 8, item.y + (item.h - 16) / 2, 16,
                     menu_cats[row->cat].icon);
         gfx_char(item.x + item.w - 16, item.y + (item.h - FONT_H) / 2,
-                 '\x10', selected ? COLOR_TEXT : COLOR_ACCENT);
+                 '\x10', selected ? RGB(0xff, 0xff, 0xff) : COLOR_ACCENT);
         gfx_text(item.x + 34, item.y + (item.h - FONT_H) / 2,
                  menu_cats[row->cat].name,
                  selected ? RGB(0xff, 0xff, 0xff) : COLOR_TEXT);
@@ -746,8 +1019,9 @@ static void draw_menu_row(size_t i, rect_t item, bool selected)
     bool        indented = row->kind == ROW_APP;
 
     if (selected) {
-        gfx_fill_rect(item.x, item.y, item.w, item.h, COLOR_ACCENT_DARK);
-        gfx_rect(item.x, item.y, item.w, item.h, COLOR_ACCENT);
+        gfx_gradient_v(item.x, item.y, item.w, item.h,
+                       RGB(0x55, 0x85, 0xdb), RGB(0x3a, 0x67, 0xbe));
+        gfx_rect(item.x, item.y, item.w, item.h, RGB(0x2f, 0x55, 0xa0));
     }
     int ix = item.x + (indented ? 24 : 8);
     int tx = item.x + (indented ? 50 : 34);
@@ -783,8 +1057,9 @@ static void draw_menu_submenu(void)
         const app_entry_t *app = &apps[app_i];
         bool selected = (int)n == menu_app_index;
         if (selected) {
-            gfx_fill_rect(item.x, item.y, item.w, item.h, COLOR_ACCENT_DARK);
-            gfx_rect(item.x, item.y, item.w, item.h, COLOR_ACCENT);
+            gfx_gradient_v(item.x, item.y, item.w, item.h,
+                           RGB(0x55, 0x85, 0xdb), RGB(0x3a, 0x67, 0xbe));
+            gfx_rect(item.x, item.y, item.w, item.h, RGB(0x2f, 0x55, 0xa0));
         }
         app_icon_draw(item.x + 8, item.y + (item.h - 16) / 2, 16, app);
         gfx_text(item.x + 34, item.y + (item.h - FONT_H) / 2, app->name,
@@ -802,21 +1077,30 @@ static void draw_menu(void)
     gfx_clip_reset();
 
     gfx_clip_push(r);
-    widget_panel(r, COLOR_PANEL, COLOR_BORDER);
-    gfx_gradient_v(r.x + 2, r.y + 2, r.w - 4, MENU_HEADER_H - 4,
-                   COLOR_TITLE_ACTIVE, COLOR_ACCENT_DARK);
+    widget_panel(r, RGB(0xe8, 0xef, 0xf8), RGB(0x3b, 0x5c, 0x98));
+    gfx_fill_rect(r.x + MENU_WIDTH + 1, r.y + MENU_HEADER_H,
+                  MENU_SUBMENU_W - 3, r.h - MENU_HEADER_H - 2,
+                  RGB(0xff, 0xff, 0xff));
+    gfx_gradient_v(r.x + 1, r.y + 1, r.w - 2, MENU_HEADER_H - 1,
+                   RGB(0x74, 0x95, 0xc9), RGB(0x43, 0x63, 0x9d));
+    gfx_hline(r.x + 1, r.y + 1, r.w - 2, RGB(0xa8, 0xc3, 0xe8));
+    gfx_hline(r.x + 1, r.y + MENU_HEADER_H - 1, r.w - 2,
+              RGB(0x2e, 0x4b, 0x80));
     widget_icon(r.x + 8, r.y + 3, 32, ICON_USER);
-    gfx_text(r.x + 48, r.y + 4, TINOS_DEFAULT_USER,
-             RGB(0xf2, 0xf4, 0xf7));
-    gfx_text(r.x + 48, r.y + 19, TINOS_NAME " " TINOS_VERSION,
-             RGB(0xc8, 0xcf, 0xe6));
-    gfx_vline(r.x + MENU_WIDTH, r.y + MENU_HEADER_H + 2,
-              r.h - MENU_HEADER_H - 8, COLOR_BORDER);
+    gfx_text(r.x + 48, r.y + 4, CIEL_DEFAULT_USER,
+             RGB(0xff, 0xff, 0xff));
+    gfx_text(r.x + 48, r.y + 19, CIEL_NAME " " CIEL_VERSION,
+             RGB(0xd2, 0xe2, 0xf8));
+    gfx_vline(r.x + MENU_WIDTH, r.y + MENU_HEADER_H,
+              r.h - MENU_HEADER_H - 2, RGB(0xb8, 0xc8, 0xde));
 
     for (size_t i = 0; i < menu_row_count; i++) {
         rect_t item = menu_item_rect(i);
         if (menu_rows[i].kind == ROW_SEPARATOR) {
-            gfx_hline(item.x + 6, item.y + 4, item.w - 12, COLOR_BORDER);
+            gfx_hline(item.x + 6, item.y + 4, item.w - 12,
+                      RGB(0xb4, 0xc4, 0xdc));
+            gfx_hline(item.x + 6, item.y + 5, item.w - 12,
+                      RGB(0xf8, 0xfa, 0xff));
             continue;
         }
         draw_menu_row(i, item, (int)i == menu_index);
@@ -1099,7 +1383,7 @@ static void open_desktop_menu(int x, int y)
     popup_add("Settings", "settings", ACT_LAUNCH, PATH_SETTINGS);
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Show desktop", "desktop", ACT_SHOW_DESKTOP, NULL);
-    popup_add("About TinOS", "info", ACT_LAUNCH, PATH_ABOUT);
+    popup_add("About Ciel", "info", ACT_LAUNCH, PATH_ABOUT);
     popup_show_menu(x, y);
 }
 
@@ -1311,17 +1595,19 @@ static void draw_popup(void)
     if (popup_kind == POPUP_CALENDAR) {
         draw_calendar(r);
     } else {
-        widget_panel(r, COLOR_PANEL, COLOR_BORDER);
+        widget_panel(r, RGB(0xf8, 0xfa, 0xfe), RGB(0x4c, 0x6b, 0x9e));
         for (size_t i = 0; i < popup_count; i++) {
             rect_t item = popup_item_rect(i);
             if (!popup_items[i].label) {
-                gfx_hline(item.x + 4, item.y + 4, item.w - 8, COLOR_BORDER);
+                gfx_hline(item.x + 4, item.y + 4, item.w - 8,
+                          RGB(0xc4, 0xd2, 0xe4));
                 continue;
             }
             bool hot = (int)i == popup_hot;
             if (hot) {
-                gfx_fill_rect(item.x, item.y, item.w, item.h, COLOR_ACCENT_DARK);
-                gfx_rect(item.x, item.y, item.w, item.h, COLOR_ACCENT);
+                gfx_gradient_v(item.x, item.y, item.w, item.h,
+                               RGB(0x55, 0x85, 0xdb), RGB(0x3a, 0x67, 0xbe));
+                gfx_rect(item.x, item.y, item.w, item.h, RGB(0x2f, 0x55, 0xa0));
             }
             if (popup_items[i].icon)
                 widget_icon_name(item.x + 6, item.y + (item.h - 16) / 2, 16,
@@ -1338,10 +1624,11 @@ static void draw_popup(void)
 /* Tooltips */
 
 enum {
-    HOVER_NONE = 0,
-    HOVER_TRAY = 1,     /* + tray_item_t */
-    HOVER_TASK = 100,   /* + task button index */
-    HOVER_ICON = 200,   /* + desktop icon index */
+    HOVER_NONE  = 0,
+    HOVER_TRAY  = 1,    /* + tray_item_t */
+    HOVER_QUICK = 50,   /* + quick launch index */
+    HOVER_TASK  = 100,  /* + task button index */
+    HOVER_ICON  = 200,  /* + desktop icon index */
 };
 
 static int hover_target_at(int x, int y)
@@ -1352,6 +1639,9 @@ static int hover_target_at(int x, int y)
         for (int i = 0; i < TRAY_COUNT; i++)
             if (rect_contains(tray_item_rect((tray_item_t)i), x, y))
                 return HOVER_TRAY + i;
+        for (size_t i = 0; i < QUICK_COUNT; i++)
+            if (rect_contains(quick_button_rect(i), x, y))
+                return HOVER_QUICK + (int)i;
         size_t index = 0;
         for (window_t *w = wm_bottom(); w; w = w->above, index++)
             if (rect_contains(task_button_rect(index), x, y))
@@ -1385,6 +1675,13 @@ static bool tooltip_build(int target)
                 return true;
             }
         return false;
+    }
+    if (target >= HOVER_QUICK) {
+        size_t i = (size_t)(target - HOVER_QUICK);
+        if (i >= QUICK_COUNT)
+            return false;
+        strlcpy(tooltip_text, quick_items[i].label, sizeof(tooltip_text));
+        return true;
     }
     switch (target - HOVER_TRAY) {
     case TRAY_NETWORK:
@@ -1480,17 +1777,18 @@ static void track_hover(int x, int y)
 
 NORETURN void desktop_shutdown(bool reboot)
 {
-    const char *message = reboot ? "Restarting TinOS ..."
-                                 : "TinOS has been shut down.";
+    const char *message = reboot ? "Restarting Ciel ..."
+                                 : "Ciel has been shut down.";
     gfx_clip_reset();
-    gfx_clear(RGB(0x0b, 0x10, 0x1c));
-    widget_icon(gfx_width() / 2 - 24, gfx_height() / 2 - 90, 48, ICON_TINOS);
+    gfx_clear(RGB(0x14, 0x35, 0x7c));
+    widget_icon_name(gfx_width() / 2 - 24, gfx_height() / 2 - 90, 48,
+                     "ciel_white");
     gfx_text(gfx_width() / 2 - gfx_text_width(message) / 2, gfx_height() / 2,
-             message, COLOR_TEXT);
+             message, RGB(0xf2, 0xf6, 0xff));
     if (!reboot) {
         const char *hint = "It is now safe to close the QEMU window.";
         gfx_text(gfx_width() / 2 - gfx_text_width(hint) / 2,
-                 gfx_height() / 2 + 24, hint, COLOR_TEXT_DIM);
+                 gfx_height() / 2 + 24, hint, RGB(0xb8, 0xd0, 0xf0));
     }
     gfx_mark_all_dirty();
     gfx_present();
@@ -1722,6 +2020,14 @@ static bool handle_taskbar_click(const mouse_event_t *ev)
         if (ev->pressed & MOUSE_LEFT)
             menu_toggle();
         return true;
+    }
+
+    for (size_t i = 0; i < QUICK_COUNT; i++) {
+        if (rect_contains(quick_button_rect(i), ev->x, ev->y)) {
+            if (ev->pressed & MOUSE_LEFT)
+                launch_path(quick_items[i].path, false);
+            return true;
+        }
     }
 
     size_t index = 0;

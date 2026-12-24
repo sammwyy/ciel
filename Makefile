@@ -1,10 +1,11 @@
 # =====================================================================
-#  TinOS - top level build
+#  Ciel - top level build
 #
 #  make            build the kernel and the bootable ISO image
-#  make run        build and launch TinOS in QEMU (graphical window)
+#  make run        build and launch Ciel in QEMU (graphical window)
 #  make run-serial launch with the kernel log multiplexed onto stdout
 #  make runvnc     launch QEMU serving the display over VNC (127.0.0.1:0)
+#  make vncweb     launch QEMU with password-protected VNC in a web browser
 #  make usb-image  create/reuse the FAT32 USB development image
 #  make test       build and run the host-side unit tests
 #  make check      host unit tests + automated QEMU boot/GUI and text tests
@@ -13,12 +14,12 @@
 
 .DEFAULT_GOAL := all
 
-NAME      := tinos
+NAME      := ciel
 BUILD     := build
 KERNEL    := $(BUILD)/$(NAME).elf
 ISO       := $(BUILD)/$(NAME).iso
 MAP       := $(BUILD)/$(NAME).map
-BOOT_IMAGE := $(BUILD)/tinos-boot.img
+BOOT_IMAGE := $(BUILD)/ciel-boot.img
 ISODIR    := $(BUILD)/iso-native
 
 # Selects which kernel/arch/<ARCH> subtree gets built, e.g. `make ARCH=arm`.
@@ -39,7 +40,7 @@ OBJCOPY   := objcopy
 
 # Each self-contained unit (kernel core, the desktop/window manager, and the
 # image/audio format libraries) owns its own public headers under its own
-# include/tinos/ tree, so pulling one out only means dropping its -I flag.
+# include/ciel/ tree, so pulling one out only means dropping its -I flag.
 INCLUDES := -Ikernel/include -Idesktop/include \
             -Ilibraries/image/include -Ilibraries/audio/include
 
@@ -88,17 +89,17 @@ HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) $(wildcard kernel/sh/*.c) \
                       libraries/audio/codec.c libraries/audio/wav.c \
                       libraries/audio/vorbis.c kernel/lib/printf.c \
                       $(wildcard tests/host/*.c))
-HOST_BIN    := $(BUILD)/tests/tinos-tests
+HOST_BIN    := $(BUILD)/tests/ciel-tests
 # AddressSanitizer catches filesystem/parser memory bugs on the host, but the
 # runtime is not installed everywhere, so probe for it.
 HOST_SAN := $(shell echo 'int main(void){return 0;}' | \
               $(CC) -fsanitize=address,undefined -x c - -o /dev/null \
               >/dev/null 2>&1 && echo -fsanitize=address,undefined)
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
-               -DTINOS_HOST=1 -Ikernel/include -Ilibraries/audio/include \
+               -DCIEL_HOST=1 -Ikernel/include -Ilibraries/audio/include \
                -Itests/host $(HOST_SAN)
 
-.PHONY: all iso kernel resources run run-serial run-headless runvnc usb-image test check verify-reproducible clean distclean
+.PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
 
 all: $(ISO)
 
@@ -171,11 +172,11 @@ USERLAND_APPS := hello fault badptr echo fpu io df textwrite cat fdtest \
                  largeprobe
 GUI_APPS := about terminal explorer editor calculator sysinfo control_panel \
             image_viewer media_player taskmgr
-USERLAND_LIBS := libtinosbmp.so libtinoswav.so \
-                 libtinostate.so libtinoschain.so libtinostls.so \
-                 libtinosrt.so libtinosgd.so libtinosconsumer.so \
-                 libtinosversioned.so libtinosversionconsumer.so \
-                 libtinoslarge.so
+USERLAND_LIBS := libcielbmp.so libcielwav.so \
+                 libcielstate.so libcielchain.so libcieltls.so \
+                 libcielrt.so libcielgd.so libcielconsumer.so \
+                 libcielversioned.so libcielversionconsumer.so \
+                 libciellarge.so
 SAMPLE_BMP := $(BUILD)/userland/media/demo.bmp
 SAMPLE_WAV := $(BUILD)/userland/media/demo.wav
 
@@ -224,12 +225,12 @@ $(BOOT_IMAGE): $(KERNEL) $(RAMFS) boot/x86/loader.asm boot/x86/build_image.py
 
 $(ISO): $(BOOT_IMAGE)
 	@mkdir -p $(ISODIR)/boot
-	@cp $(BOOT_IMAGE) $(ISODIR)/boot/tinos-boot.img
+	@cp $(BOOT_IMAGE) $(ISODIR)/boot/ciel-boot.img
 	@find $(ISODIR) -exec touch -t 200001010000.00 {} +
-	xorriso -as mkisofs -o $@ -volid TINOS \
+	xorriso -as mkisofs -o $@ -volid CIEL \
 		--modification-date=2000010100000000 \
 		--set_all_file_dates 2000010100000000 \
-		-b boot/tinos-boot.img -no-emul-boot -boot-load-size 4 \
+		-b boot/ciel-boot.img -no-emul-boot -boot-load-size 4 \
 		-boot-info-table $(ISODIR) >/dev/null 2>&1
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 
@@ -249,12 +250,16 @@ run-headless: $(ISO)
 runvnc: $(ISO)
 	tools/run.sh --vnc
 
+# Serve password-protected VNC over HTTP/WebSocket on all interfaces (default :6080)
+vncweb: $(ISO)
+	python3 tools/vncweb.py
+
 usb-image:
 	tools/make_usb_image.sh
 
 # --- tests ------------------------------------------------------------
-$(HOST_BIN): $(HOST_SRCS) $(wildcard kernel/include/tinos/*.h) \
-             $(wildcard libraries/audio/include/tinos/*.h) $(wildcard tests/host/*.h)
+$(HOST_BIN): $(HOST_SRCS) $(wildcard kernel/include/ciel/*.h) \
+             $(wildcard libraries/audio/include/ciel/*.h) $(wildcard tests/host/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) -o $@
 

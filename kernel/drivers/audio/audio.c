@@ -1,14 +1,14 @@
-#include <tinos/audio.h>
-#include <tinos/arch.h>
-#include <tinos/bus.h>
-#include <tinos/dma.h>
-#include <tinos/driver.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/pci.h>
-#include <tinos/spinlock.h>
-#include <tinos/string.h>
-#include <tinos/timer.h>
+#include <ciel/audio.h>
+#include <ciel/arch.h>
+#include <ciel/bus.h>
+#include <ciel/dma.h>
+#include <ciel/driver.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/pci.h>
+#include <ciel/spinlock.h>
+#include <ciel/string.h>
+#include <ciel/timer.h>
 
 #define AC97_CLASS       0x04
 #define AC97_SUBCLASS    0x01

@@ -1,10 +1,10 @@
 /* Private interfaces shared by the networking protocol modules. */
-#ifndef TINOS_NET_INTERNAL_H
-#define TINOS_NET_INTERNAL_H
+#ifndef CIEL_NET_INTERNAL_H
+#define CIEL_NET_INTERNAL_H
 
-#include <tinos/net.h>
-#include <tinos/kernel.h>
-#include <tinos/arch.h>
+#include <ciel/net.h>
+#include <ciel/kernel.h>
+#include <ciel/arch.h>
 
 #define NET_MTU       1500
 #define ETH_HDR       14
@@ -114,4 +114,4 @@ bool net_dhcp_exchange(void);
 void net_dhcp_receive(const uint8_t *payload, size_t length);
 void net_dns_receive(const uint8_t *payload, size_t length);
 
-#endif /* TINOS_NET_INTERNAL_H */
+#endif /* CIEL_NET_INTERNAL_H */

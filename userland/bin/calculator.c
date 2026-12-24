@@ -1,5 +1,5 @@
-#include <tinos/string.h>
-#include <tinos/widgets.h>
+#include <ciel/string.h>
+#include <ciel/widgets.h>
 
 typedef struct {
     const char *input;
@@ -7,8 +7,8 @@ typedef struct {
     int invalid;
 } parser_t;
 
-static tinos_widget_view_t ui;
-static tinos_signal_t calculation;
+static ciel_widget_view_t ui;
+static ciel_signal_t calculation;
 static char expression[64];
 static char result[32] = "0";
 static int evaluated;
@@ -94,25 +94,25 @@ static void calculate(void)
     parser_t parser = { .input = expression };
     int32_t value = parse_expression(&parser);
     if (parser.invalid || !expression[0] || *parser.input) {
-        tinos_strlcpy(result, "Error", sizeof(result));
+        ciel_strlcpy(result, "Error", sizeof(result));
     } else {
         if (value < 0) {
             result[0] = '-';
-            tinos_u32(result + 1, (uint32_t)(-(int64_t)value));
+            ciel_u32(result + 1, (uint32_t)(-(int64_t)value));
         } else {
-            tinos_u32(result, (uint32_t)value);
+            ciel_u32(result, (uint32_t)value);
         }
     }
     evaluated = 1;
-    tinos_signal_set(&calculation, tinos_signal_get(&calculation) + 1);
+    ciel_signal_set(&calculation, ciel_signal_get(&calculation) + 1);
 }
 
 static void clear(void)
 {
     expression[0] = '\0';
-    tinos_strlcpy(result, "0", sizeof(result));
+    ciel_strlcpy(result, "0", sizeof(result));
     evaluated = 0;
-    tinos_signal_set(&calculation, tinos_signal_get(&calculation) + 1);
+    ciel_signal_set(&calculation, ciel_signal_get(&calculation) + 1);
 }
 
 static void grid_metrics(int *width, int *height, int *gap)
@@ -124,22 +124,22 @@ static void grid_metrics(int *width, int *height, int *gap)
         *height = 24;
 }
 
-static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
+static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                   void *context)
 {
     (void)context;
-    const tinos_gui_theme_t *theme = &view->theme;
+    const ciel_gui_theme_t *theme = &view->theme;
     int w, h, gap;
     grid_metrics(&w, &h, &gap);
-    tinos_canvas_fill(canvas, 0, 0, view->width, view->height,
+    ciel_canvas_fill(canvas, 0, 0, view->width, view->height,
                       theme->background);
-    tinos_canvas_fill(canvas, 12, 12, view->width - 24, 36, 0x1c222du);
-    tinos_canvas_frame(canvas, 12, 12, view->width - 24, 36,
+    ciel_canvas_fill(canvas, 12, 12, view->width - 24, 36, 0x1c222du);
+    ciel_canvas_frame(canvas, 12, 12, view->width - 24, 36,
                        theme->border);
     int length = strlen(evaluated ? result : expression);
     const char *shown = evaluated ? result :
                         (length ? expression : result);
-    tinos_canvas_text(canvas, (int)view->width - 20 - (int)strlen(shown) * 8,
+    ciel_canvas_text(canvas, (int)view->width - 20 - (int)strlen(shown) * 8,
                       22, view->width - 32, shown,
                       result[0] == 'E' ? theme->danger : theme->terminal_text);
     for (int row = 0; row < 5; row++)
@@ -147,12 +147,12 @@ static void paint(tinos_widget_view_t *view, tinos_canvas_t *canvas,
             const char *label = buttons[row * 4 + col];
             int x = 12 + col * (w + gap);
             int y = 58 + row * (h + 8);
-            tinos_canvas_button(canvas, x, y, w, h, NULL, false);
+            ciel_canvas_button(canvas, x, y, w, h, NULL, false);
             int len = strlen(label);
             bool special = label[0] == '+' || label[0] == '-' ||
                            label[0] == '*' || label[0] == '/' ||
                            label[0] == '%' || label[0] == '=';
-            tinos_canvas_text(canvas, x + (w - len * 8) / 2,
+            ciel_canvas_text(canvas, x + (w - len * 8) / 2,
                               y + (h - 16) / 2, w, label,
                               special ? theme->accent : theme->foreground);
         }
@@ -184,26 +184,26 @@ static void press(const char *label)
 
 int main(void)
 {
-    if (tinos_widget_open(&ui, "Calculator", 300, 300) < 0)
+    if (ciel_widget_open(&ui, "Calculator", 300, 300) < 0)
         return 1;
-    tinos_signal_init(&calculation, 0);
-    tinos_signal_watch(&calculation, &ui);
+    ciel_signal_init(&calculation, 0);
+    ciel_signal_watch(&calculation, &ui);
     ui.on_paint = paint;
-    if (tinos_widget_flush(&ui) < 0) {
-        tinos_widget_close(&ui);
+    if (ciel_widget_flush(&ui) < 0) {
+        ciel_widget_close(&ui);
         return 1;
     }
-    tinos_gui_event_t event;
-    while (tinos_gui_event(ui.handle, &event) == 1) {
-        if (event.type == TINOS_GUI_CLOSE ||
-            (event.type == TINOS_GUI_KEY &&
-             event.code == TINOS_KEY_ESCAPE))
+    ciel_gui_event_t event;
+    while (ciel_gui_event(ui.handle, &event) == 1) {
+        if (event.type == CIEL_GUI_CLOSE ||
+            (event.type == CIEL_GUI_KEY &&
+             event.code == CIEL_KEY_ESCAPE))
             break;
-        if (event.type == TINOS_GUI_KEY) {
+        if (event.type == CIEL_GUI_KEY) {
             char label[2] = { (char)event.ch, '\0' };
-            if (event.code == TINOS_KEY_ENTER)
+            if (event.code == CIEL_KEY_ENTER)
                 press("=");
-            else if (event.code == TINOS_KEY_BACKSPACE)
+            else if (event.code == CIEL_KEY_BACKSPACE)
                 press("BS");
             else if ((event.ch >= '0' && event.ch <= '9') ||
                      event.ch == '+' || event.ch == '-' || event.ch == '*' ||
@@ -211,7 +211,7 @@ int main(void)
                      event.ch == ')' || event.ch == '=' ||
                      event.ch == 'c' || event.ch == 'C')
                 press(event.ch == 'c' ? "C" : label);
-        } else if (event.type == TINOS_GUI_MOUSE && event.code == 1) {
+        } else if (event.type == CIEL_GUI_MOUSE && event.code == 1) {
             int w, h, gap;
             grid_metrics(&w, &h, &gap);
             for (int row = 0; row < 5; row++)
@@ -221,13 +221,13 @@ int main(void)
                         event.x - x < w && event.y - y < h)
                         press(buttons[row * 4 + col]);
                 }
-        } else if (event.type == TINOS_GUI_RESIZE) {
+        } else if (event.type == CIEL_GUI_RESIZE) {
             ui.dirty = true;
         }
-        if (tinos_widget_flush(&ui) < 0)
+        if (ciel_widget_flush(&ui) < 0)
             break;
     }
-    tinos_signal_unwatch(&calculation, &ui);
-    tinos_widget_close(&ui);
+    ciel_signal_unwatch(&calculation, &ui);
+    ciel_widget_close(&ui);
     return 0;
 }

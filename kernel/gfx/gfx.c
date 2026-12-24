@@ -8,13 +8,13 @@
  * while being confined to their own frame.
  */
 
-#include <tinos/gfx.h>
-#include <tinos/bus.h>
-#include <tinos/heap.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
-#include <tinos/string.h>
-#include <tinos/vbe.h>
+#include <ciel/gfx.h>
+#include <ciel/bus.h>
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
+#include <ciel/string.h>
+#include <ciel/vbe.h>
 
 #define CLIP_STACK_DEPTH 16
 

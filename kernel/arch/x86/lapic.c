@@ -3,8 +3,8 @@
  * address is covered by the identity map like everything else, so it is
  * used directly as a pointer. */
 
-#include <tinos/lapic.h>
-#include <tinos/kernel.h>
+#include <ciel/lapic.h>
+#include <ciel/kernel.h>
 
 #define LAPIC_REG_ID     0x020
 #define LAPIC_REG_EOI    0x0B0
@@ -32,7 +32,7 @@ static inline void lapic_write(uint32_t reg, uint32_t value)
 void lapic_init(uint32_t phys_base)
 {
     lapic = (volatile uint32_t *)(uintptr_t)phys_base;
-    /* Spurious vector 0xFF: any value works since TinOS never expects one,
+    /* Spurious vector 0xFF: any value works since Ciel never expects one,
      * it just has to sit above the 32 CPU exception vectors. */
     lapic_write(LAPIC_REG_SVR, lapic_read(LAPIC_REG_SVR) |
                                LAPIC_SVR_ENABLE | 0xFF);

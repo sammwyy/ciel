@@ -6,11 +6,11 @@
  * converts the standardized bulk protocol into a block_device_t.
  */
 
-#include <tinos/kernel.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
-#include <tinos/sync.h>
-#include <tinos/usb_msc.h>
+#include <ciel/kernel.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+#include <ciel/sync.h>
+#include <ciel/usb_msc.h>
 
 #define MSC_CBW_SIGNATURE 0x43425355u
 #define MSC_CSW_SIGNATURE 0x53425355u

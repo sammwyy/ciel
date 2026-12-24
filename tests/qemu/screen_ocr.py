@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find text in a TinOS screenshot.
+"""Find text in a Ciel screenshot.
 
 The kernel renders text with a fixed 8x16 one-bit font, so a screenshot can
 be searched for an exact string by template matching with the very same

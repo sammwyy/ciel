@@ -1,11 +1,11 @@
 /* Read-only, metadata-only FAT32 mount. See fat16.c for the shared design. */
 
-#include <tinos/fat32.h>
-#include <tinos/heap.h>
-#include <tinos/kernel.h>
-#include <tinos/string.h>
-#ifndef TINOS_HOST
-#include <tinos/thread.h>
+#include <ciel/fat32.h>
+#include <ciel/heap.h>
+#include <ciel/kernel.h>
+#include <ciel/string.h>
+#ifndef CIEL_HOST
+#include <ciel/thread.h>
 #endif
 
 #define FAT32_MAX_DEPTH 16
@@ -13,7 +13,7 @@
 #define FAT32_BAD        0x0FFFFFF7u
 #define FAT_READ_BATCH   64u
 
-#ifdef TINOS_HOST
+#ifdef CIEL_HOST
 #define FAT_READ_CANCELLED() false
 #else
 #define FAT_READ_CANCELLED() thread_cancelled()

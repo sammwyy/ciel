@@ -4,14 +4,14 @@
 
 set -euo pipefail
 
-image=${USB_IMAGE:-build/tinos-usb.img}
+image=${USB_IMAGE:-build/ciel-usb.img}
 source_dir=${USB_SOURCE:-build/usb-root}
 size=${USB_SIZE:-4G}
 
 mkdir -p "$(dirname "$image")"
 if [[ ! -f $image ]]; then
     qemu-img create -f raw "$image" "$size" >/dev/null
-    mkfs.fat -F 32 -n TINOSUSB "$image" >/dev/null
+    mkfs.fat -F 32 -n CIELUSB "$image" >/dev/null
 fi
 
 if [[ -d $source_dir ]] && find "$source_dir" -mindepth 1 -print -quit | grep -q .; then

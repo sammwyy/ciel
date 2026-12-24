@@ -596,12 +596,12 @@ enum STBVorbisError
       #include <alloca.h>
    #endif
 #else // STB_VORBIS_NO_CRT
-   #include <tinos/types.h>
+   #include <ciel/types.h>
    #ifndef M_PI
    #define M_PI 3.14159265358979323846f
    #endif
-   #include <tinos/heap.h>
-   #include <tinos/string.h>
+   #include <ciel/heap.h>
+   #include <ciel/string.h>
    #undef NULL
    #define NULL 0
    #define malloc(s)   kmalloc(s)
@@ -610,24 +610,24 @@ enum STBVorbisError
    #define alloca __builtin_alloca
    static int abs(int value) { return value < 0 ? -value : value; }
    #define assert(x) ((void)0)
-   static float tinos_float_sin(float x) {
+   static float ciel_float_sin(float x) {
       while (x > M_PI) x -= 2 * M_PI;
       while (x < -M_PI) x += 2 * M_PI;
       float x2 = x * x;
       return x * (1.0f - x2 / 6.0f + x2*x2 / 120.0f - x2*x2*x2 / 5040.0f);
    }
-   static float tinos_float_cos(float x) {
-      return tinos_float_sin(x + (float)(M_PI / 2.0));
+   static float ciel_float_cos(float x) {
+      return ciel_float_sin(x + (float)(M_PI / 2.0));
    }
-   static float tinos_float_ldexp(float x, int e) {
+   static float ciel_float_ldexp(float x, int e) {
       while (e > 0) { x *= 2.0f; --e; }
       while (e < 0) { x *= 0.5f; ++e; }
       return x;
    }
-   #define sin tinos_float_sin
-   #define cos tinos_float_cos
-   #define ldexp tinos_float_ldexp
-   static void tinos_qsort(void *base, size_t count, size_t size,
+   #define sin ciel_float_sin
+   #define cos ciel_float_cos
+   #define ldexp ciel_float_ldexp
+   static void ciel_qsort(void *base, size_t count, size_t size,
                            int (*compare)(const void *, const void *)) {
       uint8_t *bytes = (uint8_t *)base;
       for (size_t i = 1; i < count; ++i) {
@@ -642,7 +642,7 @@ enum STBVorbisError
          }
       }
    }
-   #define qsort tinos_qsort
+   #define qsort ciel_qsort
 #endif // STB_VORBIS_NO_CRT
 
 #ifndef UINT_MAX
@@ -1290,7 +1290,7 @@ static int vorbis_validate(uint8 *data)
 static int lookup1_values(int entries, int dim)
 {
    /* This is an integer floor(entries^(1/dim)).  The original stb_vorbis
-    * expression uses log/exp, but TinOS builds without libc and its small
+    * expression uses log/exp, but Ciel builds without libc and its small
     * software approximations are not accurate enough for Vorbis codebooks. */
    int r = 0;
    for (;;) {

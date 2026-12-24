@@ -4,10 +4,10 @@
  * address of its linear framebuffer out of BAR0.
  */
 
-#include <tinos/io.h>
-#include <tinos/driver.h>
-#include <tinos/kernel.h>
-#include <tinos/pci.h>
+#include <ciel/io.h>
+#include <ciel/driver.h>
+#include <ciel/kernel.h>
+#include <ciel/pci.h>
 
 #define PCI_CONFIG_ADDRESS 0xCF8
 #define PCI_CONFIG_DATA    0xCFC

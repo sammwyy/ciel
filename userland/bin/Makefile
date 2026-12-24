@@ -27,20 +27,20 @@ all: $(BUILD)/hello.elf $(BUILD)/fault.elf $(BUILD)/badptr.elf \
      $(BUILD)/df.elf $(BUILD)/textwrite.elf $(LIBC_ELFS) $(GUI_ELFS) \
      $(DYNAMIC_ELFS)
 
-$(LIBC_BUILD)/libtinos.a $(LIBC_BUILD)/crt0.o &: \
+$(LIBC_BUILD)/libciel.a $(LIBC_BUILD)/crt0.o &: \
     $(ROOT)/libraries/libc/Makefile \
     $(wildcard $(ROOT)/libraries/libc/arch/x86/*)
 	$(MAKE) -C $(ROOT)/libraries/libc
 
-$(LIB_BUILD)/libtinosbmp.so $(LIB_BUILD)/libtinoswav.so \
-$(LIB_BUILD)/libtinostate.so $(LIB_BUILD)/libtinoschain.so \
-$(LIB_BUILD)/libtinostls.so $(LIB_BUILD)/libtinosrt.so \
-$(LIB_BUILD)/libtinosgd.so $(LIB_BUILD)/libtinosconsumer.so \
-$(LIB_BUILD)/libtinosversioned.so $(LIB_BUILD)/libtinosversionconsumer.so \
-$(LIB_BUILD)/libtinoslarge.so &: \
+$(LIB_BUILD)/libcielbmp.so $(LIB_BUILD)/libcielwav.so \
+$(LIB_BUILD)/libcielstate.so $(LIB_BUILD)/libcielchain.so \
+$(LIB_BUILD)/libcieltls.so $(LIB_BUILD)/libcielrt.so \
+$(LIB_BUILD)/libcielgd.so $(LIB_BUILD)/libcielconsumer.so \
+$(LIB_BUILD)/libcielversioned.so $(LIB_BUILD)/libcielversionconsumer.so \
+$(LIB_BUILD)/libciellarge.so &: \
     $(ROOT)/userland/lib/Makefile $(wildcard $(ROOT)/userland/lib/*.c) \
     $(wildcard $(ROOT)/userland/lib/*.map) \
-    $(wildcard $(ROOT)/userland/lib/include/tinos/*.h)
+    $(wildcard $(ROOT)/userland/lib/include/ciel/*.h)
 	$(MAKE) -C $(ROOT)/userland/lib
 
 $(BUILD)/%.o: %.c Makefile
@@ -52,50 +52,50 @@ $(BUILD)/%.elf: $(BUILD)/%.o link.ld
 		-T link.ld -o $@ $<
 
 $(LIBC_ELFS): $(BUILD)/%.elf: $(BUILD)/%.o $(LIBC_BUILD)/crt0.o \
-                              $(LIBC_BUILD)/libtinos.a link.ld
+                              $(LIBC_BUILD)/libciel.a link.ld
 	$(LD) -m elf_i386 -nostdlib -z noexecstack --build-id=none \
 		-T link.ld -o $@ $(LIBC_BUILD)/crt0.o $< \
-		$(LIBC_BUILD)/libtinos.a
+		$(LIBC_BUILD)/libciel.a
 
 $(STATIC_GUI_ELFS): $(BUILD)/gui/%.elf: $(BUILD)/%.o $(LIBC_BUILD)/crt0.o \
-                              $(LIBC_BUILD)/libtinos.a link.ld
+                              $(LIBC_BUILD)/libciel.a link.ld
 	@mkdir -p $(BUILD)/gui
 	$(LD) -m elf_i386 -nostdlib -z noexecstack --build-id=none \
 		-T link.ld -o $@ $(LIBC_BUILD)/crt0.o $< \
-		$(LIBC_BUILD)/libtinos.a
+		$(LIBC_BUILD)/libciel.a
 
 $(BUILD)/gui/image_viewer.elf: $(BUILD)/image_viewer.o \
-    $(LIBC_BUILD)/crt0.o $(LIBC_BUILD)/libtinos.a \
-    $(LIB_BUILD)/libtinosbmp.so link.ld
+    $(LIBC_BUILD)/crt0.o $(LIBC_BUILD)/libciel.a \
+    $(LIB_BUILD)/libcielbmp.so link.ld
 	@mkdir -p $(BUILD)/gui
 	$(LD) -m elf_i386 -nostdlib -z noexecstack -z now --build-id=none \
 		--no-dynamic-linker --hash-style=sysv -T link.ld -o $@ \
 		$(LIBC_BUILD)/crt0.o $(BUILD)/image_viewer.o \
-		$(LIBC_BUILD)/libtinos.a -L$(LIB_BUILD) -ltinosbmp
+		$(LIBC_BUILD)/libciel.a -L$(LIB_BUILD) -lcielbmp
 
 $(BUILD)/gui/media_player.elf: $(BUILD)/media_player.o \
-    $(LIBC_BUILD)/crt0.o $(LIBC_BUILD)/libtinos.a \
-    $(LIB_BUILD)/libtinoswav.so link.ld
+    $(LIBC_BUILD)/crt0.o $(LIBC_BUILD)/libciel.a \
+    $(LIB_BUILD)/libcielwav.so link.ld
 	@mkdir -p $(BUILD)/gui
 	$(LD) -m elf_i386 -nostdlib -z noexecstack -z now --build-id=none \
 		--no-dynamic-linker --hash-style=sysv -T link.ld -o $@ \
 		$(LIBC_BUILD)/crt0.o $(BUILD)/media_player.o \
-		$(LIBC_BUILD)/libtinos.a -L$(LIB_BUILD) -ltinoswav
+		$(LIBC_BUILD)/libciel.a -L$(LIB_BUILD) -lcielwav
 
 $(BUILD)/chainprobe.elf: $(BUILD)/chainprobe.o $(LIBC_BUILD)/crt0.o \
-    $(LIBC_BUILD)/libtinos.a $(LIB_BUILD)/libtinoschain.so link.ld Makefile
+    $(LIBC_BUILD)/libciel.a $(LIB_BUILD)/libcielchain.so link.ld Makefile
 	$(LD) -m elf_i386 -nostdlib -z noexecstack -z now --build-id=none \
 		--no-dynamic-linker --hash-style=gnu -rpath-link $(LIB_BUILD) \
 		-T link.ld -o $@ \
 		$(LIBC_BUILD)/crt0.o $(BUILD)/chainprobe.o \
-		$(LIBC_BUILD)/libtinos.a -L$(LIB_BUILD) -ltinoschain
+		$(LIBC_BUILD)/libciel.a -L$(LIB_BUILD) -lcielchain
 
 $(BUILD)/versionprobe.elf: $(BUILD)/versionprobe.o $(LIBC_BUILD)/crt0.o \
-    $(LIBC_BUILD)/libtinos.a $(LIB_BUILD)/libtinosversioned.so link.ld Makefile
+    $(LIBC_BUILD)/libciel.a $(LIB_BUILD)/libcielversioned.so link.ld Makefile
 	$(LD) -m elf_i386 -nostdlib -z noexecstack -z now --build-id=none \
 		--no-dynamic-linker --hash-style=gnu -rpath-link $(LIB_BUILD) \
 		-T link.ld -o $@ \
 		$(LIBC_BUILD)/crt0.o $(BUILD)/versionprobe.o \
-		$(LIBC_BUILD)/libtinos.a -L$(LIB_BUILD) -ltinosversioned
+		$(LIBC_BUILD)/libciel.a -L$(LIB_BUILD) -lcielversioned
 
 -include $(wildcard $(BUILD)/*.d)

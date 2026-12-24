@@ -1,8 +1,8 @@
-#include <tinos/gfx.h>
-#include <tinos/heap.h>
-#include <tinos/printf.h>
-#include <tinos/string.h>
-#include <tinos/ui.h>
+#include <ciel/gfx.h>
+#include <ciel/heap.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+#include <ciel/ui.h>
 
 /* A deliberately small, integer calculator.  The parser lives here instead
  * of in the shell so the app remains useful even when no terminal is open. */

@@ -4,15 +4,15 @@
 import argparse
 import time
 
-from qemu_test import Tinos
+from qemu_test import Ciel
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/tinos.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
     args = parser.parse_args()
 
-    vm = Tinos(args.iso, mem=16, verbose=False)
+    vm = Ciel(args.iso, mem=16, verbose=False)
     try:
         vm.start()
         vm.key("down")
@@ -58,7 +58,7 @@ def main():
         assert vm.wait_for_serial("ring3 echo: hello process", timeout=15), vm.serial()
 
         vm.line("run /apps/cat.elf /README.txt")
-        assert vm.wait_for_serial("Welcome to TinOS!", timeout=15), vm.serial()
+        assert vm.wait_for_serial("Welcome to Ciel!", timeout=15), vm.serial()
         vm.line("run /apps/fdtest.elf /README.txt")
         assert vm.wait_for_serial("ring3: independent file descriptors",
                                   timeout=15), vm.serial()

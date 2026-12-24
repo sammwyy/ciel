@@ -6,11 +6,11 @@
  * table used by the arrow/navigation keys.
  */
 
-#include <tinos/input.h>
-#include <tinos/arch.h>
-#include <tinos/bus.h>
-#include <tinos/io.h>
-#include <tinos/kernel.h>
+#include <ciel/input.h>
+#include <ciel/arch.h>
+#include <ciel/bus.h>
+#include <ciel/io.h>
+#include <ciel/kernel.h>
 
 #define KBD_DATA   0x60
 #define KBD_STATUS 0x64

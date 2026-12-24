@@ -1,11 +1,11 @@
-#include <tinos/arch.h>
-#include <tinos/console.h>
-#include <tinos/fs.h>
-#include <tinos/input.h>
-#include <tinos/kernel.h>
-#include <tinos/process.h>
-#include <tinos/sh.h>
-#include <tinos/tty.h>
+#include <ciel/arch.h>
+#include <ciel/console.h>
+#include <ciel/fs.h>
+#include <ciel/input.h>
+#include <ciel/kernel.h>
+#include <ciel/process.h>
+#include <ciel/sh.h>
+#include <ciel/tty.h>
 
 #define TTY_LINE_MAX 512
 
@@ -62,7 +62,7 @@ void tty_start(void)
     tty_line_length = 0;
 
     vga_text_clear();
-    vga_text_write("TinOS text console\nType 'help' for commands or 'desktop' for graphics.\n\n");
+    vga_text_write("Ciel text console\nType 'help' for commands or 'desktop' for graphics.\n\n");
     klog("[tty] text console ready\n");
     tty_prompt(tty_shell);
 }

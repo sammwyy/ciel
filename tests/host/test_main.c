@@ -1,4 +1,4 @@
-/* Host-side unit tests for the portable parts of TinOS: path handling, the
+/* Host-side unit tests for the portable parts of Ciel: path handling, the
  * in-memory filesystem, the shell parser and the built-in commands.
  *
  * Built and run with `make test`; compiled with AddressSanitizer so that
@@ -11,12 +11,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <tinos/fs.h>
-#include <tinos/codec.h>
-#include <tinos/elf.h>
-#include <tinos/path.h>
-#include <tinos/sh.h>
-#include <tinos/tar.h>
+#include <ciel/fs.h>
+#include <ciel/codec.h>
+#include <ciel/elf.h>
+#include <ciel/path.h>
+#include <ciel/sh.h>
+#include <ciel/tar.h>
 
 static int checks;
 static int failures;
@@ -153,13 +153,13 @@ static void test_fs_basics(void)
     CHECK_STR(buf, "/");
 
     fs_node_t *node = NULL;
-    CHECK(fs_resolve(root, TINOS_DEFAULT_HOME, &node) == FS_OK);
+    CHECK(fs_resolve(root, CIEL_DEFAULT_HOME, &node) == FS_OK);
     fs_path(node, buf, sizeof(buf));
-    CHECK_STR(buf, TINOS_DEFAULT_HOME);
+    CHECK_STR(buf, CIEL_DEFAULT_HOME);
 
-    CHECK(fs_resolve(root, TINOS_DEFAULT_HOME "/documents", &node) == FS_OK);
+    CHECK(fs_resolve(root, CIEL_DEFAULT_HOME "/documents", &node) == FS_OK);
     fs_path(node, buf, sizeof(buf));
-    CHECK_STR(buf, TINOS_DEFAULT_HOME "/documents");
+    CHECK_STR(buf, CIEL_DEFAULT_HOME "/documents");
     CHECK(node->type == FS_DIR);
 
     /* Relative resolution and parent traversal. */
@@ -369,11 +369,11 @@ static void test_parser(void)
     sh_line_free(&line);
 
     CHECK(sh_parse("cd ~/documents", &line));
-    CHECK_STR(line.segments[0].stages[0].argv[1], TINOS_DEFAULT_HOME "/documents");
+    CHECK_STR(line.segments[0].stages[0].argv[1], CIEL_DEFAULT_HOME "/documents");
     sh_line_free(&line);
 
     CHECK(sh_parse("echo ~", &line));
-    CHECK_STR(line.segments[0].stages[0].argv[1], TINOS_DEFAULT_HOME);
+    CHECK_STR(line.segments[0].stages[0].argv[1], CIEL_DEFAULT_HOME);
     sh_line_free(&line);
 
     /* Syntax errors are reported, not crashed on. */
@@ -400,10 +400,10 @@ static void test_commands(void)
 {
     SUITE("shell commands");
     fs_init();
-    shell_t *sh = shell_create(TINOS_DEFAULT_HOME);
+    shell_t *sh = shell_create(CIEL_DEFAULT_HOME);
     CHECK(sh != NULL);
 
-    check_output(sh, "pwd", TINOS_DEFAULT_HOME "\n");
+    check_output(sh, "pwd", CIEL_DEFAULT_HOME "\n");
     check_output(sh, "echo hello", "hello\n");
     check_output(sh, "beep 440 1", "beep: 440 Hz for 1 ms\n");
     check_output(sh, "doremi", "doremi: AC'97 audio test unavailable\n");
@@ -414,12 +414,12 @@ static void test_commands(void)
     check_output(sh, "cd /", "");
     check_output(sh, "pwd", "/\n");
     check_output(sh, "cd users/sammy", "");
-    check_output(sh, "pwd", TINOS_DEFAULT_HOME "\n");
+    check_output(sh, "pwd", CIEL_DEFAULT_HOME "\n");
     check_output(sh, "cd ../..", "");
     check_output(sh, "pwd", "/\n");
     CHECK(output_contains(sh, "cd /nowhere", "no such file"));
     CHECK(output_contains(sh, "cd /README.txt", "not a directory"));
-    check_output(sh, "cd " TINOS_DEFAULT_HOME, "");
+    check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
     check_output(sh, "cd -", "");
     check_output(sh, "pwd", "/\n");
 
@@ -446,7 +446,7 @@ static void test_commands(void)
     free(text);
 
     /* The full example sequence from the project brief. */
-    check_output(sh, "cd " TINOS_DEFAULT_HOME, "");
+    check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
     check_output(sh, "mkdir projects", "");
     check_output(sh, "cd projects", "");
     check_output(sh, "touch notes.txt", "");
@@ -514,12 +514,12 @@ static void test_commands(void)
 
     /* Error reporting. */
     CHECK(output_contains(sh, "cat missing.txt", "no such file"));
-    CHECK(output_contains(sh, "cat " TINOS_DEFAULT_HOME, "is a directory"));
+    CHECK(output_contains(sh, "cat " CIEL_DEFAULT_HOME, "is a directory"));
     CHECK(output_contains(sh, "mkdir", "missing operand"));
     CHECK(output_contains(sh, "cp onlyone", "missing destination"));
-    CHECK(output_contains(sh, "rm " TINOS_DEFAULT_HOME, "is a directory"));
+    CHECK(output_contains(sh, "rm " CIEL_DEFAULT_HOME, "is a directory"));
     CHECK(output_contains(sh, "ls -Z", "unknown option"));
-    CHECK(output_contains(sh, "mkdir " TINOS_DEFAULT_HOME "/projects", "file exists"));
+    CHECK(output_contains(sh, "mkdir " CIEL_DEFAULT_HOME "/projects", "file exists"));
     CHECK(output_contains(sh, "mv /nope /tmp", "no such file"));
 
     /* Sequencing operators. */
@@ -559,7 +559,7 @@ static void test_commands(void)
 
     /* Completion. */
     char completed[FS_PATH_MAX];
-    check_output(sh, "cd " TINOS_DEFAULT_HOME, "");
+    check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
     CHECK(shell_complete(sh, "proj", completed, sizeof(completed)));
     CHECK_STR(completed, "projects");
     CHECK(shell_complete(sh, "hist", completed, sizeof(completed)));
@@ -575,18 +575,18 @@ static void test_shared_state(void)
     fs_init();
 
     /* Two shells (as two terminal windows would be) see each other's work. */
-    shell_t *a = shell_create(TINOS_DEFAULT_HOME);
+    shell_t *a = shell_create(CIEL_DEFAULT_HOME);
     shell_t *b = shell_create("/");
 
-    check_output(a, "mkdir " TINOS_DEFAULT_HOME "/shared", "");
-    check_output(a, "echo from-a > " TINOS_DEFAULT_HOME "/shared/file.txt", "");
-    check_output(b, "cat " TINOS_DEFAULT_HOME "/shared/file.txt", "from-a\n");
-    check_output(b, "echo from-b >> " TINOS_DEFAULT_HOME "/shared/file.txt", "");
-    check_output(a, "cat " TINOS_DEFAULT_HOME "/shared/file.txt", "from-a\nfrom-b\n");
+    check_output(a, "mkdir " CIEL_DEFAULT_HOME "/shared", "");
+    check_output(a, "echo from-a > " CIEL_DEFAULT_HOME "/shared/file.txt", "");
+    check_output(b, "cat " CIEL_DEFAULT_HOME "/shared/file.txt", "from-a\n");
+    check_output(b, "echo from-b >> " CIEL_DEFAULT_HOME "/shared/file.txt", "");
+    check_output(a, "cat " CIEL_DEFAULT_HOME "/shared/file.txt", "from-a\nfrom-b\n");
 
     /* And the same nodes are what a file explorer would walk. */
     fs_node_t *node = NULL;
-    CHECK(fs_resolve(fs_root(), TINOS_DEFAULT_HOME "/shared/file.txt", &node) == FS_OK);
+    CHECK(fs_resolve(fs_root(), CIEL_DEFAULT_HOME "/shared/file.txt", &node) == FS_OK);
     CHECK(fs_size(node) == strlen("from-a\nfrom-b\n"));
 
     shell_destroy(a);
@@ -624,7 +624,7 @@ static void test_robustness(void)
     /* The tree must still be intact and usable. */
     CHECK(fs_root() != NULL);
     CHECK(fs_child(fs_root(), "users") != NULL);
-    check_output(sh, "cd " TINOS_DEFAULT_HOME, "");
+    check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
     check_output(sh, "echo still-works > /tmp/ok.txt", "");
     check_output(sh, "cat /tmp/ok.txt", "still-works\n");
 
@@ -788,7 +788,7 @@ static void test_elf_loader(void)
 
 int main(void)
 {
-    printf("TinOS host unit tests\n\n");
+    printf("Ciel host unit tests\n\n");
 
     test_paths();
     test_fs_basics();

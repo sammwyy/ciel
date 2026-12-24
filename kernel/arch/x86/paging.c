@@ -11,10 +11,10 @@
  * accidentally left unmapped.
  */
 
-#include <tinos/kernel.h>
-#include <tinos/mm.h>
-#include <tinos/string.h>
-#include <tinos/user_vm.h>
+#include <ciel/kernel.h>
+#include <ciel/mm.h>
+#include <ciel/string.h>
+#include <ciel/user_vm.h>
 
 #define PDE_PRESENT   (1u << 0)
 #define PDE_WRITABLE  (1u << 1)

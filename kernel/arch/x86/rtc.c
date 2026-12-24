@@ -6,9 +6,9 @@
  * rollover race.
  */
 
-#include <tinos/arch.h>
-#include <tinos/io.h>
-#include <tinos/string.h>
+#include <ciel/arch.h>
+#include <ciel/io.h>
+#include <ciel/string.h>
 
 #define CMOS_ADDR 0x70
 #define CMOS_DATA 0x71

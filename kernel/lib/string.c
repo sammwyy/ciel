@@ -5,7 +5,7 @@
  * Not compiled into the host test harness (libc provides them there).
  */
 
-#include <tinos/string.h>
+#include <ciel/string.h>
 
 void *memcpy(void *dst, const void *src, size_t n)
 {

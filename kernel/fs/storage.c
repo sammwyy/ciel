@@ -1,11 +1,11 @@
 /* Shared volume probing and /drive mount naming. */
 
-#include <tinos/fat16.h>
-#include <tinos/fat32.h>
-#include <tinos/fs.h>
-#include <tinos/mbr.h>
-#include <tinos/printf.h>
-#include <tinos/storage.h>
+#include <ciel/fat16.h>
+#include <ciel/fat32.h>
+#include <ciel/fs.h>
+#include <ciel/mbr.h>
+#include <ciel/printf.h>
+#include <ciel/storage.h>
 
 static bool mount_volume(block_device_t *device, const char *path)
 {
