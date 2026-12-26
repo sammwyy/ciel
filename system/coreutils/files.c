@@ -111,7 +111,7 @@ int cmd_tree(int argc, char **argv)
 static int transfer(int argc, char **argv, bool copy)
 {
     unsigned flags = 0;
-    int i = copy ? options(argc, argv, "r", &flags) : 1;
+    int i = options(argc, argv, copy ? "rRf" : "f", &flags);
     if (i < 0 || argc - i < 2)
         return 2;
     const char *dest = argv[argc - 1];
@@ -120,7 +120,7 @@ static int transfer(int argc, char **argv, bool copy)
         return error("expected directory", dest);
     int failed = 0;
     for (; i < argc - 1; i++) {
-        if (copy && !flags && ciel_stat(argv[i], &entry) == 1 && entry.type == CIEL_DIRENT_DIR)
+        if (copy && !(flags & 3) && ciel_stat(argv[i], &entry) == 1 && entry.type == CIEL_DIRENT_DIR)
             failed = error("cp: directory requires -r", argv[i]);
         else if (ciel_fs_action(copy ? CIEL_FS_COPY : CIEL_FS_MOVE, argv[i], dest))
             failed = error(argv[0], argv[i]);
@@ -134,15 +134,28 @@ int cmd_mv(int argc, char **argv) { return transfer(argc, argv, false); }
 int cmd_rm(int argc, char **argv)
 {
     unsigned flags;
-    int i = options(argc, argv, "rf", &flags);
-    if (i < 0 || i == argc)
+    int i = options(argc, argv, "rRf", &flags);
+    if (i < 0 || (i == argc && !(flags & 4)))
         return 2;
+    char cwd[CIEL_PATH_MAX];
+    if (ciel_path(CIEL_PATH_CWD, NULL, cwd, sizeof(cwd)))
+        return error("rm", "cannot determine current directory");
     int failed = 0;
     for (; i < argc; i++) {
         ciel_dirent_t e;
-        if ((flags & 2) && ciel_stat(argv[i], &e) < 0)
+        if ((flags & 4) && ciel_stat(argv[i], &e) < 0)
             continue;
-        if ((flags & 1) ? ciel_fs_action(CIEL_FS_REMOVE_TREE, argv[i], NULL) : ciel_unlink(argv[i]))
+        char path[CIEL_PATH_MAX];
+        if (ciel_path(CIEL_PATH_CWD, argv[i], path, sizeof(path))) {
+            failed = error("rm", argv[i]);
+            continue;
+        }
+        size_t n = strlen(path);
+        if (!strncmp(cwd, path, n) && (!cwd[n] || cwd[n] == '/'))
+            failed = error("rm", "cannot remove current directory or its ancestor");
+        else if (!(flags & 3) && ciel_stat(path, &e) == 1 && e.type == CIEL_DIRENT_DIR)
+            failed = error("rm: directory requires -r", path);
+        else if ((flags & 3) ? ciel_fs_action(CIEL_FS_REMOVE_TREE, path, NULL) : ciel_unlink(path))
             failed = error("rm", argv[i]);
     }
     return failed;
