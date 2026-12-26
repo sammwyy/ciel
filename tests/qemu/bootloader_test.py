@@ -32,9 +32,13 @@ def main():
                 marker = vm.serial().split("root=live:", 1)[1][:32]
                 assert marker in vm.run_program("cat", args="/system/live.id")
                 assert "[boot] WARN" in vm.serial(), vm.serial()
+                vm.cmd("eject", device="ide1-cd0", force=True)
+                start = len(vm.serial())
+                vm.line("run /system/bin/cat.elf /system/docs/help.txt")
                 vm.line("desktop")
                 vm.line("shutdown")
                 assert vm.proc.wait(timeout=10) == 0, vm.serial()
+                assert "ring 3 exit status 0" not in vm.serial()[start:], vm.serial()
             else:
                 start = len(vm.serial())
                 vm.line("desktop")

@@ -27,16 +27,24 @@ def main():
         assert expected, "no app sources"
         assert {f"apps/{app}.app/{file}" for app in expected
                 for file in ("manifest", "main.elf")} <= names
-        assert {"system/bin/cat.elf", "system/bin/echo.elf"} <= names
+        assert {n for n in names if n.startswith("system/bin/")} == {
+            "system/bin/cat.elf", "system/bin/echo.elf"}
+        assert {"system/lib/libimage.so.1", "system/lib/libaudio.so.1",
+                "system/lib/libcielbmp.so.1", "system/lib/libcielwav.so.1",
+                "system/registry/libraries.idx"} <= names
         for name in names:
             path = Path(name)
-            if name.startswith(("boot/", "system/docs/", "system/registry/", "system/drivers/")) or name in ("boot.catalog", "system/live.id"):
+            if name.startswith(("boot/", "system/docs/", "system/registry/")) or name in (
+                    "boot.catalog", "system/live.id"):
                 continue
             if path.parts[0] == "apps":
                 assert path.parts[1] in {f"{app}.app" for app in expected}, path
                 if path.name == "manifest" or path.parent.name == "assets":
                     continue
-            if path.parent.name == "lib":
+            if name.startswith("system/drivers/"):
+                assert name == "system/drivers/network/e1000.ko"
+                elf_type = 1  # ET_REL
+            elif path.parent.name == "lib":
                 assert ".so" in path.name, path
                 elf_type = 3  # ET_DYN
             else:
