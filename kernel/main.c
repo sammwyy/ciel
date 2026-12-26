@@ -11,7 +11,6 @@
 #include <ciel/async.h>
 #include <ciel/audio.h>
 #include <ciel/bus.h>
-#include <ciel/codec.h>
 #include <ciel/ata.h>
 #include <ciel/storage.h>
 #include <ciel/uhci.h>
@@ -23,7 +22,6 @@
 #include <ciel/fs.h>
 #include <ciel/gfx.h>
 #include <ciel/heap.h>
-#include <ciel/image.h>
 #include <ciel/input.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
@@ -227,8 +225,6 @@ void kmain(uint32_t magic, uint32_t info_addr)
     e1000_driver_register();
     virtio_blk_driver_register();
     audio_driver_register();
-    audio_codecs_init();
-    image_codecs_init();
     boot_step("mm: heap and physical allocator online");
     boot_note("async: worker pool online");
     boot_note("sched: kernel threads online (private stacks, PIT preemption)");

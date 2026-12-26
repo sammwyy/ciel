@@ -171,10 +171,6 @@ void apps_discover(void)
 
 void app_icon_draw(int x, int y, int size, const app_entry_t *app)
 {
-    if (app->custom_icon.pixels)
-        gfx_blit_image(rect_make(x, y, size, size), app->custom_icon.pixels,
-                       (int)app->custom_icon.width,
-                       (int)app->custom_icon.height);
-    else if (!app->icon_name || !widget_icon_name(x, y, size, app->icon_name))
+    if (!app->icon_name || !widget_icon_name(x, y, size, app->icon_name))
         widget_icon(x, y, size, app->icon);
 }

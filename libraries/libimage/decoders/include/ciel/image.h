@@ -24,7 +24,7 @@ typedef struct image_codec {
 } image_codec_t;
 
 /* Registers the built-in PNG/JPEG/WebP codecs. Must run once, from a
- * single-threaded context (kernel/main.c calls it at boot) - image_decode()
+ * single-threaded context - image_decode()
  * itself may run on any SMP core, including several at once, and the codec
  * registry has no lock of its own. */
 void image_codecs_init(void);

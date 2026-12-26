@@ -4,8 +4,6 @@ CompileFlags:
     - -Ikernel/include
     - -Iboot/common/include
     - -Idesktop/include
-    - -Ilibraries/image/include
-    - -Ilibraries/audio/include
     - -ffreestanding
     - -nostdinc
     - -std=gnu11

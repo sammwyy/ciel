@@ -8,10 +8,6 @@ extern void image_png_register(void) __attribute__((weak));
 extern void image_jpeg_register(void) __attribute__((weak));
 extern void image_webp_register(void) __attribute__((weak));
 
-/* Called once from kernel/main.c, before any thread that could call
- * image_decode() exists - see the comment on image_codec_register()'s
- * declaration for why this cannot be lazy anymore now that decode threads
- * can run on several SMP cores at once. */
 void image_codecs_init(void)
 {
     if (image_png_register)

@@ -2,7 +2,7 @@
 #include <ciel/heap.h>
 #include <ciel/string.h>
 
-#include "../../third_party/stb_vorbis/stb_vorbis.c"
+#include "../../../third_party/stb_vorbis/stb_vorbis.c"
 
 #define VORBIS_INPUT_INITIAL 8192
 #define VORBIS_INPUT_MAX     65536

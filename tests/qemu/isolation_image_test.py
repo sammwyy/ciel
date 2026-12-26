@@ -46,7 +46,8 @@ def main():
             ("/" not in member.name or member.name.startswith("gui/")) and
             member.name.endswith(".elf")) for member in archive), names
     symbols = subprocess.check_output(["nm", "-g", args.kernel], text=True)
-    for forbidden in ("ciel_abi_build", "load_native_apps", "apps_register"):
+    for forbidden in ("ciel_abi_build", "load_native_apps", "apps_register",
+                      "image_decode", "audio_decoder_open"):
         assert forbidden not in symbols, forbidden
     print("boot image contains ring-3 ELF programs, shared objects, media "
           "and no native ABI: OK")

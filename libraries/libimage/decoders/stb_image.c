@@ -22,4 +22,4 @@
 #define STBI_FREE(pointer) kfree(pointer)
 #define STBI_ASSERT(condition) ((void)0)
 #define STB_IMAGE_IMPLEMENTATION
-#include "../../third_party/stb/stb_image.h"
+#include "../../../third_party/stb/stb_image.h"

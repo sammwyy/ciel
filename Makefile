@@ -38,13 +38,9 @@ CC        := gcc
 LD        := ld
 OBJCOPY   := objcopy
 
-# Each self-contained unit (kernel core, the desktop/window manager, and the
-# image/audio format libraries) owns its own public headers under its own
-# include/ciel/ tree, so pulling one out only means dropping its -I flag.
-INCLUDES := -Ikernel/include -Iboot/common/include -Idesktop/include \
-            -Ilibraries/image/include -Ilibraries/audio/include
+INCLUDES := -Ikernel/include -Iboot/common/include -Idesktop/include
 
-# Freestanding 32-bit code: no libc, no SSE/MMX (we never save FPU state),
+# Freestanding 32-bit code: no libc, no SSE/MMX,
 # no PIC, and no stack protector.  -mgeneral-regs-only keeps the compiler
 # from using vector registers inside interrupt paths.
 CFLAGS := -m32 -std=gnu11 -O2 -g \
@@ -69,7 +65,7 @@ SRCS_C := $(sort kernel/main.c \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
                           kernel/net kernel/sh kernel/tty tests/kernel \
-                          desktop libraries/image libraries/audio -name '*.c') \
+                          desktop -name '*.c') \
                   $(addprefix kernel/drivers/,$(ARCH_DRIVERS)) \
                   $(shell find kernel/arch/$(ARCH) -name '*.c'))
 SRCS_S := $(sort $(shell find kernel/arch/$(ARCH) -name '*.S')) desktop/icons.S
@@ -79,10 +75,11 @@ DEPS   := $(OBJS:.o=.d)
 FORCE:
 
 # --- host unit tests --------------------------------------------------
+HOST_CODECS := libraries/libaudio/decoders libraries/libimage/decoders
 HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) $(wildcard kernel/sh/*.c) \
                       kernel/proc/elf.c \
-                      libraries/audio/codec.c libraries/audio/wav.c \
-                      libraries/audio/vorbis.c kernel/lib/printf.c \
+                      $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \
+                      kernel/lib/printf.c \
                       $(wildcard tests/host/*.c))
 HOST_BIN    := $(BUILD)/tests/ciel-tests
 # AddressSanitizer catches filesystem/parser memory bugs on the host, but the
@@ -91,7 +88,8 @@ HOST_SAN := $(shell echo 'int main(void){return 0;}' | \
               $(CC) -fsanitize=address,undefined -x c - -o /dev/null \
               >/dev/null 2>&1 && echo -fsanitize=address,undefined)
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
-               -DCIEL_HOST=1 -Ikernel/include -Iboot/common/include -Ilibraries/audio/include \
+               -DCIEL_HOST=1 -Ikernel/include -Iboot/common/include \
+               $(addprefix -I,$(addsuffix /include,$(HOST_CODECS))) \
                -Itests/host $(HOST_SAN)
 
 .PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
@@ -106,28 +104,6 @@ $(BUILD)/desktop/icons.S.o: resources/icons/atlas.bin
 $(BUILD)/%.c.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
-
-# Image/audio decode never runs inside an interrupt handler - it runs on its
-# own kernel thread, and kernel/sched/thread.c saves and restores each
-# thread's FXSAVE state (x87 + SSE) on every context switch. So unlike the
-# rest of the kernel, these translation units get real SSE2 codegen and
-# auto-vectorization instead of the interrupt-safe scalar baseline.
-# -mstackrealign is required because the hand-written thread bootstrap/
-# resume paths in arch/x86 do not themselves guarantee the 16-byte stack
-# alignment SSE's aligned loads/stores assume.
-CODEC_CFLAGS := $(filter-out -mgeneral-regs-only -mno-sse -mno-sse2,$(CFLAGS)) \
-                -msse2 -mstackrealign -ftree-vectorize
-$(BUILD)/libraries/audio/%.c.o: CFLAGS := $(CODEC_CFLAGS)
-# jpeg/png/webp decode has no reason to keep x87's excess precision and
-# stack-juggling; audio keeps the default (387) so vorbis.c's x87 transform
-# math, noted below, is unaffected.
-$(BUILD)/libraries/image/%.c.o: CFLAGS := $(CODEC_CFLAGS) -mfpmath=sse
-
-# stb_vorbis additionally wants the x87 stack specifically (not SSE scalar
-# math) for its portable transform math; CODEC_CFLAGS above already dropped
-# -mgeneral-regs-only for the whole libraries/audio/ directory, so nothing
-# further is needed here beyond documenting why the file is exempt from
-# -mfpmath=sse.
 
 $(BUILD)/%.S.o: %.S
 	@mkdir -p $(dir $@)
@@ -233,7 +209,7 @@ usb-image:
 
 # --- tests ------------------------------------------------------------
 $(HOST_BIN): $(HOST_SRCS) $(wildcard kernel/include/ciel/*.h) \
-             $(wildcard libraries/audio/include/ciel/*.h) $(wildcard tests/host/*.h)
+             $(wildcard $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) $(wildcard tests/host/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) -o $@
 

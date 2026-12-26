@@ -3,7 +3,6 @@
 #define CIEL_UI_H
 
 #include <ciel/gfx.h>
-#include <ciel/image.h>
 #include <ciel/input.h>
 #include <ciel/kernel.h>
 #include <ciel/types.h>
@@ -221,7 +220,6 @@ typedef struct {
     const char *path; /* userspace ELF pathname, never a kernel entry point */
     const char *icon_name; /* resources/icons name, preferred over icon */
     icon_t      icon;
-    image_t     custom_icon;
     bool        desktop;   /* manifest asks for a desktop shortcut */
 } app_entry_t;
 
@@ -229,7 +227,6 @@ const app_entry_t *apps_registry(size_t *count);
 /* The registered application whose executable is `path`, or NULL. */
 const app_entry_t *apps_find_path(const char *path);
 void apps_discover(void);
-/* Draws app->custom_icon if it decoded one, else falls back to app->icon. */
 void app_icon_draw(int x, int y, int size, const app_entry_t *app);
 
 typedef enum {

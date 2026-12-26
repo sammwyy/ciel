@@ -13,6 +13,7 @@
 
 #include <ciel/fs.h>
 #include <ciel/codec.h>
+#include <ciel/image.h>
 #include <ciel/elf.h>
 #include <ciel/path.h>
 #include <ciel/sh.h>
@@ -654,6 +655,19 @@ static bool read_streamed_wav(const fs_node_t *node, size_t offset,
     return true;
 }
 
+static void test_image_codecs(void)
+{
+    SUITE("image codecs");
+    image_codecs_init();
+    image_t image;
+    const uint8_t invalid[] = { 0, 1, 2, 3 };
+    CHECK(image_decode(invalid, sizeof(invalid), NULL, &image) == IMAGE_ERR_UNSUPPORTED);
+    const uint8_t png[] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
+    CHECK(image_decode(png, sizeof(png), NULL, &image) == IMAGE_ERR_INVALID);
+    CHECK(image_decode(invalid, sizeof(invalid), "jpg", &image) == IMAGE_ERR_INVALID);
+    CHECK(image_decode(invalid, sizeof(invalid), "webp", &image) == IMAGE_ERR_INVALID);
+}
+
 static void test_audio_codecs(void)
 {
     SUITE("audio codecs");
@@ -798,6 +812,7 @@ int main(void)
     test_commands();
     test_shared_state();
     test_robustness();
+    test_image_codecs();
     test_audio_codecs();
     test_elf_loader();
 
