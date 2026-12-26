@@ -10,7 +10,7 @@
 #include <ciel/runloop.h>
 #include <ciel/thread.h>
 #include <ciel/timer.h>
-#include <ciel/uhci.h>
+#include <ciel/usb.h>
 
 bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
 {
@@ -20,7 +20,7 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     bus_dispatch(16);
     async_run(8);
     thread_run(8);
-    uhci_poll_disconnect();
+    usb_poll();
     process_schedule();
     fs_io_poll();
     fs_reclaim();

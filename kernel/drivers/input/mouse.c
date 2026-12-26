@@ -27,6 +27,7 @@ static bool    has_wheel;
 static int     cursor_x, cursor_y;
 static int     bound_w = 1024, bound_h = 768;
 static uint8_t buttons;
+static uint8_t ps2_buttons, usb_buttons;
 static bool    present;
 
 static bool wait_write(void)
@@ -89,6 +90,8 @@ static void push_event(const mouse_event_t *ev)
     q_head        = next;
 }
 
+static void motion(int dx, int dy, int wheel);
+
 static void mouse_isr(regs_t *regs)
 {
     UNUSED(regs);
@@ -123,13 +126,28 @@ static void mouse_isr(regs_t *regs)
      * complement, in the 4th byte. */
     int wheel = has_wheel ? (int)(int8_t)packet[3] : 0;
 
+    ps2_buttons = flags & 7;
+    motion(dx, -dy, wheel);
+}
+
+void mouse_hid_report(int dx, int dy, int wheel, uint8_t state)
+{
+    bool saved = irq_save();
+    present = true;
+    usb_buttons = state & 7;
+    motion(dx, dy, wheel);
+    irq_restore(saved);
+}
+
+static void motion(int dx, int dy, int wheel)
+{
     int old_x = cursor_x, old_y = cursor_y;
     cursor_x += dx;
-    cursor_y -= dy; /* PS/2 Y grows upwards, the screen grows downwards */
+    cursor_y += dy;
     cursor_x = CLAMP(cursor_x, 0, bound_w - 1);
     cursor_y = CLAMP(cursor_y, 0, bound_h - 1);
 
-    uint8_t new_buttons = flags & 0x07;
+    uint8_t new_buttons = ps2_buttons | usb_buttons;
     mouse_event_t ev    = {
         .x        = cursor_x,
         .y        = cursor_y,

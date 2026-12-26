@@ -16,6 +16,9 @@ ARCH_DRIVERS := \
     input/mouse.c \
     net/e1000.c \
     usb/uhci.c \
+    usb/ehci.c \
+    usb/xhci.c \
+    usb/usb.c \
     usb/usb_msc.c \
     video/bochs_dispi.c \
     video/vga_text.c

@@ -1,24 +1,13 @@
-/*
- * QEMU-compatible UHCI host controller path for USB mass storage.
- *
- * This is intentionally a single-device, polling implementation: one frame
- * list, direct TD chains, and synchronous control/bulk transfers. It provides
- * the smallest useful USB transport while keeping BOT/SCSI in usb_msc.c.
- */
-
+/* One DMA schedule per UHCI controller. */
+#include "host.h"
+#include <ciel/arch.h>
 #include <ciel/dma.h>
+#include <ciel/heap.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/pci.h>
 #include <ciel/string.h>
-#include <ciel/thread.h>
-#include <ciel/timer.h>
-#include <ciel/uhci.h>
-#include <ciel/usb_msc.h>
 
-#define UHCI_CLASS       0x0C
-#define UHCI_SUBCLASS    0x03
-#define UHCI_PROG_IF     0x00
 #define UHCI_PORT_COUNT  2
 #define UHCI_TD_COUNT    64
 #define UHCI_BULK_TD_BATCH 8
@@ -43,7 +32,6 @@
 #define UHCI_PORT_RESET   0x0200
 
 #define UHCI_LINK_TERM    0x00000001u
-#define UHCI_LINK_QH      0x00000002u
 #define UHCI_TD_ACTIVE    0x00800000u
 #define UHCI_TD_ERROR     0x007E0000u
 
@@ -58,402 +46,203 @@ typedef struct PACKED {
     uint32_t buffer;
 } uhci_td_t;
 
-typedef struct PACKED {
-    uint8_t  request_type;
-    uint8_t  request;
-    uint16_t value;
-    uint16_t index;
-    uint16_t length;
-} usb_setup_t;
-
 typedef struct {
     uint16_t io;
-    uint8_t  address;
-    uint8_t  interface_number;
-    uint8_t  bulk_in;
-    uint8_t  bulk_out;
-    uint16_t bulk_in_max;
-    uint16_t bulk_out_max;
-    uint8_t  bulk_in_toggle;
-    uint8_t  bulk_out_toggle;
-    bool     low_speed;
-    dma_buffer_t schedule;
-    dma_buffer_t transfer;
-    uhci_td_t *tds;
-    uint32_t *frames;
-    usb_msc_transport_t msc_transport;
-    block_device_t block;
-    uint16_t port;
-    bool ready;
-} uhci_state_t;
+    dma_buffer_t memory;
+    usb_device_t devices[UHCI_PORT_COUNT];
+    uint32_t periodic;
+} uhci_t;
 
-static uhci_state_t uhci;
-
-static uint32_t address_of(const void *pointer)
+/* Frame list, synchronous chain, two interrupt TDs and report buffers,
+ * then a page for bouncing synchronous transfers. */
+static uhci_td_t *chain(uhci_t *h)
 {
-    return (uint32_t)(uintptr_t)pointer;
+    return (void *)(h->memory.phys + 4096);
 }
 
-static void stop_controller(void)
+static void td(uhci_td_t *t, usb_device_t *d, uint8_t pid, unsigned ep,
+               unsigned toggle, unsigned n, uintptr_t buffer, uint32_t next)
 {
-    /* The frame list remains a live DMA target even with no active TDs. */
-    outw(uhci.io + UHCI_CMD, 0);
-    for (unsigned i = 0; i < 100000; i++) {
-        if (inw(uhci.io + UHCI_STATUS) & UHCI_STATUS_HALTED) {
-            outw(uhci.io + UHCI_STATUS, 0x003f);
-            outl(uhci.io + UHCI_FRAME_BASE, 0);
-            dma_free(&uhci.schedule);
-            dma_free(&uhci.transfer);
-            return;
-        }
-    }
-    klog("[uhci] controller did not halt; retaining DMA buffers\n");
+    t->link = next;
+    t->token = pid | d->address << 8 | ep << 15 | toggle << 19 | ((n - 1) & 2047) << 21;
+    t->buffer = buffer;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    t->status = UHCI_TD_ACTIVE | (3u << 27) | (d->speed == 2 ? 1 << 26 : 0);
 }
 
-static bool uhci_submit(size_t count)
+static void schedule(uhci_t *h, uint32_t first)
 {
-    for (size_t i = 0; i < 1024; i++)
-        uhci.frames[i] = address_of(uhci.tds);
-    __asm__ volatile("" ::: "memory");
-    outw(uhci.io + UHCI_CMD, UHCI_CMD_RUN | UHCI_CMD_CONFIG | UHCI_CMD_MAXP);
+    volatile uint32_t *frames = h->memory.virt;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    for (unsigned i = 0; i < 1024; i++)
+        frames[i] = first;
+}
+
+static bool connected(usb_device_t *d)
+{
+    uhci_t *h = d->host;
+    return (inw(h->io + UHCI_PORTSC + 2 * d->port) & UHCI_PORT_CONNECT) != 0;
+}
+
+static bool submit(usb_device_t *d, unsigned count)
+{
+    uhci_t *h = d->host;
+    uhci_td_t *list = chain(h);
+    for (unsigned i = 0; i + 1 < count; i++)
+        list[i].link = (uintptr_t)&list[i + 1];
+    schedule(h, (uintptr_t)list);
     uint64_t deadline = timer_ticks() + UHCI_TIMEOUT_MS;
-    uint32_t polls = 0;
-    /* A syscall may have the PIT masked. Bound polling independently. */
-    while (timer_ticks() < deadline && polls < 4000000u) {
-        bool active = false;
-        for (size_t n = 0; n < count; n++)
-            active |= (uhci.tds[n].status & UHCI_TD_ACTIVE) != 0;
-        if (!active)
+    unsigned n = 0;
+    for (unsigned spin = 0; n < count && spin < 4000000; spin++) {
+        uint32_t status = list[n].status;
+        if (!(status & UHCI_TD_ACTIVE)) {
+            if ((status & (UHCI_TD_ERROR & ~(1u << 19))) ||
+                (status & 2047) != (list[n].token >> 21))
+                break;
+            n++;
+        } else if (timer_ticks() >= deadline || !connected(d)) {
             break;
-        io_wait();
-        if ((polls++ & 0x00FFu) == 0x00FFu)
-            thread_yield();
+        } else {
+            io_wait();
+        }
     }
-    for (size_t i = 0; i < 1024; i++)
-        uhci.frames[i] = UHCI_LINK_TERM;
-    __asm__ volatile("" ::: "memory");
-    for (size_t n = 0; n < count; n++)
-        if ((uhci.tds[n].status & UHCI_TD_ACTIVE) ||
-            (uhci.tds[n].status & UHCI_TD_ERROR)) {
-            klog("[uhci] TD %u status 0x%08x token 0x%08x\n", (uint32_t)n,
-                 uhci.tds[n].status, uhci.tds[n].token);
-            klog("[uhci] submit cmd=0x%04x status=0x%04x frame=0x%04x\n",
-                 inw(uhci.io + UHCI_CMD), inw(uhci.io + UHCI_STATUS),
-                 inw(uhci.io + UHCI_FRAME));
+    schedule(h, h->periodic);
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    if (n != count)
+        klog("[uhci] TD %u/%u: %08x %08x\n", n, count, list[n].status, list[n].token);
+    return n == count;
+}
+
+static bool control(usb_device_t *d, usb_setup_t s, void *data)
+{
+    uhci_t *h = d->host;
+    uhci_td_t *t = chain(h);
+    uintptr_t base = h->memory.phys + 8192;
+    if (s.length > (UHCI_TD_COUNT - 2) * d->ep0)
+        return false;
+    bool in = s.type & 0x80;
+    memcpy((void *)base, &s, 8);
+    td(t, d, USB_PID_SETUP, 0, 0, 8, base, UHCI_LINK_TERM);
+    unsigned count = 1;
+    for (unsigned i = 0; i < s.length; i += d->ep0) {
+        td(t + count, d, in ? USB_PID_IN : USB_PID_OUT, 0, count & 1,
+           MIN(d->ep0, s.length - i), base + 64 + i, UHCI_LINK_TERM);
+        count++;
+    }
+    td(t + count, d, in ? USB_PID_OUT : USB_PID_IN, 0, 1, 0, 0, UHCI_LINK_TERM);
+    if (!submit(d, count + 1))
+        return false;
+    if (in && s.length)
+        memcpy(data, (void *)(base + 64), s.length);
+    return true;
+}
+
+static bool bulk(usb_device_t *d, void *buffer, size_t n, bool in)
+{
+    uhci_t *h = d->host;
+    usb_endpoint_t *ep = in ? &d->in : &d->out;
+    uintptr_t base = h->memory.phys + 8192;
+    uint8_t *p = buffer;
+    while (n) {
+        unsigned size = MIN(n, ep->packet * UHCI_BULK_TD_BATCH);
+        if (!in)
+            memcpy((void *)base, p, size);
+        unsigned count = 0;
+        for (unsigned i = 0; i < size; i += ep->packet) {
+            td(chain(h) + count++, d, in ? USB_PID_IN : USB_PID_OUT, ep->number,
+               ep->toggle, MIN(ep->packet, size - i), base + i, UHCI_LINK_TERM);
+            ep->toggle ^= 1;
+        }
+        if (!submit(d, count))
             return false;
-        }
-    return true;
-}
-
-static uint32_t token(uint8_t pid, uint8_t address, uint8_t endpoint,
-                      uint8_t toggle, uint16_t length)
-{
-    uint32_t max_length = length ? (uint32_t)(length - 1) : 0x7FF;
-    return pid | ((uint32_t)address << 8) | ((uint32_t)endpoint << 15) |
-           ((uint32_t)(toggle & 1) << 19) | (max_length << 21);
-}
-
-static void setup_td(uhci_td_t *td, uint8_t pid, uint8_t address,
-                     uint8_t endpoint, uint8_t toggle, uint16_t length,
-                     uint32_t buffer, uint32_t next)
-{
-    td->link = next;
-    td->status = UHCI_TD_ACTIVE | (3u << 27) |
-                 (uhci.low_speed ? (1u << 26) : 0);
-    td->token = token(pid, address, endpoint, toggle, length);
-    td->buffer = buffer;
-}
-
-static bool control_transfer(uint8_t address, usb_setup_t setup, void *data,
-                             uint16_t length, uint16_t max_packet)
-{
-    if (64u + length > uhci.transfer.size ||
-        length > (UHCI_TD_COUNT - 2) * max_packet)
-        return false;
-    memcpy(uhci.transfer.virt, &setup, sizeof(setup));
-    if (data && !(setup.request_type & 0x80))
-        memcpy((uint8_t *)uhci.transfer.virt + 64, data, length);
-
-    size_t count = 0;
-    setup_td(&uhci.tds[count++], USB_PID_SETUP, address, 0, 0,
-             sizeof(setup), uhci.transfer.phys, UHCI_LINK_TERM);
-    uint8_t toggle = 1;
-    uint8_t pid = (setup.request_type & 0x80) ? USB_PID_IN : USB_PID_OUT;
-    uint16_t remaining = length;
-    uint32_t offset = 64;
-    while (remaining) {
-        uint16_t packet = remaining < max_packet ? remaining : max_packet;
-        setup_td(&uhci.tds[count++], pid, address, 0, toggle, packet,
-                 uhci.transfer.phys + offset, UHCI_LINK_TERM);
-        remaining -= packet;
-        offset += packet;
-        toggle ^= 1;
+        if (in)
+            memcpy(p, (void *)base, size);
+        p += size;
+        n -= size;
     }
-    uint8_t status_pid = (setup.request_type & 0x80) ? USB_PID_OUT : USB_PID_IN;
-    setup_td(&uhci.tds[count++], status_pid, address, 0, 1, 0, 0,
-             UHCI_LINK_TERM);
-    for (size_t i = 0; i + 1 < count; i++)
-        uhci.tds[i].link = address_of(&uhci.tds[i + 1]);
-    if (!uhci_submit(count))
-        return false;
-    if (data && (setup.request_type & 0x80))
-        memcpy(data, (uint8_t *)uhci.transfer.virt + 64, length);
     return true;
 }
 
-static bool bulk_transfer(void *context, void *buffer, size_t length,
-                          bool input)
+static bool configure(usb_device_t *d)
 {
-    uhci_state_t *state = context;
-    uint16_t max_packet = input ? state->bulk_in_max : state->bulk_out_max;
-    uint8_t endpoint = input ? state->bulk_in : state->bulk_out;
-    uint8_t *bytes = buffer;
-    /* READ CAPACITY itself needs bulk I/O before the disk can be ready. */
-    if (!(inw(state->port) & UHCI_PORT_CONNECT) ||
-        !max_packet || length > state->transfer.size)
-        return false;
-    if (!input)
-        memcpy((uint8_t *)state->transfer.virt, buffer, length);
+    return d->in.packet <= 64 && d->out.packet <= 64;
+}
 
-    uint8_t toggle = input ? state->bulk_in_toggle : state->bulk_out_toggle;
-    size_t offset = 0;
-    while (offset < length) {
-        size_t count = 0;
-        size_t batch_offset = offset;
-        uint8_t batch_toggle = toggle;
-        while (batch_offset < length && count < UHCI_BULK_TD_BATCH) {
-            uint16_t packet = (uint16_t)MIN(length - batch_offset,
-                                            (size_t)max_packet);
-            setup_td(&state->tds[count], input ? USB_PID_IN : USB_PID_OUT,
-                     state->address, endpoint, batch_toggle, packet,
-                     state->transfer.phys + batch_offset, UHCI_LINK_TERM);
-            if (count)
-                state->tds[count - 1].link = address_of(&state->tds[count]);
-            batch_offset += packet;
-            batch_toggle ^= 1;
-            count++;
-        }
-        /* Keep an inactive tail in the schedule. QEMU's UHCI model, like
-         * PIIX hardware, needs a following TD before it retires an async
-         * bulk packet chain from a direct TD schedule. */
-        state->tds[count].link = UHCI_LINK_TERM;
-        state->tds[count].status = 0;
-        state->tds[count].token = 0;
-        state->tds[count].buffer = 0;
-        if (!uhci_submit(count + 1))
-            return false;
-        offset = batch_offset;
-        toggle = batch_toggle;
+static int poll(usb_device_t *d, uint8_t *report)
+{
+    uhci_t *h = d->host;
+    uhci_td_t *t = chain(h) + UHCI_TD_COUNT + d->port;
+    uint32_t status = t->status;
+    if (status & UHCI_TD_ACTIVE)
+        return 0;
+    if (status & (UHCI_TD_ERROR & ~(1u << 19)))
+        return -1;
+    unsigned n = 0;
+    if (t->buffer) {
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        n = (status + 1) & 2047;
+        if (n > d->in.packet)
+            return -1;
+        memcpy(report, (void *)t->buffer, n);
+        d->in.toggle ^= 1;
+    } else {
+        t->link = h->periodic;
+        h->periodic = (uintptr_t)t;
     }
-    if (input)
-        memcpy(bytes, (uint8_t *)state->transfer.virt, length);
-    if (input)
-        state->bulk_in_toggle = toggle;
-    else
-        state->bulk_out_toggle = toggle;
-    return true;
+    td(t, d, USB_PID_IN, d->in.number, d->in.toggle, d->in.packet,
+       h->memory.phys + 6144 + d->port * 64, t->link);
+    if (!n)
+        schedule(h, h->periodic);
+    return n;
 }
 
-static bool bulk_in(void *context, void *buffer, size_t length)
+bool uhci_start(const pci_device_t *pci)
 {
-    return bulk_transfer(context, buffer, length, true);
-}
-
-static bool bulk_out(void *context, void *buffer, size_t length)
-{
-    return bulk_transfer(context, buffer, length, false);
-}
-
-static bool msc_reset(void *context)
-{
-    uhci_state_t *state = context;
-    usb_setup_t setup = { 0x21, 0xFF, 0, state->interface_number, 0 };
-    state->bulk_in_toggle = 0;
-    state->bulk_out_toggle = 0;
-    return control_transfer(state->address, setup, NULL, 0, 64);
-}
-
-static bool enumerate_port(uint16_t port)
-{
-    uint16_t status = inw(port);
-    klog("[uhci] port 0x%04x status 0x%04x\n", port, status);
-    if (!(status & UHCI_PORT_CONNECT))
+    static const usb_ops_t ops = {"uhci", connected, control, configure, bulk, poll};
+    uint32_t io = pci_bar(pci, 4);
+    if (!io || io > 0xffe0 || !(pci_config_read32(pci->bus, pci->slot, pci->func, 0x20) & 1) ||
+        !pci_enable_io(pci) || !pci_enable_bus_master(pci))
         return false;
-    uhci.low_speed = (status & 0x0100) != 0;
-    outw(port, status | UHCI_PORT_RESET);
-    timer_sleep(50);
-    status = inw(port);
-    uhci.low_speed = (status & 0x0100) != 0;
-    klog("[uhci] port after reset 0x%04x\n", status);
-    outw(port, (uint16_t)((status | UHCI_PORT_ENABLE) & ~UHCI_PORT_RESET));
+    uhci_t *h = kcalloc(1, sizeof(*h));
+    if (!h || !dma_alloc(&h->memory, 12288)) {
+        kfree(h);
+        return false;
+    }
+    h->io = io;
+    dma_zero(&h->memory);
+    h->periodic = UHCI_LINK_TERM;
+    schedule(h, h->periodic);
+    outw(io + UHCI_CMD, UHCI_CMD_RESET);
     timer_sleep(10);
-    status = inw(port);
-    klog("[uhci] port enabled 0x%04x\n", status);
-
-    uint8_t descriptor[512];
-    usb_setup_t setup = { 0x80, 6, 0x0100, 0, 8 };
-    if (!control_transfer(0, setup, descriptor, 8, 8)) {
-        klog("[uhci] device descriptor failed\n");
-        return false;
+    outw(io + UHCI_INTR, 0);
+    outw(io + UHCI_STATUS, 0xffff);
+    outl(io + UHCI_FRAME_BASE, h->memory.phys);
+    outw(io + UHCI_FRAME, 0);
+    outb(io + UHCI_SOF, 64);
+    outw(io + UHCI_CMD, UHCI_CMD_RUN | UHCI_CMD_CONFIG | UHCI_CMD_MAXP);
+    unsigned active = 0;
+    for (unsigned i = 0; i < UHCI_PORT_COUNT; i++) {
+        uint16_t port = io + UHCI_PORTSC + 2 * i;
+        if (!(inw(port) & UHCI_PORT_CONNECT))
+            continue;
+        outw(port, UHCI_PORT_RESET);
+        timer_sleep(50);
+        outw(port, UHCI_PORT_ENABLE);
+        timer_sleep(10);
+        usb_device_t *d = &h->devices[i];
+        *d = (usb_device_t){.host = h, .ops = &ops, .port = i, .ep0 = 8,
+                            .speed = (inw(port) & 0x100) ? 2 : 1};
+        if (usb_enumerate(d, i + 1))
+            active++;
+        else
+            outw(port, 0);
     }
-    uint16_t max_packet = descriptor[7];
-    if (max_packet != 8 && max_packet != 16 && max_packet != 32 &&
-        max_packet != 64)
-        return false;
-
-    setup = (usb_setup_t){ 0, 5, 1, 0, 0 };
-    if (!control_transfer(0, setup, NULL, 0, max_packet)) {
-        klog("[uhci] set address failed\n");
-        return false;
+    if (!active) {
+        outw(io + UHCI_CMD, 0);
+        timer_sleep(3);
+        if (inw(io + UHCI_STATUS) & UHCI_STATUS_HALTED)
+            dma_free(&h->memory);
+        kfree(h);
     }
-    uhci.address = 1;
-    setup = (usb_setup_t){ 0x80, 6, 0x0200, 0, 9 };
-    if (!control_transfer(uhci.address, setup, descriptor, 9, max_packet)) {
-        klog("[uhci] config header failed\n");
-        return false;
-    }
-    uint16_t total = (uint16_t)descriptor[2] | ((uint16_t)descriptor[3] << 8);
-    if (total > sizeof(descriptor))
-        return false;
-    setup.length = total;
-    if (!control_transfer(uhci.address, setup, descriptor, total, max_packet)) {
-        klog("[uhci] config body failed\n");
-        return false;
-    }
-
-    uint8_t config_value = 0;
-    uint8_t interface = 0;
-    uint8_t in_endpoint = 0, out_endpoint = 0;
-    uint16_t in_max = 0, out_max = 0;
-    for (uint16_t offset = 0; offset + 2 <= total;) {
-        uint8_t length = descriptor[offset];
-        uint8_t type = descriptor[offset + 1];
-        if (length < 2 || offset + length > total)
-            break;
-        if (type == 2 && length >= 6)
-            config_value = descriptor[offset + 5];
-        if (type == 4 && length >= 9 && descriptor[offset + 5] == 8 &&
-            descriptor[offset + 6] == 6 && descriptor[offset + 7] == 0x50)
-            interface = descriptor[offset + 2];
-        if (type == 5 && length >= 7 && descriptor[offset + 3] == 2) {
-            uint8_t endpoint = descriptor[offset + 2];
-            uint16_t packet = (uint16_t)descriptor[offset + 4] |
-                              ((uint16_t)descriptor[offset + 5] << 8);
-            if (endpoint & 0x80) {
-                in_endpoint = endpoint & 0x0F;
-                in_max = packet;
-            } else {
-                out_endpoint = endpoint & 0x0F;
-                out_max = packet;
-            }
-        }
-        offset += length;
-    }
-    if (!config_value || !in_endpoint || !out_endpoint || !in_max || !out_max) {
-        klog("[uhci] no BOT interface config=%u in=%u out=%u\n", config_value,
-             in_endpoint, out_endpoint);
-        return false;
-    }
-
-    setup = (usb_setup_t){ 0, 9, config_value, 0, 0 };
-    if (!control_transfer(uhci.address, setup, NULL, 0, max_packet)) {
-        klog("[uhci] set configuration failed\n");
-        return false;
-    }
-    uhci.interface_number = interface;
-    uhci.port = port;
-    uhci.bulk_in = in_endpoint;
-    uhci.bulk_out = out_endpoint;
-    uhci.bulk_in_max = in_max;
-    uhci.bulk_out_max = out_max;
-    uhci.bulk_in_toggle = 0;
-    uhci.bulk_out_toggle = 0;
-    if (!msc_reset(&uhci)) {
-        klog("[uhci] BOT reset failed\n");
-        return false;
-    }
-    uhci.msc_transport = (usb_msc_transport_t){
-        .context = &uhci,
-        .bulk_in = bulk_in,
-        .bulk_out = bulk_out,
-        .reset = msc_reset,
-        .lun = 0,
-        .block_size = BLOCK_SECTOR_SIZE,
-    };
-    if (!usb_msc_probe(&uhci.block, &uhci.msc_transport, "usb0")) {
-        klog("[uhci] MSC capacity probe failed\n");
-        return false;
-    }
-    uhci.ready = true;
-    klog("[uhci] USB mass storage ready\n");
-    return true;
-}
-
-size_t uhci_usb_init(void)
-{
-    memset(&uhci, 0, sizeof(uhci));
-    pci_device_t pci;
-    if (!pci_find_class(UHCI_CLASS, UHCI_SUBCLASS, 0, &pci) ||
-        pci.prog_if != UHCI_PROG_IF || !pci_enable_io(&pci) ||
-        !pci_enable_bus_master(&pci))
-        return 0;
-    uint32_t bar = pci_bar(&pci, 4);
-    if (!bar)
-        return 0;
-    klog("[uhci] controller %02x:%02x.%u io 0x%04x\n", pci.bus, pci.slot,
-         pci.func, (uint16_t)bar);
-    uhci.io = (uint16_t)bar;
-    outw(uhci.io + UHCI_CMD, UHCI_CMD_RESET);
-    timer_sleep(10);
-    outw(uhci.io + UHCI_CMD, 0);
-    outw(uhci.io + UHCI_STATUS, 0xFFFF);
-    outw(uhci.io + UHCI_INTR, 0);
-    if (!dma_alloc(&uhci.schedule, 8192))
-        return 0;
-    if (!dma_alloc(&uhci.transfer, 65536)) {
-        dma_free(&uhci.schedule);
-        return 0;
-    }
-    dma_zero(&uhci.schedule);
-    dma_zero(&uhci.transfer);
-    uhci.frames = uhci.schedule.virt;
-    uhci.tds = (void *)((uintptr_t)uhci.schedule.virt + 8192 -
-                        UHCI_TD_COUNT * sizeof(uhci_td_t));
-    for (size_t i = 0; i < 1024; i++)
-        uhci.frames[i] = UHCI_LINK_TERM;
-    outl(uhci.io + UHCI_FRAME_BASE, uhci.schedule.phys);
-    outw(uhci.io + UHCI_FRAME, 0);
-    outb(uhci.io + UHCI_SOF, 64);
-    outw(uhci.io + UHCI_CMD, UHCI_CMD_RUN | UHCI_CMD_CONFIG | UHCI_CMD_MAXP);
-    timer_sleep(10);
-    klog("[uhci] schedule phys=0x%08x framebase=0x%08x cmd=0x%04x status=0x%04x\n",
-         (uint32_t)uhci.schedule.phys, inl(uhci.io + UHCI_FRAME_BASE),
-         inw(uhci.io + UHCI_CMD), inw(uhci.io + UHCI_STATUS));
-    klog("[uhci] td=0x%08x frame0=0x%08x\n",
-         address_of(uhci.tds), uhci.frames[0]);
-    for (size_t port = 0; port < UHCI_PORT_COUNT; port++)
-        if (enumerate_port((uint16_t)(uhci.io + UHCI_PORTSC + port * 2)))
-            return 1;
-    stop_controller();
-    return 0;
-}
-
-size_t uhci_usb_count(void)
-{
-    return uhci.ready ? 1 : 0;
-}
-
-void uhci_poll_disconnect(void)
-{
-    if (uhci.ready && !uhci.block.busy && !(inw(uhci.port) & UHCI_PORT_CONNECT)) {
-        uhci.ready = false;
-        block_remove(&uhci.block);
-        stop_controller();
-        klog("[uhci] storage device removed\n");
-    }
-}
-
-block_device_t *uhci_usb_device(size_t index)
-{
-    return index == 0 && uhci.ready ? &uhci.block : NULL;
+    return active != 0;
 }

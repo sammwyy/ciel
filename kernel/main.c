@@ -16,7 +16,7 @@
 #include <ciel/catalog.h>
 #include <ciel/ata.h>
 #include <ciel/storage.h>
-#include <ciel/uhci.h>
+#include <ciel/usb.h>
 #include <ciel/virtio_blk.h>
 #include <ciel/console.h>
 #include <ciel/desktop.h>
@@ -277,9 +277,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     driver_bind_all();
     for (size_t i = 0; i < virtio_blk_count(); i++)
         storage_mount_device(virtio_blk_device(i));
-    size_t usb_disks = uhci_usb_init();
-    if (usb_disks)
-        storage_mount_device(uhci_usb_device(0));
+    usb_init();
     fs_result_t root_status = storage_root(boot_cmdline, testing);
     if (root_status)
         boot_fail("root: %s (%s)", fs_strerror(root_status), boot_cmdline);

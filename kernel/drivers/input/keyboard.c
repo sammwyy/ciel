@@ -20,6 +20,7 @@
 static volatile key_event_t queue[QUEUE_SIZE];
 static volatile uint32_t    q_head, q_tail;
 static uint8_t              mods;
+static uint8_t              usb_mods;
 static bool                 extended;
 static bool                 super_combo; /* a key was pressed while Win was held */
 static keyboard_layout_t    layout = KEYBOARD_LAYOUT_US;
@@ -82,9 +83,9 @@ static void push_event(uint16_t code, char ch)
         return; /* queue full: drop the oldest input rather than block */
     queue[q_head].code = code;
     queue[q_head].ch   = ch;
-    queue[q_head].mods = mods;
+    queue[q_head].mods = mods | usb_mods;
     q_head             = next;
-    if ((mods & KMOD_SUPER) && code != KEY_SUPER)
+    if (((mods | usb_mods) & KMOD_SUPER) && code != KEY_SUPER)
         super_combo = true;
 }
 
@@ -120,12 +121,8 @@ static uint16_t function_key(uint8_t code)
     return KEY_NONE;
 }
 
-static void keyboard_isr(regs_t *regs)
+static void decode(uint8_t scancode)
 {
-    UNUSED(regs);
-
-    uint8_t scancode = inb(KBD_DATA);
-
     if (scancode == 0xE0) {
         extended = true;
         return;
@@ -218,7 +215,7 @@ static void keyboard_isr(regs_t *regs)
     const char *normal = layout == KEYBOARD_LAYOUT_ES ? keymap_es : keymap;
     const char *shifted = layout == KEYBOARD_LAYOUT_ES ? keymap_es_shift :
                                                         keymap_shift;
-    char ch = (mods & KMOD_SHIFT) ? shifted[code] : normal[code];
+    char ch = ((mods | usb_mods) & KMOD_SHIFT) ? shifted[code] : normal[code];
     if (!ch)
         return;
 
@@ -244,6 +241,43 @@ static void keyboard_isr(regs_t *regs)
         push_event((uint16_t)(uint8_t)ch, ch);
         return;
     }
+}
+
+static void keyboard_isr(regs_t *regs)
+{
+    UNUSED(regs);
+    decode(inb(KBD_DATA));
+}
+
+void keyboard_hid_key(uint8_t usage, uint8_t modifiers)
+{
+    /* Map physical usages, not characters: both inputs share layout and caps. */
+    static const uint8_t codes[] = {
+        [4] = 30,48,46,32,18,33,34,35,23,36,37,38,50,49,24,25,16,19,31,20,22,47,17,45,21,44,
+        [30] = 2,3,4,5,6,7,8,9,10,11,28,1,14,15,57,12,13,26,27,43,43,39,40,41,51,52,53,58,
+        [58] = 59,60,61,62,63,64,65,66,67,68,87,88,
+        [73] = 0xd2,0xc7,0xc9,0xd3,0xcf,0xd1,0xcd,0xcb,0xd0,0xc8,
+        [84] = 0xb5,55,74,78,0x9c,79,80,81,75,76,77,71,72,73,82,83,86
+    };
+    bool saved = irq_save();
+    uint8_t previous = usb_mods;
+    usb_mods = ((modifiers & 0x11) ? KMOD_CTRL : 0) |
+               ((modifiers & 0x22) ? KMOD_SHIFT : 0) |
+               ((modifiers & 0x44) ? KMOD_ALT : 0) |
+               ((modifiers & 0x88) ? KMOD_SUPER : 0);
+    if ((previous ^ usb_mods) & KMOD_SUPER) {
+        if (usb_mods & KMOD_SUPER)
+            super_combo = false;
+        else if (!super_combo)
+            push_event(KEY_SUPER, 0);
+    }
+    if (usage < ARRAY_SIZE(codes) && codes[usage]) {
+        bool pending = extended;
+        extended = (codes[usage] & 0x80) != 0;
+        decode(codes[usage] & 0x7f);
+        extended = pending;
+    }
+    irq_restore(saved);
 }
 
 void keyboard_init(void)
@@ -274,5 +308,5 @@ bool keyboard_poll(key_event_t *out)
 
 uint8_t keyboard_mods(void)
 {
-    return mods;
+    return mods | usb_mods;
 }
