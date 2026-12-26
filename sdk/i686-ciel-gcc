@@ -7,7 +7,7 @@ includes=(-I"$root/sdk/include/uapi")
 for lib in libc libciel libgfx libui libimage libaudio media; do
     includes+=(-I"$root/libraries/$lib/include")
 done
-flags=(-m32 -std=gnu11 -ffreestanding -fno-builtin -fno-pie -fno-pic
+flags=(-m32 -march=i586 -std=gnu11 -ffreestanding -fno-builtin -fno-pie -fno-pic
        -fno-stack-protector -fno-asynchronous-unwind-tables -mno-sse -mno-sse2)
 script=$root/sdk/linker/static-x86.ld
 static=0

@@ -61,12 +61,14 @@ void rtc_read(rtc_time_t *out);
 void cpu_brand_string(char *out, size_t size);
 void cpu_vendor_string(char *out, size_t size);
 
-/* FPU / SSE */
-/* Enables native x87 + SSE/SSE2 (CR0.EM/MP, CR4.OSFXSR/OSXMMEXCPT) and
- * resets the FPU to a safe default state. Returns false if the CPU lacks
- * FXSR/SSE2, in which case no SSE-compiled code may ever run. */
-bool arch_fpu_init(void);
-/* Until user FPU state has separate storage, trap user x87/SSE instructions. */
+/* The boot CPU selects one save format for all schedulable cores. */
+bool arch_cpu_init(bool bootstrap);
+bool arch_has_lapic(void);
+const char *arch_fpu_name(void);
+size_t arch_fpu_size(void);
+void arch_fpu_reset_image(void *zeroed);
+void arch_fpu_save(void *image);
+void arch_fpu_restore(const void *image);
 void arch_user_fpu_disable(void);
 void arch_user_fpu_enable(void);
 

@@ -178,9 +178,9 @@ void kmain(uint32_t magic, uint32_t info_addr)
     idt_init();
     boot_step("idt: vectors installed, i8259 PIC remapped");
 
-    if (!arch_fpu_init())
-        panic("CPU lacks FXSAVE/SSE2 - Ciel requires them");
-    boot_step("fpu: SSE2 (FXSAVE/FXRSTOR) enabled");
+    if (!arch_cpu_init(true))
+        panic("Ciel requires CPUID, x87 and 4 MiB pages (PSE)");
+    boot_step("fpu: %s", arch_fpu_name());
 
     paging_init();
     boot_step("mm: paging enabled, identity-mapped");

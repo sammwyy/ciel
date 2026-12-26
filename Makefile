@@ -59,7 +59,7 @@ INCLUDES := -Ikernel/include -Isdk/include -Iboot/common/include -Idesktop/inclu
 # Freestanding 32-bit code: no libc, no SSE/MMX,
 # no PIC, and no stack protector.  -mgeneral-regs-only keeps the compiler
 # from using vector registers inside interrupt paths.
-CFLAGS := -m32 -std=gnu11 -Os -g -ffunction-sections -fdata-sections \
+CFLAGS := -m32 -march=i586 -std=gnu11 -Os -g -ffunction-sections -fdata-sections \
           -ffreestanding -fno-builtin -fno-stack-protector -fno-common \
           -fno-pic -fno-pie -fno-asynchronous-unwind-tables \
           -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mgeneral-regs-only \

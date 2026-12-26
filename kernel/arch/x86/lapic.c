@@ -40,12 +40,13 @@ void lapic_init(uint32_t phys_base)
 
 uint32_t lapic_id(void)
 {
-    return lapic_read(LAPIC_REG_ID) >> 24;
+    return lapic ? lapic_read(LAPIC_REG_ID) >> 24 : 0;
 }
 
 void lapic_eoi(void)
 {
-    lapic_write(LAPIC_REG_EOI, 0);
+    if (lapic)
+        lapic_write(LAPIC_REG_EOI, 0);
 }
 
 static void icr_wait_idle(void)

@@ -9,7 +9,7 @@ TEST_LIB := $(TEST_STAGE)/lib
 CRT := $(USER_OBJ)/sdk/crt/$(ARCH)/crt0.o
 USER_SCRIPT := sdk/linker/$(ARCH).ld
 STATIC_SCRIPT := sdk/linker/static-$(ARCH).ld
-USER_CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
+USER_CFLAGS := -m32 -march=i586 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -fno-stack-protector -fno-asynchronous-unwind-tables \
                -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
                -Isdk/include/uapi -Ilibraries/libc/include -Ilibraries/libciel/include \

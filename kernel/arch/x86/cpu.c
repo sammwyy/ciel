@@ -51,32 +51,101 @@ void cpu_brand_string(char *out, size_t size)
     strlcpy(out, p, size);
 }
 
-bool arch_fpu_init(void)
+enum {
+    CPU_FPU = 1u << 0, CPU_PSE = 1u << 3, CPU_APIC = 1u << 9,
+    CPU_FXSR = 1u << 24, CPU_SSE = 1u << 25, CPU_SSE2 = 1u << 26,
+};
+
+static uint32_t features;
+
+static bool has_cpuid(void)
+{
+    uint32_t before = eflags_read(), after;
+    __asm__ volatile("pushl %1; popfl; pushfl; popl %0; pushl %2; popfl"
+                     : "=&r"(after) : "r"(before ^ (1u << 21)), "r"(before) : "cc", "memory");
+    return ((before ^ after) & (1u << 21)) != 0;
+}
+
+bool arch_has_lapic(void)
+{
+    return (features & CPU_APIC) != 0;
+}
+
+static bool use_fxsave(void)
+{
+    return (features & (CPU_FXSR | CPU_SSE)) == (CPU_FXSR | CPU_SSE);
+}
+
+bool arch_cpu_init(bool bootstrap)
 {
     uint32_t a, b, c, d;
+    if (!has_cpuid())
+        return false;
+    cpuid(0, &a, &b, &c, &d);
+    if (a < 1)
+        return false;
     cpuid(1, &a, &b, &c, &d);
-    bool fxsr = (d & (1u << 24)) != 0;
-    bool sse  = (d & (1u << 25)) != 0;
-    bool sse2 = (d & (1u << 26)) != 0;
-    if (!fxsr || !sse || !sse2)
+    if ((d & (CPU_FPU | CPU_PSE)) != (CPU_FPU | CPU_PSE))
+        return false;
+    if (bootstrap)
+        features = d;
+    else if ((features ^ d) & (CPU_FXSR | CPU_SSE | CPU_SSE2 | CPU_APIC))
         return false;
 
     uint32_t cr0;
     __asm__ volatile("movl %%cr0, %0" : "=r"(cr0));
-    cr0 &= ~(1u << 2); /* EM: run x87/SSE natively, no software emulation */
-    cr0 |=  (1u << 1); /* MP: WAIT/FWAIT observe a pending task switch */
+    cr0 &= ~((1u << 2) | (1u << 3)); /* EM, TS */
+    cr0 |= (1u << 1) | (1u << 5);    /* MP, native x87 exceptions */
     __asm__ volatile("movl %0, %%cr0" : : "r"(cr0));
 
-    uint32_t cr4;
-    __asm__ volatile("movl %%cr4, %0" : "=r"(cr4));
-    cr4 |= (1u << 9);  /* OSFXSR: OS supports FXSAVE/FXRSTOR, enables SSE */
-    cr4 |= (1u << 10); /* OSXMMEXCPT: OS handles unmasked SIMD FP faults */
-    __asm__ volatile("movl %0, %%cr4" : : "r"(cr4));
-
     __asm__ volatile("fninit");
-    uint32_t mxcsr = 0x1F80; /* power-on default: all FP exceptions masked */
-    __asm__ volatile("ldmxcsr %0" : : "m"(mxcsr));
+    if (use_fxsave()) {
+        uint32_t cr4;
+        __asm__ volatile("movl %%cr4, %0" : "=r"(cr4));
+        cr4 |= (1u << 9) | (1u << 10); /* OSFXSR, OSXMMEXCPT */
+        __asm__ volatile("movl %0, %%cr4" : : "r"(cr4));
+        uint32_t mxcsr = 0x1f80;
+        __asm__ volatile("ldmxcsr %0" : : "m"(mxcsr));
+    }
     return true;
+}
+
+const char *arch_fpu_name(void)
+{
+    if (!use_fxsave())
+        return "x87 (FNSAVE)";
+    return features & CPU_SSE2 ? "SSE2 (FXSAVE)" : "SSE (FXSAVE)";
+}
+
+size_t arch_fpu_size(void)
+{
+    return use_fxsave() ? 512 : 108;
+}
+
+void arch_fpu_reset_image(void *zeroed)
+{
+    uint32_t *words = zeroed;
+    words[0] = 0x037f;
+    if (use_fxsave())
+        words[6] = 0x1f80;
+    else
+        words[2] = 0xffff; /* Full x87 tag word: all eight registers empty. */
+}
+
+void arch_fpu_save(void *image)
+{
+    if (use_fxsave())
+        __asm__ volatile("fxsave (%0)" : : "r"(image) : "memory");
+    else
+        __asm__ volatile("fnsave (%0)" : : "r"(image) : "memory");
+}
+
+void arch_fpu_restore(const void *image)
+{
+    if (use_fxsave())
+        __asm__ volatile("fxrstor (%0)" : : "r"(image) : "memory");
+    else
+        __asm__ volatile("frstor (%0)" : : "r"(image) : "memory");
 }
 
 void arch_user_fpu_disable(void)

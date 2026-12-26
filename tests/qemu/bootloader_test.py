@@ -21,6 +21,21 @@ def main():
         vm.stop()
         vm.cleanup()
 
+    # Neither CPU implements SSE2. Exercise both context formats twice:
+    # the first process leaves the control word and (if present) XMM1 dirty.
+    for cpu, mem in (("pentium,-apic", 4), ("pentium3", 8)):
+        vm = Ciel(args.test_iso, mem=mem, verbose=False)
+        try:
+            vm.start(extra=("-cpu", cpu))
+            vm.select_boot_mode("text")
+            assert vm.wait_for_serial("text console ready"), vm.serial()
+            for probe in ("fpu", "fpu", "mathprobe"):
+                vm.run_program(probe)
+        finally:
+            vm.stop()
+            vm.cleanup()
+    print("Pentium without APIC and Pentium III: x87/SSE isolation and math: OK")
+
     for mem, vga in ((4, "std"), (16, "cirrus")):
         vm = Ciel(args.iso, mem=mem, vga=vga, verbose=False)
         try:

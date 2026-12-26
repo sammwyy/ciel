@@ -37,9 +37,9 @@ uint32_t smp_bsp_apic_id(void)
  * with paging still off and only the shared GDT loaded. Never returns. */
 void ap_entry(void)
 {
+    if (!arch_cpu_init(false))
+        arch_halt();
     paging_activate();
-    if (!arch_fpu_init())
-        panic("SMP: apic core lacks FXSAVE/SSE2");
     idt_load_shared();
     lapic_init(lapic_phys_base);
 
@@ -67,6 +67,10 @@ void ap_entry(void)
 
 size_t smp_init(const boot_info_t *info)
 {
+    if (!arch_has_lapic()) {
+        klog("[smp ] no local APIC, using single CPU and PIC\n");
+        return 1;
+    }
     acpi_madt_info_t madt;
     bool has_madt = acpi_find_madt(info, &madt);
 

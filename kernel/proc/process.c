@@ -84,16 +84,14 @@ bool process_fpu_fault(void)
     if (!running || user_fx_active)
         return false;
     if (!running->fpu) {
-        running->fpu = kcalloc(1, 512 + 15);
+        running->fpu = kcalloc(1, arch_fpu_size() + 15);
         if (!running->fpu)
             return false;
-        uint32_t *fx = (uint32_t *)ALIGN_UP((uintptr_t)running->fpu, 16u);
-        fx[0] = 0x037f;
-        fx[6] = 0x1f80;
+        arch_fpu_reset_image((void *)ALIGN_UP((uintptr_t)running->fpu, 16u));
     }
     arch_user_fpu_enable();
-    __asm__ volatile("fxsave %0; fxrstor (%1)" : "=m"(kernel_fx)
-                     : "r"(ALIGN_UP((uintptr_t)running->fpu, 16u)) : "memory");
+    arch_fpu_save(kernel_fx);
+    arch_fpu_restore((void *)ALIGN_UP((uintptr_t)running->fpu, 16u));
     user_fx_active = true;
     return true;
 }
@@ -1268,8 +1266,8 @@ void process_schedule(void)
     }
     arch_user_fpu_enable();
     if (user_fx_active) {
-        __asm__ volatile("fxsave (%0); fxrstor %1" : :
-                         "r"(ALIGN_UP((uintptr_t)p->fpu, 16u)), "m"(kernel_fx) : "memory");
+        arch_fpu_save((void *)ALIGN_UP((uintptr_t)p->fpu, 16u));
+        arch_fpu_restore(kernel_fx);
         user_fx_active = false;
     }
     user_space_kernel();

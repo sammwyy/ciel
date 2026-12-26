@@ -60,9 +60,7 @@ struct kernel_thread {
     kernel_thread_t *wait_next;
     thread_wait_queue_t *waiting_on;
     char name[24];
-    /* FXSAVE area (x87 + MMX + SSE/SSE2 state, 512 bytes, 16-byte aligned
-     * as FXSAVE/FXRSTOR require). Threads that never touch SSE just carry
-     * this around unused. */
+    /* Fits both the legacy x87 image and the aligned FXSAVE format. */
     uint8_t fpu[512] __attribute__((aligned(16)));
 };
 
@@ -71,18 +69,6 @@ extern void arch_context_switch(thread_context_t *from,
 extern void arch_resume_irq(void);
 extern void arch_resume_context(void);
 
-/* A freshly spawned thread has never run, so it has no saved FPU/SSE state
- * to restore - the CPU's current register contents simply carry over
- * untouched, which is safe since the thread cannot have read them yet. */
-static inline void fpu_save(void *buf)
-{
-    __asm__ volatile("fxsave (%0)" : : "r"(buf) : "memory");
-}
-
-static inline void fpu_restore(const void *buf)
-{
-    __asm__ volatile("fxrstor (%0)" : : "r"(buf) : "memory");
-}
 
 static kernel_thread_t threads[THREAD_MAX];
 static spinlock_t      pool_lock;
@@ -202,9 +188,9 @@ static void switch_to_scheduler(void)
     bool enabled = irq_save();
     kernel_thread_t *thread = current;
     thread->irq_frame_valid = false;
-    fpu_save(thread->fpu);
+    arch_fpu_save(thread->fpu);
     arch_context_switch(&thread->context, &scheduler_context);
-    fpu_restore(thread->fpu);
+    arch_fpu_restore(thread->fpu);
     irq_restore(enabled);
 }
 
@@ -505,7 +491,7 @@ size_t thread_run(size_t budget)
         bool resuming_irq = thread->started && thread->irq_frame_valid;
         thread->started = true;
         if (resuming_irq)
-            fpu_restore(thread->fpu);
+            arch_fpu_restore(thread->fpu);
 
         arch_context_switch(&scheduler_context, &thread->context);
         /* A timer IRQ may have switched to a different worker while the
@@ -618,7 +604,7 @@ regs_t *thread_preempt(regs_t *frame)
      * or torn frame the moment two cores had genuine work at once (the
      * `else` branch below, fpu_restore() from a not-yet-fully-saved
      * buffer, or arch_resume_irq() following a stale irq_frame_ptr). */
-    fpu_save(old->fpu);
+    arch_fpu_save(old->fpu);
     old->irq_frame_ptr = frame;
     old->irq_frame_valid = true;
     prepare_irq_resume(old);
@@ -633,7 +619,7 @@ regs_t *thread_preempt(regs_t *frame)
         prepare_cooperative_frame(next);
         next->irq_frame_valid = false;
     } else {
-        fpu_restore(next->fpu);
+        arch_fpu_restore(next->fpu);
     }
     next->started = true;
     return next->irq_frame_ptr;
