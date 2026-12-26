@@ -609,7 +609,8 @@ Testing:
       status and 16-slot read-only descriptor tables with independent offsets.
       Mutable ramfs files are copied on open so unlinking a file cannot
       leave a process descriptor pointing to freed memory.
-- [ ] Expand process state with threads and working directory.
+- [x] Inherit a working directory for relative paths.
+- [ ] Add multiple user threads per process.
 - [x] `exec` loads an ELF into a fresh address space with a user stack,
       `argc`/`argv` and an entry point; the booting shell owns the initial
       arguments.
@@ -617,8 +618,8 @@ Testing:
       linking works for self-contained `.so` files, but not arbitrary
       Unix/Linux libraries.
 - [x] Use `spawn` plus `exit` and `wait` as the initial process lifecycle,
-      rather than requiring `fork`/copy-on-write. The current `spawn` accepts
-      only memory-backed ELF32 files from the root filesystem.
+      rather than requiring `fork`/copy-on-write. `spawn` accepts ELF32
+      files from ramfs and mounted volumes.
 - [x] Validate mapped user pages in console `read`/`write` and reject bad
       pointers without a kernel fault.
 - [x] Copy validated user pathnames into the kernel; transfer file reads
@@ -668,10 +669,8 @@ Testing:
 
 ### VFS
 
-- [ ] Add write-capable file descriptors and real shared open-file objects.
-      Today each process holds immutable file contents, snapshotting writable
-      ramfs files on open; disk-backed files are not opened by userspace.
-      Add filesystem locking and refcounts before exposing disk backends.
+- [ ] Add shared open-file objects, locking and refcounts before unmount.
+      Read-only mounted descriptors currently rely on boot-long mount lifetimes.
 - [ ] `fs_node_t` is simultaneously the directory entry, the inode and the
       file contents buffer. Split into vnode operations, a mount table, and
       open-file objects with an offset.
@@ -685,8 +684,8 @@ Testing:
 - [ ] `devfs` exposing devices as nodes.
 - [ ] Permissions and ownership fields, even if a single user at first.
 - [ ] Remove `FS_NAME_MAX` = 64 from the in-memory node (fixed-size name per node).
-- [ ] Root filesystem from an initrd, then pivot to disk. Replace the
-      "ramfs.tar unpacked into /apps" special case in `kernel/main.c`.
+- [x] Import a root-relative initrd into ramfs.
+- [ ] Support pivoting to a persistent root.
 
 ### IPC
 
@@ -747,8 +746,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 - [ ] Remove the desktop entry points from `kernel/main.c` once the
       desktop runs as a process.
-- [x] Discover manifest and executable pairs under `/apps/gui/` through
-      `desktop/launcher/registry.c`.
+- [x] Discover global and personal bundles in `kernel/fs/catalog.c`.
 - [x] Remove media decoder initialization, sources and SSE overrides from
       the kernel build.
 - [ ] `desktop_shutdown()` becomes a `reboot`/`poweroff` syscall.
@@ -772,7 +770,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 ### Compositor and client protocol
 
-- [ ] `desktop/` builds to a standalone binary (`/bin/desktop`).
+- [ ] `desktop/` builds to a standalone system binary.
 - [ ] Define the client protocol: connect, create/destroy window, attach
       shared-memory buffer, damage, title, input and focus events, close
       request.
@@ -794,12 +792,11 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 ### Applications
 
-- [x] Build each GUI program in `apps/` as a process with `main()` and a
-      sibling `manifest.app`.
+- [x] Package each program in `apps/` as a `.app` directory with a manifest.
 - [ ] Run `system/shell` as a child of Terminal through a pseudo-terminal.
 - [x] Link Image Viewer and Media Player with the shared ring-3 BMP and
       WAV libraries.
-- [ ] Extend manifests with file associations and version metadata.
+- [ ] Extend manifests with file associations.
 - [ ] Port the remaining host-only media decoders to ring 3.
 
 ---
@@ -829,8 +826,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Move `kernel/core/selftest.c` to `tests/kernel/`.
 - [x] Keep VM helpers and active scenarios under `tests/qemu/` and
       programs that run inside Ciel under `tests/userspace/`.
-- [ ] `tests/kernel/selftest.c` is always linked into the kernel image; make
-      it a build option.
+- [x] Link `tests/kernel/selftest.c` only into `build/ciel-test.elf`.
 - [ ] Expand host coverage to FAT and `kernel/net` packet parsing.
 - [ ] Fuzz the parsers that take untrusted bytes: ELF, tar, FAT, MBR, DHCP,
       DNS, TCP.

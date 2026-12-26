@@ -252,7 +252,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
     /* Filesystem */
     fs_init();
-    boot_step("vfs: tmpfs mounted on /");
+    boot_step("vfs: ramfs mounted on /");
     for (size_t i = 0; i < ata_pio_count(); i++)
         storage_mount_device(ata_pio_device(i));
     boot_note("vfs: %u nodes in tree", (uint32_t)fs_node_count());

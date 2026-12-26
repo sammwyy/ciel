@@ -8,6 +8,9 @@ Try this in the Terminal:
   cd @HOME@
   echo hello > greeting.txt
   cat greeting.txt
-  cat greeting.txt | grep hell
+  which edit
+  edit greeting.txt
 
-Then press F5 in the File Explorer to see the new file appear.
+The desktop lists graphical bundles in /apps and ~/.apps.
+After installing or changing a personal bundle, run refresh.
+Use Ctrl+Enter in Files to inspect a bundle instead of launching it.

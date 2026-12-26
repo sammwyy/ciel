@@ -17,7 +17,7 @@ code.
 ### 1.1 Summary
 
 The text shell and desktop still run in ring 0 with the kernel. Programs
-from the initrd run in ring 3 through `run <path>` or the desktop menu.
+run in ring 3 through a command, an explicit ELF path or the desktop menu.
 The boot processor can run up to eight jobs. PIT preemption keeps the
 console responsive when a user program loops. They have console I/O and filesystem access
 through private integer descriptors; writable files are limited to ramfs.
@@ -53,8 +53,9 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        PMM (reserves the initrd), heap
        async pool, event bus, threads, timers, driver model
        SMP bring-up
-       PS/2 keyboard + mouse, ATA PIO, tmpfs root, FAT mounts
-       import_userland(): expose ring-3 ELF files under /apps without executing them
+       PS/2 keyboard + mouse, ATA PIO, ramfs root, FAT mounts
+       import_userland(): import root-relative files, seal managed trees
+       catalog_refresh(): index manifests before selecting either shell
        PCI scan, driver binding (e1000, virtio-blk, AC'97), UHCI, network + DHCP
        if ciel.mode=text: tty_start(); kernel_loop_run(tty_step)
        desktop command resumes kmain
@@ -131,7 +132,7 @@ can still stall this loop.
 
 ### 1.5 Desktop, libraries and applications
 
-- `desktop/` supplies window management, the application registry, the taskbar,
+- `desktop/` supplies window management, the graphical launcher, the taskbar,
   the start menu and the event loop. Its code links into the kernel.
 - `apps/`, `system/coreutils/`, `sdk/examples/` and `tests/userspace/` supply
   separate ELF32 programs. The linker uses the SDK startup object for
@@ -152,15 +153,17 @@ can still stall this loop.
   them to the space between the executable and TLS/stack, rejecting
   overlaps or objects that cannot fit; there is no per-object 64 KiB cap.
   `kernel/arch/x86/paging.c` maps their cached read-only physical frames
-  into each process and gives each process private writable pages. Code
-  cache frames remain pinned until reboot; user processes cannot modify
-  `/apps/lib` or write to the shared code pages. The loader validates
+  into each process and gives each process private writable pages.
+  A cache slot identifies the resolved file, not its SONAME. Private
+  `lib/` precedes `/system/lib` except for reserved system names. Neither
+  the current directory nor other installations participate. The loader validates
   `DT_INIT`/`DT_INIT_ARRAY` and queues at most 32 user entry points per
   process. `crt0` and the `libciel` loader wrapper consume that queue in ring 3
   after relocation and dependency initialization. `dlclose` counts direct
   opens and retains the dependency closure of all active handles and
   executable `DT_NEEDED` roots. Once unreachable, a library's private pages
-  are unmapped and freed; global read-only frames remain cached.
+  are unmapped and freed. Unused archive-backed frames may be reused or
+  evicted; editable files leave the cache before their bundle is unpinned.
   `DT_FINI` and `DT_FINI_ARRAY` callbacks are validated and invoked by
   `libciel` in ring 3, in reverse dependency order on clean exit or before
   `dlclose` unmaps a library. Faults and kills skip destructors.
@@ -175,13 +178,31 @@ can still stall this loop.
   selects a specific export and `dlsym` skips nondefault versions.
   Multiple user threads per process, weak-version fallbacks and lazy
   binding remain unsupported.
-- The initrd is imported as read-only backing for files in `/apps`. A
-  write detaches the file into private heap storage. The module stays
-  reserved while borrowed data exists.
-- The desktop registry stores copied paths under `/apps/gui/`, never
-  callbacks from application code. Menu selections call `process_spawn()`
-  after resolving the file; ELF validation and page mappings are shared with
-  the text console's `run` command.
+- The initrd is root-relative ustar. Only regular members under `system/`,
+  `apps/` and `tests/` are considered. Checksums, bounds, component syntax
+  and create-only installation protect the embedded seed files. File contents
+  borrow the reserved module rather than duplicating it on the heap.
+  With no module the profile, writable areas and `/system/docs` still exist.
+- `kernel/fs/ramfs.c` seals `/system`, `/apps`, `/volumes` and the test tree.
+  Mutations check the resolved ancestry, including both ends of moves.
+  FAT imports build a detached tree and publish it read-only under `/volumes`.
+  A mount owns its partition view; FAT serial, display label and mount name
+  are separate. The MBR signature and partition offset are fallback hints.
+  Serial numbers and labels can be missing or duplicated, not permanent IDs.
+- `kernel/fs/catalog.c` indexes direct `.app` children of `/apps` and
+  `~/.apps` in text and graphical sessions. Each record owns one tokenized
+  manifest, its path and export records. Discovery probes ELF headers only.
+  `refresh` builds a replacement index before releasing the old one. The
+  desktop rebuilds menus and shortcuts on generation changes. Launch checks
+  the manifest revision and re-resolves the target, not a cached node pointer.
+  See [the manifest and resolution rules](docs/programs.md#manifest).
+- `process_spawn()` receives a resolved file, a working directory and
+  arguments. The bundle ancestor determines identity and library search;
+  `argv[0]` cannot select either. A running process pins its bundle against
+  mutation and carries its own ID and executable basename across refreshes.
+  Non-root working directories are copied on demand. Explicit paths also
+  run standalone ELF files from ramfs or a read-only volume. All entry
+  points use the same ring-3 loader.
 - The `legacy-native-apps` tag preserves the former fixed-slot apps and
   their function-pointer ABI. The current kernel reserves no app arena.
 - The trusted compositor offers one window handle per process, text-cell
@@ -216,7 +237,7 @@ can still stall this loop.
   document snapshots for undo/redo, mouse/Shift selection and saving.
   The clipboard is a 2048-byte kernel-owned copy; user pointers are
   validated before any bytes cross the ABI.
-  File copy/move syscalls check both paths and forbid writes into `/apps`;
+  File copy/move syscalls use the same VFS protection as the text shell;
   recursive copy is bounded to 128 nodes, 16 levels and 256 KiB, and
   FAT-backed source bytes can be read in chunks rather than cached whole.
   Control Panel uses fixed-size settings requests for network status/manual
@@ -246,7 +267,7 @@ system/coreutils/      -> libciel or raw syscalls
 libciel                -> sdk/include/uapi/ciel
 kernel/main.c          -> desktop + kernel loop
 kernel/tty/            -> system/shell
-desktop/launcher/      -> manifests and executable paths under /apps/gui
+desktop/ + system/shell -> kernel/fs/catalog.c -> ramfs and ELF header probes
 desktop/               -> kernel graphics, filesystem, input and processes
 ```
 
@@ -259,7 +280,10 @@ kernel APIs. Running them as processes requires the interfaces in section 2.
 - Byte-reproducible kernel and ISO (`make verify-reproducible`).
 - Host unit tests for the filesystem, shell, ELF loader and media decoders
   (`make test`). ASan and UBSan are enabled when available.
-- In-kernel self-test (`tests/kernel/`) selected by the `selftest` kernel command-line flag.
+- `build/ciel.iso` contains the production kernel and user software.
+  `build/ciel-test.iso` adds a separate kernel entry object and self-test
+  (`tests/kernel/`), BIOS menu selection and `/tests` archive members.
+  Both builds share the remaining objects.
 - Headless QEMU scenarios with serial checks (`make check`, `tests/qemu/qemu_test.py`).
 - Current memory acceptance in QEMU: 4 MiB boots the text console without
   the executable archive; 8 MiB starts the desktop with ring-3 menu
@@ -388,8 +412,8 @@ Dependency rule: arrows only point down. The kernel must build and boot with
 
 ### 2.6 Desktop as an optional process
 
-`desktop/` stays a top-level directory and becomes a standalone binary
-(`/bin/desktop`). It owns the display only while it runs.
+`desktop/` stays a top-level source directory and becomes a standalone
+system binary. It owns the display only while it runs.
 
 ```
             +-----------+   IPC channel + shared-memory buffers   +---------+
@@ -417,14 +441,14 @@ What the kernel provides to it:
 | `desktop/window_manager/` and `desktop/shell/` | Standalone desktop process |
 | `desktop/compositor/` | Trusted decoration and compositing in the desktop process |
 | `kernel/gfx/` | Minimal console renderer and framebuffer device |
-| `desktop/launcher/` | Discover versioned manifests through filesystem calls |
+| `desktop/launcher/` | Query the system catalog through the client ABI |
 | `apps/` and `libraries/libui/` | Clients of the desktop IPC protocol |
 
 Boot modes:
 
 - `ciel.mode=text` (kernel command line, or init configuration): init starts
   a getty and the shell on the console. No graphics code runs.
-- `ciel.mode=desktop`: init starts `/bin/desktop`.
+- `ciel.mode=desktop`: init starts the desktop process.
 - From a text session, running `desktop` starts it on demand; exiting it
   returns to the TTY.
 
@@ -467,12 +491,12 @@ system/
   coreutils/          standalone cat and echo programs
 desktop/
   compositor/         damaged regions, frame presentation, cursor and icons
-  launcher/           application registry and manifest parsing
+  launcher/           application icon presentation
   session/            startup, frame pacing and shutdown
   shell/              input, wallpaper, overlays, menus and taskbar
   window_manager/     windows and process-owned surfaces
   include/            trusted desktop interfaces
-apps/<id>/            main.c and manifest.app for one graphical program
+apps/<dir>/           main.c and manifest for one installed bundle
 libraries/
   libc/               freestanding string and memory functions
   libciel/            Ciel API and architecture-specific syscall wrappers

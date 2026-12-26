@@ -2,6 +2,8 @@
 
 ## Build and verify
 - `make -j16` builds the kernel, libraries, programs and `build/ciel.iso`.
+- `make -j16 build/ciel-test.iso` adds the kernel self-test, SDK examples,
+  probes and fixture libraries under `/tests`. Keep them out of `make run`.
 - `make test` runs host unit tests; `make check` runs host tests plus every
   QEMU scenario sequentially. `make check` stops at the
   first failure, so when iterating run the individual
@@ -19,10 +21,12 @@
   linked copy.
 
 ## Apps
-- GUI programs live in `apps/<id>/main.c` with `manifest.app` beside them
-  (name, category, icon, summary, desktop). List the ID once in `GUI_APPS`
-  in `sdk/programs.mk`. Ciel sees the pair as `/apps/gui/<id>.elf` and
-  `/apps/gui/<id>.app`.
+- `sdk/programs.mk` discovers `apps/<dir>/manifest` and builds `main.c`
+  as `/apps/<dir>.app/main.elf`. Use `[app]` with a stable `org.ciel.*` ID,
+  `[desktop]` for menu entries and `[commands]` for exports. See `docs/programs.md`.
+- `kernel/fs/catalog.c` indexes `/apps` and `~/.apps` at boot and on `refresh`.
+  Use `ciel_app_launch`, `ciel_path` and `ciel_spawn` rather than physical
+  bundle or profile paths. Keep assets in bundles and mutable state outside.
 - Use `make programs` for ring-3 code. The public ABI is in
   `sdk/include/uapi/ciel/`. Generated dependency files track header changes.
 
@@ -31,5 +35,6 @@
   and process or device events over interface text, pixels and coordinates.
 - Run `python3 tests/qemu/qemu_test.py --iso build/ciel.iso --mem 8` for
   desktop integration. Check appearance and layout manually with `make run`.
-- Use `vm.run_program("probe")` for a single process. It checks the exit
+- Use `--iso build/ciel-test.iso --probes` for the extended desktop scenario.
+  Use `vm.run_program("probe")` on that image for a single process. It checks the exit
   status in the new portion of the serial log.

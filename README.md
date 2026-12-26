@@ -38,27 +38,17 @@ make run                                # boots it in QEMU
 The first screen is the Ciel boot menu (3 seconds), then the text-mode boot log
 for about three seconds, then the desktop.
 
-Press Down twice and Enter in the boot menu to keep the VGA console and run
+Press Down once (twice on the test ISO) and Enter to keep the VGA console and run
 the interactive shell. Type `desktop` to enter the graphical session. The text
 console currently runs in the kernel address space; the desktop is not yet a
 separate process and cannot return to the console after it starts.
 
-From the VGA text console, the `run` shell command starts a separate
-ring-3 ELF32 executable. For example, `run /apps/hello.elf` prints a
-message and exits; `run /apps/echo.elf` reads a line from the keyboard.
-`run /apps/cat.elf /README.txt` reads a file through a read-only descriptor
-and prints it using the new userspace libc. `run /apps/fault.elf` demonstrates
-that a user page fault terminates only that program. Programs receive
-arguments on their own user stack and call `int 0x80`; they cannot access
-kernel memory. `run /apps/spawn.elf /apps/hello.elf` demonstrates a userspace
-parent spawning and waiting for a child. `run` returns to the shell with a PID
-immediately; `jobs`
-lists processes, `kill <pid>` stops a running process, and `reap <pid>` collects
-its exit status. The PIT preempts ring-3 CPU loops every 5 ms, so even
-`run /apps/spin.elf` does not block the console. A process reading from the
-keyboard sleeps until a key arrives without busy-polling or blocking the
-kernel; Ctrl+C stops that reader. The desktop and text shell remain kernel
-services, but application ELF files can execute only in ring 3.
+From the VGA console or Terminal, try `which play`, `run echo` or
+`/system/bin/cat.elf /system/docs/README.txt`. Both shells can launch
+programs by name or by path, including standalone ELF32 files. In the
+text console launches return a PID immediately. Use `jobs`, `kill <pid>`
+and `reap <pid>` to manage them. The PIT preempts CPU loops every 5 ms;
+Ctrl+C stops a console reader. Application code runs only in ring 3.
 
 At 8 MiB of QEMU RAM the graphical desktop can launch Terminal, File
 Explorer, Text Editor, Image Viewer, Media Player, Calculator, System
@@ -92,6 +82,7 @@ possibly `libgcc.i686` and `nasm`.
 | Command | Effect |
 |---------|--------|
 | `make` | build `build/ciel.elf` and `build/ciel.iso` |
+| `make build/ciel-test.iso` | add the kernel self-test and a `/tests` tree with probes, SDK examples and fixture libraries |
 | `make programs` | build ring-3 executables, libraries and manifests |
 | `make run` | build and launch QEMU in a window (serial log to `build/ciel-serial.log`) |
 | `make run-serial` | launch with the kernel log on your terminal |
@@ -132,12 +123,12 @@ directories, previews text and launches
 Image Viewer for `.bmp` files and Media Player for `.wav` files.
 Image Viewer decodes uncompressed 24/32-bit
 BMPs (up to 320x192) in ring 3 and submits copied pixels to its own window;
-`/apps/media/demo.bmp` is a sample. The PNG, JPEG and WebP decoders
+`/apps/image_viewer.app/assets/demo.bmp` is a sample. The PNG, JPEG and WebP decoders
 are currently built only by the host tests.
 
 Media Player decodes standard 16-bit mono/stereo PCM WAV in ring 3 and
 submits bounded stereo frames through an audio handle. The ISO includes
-`/apps/media/demo.wav`; QEMU AC'97 supports playback at 8 MiB. The player
+`/apps/media_player.app/assets/demo.wav`; QEMU AC'97 supports playback at 8 MiB. The player
 lists up to 12 `.wav` files beside the opened file, allows clicking tracks,
 scrolling the playlist, previous/next, stop, Space to pause/resume, R to
 restart, timeline seeking and system volume changes. Ogg/Vorbis decoding
@@ -195,14 +186,9 @@ The `doremi` shell command remains a blocking AC'97 hardware test. The
 current userspace Media Player handles standard PCM16 WAV files; the
 former kernel-side player is not installed.
 
-The Ciel boot menu has three selections (Down/Up, then Enter):
-
-* **Ciel** - the normal desktop.
-* **Ciel (kernel self-test on serial)** - runs the in-kernel assertions over
-  the heap, path handling, filesystem and shell before starting the desktop
-  and prints the results to the serial port.
-* **Ciel (text console)** - stays on the VGA console until `desktop` is
-  requested.
+Use Up/Down and Enter in the BIOS menu. The normal image offers Desktop
+and Text console. The test image inserts Kernel self-test between them;
+it runs in-kernel checks and reports results on the serial port.
 
 ## Controls
 
@@ -225,14 +211,10 @@ The Ciel boot menu has three selections (Down/Up, then Enter):
 | `Win+Left` / `Win+Right` | tile the focused window into a screen half |
 | `Win+Up` / `Win+Down` | maximise / restore or minimise |
 
-Each `/apps/gui/<app>.elf` may ship a `<app>.app` manifest
-(`apps/<app>/manifest.app`) with `name=`, `category=`, `icon=`, `summary=` and
-`desktop=1` lines. The start menu groups programs by category
-(Accessories, Multimedia, System, then any other), shows the manifest's name
-and icon, and launches each through the process loader; executables without
-a manifest appear under *Programs* with a name derived from the file. Apps
-marked `desktop=1` also get a desktop shortcut (double-click or Enter opens
-it, right-click offers a menu). Right-clicking the wallpaper or an empty part
+The start menu groups installed applications with a `[desktop]` entry by
+category. `shortcut=1` also creates a desktop shortcut (double-click or
+Enter opens it, right-click offers a menu). CLI-only bundles stay out of
+the menu. Right-clicking the wallpaper or an empty part
 of the taskbar opens a desktop menu; right-clicking a taskbar button offers
 minimise/maximise/close, and a middle click closes it. Task Manager,
 Settings, About and System Information are single instance: launching them
@@ -245,7 +227,7 @@ button or a desktop icon shows a tooltip. Each window title bar and taskbar
 button shows the icon of the program that owns it; double-clicking a title
 bar maximises, and dragging a maximised window restores it.
 
-Task Manager (`/apps/gui/taskmgr.elf`) samples once a second: a minute of
+Task Manager (`org.ciel.taskmgr`) samples once a second: a minute of
 CPU and memory history, every process with its state, mapped user memory and
 CPU share, and *End task* (or `Delete`) for any other process. It reads
 `CIEL_SYS_PROCLIST`, `CIEL_SYS_LOADINFO` and ends tasks with
@@ -254,16 +236,16 @@ spends halted. Applications use `int 0x80` to open a window,
 submit bounded text-cell frames or tiled XRGB8888 surfaces, and block while
 awaiting keyboard/mouse/resize events. Terminal supports `ls`, `cd`, `pwd`,
 `cat`, `echo`, `touch`, `mkdir`,
-`rm`, `edit`, `view`, `play`, `run`, `clear` and `exit`. Explorer browses directories,
+`rm`, `which`, `refresh`, `run`, `clear` and `exit`. Installed manifests
+export `edit`, `view` and `play`. Explorer browses directories,
 previews text, opens `.bmp` in Image Viewer, `.wav` in Media Player and files
 in the editor with `E`. It now creates, renames, copies, moves and removes
 ramfs entries through bounded userspace calls. The editor supports
 multiline selection, a shared text clipboard, bounded undo/redo and saving
 with `Ctrl+S`. These are new userspace implementations, not old
 kernel-callback GUI apps.
-`run /apps/echo.elf` demonstrates interactive child I/O in the GUI;
-`run /apps/cat.elf /README.txt` displays child output, and Ctrl+C cancels
-`run /apps/spin.elf`. The child stdout queue blocks writers when full and
+`run echo` demonstrates interactive child I/O in the GUI; Ctrl+C cancels
+the foreground process. The child stdout queue blocks writers when full and
 wakes them when Terminal reads it, without busy-waiting in the kernel.
 Calculator handles bounded integer arithmetic; System Information reads
 system status through a validated syscall. Control Panel changes the
@@ -316,9 +298,9 @@ programs.
 
 ```
 about     beep      cat       cd        clear     cp        crash     date
-edit      exit      explorer  free      grep      head      help      history
+echo      exit      refresh   free      grep      head      help      history
 ls        mkdir     mv        pwd       reboot    rm        shutdown  sort
-stat      sysinfo   tail      touch     tree      uname     uptime    wc
+stat      sysinfo   tail      touch     tree      uname     uptime    wc    which
 ```
 
 `help` lists them with a one-line summary; `help <command>` shows the usage
@@ -343,12 +325,14 @@ line. The required set behaves as expected:
 | `doremi` | test AC'97 PCM output with a short melody |
 
 Extras: `tree`, `wc`, `head`, `tail`, `sort`, `stat`, `free`, `date`,
-`uptime`, `uname -a`, `sysinfo`, `history`, `edit <file>` and
-`explorer [dir]` (open a graphical window), `about`, `reboot`, `shutdown`,
+`uptime`, `uname -a`, `sysinfo`, `history`, `about`, `reboot`, `shutdown`,
 `exit`, and `crash` (deliberately faults the kernel to demonstrate the panic
 screen - see *Error handling*).
 
 ### Operators
+
+Pipelines and redirections operate on built-in streams, not the stdin and
+stdout of asynchronously launched processes.
 
 | Syntax | Meaning |
 |--------|---------|
@@ -365,10 +349,11 @@ Words honour `'single'` and `"double"` quotes and `\` escapes, and a leading
 `sammy`, whose home is `/users/sammy`). Error messages go to the terminal even inside a
 pipeline, so a mistake in the middle of a pipe is still visible.
 
-The example session from the project brief works verbatim:
+For example:
 
 ```sh
 echo hello
+cd ~/documents
 echo hello > greeting.txt
 cat greeting.txt
 cat greeting.txt | grep hell
@@ -384,133 +369,52 @@ rm archive.txt
 
 ## Filesystem
 
-Ciel uses one hierarchical namespace. The canonical top-level layout is:
+Ciel seeds a small ramfs tree. All writes are **session-only**. The names
+separate configuration, data intended to survive a reboot, caches and temporary files so
+applications need not change paths when persistence arrives.
 
-```
-/
-├── apps/                         # installed applications
-│   └── <app-name>/
-│       ├── <app-name>.elf        # main executable
-│       ├── assets/               # icons, fonts and other app data
-│       └── ...
-├── config/                       # system-wide configuration
-│   ├── <file>                    # configuration used by the system
-│   └── <app-name>/               # configuration owned by one app
-│       └── ...
-├── dev/                          # device nodes exposed by drivers
-├── drive/                        # mounted storage volumes
-│   └── <device-name>/            # for example, an attached disk or volume
-├── run/                          # volatile runtime state
-│   └── ...
-├── system/                       # immutable OS files
-│   ├── bin/                      # system utilities and core executables
-│   ├── lib/                      # trusted system libraries
-│   ├── drivers/                  # driver modules and metadata (future)
-│   └── ...
-├── tmp/                          # temporary, disposable files
-├── var/                          # mutable system-managed state
-│   ├── cache/                    # regenerable global cache
-│   ├── lib/                      # persistent app/service state
-│   └── log/                      # system and application logs
-├── users/                        # user homes and user-owned data
-│   └── <username>/
-│       ├── .apps/                # per-user app overrides and packages
-│       ├── .data/                # per-user mutable app state
-│       │   └── <app-name>/
-│       │       ├── config/
-│       │       ├── cache/
-│       │       ├── logs/
-│       │       ├── tmp/
-│       │       └── data/
-│       ├── documents/
-│       └── downloads/
-├── shared/                       # explicitly shared user data
-└── README.txt
-```
+| Location | Purpose |
+|---|---|
+| `/system` | Protected OS: `bin` utilities, `lib` official shared libraries, `docs` embedded help |
+| `/apps` | Managed global `.app` directories, read-only after boot |
+| `/config`, `/data` | Global settings and mutable state, including `apps/<id>` on demand |
+| `/users/<name>` | Home (`~`), currently `/users/sammy`: desktop, documents, downloads, pictures, music and videos |
+| `~/.apps`, `~/.bin` | Personal bundles and independent command executables |
+| `~/.config`, `~/.data`, `~/.cache` | Personal settings, data and regenerable cache, each with `apps/<id>` on demand |
+| `/shared` | Shared files |
+| `/volumes` | Read-only mounted filesystems; device names are not mount names |
+| `/run`, `/tmp` | Runtime state and scratch files respectively |
 
-### Path conventions
+There are no placeholder device or process filesystems. Devices remain
+kernel objects. The bootloader can skip the initrd on very small machines;
+`/system/docs` and the built-in text shell still work.
 
-* `/apps/<app-name>/` is the installed application package. The executable
-  that launches an app is conventionally
-  `/apps/<app-name>/<app-name>.elf`; assets and private libraries stay beside
-  it in directories such as `assets/` and `lib/`. This keeps installation,
-  discovery and removal simple and avoids a separate global `/bin`.
-* `/users/<username>/` is the home directory of that user. User documents,
-  downloads and mutable personal data belong there. A shell's `~` should
-  resolve to the logged-in user's directory, not to a global shared home.
-* `/config/` contains system-wide configuration that must survive
-  independently of an application executable. Application defaults live
-  below `/config/<app-name>/`; user-specific overrides live below
-  `~/.data/<app-name>/config/`.
-* `/system/` contains files supplied by the operating system. It is a
-  reserved, immutable tree at runtime: applications may read it but should
-  not modify or remove it. `/system/bin` and `/system/drivers` are reserved
-  for system utilities and future driver support.
-* `/dev/` is the device namespace. Entries represent devices or kernel
-  interfaces, while `/drive/` contains mounted filesystems backed by storage
-  devices. A device name under `/drive` is not required to match its `/dev`
-  node.
-* `/tmp/` is volatile scratch space. Programs must tolerate its contents
-  being removed between boots, and future cleanup may remove old entries
-  while the system is running.
-* `/run/` is reserved for live runtime state such as service metadata,
-  sockets and lock files. It is volatile and must not be used for documents
-  or configuration.
-* `/var/lib/` stores persistent mutable state that an application or service
-  needs to operate, but that is not itself user documents or configuration.
-  Examples include indexes, databases, queues and generated metadata.
-* `/var/cache/` stores regenerable global data. Deleting it must not make the
-  system or an application unusable.
-* `/var/log/` stores system-wide and application logs. Logs do not belong in
-  `/apps/<app-name>/`, because an app installation should remain replaceable
-  and easy to remove.
-* `/shared/` stores data deliberately exposed to multiple users. It is not a
-  general-purpose second home directory.
+### Applications and commands
 
-User-specific application state is grouped below the user's home instead of
-adding a separate global root for every kind of data:
+A bundle is a directory such as `/apps/editor.app/` with a text `manifest`
+and `main.elf`. The permanent ID (`org.ciel.editor`) is independent of both
+the physical folder and the visible name. Only add `bin/`, `lib/`,
+`assets/` or `locales/` when used. Files shows an installed bundle as one
+entry with its manifest icon and name. Double-click launches its graphical
+entry; Ctrl+Enter opens the folder. Ctrl+H toggles hidden files.
 
-* `~/.apps/<app-name>/` contains user-installed packages, overrides, plugins
-  and optional user resources. It must not silently replace system
-  executables or trusted libraries.
-* `~/.data/<app-name>/config/` contains per-user configuration and overrides.
-* `~/.data/<app-name>/cache/` contains per-user regenerable cache.
-* `~/.data/<app-name>/logs/` contains logs visible only to that user.
-* `~/.data/<app-name>/tmp/` contains user-scoped temporary files.
-* `~/.data/<app-name>/data/` contains persistent user-owned application data.
+Global bundles come from the OS image. To install a personal bundle,
+copy it into `~/.apps` and run `refresh`. Do the same after removal or
+changes. Personal software cannot claim an official `org.ciel.*` identity
+or override an installed global ID. This is not a user authentication system.
 
-There is deliberately no `/libraries` or `~/.libraries`. System libraries
-belong in `/system/lib/`, while private libraries and assets belong inside
-`/apps/<app-name>/` (for example `lib/` and `assets/`). User overrides may
-provide resources through `~/.apps/<app-name>/`, but executable and library
-search paths must be explicit rather than implicitly searching every user
-directory.
+Both shells check their built-ins first. Use a slash for an explicit path
+(`./tool`, `../program.elf` or `/volumes/Storage/tool.elf`). Bare external
+names search protected `/system/bin`, then `~/.bin`, then personal and
+global `[commands]` exports, in that order. For competing exports within
+one scope the smallest ID in lexical order wins. File lookup tries the
+exact name and then `.elf`. `which` reports the result; `run` bypasses
+built-ins. The current directory is **not** implicitly on the search path.
 
-The intended precedence is user overrides from `~/.apps/<app-name>/` and
-`~/.data/<app-name>/config/`, then installed app files from
-`/apps/<app-name>/`, then system defaults from `/config/<app-name>/` and
-`/system/`. Application data, configuration, cache, logs and temporary files
-remain separate concerns inside one per-app data root. If a future feature
-needs a new top-level directory, it should be reserved here first instead of
-inventing another application-specific root.
-
-Names are lowercase, use ASCII letters, digits, `-` and `_`, and application
-names are stable identifiers rather than display titles. Paths always use `/`,
-are case-sensitive, collapse repeated separators and `.`/`..`, and never
-allow `..` to escape the root. Applications should construct paths from the
-well-known directories above instead of hard-coding another private root.
-
-The current prototype creates the conventional directory tree in memory and
-initializes the default user as `sammy`. It still has no user database or
-permission enforcement. ATA disks with a supported filesystem are imported
-into `/drive`; unsupported or unformatted disks are ignored.
-
-Directories, regular files with real byte content, absolute and relative
-paths, `.` and `..`, creation, reading, writing, appending, copying (deep for
-directories), moving, renaming and deletion are supported. Files grow
-geometrically on the kernel heap. The base tree lives for one boot session;
-the current imported FAT16/FAT32 volumes are read-only from the VFS
-perspective; the in-memory filesystem remains writable for the session.
+See [Building Ciel programs](docs/programs.md) for INI syntax, installation,
+private libraries, resources, and the libciel API. The directory tree and
+mutable files live in RAM for one boot. A running bundle cannot be modified,
+renamed or removed until its last process exits.
 
 ### Storage
 
@@ -518,7 +422,7 @@ Ciel currently supports several block transports. ATA PIO is the simplest
 legacy path and uses polling with 28-bit LBA over 512-byte sectors. VirtIO-blk
 is available for virtual machines, and USB Mass Storage uses a polling UHCI
 host controller plus BOT/SCSI. All of them feed the same partition and
-filesystem layers and mount supported volumes below `/drive/`.
+filesystem layers and mount supported volumes below `/volumes/`.
 
 For example, a QEMU disk can be prepared and attached with:
 
@@ -535,10 +439,10 @@ the VFS exposes mounted trees. MBR partition discovery, FAT16 and FAT32 are
 supported. NTFS, USB host controllers other than UHCI, and filesystem writes
 are future work.
 
-Every application holds *paths*, not node pointers, and re-resolves them, so
-deleting a directory from one window cannot leave another window pointing at
-freed memory: a terminal standing in a deleted directory quietly falls back
-to the nearest surviving ancestor.
+Mounted volumes use the FAT label when valid. A missing or invalid label
+falls back to `Storage`; fallback names and duplicates can include a FAT
+serial or MBR-derived suffix, then a number if still necessary. Mount paths
+are not stable device identifiers. Files lists mounts dynamically.
 
 ## Architecture
 
@@ -551,13 +455,13 @@ to the nearest surviving ancestor.
 | Devices | `kernel/drivers/<class>/` | drivers grouped by device class (`bus`, `block`, `net`, `usb`, `input`, `video`, `audio`, `char`): COM1 serial log, VGA text console, PCI enumeration, Bochs DISPI mode setting, PS/2 keyboard, PS/2 mouse with IntelliMouse wheel support |
 | Graphics | `kernel/gfx/` | double-buffered framebuffer with multi-region dirty upload, rectangles, lines, gradients, alpha blending, clipping stack, 8x16 bitmap font |
 | Filesystem | `kernel/fs/` | node tree, path resolution, textual path helpers |
-| Shell | `system/shell/` | byte streams, tokeniser/parser, execution engine, 32 built-ins |
+| Shell | `system/shell/` | byte streams, tokeniser/parser, execution engine, built-ins and catalog lookup |
 | Networking | `kernel/net/` | Ethernet, ARP, IPv4, ICMP, UDP, DHCP, DNS, TCP/HTTP and async jobs |
 | Libraries | `libraries/libc/`, `libraries/libciel/` | Freestanding C routines and Ciel syscall wrappers |
 | Graphics libraries | `libraries/libgfx/`, `libraries/libui/` | Tile drawing, icons, text UI and widgets for ring 3 |
 | Media libraries | `libraries/libimage/`, `libraries/libaudio/` | Shared BMP and WAV decoders for ring 3 |
 | Desktop | `desktop/` | Window manager, decorations, launcher, taskbar, menus and event loop |
-| Applications | `apps/<id>/` | One ELF32 program and menu manifest per directory |
+| Applications | `apps/<dir>/` | Source and INI manifest for each bundle |
 | SDK | `sdk/` | Shared ABI, startup code, linker scripts and examples |
 
 User programs include headers from `sdk/include/uapi/` and the libraries'
@@ -668,7 +572,7 @@ polling-oriented kernel service rather than a userspace socket subsystem.
 
 **Application isolation.** The build packages the ELF programs, manifests,
 shared libraries and sample media listed in the build rules. The kernel
-exposes the archive under `/apps`. Both the desktop and the text shell use
+imports the archive at `/`. Both the desktop and the text shell use
 `kernel/proc/process.c` to validate each ELF, allocate a private address
 space and enter ring 3. The old fixed-slot loader and its ABI are archived
 under the `legacy-native-apps` tag.
@@ -680,7 +584,7 @@ through copied pixel tiles; no pointer to app code enters the compositor.
 Filesystem calls use file
 descriptors and path-based metadata. Writes are limited to
 64 KiB per file, the installed `/apps` tree is read-only to userspace,
-as are `/system` and read-only `/drive` mounts,
+as are `/system` and `/volumes`,
 and persistent disk writes, pipes and PTYs are not yet implemented.
 `ciel_rename()` (also moves paths) and `ciel_copy()` reject an existing
 target instead of replacing it; copying is bounded to 128 nodes, 16
@@ -700,14 +604,15 @@ Library code can call into another `.so` and use its own private
 mutable state.
 Image Viewer and Media Player use `libcielbmp.so` and `libcielwav.so`
 for their userspace decoders. Programs can also call `ciel_dlopen()` and
-`ciel_dlsym()` with a library basename from `/apps/lib`. Up to twelve
+`ciel_dlsym()`. Reserved OS names resolve only in `/system/lib`; other names
+search the bundle's `lib/` first, then `/system/lib`. Up to twelve
 shared objects receive page-aligned regions sized to their ELF load
 segments inside the 4 MiB i386 user address space. There is no 64 KiB
 per-library limit; the shared objects together must fit between the
 executable and user stack/TLS. The kernel caches their read-only pages
 once, maps those physical frames into each process as read-only, and
-allocates writable data pages privately. The bounded cache remains in
-RAM until reboot; on a system without an initrd, no objects are loaded.
+allocates writable data pages privately. Cache entries identify a backing
+file, so different installations can use the same library basename.
 QEMU tests cover loading a library larger than 64 KiB at 8 MiB,
 private state across processes, dependency resolution, rejection of
 malformed relocation targets and missing dependencies, invalid GNU hash
@@ -718,8 +623,8 @@ userspace startup or `ciel_dlopen()` wrapper, never inside the kernel.
 `ciel_dlclose()` releases a process's private library pages when neither
 an open handle nor a dependency needs them; reopening the library creates
 fresh writable state and runs its constructors again. Outstanding function
-pointers must not be called after the final close. The read-only code cache
-remains pinned globally for reuse. `DT_FINI` and `DT_FINI_ARRAY` destructors
+pointers must not be called after the final close. Unused archive-backed
+code can be reused or evicted. `DT_FINI` and `DT_FINI_ARRAY` destructors
 run in reverse dependency order in ring 3 on a clean return from `main`,
 `ciel_exit()` or `ciel_dlclose()`. A kill or fault releases resources
 without running untrusted cleanup code.
@@ -788,10 +693,11 @@ make -j16
 python3 tests/qemu/qemu_test.py --iso build/ciel.iso --mem 8
 ```
 
-The test opens Terminal by keyboard, checks GUI handle and surface
-isolation, drains a large child write and starts WAV playback. It observes
-process exits and device events on the serial port. Use `make run` to
-inspect layout, pointer interaction and rendering.
+The production scenario opens Terminal by keyboard and starts WAV playback.
+`make check` also uses `build/ciel-test.iso` with `--probes` for GUI handle
+and surface isolation and a large child write. Tests observe process exits
+and device events on the serial port. Use `make run` to inspect layout,
+pointer interaction and rendering.
 
 ## Known limitations
 

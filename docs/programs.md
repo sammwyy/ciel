@@ -13,39 +13,130 @@ headers even when they share names such as `<ciel/desktop.h>`.
 
 | Source | Build output | Path inside Ciel |
 |---|---|---|
-| `apps/<id>/main.c` | `build/ramfs/gui/<id>.elf` | `/apps/gui/<id>.elf` |
-| `apps/<id>/manifest.app` | `build/ramfs/gui/<id>.app` | `/apps/gui/<id>.app` |
-| `system/coreutils/cat.c` | `build/ramfs/cat.elf` | `/apps/cat.elf` |
-| `sdk/examples/hello.c` | `build/ramfs/hello.elf` | `/apps/hello.elf` |
-| `libraries/libimage/bmp.c` | `build/ramfs/lib/libcielbmp.so` | `/apps/lib/libcielbmp.so` |
-| `tests/userspace/fdtest.c` | `build/ramfs/fdtest.elf` | `/apps/fdtest.elf` |
+| `apps/editor/main.c` | `build/ramfs/apps/editor.app/main.elf` | `/apps/editor.app/main.elf` |
+| `apps/editor/manifest` | `build/ramfs/apps/editor.app/manifest` | `/apps/editor.app/manifest` |
+| `system/coreutils/cat.c` | `build/ramfs/system/bin/cat.elf` | `/system/bin/cat.elf` |
+| `libraries/libimage/bmp.c` | `build/ramfs/system/lib/libcielbmp.so` | `/system/lib/libcielbmp.so` |
+| `sdk/examples/hello.c` | `build/ramfs/tests/hello.elf` | `/tests/hello.elf` (test only) |
 
-The initrd uses an explicit file list. Removing a program from its list
-also removes it from the next archive, even if its old binary is still in
-the build directory. The regular ISO includes the QEMU probes and loader
-fixtures. They have no start-menu entries.
+`make` and `make run` use `build/ciel.iso`. `make build/ciel-test.iso` adds
+the kernel self-test and `/tests` (probes, SDK examples and fixture libraries).
+Both archives use explicit member lists, never a recursive copy of staging.
 
-## Add a GUI application
+## Bundle layout and installation
 
-1. Create `apps/<id>/main.c`. Start with [About](../apps/about/main.c) for
-   a graphical widget view or [Terminal](../apps/terminal/main.c) for a
-   text-cell window. The existing Settings application uses `control_panel`
-   as its ID.
-2. Put `manifest.app` beside the source. Use a resource name from
-   [the icon list](../desktop/icons.h). Add `desktop=1` for a shortcut.
-3. Add the ID to `GUI_APPS` in [sdk/programs.mk](../sdk/programs.mk).
-   Both the executable and manifest follow from this list.
-4. Run `make -j16` and `python3 tests/qemu/isolation_image_test.py`.
-   Exercise the window under QEMU with 8 MiB of RAM.
+A `.app` is a real directory. A simple application needs only `manifest`
+and `main.elf`. Additional executables can go in `bin/`, private libraries
+in `lib/`, original resources in `assets/` and translations in `locales/`.
+There is no required main executable when all entries point elsewhere.
 
-A minimal manifest looks like this.
+For the global image, create `apps/<dir>/main.c` and `apps/<dir>/manifest`.
+[The build](../sdk/programs.mk) discovers manifests and stages both files
+in `/apps/<dir>.app`. Start with [About](../apps/about/main.c) for widgets
+or [Terminal](../apps/terminal/main.c) for text cells. For additional files,
+add build rules for their paths under `$(STAGE)/apps/<dir>.app/` and include
+the outputs in `RAMFS_FILES`, as for the media samples. Installing globally
+requires building the image; ordinary clients cannot write `/apps`.
+
+For a personal install, copy the complete directory into `~/.apps/` in
+Ciel, then run `refresh` in either shell or call `ciel_app_refresh()`.
+Repeat after a change or removal. Close running instances before changing
+their bundle. Files shows hidden entries with Ctrl+H; Ctrl+Enter inspects
+a bundle. This is a session install: ramfs does not survive a reboot.
+
+## Manifest
+
+Example `notes.app/manifest` with a graphical entry and two names for a tool:
 
 ```ini
+[app]
+id=org.example.notes
 name=Notes
-category=Accessories
-icon=editor
+version=1.0.0
 summary=Write a short note
+
+[desktop]
+exec=main.elf
+category=Accessories
+icon=system:editor
+shortcut=1
+
+[commands]
+notes=main.elf
+format-notes=bin/format.elf
+fmt-notes=bin/format.elf
 ```
+
+Use exact `key=value` lines (LF or CRLF, at most 4096 bytes per manifest).
+Blank lines and lines starting with `;` or `#` are ignored. Sections and
+keys cannot repeat. Unknown keys, malformed entries and missing targets
+exclude the whole bundle.
+
+- `[app]` requires `id`, `name` and `version`; `summary` is optional. Use a
+  lowercase dotted ID, independent of the visible name and directory. Each
+  component starts with an ASCII letter or digit and also permits `-` and `_`.
+  `org.ciel.*` is reserved for global software. A global ID takes precedence
+  over the same personal ID; duplicate IDs in one scope are excluded.
+- `[desktop]` requires `exec`. Without it the bundle has no graphical entry.
+  `category` defaults to Programs; `shortcut=1` requests a desktop icon.
+  Use `system:<name>` from [the atlas](../desktop/icons.h) or a relative
+  path to a square, uncompressed, bottom-up 24/32-bit BMP up to 64x64.
+- `[commands]` maps names to executables. Names are case-sensitive, start
+  with a letter or digit and may include `-`, `_`, `+` and dotted components.
+  Every bundle must have a desktop entry, commands, or both.
+- Internal paths are relative, with no empty, `.` or `..` components,
+  backslashes or colons. Declared executables must be `.elf` files with
+  supported ELF32 headers. The full loader checks segments at execution.
+
+## Resolution and process context
+
+Both shells check their own built-ins first. A slash selects an explicit
+absolute or relative path, e.g. `./tool`, `../bin/tool.elf` or
+`/volumes/Storage/tool.elf`. Otherwise look in this order:
+
+1. `/system/bin` (protected utilities).
+2. `~/.bin` (standalone personal executables).
+3. Personal command exports.
+4. Global command exports.
+
+File lookup tries the exact name and then `.elf`. A tie between exports
+in one scope goes to the lexicographically smallest ID. No implicit current
+directory search or per-app PATH entries. Use `which NAME` for the shell's
+answer; `run NAME` bypasses built-ins. A standalone executable needs no
+manifest. `cd` changes the working directory inherited by child processes.
+
+Use `<ciel/api.h>` with the constants in [apps.h](../sdk/include/uapi/ciel/apps.h).
+Paths hold up to 511 bytes plus NUL, individual names 63 plus NUL. Path
+queries return zero on success and fail rather than truncate.
+
+```c
+char path[CIEL_PATH_MAX];
+if (ciel_path(CIEL_APP_BUNDLE, "assets/start.txt", path, sizeof(path)) == 0) {
+    int fd = ciel_open(path);
+    if (fd >= 0)
+        ciel_close(fd);
+}
+```
+
+- `ciel_path(kind, NULL, out, capacity)` returns a known directory, e.g.
+  `CIEL_PATH_HOME`, `CIEL_PATH_DOCUMENTS`, `CIEL_PATH_DOWNLOADS`,
+  `CIEL_PATH_TEMP` or `CIEL_PATH_VOLUMES`. Pass a relative member instead
+  of `NULL` to append it. `CIEL_PATH_CWD` accepts ordinary paths including
+  `..` and absolute paths. `ciel_chdir` changes the process directory.
+- `CIEL_APP_ID` and `CIEL_APP_BUNDLE` come from the resolved executable,
+  never `argv[0]`. They are unavailable outside registered bundles.
+- `CIEL_APP_CONFIG`, `CIEL_APP_DATA` and `CIEL_APP_CACHE` create the
+  directory `apps/<id>` under `~/.config`, `~/.data` and `~/.cache`
+  respectively. `CIEL_APP_GLOBAL_CONFIG` and `CIEL_APP_GLOBAL_DATA` do
+  the same under `/config` and `/data`. The optional member is not created.
+  The ID keeps state independent of installation location; these paths
+  are conventions, not access-control boundaries.
+- `ciel_app_info(id_or_absolute_bundle, &info)` returns metadata including
+  installation scope, GUI availability and an icon key for `ciel_canvas_icon`.
+  `ciel_app_launch(id, optional_argument)` starts the graphical entry.
+- `ciel_command_resolve(name, out, capacity)` queries external commands.
+  `ciel_spawn(name_or_path, argc, argv)` resolves and starts one; both
+  launch calls return a PID or `-1`. Use `ciel_wait` to collect a child.
 
 ## Link libraries
 
@@ -64,8 +155,12 @@ Fetch icons through `ciel_canvas_icon` so the kernel keeps the only atlas.
 Shared libraries are declared in [libraries/libraries.mk](../libraries/libraries.mk).
 Declare the required shared object as a prerequisite of its executable
 in `sdk/programs.mk`, as Image Viewer does for `libcielbmp.so`. The
-linker records the library's SONAME. The process loader resolves it from
-`/apps/lib/`.
+linker records the library's SONAME. `DT_NEEDED` and `ciel_dlopen` accept
+library basenames, not paths. `libc.so`, `libciel.so`, `libcielbmp.so` and
+`libcielwav.so` resolve only from `/system/lib`. Other dependencies search
+the owning bundle's `lib/` first and then `/system/lib`, never the working
+directory. Two bundles can supply different files with the same SONAME.
+Only test executables directly under `/tests` use `/tests/lib`.
 
 ## Test a change
 

@@ -9,10 +9,14 @@ Desktop
 
 Terminal
   help             list every built-in command
-  Up / Down        walk through the command history
+  which NAME       show a built-in or resolved executable
+  refresh          reload global and personal application manifests
+  ./program.elf    start a local program
 
 File Explorer
   Enter            open the selected entry
+  Ctrl+Enter       inspect a bundle
+  Ctrl+H           toggle hidden folders such as .apps
   Backspace        go to the parent directory
   F2 rename, F5 refresh, Delete remove
   Ctrl+C copy, Ctrl+V paste, Ctrl+N new folder, Ctrl+T new file
