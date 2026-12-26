@@ -183,12 +183,16 @@ int channel_transfer(file_t *f, void *buf, unsigned n, bool write, uint32_t grou
         if (ch->closed)
             return CIEL_BROKEN_PIPE;
         unsigned i = 0;
-        for (; i < n && ch->in->count < sizeof(ch->in->bytes); i++)
-            channel_input(ch, ((char *)buf)[i]);
+        for (; i < n; i++) {
+            char c = ((char *)buf)[i];
+            if (ch->in->count == sizeof(ch->in->bytes) && c != 3 && c != 26)
+                break;
+            channel_input(ch, c);
+        }
         return i ? (int)i : CIEL_AGAIN;
     }
     bool input = kind == SLAVE || kind == VGA;
-    if (input && group != ch->foreground)
+    if (input && ch->session && group != ch->foreground && !ch->closed)
         return CIEL_AGAIN;
     ring_t *q = input ? ch->in : ch->out;
     if (!q)
@@ -201,9 +205,17 @@ int channel_transfer(file_t *f, void *buf, unsigned n, bool write, uint32_t grou
         }
         return ch->closed ? 0 : CIEL_AGAIN;
     }
-    n = pop(q, buf, MIN(n, available));
+    bool full = q->count == sizeof(q->bytes);
+    n = MIN(n, available);
+    if (input && !ch->raw)
+        for (unsigned i = 0; i < n; i++)
+            if (q->bytes[(q->head + i) % sizeof(q->bytes)] == '\n') {
+                n = i + 1;
+                break;
+            }
+    n = pop(q, buf, n);
     process_channel_wake(ch);
-    if (input && ch->master)
+    if (input && full && ch->master)
         desktop_pty_ready(ch->master);
     return n;
 }

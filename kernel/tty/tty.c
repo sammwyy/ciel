@@ -126,7 +126,9 @@ bool tty_step(void *context)
     key_event_t key;
     while (keyboard_poll(&key)) {
         char c = key.ch;
-        if (key.code && key.code <= 31)
+        if (key.code == KEY_DELETE)
+            c = 4;
+        else if (key.code && key.code <= 31)
             c = key.code;
         if ((key.mods & KMOD_CTRL) && (c | 32) >= 'a' && (c | 32) <= 'z')
             c &= 31;

@@ -501,6 +501,14 @@ int process_transfer(regs_t *frame)
 
 int process_tty(int fd, unsigned op, unsigned value)
 {
+    if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED) {
+        for (unsigned i = 0; running->session && i < PROCESS_MAX; i++) {
+            process_t *owner = processes + i;
+            if (owner->pid == running->session && owner->control &&
+                descriptor(fd) == owner->control && running->group != owner->foreground)
+                return -1;
+        }
+    }
     return channel_control(descriptor(fd), op, value);
 }
 
@@ -523,7 +531,7 @@ void process_console_key(unsigned pid, char c)
 void process_hangup(unsigned session)
 {
     for (unsigned i = 0; session && i < PROCESS_MAX; i++)
-        if (processes[i].session == session)
+        if (processes[i].session == session && processes[i].state != PROCESS_EXITED)
             processes[i].hungup = true;
 }
 
@@ -571,6 +579,15 @@ int process_job(unsigned op, unsigned id)
     if (op == CIEL_JOB_KILL) {
         process_t *p = live(id);
         return p && p->session == s->pid && p != s && process_kill(id) ? 0 : -1;
+    }
+    if (op == CIEL_JOB_REAP) {
+        for (unsigned i = 0; i < PROCESS_MAX; i++) {
+            process_t *p = processes + i;
+            if (p->pid == id && p->state == PROCESS_EXITED && p->session == s->pid &&
+                !p->parent_pid)
+                return process_reap(id, NULL) ? 0 : -1;
+        }
+        return -1;
     }
     if (op > CIEL_JOB_STOP)
         return -1;
@@ -815,10 +832,10 @@ const char *process_missing(void)
     return running ? running->libraries->child_missing : shell_missing;
 }
 
-static bool inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io)
+static bool inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io, bool separate)
 {
-    if (!parent) {
-        p->files[0] = channel_console(vga_text_active());
+    if (!parent || separate) {
+        p->files[0] = channel_console(!parent && vga_text_active());
         p->files[1] = file_share(p->files[0]);
         p->files[2] = file_share(p->files[0]);
         return p->files[0] != NULL;
@@ -852,7 +869,7 @@ static bool inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io)
 
 static int spawn_image(fs_node_t *file, const char *cwd, int argc,
                        const char *const argv[], const app_entry_t *app, bool graphical,
-                       const ciel_spawn_io_t *io)
+                       const ciel_spawn_io_t *io, bool separate)
 {
     process_t *parent = running;
     process_t *p = NULL;
@@ -883,7 +900,7 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
         release_process(p);
         return -1;
     }
-    if (!inherit(p, parent, io) || (strcmp(cwd, "/") && !(p->cwd = kstrdup(cwd)))) {
+    if (!inherit(p, parent, io, separate) || (strcmp(cwd, "/") && !(p->cwd = kstrdup(cwd)))) {
         release_process(p);
         return -1;
     }
@@ -1001,13 +1018,8 @@ static int reactivate(process_t *p, const app_entry_t *app, const char *cwd,
     return CIEL_APP_ACTIVATED;
 }
 
-int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const argv[])
-{
-    return process_spawn_io(file, cwd, argc, argv, NULL);
-}
-
-int process_spawn_io(fs_node_t *file, const char *cwd, int argc, const char *const argv[],
-                     const ciel_spawn_io_t *io)
+static int start(fs_node_t *file, const char *cwd, int argc, const char *const argv[],
+                 const ciel_spawn_io_t *io, bool separate)
 {
     if (!file || file->type != FS_FILE || !fs_size(file) ||
         argc < 1 || argc > 16 || !argv || thread_current() ||
@@ -1034,10 +1046,21 @@ int process_spawn_io(fs_node_t *file, const char *cwd, int argc, const char *con
     }
     fs_hold(file);
     file->pins++;
-    int pid = spawn_image(file, cwd, argc, argv, app, graphical, io);
+    int pid = spawn_image(file, cwd, argc, argv, app, graphical, io, separate);
     file->pins--;
     fs_drop(file);
     return pid;
+}
+
+int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const argv[])
+{
+    return start(file, cwd, argc, argv, NULL, false);
+}
+
+int process_spawn_io(fs_node_t *file, const char *cwd, int argc, const char *const argv[],
+                     const ciel_spawn_io_t *io)
+{
+    return start(file, cwd, argc, argv, io, false);
 }
 
 int process_launch(const char *id, const char *cwd, const char *argument)
@@ -1053,7 +1076,9 @@ int process_launch(const char *id, const char *cwd, const char *argument)
     fs_node_t *file = catalog_desktop(app);
     if (!file)
         return catalog_available(app) ? CIEL_APP_ELF : CIEL_APP_FAILED;
-    int result = process_spawn(file, cwd, argument ? 2 : 1, argv);
+    /* Opening a document is not a terminal job. Keep wait ownership, but
+     * don't retain a pipe writer or discard the editor on PTY hangup. */
+    int result = start(file, cwd, argument ? 2 : 1, argv, NULL, true);
     return result == -1 ? CIEL_APP_FAILED : result;
 }
 
@@ -1181,7 +1206,7 @@ void process_schedule(void)
         return;
     network_wake();
     for (unsigned i = 0; i < PROCESS_MAX; i++)
-        if (processes[i].hungup)
+        if (processes[i].hungup && processes[i].state != PROCESS_EXITED)
             process_kill(processes[i].pid);
     process_t *p = NULL;
     for (size_t i = 0; i < PROCESS_MAX; i++) {
