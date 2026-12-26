@@ -8,10 +8,7 @@ TEST_STAGE := $(STAGE)/tests
 TEST_LIB := $(TEST_STAGE)/lib
 CRT := $(USER_OBJ)/sdk/crt/$(ARCH)/crt0.o
 USER_SCRIPT := sdk/linker/$(ARCH).ld
-STATIC_SCRIPT := $(BUILD)/static.ld
-$(STATIC_SCRIPT): $(USER_SCRIPT) sdk/programs.mk
-	@mkdir -p $(@D)
-	sed '/dynamic PT_DYNAMIC/d; /[.]dynamic :/d' $< > $@
+STATIC_SCRIPT := sdk/linker/static-$(ARCH).ld
 USER_CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -fno-stack-protector -fno-asynchronous-unwind-tables \
                -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
@@ -19,6 +16,14 @@ USER_CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -Ilibraries/libgfx/include -Ilibraries/libui/include \
                -Ilibraries/libimage/include -Ilibraries/libaudio/include -Ilibraries/media/include
 USER_LDFLAGS := -m elf_i386 -nostdlib -z noexecstack --build-id=none
+ifeq ($(PROFILE),debug)
+USER_CFLAGS += -g -Og
+define save_debug
+	@mkdir -p $(BUILD)/symbols/$(@D:$(STAGE)/%=%)
+	$(OBJCOPY) --only-keep-debug $@ $(BUILD)/symbols/$(@:$(STAGE)/%=%).debug
+	$(OBJCOPY) --strip-debug $@
+endef
+endif
 USER_RULES := sdk/programs.mk libraries/libraries.mk tests/userspace/probes.mk
 
 $(CRT): sdk/crt/$(ARCH)/crt0.S sdk/programs.mk
@@ -69,6 +74,7 @@ $(PROGRAMS): $(USER_SCRIPT) $(STATIC_SCRIPT) $(USER_RULES)
 		$(if $(shared_inputs),-z now --no-dynamic-linker --hash-style=$(HASH_STYLE) -rpath-link $(dir $(firstword $(shared_inputs)))) \
 		$(filter $(CRT),$^) $(filter-out $(CRT),$(filter %.o,$^)) \
 		$(filter %.a,$^) $(shared_inputs)
+	$(save_debug)
 
 HASH_STYLE := gnu
 $(SHARED_LIBS): $(USER_RULES)
@@ -76,6 +82,7 @@ $(SHARED_LIBS): $(USER_RULES)
 	$(LD) $(USER_LDFLAGS) -shared -z now -z defs --hash-style=$(HASH_STYLE) \
 		-soname $(@F) $(addprefix --version-script=,$(filter %.map,$^)) \
 		-o $@ $(filter %.o,$^) $(shared_inputs)
+	$(save_debug)
 
 .PHONY: programs
 programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk

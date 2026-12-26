@@ -148,17 +148,6 @@ static void boot_warn(const char *message)
     klog("[boot] WARN %s\n", message);
 }
 
-/* Reserve bootloader payloads before the heap acquires its first frame. */
-static void reserve_initrd(const boot_info_t *info)
-{
-    if (info->initrd_end > info->initrd_start) {
-        klog("[boot] ramfs module 0x%08x..0x%08x\n",
-             info->initrd_start, info->initrd_end);
-        pmm_reserve_range(info->initrd_start,
-                          info->initrd_end - info->initrd_start);
-    }
-}
-
 void kmain(uint32_t magic, uint32_t info_addr)
 {
     const boot_info_t *info = (const boot_info_t *)(uintptr_t)info_addr;
@@ -174,7 +163,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
     if (magic != CIEL_BOOT_MAGIC || !info ||
         info->size != sizeof(*info) ||
         info->version != CIEL_BOOT_VERSION ||
-        info->command_line[127] || info->memory_count > BOOT_MEMORY_ENTRIES) {
+        info->command_line[127] || info->memory_count > BOOT_MEMORY_ENTRIES ||
+        info->initrd_start || info->initrd_end) {
         boot_fail("boot: invalid handoff 0x%08x", magic);
         panic("invalid boot information");
     }
@@ -207,7 +197,6 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
     /* Memory */
     pmm_init(info);
-    reserve_initrd(info);
     heap_init();
     async_init();
     bus_init();
@@ -284,8 +273,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     fs_result_t root_status = storage_root(boot_cmdline, testing);
     if (root_status)
         boot_fail("root: %s (%s)", fs_strerror(root_status), boot_cmdline);
-    boot_note("initrd: %u bytes reserved, 0 retained files, 0 pages released",
-              info->initrd_end - info->initrd_start);
+    boot_note("initrd: 0 bytes reserved, 0 retained files, 0 pages released");
     fs_seal();
 #ifndef CIEL_BUILTIN_NIC
     if (!root_status)
@@ -370,7 +358,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
     /* Desktop */
     desktop_start();
-    klog("[mem ] desktop: %u KiB free\n", (unsigned)(pmm_free_bytes() / 1024));
+    klog("[mem ] desktop: %u KiB free, %u KiB peak\n",
+         (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
     kernel_loop_run(desktop_step, NULL);
 
     panic("desktop loop returned unexpectedly");

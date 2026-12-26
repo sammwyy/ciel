@@ -144,6 +144,8 @@ regs_t *isr_dispatch(regs_t *regs)
                 __asm__ volatile("movl %%cr2, %0" : "=r"(address));
                 if (!(regs->err_code & 1) && process_stack_fault(address, regs->useresp))
                     return regs;
+                if ((regs->err_code & 7) == 4)
+                    process_text_fault(regs, address);
                 klog("[proc] page fault at %08x ip=%08x sp=%08x\n",
                      address, regs->eip, regs->useresp);
             }

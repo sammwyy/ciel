@@ -59,18 +59,24 @@ INCLUDES := -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/
 # Freestanding 32-bit code: no libc, no SSE/MMX,
 # no PIC, and no stack protector.  -mgeneral-regs-only keeps the compiler
 # from using vector registers inside interrupt paths.
-CFLAGS := -m32 -std=gnu11 -O2 -g \
+CFLAGS := -m32 -std=gnu11 -Os -g -ffunction-sections -fdata-sections \
           -ffreestanding -fno-builtin -fno-stack-protector -fno-common \
           -fno-pic -fno-pie -fno-asynchronous-unwind-tables \
           -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mgeneral-regs-only \
           -Wall -Wextra -Wno-unused-parameter -Wno-address-of-packed-member \
           $(INCLUDES)
 ASFLAGS := -m32 -g -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include
+ifeq ($(ARCH),x86)
+CFLAGS += -DCIEL_DEMAND_TEXT
+endif
+ifeq ($(PROFILE),debug)
+CFLAGS += -Og -DCIEL_DEBUG
+endif
 ifeq ($(E1000),builtin)
 CFLAGS += -DCIEL_BUILTIN_NIC
 endif
 LDFLAGS := -m elf_i386 -T kernel/arch/$(ARCH)/linker.ld -nostdlib -z noexecstack \
-           --build-id=none
+           --build-id=none --gc-sections
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 
 # --- sources ----------------------------------------------------------
@@ -125,14 +131,15 @@ HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
 
 .PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
 
-all: $(ISO) $(BUILD)/compile_commands.json
+RUN_ISO := $(if $(filter test,$(PROFILE)),$(TEST_ISO),$(ISO))
+all: $(RUN_ISO) $(BUILD)/compile_commands.json
 
 resources: $(BUILD)/desktop/icons.S.o
 
 $(BUILD)/desktop/icons.S.o: resources/icons/atlas.bin
 
 # --- kernel -----------------------------------------------------------
-$(BUILD)/%.c.o: %.c
+$(BUILD)/%.c.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
@@ -140,7 +147,7 @@ $(BUILD)/%.S.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -MMD -MP -c $< -o $@
 
-$(BUILD)/kernel/main-test.c.o: kernel/main.c
+$(BUILD)/kernel/main-test.c.o: kernel/main.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -DCIEL_TEST -MMD -MP -c $< -o $@
 
@@ -168,10 +175,9 @@ $(DRIVER_INDEX): $(NIC_MODULE) tools/drivers.py
 	python3 tools/drivers.py $@ 8086:100e=$<
 endif
 
-$(BUILD)/generated/runtime.h: libraries/libraries.mk sdk/programs.mk
+$(BUILD)/generated/runtime.h: Makefile libraries/libraries.mk sdk/programs.mk
 	@mkdir -p $(@D)
-	printf '"%s",\n' libc libciel libdl libui libgfx libmath \
-		$(sort $(foreach name,$(notdir $(MEDIA_LIBS)),$(firstword $(subst .so, ,$(name))))) > $@
+	printf '"%s",\n' $(sort libdl libui libgfx $(addprefix lib,$(PUBLIC))) > $@
 $(BUILD)/kernel/proc/elf/cache.c.o: $(BUILD)/generated/runtime.h
 $(BUILD)/kernel/proc/elf/cache.c.o: CFLAGS += -I$(BUILD)/generated
 
@@ -197,7 +203,9 @@ $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
 
 # --- BIOS El Torito ISO ------------------------------------------------
-.PHONY: data-iso root-iso storage-test
+.PHONY: data-iso root-iso storage-test live-memory
+live-memory: $(TEST_ISO)
+	python3 tests/qemu/live_memory.py $(BUILD)
 data-iso root-iso: $(KERNEL) $(MEMBERS)
 	python3 boot/bios/build_image.py $^ boot/bios/loader.asm $(BUILD)/$@.img \
 	    --iso $(BUILD)/ciel-$(subst -iso,,$@).iso $(if $(filter data-iso,$@),--data-uuid "$(DATA_UUID)",--root "$(ROOT)")
@@ -207,31 +215,32 @@ $(ISO) $(TEST_ISO): boot/bios/loader.asm boot/bios/build_image.py Makefile
 	python3 boot/bios/build_image.py $(filter %.elf %.list,$^) boot/bios/loader.asm $(@:.iso=-boot.img) --iso $@
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 
-iso: $(ISO)
+iso: $(RUN_ISO)
 
 # --- editor support ---------------------------------------------------
 $(BUILD)/compile_commands.json: tools/compile_commands.py Makefile $(USER_RULES) \
                                kernel/arch/$(ARCH)/drivers.mk $(SRCS_C) $(HOST_SRCS) \
-                               | $(ISO)
+                               | $(RUN_ISO)
 	python3 $< $(MAKE_COMMAND) ARCH=$(ARCH) BUILD=$(BUILD) CC="$(CC)" kernel programs $(HOST_BIN) > $@.tmp
 	mv $@.tmp $@
 
 # --- running ----------------------------------------------------------
-run: $(ISO)
+run run-serial run-headless runvnc vncweb: export ISO := $(RUN_ISO)
+run: $(RUN_ISO)
 	tools/run.sh
 
-run-serial: $(ISO)
+run-serial: $(RUN_ISO)
 	tools/run.sh --serial-stdio
 
-run-headless: $(ISO)
+run-headless: $(RUN_ISO)
 	tools/run.sh --headless
 
 # Serve the display over VNC instead of opening a local window (VNC := address)
-runvnc: $(ISO)
+runvnc: $(RUN_ISO)
 	tools/run.sh --vnc
 
 # Serve password-protected VNC over HTTP/WebSocket on all interfaces (default :6080)
-vncweb: $(ISO)
+vncweb: $(RUN_ISO)
 	python3 tools/vncweb.py
 
 usb-image:

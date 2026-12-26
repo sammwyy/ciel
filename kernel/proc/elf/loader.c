@@ -3,6 +3,7 @@
 #include <ciel/kernel.h>
 #include <ciel/string.h>
 #ifndef CIEL_HOST
+#include <ciel/storage.h>
 #include <ciel/user_vm.h>
 #endif
 
@@ -12,8 +13,10 @@
 #define ET_EXEC     2
 #define EM_386      3
 #define PT_LOAD     1
+#define PT_DYNAMIC  2
 #define PF_X        1u
 #define PF_W        2u
+#define PF_CIEL_TEXT 0x10000000u
 
 typedef struct PACKED {
     uint8_t  e_ident[EI_NIDENT];
@@ -140,7 +143,7 @@ bool elf_load(const void *image, size_t image_size, uintptr_t region_base,
 }
 
 #ifndef CIEL_HOST
-bool elf_user_load(const fs_node_t *file, elf_program_t *program,
+bool elf_user_load(fs_node_t *file, elf_program_t *program, elf_backing_t *backing,
                    bool (*map)(void *ctx, uintptr_t page), void *ctx,
                    void (*protect)(void *ctx, uintptr_t page),
                    void **entry_out)
@@ -162,8 +165,12 @@ bool elf_user_load(const fs_node_t *file, elf_program_t *program,
     ehdr->e_phoff = sizeof(*ehdr);
     const elf32_phdr_t *phdrs = (const elf32_phdr_t *)program->segments;
     bool executable_entry = false;
+    const elf32_phdr_t *lazy = NULL;
+    bool dynamic = false;
     for (size_t i = 0; i < ehdr->e_phnum; i++) {
         const elf32_phdr_t *ph = &phdrs[i];
+        if (ph->p_type == PT_DYNAMIC)
+            dynamic = true;
         if (ph->p_type != PT_LOAD ||
             (ph->p_memsz == 0 && ph->p_filesz == 0))
             continue;
@@ -178,8 +185,16 @@ bool elf_user_load(const fs_node_t *file, elf_program_t *program,
         uintptr_t first = ph->p_vaddr & ~0xfffu;
         uintptr_t last = (ph->p_vaddr + ph->p_memsz - 1) & ~0xfffu;
         if ((ph->p_flags & PF_X) && entry >= ph->p_vaddr &&
-            entry - ph->p_vaddr < ph->p_memsz)
+            entry - ph->p_vaddr < ph->p_memsz) {
             executable_entry = true;
+#ifdef CIEL_DEMAND_TEXT
+            /* Only SDK-marked pure code. Ordinary constants and linker
+             * metadata must remain available to kernel-side copyin. */
+            if ((ph->p_flags & PF_CIEL_TEXT) && file->vnode.mount &&
+                file->vnode.mount->fs == &iso9660_fs && file->readonly)
+                lazy = ph;
+#endif
+        }
         for (size_t j = 0; j < i; j++) {
             const elf32_phdr_t *other = &phdrs[j];
             if (other->p_type != PT_LOAD ||
@@ -193,9 +208,18 @@ bool elf_user_load(const fs_node_t *file, elf_program_t *program,
     }
     if (!executable_entry)
         return false;
+    if (dynamic)
+        lazy = NULL;
 
     for (size_t i = 0; i < ehdr->e_phnum; i++) {
         const elf32_phdr_t *ph = &phdrs[i];
+        if (ph == lazy) {
+            *backing = (elf_backing_t){file, ph->p_vaddr, ph->p_offset,
+                                       ph->p_filesz, ph->p_memsz, 0};
+            fs_hold(file);
+            file->pins++;
+            continue;
+        }
         if (ph->p_type != PT_LOAD ||
             (ph->p_memsz == 0 && ph->p_filesz == 0))
             continue;
@@ -212,7 +236,7 @@ bool elf_user_load(const fs_node_t *file, elf_program_t *program,
     *entry_out = (void *)entry;
     for (size_t i = 0; i < ehdr->e_phnum; i++) {
         const elf32_phdr_t *ph = &phdrs[i];
-        if (ph->p_type != PT_LOAD || !ph->p_memsz || (ph->p_flags & PF_W))
+        if (ph == lazy || ph->p_type != PT_LOAD || !ph->p_memsz || (ph->p_flags & PF_W))
             continue;
         uintptr_t first = ph->p_vaddr & ~0xfffu;
         uintptr_t last = (ph->p_vaddr + ph->p_memsz - 1) & ~0xfffu;

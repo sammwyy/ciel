@@ -19,6 +19,7 @@ extern uint8_t __kernel_end[];
 static uint32_t bitmap[BITMAP_WORDS];
 static uint64_t total_bytes;
 static uint64_t used_frames;
+static uint32_t peak_frames;
 static uint64_t managed_frames;
 static size_t   regions;
 static size_t   search_hint;
@@ -49,6 +50,8 @@ static inline void frame_mark_used(size_t idx)
     if (!frame_used(idx)) {
         bitmap[idx / 32] |= (1u << (idx % 32));
         used_frames++;
+        if (used_frames > peak_frames)
+            peak_frames = used_frames;
     }
 }
 
@@ -125,6 +128,7 @@ void pmm_init(const boot_info_t *info)
                       (size_t)(__kernel_end - __kernel_start));
 
     search_hint = 0x100000 / PAGE_SIZE;
+    peak_frames = used_frames;
 }
 
 void *pmm_alloc_frame(void)
@@ -197,6 +201,11 @@ void pmm_free_contig(void *base, size_t frames)
 uint64_t pmm_total_bytes(void)
 {
     return total_bytes;
+}
+
+uint32_t pmm_peak_kib(void)
+{
+    return (peak_frames - (MAX_FRAMES - managed_frames)) * (PAGE_SIZE / 1024);
 }
 
 uint64_t pmm_used_bytes(void)

@@ -29,6 +29,7 @@ extern NORETURN void arch_leave_user(int status);
 
 typedef struct {
     user_space_t space;
+    elf_backing_t code;
     file_t *files[16];
     regs_t frame;
     void *kernel_stack;
@@ -621,6 +622,11 @@ static void release_process(process_t *p)
     for (size_t i = 3; i < ARRAY_SIZE(p->files); i++)
         file_close(p->files[i]);
     user_space_destroy(&p->space);
+    if (p->code.file) {
+        p->code.file->pins--;
+        fs_drop(p->code.file);
+        p->code.file = NULL;
+    }
     kfree(p->cwd);
     kfree(p->fpu);
     p->fpu = NULL;
@@ -727,7 +733,7 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
     user_space_activate(&p->space);
     void *entry = NULL;
     elf_program_t program;
-    bool loaded = elf_user_load(file, &program, map_image_page, &p->space,
+    bool loaded = elf_user_load(file, &program, &p->code, map_image_page, &p->space,
                                 protect_image_page, &entry);
     if (loaded)
         loaded = dynlink_load(&program, sizeof(program), &p->space, p->libraries);
@@ -808,6 +814,53 @@ void process_on_tick(regs_t *frame)
     process_maybe_preempt(frame);
 }
 
+void process_text_fault(regs_t *frame, uintptr_t address)
+{
+    elf_backing_t *code = &running->code;
+    uintptr_t page = ALIGN_DOWN(address, PAGE_SIZE);
+    if (!code->file || code->pending || page < ALIGN_DOWN(code->address, PAGE_SIZE) ||
+        page >= code->address + code->memsz)
+        return;
+    /* Leave the interrupt context. The BSP run loop services the read before
+     * the next dispatch; this path must never call VFS or wait for a disk. */
+    code->pending = page;
+    running->frame = *frame;
+    running->state = PROCESS_READY;
+    arch_leave_user(0);
+}
+
+static bool page_in(process_t *p)
+{
+    elf_backing_t *code = &p->code;
+    uintptr_t page = code->pending;
+    uintptr_t start = MAX(page, code->address);
+    uintptr_t end = MIN(page + PAGE_SIZE, code->address + code->filesz);
+    if (!user_space_map(&p->space, page))
+        return false;
+    uint32_t entry = p->space.table[(page - USER_BASE) / PAGE_SIZE];
+    uint8_t *frame = (void *)(entry & ~(PAGE_SIZE - 1));
+    if (end > start && !fs_read_at(code->file, (uint64_t)code->offset + (start - code->address),
+                                   frame + (start - page), end - start))
+        return false;
+    user_space_readonly(&p->space, page);
+    code->pending = 0;
+    if (page == ALIGN_DOWN(code->address, PAGE_SIZE))
+        klog("[page] %s first text page from medium\n", p->executable);
+    return true;
+}
+
+void process_reclaim_text(void)
+{
+    for (unsigned i = 0; i < PROCESS_MAX; i++) {
+        process_t *p = &processes[i];
+        if (p->state != PROCESS_BLOCKED || !p->code.file)
+            continue;
+        for (uintptr_t page = ALIGN_DOWN(p->code.address, PAGE_SIZE);
+             page < p->code.address + p->code.memsz; page += PAGE_SIZE)
+            user_space_unmap(&p->space, page);
+    }
+}
+
 void process_schedule(void)
 {
     if (running || thread_current() || lapic_id() != smp_bsp_apic_id())
@@ -823,6 +876,14 @@ void process_schedule(void)
     if (!p)
         return;
 
+    if (p->code.pending && !page_in(p)) {
+        klog("[page] unable to read pid %u text\n", p->pid);
+        p->state = PROCESS_EXITED;
+        p->status = 142;
+        release_process(p);
+        complete_process(p);
+        return;
+    }
     bool interrupts = irq_save();
     running = p;
     p->state = PROCESS_RUNNING;
@@ -877,7 +938,11 @@ void process_schedule(void)
         p->status = status;
         p->state = PROCESS_EXITED;
         klog("[proc] ring 3 exit status %d\n", status);
+        unsigned pages = user_space_pages(&p->space);
         release_process(p);
+        klog("[mem ] exit %s: %u mapped pages, %u KiB free, %u KiB peak, libs %u active/%u idle pages\n",
+             p->executable, pages, (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib(),
+             dynlink_pages(true), dynlink_pages(false));
         complete_process(p);
     }
     irq_restore(interrupts);

@@ -24,8 +24,10 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     process_schedule();
     fs_io_poll();
     fs_reclaim();
-    if (pmm_free_bytes() < 512 * 1024)
+    if (pmm_free_bytes() < 512 * 1024) {
         dynlink_reclaim();
+        process_reclaim_text();
+    }
     if (pmm_free_bytes() < 128 * 1024)
         block_reclaim();
     ktimer_poll(4);

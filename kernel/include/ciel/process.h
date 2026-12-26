@@ -39,6 +39,8 @@ int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame);
 void process_schedule(void);
 bool process_fpu_fault(void);
 bool process_stack_fault(uintptr_t address, uintptr_t sp);
+void process_text_fault(regs_t *frame, uintptr_t address);
+void process_reclaim_text(void);
 size_t process_list(process_info_t *out, size_t capacity);
 const char *process_app_id(uint32_t pid);
 bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]);

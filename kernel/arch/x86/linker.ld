@@ -19,7 +19,7 @@ SECTIONS
 {
     .trampoline AP_TRAMPOLINE_ADDR : AT(AP_TRAMPOLINE_ADDR)
     {
-        *(.trampoline)
+        KEEP(*(.trampoline))
     }
     AP_TRAMPOLINE_SIZE = SIZEOF(.trampoline);
 

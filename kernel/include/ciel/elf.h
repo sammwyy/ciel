@@ -12,6 +12,12 @@
 
 struct fs_node;
 
+typedef struct {
+    struct fs_node *file;
+    uint32_t address, offset, filesz, memsz;
+    uintptr_t pending;
+} elf_backing_t;
+
 /* The linker needs only the program headers once PT_LOAD is mapped. */
 typedef struct {
     uint8_t header[52];
@@ -35,7 +41,7 @@ bool elf_entry_address(const void *image, size_t image_size,
 
 /* Validates an unprivileged ELF and allocates its loadable pages through map.
  * The caller activates the destination address space before the load. */
-bool elf_user_load(const struct fs_node *file, elf_program_t *program,
+bool elf_user_load(struct fs_node *file, elf_program_t *program, elf_backing_t *backing,
                    bool (*map)(void *ctx, uintptr_t page), void *ctx,
                    void (*protect)(void *ctx, uintptr_t page),
                    void **entry_out);

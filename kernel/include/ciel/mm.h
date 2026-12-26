@@ -19,6 +19,7 @@ bool  pmm_range_is_ram(uintptr_t base, size_t length);
 uint64_t pmm_total_bytes(void);
 uint64_t pmm_free_bytes(void);
 uint64_t pmm_used_bytes(void);
+uint32_t pmm_peak_kib(void);
 size_t   pmm_region_count(void);
 
 /* Kernel heap bootstrap (implemented in mm/heap.c). */
