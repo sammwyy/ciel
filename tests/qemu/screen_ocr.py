@@ -3,7 +3,7 @@
 
 The kernel renders text with a fixed 8x16 one-bit font, so a screenshot can
 be searched for an exact string by template matching with the very same
-glyphs the kernel uses (kernel/gfx/font8x16.c).  That lets the automated
+glyphs the kernel uses (resources/font8x16.c).  That lets the automated
 tests assert on what is actually on screen instead of eyeballing pictures.
 
     tests/qemu/screen_ocr.py shot.png "kernel test"
@@ -16,7 +16,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-FONT_C = os.path.join(os.path.dirname(__file__), "..", "..", "kernel", "gfx",
+FONT_C = os.path.join(os.path.dirname(__file__), "..", "..", "resources",
                       "font8x16.c")
 
 _glyph_cache = None

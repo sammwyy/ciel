@@ -1,8 +1,6 @@
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
-extern const uint8_t font8x16[256][16];
-
 static int minimum(int a, int b) { return a < b ? a : b; }
 static int maximum(int a, int b) { return a > b ? a : b; }
 
@@ -60,48 +58,15 @@ static void layout(ciel_widget_view_t *view, unsigned parent, unsigned depth)
     }
 }
 
-static void fill(ciel_widget_view_t *view, int tx, int ty, int tw, int th,
-                 int x, int y, int w, int h, uint32_t color)
-{
-    int left = maximum(x, tx), top = maximum(y, ty);
-    int right = minimum(x + w, tx + tw);
-    int bottom = minimum(y + h, ty + th);
-    if (right <= left || bottom <= top)
-        return;
-    for (int py = top; py < bottom; py++) {
-        uint32_t *row = view->tile + (py - ty) * tw + left - tx;
-        for (int px = left; px < right; px++)
-            *row++ = color;
-    }
-}
-
-static void text(ciel_widget_view_t *view, int tx, int ty, int tw, int th,
-                 int x, int y, int max_width, const char *value, uint32_t color)
-{
-    if (!value || max_width < 8)
-        return;
-    int right = minimum((int)view->width, x + max_width);
-    for (unsigned n = 0; n < 96 && value[n] && x + 8 <= right; n++, x += 8) {
-        const uint8_t *glyph = font8x16[(uint8_t)value[n]];
-        for (int row = 0; row < 16; row++) {
-            int py = y + row;
-            if (py < ty || py >= ty + th || py < 0 ||
-                py >= (int)view->height)
-                continue;
-            for (int col = 0; col < 8; col++) {
-                int px = x + col;
-                if ((glyph[row] & (0x80u >> col)) &&
-                    px >= tx && px < tx + tw && px >= 0)
-                    view->tile[(py - ty) * tw + px - tx] = color;
-            }
-        }
-    }
-}
-
 static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
 {
     const ciel_gui_theme_t *theme = &view->theme;
-    fill(view, tx, ty, tw, th, tx, ty, tw, th, theme->background);
+    ciel_canvas_t canvas = {
+        .tile = view->tile, .tx = tx, .ty = ty, .width = tw, .height = th,
+        .surface_width = view->width, .surface_height = view->height,
+        .theme = theme,
+    };
+    ciel_canvas_fill(&canvas, tx, ty, tw, th, theme->background);
     for (unsigned i = 1; i < view->count; i++) {
         ciel_widget_t *node = &view->nodes[i];
         int x = node->x, y = node->y, w = node->width, h = node->height;
@@ -110,13 +75,13 @@ static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
             continue;
         switch (node->kind) {
         case CIEL_WIDGET_BANNER:
-            fill(view, tx, ty, tw, th, x, y, w, h, theme->accent);
-            text(view, tx, ty, tw, th, x + 12, y + (h - 16) / 2,
+            ciel_canvas_fill(&canvas, x, y, w, h, theme->accent);
+            ciel_canvas_text(&canvas, x + 12, y + (h - 16) / 2,
                  maximum(0, w - 24), node->text, theme->accent_text);
             break;
         case CIEL_WIDGET_PANEL:
-            fill(view, tx, ty, tw, th, x, y, w, h, theme->border);
-            fill(view, tx, ty, tw, th, x + 1, y + 1,
+            ciel_canvas_fill(&canvas, x, y, w, h, theme->border);
+            ciel_canvas_fill(&canvas, x + 1, y + 1,
                  maximum(0, w - 2), maximum(0, h - 2), theme->surface);
             break;
         case CIEL_WIDGET_BUTTON:
@@ -124,30 +89,30 @@ static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
             bool focused = view->focused == (int)i;
             uint32_t background = node->kind == CIEL_WIDGET_BUTTON && focused
                                       ? theme->accent : theme->surface;
-            fill(view, tx, ty, tw, th, x, y, w, h, theme->border);
-            fill(view, tx, ty, tw, th, x + 1, y + 1,
+            ciel_canvas_fill(&canvas, x, y, w, h, theme->border);
+            ciel_canvas_fill(&canvas, x + 1, y + 1,
                  maximum(0, w - 2), maximum(0, h - 2), background);
             const char *label = node->kind == CIEL_WIDGET_FIELD ?
                                 (node->input ? node->input : "") : node->text;
-            text(view, tx, ty, tw, th, x + 8, y + (h - 16) / 2,
+            ciel_canvas_text(&canvas, x + 8, y + (h - 16) / 2,
                  maximum(0, w - 16),
                  label, focused && node->kind == CIEL_WIDGET_BUTTON ?
                         theme->accent_text : theme->foreground);
             if (focused && node->kind == CIEL_WIDGET_FIELD && node->input) {
                 int caret = x + 8 +
                     minimum((int)strlen(label), maximum(0, (w - 18) / 8)) * 8;
-                fill(view, tx, ty, tw, th, caret, y + h - 5, 7, 1,
+                ciel_canvas_fill(&canvas, caret, y + h - 5, 7, 1,
                      theme->accent);
             }
             break;
         }
         case CIEL_WIDGET_LABEL:
-            text(view, tx, ty, tw, th, x + 2, y + (h - 16) / 2,
+            ciel_canvas_text(&canvas, x + 2, y + (h - 16) / 2,
                  maximum(0, w - 4), node->text, theme->foreground);
             break;
         case CIEL_WIDGET_LIST: {
-            fill(view, tx, ty, tw, th, x, y, w, h, theme->border);
-            fill(view, tx, ty, tw, th, x + 1, y + 1,
+            ciel_canvas_fill(&canvas, x, y, w, h, theme->border);
+            ciel_canvas_fill(&canvas, x + 1, y + 1,
                  maximum(0, w - 2), maximum(0, h - 2), theme->surface);
             unsigned visible = (unsigned)maximum(0, (h - 8) / 20);
             if (!visible)
@@ -162,9 +127,9 @@ static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
                     break;
                 int iy = y + 4 + (int)row * 20;
                 if (entry == node->selected)
-                    fill(view, tx, ty, tw, th, x + 2, iy, w - 4, 20,
+                    ciel_canvas_fill(&canvas, x + 2, iy, w - 4, 20,
                          theme->selection);
-                text(view, tx, ty, tw, th, x + 9, iy + 2,
+                ciel_canvas_text(&canvas, x + 9, iy + 2,
                      maximum(0, w - 18), node->items[entry],
                      entry == node->selected ? theme->accent_text :
                                                 theme->foreground);
@@ -175,54 +140,8 @@ static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
             break;
         }
     }
-    if (view->on_paint) {
-        ciel_canvas_t canvas = { view, tx, ty, tw, th };
+    if (view->on_paint)
         view->on_paint(view, &canvas, view->context);
-    }
-}
-
-void ciel_canvas_fill(ciel_canvas_t *canvas, int x, int y, int width,
-                       int height, uint32_t color)
-{
-    if (canvas && width > 0 && height > 0)
-        fill(canvas->view, canvas->tx, canvas->ty, canvas->width,
-             canvas->height, x, y, width, height, color);
-}
-
-void ciel_canvas_frame(ciel_canvas_t *canvas, int x, int y, int width,
-                        int height, uint32_t color)
-{
-    ciel_canvas_fill(canvas, x, y, width, 1, color);
-    ciel_canvas_fill(canvas, x, y + height - 1, width, 1, color);
-    ciel_canvas_fill(canvas, x, y, 1, height, color);
-    ciel_canvas_fill(canvas, x + width - 1, y, 1, height, color);
-}
-
-void ciel_canvas_text(ciel_canvas_t *canvas, int x, int y, int max_width,
-                       const char *value, uint32_t color)
-{
-    if (canvas)
-        text(canvas->view, canvas->tx, canvas->ty, canvas->width,
-             canvas->height, x, y, max_width, value, color);
-}
-
-void ciel_canvas_gradient(ciel_canvas_t *canvas, int x, int y, int width,
-                           int height, uint32_t top, uint32_t bottom)
-{
-    if (!canvas || height <= 0)
-        return;
-    int start = maximum(y, canvas->ty);
-    int end = minimum(y + height, canvas->ty + canvas->height);
-    for (int py = start; py < end; py++) {
-        int t = py - y, d = maximum(1, height - 1);
-        uint32_t color = 0;
-        for (int shift = 0; shift <= 16; shift += 8) {
-            uint32_t a = (top >> shift) & 255u;
-            uint32_t b = (bottom >> shift) & 255u;
-            color |= ((a * (d - t) + b * t) / (uint32_t)d) << shift;
-        }
-        ciel_canvas_fill(canvas, x, py, width, 1, color);
-    }
 }
 
 void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
@@ -230,7 +149,7 @@ void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
 {
     if (!canvas || width < 4 || height < 4)
         return;
-    const ciel_gui_theme_t *theme = &canvas->view->theme;
+    const ciel_gui_theme_t *theme = canvas->theme;
     ciel_canvas_gradient(canvas, x + 1, y + 1, width - 2, height - 2,
                          active ? 0xd8e8fcu : 0xf4f8fdu,
                          active ? 0xa6c4ecu : 0xd0dcecu);
@@ -244,43 +163,6 @@ void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
         ciel_canvas_text(canvas, left, y + (height - 16) / 2,
                           width - (left - x), label, theme->foreground);
     }
-}
-
-void ciel_canvas_image(ciel_canvas_t *canvas, int x, int y, int width,
-                        int height, const uint32_t *pixels,
-                        unsigned source_width, unsigned source_height)
-{
-    if (!canvas || !pixels || width <= 0 || height <= 0 ||
-        !source_width || !source_height)
-        return;
-    int left = maximum(maximum(x, canvas->tx), 0);
-    int top = maximum(maximum(y, canvas->ty), 0);
-    int right = minimum(minimum(x + width, canvas->tx + canvas->width),
-                        (int)canvas->view->width);
-    int bottom = minimum(minimum(y + height, canvas->ty + canvas->height),
-                         (int)canvas->view->height);
-    for (int py = top; py < bottom; py++)
-        for (int px = left; px < right; px++) {
-            unsigned sx = (unsigned)(px - x) * source_width / (unsigned)width;
-            unsigned sy = (unsigned)(py - y) * source_height / (unsigned)height;
-            uint32_t color = pixels[sy * source_width + sx];
-            unsigned alpha = color >> 24;
-            if (!alpha)
-                continue;
-            uint32_t *target = &canvas->view->tile[(py - canvas->ty) *
-                                                   canvas->width + px - canvas->tx];
-            if (alpha == 255) {
-                *target = color & 0x00ffffffu;
-            } else {
-                uint32_t previous = *target, blended = 0;
-                for (unsigned shift = 0; shift <= 16; shift += 8) {
-                    unsigned a = (color >> shift) & 255u;
-                    unsigned b = (previous >> shift) & 255u;
-                    blended |= ((a * alpha + b * (255 - alpha)) / 255u) << shift;
-                }
-                *target = blended;
-            }
-        }
 }
 
 int ciel_widget_open(ciel_widget_view_t *view, const char *title,

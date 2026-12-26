@@ -9,6 +9,7 @@ USER_CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -fno-stack-protector -fno-asynchronous-unwind-tables \
                -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
                -Isdk/include/uapi -Ilibraries/libc/include -Ilibraries/libciel/include \
+               -Ilibraries/libgfx/include -Ilibraries/libui/include \
                -Ilibraries/libimage/include -Ilibraries/libaudio/include
 USER_LDFLAGS := -m elf_i386 -nostdlib -z noexecstack --build-id=none
 USER_RULES := sdk/programs.mk libraries/libraries.mk tests/userspace/probes.mk
@@ -44,7 +45,7 @@ $(MANIFESTS): $(STAGE)/gui/%.app: apps/%/manifest.app
 	@mkdir -p $(@D)
 	cp $< $@
 
-$(GUI_ELFS): $(STAGE)/gui/%.elf: $(USER_OBJ)/apps/%/main.o
+$(GUI_ELFS): $(STAGE)/gui/%.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
 $(UTIL_ELFS): $(STAGE)/%.elf: $(USER_OBJ)/system/coreutils/%.o
 $(EXAMPLE_ELFS): $(STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
 $(PROBE_ELFS): $(STAGE)/%.elf: $(USER_OBJ)/tests/userspace/%.o

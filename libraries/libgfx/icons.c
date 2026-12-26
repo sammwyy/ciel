@@ -1,5 +1,7 @@
 #include <ciel/string.h>
-#include <ciel/widgets.h>
+#include <stdbool.h>
+#include <ciel/api.h>
+#include <ciel/canvas.h>
 
 /* Icons live once, in the kernel's shared atlas; each process keeps a small
  * cache of the few it is currently drawing. A window repaints in 64x64
@@ -55,28 +57,5 @@ void ciel_canvas_icon(ciel_canvas_t *canvas, const char *name,
     if (!slot || slot->missing)
         return;
     const uint32_t *pixels = arena + slot->offset;
-    ciel_widget_view_t *view = canvas->view;
-    int top = y < canvas->ty ? canvas->ty - y : 0;
-    int left = x < canvas->tx ? canvas->tx - x : 0;
-    int bottom = y + (int)size > canvas->ty + canvas->height ?
-                 canvas->ty + canvas->height - y : (int)size;
-    int right = x + (int)size > canvas->tx + canvas->width ?
-                canvas->tx + canvas->width - x : (int)size;
-    for (int py = top; py < bottom; py++) {
-        uint32_t *row = view->tile + (y + py - canvas->ty) * canvas->width +
-                        x - canvas->tx;
-        for (int px = left; px < right; px++) {
-            uint32_t s = pixels[py * (int)size + px];
-            uint32_t a = s >> 24;
-            if (a == 255) {
-                row[px] = s & 0x00ffffffu;
-            } else if (a) {
-                uint32_t d = row[px];
-                uint32_t r = (((s >> 16) & 255) * a + ((d >> 16) & 255) * (255 - a)) / 255;
-                uint32_t g = (((s >> 8) & 255) * a + ((d >> 8) & 255) * (255 - a)) / 255;
-                uint32_t b = ((s & 255) * a + (d & 255) * (255 - a)) / 255;
-                row[px] = (r << 16) | (g << 8) | b;
-            }
-        }
-    }
+    ciel_canvas_image(canvas, x, y, size, size, pixels, size, size);
 }

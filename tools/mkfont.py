@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate kernel/gfx/font8x16.c - the 8x16 bitmap font used by Ciel.
+"""Generate resources/font8x16.c - the 8x16 bitmap font used by Ciel.
 
 The glyphs are rasterised once on the host from a monospace TTF and checked
 into the tree, so the kernel build itself has no font dependency.
@@ -129,7 +129,7 @@ def emit(glyphs, path, source):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview")
-    ap.add_argument("--out", default="kernel/gfx/font8x16.c")
+    ap.add_argument("--out", default="resources/font8x16.c")
     args = ap.parse_args()
 
     source = find_font()

@@ -61,7 +61,7 @@ LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 # tests/kernel holds the in-kernel self-test.
 # Everything under kernel/arch/$(ARCH) is that target's own: CPU/platform
 # bring-up, page tables and the boot stub.
-SRCS_C := $(sort kernel/main.c \
+SRCS_C := $(sort kernel/main.c resources/font8x16.c \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
                           kernel/net system/shell kernel/tty tests/kernel \

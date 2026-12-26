@@ -1,17 +1,14 @@
-#ifndef CIEL_LIBC_WIDGETS_H
-#define CIEL_LIBC_WIDGETS_H
+#ifndef CIEL_LIBUI_WIDGETS_H
+#define CIEL_LIBUI_WIDGETS_H
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <ciel/api.h>
+#include <ciel/canvas.h>
 
 #define CIEL_WIDGET_LIMIT 24u
 
 typedef struct ciel_widget_view ciel_widget_view_t;
-typedef struct ciel_canvas {
-    ciel_widget_view_t *view;
-    int tx, ty, width, height;
-} ciel_canvas_t;
 
 typedef struct {
     uint32_t value;
@@ -74,21 +71,8 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event);
 void ciel_widget_theme(ciel_widget_view_t *view,
                         const ciel_gui_theme_t *theme);
 void ciel_widget_close(ciel_widget_view_t *view);
-void ciel_canvas_fill(ciel_canvas_t *canvas, int x, int y, int width,
-                       int height, uint32_t color);
-void ciel_canvas_frame(ciel_canvas_t *canvas, int x, int y, int width,
-                        int height, uint32_t color);
-void ciel_canvas_gradient(ciel_canvas_t *canvas, int x, int y, int width,
-                           int height, uint32_t top, uint32_t bottom);
-void ciel_canvas_text(ciel_canvas_t *canvas, int x, int y, int max_width,
-                       const char *value, uint32_t color);
 void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
                          int height, const char *label, bool active);
-void ciel_canvas_icon(ciel_canvas_t *canvas, const char *name,
-                       int x, int y, unsigned size);
-void ciel_canvas_image(ciel_canvas_t *canvas, int x, int y, int width,
-                        int height, const uint32_t *pixels,
-                        unsigned source_width, unsigned source_height);
 void ciel_signal_init(ciel_signal_t *signal, uint32_t value);
 int ciel_signal_watch(ciel_signal_t *signal, ciel_widget_view_t *view);
 void ciel_signal_unwatch(ciel_signal_t *signal, ciel_widget_view_t *view);

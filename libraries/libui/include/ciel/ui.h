@@ -1,5 +1,5 @@
-#ifndef CIEL_LIBC_UI_H
-#define CIEL_LIBC_UI_H
+#ifndef CIEL_LIBUI_UI_H
+#define CIEL_LIBUI_UI_H
 
 #include <ciel/api.h>
 
