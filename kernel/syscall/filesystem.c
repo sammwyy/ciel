@@ -1,0 +1,149 @@
+#include "internal.h"
+#include <ciel/storage.h>
+
+static int location(const regs_t *frame)
+{
+    char input[FS_PATH_MAX], path[FS_PATH_MAX];
+    if ((frame->ecx && !copy_string(frame->ecx, input, sizeof(input))) ||
+        !process_location(frame->ebx, frame->ecx ? input : NULL, path))
+        return -1;
+    size_t length = strlen(path) + 1;
+    return length <= frame->esi && copy_to_user(frame->edx, path, length) ? 0 : -1;
+}
+
+static int fs_action(unsigned op, uintptr_t arg, uintptr_t other)
+{
+    char name[FS_PATH_MAX], path[FS_PATH_MAX], dest[FS_PATH_MAX];
+    fs_node_t *node;
+    if (!copy_string(arg, name, sizeof(name)) || !*name ||
+        !process_location(CIEL_PATH_CWD, name, path))
+        return -1;
+    switch (op) {
+    case CIEL_FS_TOUCH: return fs_touch(fs_root(), path, NULL) ? -1 : 0;
+    case CIEL_FS_MKDIRS: return fs_mkdir_p(fs_root(), path, NULL) ? -1 : 0;
+    case CIEL_FS_REMOVE_TREE: return fs_remove(fs_root(), path, true) ? -1 : 0;
+    case CIEL_FS_COPY:
+    case CIEL_FS_MOVE:
+        if (!copy_string(other, name, sizeof(name)) || !*name ||
+            !process_location(CIEL_PATH_CWD, name, dest))
+            return -1;
+        return (op == CIEL_FS_COPY ? fs_copy(fs_root(), path, dest, true) :
+                                    fs_move(fs_root(), path, dest)) ? -1 : 0;
+    case CIEL_FS_MODIFIED:
+        return fs_resolve(fs_root(), path, &node) ? -1 : (int)node->modified;
+    case CIEL_FS_UNMOUNT:
+        if (fs_resolve(fs_root(), path, &node) || !node->vnode.mount ||
+            node->vnode.mount->root != node)
+            return -1;
+        return storage_unmount(node->vnode.mount) ? -1 : 0;
+    default: return -1;
+    }
+}
+
+static int stat_user_path(const regs_t *frame)
+{
+    char path[FS_PATH_MAX];
+    uintptr_t output = frame->edx;
+    if (!copy_user_path(frame->ebx, frame->ecx, path))
+        return -1;
+    fs_node_t *node;
+    if (fs_resolve(fs_root(), path, &node) != FS_OK)
+        return -1;
+    ciel_dirent_t entry = {
+        .type = node->type == FS_DIR ? CIEL_DIRENT_DIR : CIEL_DIRENT_FILE,
+        .size = fs_size(node),
+    };
+    strlcpy(entry.name, node->name, sizeof(entry.name));
+    return copy_to_user(output, &entry, sizeof(entry)) ? 1 : -1;
+}
+
+void sys_chdir(regs_t *frame)
+{
+    char path[FS_PATH_MAX];
+    frame->eax = copy_user_name(frame->ebx, frame->ecx, path) ?
+                 process_chdir(path) : -1;
+}
+
+void sys_location(regs_t *frame)
+{
+    frame->eax = location(frame);
+}
+
+void sys_fs_action(regs_t *frame)
+{
+    frame->eax = fs_action(frame->ebx, frame->ecx, frame->edx);
+}
+
+void sys_opendir(regs_t *frame)
+{
+    char path[FS_PATH_MAX];
+    frame->eax = copy_user_path(frame->ebx, frame->ecx, path) ? process_opendir(path) : -1;
+}
+
+void sys_readdir(regs_t *frame)
+{
+    frame->eax = process_user_buffer(frame->ecx, sizeof(ciel_dirent_t), true) ?
+        process_readdir(frame->ebx, (ciel_dirent_t *)frame->ecx) : -1;
+}
+
+void sys_stat(regs_t *frame)
+{
+    frame->eax = (uint32_t)stat_user_path(frame);
+}
+
+void sys_file_transfer(regs_t *frame)
+{
+    char source[FS_PATH_MAX], destination[FS_PATH_MAX];
+    if (!copy_user_path(frame->ebx, frame->ecx, source) ||
+        !copy_user_path(frame->edx, frame->esi, destination)) {
+        frame->eax = (uint32_t)-1;
+        return;
+    }
+    frame->eax = (uint32_t)process_file_transfer(
+        source, destination, frame->eax == CIEL_SYS_COPY);
+}
+
+void sys_seek(regs_t *frame)
+{
+    uint64_t pos = process_file_seek((int)frame->ebx,
+                                     ((uint64_t)frame->edx << 32) | frame->ecx);
+    frame->eax = (uint32_t)pos;
+    frame->edx = pos >> 32;
+}
+
+void sys_file_mutation(regs_t *frame)
+{
+    char path[FS_PATH_MAX];
+    if (!copy_user_path(frame->ebx, frame->ecx, path)) {
+        frame->eax = (uint32_t)-1;
+        return;
+    }
+    frame->eax = (uint32_t)(frame->eax == CIEL_SYS_MKDIR ?
+                             process_file_mkdir(path) :
+                             process_file_unlink(path));
+}
+
+void sys_open(regs_t *frame)
+{
+    char path[FS_PATH_MAX];
+    if (!copy_user_path(frame->ebx, frame->ecx, path)) {
+        frame->eax = (uint32_t)-1;
+        return;
+    }
+    frame->eax = (uint32_t)process_file_open(path, frame->edx);
+}
+
+void sys_sync(regs_t *frame)
+{
+    frame->eax = storage_sync_all() ? (uint32_t)-1 : 0;
+}
+
+void sys_close(regs_t *frame)
+{
+    frame->eax = (uint32_t)process_file_close((int)frame->ebx);
+}
+
+void sys_transfer(regs_t *frame)
+{
+    frame->eax = process_transfer(frame);
+}

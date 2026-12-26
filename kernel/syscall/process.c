@@ -1,0 +1,100 @@
+#include "internal.h"
+#include <ciel/catalog.h>
+
+extern NORETURN void arch_leave_user(int status);
+
+static int spawn_user_process(const regs_t *frame)
+{
+    uint32_t addresses[16];
+    if (frame->edx == 0 || frame->edx > ARRAY_SIZE(addresses) ||
+        !copy_from_user(addresses, frame->esi, frame->edx * sizeof(uint32_t)))
+        return -1;
+
+    char path[FS_PATH_MAX];
+    ciel_spawn_io_t io, *actions = NULL;
+    if (frame->eax == CIEL_SYS_SPAWN_IO) {
+        if (!copy_from_user(&io, frame->ecx, sizeof(io)) ||
+            !copy_string(frame->ebx, path, sizeof(path)))
+            return -1;
+        actions = &io;
+    } else if (!copy_user_name(frame->ebx, frame->ecx, path))
+        return -1;
+
+    char args[4096];
+    size_t used = 0;
+    const char *argv[16];
+    for (size_t i = 0; i < frame->edx; i++) {
+        if (!copy_string(addresses[i], args + used, MIN(FS_PATH_MAX, sizeof(args) - used)))
+            return -1;
+        argv[i] = args + used;
+        used += strlen(argv[i]) + 1;
+    }
+
+    if (frame->eax == CIEL_SYS_APP_LAUNCH)
+        return frame->edx > 2 ? -1 : process_launch(path, process_cwd(),
+                                                     frame->edx == 2 ? argv[1] : NULL);
+    int error;
+    fs_node_t *file = process_command(path, &error);
+    return file ? process_spawn_io(file, process_cwd(), frame->edx, argv, actions) : error;
+}
+
+void sys_exit(regs_t *frame)
+{
+    arch_leave_user((int)frame->ebx);
+}
+
+void sys_getpid(regs_t *frame)
+{
+    frame->eax = process_current_pid();
+}
+
+void sys_proclist(regs_t *frame)
+{
+    process_info_t list[PROCESS_MAX];
+    size_t count = process_list(list, PROCESS_MAX);
+    if (!process_user_buffer(frame->ecx, sizeof(ciel_process_info_t),
+                             true)) {
+        frame->eax = (uint32_t)-1;
+        return;
+    }
+    if (frame->ebx >= count) {
+        frame->eax = 0;
+        return;
+    }
+    const process_info_t *p = &list[frame->ebx];
+    ciel_process_info_t info = {
+        .pid = p->pid, .parent_pid = p->parent_pid, .state = p->state,
+        .status = p->status, .pages = p->pages,
+        .cpu_ms = p->cpu_ticks * (1000u / TIMER_HZ),
+    };
+    strlcpy(info.executable, p->executable, sizeof(info.executable));
+    strlcpy(info.app_id, p->app_id, sizeof(info.app_id));
+    frame->eax = copy_to_user(frame->ecx, &info, sizeof(info)) ? 1 : -1;
+}
+
+void sys_terminate(regs_t *frame)
+{
+    frame->eax = frame->ebx && frame->ebx != process_current_pid() &&
+                 process_kill(frame->ebx) ? 0 : (uint32_t)-1;
+}
+
+void sys_kill(regs_t *frame)
+{
+    frame->eax = (uint32_t)process_kill_child(frame->ebx);
+}
+
+void sys_spawn(regs_t *frame)
+{
+    frame->eax = (uint32_t)spawn_user_process(frame);
+}
+
+void sys_wait(regs_t *frame)
+{
+    if (frame->ecx &&
+        !process_user_buffer(frame->ecx, sizeof(int), true)) {
+        frame->eax = (uint32_t)-1;
+        return;
+    }
+    frame->eax = process_wait(frame->ebx, frame->ecx,
+                              frame->eax == CIEL_SYS_WAIT ? frame : NULL);
+}

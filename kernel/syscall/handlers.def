@@ -1,0 +1,90 @@
+/* applications */
+SYSCALL(HANDLER, sys_handler)
+SYSCALL(ACTIVATION, sys_activation)
+SYSCALL(APP_INFO, sys_app_info)
+SYSCALL(APP_REFRESH, sys_app_refresh)
+
+/* process */
+SYSCALL(EXIT, sys_exit)
+SYSCALL(GETPID, sys_getpid)
+SYSCALL(PROCLIST, sys_proclist)
+SYSCALL(TERMINATE, sys_terminate)
+SYSCALL(KILL, sys_kill)
+SYSCALL(APP_LAUNCH, sys_spawn)
+SYSCALL(SPAWN_IO, sys_spawn)
+SYSCALL(SPAWN, sys_spawn)
+SYSCALL(WAIT, sys_wait)
+SYSCALL(WAIT_POLL, sys_wait)
+
+/* filesystem */
+SYSCALL(CHDIR, sys_chdir)
+SYSCALL(LOCATION, sys_location)
+SYSCALL(FS_ACTION, sys_fs_action)
+SYSCALL(OPENDIR, sys_opendir)
+SYSCALL(READDIR, sys_readdir)
+SYSCALL(STAT, sys_stat)
+SYSCALL(RENAME, sys_file_transfer)
+SYSCALL(COPY, sys_file_transfer)
+SYSCALL(SEEK, sys_seek)
+SYSCALL(MKDIR, sys_file_mutation)
+SYSCALL(UNLINK, sys_file_mutation)
+SYSCALL(OPEN, sys_open)
+SYSCALL(SYNC, sys_sync)
+SYSCALL(CLOSE, sys_close)
+SYSCALL(READ, sys_transfer)
+SYSCALL(WRITE, sys_transfer)
+
+/* terminal */
+SYSCALL(PAIR, sys_pair)
+SYSCALL(DUP, sys_dup)
+SYSCALL(TTY, sys_tty)
+SYSCALL(JOB, sys_job)
+SYSCALL(ENV, sys_env)
+SYSCALL(SESSION, sys_session)
+
+/* network */
+SYSCALL(NETWORK, sys_network)
+
+/* system */
+SYSCALL(SYSINFO, sys_sysinfo)
+SYSCALL(LOADINFO, sys_loadinfo)
+
+/* settings */
+SYSCALL(IOCTL, sys_ioctl)
+
+/* clipboard */
+SYSCALL(CLIPBOARD_SET, sys_clipboard_set)
+SYSCALL(CLIPBOARD_GET, sys_clipboard_get)
+
+/* graphics */
+SYSCALL(GUI_OPEN, sys_gui_open)
+SYSCALL(GUI_CELLS, sys_gui_cells)
+SYSCALL(GUI_PRESENT, sys_gui_present)
+SYSCALL(GUI_EVENT, sys_gui_event)
+SYSCALL(GUI_CLOSE, sys_gui_close)
+SYSCALL(GUI_BLIT, sys_gui_blit)
+SYSCALL(GUI_SURFACE_SIZE, sys_gui_surface_size)
+SYSCALL(GUI_SURFACE_CONFIG, sys_gui_surface_config)
+SYSCALL(GUI_SURFACE_TILE, sys_gui_surface_tile)
+SYSCALL(GUI_SURFACE_UPDATE, sys_gui_surface_update)
+SYSCALL(ICON, sys_icon)
+SYSCALL(GUI_THEME, sys_gui_theme)
+SYSCALL(GUI_TIMER, sys_gui_timer)
+
+/* audio */
+SYSCALL(AUDIO_OPEN, sys_audio_open)
+SYSCALL(PCM_OPEN, sys_pcm_open)
+SYSCALL(AUDIO_WRITE, sys_audio_write)
+SYSCALL(AUDIO_CONTROL, sys_audio_control)
+SYSCALL(PCM_WAIT, sys_pcm_wait)
+
+/* dynamic */
+SYSCALL(MISSING_LIBRARY, sys_missing_library)
+SYSCALL(DLOPEN, sys_dlopen)
+SYSCALL(DLSYM, sys_dlsym)
+SYSCALL(DLVSYM, sys_dlvsym)
+SYSCALL(DLCLOSE, sys_dlclose)
+SYSCALL(DL_CLOSE_PREPARE, sys_dl_close_prepare)
+SYSCALL(DL_CLOSE_FINI_NEXT, sys_dl_close_fini_next)
+SYSCALL(DL_INIT_NEXT, sys_dl_init_next)
+SYSCALL(DL_FINI_NEXT, sys_dl_fini_next)
