@@ -1,7 +1,7 @@
 # Ciel
 
 A small operating system for QEMU, written from scratch: its own 32-bit
-kernel, VGA graphics driver, window manager, in-memory filesystem and text
+kernel, VGA graphics driver, window manager, virtual filesystem and text
 shell. It boots through its own BIOS El Torito loader and can start an
 optional desktop with a taskbar and a start menu for ring-3 programs.
 
@@ -92,6 +92,8 @@ possibly `libgcc.i686` and `nasm`.
 | `make usb-image` | create or reuse a sparse 4 GiB FAT32 USB development image |
 | `make test` | build and run the host-side unit tests |
 | `make check` | run host tests and the headless QEMU suite |
+| `make storage-test` | check disposable FAT and EXT2 images, then run the 8 MiB storage scenarios |
+| `make data-iso DATA_UUID=...` | build an ISO that selects one existing Ciel data image |
 | `make verify-reproducible` | compare two clean kernel and ISO builds |
 | `make clean` | delete `build/` |
 | `make resources` | assemble the bundled Crystal icon atlas |
@@ -236,11 +238,11 @@ spends halted. Applications use `int 0x80` to open a window,
 submit bounded text-cell frames or tiled XRGB8888 surfaces, and block while
 awaiting keyboard/mouse/resize events. Terminal supports `ls`, `cd`, `pwd`,
 `cat`, `echo`, `touch`, `mkdir`,
-`rm`, `which`, `refresh`, `run`, `clear` and `exit`. Installed manifests
+`rm`, `which`, `refresh`, `sync`, `run`, `clear` and `exit`. Installed manifests
 export `edit`, `view` and `play`. Explorer browses directories,
 previews text, opens `.bmp` in Image Viewer, `.wav` in Media Player and files
 in the editor with `E`. It now creates, renames, copies, moves and removes
-ramfs entries through bounded userspace calls. The editor supports
+writable entries through bounded userspace calls. The editor supports
 multiline selection, a shared text clipboard, bounded undo/redo and saving
 with `Ctrl+S`. These are new userspace implementations, not old
 kernel-callback GUI apps.
@@ -291,7 +293,7 @@ and their historical controls.
 
 ## Shell
 
-The VGA text shell operates on the in-memory filesystem shared with ring-3
+The VGA text shell operates on the same filesystem as ring-3
 programs.
 
 ### Built-in commands
@@ -300,7 +302,8 @@ programs.
 about     beep      cat       cd        clear     cp        crash     date
 echo      exit      refresh   free      grep      head      help      history
 ls        mkdir     mv        pwd       reboot    rm        shutdown  sort
-stat      sysinfo   tail      touch     tree      uname     uptime    wc    which
+stat      sync      sysinfo   tail      touch     tree      uname     unmount
+uptime    wc        which
 ```
 
 `help` lists them with a one-line summary; `help <command>` shows the usage
@@ -369,9 +372,9 @@ rm archive.txt
 
 ## Filesystem
 
-Ciel seeds a small ramfs tree. All writes are **session-only**. The names
-separate configuration, data intended to survive a reboot, caches and temporary files so
-applications need not change paths when persistence arrives.
+The standard ISO uses a volatile RAM profile. An [explicit data image](#storage)
+persists `/users`, `/config`, `/data` and managed additions to `/apps` without
+changing application paths. `/run`, `/tmp` and `/shared` stay in RAM.
 
 | Location | Purpose |
 |---|---|
@@ -412,8 +415,7 @@ exact name and then `.elf`. `which` reports the result; `run` bypasses
 built-ins. The current directory is **not** implicitly on the search path.
 
 See [Building Ciel programs](docs/programs.md) for INI syntax, installation,
-private libraries, resources, and the libciel API. The directory tree and
-mutable files live in RAM for one boot. A running bundle cannot be modified,
+private libraries, resources, and the libciel API. A running bundle cannot be modified,
 renamed or removed until its last process exits.
 
 ### Storage
@@ -424,25 +426,38 @@ is available for virtual machines, and USB Mass Storage uses a polling UHCI
 host controller plus BOT/SCSI. All of them feed the same partition and
 filesystem layers and mount supported volumes below `/volumes/`.
 
-For example, a QEMU disk can be prepared and attached with:
+**Optional persistent profile.** With `mkfs.ext2` installed, create a **new**
+image once. Keep it outside `build/` so `make clean` cannot erase it. The
+helper refuses an existing path and prints the filesystem UUID. Keep that UUID
+for future ISO builds.
 
 ```sh
-qemu-img create -f raw build/disk.img 64M
-mkfs.fat -F 16 build/disk.img
-qemu-system-i386 -cdrom build/ciel.iso \
-                 -drive file=build/disk.img,format=raw,if=ide,index=1
+data_uuid=$(python3 tools/create_data.py "$HOME/ciel-data.img") &&
+make -j16 data-iso DATA_UUID="$data_uuid"
+qemu-system-i386 -m 8 -vga std -boot d -cdrom build/ciel-data.iso \
+    -drive file="$HOME/ciel-data.img",format=raw,if=ide,index=0
 ```
 
-The storage stack is layered: block devices provide sectors, partition
-readers describe ranges of sectors, filesystems interpret those ranges, and
-the VFS exposes mounted trees. MBR partition discovery, FAT16 and FAT32 are
-supported. NTFS, USB host controllers other than UHCI, and filesystem writes
-are future work.
+Reboot using the same ISO and disk. To update Ciel, rebuild `data-iso` with
+the **same** UUID; do not rerun the creation helper. `blkid -s UUID -o value`
+can recover the UUID from the offline image. Factory bundles come from the
+ISO, while additional global bundles live on the disk and personal installs
+go in `~/.apps`. A factory bundle wins a directory-name collision without
+overwriting the disk copy. Neither global source is writable by ordinary apps.
 
-Mounted volumes use the FAT label when valid. A missing or invalid label
-falls back to `Storage`; fallback names and duplicates can include a FAT
-serial or MBR-derived suffix, then a number if still necessary. Mount paths
-are not stable device identifiers. Files lists mounts dynamically.
+Only a unique, clean EXT2 match with the Ciel marker, profile layout and
+write/flush support is activated. Otherwise the session uses RAM. Ciel
+never formats a detected disk. Use only trusted profile images: UUIDs are
+selectors, not proof of origin. `sync` flushes writes; shut down from Ciel
+before checking the detached image with `e2fsck -fn`. There is no journal,
+automatic repair or power-loss atomicity.
+
+Direct volumes and MBR, extended MBR and GPT partitions can expose FAT16,
+FAT32 and EXT2. External mounts default to read-only. Files lists them under
+`/volumes` using a label, GPT name or `Storage`, with suffixes for duplicates.
+Mount names are not permanent identities. In the text console, use
+`unmount /volumes/Backup` after closing files. See the
+[storage contract and limits](ARCHITECTURE.md#storage-contract).
 
 ## Architecture
 
@@ -581,17 +596,10 @@ The current GUI extension uses process-scoped integer
 window handles, copied text cells and blocking event delivery. Apps can
 also submit a bounded RGBA image or update a bounded XRGB window surface
 through copied pixel tiles; no pointer to app code enters the compositor.
-Filesystem calls use file
-descriptors and path-based metadata. Writes are limited to
-64 KiB per file, the installed `/apps` tree is read-only to userspace,
-as are `/system` and `/volumes`,
-and persistent disk writes, pipes and PTYs are not yet implemented.
-`ciel_rename()` (also moves paths) and `ciel_copy()` reject an existing
-target instead of replacing it; copying is bounded to 128 nodes, 16
-levels and 256 KiB per operation to protect small machines. Read-only
-FAT-backed source files are copied in chunks without populating a full
-read cache. `ciel_seek()` implements absolute offsets on read-only
-snapshot descriptors. The global settings `ioctl`s validate scalar values
+Filesystem calls use live descriptors and 64-bit sizes and offsets.
+`ciel_rename()` and `ciel_copy()` reject an existing target. Copy streams
+data in 1 KiB chunks and bounds recursive descent to 16 levels. Rename
+cannot cross mounts. The global settings `ioctl`s validate scalar values
 and copied structures but do not provide user accounts or per-app
 permissions yet.
 
@@ -647,8 +655,8 @@ per process and a single page for all modules. Multiple user threads,
 weak-version fallbacks, text relocations and lazy binding remain
 unsupported; their ELF
 requirements are rejected instead of running them incorrectly. Executables
-still use a fixed load address and Ciel startup code; the small shared-object
-cache is pinned until reboot. `PT_INTERP`, Linux syscalls, glibc's thread,
+still use a fixed load address and Ciel startup code; disk-backed libraries
+leave the cache on last use. `PT_INTERP`, Linux syscalls, glibc's thread,
 signal, memory-mapping and file-descriptor contracts are not implemented:
 these features make ELF linking more capable, but do not make unmodified
 glibc binaries runnable on Ciel.
@@ -686,6 +694,12 @@ sequentially on QMP port 4455. They cover BIOS self-test, 4 MiB text boot,
 display fallback, process isolation, preemption, child ownership, PCM,
 shared objects and recovery after loader errors.
 
+Run `make storage-test` separately, not alongside `make check`. It needs
+dosfstools, mtools and e2fsprogs. It tests partition maps, Unicode VFAT
+names, full volumes, sparse files above 4 GiB and independent offline
+checks. QEMU reads 12 MiB with 8 MiB RAM, then boots a profile via ATA,
+installs personal bundles and reopens the same profile via VirtIO.
+
 For desktop changes, run the 8 MiB integration test directly.
 
 ```sh
@@ -707,8 +721,8 @@ pointer interaction and rendering.
   Supplement (0xA0-0xFF: accented Western European letters). No Unicode
   beyond that, and there is no keyboard layout that can type those bytes -
   they only render if a file already contains them.
-* The filesystem is session-oriented: imported FAT volumes are read-only and
-  the writable base tree is not persisted back to disk.
+* Persistence requires a selected EXT2 image. The FAT writer is available to
+  explicit kernel mounts, not an automatic write policy for removable media.
 * There are no user accounts, per-app settings permissions, userspace
   signals, per-CPU run queues, NTFS or USB host controllers beyond UHCI.
   The ring-3 ABI includes writable session files, window surfaces, audio,

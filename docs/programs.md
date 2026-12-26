@@ -36,13 +36,15 @@ in `/apps/<dir>.app`. Start with [About](../apps/about/main.c) for widgets
 or [Terminal](../apps/terminal/main.c) for text cells. For additional files,
 add build rules for their paths under `$(STAGE)/apps/<dir>.app/` and include
 the outputs in `RAMFS_FILES`, as for the media samples. Installing globally
-requires building the image; ordinary clients cannot write `/apps`.
+requires building the ISO or provisioning a distinct bundle under `apps/`
+on the offline data image. Ordinary clients cannot write `/apps`.
 
 For a personal install, copy the complete directory into `~/.apps/` in
 Ciel, then run `refresh` in either shell or call `ciel_app_refresh()`.
 Repeat after a change or removal. Close running instances before changing
 their bundle. Files shows hidden entries with Ctrl+H; Ctrl+Enter inspects
-a bundle. This is a session install: ramfs does not survive a reboot.
+a bundle. Personal installs persist with a [selected EXT2 profile](../README.md#storage);
+the standard ISO keeps them in RAM for this session.
 
 ## Manifest
 
@@ -137,6 +139,30 @@ if (ciel_path(CIEL_APP_BUNDLE, "assets/start.txt", path, sizeof(path)) == 0) {
 - `ciel_command_resolve(name, out, capacity)` queries external commands.
   `ciel_spawn(name_or_path, argc, argv)` resolves and starts one; both
   launch calls return a PID or `-1`. Use `ciel_wait` to collect a child.
+
+## Files and directories
+
+`ciel_open` opens for reading. Use `ciel_open_flags` with `CIEL_O_WRONLY`
+or `CIEL_O_RDWR` and optional `CIEL_O_CREAT`, `CIEL_O_TRUNC` or
+`CIEL_O_APPEND` for writes. Independent opens have independent offsets;
+append selects the current end on every write. Close with `ciel_close`,
+including after errors. Exit releases outstanding descriptors.
+
+- `ciel_read` and `ciel_write` return a byte count or a negative error.
+  Loop on short transfers; regular files currently transfer at most 1024
+  bytes per syscall. A zero read on a nonempty request means EOF.
+- `ciel_seek(fd, uint64_t absolute)` returns the new `int64_t` position
+  or `-1`. On i386 the offset enters in EDX:ECX and returns in EDX:EAX.
+  `ciel_stat` and `ciel_readdir` use a 64-bit `ciel_dirent_t.size`.
+- `ciel_opendir(path)` opens a directory descriptor. `ciel_readdir(fd, &entry)`
+  returns 1 for an entry, 0 at the end, negative on error. Close it like a
+  file. Reopen to refresh after directory changes; iteration is not a snapshot.
+- Rename retains file identity. Unlinking an open RAM file removes its name
+  but leaves its contents accessible through the old descriptor. Mounted
+  filesystems reject removing an open object; close first. For a cross-mount
+  move, copy, verify the destination and only then remove the source.
+- `ciel_sync()` requests a global flush. Check its result; `ciel_close` is
+  not a durability barrier. A successful sync does not make RAM persistent.
 
 ## Link libraries
 

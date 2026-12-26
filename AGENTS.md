@@ -4,11 +4,19 @@
 - `make -j16` builds the kernel, libraries, programs and `build/ciel.iso`.
 - `make -j16 build/ciel-test.iso` adds the kernel self-test, SDK examples,
   probes and fixture libraries under `/tests`. Keep them out of `make run`.
-- `make test` runs host unit tests; `make check` runs host tests plus every
-  QEMU scenario sequentially. `make check` stops at the
+- `make test` runs host unit tests; `make check` runs host tests plus the
+  standard QEMU suite sequentially. `make check` stops at the
   first failure, so when iterating run the individual
   `tests/qemu/*_test.py` lines from the Makefile's `check` recipe.
 - QEMU tests use QMP on port 4455 by default: do not run two at once.
+- For storage changes also run `make -j16 storage-test` separately. It uses
+  disposable images, dosfstools, mtools and e2fsprogs. Never point the sector
+  adapter at an existing user volume. Test persistence with `tools/create_data.py`
+  on a new path; the normal ISO does not select a writable disk.
+- Keep VFS work on the BSP. `fs_next` borrows an entry until the next call.
+  Hold lookup results across ticks with `file_open` or `fs_hold`/`fs_drop`.
+  Use `fs_read_at` for ranges, not raw backing pointers. Keep managed roots
+  protected even when `/apps` combines factory and on-disk bundles.
 - Target devices have 4-16 MiB of RAM: keep static buffers small, prefer
   allocating per-window/per-process state on demand, and check `size
   build/ciel.elf` after kernel changes. Test GUI changes at `--mem 8`.

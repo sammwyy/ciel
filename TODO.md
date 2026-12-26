@@ -606,9 +606,8 @@ Testing:
       so `run` works from the graphical terminal too. It currently starts
       only from VGA text; jobs that persist into desktop mode write to serial.
 - [x] Processes have separate address spaces, kernel stacks, PIDs, exit
-      status and 16-slot read-only descriptor tables with independent offsets.
-      Mutable ramfs files are copied on open so unlinking a file cannot
-      leave a process descriptor pointing to freed memory.
+      status and 16-slot descriptor tables. Open objects retain RAM files
+      across rename, unlink and path reuse without snapshot copies.
 - [x] Inherit a working directory for relative paths.
 - [ ] Add multiple user threads per process.
 - [x] `exec` loads an ELF into a fresh address space with a user stack,
@@ -669,18 +668,11 @@ Testing:
 
 ### VFS
 
-- [ ] Add shared open-file objects, locking and refcounts before unmount.
-      Read-only mounted descriptors currently rely on boot-long mount lifetimes.
-- [ ] `fs_node_t` is simultaneously the directory entry, the inode and the
-      file contents buffer. Split into vnode operations, a mount table, and
-      open-file objects with an offset.
-- [ ] Replace the existing per-process read-only snapshot descriptors with
-      general VFS descriptor objects and per-process offset/flags tables.
-- [ ] `fs_read_all_async()` reads whole files into memory; add ranged reads
-      and a page/buffer cache.
-- [ ] Writable persistent filesystem. FAT volumes are read-only and the base
-      tree is not written back. Options: writable FAT32, ext2, or own format
-      **(decision)**.
+- [x] Shared open-file descriptions, 64-bit offsets, lazy disk directories,
+      reference-checked unmount, cancellable ranges and shared sector cache.
+- [x] Writable FAT16/32 and EXT2 with an explicitly selected EXT2 profile.
+- [ ] Support deferred unlink on disk, concurrent VFS execution beyond the
+      BSP, and recovery beyond offline filesystem checks.
 - [ ] `devfs` exposing devices as nodes.
 - [ ] Permissions and ownership fields, even if a single user at first.
 - [ ] Remove `FS_NAME_MAX` = 64 from the in-memory node (fixed-size name per node).

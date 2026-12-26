@@ -20,7 +20,7 @@ The text shell and desktop still run in ring 0 with the kernel. Programs
 run in ring 3 through a command, an explicit ELF path or the desktop menu.
 The boot processor can run up to eight jobs. PIT preemption keeps the
 console responsive when a user program loops. They have console I/O and filesystem access
-through private integer descriptors; writable files are limited to ramfs.
+through private integer descriptors over RAM and mounted filesystems.
 User programs can create child processes with `spawn` and wait for their
 exit without blocking the boot processor.
 
@@ -35,8 +35,8 @@ exit without blocking the boot processor.
 | Threads             | Kernel threads, `THREAD_MAX` = 32, 16 KiB stacks             |
 | SMP                 | APs brought up via ACPI MADT + LAPIC INIT/SIPI               |
 | Interrupts          | 8259 PIC, PIT timer                                          |
-| Syscalls            | `int 0x80`: I/O, ramfs, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
-| Filesystem          | In-memory node tree; FAT16/FAT32 imported read-only          |
+| Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
+| Filesystem          | RAM root, initrd, lazy FAT16/FAT32 and EXT2, optional EXT2 profile |
 | Network             | Polling Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel |
 | Graphics            | Bochs/QEMU DISPI only, software framebuffer in the kernel    |
 
@@ -53,10 +53,11 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        PMM (reserves the initrd), heap
        async pool, event bus, threads, timers, driver model
        SMP bring-up
-       PS/2 keyboard + mouse, ATA PIO, ramfs root, FAT mounts
+       PS/2 keyboard + mouse, ATA PIO, ramfs root, read-only disk discovery
        import_userland(): import root-relative files, seal managed trees
-       catalog_refresh(): index manifests before selecting either shell
-       PCI scan, driver binding (e1000, virtio-blk, AC'97), UHCI, network + DHCP
+       PCI scan, driver binding (e1000, virtio-blk, AC'97), UHCI
+       storage_activate(): select profile or retain RAM; catalog_refresh()
+       network + DHCP
        if ciel.mode=text: tty_start(); kernel_loop_run(tty_step)
        desktop command resumes kmain
        try gfx_init(1024x768, 800x600, 640x480)
@@ -70,7 +71,7 @@ return to the console. Neither shell nor desktop is a userspace process yet.
 From the VGA text console, `run` loads a validated ELF32 into a fresh
 address space, copies arguments onto the user stack, assigns a PID and
 returns to the prompt. Each process has a 16 KiB kernel stack for its
-BSP TSS transitions. Its mapped pages and open-file snapshots are freed on
+BSP TSS transitions. Its mapped pages and open-file references are released on
 exit; `jobs` can inspect a root job's status until `reap` collects it or a
 full table reuses an exited slot. Child exit statuses stay available to
 their parent until `wait` collects them. A waiting parent is BLOCKED and
@@ -96,7 +97,7 @@ Floating-point instructions trap until per-process FPU state exists.
 | TTY         | `kernel/tty/`                         | text console and keyboard input |
 | Memory      | `kernel/mm/`                          | first-fit coalescing heap, DMA buffers |
 | Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, PS/2 keyboard/mouse, ATA PIO, virtio-blk, e1000, UHCI, USB mass storage, AC'97, PC speaker |
-| Filesystem  | `kernel/fs/`                          | ramfs node tree, path helpers, block layer, MBR, FAT16, FAT32, ustar reader, async whole-file reads |
+| Filesystem  | `kernel/fs/`                          | namespace, open files, RAMFS, FAT, EXT2, ustar, ranged I/O, block cache and partition readers |
 | Network     | `kernel/net/`                         | Ethernet through TCP, DHCP, DNS, async jobs |
 | Graphics    | `kernel/gfx/`                         | back buffer, dirty-region present, primitives, clipping, 8x16 font |
 | Shell       | `system/shell/`                          | streams, parser, execution engine, built-in commands, regex |
@@ -183,12 +184,10 @@ can still stall this loop.
   and create-only installation protect the embedded seed files. File contents
   borrow the reserved module rather than duplicating it on the heap.
   With no module the profile, writable areas and `/system/docs` still exist.
-- `kernel/fs/ramfs.c` seals `/system`, `/apps`, `/volumes` and the test tree.
+- `kernel/fs/vfs.c` seals `/system`, `/apps`, `/volumes` and the test tree.
   Mutations check the resolved ancestry, including both ends of moves.
-  FAT imports build a detached tree and publish it read-only under `/volumes`.
-  A mount owns its partition view; FAT serial, display label and mount name
-  are separate. The MBR signature and partition offset are fallback hints.
-  Serial numbers and labels can be missing or duplicated, not permanent IDs.
+  Disk drivers publish a detached root only after probing succeeds. No
+  recursive directory import is needed. See [storage](#storage-contract).
 - `kernel/fs/catalog.c` indexes direct `.app` children of `/apps` and
   `~/.apps` in text and graphical sessions. Each record owns one tokenized
   manifest, its path and export records. Discovery probes ELF headers only.
@@ -238,8 +237,7 @@ can still stall this loop.
   The clipboard is a 2048-byte kernel-owned copy; user pointers are
   validated before any bytes cross the ABI.
   File copy/move syscalls use the same VFS protection as the text shell;
-  recursive copy is bounded to 128 nodes, 16 levels and 256 KiB, and
-  FAT-backed source bytes can be read in chunks rather than cached whole.
+  recursive copy is bounded to 16 levels and streams in 1 KiB chunks.
   Control Panel uses fixed-size settings requests for network status/manual
   IPv4, audio volume/mute, wallpaper and supported display modes. Values
   and user buffers are validated, but there is no per-app authorization for
@@ -267,7 +265,7 @@ system/coreutils/      -> libciel or raw syscalls
 libciel                -> sdk/include/uapi/ciel
 kernel/main.c          -> desktop + kernel loop
 kernel/tty/            -> system/shell
-desktop/ + system/shell -> kernel/fs/catalog.c -> ramfs and ELF header probes
+desktop/ + system/shell -> kernel/fs/catalog.c -> VFS and ELF header probes
 desktop/               -> kernel graphics, filesystem, input and processes
 ```
 
@@ -289,6 +287,108 @@ kernel APIs. Running them as processes requires the interfaces in section 2.
   the executable archive; 8 MiB starts the desktop with ring-3 menu
   programs (resolution selected from available RAM). With an unsupported display
   adapter, boot continues into the VGA text console.
+
+### Storage contract
+
+**Objects and memory.** `kernel/fs/vfs.c` owns names, mount crossings,
+ancestry checks and deferred reclamation. A `dentry_t` is an `fs_node_t`
+with an embedded `vnode_t` (mount and driver identity). RAM names are
+resident. On disk `fs_next` fills one borrowed entry per iterator;
+`fs_lookup` caches only requested names. A disk entry returned by `fs_next`
+is not a stable handle. Look it up before retaining it. The BSP trims
+inactive entries after dispatch. EXT2 compares inode numbers within a
+mount; FAT keeps the directory record separate from the first cluster,
+which can change or be zero for empty files.
+
+Process slots reference `file_t` objects. One open retains one name and
+mount, access flags, a 64-bit offset and a chain cursor. `file_share`
+shares that state, unlike another open. RAM unlink drops the namespace
+entry, not the bytes of an open file. Disk drivers reject unlink while
+that entry is open. Rename updates the held object, and cross-mount moves
+return `FS_ERR_CROSSDEV`. File operations run on the BSP between user
+slices, including append's end selection. There is no global I/O lock,
+parallel VFS on APs or general `dup`/pipe ABI. Console handles 0-2 still
+have their own dispatch. Polling disk I/O can delay UI work.
+
+`fs_read_async` retains an open and buffers at most 16 KiB per request.
+`fs_io_poll` advances one 1 KiB quantum or reports completion/cancellation;
+the owner releases the request. Executables use a bounded ELF header table
+(16 entries) and load validated segments directly into the 1 MiB executable
+window, not a copy of the file. `fs_image_acquire` pins borrowed initrd
+bytes; the dynamic linker still needs a contiguous, size-limited temporary
+image for a disk-backed `.so` until last use. RAM file contents, decoded
+images, process mappings and catalog metadata must fit in available memory.
+Buffered shell pipelines are limited to just under 128 KiB; that is not a
+file size limit. Explorer pages through 64 entries at a time.
+
+**Devices.** `block.c` bounds each 64-bit partition view before translation.
+The clean, round-robin cache holds eight physical sectors, allocated on
+demand (4 KiB at 512 bytes or 32 KiB at 4096 bytes, excluding metadata).
+Writes go to the driver immediately; partition and parent share cache keys.
+The kernel reclaims buffers below 128 KiB free physical memory. The block
+layer accepts 512 and 4096 bytes; the current PC transports use 512. ATA
+PIO is LBA28 (128 GiB), USB is single-device UHCI with SCSI READ10, and
+the transitional VirtIO driver handles one disk with 64-bit capacity.
+
+`partition.c` retains occupied spans, including EBR sectors, until ranges,
+overlaps and cycles have been checked. GPT 1.0 uses the protective MBR,
+92-byte header and 128-byte chunks for the entry CRC. It falls back to
+the last-LBA copy on primary corruption or I/O failure; it never repairs or
+reconciles divergent valid copies. GUIDs and serials can be cloned. The
+mount owns its view, not a pointer into the scanner. The display label,
+GPT name (non-ASCII replaced for display), serial or signature-derived
+suffix and final numeric disambiguator are naming hints only.
+
+`storage_unmount` refuses active references and requires a successful sync
+before normal detach. `block_remove` instead takes a device offline and
+invalidates its cache. Pending I/O fails and the BSP detaches the external
+mount after the last close. UHCI polls for disconnect; there is no general
+hotplug re-enumeration. Removing the selected profile does not silently
+redirect writes to RAM.
+
+**Writers and recovery.** `storage.c` registers FAT and EXT2. Discovered
+volumes start read-only. The internal writable probe requires write and
+flush operations. FAT16/32 use mirrored tables, a per-open chain cursor
+with cycle detection, fixed FAT16 root capacity, and UTF-16 VFAT slots
+plus generated 8.3 aliases. The size field tops out at 4 GiB minus one.
+Names must fit 63 UTF-8 bytes, with ASCII case folding; longer VFAT names
+remain accessible by alias. New clusters are zeroed before linking, data
+precedes length publication, and shrink publishes the shorter length before
+freeing the tail. FAT32 updates the primary FSInfo hints when recognized.
+
+EXT2 supports revision 1, 1/2/4 KiB blocks, 128/256-byte inodes, directory
+file types, sparse files, direct through triple-indirect addressing and
+regular-file hard links. Block numbers and allocated sector counts remain
+32-bit. `large_file` is required above 2 GiB. The feature masks allow
+`ext_attr`, `resize_inode`, `dir_index`, `sparse_super` and `large_file`,
+but not actual indexed directories, external attributes, symlinks, extents
+or journals. Unsupported entries can stop iteration. The allocator updates
+bitmaps and group/superblock counts and initializes blocks before publishing
+references. Mutations first clear and flush the clean bit; sync flushes
+updates before restoring it. A dirty volume cannot become writable.
+These orders reduce risk, not guarantee atomicity: interruption during
+rename, allocation or truncation can leave stale counts, duplicate names
+or lost blocks. Use offline `fsck.fat -n` or `e2fsck -fn` after an unclean
+stop. There is no repair, journal replay or automatic formatting in Ciel.
+
+**Profile selection.** `tools/create_data.py` provisions a new regular file,
+by default 32 MiB, with `.ciel-data` containing `CIEL-DATA-1` plus LF and
+the four profile roots. `make data-iso DATA_UUID=...` embeds the selected
+UUID as `ciel.data=` and 32 hex digits in a separate BIOS loader. Only a
+unique eligible EXT2 mount with matching marker and directory layout is
+projected, before catalog discovery. Its original `/volumes` name disappears.
+`/users`, `/config` and `/data` become writable; `/apps` merges managed
+disk bundles with immutable factory directories, preferring factory names.
+Multi-link files on this profile are not writable through aliases. No boot
+copies factory content over user changes. A missing, ambiguous or unusable
+selection leaves the RAM roots in place. See [setup](README.md#storage).
+
+`make storage-test` exercises the above on disposable images. The host
+streams a synthetic 16 MiB FAT file and enumerates 4096 entries with only
+the mount and one looked-up name resident, and writes beyond 4 GiB in a
+sparse EXT2 file. The 8 MiB QEMU scenarios stream 12 MiB and launch a sparse
+ELF larger than guest RAM across an ATA-to-VirtIO reboot. These checks do
+not establish that every application or arbitrary filesystem fits in 4 MiB.
 
 ---
 
@@ -476,7 +576,7 @@ kernel/
   arch/x86/           entry, linker script, CPU, paging, interrupts and SMP
   core/               boot services, logging, locks and timers
   drivers/            hardware by device class
-  fs/                 VFS, ramfs, FAT, block storage and archive reader
+  fs/                 VFS, ramfs, FAT, EXT2, block storage and archive reader
   gfx/                framebuffer and kernel drawing primitives
   include/            kernel-private interfaces
   lib/                kernel string and formatting routines
