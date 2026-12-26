@@ -23,6 +23,7 @@
 #include <ciel/storage.h>
 #include <ciel/tar.h>
 #include <uapi/ciel/syscall.h>
+#include "../../kernel/drivers/net/rtl_ring.h"
 
 static int checks;
 static int failures;
@@ -859,6 +860,34 @@ static void test_elf_loader(void)
     munmap(dest, 4096);
 }
 
+static void test_realtek(void)
+{
+    SUITE("RTL816x descriptor ownership, wrap and malformed frames");
+    rtl_desc_t rx[RTL_RX] = {0}, tx[RTL_TX] = {0};
+    uint8_t data[RTL_RX * RTL_BUFFER] = {0}, output[64] = {0};
+    unsigned pos = RTL_RX - 1;
+    rx[pos].flags = END | FIRST | LAST | RX_ERROR | 72;
+    rx[0].flags = FIRST | 60;
+    rx[1].flags = LAST | 60;
+    rx[2].flags = FIRST | LAST | 3;
+    rx[3].flags = FIRST | LAST | 72;
+    rx[4].flags = FIRST | LAST | 64;
+    memset(data + 4 * RTL_BUFFER, 0x45, 64);
+    CHECK(rtl_receive(rx, &pos, data, output, sizeof(output)) == 60);
+    CHECK(pos == 5 && output[0] == 0x45 && output[59] == 0x45 && !output[60]);
+    CHECK(rx[RTL_RX - 1].flags == (OWN | END | RTL_BUFFER));
+    rx[5].flags = OWN | FIRST | LAST | 64;
+    CHECK(!rtl_receive(rx, &pos, data, output, sizeof(output)) && pos == 5);
+
+    pos = RTL_TX - 1;
+    tx[0].flags = OWN;
+    memset(data, 0xaf, sizeof(data));
+    CHECK(rtl_transmit(tx, &pos, data, output, 42) && !pos);
+    CHECK(tx[RTL_TX - 1].flags == (OWN | END | FIRST | LAST | 60));
+    CHECK(!data[(RTL_TX - 1) * RTL_BUFFER + 59]);
+    CHECK(!rtl_transmit(tx, &pos, data, output, 60) && data[0] == 0xaf);
+}
+
 int main(void)
 {
     printf("Ciel host unit tests\n\n");
@@ -876,6 +905,7 @@ int main(void)
     test_image_codecs();
     test_audio_codecs();
     test_elf_loader();
+    test_realtek();
 
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

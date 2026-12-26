@@ -1,6 +1,6 @@
-/* Ethernet framing over the e1000 device. */
+/* Ethernet framing over the active device. */
 
-#include <ciel/e1000.h>
+#include <ciel/ethernet.h>
 #include <ciel/string.h>
 
 #include "net_internal.h"
@@ -16,5 +16,5 @@ bool net_send_frame(const uint8_t *destination, uint16_t type,
     memcpy(eth->src, net.mac, 6);
     eth->type = net_be16(type);
     memcpy(frame + ETH_HDR, payload, length);
-    return e1000_send(frame, ETH_HDR + length);
+    return ethernet_send(frame, ETH_HDR + length);
 }

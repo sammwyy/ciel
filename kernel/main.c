@@ -22,6 +22,7 @@
 #include <ciel/desktop.h>
 #include <ciel/driver.h>
 #include <ciel/e1000.h>
+#include <ciel/ethernet.h>
 #include <ciel/fs.h>
 #include <ciel/gfx.h>
 #include <ciel/heap.h>
@@ -292,6 +293,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
         boot_note("using ramfs profile: %s", fs_strerror(profile));
     if (!root_status && !catalog_refresh())
         boot_note("software catalog: insufficient memory");
+    if (!ethernet_available())
+        realtek_register();
     bool network = net_init();
     if (network)
         net_async_init();

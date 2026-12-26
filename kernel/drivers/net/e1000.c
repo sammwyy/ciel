@@ -264,6 +264,12 @@ static kernel_driver_t e1000_driver = {
 
 bool e1000_driver_register(void)
 {
+#ifndef CIEL_MODULE
+    static const ethernet_backend_t backend = {
+        e1000_available, e1000_mac, e1000_send, e1000_receive
+    };
+    ethernet_attach(&backend);
+#endif
     return driver_register(&e1000_driver);
 }
 

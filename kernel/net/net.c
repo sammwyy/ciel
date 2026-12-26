@@ -1,6 +1,6 @@
 /* Networking core: device state, frame dispatch and public utilities. */
 
-#include <ciel/e1000.h>
+#include <ciel/ethernet.h>
 #include <ciel/bus.h>
 #include <ciel/kernel.h>
 #include <ciel/net.h>
@@ -44,7 +44,7 @@ void net_poll(void)
 {
     uint8_t frame[NET_MTU + 64];
     size_t length;
-    while ((length = e1000_receive(frame, sizeof(frame))) != 0) {
+    while ((length = ethernet_receive(frame, sizeof(frame))) != 0) {
         if (length < ETH_HDR)
             continue;
         const eth_hdr_t *eth = (const eth_hdr_t *)frame;
@@ -70,14 +70,14 @@ void net_poll(void)
 bool net_init(void)
 {
     memset(&net, 0, sizeof(net));
-    if (!e1000_available())
+    if (!ethernet_available())
         return false;
-    memcpy(net.mac, e1000_mac(), 6);
+    memcpy(net.mac, ethernet_mac(), 6);
     net.initialized = true;
     return net_dhcp_exchange();
 }
 
-bool net_available(void) { return net.initialized && e1000_available(); }
+bool net_available(void) { return net.initialized && ethernet_available(); }
 const net_config_t *net_config(void) { return &net.config; }
 
 bool net_request_dhcp(void)

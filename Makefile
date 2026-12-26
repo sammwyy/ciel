@@ -249,7 +249,8 @@ usb-image:
 	tools/make_usb_image.sh
 
 # --- tests ------------------------------------------------------------
-$(HOST_BIN): $(HOST_SRCS) $(ROOTFS_HEADER) $(wildcard kernel/include/ciel/*.h system/shell/include/ciel/*.h) \
+$(HOST_BIN): $(HOST_SRCS) $(ROOTFS_HEADER) kernel/drivers/net/rtl_ring.h \
+             $(wildcard kernel/include/ciel/*.h system/shell/include/ciel/*.h) \
              $(wildcard $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) $(wildcard tests/host/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) -o $@
@@ -269,6 +270,7 @@ storage-test: $(BUILD)/tests/disk $(TEST_ISO) $(ISO)
 check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
+	python3 tests/qemu/pc_test.py $(TEST_ISO)
 	python3 tests/qemu/live_test.py $(BUILD)
 	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
 	python3 tests/qemu/session_test.py $(BUILD)

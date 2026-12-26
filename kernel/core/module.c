@@ -2,7 +2,7 @@
 #include <ciel/arch.h>
 #include <ciel/dma.h>
 #include <ciel/driver.h>
-#include <ciel/e1000.h>
+#include <ciel/ethernet.h>
 #include <ciel/fs.h>
 #include <ciel/heap.h>
 #include <ciel/module.h>

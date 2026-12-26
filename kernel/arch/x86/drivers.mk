@@ -16,6 +16,7 @@ ARCH_DRIVERS := \
     input/keyboard.c \
     input/mouse.c \
     net/e1000.c \
+    net/realtek.c \
     usb/uhci.c \
     usb/ehci.c \
     usb/xhci.c \

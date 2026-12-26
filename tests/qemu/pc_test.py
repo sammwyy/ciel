@@ -14,10 +14,13 @@ def check(iso, controller, codec):
                    "-no-reboot", "-serial", "file:" + vm.serial_path,
                    "-qmp", f"tcp:127.0.0.1:{vm.qmp_port},server,nowait",
                    "-device", controller, "-audiodev", f"wav,id=pcm,path={audio}",
-                   "-device", codec + ",audiodev=pcm", "-nic", "none"])
+                   "-device", codec + ",audiodev=pcm", "-nic", "user,model=rtl8139,restrict=on"])
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("text console ready", 15)
         assert "intel-hda bound" in vm.serial()
+        assert "RTL8139" in vm.serial() and "dhcp configured" in vm.serial()
+        vm.line("ifconfig")
+        assert vm.wait_for_serial("ip 10.0.2.15", 5)
         vm.run_program("pcm_demo")
         vm.stop()
         with wave.open(str(audio), "rb") as wav:
@@ -31,7 +34,7 @@ def check(iso, controller, codec):
         if vm.proc and vm.proc.poll() is None:
             vm.stop()
         vm.cleanup()
-    print(controller, codec, "captured PCM: OK")
+    print(controller, codec, "captured PCM and RTL8139 DHCP: OK")
 
 
 if __name__ == "__main__":

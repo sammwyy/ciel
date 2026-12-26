@@ -1,4 +1,4 @@
-/* Small IPv4 network stack built on the e1000 driver. */
+/* Small IPv4 network stack over one Ethernet interface. */
 #ifndef CIEL_NET_H
 #define CIEL_NET_H
 
