@@ -620,10 +620,9 @@ static void complete_process(process_t *p)
     desktop_user_window_child_exit(p->parent_pid, p->pid, p->status);
 }
 
-static int spawn_image(fs_node_t *file, const void *image, const char *cwd, int argc,
+static int spawn_image(fs_node_t *file, const char *cwd, int argc,
                        const char *const argv[])
 {
-    size_t length = file->size;
     process_t *parent = running;
     process_t *p = NULL;
     for (size_t i = 0; i < PROCESS_MAX; i++)
@@ -660,7 +659,10 @@ static int spawn_image(fs_node_t *file, const void *image, const char *cwd, int 
     const app_entry_t *app = catalog_owner(file);
     if (app) {
         strlcpy(p->app_id, app->id, sizeof(p->app_id));
-        fs_resolve(fs_root(), app->bundle, &p->bundle);
+        if (fs_resolve(fs_root(), app->bundle, &p->bundle)) {
+            release_process(p);
+            return -1;
+        }
         p->bundle->pins++;
         fs_hold(p->bundle);
         p->libraries.private_lib = fs_child(p->bundle, "lib");
@@ -681,10 +683,11 @@ static int spawn_image(fs_node_t *file, const void *image, const char *cwd, int 
     bool interrupts = irq_save();
     user_space_activate(&p->space);
     void *entry = NULL;
-    bool loaded = elf_user_load(image, length, map_image_page, &p->space,
+    elf_program_t program;
+    bool loaded = elf_user_load(file, &program, map_image_page, &p->space,
                                 protect_image_page, &entry);
     if (loaded)
-        loaded = dynlink_load(image, length, &p->space, &p->libraries);
+        loaded = dynlink_load(&program, sizeof(program), &p->space, &p->libraries);
     if (loaded)
         loaded = prepare_user_stack(argc, argv, &p->user_sp);
     if (parent)
@@ -709,15 +712,15 @@ static int spawn_image(fs_node_t *file, const void *image, const char *cwd, int 
 
 int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const argv[])
 {
-    if (!file || file->type != FS_FILE || !file->size || file->size > ELF_USER_MAX_SIZE ||
+    if (!file || file->type != FS_FILE || !fs_size(file) ||
         argc < 1 || argc > 16 || !argv || thread_current() ||
         lapic_id() != smp_bsp_apic_id())
         return -1;
-    fs_image_t image;
-    if (!fs_image_acquire(file, ELF_USER_MAX_SIZE, &image))
-        return -1;
-    int pid = spawn_image(file, image.bytes, cwd, argc, argv);
-    fs_image_release(&image);
+    fs_hold(file);
+    file->pins++;
+    int pid = spawn_image(file, cwd, argc, argv);
+    file->pins--;
+    fs_drop(file);
     return pid;
 }
 

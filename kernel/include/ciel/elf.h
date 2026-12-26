@@ -10,8 +10,13 @@
 
 #include <ciel/types.h>
 
-#define ELF_USER_MAX_SIZE (256u * 1024u)
 struct fs_node;
+
+/* The linker needs only the program headers once PT_LOAD is mapped. */
+typedef struct {
+    uint8_t header[52];
+    uint8_t segments[16][32];
+} elf_program_t;
 
 /* Probe only the ELF header. Segment validation remains a loader operation. */
 bool elf_executable(const struct fs_node *file);
@@ -30,7 +35,7 @@ bool elf_entry_address(const void *image, size_t image_size,
 
 /* Validates an unprivileged ELF and allocates its loadable pages through map.
  * The caller activates the destination address space before the load. */
-bool elf_user_load(const void *image, size_t image_size,
+bool elf_user_load(const struct fs_node *file, elf_program_t *program,
                    bool (*map)(void *ctx, uintptr_t page), void *ctx,
                    void (*protect)(void *ctx, uintptr_t page),
                    void **entry_out);

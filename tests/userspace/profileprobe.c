@@ -44,6 +44,14 @@ int main(int argc, char **argv)
     if (init) {
         if (check("/tmp/volatile", 1) || check("/run/session", 1))
             return 2;
+        /* Unmapped trailing bytes must not consume the guest's RAM when
+         * launching this executable, even after the catalog is rebuilt. */
+        if (ciel_command_resolve("alpha", path, sizeof(path)))
+            return 6;
+        int fd = ciel_open_flags(path, CIEL_O_WRONLY);
+        if (fd < 0 || ciel_seek(fd, 12 << 20) != (12 << 20) ||
+            ciel_write(fd, "!", 1) != 1 || ciel_close(fd))
+            return 7;
     } else if (ciel_open("/tmp/volatile") >= 0 || ciel_open("/run/session") >= 0)
         return 3;
     if (ciel_command_resolve("alpha", path, sizeof(path)) ||

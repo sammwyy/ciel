@@ -76,10 +76,10 @@ bool elf_executable(const fs_node_t *file)
 {
     elf32_ehdr_t hdr;
     uintptr_t entry;
-    return file && file->size <= ELF_USER_MAX_SIZE &&
+    return file &&
            fs_read_at(file, 0, &hdr, sizeof(hdr)) &&
            elf_entry_address(&hdr, sizeof(hdr), &entry) &&
-           hdr.e_phentsize == sizeof(elf32_phdr_t) && hdr.e_phnum &&
+           hdr.e_phentsize == sizeof(elf32_phdr_t) && hdr.e_phnum && hdr.e_phnum <= 16 &&
            hdr.e_phoff <= file->size &&
            hdr.e_phnum <= (file->size - hdr.e_phoff) / sizeof(elf32_phdr_t);
 }
@@ -140,23 +140,27 @@ bool elf_load(const void *image, size_t image_size, uintptr_t region_base,
 }
 
 #ifndef CIEL_HOST
-bool elf_user_load(const void *image, size_t image_size,
+bool elf_user_load(const fs_node_t *file, elf_program_t *program,
                    bool (*map)(void *ctx, uintptr_t page), void *ctx,
                    void (*protect)(void *ctx, uintptr_t page),
                    void **entry_out)
 {
     uintptr_t entry;
-    if (!image || !map || !protect || !entry_out ||
-        !elf_entry_address(image, image_size, &entry))
+    _Static_assert(sizeof(elf32_ehdr_t) == sizeof(program->header) &&
+                   sizeof(elf32_phdr_t) == sizeof(program->segments[0]), "ELF32 layout");
+    elf32_ehdr_t *ehdr = (elf32_ehdr_t *)program->header;
+    uint64_t image_size = fs_size(file);
+    if (!map || !protect || !entry_out || !fs_read_at(file, 0, ehdr, sizeof(*ehdr)) ||
+        !elf_entry_address(ehdr, sizeof(*ehdr), &entry))
         return false;
-    const elf32_ehdr_t *ehdr = image;
     if (ehdr->e_phentsize != sizeof(elf32_phdr_t) || !ehdr->e_phnum ||
-        ehdr->e_phoff > image_size ||
-        ehdr->e_phnum > (image_size - ehdr->e_phoff) / sizeof(elf32_phdr_t))
+        !ehdr->e_phoff || ehdr->e_phnum > ARRAY_SIZE(program->segments) ||
+        !fs_read_at(file, ehdr->e_phoff, program->segments,
+                    ehdr->e_phnum * sizeof(elf32_phdr_t)))
         return false;
 
-    const elf32_phdr_t *phdrs =
-        (const elf32_phdr_t *)((const uint8_t *)image + ehdr->e_phoff);
+    ehdr->e_phoff = sizeof(*ehdr);
+    const elf32_phdr_t *phdrs = (const elf32_phdr_t *)program->segments;
     bool executable_entry = false;
     for (size_t i = 0; i < ehdr->e_phnum; i++) {
         const elf32_phdr_t *ph = &phdrs[i];
@@ -198,9 +202,12 @@ bool elf_user_load(const void *image, size_t image_size,
         for (uintptr_t page = first; page <= last; page += 4096)
             if (!map(ctx, page))
                 return false;
+        uint8_t *dst = (uint8_t *)(uintptr_t)ph->p_vaddr;
+        if (!fs_read_at(file, ph->p_offset, dst, ph->p_filesz))
+            return false;
+        memset(dst + ph->p_filesz, 0, ph->p_memsz - ph->p_filesz);
     }
-    if (!elf_load(image, image_size, USER_BASE, 0x100000u, entry_out))
-        return false;
+    *entry_out = (void *)entry;
     for (size_t i = 0; i < ehdr->e_phnum; i++) {
         const elf32_phdr_t *ph = &phdrs[i];
         if (ph->p_type != PT_LOAD || !ph->p_memsz || (ph->p_flags & PF_W))
