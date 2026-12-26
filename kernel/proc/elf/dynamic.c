@@ -19,6 +19,7 @@ static bool open_recursive(const char *name, user_space_t *space,
                            int *slot_out)
 {
     int slot = library_slot(name, state);
+    state->required_origin = 0; /* transitive dependencies use normal policy */
     if (slot < 0)
         return false;
     uint32_t bit = 1u << slot;

@@ -320,10 +320,15 @@ int ciel_pcm_wait(int handle, unsigned maximum_queued_frames)
 
 int ciel_dlopen(const char *name)
 {
+    return ciel_dlopen_from(name, 0);
+}
+
+int ciel_dlopen_from(const char *name, unsigned origin)
+{
     unsigned length = path_length(name);
     if (!length)
         return -1;
-    int handle = invoke(CIEL_SYS_DLOPEN, (unsigned)name, length, 0);
+    int handle = invoke(CIEL_SYS_DLOPEN, (unsigned)name, length, origin);
     if (handle > 0) {
         for (;;) {
             void (*initializer)(void) = (void (*)(void))(unsigned)

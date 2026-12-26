@@ -1,0 +1,7 @@
+# family format mime soname offset magic
+image bmp image/bmp libcielbmp.so.1 0 424d
+audio wav audio/wav libcielwav.so.1 0 52494646
+image png image/png libcielstb.so.1 0 89504e470d0a1a0a
+image jpeg image/jpeg libcielstb.so.1 0 ffd8ff
+image webp image/webp libcielwebp.so.1 8 57454250
+audio vorbis audio/ogg libcielvorbis.so.1 0 4f676753

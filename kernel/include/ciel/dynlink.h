@@ -17,6 +17,7 @@ typedef struct {
 
 typedef struct {
     fs_node_t *private_lib;
+    unsigned required_origin;
     uint32_t mask;
     uint32_t needed_roots;
     uint32_t dependencies[DYNLINK_LIBRARY_LIMIT];

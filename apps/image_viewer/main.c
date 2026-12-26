@@ -1,4 +1,4 @@
-#include <ciel/bmp.h>
+#include <ciel/media.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
@@ -12,12 +12,12 @@ static int read_file(void *context, void *buffer, unsigned length)
     return ciel_read(*(int *)context, buffer, length);
 }
 
-static int load_bmp(const char *path, unsigned *width, unsigned *height)
+static int load_image(const char *path, unsigned *width, unsigned *height)
 {
     int fd = ciel_open(path);
     if (fd < 0)
         return -1;
-    int result = ciel_bmp_decode(read_file, &fd, pixels,
+    int result = ciel_image_decode(read_file, &fd, pixels,
                                   CIEL_GUI_IMAGE_WIDTH * CIEL_GUI_IMAGE_HEIGHT,
                                   width, height);
     ciel_close(fd);
@@ -83,7 +83,7 @@ int main(int argc, char **argv)
     if (ciel_gui_blit(ui.handle, (const uint32_t *)0x00100000u, 2, 2) != -1 ||
         ciel_gui_blit(ui.handle, pixels, CIEL_GUI_IMAGE_WIDTH + 1, 1) != -1)
         return 2;
-    if (load_bmp(path, &image_width, &image_height) < 0)
+    if (load_image(path, &image_width, &image_height) < 0)
         error = "Cannot display this image.";
     ui.on_paint = paint;
     if (ciel_widget_flush(&ui) < 0) {

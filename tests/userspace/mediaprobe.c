@@ -1,0 +1,47 @@
+#include <ciel/api.h>
+#include <ciel/bmp.h>
+#include <ciel/media.h>
+#include <ciel/string.h>
+
+static uint32_t pixels[128 * 96], direct[128 * 96];
+static int read_bytes(void *ctx, void *dst, unsigned n)
+{
+    return ciel_read(*(int *)ctx, dst, n > 137 ? 137 : n);
+}
+
+int main(int argc, char **argv)
+{
+    (void)argv;
+    unsigned w, h;
+    int fd = ciel_open("/apps/image_viewer.app/assets/demo.bmp");
+    if (fd < 0 || ciel_image_decode(read_bytes, &fd, pixels, 128 * 96, &w, &h) ||
+        w != 128 || h != 96 || ciel_seek(fd, 0) ||
+        ciel_bmp_decode(read_bytes, &fd, direct, 128 * 96, &w, &h) ||
+        memcmp(pixels, direct, sizeof(pixels)) || ciel_close(fd))
+        return 2;
+    if (argc > 1)
+        return 0;
+    const char *paths[] = {"/tests/dot.png", "/tests/dot.jpg", "/tests/dot.webp"};
+    for (unsigned i = 0; i < 3; i++) {
+        fd = ciel_open(paths[i]);
+        if (fd < 0 || ciel_image_decode(read_bytes, &fd, pixels, 64, &w, &h) ||
+            w != 8 || h != 8 || (pixels[0] >> 24) != 255 || ciel_close(fd))
+            return 3 + i;
+    }
+    fd = ciel_open("/tests/tone.ogg");
+    ciel_sound_t sound;
+    if (fd < 0 || ciel_sound_open(read_bytes, &fd, &sound) || sound.sample_rate != 22050)
+        return 6;
+    unsigned frames = 0, peak = 0;
+    int16_t pcm[256];
+    int n;
+    while ((n = ciel_sound_read(&sound, pcm, 128)) > 0) {
+        frames += n;
+        if (frames > 5000)
+            return 7;
+        for (int i = 0; i < n; i++)
+            peak |= pcm[2*i];
+    }
+    ciel_sound_close(&sound);
+    return n || frames < 2000 || !peak || ciel_close(fd) ? 8 : 0;
+}

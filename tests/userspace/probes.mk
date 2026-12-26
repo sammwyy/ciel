@@ -3,7 +3,14 @@ RAW_PROBES := fault badptr fpu io df textwrite
 PROBES := $(RAW_PROBES) fdtest spin spawn spawn_badarg multi gui_security \
           surfaceprobe actionsprobe stream libprobe libtamper chainprobe \
           chainopen chainclose tlsprobe gdprobe gd_consumer_probe versionprobe \
-          versionopen largeprobe bundleprobe profileprobe manylibs
+          versionopen largeprobe bundleprobe profileprobe manylibs mediaprobe formats
+$(TEST_STAGE)/formats.elf: $(SHARED)/libmedia.so.1
+$(TEST_STAGE)/mediaprobe.elf: $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1 \
+                             $(SHARED)/libmedia.so.1 $(SHARED)/libcielbmp.so.1
+MEDIA_FIXTURES := $(addprefix $(TEST_STAGE)/,dot.png dot.jpg dot.webp tone.ogg)
+$(MEDIA_FIXTURES): $(TEST_STAGE)/%: tests/media/%
+	@mkdir -p $(@D)
+	cp $< $@
 PROBE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(PROBES)))
 SDK_PROBES := $(TEST_STAGE)/mathprobe.elf $(TEST_STAGE)/staticmath.elf
 $(SDK_PROBES): tests/userspace/mathprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libdl.a \

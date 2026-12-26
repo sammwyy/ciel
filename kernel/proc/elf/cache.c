@@ -317,6 +317,8 @@ int library_slot(const char *name, const dynlink_state_t *state)
         if (strlen(runtime_names[i]) == stem && !strncmp(name, runtime_names[i], stem))
             reserved = true;
     fs_node_t *file = reserved ? NULL : fs_child(state->private_lib, name);
+    if ((state->required_origin == 1 && file) || (state->required_origin == 2 && !file))
+        return -1;
     fs_node_t *system;
     if (!file && fs_resolve(fs_root(), "/system/lib", &system) == FS_OK)
         file = fs_child(system, name);

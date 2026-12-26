@@ -1,4 +1,5 @@
 #include <ciel/bmp.h>
+#include <ciel/media.h>
 
 #define BMP_MAX_WIDTH 320u
 #define BMP_MAX_HEIGHT 192u
@@ -28,11 +29,20 @@ static int exact(ciel_bmp_reader_t read, void *context,
     return 0;
 }
 
-int ciel_bmp_decode(ciel_bmp_reader_t read, void *context,
-                     uint32_t *pixels, unsigned capacity,
-                     unsigned *width, unsigned *height)
+typedef struct {
+    media_read_fn read;
+    void *context;
+    unsigned w, h, bpp, top_down;
+} bitmap_t;
+
+static int identify(const uint8_t *p, unsigned size)
 {
-    if (!read || !pixels || !width || !height)
+    return size >= 54 && p[0] == 'B' && p[1] == 'M';
+}
+
+static int parse(media_read_fn read, void *context, bitmap_t *bmp)
+{
+    if (!read)
         return -1;
     uint8_t header[54];
     if (exact(read, context, header, sizeof(header)) < 0)
@@ -45,30 +55,70 @@ int ciel_bmp_decode(ciel_bmp_reader_t read, void *context,
     if (header[0] != 'B' || header[1] != 'M' ||
         le32(header + 14) < 40 || le16(header + 26) != 1 ||
         le32(header + 30) != 0 || !w || w > BMP_MAX_WIDTH ||
-        !h || h > BMP_MAX_HEIGHT || capacity < w * h ||
+        !h || h > BMP_MAX_HEIGHT ||
         (bpp != 24 && bpp != 32) || offset < sizeof(header) || offset > 4096)
         return -1;
 
-    uint8_t row[4 * BMP_MAX_WIDTH];
     unsigned skip = offset - sizeof(header);
     while (skip) {
-        unsigned count = skip > sizeof(row) ? sizeof(row) : skip;
-        if (exact(read, context, row, count) < 0)
+        unsigned count = skip > sizeof(header) ? sizeof(header) : skip;
+        if (exact(read, context, header, count) < 0)
             return -1;
         skip -= count;
     }
+    *bmp = (bitmap_t){read, context, w, h, bpp, raw_h >> 31};
+    return 0;
+}
+
+static int decode(void *object, uint32_t *pixels, unsigned capacity)
+{
+    bitmap_t *bmp = object;
+    unsigned w = bmp->w, h = bmp->h, bpp = bmp->bpp;
+    if (!pixels || capacity < w * h)
+        return -1;
+    uint8_t row[4 * BMP_MAX_WIDTH];
     unsigned stride = (w * (bpp / 8) + 3) & ~3u;
     for (unsigned y = 0; y < h; y++) {
-        if (exact(read, context, row, stride) < 0)
+        if (exact(bmp->read, bmp->context, row, stride) < 0)
             return -1;
-        unsigned dst = (raw_h & 0x80000000u) ? y : h - 1 - y;
+        unsigned dst = bmp->top_down ? y : h - 1 - y;
         for (unsigned x = 0; x < w; x++) {
             const uint8_t *pixel = row + x * (bpp / 8);
             pixels[dst * w + x] = 0xff000000u | ((uint32_t)pixel[2] << 16) |
                                   ((uint32_t)pixel[1] << 8) | pixel[0];
         }
     }
-    *width = w;
-    *height = h;
     return 0;
+}
+
+int ciel_bmp_decode(media_read_fn read, void *ctx, uint32_t *pixels,
+                    unsigned capacity, unsigned *width, unsigned *height)
+{
+    bitmap_t bmp;
+    if (!width || !height || parse(read, ctx, &bmp) || decode(&bmp, pixels, capacity))
+        return -1;
+    *width = bmp.w;
+    *height = bmp.h;
+    return 0;
+}
+
+static int open_bitmap(media_read_fn read, void *ctx, unsigned *w, unsigned *h, void **obj)
+{
+    static bitmap_t bmp;
+    if (parse(read, ctx, &bmp))
+        return -1;
+    *w = bmp.w;
+    *h = bmp.h;
+    *obj = &bmp;
+    return 0;
+}
+
+static void close_bitmap(void *obj) { *(bitmap_t *)obj = (bitmap_t){0}; }
+
+const ciel_provider_t *ciel_image_codec_v1(void)
+{
+    static const ciel_image_codec_t table = {
+        {1, sizeof(table), CIEL_DECODE, identify}, open_bitmap, decode, close_bitmap
+    };
+    return &table.base;
 }

@@ -66,6 +66,9 @@ int ciel_pcm_open(const ciel_pcm_format_t *format);
 int ciel_pcm_write(int handle, const void *data, unsigned frames);
 int ciel_pcm_wait(int handle, unsigned maximum_queued_frames);
 int ciel_dlopen(const char *name);
+#define CIEL_LIBRARY_SYSTEM 1u
+#define CIEL_LIBRARY_BUNDLE 2u
+int ciel_dlopen_from(const char *name, unsigned origin);
 int ciel_dlclose(int handle);
 void *ciel_dlsym(int handle, const char *symbol);
 void *ciel_dlvsym(int handle, const char *symbol, const char *version);

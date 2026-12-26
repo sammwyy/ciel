@@ -18,9 +18,30 @@ $(UI_LIBS) $(STATIC_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a: libraries/l
 	$(RM) $@
 	$(AR) rcsD $@ $(filter %.o,$^)
 
-MEDIA_LIBS := $(SHARED)/libcielbmp.so $(SHARED)/libcielwav.so $(SHARED)/libmath.so.1
+PUBLIC := c ciel math media image audio cielbmp cielwav
+ifneq ($(PROFILE),minimal)
+PUBLIC += cielstb cielwebp cielvorbis
+endif
+MEDIA_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(PUBLIC)))
+PIC := $(USER_OBJ)/pic/libraries
+$(PIC)/libimage/webp_adapter.o: libraries/libimage/compressed.c $(USER_RULES)
+	@mkdir -p $(@D)
+	$(CC) $(USER_CFLAGS) -fPIC -DWEBP -c $< -o $@
+$(PIC)/libimage/decoders/%.o $(PIC)/libimage/compressed.o $(PIC)/libimage/webp_adapter.o \
+$(PIC)/libaudio/ogg.o $(PIC)/media/scratch.o: USER_CFLAGS += -Ilibraries/media/compat -Os
+$(PIC)/libaudio/ogg.o: USER_CFLAGS += -Wno-unused-function
+$(SHARED)/libcielstb.so.1: $(PIC)/libimage/compressed.o $(PIC)/libimage/decoders/stb_image.o \
+                            $(PIC)/media/scratch.o $(SHARED)/libc.so.1
+$(SHARED)/libcielwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \
+                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
+$(SHARED)/libcielvorbis.so.1: $(PIC)/libaudio/ogg.o $(SHARED)/libmedia.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libc.so.1: $(PIC)/libc/string.o
+$(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/paths.o $(SHARED)/libc.so.1
+$(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libimage.so.1: $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
+$(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
 $(SHARED)/libmath.so.1: $(USER_OBJ)/pic/libraries/libc/math.o
-SDK_NAMES := $(patsubst $(SHARED)/%.so.1,$(USER_LIB)/%.so,$(filter %.so.1,$(MEDIA_LIBS)))
+SDK_NAMES := $(patsubst $(SHARED)/%.so.1,$(USER_LIB)/%.so,$(filter-out $(SHARED)/libc.so.1 $(SHARED)/libciel.so.1,$(MEDIA_LIBS)))
 $(SDK_NAMES): $(USER_LIB)/%.so: $(SHARED)/%.so.1
 	@mkdir -p $(@D)
 	printf 'INPUT ( %s )\n' $(@F).1 > $@
@@ -28,5 +49,9 @@ $(USER_LIB)/libm.a $(USER_LIB)/libm.so: libraries/libraries.mk
 	@mkdir -p $(@D)
 	printf 'INPUT ( libmath%s )\n' $(suffix $@) > $@
 $(MEDIA_LIBS): HASH_STYLE := sysv
-$(SHARED)/libcielbmp.so: $(USER_OBJ)/pic/libraries/libimage/bmp.o
-$(SHARED)/libcielwav.so: $(USER_OBJ)/pic/libraries/libaudio/wav.o
+$(SHARED)/libcielbmp.so.1: $(PIC)/libimage/bmp.o
+$(SHARED)/libcielwav.so.1: $(PIC)/libaudio/wav.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
+REGISTRY := $(STAGE)/system/registry/libraries.idx
+$(REGISTRY): libraries/media/providers.txt tools/providers.py libraries/libraries.mk $(MEDIA_LIBS)
+	@mkdir -p $(@D)
+	python3 tools/providers.py $< $@ $(notdir $(MEDIA_LIBS))

@@ -1,6 +1,6 @@
 #include <ciel/string.h>
 #include <ciel/widgets.h>
-#include <ciel/wav.h>
+#include <ciel/media.h>
 
 static ciel_widget_view_t ui;
 static const char *track;
@@ -13,7 +13,7 @@ static int fd = -1;
 static uint32_t submitted;
 static unsigned played_frames;
 static ciel_audio_settings_t volume = { .volume = 80 };
-static ciel_wav_t wav;
+static ciel_sound_t wav;
 static int16_t samples[256 * 2];
 static unsigned pending, pending_at, ticks;
 static unsigned total_frames;
@@ -47,7 +47,7 @@ static void collect_tracks(const char *requested)
     while (dir >= 0 && track_count < 12 && ciel_readdir(dir, &entry) == 1) {
         size_t len = strlen(entry.name);
         if (entry.type != CIEL_DIRENT_FILE || len < 4 ||
-            strcmp(entry.name + len - 4, ".wav") ||
+            (strcmp(entry.name + len - 4, ".wav") && strcmp(entry.name + len - 4, ".ogg")) ||
             ciel_path_join(directory, entry.name, current, sizeof(current)) < 0)
             continue;
         if (!strcmp(current, requested))
@@ -68,6 +68,7 @@ static int read_file(void *context, void *buffer, unsigned length)
 
 static void close_track(void)
 {
+    ciel_sound_close(&wav);
     if (audio >= 0)
         ciel_audio_control(audio, CIEL_AUDIO_CLOSE);
     if (fd >= 0)
@@ -85,15 +86,15 @@ static void start_track(void)
     paused = draining = finished = 0;
     fd = ciel_open(track);
     if (fd < 0) {
-        error = "Cannot open WAV file";
+        error = "Cannot open audio file";
         return;
     }
-    if (ciel_wav_open(read_file, &fd, &wav) < 0) {
-        error = "Expected standard PCM16 WAV";
+    if (ciel_sound_open(read_file, &fd, &wav) < 0) {
+        error = "Unsupported or damaged audio";
         close_track();
         return;
     }
-    total_frames = wav.frames_remaining;
+    total_frames = wav.frames_remaining == UINT32_MAX ? 0 : wav.frames_remaining;
     ciel_pcm_format_t format = { wav.sample_rate, 2, 16 };
     audio = ciel_pcm_open(&format);
     if (audio < 0) {
@@ -120,11 +121,10 @@ static void choose_track(unsigned index)
 
 static void seek_to(unsigned frame)
 {
-    if (fd < 0 || !wav.channels || frame > total_frames ||
-        frame > (UINT32_MAX - 44u) / (wav.channels * 2u))
+    if (fd < 0 || !wav.channels || frame > total_frames)
         return;
     unsigned was_paused = paused;
-    if (ciel_seek(fd, 44u + frame * wav.channels * 2u) < 0)
+    if (ciel_sound_seek(&wav, fd, frame) < 0)
         return;
     if (audio >= 0)
         ciel_audio_control(audio, CIEL_AUDIO_CLOSE);
@@ -172,9 +172,13 @@ static void send_samples(void)
         return;
     for (int i = 0; i < 5; i++) {
         if (!pending && wav.frames_remaining) {
-            int frames = ciel_wav_read(read_file, &fd, &wav, samples, 256);
+            int frames = ciel_sound_read(&wav, samples, 256);
+            if (!frames && !wav.frames_remaining) {
+                total_frames = submitted;
+                break;
+            }
             if (frames <= 0) {
-                error = "Unexpected end of WAV data";
+                error = "Unexpected end of audio data";
                 close_track();
                 return;
             }
@@ -321,7 +325,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                       view->theme.accent_light);
     const char *state = error ? error :
                         finished ? "Finished" : paused ? "Paused" : "Playing";
-    ciel_canvas_text(canvas, 16, h - 20, w - 150, "PCM WAV",
+    ciel_canvas_text(canvas, 16, h - 20, w - 150, "Stereo PCM",
                       0xd1d7e2u);
     ciel_canvas_text(canvas, w - 144, h - 20, 136, state,
                       error ? view->theme.danger : 0xd1d7e2u);

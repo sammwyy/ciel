@@ -629,7 +629,7 @@ void syscall_dispatch(regs_t *frame)
             frame->eax = (uint32_t)-1;
             return;
         }
-        frame->eax = (uint32_t)process_library_open(name);
+        frame->eax = (uint32_t)process_library_open(name, frame->edx);
         return;
     }
     case CIEL_SYS_DLSYM: {

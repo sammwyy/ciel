@@ -38,6 +38,7 @@ uint32_t process_current_pid(void);
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame);
 void process_schedule(void);
 bool process_fpu_fault(void);
+bool process_stack_fault(uintptr_t address, uintptr_t sp);
 size_t process_list(process_info_t *out, size_t capacity);
 const char *process_app_id(uint32_t pid);
 bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]);
@@ -74,7 +75,7 @@ int process_file_mkdir(const char *path);
 int process_file_unlink(const char *path);
 int process_file_transfer(const char *source, const char *destination,
                           bool copy);
-int process_library_open(const char *name);
+int process_library_open(const char *name, unsigned origin);
 int process_library_close(int handle);
 int process_library_prepare_close(int handle);
 uintptr_t process_library_symbol(int handle, const char *name);

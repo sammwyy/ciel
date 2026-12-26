@@ -27,6 +27,12 @@ def main():
             vm.run_program(probe)
 
         vm.run_program("libtamper", status=142)
+        log = vm.run_program("formats")
+        assert not any(f"libciel{codec}.so" in log for codec in
+                       ("bmp", "wav", "stb", "webp", "vorbis")), log
+        log = vm.run_program("mediaprobe")
+        assert log.count("libcielbmp.so.1 read-only pages") == 1, log
+        assert "libcielwav.so.1" not in log, log
         vm.run_program("libprobe")
         vm.run_program("bundleprobe")
         pids = vm.start_jobs("alpha", "ring 3 exit status 27\n")

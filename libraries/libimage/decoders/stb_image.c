@@ -1,5 +1,9 @@
 #include <ciel/heap.h>
+#ifdef CIEL_HOST
 #include <ciel/kernel.h>
+#else
+#define STBI_MAX_DIMENSIONS 320
+#endif
 
 #define STBI_NO_STDIO
 #define STBI_NO_THREAD_LOCALS

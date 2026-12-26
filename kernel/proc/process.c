@@ -64,6 +64,13 @@ static process_t *running;
 static uint8_t kernel_fx[512] __attribute__((aligned(16)));
 static bool user_fx_active;
 
+bool process_stack_fault(uintptr_t address, uintptr_t sp)
+{
+    return running && address >= USER_STACK_LOW && address < USER_STACK_TOP &&
+           sp >= USER_STACK_LOW && sp <= USER_STACK_TOP && address >= sp - 64 &&
+           user_space_map(&running->space, ALIGN_DOWN(address, 4096u));
+}
+
 /* The BSP alone enters ring 3. TS defers both allocation and register
  * switching until the first floating point instruction of a slice. */
 bool process_fpu_fault(void)
@@ -112,11 +119,16 @@ uint32_t process_current_pid(void)
     return running ? running->pid : 0;
 }
 
-int process_library_open(const char *name)
+int process_library_open(const char *name, unsigned origin)
 {
     if (!running)
         return -1;
-    return dynlink_open(name, &running->space, running->libraries);
+    if (origin > 2)
+        return -1;
+    running->libraries->required_origin = origin;
+    int handle = dynlink_open(name, &running->space, running->libraries);
+    running->libraries->required_origin = 0;
+    return handle;
 }
 
 int process_library_close(int handle)

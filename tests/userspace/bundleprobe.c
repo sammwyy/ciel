@@ -14,7 +14,7 @@ static int install(const char *name, const char *manifest, const char *lib)
         ciel_path_join(root, "lib", path, sizeof(path)) || ciel_mkdir(path) ||
         ciel_path_join(root, "lib/libprivate.so", path, sizeof(path)) ||
         ciel_copy(lib, path) ||
-        ciel_path_join(root, "lib/libcielbmp.so", path, sizeof(path)) ||
+        ciel_path_join(root, "lib/libcielbmp.so.1", path, sizeof(path)) ||
         ciel_copy(lib, path) ||
         ciel_path_join(root, "manifest", path, sizeof(path)))
         return -1;
@@ -36,7 +36,7 @@ int main(int argc, char **argv)
                ciel_app_refresh();
     }
     int handle = ciel_dlopen("libprivate.so");
-    int bmp = ciel_dlopen("libcielbmp.so");
+    int bmp = ciel_dlopen("libcielbmp.so.1");
     if (handle <= 0 || !ciel_dlsym(bmp, "ciel_bmp_decode") ||
         ciel_path(CIEL_APP_BUNDLE, "../outside", path, sizeof(path)) != -1 ||
         ciel_path(CIEL_APP_DATA, "result", path, sizeof(path)))

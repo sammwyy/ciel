@@ -17,7 +17,7 @@ USER_CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
                -Isdk/include/uapi -Ilibraries/libc/include -Ilibraries/libciel/include \
                -Ilibraries/libgfx/include -Ilibraries/libui/include \
-               -Ilibraries/libimage/include -Ilibraries/libaudio/include
+               -Ilibraries/libimage/include -Ilibraries/libaudio/include -Ilibraries/media/include
 USER_LDFLAGS := -m elf_i386 -nostdlib -z noexecstack --build-id=none
 USER_RULES := sdk/programs.mk libraries/libraries.mk tests/userspace/probes.mk
 
@@ -59,8 +59,8 @@ RAW_ELFS := $(STAGE)/system/bin/echo.elf $(TEST_STAGE)/hello.elf \
             $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(RAW_PROBES)))
 $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS)
 
-$(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libcielbmp.so
-$(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libcielwav.so
+$(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libimage.so.1
+$(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libaudio.so.1
 $(APP_ELFS): HASH_STYLE := sysv
 
 $(PROGRAMS): $(USER_SCRIPT) $(STATIC_SCRIPT) $(USER_RULES)
@@ -73,7 +73,7 @@ $(PROGRAMS): $(USER_SCRIPT) $(STATIC_SCRIPT) $(USER_RULES)
 HASH_STYLE := gnu
 $(SHARED_LIBS): $(USER_RULES)
 	@mkdir -p $(@D)
-	$(LD) $(USER_LDFLAGS) -shared -z now --hash-style=$(HASH_STYLE) \
+	$(LD) $(USER_LDFLAGS) -shared -z now -z defs --hash-style=$(HASH_STYLE) \
 		-soname $(@F) $(addprefix --version-script=,$(filter %.map,$^)) \
 		-o $@ $(filter %.o,$^) $(shared_inputs)
 

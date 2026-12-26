@@ -139,6 +139,14 @@ regs_t *isr_dispatch(regs_t *regs)
         if ((regs->cs & 3) == 3 && process_active()) {
             if (regs->int_no == 7 && process_fpu_fault())
                 return regs;
+            if (regs->int_no == 14) {
+                uintptr_t address;
+                __asm__ volatile("movl %%cr2, %0" : "=r"(address));
+                if (!(regs->err_code & 1) && process_stack_fault(address, regs->useresp))
+                    return regs;
+                klog("[proc] page fault at %08x ip=%08x sp=%08x\n",
+                     address, regs->eip, regs->useresp);
+            }
             process_abort((int)regs->int_no);
         }
         const char *name = exception_names[regs->int_no];

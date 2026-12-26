@@ -1,4 +1,6 @@
 #include <ciel/wav.h>
+#include <ciel/api.h>
+#include <ciel/media.h>
 
 static uint16_t le16(const uint8_t *bytes)
 {
@@ -77,4 +79,47 @@ int ciel_wav_read(ciel_wav_reader_t read, void *context, ciel_wav_t *wav,
     }
     wav->frames_remaining -= frames;
     return (int)frames;
+}
+
+static int identify(const uint8_t *p, unsigned n)
+{
+    return n >= 44 && le32(p) == 0x46464952 && le32(p + 8) == 0x45564157;
+}
+
+static int open_pcm(ciel_sound_t *s)
+{
+    ciel_wav_t wav;
+    if (ciel_wav_open(ciel_media_read, &s->input, &wav))
+        return -1;
+    s->channels = wav.channels;
+    s->sample_rate = wav.sample_rate;
+    s->frames_remaining = wav.frames_remaining;
+    return 0;
+}
+
+static int read_pcm(ciel_sound_t *s, int16_t *dst, unsigned frames)
+{
+    ciel_wav_t wav = {s->sample_rate, s->frames_remaining, s->channels};
+    int n = ciel_wav_read(ciel_media_read, &s->input, &wav, dst, frames);
+    s->frames_remaining = wav.frames_remaining;
+    return n;
+}
+
+static int seek_pcm(ciel_sound_t *s, int fd, unsigned frame)
+{
+    if (ciel_seek(fd, 44 + (uint64_t)frame * s->channels * 2) < 0)
+        return -1;
+    s->input.pos = s->input.size;
+    s->frames_remaining = s->total - frame;
+    return 0;
+}
+
+static void close_pcm(ciel_sound_t *s) { (void)s; }
+
+const ciel_provider_t *ciel_audio_codec_v1(void)
+{
+    static const ciel_audio_codec_t table = {
+        {1, sizeof(table), CIEL_DECODE, identify}, open_pcm, read_pcm, seek_pcm, close_pcm
+    };
+    return &table.base;
 }
