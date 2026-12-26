@@ -140,6 +140,14 @@ if (ciel_path(CIEL_APP_BUNDLE, "assets/start.txt", path, sizeof(path)) == 0) {
   `ciel_spawn(name_or_path, argc, argv)` resolves and starts one; both
   launch calls return a PID or `-1`. Use `ciel_wait` to collect a child.
 
+## Adapting to available memory
+
+Use `ciel_widget_roomy()` before opening a window to choose between a
+compact and a larger layout. The hint considers the boot profile, current
+memory headroom and display width. It is not a reservation: handle failed
+allocations and resize events even when the hint returns true. Do not
+duplicate RAM thresholds in individual applications.
+
 ## Files and directories
 
 `ciel_open` opens for reading. Use `ciel_open_flags` with `CIEL_O_WRONLY`

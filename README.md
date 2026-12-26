@@ -63,6 +63,25 @@ console. Graphics also falls back to
 the console on unsupported video hardware. This BIOS boot image is currently
 for optical ISO media, not UEFI or a raw USB disk.
 
+### Memory profiles
+
+Use the same ISO for all machines. Try `make run MEM=4`, `make run MEM=8`,
+`make run MEM=16` or `make run` (256 MiB). After device and filesystem
+initialization, Ciel selects a profile from **free physical memory**, not the
+installed total. The boot screen and serial log report the active limits.
+`[WARN]` lists features skipped on low-memory boots.
+
+| Free before graphics | Profile | Disk cache | Per shell buffer | Window rendering |
+|---|---|---:|---:|---|
+| Below 8 MiB | Compact | 8 sectors | 128 KiB | Smaller windows, no extra cached copy |
+| 8 to under 24 MiB | Standard | 32 sectors | 512 KiB | Larger windows and cached frames when space permits |
+| 24 MiB or more | Expanded | 128 sectors | 2 MiB | Same graphics, larger I/O budgets |
+
+These are limits, not upfront allocations. The desktop selects the largest
+supported boot mode that leaves at least 2 MiB for programs and kernel work.
+With the default QEMU devices, 8 MiB boots at 800x600 and 16 MiB at 1024x768.
+Storage access and write protections do not depend on the memory profile.
+
 ## Requirements
 
 | Tool | Why | Fedora package |
@@ -157,10 +176,11 @@ qemu-system-i386 -cdrom build/ciel.iso -m 256 -vga std \
                  -machine pc,pcspk-audiodev=ciel-audio \
                  -audiodev driver=pipewire,id=ciel-audio \
                  -device AC97,audiodev=ciel-audio \
-                 -boot order=d -rtc base=localtime \
+                 -boot order=d -rtc base=localtime -name Ciel \
+                 -netdev user,id=cielnet -device e1000,netdev=cielnet \
                  -drive file=build/ciel-usb.img,if=none,id=ciel-usb-disk,format=raw \
                  -device piix3-usb-uhci,id=ciel-usb \
-                 -device usb-storage,bus=ciel-usb.0,drive=ciel-usb-disk \
+                 -device usb-storage,id=ciel-storage,bus=ciel-usb.0,drive=ciel-usb-disk \
                  -serial file:build/ciel-serial.log
 ```
 
@@ -499,9 +519,9 @@ framebuffer address out of BAR0 of the PCI display device, rather than
 hardcoding QEMU's 0xFD000000 or dropping to real mode for a BIOS call.
 
 **Damage-based compositing.** Drawing goes into a system-memory back buffer;
-`gfx_present()` copies only the changed regions to the adapter. Windows keep a
-cached surface of their last rendered frame, so moving one blits cached pixels
-instead of calling the application's draw routine again. Closing or minimising
+`gfx_present()` copies only the changed regions to the adapter. When memory
+permits, windows keep a cached copy of the last rendered frame for fast moves.
+Compact mode repaints directly from the client contents. Closing or minimising
 one repaints only
 the rectangle it uncovered (the wallpaper there, plus any window now exposed
 by it), not the whole desktop. A full repaint is reserved for opening a
@@ -697,7 +717,9 @@ shared objects and recovery after loader errors.
 Run `make storage-test` separately, not alongside `make check`. It needs
 dosfstools, mtools and e2fsprogs. It tests partition maps, Unicode VFAT
 names, full volumes, sparse files above 4 GiB and independent offline
-checks. QEMU reads 12 MiB with 8 MiB RAM, then boots a profile via ATA,
+checks. It runs the production launcher with a temporary USB disk, reads it
+from Terminal, disconnects it and checks that the desktop still responds.
+QEMU also reads 12 MiB with 8 MiB RAM, then boots a profile via ATA,
 installs personal bundles and reopens the same profile via VirtIO.
 
 For desktop changes, run the 8 MiB integration test directly.

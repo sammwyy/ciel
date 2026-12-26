@@ -58,7 +58,8 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        PCI scan, driver binding (e1000, virtio-blk, AC'97), UHCI
        storage_activate(): select profile or retain RAM; catalog_refresh()
        network + DHCP
-       if ciel.mode=text: tty_start(); kernel_loop_run(tty_step)
+       select memory profile and report disabled features
+       if ciel.mode=text or no archive: tty_start(); kernel_loop_run(tty_step)
        desktop command resumes kmain
        try gfx_init(1024x768, 800x600, 640x480)
        if no supported mode or not enough RAM: tty_start(); kernel_loop_run(tty_step)
@@ -209,8 +210,8 @@ can still stall this loop.
   events. The process table wakes only the blocked owner of a window.
   It also accepts one bounded XRGB8888 surface per window, configured against
   the current client rectangle and updated with validated, copied 64x64
-  tiles. The 800x600 surface cap bounds per-window kernel memory to about
-  1.83 MiB; 8 MiB clients choose smaller initial windows, and resizing
+  tiles. The 1024x768 client surface cap bounds the client buffer to 3 MiB;
+  compact clients choose smaller initial windows, and resizing
   preserves the previous surface when allocation fails. The widget library
   retries initial window creation at smaller sizes if a first surface cannot
   be allocated. The compositor
@@ -288,6 +289,22 @@ kernel APIs. Running them as processes requires the interfaces in section 2.
   programs (resolution selected from available RAM). With an unsupported display
   adapter, boot continues into the VGA text console.
 
+### Memory policy
+
+`kernel/mm/policy.c` selects the [memory profile](README.md#memory-profiles)
+once after drivers, catalog and network startup. Boot uses the remaining
+physical frames to choose a back buffer with a 2 MiB reserve. The BIOS
+loader independently checks that the archive fits before copying it.
+Without that archive the text shell remains available, including access to
+mounted disks, but the graphical session cannot start.
+
+Compact mode suppresses the compositor's optional second copy of each
+window, not its client buffer. Uncached windows repaint only the damaged
+area in stacking order. Larger profiles still skip a new cache allocation
+if it would leave less than 1 MiB of free frames. The display layout hint
+also checks current free frames and screen width when a client starts;
+applications do not need to infer the profile from installed RAM.
+
 ### Storage contract
 
 **Objects and memory.** `kernel/fs/vfs.c` owns names, mount crossings,
@@ -318,12 +335,14 @@ window, not a copy of the file. `fs_image_acquire` pins borrowed initrd
 bytes; the dynamic linker still needs a contiguous, size-limited temporary
 image for a disk-backed `.so` until last use. RAM file contents, decoded
 images, process mappings and catalog metadata must fit in available memory.
-Buffered shell pipelines are limited to just under 128 KiB; that is not a
-file size limit. Explorer pages through 64 entries at a time.
+Buffered shell pipelines grow on demand to the profile ceiling, including
+the terminating NUL; that is not a file size limit. Explorer pages through
+64 entries at a time.
 
 **Devices.** `block.c` bounds each 64-bit partition view before translation.
-The clean, round-robin cache holds eight physical sectors, allocated on
-demand (4 KiB at 512 bytes or 32 KiB at 4096 bytes, excluding metadata).
+The clean, round-robin cache starts with eight slots. After device discovery
+it can grow to 32 or 128 slots, retaining the existing entries. Sector data
+is allocated on demand (4 to 64 KiB total at 512 bytes per sector).
 Writes go to the driver immediately; partition and parent share cache keys.
 The kernel reclaims buffers below 128 KiB free physical memory. The block
 layer accepts 512 and 4096 bytes; the current PC transports use 512. ATA
@@ -345,6 +364,9 @@ invalidates its cache. Pending I/O fails and the BSP detaches the external
 mount after the last close. UHCI polls for disconnect; there is no general
 hotplug re-enumeration. Removing the selected profile does not silently
 redirect writes to RAM.
+UHCI enumeration uses bulk transfers to probe capacity before publishing a
+ready disk. On failed enumeration or disconnect, the controller must confirm
+that its schedule halted before the allocator can reuse the DMA pages.
 
 **Writers and recovery.** `storage.c` registers FAT and EXT2. Discovered
 volumes start read-only. The internal writable probe requires write and
