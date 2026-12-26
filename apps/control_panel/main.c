@@ -530,6 +530,14 @@ int main(void)
             break;
         if (event.type == CIEL_GUI_RESIZE)
             show_settings();
+        if (event.type == CIEL_GUI_KEY && (event.mods & CIEL_MOD_CTRL) &&
+            (event.ch == 'd' || event.ch == 'D')) {
+            category = DEFAULTS;
+            page = active_field = -1;
+            message[0] = 0;
+            show_settings();
+            continue;
+        }
         if (event.type == CIEL_GUI_MOUSE && event.code == 1) {
             int sidebar = sidebar_width();
             if (event.x < sidebar) {
