@@ -43,7 +43,7 @@ args=(
     -device e1000,netdev=cielnet
     -drive "file=$USB_IMAGE,if=none,id=ciel-usb-disk,format=raw"
     -device piix3-usb-uhci,id=ciel-usb
-    -device usb-storage,bus=ciel-usb.0,drive=ciel-usb-disk
+    -device usb-storage,id=ciel-storage,bus=ciel-usb.0,drive=ciel-usb-disk
 )
 
 display="default"

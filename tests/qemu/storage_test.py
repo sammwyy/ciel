@@ -1,10 +1,37 @@
 """Exercise disk reads in ring 3, using only freshly created test images."""
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 
 from qemu_test import Ciel
+
+
+def check_launcher(iso, work):
+    # Exercise the actual make run hardware, including the shared PCI IRQ.
+    source = work / "usb-root"
+    source.mkdir()
+    (source / "sample.txt").write_text("Ciel USB\n")
+    vm = Ciel(iso, mem=256, verbose=False)
+    env = dict(os.environ, ISO=iso, MEM=str(vm.mem), AUDIODEV="driver=none,id=ciel-audio",
+               USB_IMAGE=str(work / "usb.img"), USB_SOURCE=str(source), USB_SIZE="64M")
+    try:
+        with open(vm.serial_path, "w") as log:
+            vm.launch(["tools/run.sh", "--headless", "--serial-stdio", "-no-reboot",
+                       "-qmp", f"tcp:127.0.0.1:{vm.qmp_port},server,nowait"],
+                      env=env, stdout=log)
+        assert vm.wait_for_serial("desktop starting"), vm.serial()
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("opened window"), vm.serial()
+        vm.run_program("cat", args="/volumes/CIELUSB/sample.txt")
+        vm.cmd("device_del", id="ciel-storage")
+        assert vm.wait_for_serial("storage device removed"), vm.serial()
+        vm.run_program("cat", args="/system/docs/README.txt")
+    finally:
+        vm.stop()
+        vm.cleanup()
+    print("Production launcher: USB read, disconnect and responsive desktop: OK")
 
 
 def fat_image(work, bits):
@@ -78,7 +105,9 @@ def check_profile(work):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--iso", default="build/ciel-test.iso")
+    parser.add_argument("--production", default="build/ciel.iso")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
+        check_launcher(args.production, Path(tmp))
         check_reads(args.iso, Path(tmp))
         check_profile(Path(tmp))

@@ -219,9 +219,9 @@ $(BUILD)/tests/disk: tests/disk.c $(filter-out tests/host/test_main.c,$(HOST_SRC
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
 
-storage-test: $(BUILD)/tests/disk $(TEST_ISO)
+storage-test: $(BUILD)/tests/disk $(TEST_ISO) $(ISO)
 	python3 tests/disks.py $<
-	python3 tests/qemu/storage_test.py --iso $(TEST_ISO)
+	python3 tests/qemu/storage_test.py --iso $(TEST_ISO) --production $(ISO)
 
 check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --initrd $(RAMFS)

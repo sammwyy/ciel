@@ -36,6 +36,7 @@
 #define UHCI_CMD_RESET   0x0002
 #define UHCI_CMD_CONFIG  0x0040
 #define UHCI_CMD_MAXP    0x0080
+#define UHCI_STATUS_HALTED 0x0020
 
 #define UHCI_PORT_CONNECT 0x0001
 #define UHCI_PORT_ENABLE  0x0004
@@ -52,7 +53,7 @@
 
 typedef struct PACKED {
     uint32_t link;
-    uint32_t status;
+    volatile uint32_t status;
     uint32_t token;
     uint32_t buffer;
 } uhci_td_t;
@@ -93,10 +94,20 @@ static uint32_t address_of(const void *pointer)
     return (uint32_t)(uintptr_t)pointer;
 }
 
-static void delay(void)
+static void stop_controller(void)
 {
-    for (volatile uint32_t i = 0; i < 2000000; i++)
-        __asm__ volatile("pause");
+    /* The frame list remains a live DMA target even with no active TDs. */
+    outw(uhci.io + UHCI_CMD, 0);
+    for (unsigned i = 0; i < 100000; i++) {
+        if (inw(uhci.io + UHCI_STATUS) & UHCI_STATUS_HALTED) {
+            outw(uhci.io + UHCI_STATUS, 0x003f);
+            outl(uhci.io + UHCI_FRAME_BASE, 0);
+            dma_free(&uhci.schedule);
+            dma_free(&uhci.transfer);
+            return;
+        }
+    }
+    klog("[uhci] controller did not halt; retaining DMA buffers\n");
 }
 
 static bool uhci_submit(size_t count)
@@ -107,7 +118,8 @@ static bool uhci_submit(size_t count)
     outw(uhci.io + UHCI_CMD, UHCI_CMD_RUN | UHCI_CMD_CONFIG | UHCI_CMD_MAXP);
     uint64_t deadline = timer_ticks() + UHCI_TIMEOUT_MS;
     uint32_t polls = 0;
-    while (timer_ticks() < deadline) {
+    /* A syscall may have the PIT masked. Bound polling independently. */
+    while (timer_ticks() < deadline && polls < 4000000u) {
         bool active = false;
         for (size_t n = 0; n < count; n++)
             active |= (uhci.tds[n].status & UHCI_TD_ACTIVE) != 0;
@@ -155,7 +167,8 @@ static void setup_td(uhci_td_t *td, uint8_t pid, uint8_t address,
 static bool control_transfer(uint8_t address, usb_setup_t setup, void *data,
                              uint16_t length, uint16_t max_packet)
 {
-    if (sizeof(setup) + length > uhci.transfer.size)
+    if (64u + length > uhci.transfer.size ||
+        length > (UHCI_TD_COUNT - 2) * max_packet)
         return false;
     memcpy(uhci.transfer.virt, &setup, sizeof(setup));
     if (data && !(setup.request_type & 0x80))
@@ -195,7 +208,9 @@ static bool bulk_transfer(void *context, void *buffer, size_t length,
     uint16_t max_packet = input ? state->bulk_in_max : state->bulk_out_max;
     uint8_t endpoint = input ? state->bulk_in : state->bulk_out;
     uint8_t *bytes = buffer;
-    if (!state->ready || !max_packet || length > state->transfer.size)
+    /* READ CAPACITY itself needs bulk I/O before the disk can be ready. */
+    if (!(inw(state->port) & UHCI_PORT_CONNECT) ||
+        !max_packet || length > state->transfer.size)
         return false;
     if (!input)
         memcpy((uint8_t *)state->transfer.virt, buffer, length);
@@ -266,12 +281,12 @@ static bool enumerate_port(uint16_t port)
         return false;
     uhci.low_speed = (status & 0x0100) != 0;
     outw(port, status | UHCI_PORT_RESET);
-    delay();
+    timer_sleep(50);
     status = inw(port);
     uhci.low_speed = (status & 0x0100) != 0;
     klog("[uhci] port after reset 0x%04x\n", status);
     outw(port, (uint16_t)((status | UHCI_PORT_ENABLE) & ~UHCI_PORT_RESET));
-    delay();
+    timer_sleep(10);
     status = inw(port);
     klog("[uhci] port enabled 0x%04x\n", status);
 
@@ -346,6 +361,7 @@ static bool enumerate_port(uint16_t port)
         return false;
     }
     uhci.interface_number = interface;
+    uhci.port = port;
     uhci.bulk_in = in_endpoint;
     uhci.bulk_out = out_endpoint;
     uhci.bulk_in_max = in_max;
@@ -368,7 +384,6 @@ static bool enumerate_port(uint16_t port)
         klog("[uhci] MSC capacity probe failed\n");
         return false;
     }
-    uhci.port = port;
     uhci.ready = true;
     klog("[uhci] USB mass storage ready\n");
     return true;
@@ -389,12 +404,16 @@ size_t uhci_usb_init(void)
          pci.func, (uint16_t)bar);
     uhci.io = (uint16_t)bar;
     outw(uhci.io + UHCI_CMD, UHCI_CMD_RESET);
-    delay();
+    timer_sleep(10);
     outw(uhci.io + UHCI_CMD, 0);
     outw(uhci.io + UHCI_STATUS, 0xFFFF);
     outw(uhci.io + UHCI_INTR, 0);
-    if (!dma_alloc(&uhci.schedule, 8192) || !dma_alloc(&uhci.transfer, 65536))
+    if (!dma_alloc(&uhci.schedule, 8192))
         return 0;
+    if (!dma_alloc(&uhci.transfer, 65536)) {
+        dma_free(&uhci.schedule);
+        return 0;
+    }
     dma_zero(&uhci.schedule);
     dma_zero(&uhci.transfer);
     uhci.frames = uhci.schedule.virt;
@@ -406,7 +425,7 @@ size_t uhci_usb_init(void)
     outw(uhci.io + UHCI_FRAME, 0);
     outb(uhci.io + UHCI_SOF, 64);
     outw(uhci.io + UHCI_CMD, UHCI_CMD_RUN | UHCI_CMD_CONFIG | UHCI_CMD_MAXP);
-    delay();
+    timer_sleep(10);
     klog("[uhci] schedule phys=0x%08x framebase=0x%08x cmd=0x%04x status=0x%04x\n",
          (uint32_t)uhci.schedule.phys, inl(uhci.io + UHCI_FRAME_BASE),
          inw(uhci.io + UHCI_CMD), inw(uhci.io + UHCI_STATUS));
@@ -415,8 +434,7 @@ size_t uhci_usb_init(void)
     for (size_t port = 0; port < UHCI_PORT_COUNT; port++)
         if (enumerate_port((uint16_t)(uhci.io + UHCI_PORTSC + port * 2)))
             return 1;
-    dma_free(&uhci.schedule);
-    dma_free(&uhci.transfer);
+    stop_controller();
     return 0;
 }
 
@@ -427,9 +445,10 @@ size_t uhci_usb_count(void)
 
 void uhci_poll_disconnect(void)
 {
-    if (uhci.ready && !(inw(uhci.port) & UHCI_PORT_CONNECT)) {
+    if (uhci.ready && !uhci.block.busy && !(inw(uhci.port) & UHCI_PORT_CONNECT)) {
         uhci.ready = false;
         block_remove(&uhci.block);
+        stop_controller();
         klog("[uhci] storage device removed\n");
     }
 }

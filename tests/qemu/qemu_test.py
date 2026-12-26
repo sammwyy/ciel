@@ -77,9 +77,11 @@ class Ciel:
             cmd += ["-drive", f"file={virtio},format=raw,if=virtio"]
         if disks or virtio:
             cmd += ["-boot", "d"]
+        self.launch(cmd)
+
+    def launch(self, cmd, *, env=None, stdout=subprocess.DEVNULL):
         self.log("+ " + " ".join(cmd))
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.PIPE)
+        self.proc = subprocess.Popen(cmd, stdout=stdout, env=env, stderr=subprocess.PIPE)
         deadline = time.time() + 15
         while time.time() < deadline:
             try:
