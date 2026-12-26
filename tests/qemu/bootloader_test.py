@@ -2,7 +2,6 @@
 """Exercise the BIOS boot menu, kernel self-test and AP trampoline."""
 
 import argparse
-import time
 
 from qemu_test import Ciel
 
@@ -11,11 +10,7 @@ def boot_selftest(iso):
     vm = Ciel(iso, mem=16, verbose=False)
     try:
         vm.start()
-        # QMP accepts input before SeaBIOS has finished resetting the
-        # keyboard. Send the keys inside the loader's three-second menu.
-        time.sleep(0.65)
-        vm.key("down")
-        vm.key("ret")
+        vm.select_boot_mode("selftest")
         assert vm.wait_for_serial("[test] ---- self-test passed ----",
                                   timeout=35), vm.serial()
         assert "KERNEL PANIC" not in vm.serial()

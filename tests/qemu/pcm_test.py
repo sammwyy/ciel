@@ -15,9 +15,7 @@ def main():
     vm = Ciel(args.iso, mem=args.mem, verbose=False)
     try:
         vm.start()
-        vm.key("down")
-        vm.key("down")
-        vm.key("ret")
+        vm.select_boot_mode("text")
         assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
         vm.line("run /apps/pcm_demo.elf")
         assert vm.wait_for_serial("ring3: PCM U8/S16 mono/stereo drained",

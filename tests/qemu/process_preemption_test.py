@@ -24,9 +24,7 @@ def main():
     vm = Ciel(args.iso, mem=args.mem, cpus=args.cpus, verbose=False)
     try:
         vm.start()
-        vm.key("down")
-        vm.key("down")
-        vm.key("ret")
+        vm.select_boot_mode("text")
         assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
         for i in range(2):
             vm.line("run /apps/spin.elf")

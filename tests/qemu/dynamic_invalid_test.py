@@ -184,9 +184,7 @@ def boot_variant(source, kernel, loader, mode, temp):
     vm = Ciel(str(iso), mem=16, verbose=False)
     try:
         vm.start()
-        vm.key("down")
-        vm.key("down")
-        vm.key("ret")
+        vm.select_boot_mode("text")
         assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
         if mode in ("version", "version_missing", "version_need"):
             vm.line("run /apps/versionprobe.elf")

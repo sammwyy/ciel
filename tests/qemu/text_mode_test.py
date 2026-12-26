@@ -21,9 +21,7 @@ def main():
     try:
         vm.start()
         if not args.boot_default:
-            vm.key("down")
-            vm.key("down")
-            vm.key("ret")
+            vm.select_boot_mode("text")
         assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
         assert "graphics mode active" not in vm.serial()
         assert "KERNEL PANIC" not in vm.serial()

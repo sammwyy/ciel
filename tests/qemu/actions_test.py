@@ -163,9 +163,7 @@ def probe(iso):
     vm = Ciel(iso, mem=16, verbose=False)
     try:
         vm.start()
-        vm.key("down")
-        vm.key("down")
-        vm.key("ret")
+        vm.select_boot_mode("text")
         assert vm.wait_for_serial("[tty] text console ready", timeout=30)
         vm.line("run /apps/actionsprobe.elf")
         assert vm.wait_for_serial("ring3: actions isolated", timeout=15), vm.serial()

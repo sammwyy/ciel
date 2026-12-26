@@ -155,6 +155,14 @@ class Ciel:
         self.file.readline()                      # greeting
         self.cmd("qmp_capabilities")
 
+    def select_boot_mode(self, mode):
+        # QMP accepts input before SeaBIOS finishes resetting the keyboard.
+        # Send the keys inside the loader's three-second menu.
+        time.sleep(0.65)
+        for _ in range({"selftest": 1, "text": 2}[mode]):
+            self.key("down")
+        self.key("ret")
+
     def stop(self):
         try:
             if self.file:
