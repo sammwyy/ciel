@@ -1,5 +1,7 @@
 #include <ciel/arch.h>
 #include <ciel/catalog.h>
+#include <ciel/channel.h>
+#include <ciel/console.h>
 #include <ciel/dynlink.h>
 #include <ciel/elf.h>
 #include <ciel/fs.h>
@@ -8,6 +10,7 @@
 #include <ciel/kernel.h>
 #include <ciel/lapic.h>
 #include <ciel/mm.h>
+#include <ciel/net.h>
 #include <ciel/path.h>
 #include <ciel/printf.h>
 #include <ciel/process.h>
@@ -25,12 +28,17 @@ extern NORETURN void arch_leave_user(int status);
 
 #define PROCESS_KERNEL_STACK_FRAMES 4
 #define PROCESS_SLICE_TICKS 5
-#define PROCESS_INPUT_SIZE 64
 
 typedef struct {
     user_space_t space;
     elf_backing_t code;
-    file_t *files[16];
+    file_t *files[CIEL_FDS], *control;
+    channel_t *blocked_channel;
+    unsigned session, group, foreground;
+    bool stopped, held, hungup, authorized;
+    char *environment;
+    unsigned env_size, network;
+    net_job_result_t *reply;
     regs_t frame;
     void *kernel_stack;
     void *fpu;
@@ -46,15 +54,10 @@ typedef struct {
     process_state_t state;
     int status;
     bool started;
-    bool wants_input;
-    bool blocked_output;
     bool blocked_audio;
     uint32_t audio_threshold;
-    uintptr_t blocked_address;
     uintptr_t blocked_gui_address;
     uint64_t deadline;
-    char input[PROCESS_INPUT_SIZE];
-    unsigned input_head, input_tail;
     uint32_t cpu_ticks;
     char executable[FS_NAME_MAX], app_id[FS_NAME_MAX];
     fs_node_t *bundle;
@@ -107,7 +110,8 @@ static size_t next_slot;
 static bool pid_in_use(uint32_t pid)
 {
     for (size_t i = 0; i < PROCESS_MAX; i++)
-        if (processes[i].state != PROCESS_UNUSED && processes[i].pid == pid)
+        if (processes[i].state != PROCESS_UNUSED &&
+            (processes[i].pid == pid || processes[i].group == pid || processes[i].session == pid))
             return true;
     return false;
 }
@@ -191,70 +195,6 @@ bool process_user_buffer(uintptr_t address, size_t length, bool writable)
     return true;
 }
 
-bool process_wants_input(void)
-{
-    for (size_t i = 0; i < PROCESS_MAX; i++)
-        if ((processes[i].state == PROCESS_READY ||
-             processes[i].state == PROCESS_BLOCKED) &&
-            processes[i].wants_input && !processes[i].waiting_pid &&
-            !processes[i].wait_ready)
-            return true;
-    return false;
-}
-
-bool process_feed_key(const key_event_t *key)
-{
-    for (size_t i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = &processes[i];
-        if ((p->state != PROCESS_READY && p->state != PROCESS_BLOCKED) ||
-            !p->wants_input || p->waiting_pid || p->wait_ready)
-            continue;
-        char ch = key->code == KEY_ENTER ? '\n' : key->ch;
-        if (ch) {
-            unsigned next = (p->input_tail + 1) % PROCESS_INPUT_SIZE;
-            if (next != p->input_head) {
-                p->input[p->input_tail] = ch;
-                p->input_tail = next;
-            }
-            if (p->state == PROCESS_BLOCKED && p->blocked_address &&
-                p->input_head != p->input_tail)
-                p->state = PROCESS_READY;
-        }
-        return true;
-    }
-    return false;
-}
-
-int process_read_console(char *ch)
-{
-    if (!running)
-        return -1;
-    running->wants_input = true;
-    if (running->input_head == running->input_tail)
-        return PROCESS_INPUT_WAIT;
-    *ch = running->input[running->input_head];
-    running->input_head = (running->input_head + 1) % PROCESS_INPUT_SIZE;
-    return 1;
-}
-
-NORETURN void process_block_console(regs_t *frame)
-{
-    KASSERT(running != NULL && (frame->cs & 3) == 3);
-    memcpy(&running->frame, frame, sizeof(*frame));
-    running->blocked_address = frame->ecx;
-    running->state = PROCESS_BLOCKED;
-    arch_leave_user(0);
-}
-
-NORETURN void process_block_console_output(regs_t *frame)
-{
-    KASSERT(running != NULL && (frame->cs & 3) == 3);
-    memcpy(&running->frame, frame, sizeof(*frame));
-    running->blocked_output = true;
-    running->state = PROCESS_BLOCKED;
-    arch_leave_user(0);
-}
-
 NORETURN void process_block_audio(regs_t *frame, uint32_t maximum)
 {
     KASSERT(running != NULL && (frame->cs & 3) == 3);
@@ -281,42 +221,36 @@ void process_audio_wake(void)
     }
 }
 
-void process_wake_console_output(uint32_t parent_pid)
+int process_network(regs_t *frame, const char *host, const char *path)
 {
-    for (size_t i = 0; i < PROCESS_MAX; i++)
-        if (processes[i].parent_pid == parent_pid &&
-            processes[i].state == PROCESS_BLOCKED &&
-            processes[i].blocked_output)
-            processes[i].state = PROCESS_READY;
-}
-
-int process_console_output(const void *data, size_t length)
-{
-    if (!running || !running->parent_pid)
+    if (!net_available() || !net_config()->configured)
         return -1;
-    return desktop_user_window_console_write(running->parent_pid, data, length);
-}
-
-int process_console_send(uint32_t child_pid, uint8_t ch)
-{
-    if (!running || !child_pid || !ch)
+    running->reply = kmalloc(sizeof(*running->reply));
+    if (!running->reply)
         return -1;
-    for (size_t i = 0; i < PROCESS_MAX; i++) {
-        process_t *child = &processes[i];
-        if (child->pid != child_pid || child->parent_pid != running->pid ||
-            (child->state != PROCESS_READY &&
-             child->state != PROCESS_BLOCKED))
-            continue;
-        unsigned next = (child->input_tail + 1) % PROCESS_INPUT_SIZE;
-        if (next == child->input_head)
-            return -1;
-        child->input[child->input_tail] = ch;
-        child->input_tail = next;
-        if (child->state == PROCESS_BLOCKED && child->blocked_address)
-            child->state = PROCESS_READY;
-        return 0;
+    running->network = net_async_submit(frame->ebx, host, path);
+    if (!running->network) {
+        kfree(running->reply);
+        running->reply = NULL;
+        return -1;
     }
-    return -1;
+    running->frame = *frame;
+    running->state = PROCESS_BLOCKED;
+    arch_leave_user(0);
+}
+
+static void network_wake(void)
+{
+    net_job_result_t result;
+    while (net_async_take_result(&result))
+        for (unsigned i = 0; i < PROCESS_MAX; i++) {
+            process_t *p = processes + i;
+            if (p->state == PROCESS_BLOCKED && p->network == result.id) {
+                *p->reply = result;
+                p->state = PROCESS_READY;
+                break;
+            }
+        }
 }
 
 int process_kill_child(uint32_t child_pid)
@@ -488,8 +422,201 @@ int process_file_open(const char *path, uint32_t flags)
 
 static file_t *descriptor(int fd)
 {
-    return running && fd >= 3 && fd < (int)ARRAY_SIZE(running->files) ?
+    return running && fd >= 0 && fd < (int)ARRAY_SIZE(running->files) ?
            running->files[fd] : NULL;
+}
+
+int process_dup(int from, int to)
+{
+    file_t *file = descriptor(from);
+    if (to == -1) {
+        for (to = 3; to < CIEL_FDS && descriptor(to); to++)
+            ;
+    }
+    if (to < 0 || to >= CIEL_FDS || !file_share(file))
+        return -1;
+    file_close(running->files[to]);
+    running->files[to] = file;
+    return to;
+}
+
+int process_pair(int pair[2], bool terminal)
+{
+    int a = -1;
+    for (int i = 3; i < CIEL_FDS; i++) {
+        if (running->files[i])
+            continue;
+        if (a < 0) {
+            a = i;
+            continue;
+        }
+        if (!channel_pair(&running->files[a], &running->files[i], terminal))
+            return -1;
+        pair[0] = a;
+        pair[1] = i;
+        return 0;
+    }
+    return -1;
+}
+
+void process_channel_wake(channel_t *ch)
+{
+    for (unsigned i = 0; i < PROCESS_MAX; i++) {
+        process_t *p = processes + i;
+        if (p->state == PROCESS_BLOCKED && p->blocked_channel == ch) {
+            p->blocked_channel = NULL;
+            p->state = PROCESS_READY;
+        }
+    }
+}
+
+int process_transfer(regs_t *frame)
+{
+    file_t *f = descriptor(frame->ebx);
+    bool write = frame->eax == CIEL_SYS_WRITE;
+    unsigned n = MIN(frame->edx, 1024u);
+    if (!f || !process_user_buffer(frame->ecx, n, !write))
+        return -1;
+    void *buf = (void *)frame->ecx;
+    if (!f->channel) {
+        if (write)
+            return file_write(f, buf, n);
+        char bounce[1024];
+        int count = file_read(f, bounce, n);
+        if (count > 0)
+            memcpy(buf, bounce, count);
+        return count;
+    }
+    int count = channel_transfer(f, buf, n, write, running->group);
+    if (count != CIEL_AGAIN || channel_control(f, CIEL_TTY_MASTER, 0) == 1)
+        return count;
+    /* No bytes transferred: retry int $0x80 in the owner's address space.
+     * A competing reader may consume the data before this slot runs. */
+    running->frame = *frame;
+    running->frame.eip -= 2;
+    running->blocked_channel = f->channel;
+    running->state = PROCESS_BLOCKED;
+    arch_leave_user(0);
+}
+
+int process_tty(int fd, unsigned op, unsigned value)
+{
+    return channel_control(descriptor(fd), op, value);
+}
+
+static process_t *live(unsigned pid)
+{
+    for (unsigned i = 0; pid && i < PROCESS_MAX; i++)
+        if (processes[i].pid == pid && processes[i].state != PROCESS_UNUSED &&
+            processes[i].state != PROCESS_EXITED)
+            return processes + i;
+    return NULL;
+}
+
+void process_console_key(unsigned pid, char c)
+{
+    process_t *p = live(pid);
+    if (p && (p->control || channel_control(p->files[0], CIEL_TTY_SIZE, 0) > 0))
+        channel_input((p->control ? p->control : p->files[0])->channel, c);
+}
+
+void process_hangup(unsigned session)
+{
+    for (unsigned i = 0; session && i < PROCESS_MAX; i++)
+        if (processes[i].session == session)
+            processes[i].hungup = true;
+}
+
+void process_signal(unsigned session, unsigned group, bool stop)
+{
+    process_t *owner = live(session);
+    if (!owner || !group || owner->foreground != group)
+        return;
+    for (unsigned i = 0; i < PROCESS_MAX; i++) {
+        process_t *p = processes + i;
+        if (p->session != session || p->group != group)
+            continue;
+        if (stop)
+            p->stopped = true;
+        else
+            process_kill(p->pid);
+    }
+    if (stop && owner->waiting_pid) {
+        owner->waiting_pid = owner->waiting_status_address = 0;
+        owner->frame.eax = CIEL_STOPPED;
+        owner->state = PROCESS_READY;
+    }
+}
+
+int process_job(unsigned op, unsigned id)
+{
+    process_t *s = running;
+    if (op == CIEL_JOB_SESSION) {
+        if (s->control || !channel_attach(descriptor(0), s->pid))
+            return -1;
+        s->session = s->pid;
+        s->group = 0;
+        s->control = file_share(descriptor(0));
+        op = CIEL_JOB_PROMPT;
+    }
+    if (!s->control)
+        return -1;
+    if (op == CIEL_JOB_PROMPT) {
+        s->foreground = 0;
+        channel_foreground(s->control->channel, 0);
+        return 0;
+    }
+    if (!id)
+        return -1;
+    if (op == CIEL_JOB_KILL) {
+        process_t *p = live(id);
+        return p && p->session == s->pid && p != s && process_kill(id) ? 0 : -1;
+    }
+    if (op > CIEL_JOB_STOP)
+        return -1;
+    bool found = false;
+    for (unsigned i = 0; i < PROCESS_MAX; i++) {
+        process_t *p = processes + i;
+        if (p->state == PROCESS_UNUSED || p->session != s->pid || p->group != id)
+            continue;
+        p->stopped = op == CIEL_JOB_STOP;
+        p->held = false;
+        found = true;
+    }
+    if (found && op == CIEL_JOB_FG) {
+        s->foreground = id;
+        channel_foreground(s->control->channel, id);
+    }
+    return found ? 0 : -1;
+}
+
+bool process_session_authorized(void)
+{
+    return running->control && running->authorized;
+}
+
+int process_environment(char *block, unsigned length, bool set)
+{
+    if (length > CIEL_ENV_MAX || !process_user_buffer((uintptr_t)block, length, !set))
+        return -1;
+    if (!set) {
+        if (length < running->env_size)
+            return -1;
+        if (running->env_size)
+            memcpy(block, running->environment, running->env_size);
+        return running->env_size;
+    }
+    if (length && block[length - 1])
+        return -1;
+    char *copy = length ? kmalloc(length) : NULL;
+    if (length && !copy)
+        return -1;
+    if (length)
+        memcpy(copy, block, length);
+    kfree(running->environment);
+    running->environment = copy;
+    running->env_size = length;
+    return 0;
 }
 
 int process_opendir(const char *path)
@@ -516,19 +643,9 @@ int process_readdir(int fd, ciel_dirent_t *entry)
     return 1;
 }
 
-int process_file_read(int fd, void *buffer, size_t length)
-{
-    return file_read(descriptor(fd), buffer, length);
-}
-
 int64_t process_file_seek(int fd, uint64_t offset)
 {
     return file_seek(descriptor(fd), offset);
-}
-
-int process_file_write(int fd, const void *buffer, size_t length)
-{
-    return file_write(descriptor(fd), buffer, length);
 }
 
 int process_file_mkdir(const char *path)
@@ -624,7 +741,15 @@ static void release_process(process_t *p)
     p->cpu_ticks = 0;
     user_audio_release(p->pid);
     desktop_user_window_release(p->pid);
-    for (size_t i = 3; i < ARRAY_SIZE(p->files); i++)
+    if (p->control) {
+        channel_detach(p->control->channel);
+        process_hangup(p->pid);
+        file_close(p->control);
+        p->control = NULL;
+    }
+    kfree(p->environment);
+    kfree(p->reply);
+    for (size_t i = 0; i < ARRAY_SIZE(p->files); i++)
         file_close(p->files[i]);
     user_space_destroy(&p->space);
     if (p->code.file) {
@@ -673,6 +798,14 @@ static void complete_process(process_t *p)
         return;
     }
     desktop_user_window_child_exit(p->parent_pid, p->pid, p->status);
+    process_t *parent = live(p->parent_pid);
+    if (parent && parent->control && parent->state == PROCESS_BLOCKED &&
+        parent->blocked_channel == parent->control->channel && !parent->foreground) {
+        parent->blocked_channel = NULL;
+        parent->frame.eip += 2;
+        parent->frame.eax = CIEL_CHILD_CHANGED;
+        parent->state = PROCESS_READY;
+    }
 }
 
 static char shell_missing[FS_NAME_MAX];
@@ -682,8 +815,44 @@ const char *process_missing(void)
     return running ? running->libraries->child_missing : shell_missing;
 }
 
+static bool inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io)
+{
+    if (!parent) {
+        p->files[0] = channel_console(vga_text_active());
+        p->files[1] = file_share(p->files[0]);
+        p->files[2] = file_share(p->files[0]);
+        return p->files[0] != NULL;
+    }
+    if (parent->env_size) {
+        p->environment = kmalloc(parent->env_size);
+        if (!p->environment)
+            return false;
+        memcpy(p->environment, parent->environment, parent->env_size);
+        p->env_size = parent->env_size;
+    }
+    p->session = parent->session;
+    p->group = parent->group;
+    if (io && io->group != -1) {
+        process_t *leader = live(io->group);
+        if (!parent->control || (io->group && (!leader || !leader->held ||
+            leader->parent_pid != parent->pid || leader->group != leader->pid)))
+            return false;
+        p->held = true;
+        p->group = io->group;
+    }
+    for (int i = 0; i < 3; i++) {
+        int fd = io ? io->fd[i] : i;
+        if (fd == -1 || (!io && !descriptor(fd)))
+            continue;
+        if (!(p->files[i] = file_share(descriptor(fd))))
+            return false;
+    }
+    return true;
+}
+
 static int spawn_image(fs_node_t *file, const char *cwd, int argc,
-                       const char *const argv[], const app_entry_t *app, bool graphical)
+                       const char *const argv[], const app_entry_t *app, bool graphical,
+                       const ciel_spawn_io_t *io)
 {
     process_t *parent = running;
     process_t *p = NULL;
@@ -714,11 +883,16 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
         release_process(p);
         return -1;
     }
-    if (strcmp(cwd, "/") && !(p->cwd = kstrdup(cwd))) {
+    if (!inherit(p, parent, io) || (strcmp(cwd, "/") && !(p->cwd = kstrdup(cwd)))) {
         release_process(p);
         return -1;
     }
     strlcpy(p->executable, file->name, sizeof(p->executable));
+    if (argc == 1 && (!parent || !strcmp(parent->app_id, "org.ciel.terminal"))) {
+        fs_node_t *trusted;
+        p->authorized = !fs_resolve(fs_root(), "/system/bin/shell.elf", &trusted) &&
+                        fs_same_object(file, trusted);
+    }
     p->graphical_entry = graphical;
     if (app) {
         strlcpy(p->app_id, app->id, sizeof(p->app_id));
@@ -772,8 +946,11 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
         p->pid = next_pid;
         next_pid = next_pid == INT32_MAX ? 1 : next_pid + 1;
     } while (pid_in_use(p->pid));
+    if (p->held && !p->group)
+        p->group = p->pid;
     p->state = PROCESS_READY;
-    klog("[proc] spawned pid %u\n", p->pid);
+    klog("[proc] spawned pid %u %s: %u KiB free\n", p->pid, p->executable,
+         (unsigned)(pmm_free_bytes() / 1024));
     return (int)p->pid;
 }
 
@@ -826,6 +1003,12 @@ static int reactivate(process_t *p, const app_entry_t *app, const char *cwd,
 
 int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const argv[])
 {
+    return process_spawn_io(file, cwd, argc, argv, NULL);
+}
+
+int process_spawn_io(fs_node_t *file, const char *cwd, int argc, const char *const argv[],
+                     const ciel_spawn_io_t *io)
+{
     if (!file || file->type != FS_FILE || !fs_size(file) ||
         argc < 1 || argc > 16 || !argv || thread_current() ||
         lapic_id() != smp_bsp_apic_id())
@@ -851,7 +1034,7 @@ int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const 
     }
     fs_hold(file);
     file->pins++;
-    int pid = spawn_image(file, cwd, argc, argv, app, graphical);
+    int pid = spawn_image(file, cwd, argc, argv, app, graphical, io);
     file->pins--;
     fs_drop(file);
     return pid;
@@ -915,6 +1098,10 @@ int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)
             memset(child, 0, sizeof(*child));
             return (int)pid;
         }
+        if (child->stopped && running->control)
+            return CIEL_STOPPED;
+        if (!frame)
+            return 0;
         running->waiting_pid = pid;
         running->waiting_status_address = status_address;
         memcpy(&running->frame, frame, sizeof(*frame));
@@ -992,10 +1179,15 @@ void process_schedule(void)
 {
     if (running || thread_current() || lapic_id() != smp_bsp_apic_id())
         return;
+    network_wake();
+    for (unsigned i = 0; i < PROCESS_MAX; i++)
+        if (processes[i].hungup)
+            process_kill(processes[i].pid);
     process_t *p = NULL;
     for (size_t i = 0; i < PROCESS_MAX; i++) {
         next_slot = (next_slot + 1) % PROCESS_MAX;
-        if (processes[next_slot].state == PROCESS_READY) {
+        if (processes[next_slot].state == PROCESS_READY && !processes[next_slot].held &&
+            !processes[next_slot].stopped && !processes[next_slot].hungup) {
             p = &processes[next_slot];
             break;
         }
@@ -1016,9 +1208,12 @@ void process_schedule(void)
     p->state = PROCESS_RUNNING;
     p->deadline = timer_ticks() + PROCESS_SLICE_TICKS;
     user_space_activate(&p->space);
-    if (p->blocked_output) {
-        p->frame.eax = 0;
-        p->blocked_output = false;
+    if (p->reply) {
+        strcpy((char *)p->frame.esi, p->reply->text);
+        p->frame.eax = p->reply->success ? 0 : 1;
+        p->network = 0;
+        kfree(p->reply);
+        p->reply = NULL;
     }
     if (p->blocked_gui_address) {
         ciel_gui_event_t event;
@@ -1026,13 +1221,6 @@ void process_schedule(void)
         memcpy((void *)p->blocked_gui_address, &event, sizeof(event));
         p->frame.eax = 1;
         p->blocked_gui_address = 0;
-    }
-    if (p->blocked_address) {
-        KASSERT(p->input_head != p->input_tail);
-        *(char *)p->blocked_address = p->input[p->input_head];
-        p->input_head = (p->input_head + 1) % PROCESS_INPUT_SIZE;
-        p->frame.eax = 1;
-        p->blocked_address = 0;
     }
     if (p->wait_ready) {
         if (p->waiting_status_address)
@@ -1089,17 +1277,6 @@ bool process_kill(uint32_t pid)
         complete_process(p);
         return true;
     }
-    return false;
-}
-
-bool process_cancel_input(void)
-{
-    for (size_t i = 0; i < PROCESS_MAX; i++)
-        if ((processes[i].state == PROCESS_READY ||
-             processes[i].state == PROCESS_BLOCKED) &&
-            processes[i].wants_input && !processes[i].waiting_pid &&
-            !processes[i].wait_ready)
-            return process_kill(processes[i].pid);
     return false;
 }
 

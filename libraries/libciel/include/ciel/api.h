@@ -5,6 +5,7 @@
 #include <ciel/desktop.h>
 #include <ciel/audio.h>
 #include <ciel/settings.h>
+#include <ciel/session.h>
 #include <ciel/syscall.h>
 
 int ciel_open(const char *path);
@@ -42,6 +43,20 @@ int ciel_set_default(unsigned kind, const char *key, const char *id_or_null);
 int ciel_command_resolve(const char *command, char *out, unsigned capacity);
 /* Accepts a command name or an explicit executable path. */
 int ciel_spawn(const char *path, unsigned argc, const char *const argv[]);
+int ciel_spawn_io(const char *path, unsigned argc, const char *const argv[],
+                  const ciel_spawn_io_t *io);
+int ciel_pipe(int pair[2]);
+int ciel_pty(int pair[2]);
+int ciel_dup(int source, int target);
+int ciel_tty(int fd, unsigned op, unsigned value);
+int ciel_job(unsigned op, int group);
+int ciel_wait_poll(int pid, int *status);
+/* Packed NAME=value strings, each including its own NUL. */
+int ciel_environment(char *block, unsigned length, int set);
+int ciel_session(unsigned action, unsigned value);
+int ciel_fs_action(unsigned action, const char *path, const char *other);
+int ciel_network(unsigned action, const char *host, const char *path, char response[2048]);
+int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors, unsigned columns);
 int ciel_wait(int pid, int *status);
 int ciel_getpid(void);
 int ciel_opendir(const char *path);

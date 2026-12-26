@@ -1,0 +1,35 @@
+#ifndef CIEL_SESSION_H
+#define CIEL_SESSION_H
+
+#define CIEL_FDS 16
+#define CIEL_ENV_MAX 1024
+#define CIEL_AGAIN (-2)
+#define CIEL_STOPPED (-3)
+#define CIEL_BROKEN_PIPE (-4)
+#define CIEL_CHILD_CHANGED (-5)
+
+/* Simultaneous source descriptors for child's 0/1/2. -1 closes a slot.
+ * group -1 inherits; 0 creates a job; positive joins a held sibling job. */
+typedef struct {
+    int fd[3];
+    int group;
+} ciel_spawn_io_t;
+
+enum {
+    CIEL_JOB_FG, CIEL_JOB_BG, CIEL_JOB_STOP, CIEL_JOB_PROMPT,
+    CIEL_JOB_KILL, CIEL_JOB_REAP, CIEL_JOB_SESSION
+};
+enum {
+    CIEL_TTY_SIZE, CIEL_TTY_RESIZE, CIEL_TTY_RAW, CIEL_TTY_COOKED,
+    CIEL_TTY_MASTER, CIEL_TTY_COLOR
+};
+enum {
+    CIEL_SYS_DESKTOP, CIEL_SYS_SHUTDOWN, CIEL_SYS_REBOOT, CIEL_SYS_BEEP,
+    CIEL_SYS_DOREMI, CIEL_SYS_CRASH
+};
+enum {
+    CIEL_FS_TOUCH, CIEL_FS_MKDIRS, CIEL_FS_REMOVE_TREE, CIEL_FS_UNMOUNT,
+    CIEL_FS_MODIFIED, CIEL_FS_COPY, CIEL_FS_MOVE
+};
+
+#endif

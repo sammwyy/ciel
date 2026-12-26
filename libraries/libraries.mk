@@ -8,6 +8,7 @@ $(USER_LIB)/libgfx.a: $(USER_OBJ)/libraries/libgfx/canvas.o \
                       $(USER_OBJ)/resources/font8x16.o
 $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \
                         $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/handlers.o \
+                        $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/session.o \
                         $(USER_OBJ)/libraries/libciel/paths.o
 $(USER_LIB)/libc.a: $(USER_OBJ)/libraries/libc/string.o
 
@@ -38,7 +39,7 @@ $(SHARED)/libcielwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decod
 $(SHARED)/libcielvorbis.so.1: $(PIC)/libaudio/ogg.o $(SHARED)/libmedia.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libc.so.1: $(PIC)/libc/string.o
 $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arch/$(ARCH)/handlers.o \
-                       $(PIC)/libciel/paths.o $(SHARED)/libc.so.1
+                       $(PIC)/libciel/arch/$(ARCH)/session.o $(PIC)/libciel/paths.o $(SHARED)/libc.so.1
 $(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libimage.so.1: $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
 $(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1

@@ -20,9 +20,7 @@ typedef struct {
     size_t columns, rows;
     ciel_gui_event_t events[GUI_QUEUE];
     unsigned head, tail;
-    char console[GUI_CONSOLE_BUFFER];
-    unsigned console_head, console_tail;
-    bool console_attached;
+
     uint32_t *pixels;
     uint32_t pixel_width, pixel_height;
     uint32_t *surface;
@@ -170,8 +168,6 @@ static void user_close(window_t *window)
 {
     gui_client_t *client = window->priv;
     client->window = NULL;
-    client->console_attached = false;
-    process_wake_console_output(client->pid);
     kfree(client->pixels);
     client->pixels = NULL;
     kfree(client->surface);
@@ -442,49 +438,11 @@ int desktop_user_window_timer(uint32_t pid, int handle, uint32_t interval_ms)
     return 0;
 }
 
-int desktop_user_window_console_attach(uint32_t pid, int handle)
+void desktop_pty_ready(uint32_t pid)
 {
     gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window)
-        return -1;
-    client->console_attached = true;
-    return 0;
-}
-
-int desktop_user_window_console_write(uint32_t pid, const char *data,
-                                      size_t length)
-{
-    gui_client_t *client = client_for(pid);
-    if (!client || !client->window || !client->console_attached)
-        return -1;
-    bool empty = client->console_head == client->console_tail;
-    size_t written = 0;
-    while (written < length) {
-        unsigned next = (client->console_tail + 1) % GUI_CONSOLE_BUFFER;
-        if (next == client->console_head)
-            break;
-        client->console[client->console_tail] = data[written++];
-        client->console_tail = next;
-    }
-    if (empty && written)
+    if (client && client->window)
         enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_OUTPUT });
-    return (int)written;
-}
-
-int desktop_user_window_console_read(uint32_t pid, int handle,
-                                     char *buffer, size_t length)
-{
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window || !client->console_attached)
-        return -1;
-    size_t count = 0;
-    while (count < length && client->console_head != client->console_tail) {
-        buffer[count++] = client->console[client->console_head];
-        client->console_head = (client->console_head + 1) % GUI_CONSOLE_BUFFER;
-    }
-    if (count)
-        process_wake_console_output(pid);
-    return (int)count;
 }
 
 void desktop_user_window_child_exit(uint32_t pid, uint32_t child, int status)

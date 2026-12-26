@@ -100,6 +100,8 @@ int fs_transfer(fs_node_t *node, fs_cursor_t *cursor, uint64_t offset,
 fs_result_t fs_truncate(fs_node_t *node, uint64_t size);
 
 typedef struct file {
+    struct channel *channel;
+    void (*release)(struct file *);
     fs_node_t *node;
     uint64_t offset;
     uint32_t flags, refs;

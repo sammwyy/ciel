@@ -66,14 +66,17 @@ void file_close(file_t *file)
 {
     if (!file || --file->refs)
         return;
-    fs_drop(file->node);
+    if (file->release)
+        file->release(file);
+    else
+        fs_drop(file->node);
     kfree(file->directory);
     kfree(file);
 }
 
 int64_t file_seek(file_t *file, uint64_t offset)
 {
-    if (!file || file->directory || offset > 0x7fffffffffffffffULL)
+    if (!file || !file->node || file->directory || offset > 0x7fffffffffffffffULL)
         return -1;
     file->offset = offset;
     return (int64_t)offset;
@@ -81,7 +84,7 @@ int64_t file_seek(file_t *file, uint64_t offset)
 
 int file_read(file_t *file, void *data, size_t size)
 {
-    if (!file || file->directory || (file->flags & 3) == CIEL_O_WRONLY || size > INT32_MAX ||
+    if (!file || !file->node || file->directory || (file->flags & 3) == CIEL_O_WRONLY || size > INT32_MAX ||
         !storage_online(file->node->vnode.mount))
         return -1;
     uint64_t end = fs_size(file->node);
@@ -101,7 +104,7 @@ int file_read(file_t *file, void *data, size_t size)
 
 int file_write(file_t *file, const void *data, size_t size)
 {
-    if (!file || !(file->flags & 3) || size > INT32_MAX)
+    if (!file || !file->node || !(file->flags & 3) || size > INT32_MAX)
         return -1;
     uint64_t pos = file->flags & CIEL_O_APPEND ? fs_size(file->node) : file->offset;
     if (pos > 0x7fffffffffffffffULL - size)

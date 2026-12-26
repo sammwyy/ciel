@@ -7,9 +7,9 @@
 #include <ciel/input.h>
 #include <ciel/types.h>
 #include <uapi/ciel/desktop.h>
+#include <uapi/ciel/session.h>
 
 #define PROCESS_MAX 8
-#define PROCESS_INPUT_WAIT (-2)
 
 typedef enum {
     PROCESS_UNUSED,
@@ -31,6 +31,17 @@ typedef struct {
 
 int process_spawn(fs_node_t *file, const char *cwd, int argc,
                   const char *const argv[]);
+int process_spawn_io(fs_node_t *file, const char *cwd, int argc,
+                     const char *const argv[], const ciel_spawn_io_t *io);
+int process_pair(int pair[2], bool terminal);
+int process_dup(int from, int to);
+int process_transfer(regs_t *frame);
+int process_tty(int fd, unsigned op, unsigned value);
+int process_job(unsigned op, unsigned id);
+int process_environment(char *block, unsigned length, bool set);
+bool process_session_authorized(void);
+void process_console_key(unsigned pid, char c);
+int process_network(regs_t *frame, const char *host, const char *path);
 int process_launch(const char *id, const char *cwd, const char *argument);
 int process_open(const char *cwd, unsigned kind, const char *key,
                  const char *id, const char *argument);
@@ -54,17 +65,8 @@ bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]
 uint32_t process_retired_ms(void);
 bool process_kill(uint32_t pid);
 bool process_reap(uint32_t pid, int *status);
-bool process_wants_input(void);
-bool process_feed_key(const key_event_t *key);
-bool process_cancel_input(void);
-int process_read_console(char *ch);
-NORETURN void process_block_console(regs_t *frame);
-NORETURN void process_block_console_output(regs_t *frame);
 NORETURN void process_block_audio(regs_t *frame, uint32_t maximum);
 void process_audio_wake(void);
-void process_wake_console_output(uint32_t parent_pid);
-int process_console_output(const void *data, size_t length);
-int process_console_send(uint32_t child_pid, uint8_t ch);
 int process_kill_child(uint32_t child_pid);
 NORETURN void process_block_gui(regs_t *frame, uintptr_t event_address);
 void process_gui_wake(uint32_t pid);
@@ -73,9 +75,7 @@ void process_maybe_preempt(regs_t *frame);
 bool process_active(void);
 bool process_user_buffer(uintptr_t address, size_t length, bool writable);
 int process_file_open(const char *path, uint32_t flags);
-int process_file_read(int fd, void *buffer, size_t length);
 int64_t process_file_seek(int fd, uint64_t offset);
-int process_file_write(int fd, const void *buffer, size_t length);
 int process_file_close(int fd);
 int process_opendir(const char *path);
 int process_readdir(int fd, ciel_dirent_t *entry);

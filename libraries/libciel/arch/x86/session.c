@@ -1,0 +1,39 @@
+#include <ciel/api.h>
+#include "invoke.h"
+
+int ciel_pipe(int pair[2]) { return invoke(CIEL_SYS_PAIR, (unsigned)pair, 0, 0); }
+int ciel_pty(int pair[2]) { return invoke(CIEL_SYS_PAIR, (unsigned)pair, 1, 0); }
+int ciel_dup(int from, int to) { return invoke(CIEL_SYS_DUP, from, to, 0); }
+int ciel_tty(int fd, unsigned op, unsigned value) { return invoke(CIEL_SYS_TTY, fd, op, value); }
+int ciel_job(unsigned op, int group) { return invoke(CIEL_SYS_JOB, op, group, 0); }
+int ciel_wait_poll(int pid, int *status)
+{
+    return invoke(CIEL_SYS_WAIT_POLL, pid, (unsigned)status, 0);
+}
+int ciel_environment(char *block, unsigned length, int set)
+{
+    return invoke(CIEL_SYS_ENV, (unsigned)block, length, set);
+}
+int ciel_session(unsigned action, unsigned value)
+{
+    return invoke(CIEL_SYS_SESSION, action, value, 0);
+}
+int ciel_fs_action(unsigned action, const char *path, const char *other)
+{
+    return invoke(CIEL_SYS_FS_ACTION, action, (unsigned)path, (unsigned)other);
+}
+int ciel_network(unsigned action, const char *host, const char *path, char response[2048])
+{
+    return invoke4(CIEL_SYS_NETWORK, action, (unsigned)host, (unsigned)path, (unsigned)response);
+}
+int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors, unsigned columns)
+{
+    return invoke4(CIEL_SYS_GUI_CELLS, handle, (unsigned)cells, (unsigned)colors, columns);
+}
+int ciel_spawn_io(const char *path, unsigned argc, const char *const argv[],
+                  const ciel_spawn_io_t *io)
+{
+    if (!io)
+        return -1;
+    return invoke4(CIEL_SYS_SPAWN_IO, (unsigned)path, (unsigned)io, argc, (unsigned)argv);
+}

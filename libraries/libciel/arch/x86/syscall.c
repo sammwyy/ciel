@@ -2,16 +2,6 @@
 #include <ciel/syscall.h>
 #include "invoke.h"
 
-static int invoke4(unsigned number, unsigned a, unsigned b, unsigned c,
-                   unsigned d)
-{
-    int result;
-    __asm__ volatile("int $0x80" : "=a"(result)
-                     : "a"(number), "b"(a), "c"(b), "d"(c), "S"(d)
-                     : "memory");
-    return result;
-}
-
 static unsigned path_length(const char *path)
 {
     if (!path)
@@ -133,11 +123,7 @@ int64_t ciel_seek(int fd, uint64_t offset)
 
 int ciel_write(int fd, const void *buffer, unsigned length)
 {
-    int result;
-    do {
-        result = invoke(CIEL_SYS_WRITE, (unsigned)fd, (unsigned)buffer, length);
-    } while (result == 0 && length && (fd == 1 || fd == 2));
-    return result;
+    return invoke(CIEL_SYS_WRITE, (unsigned)fd, (unsigned)buffer, length);
 }
 
 int ciel_spawn(const char *path, unsigned argc, const char *const argv[])
