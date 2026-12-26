@@ -17,9 +17,11 @@ def tables(work, width):
     length = (32 << 20) // width
     last = length + 4095
     with path.open("wb") as f:
-        f.truncate((last + 1) * width)
+        f.truncate((start + length) * width)
     run("mkfs.fat", "-F16", "-n", "SAMPLE", "-S", str(width), "-s", "1",
-        f"--offset={start}", path, "32768")
+        f"--offset={start}", path)
+    with path.open("r+b") as f:
+        f.truncate((last + 1) * width)
     run("mcopy", "-i", f"{path}@@{start * width}", "-", "::VALUE.TXT", data=b"hello")
 
     def mbr(t, first, size, second=b""):

@@ -13,6 +13,12 @@ def fat_image(work, bits):
                     path, "65536"], check=True)
     subprocess.run(["mcopy", "-i", path, "-", "::VALUE.TXT"],
                    input=f"disk-{bits}-payload\n".encode(), check=True)
+    if bits == 32:
+        source = work / "stream.bin"
+        with source.open("wb") as f:
+            for i in range(12 * 1024):
+                f.write(bytes([i & 255]) * 1024)
+        subprocess.run(["mcopy", "-i", path, source, "::STREAM.BIN"], check=True)
     return path
 
 
@@ -26,10 +32,11 @@ def check_reads(iso, work):
         for bits in (16, 32, 16):
             log = vm.run_program("cat", args=f"/volumes/VOL{bits}/VALUE.TXT")
             assert f"disk-{bits}-payload" in log, log
+        vm.run_program("profileprobe", args="stream")
     finally:
         vm.stop()
         vm.cleanup()
-    print("8 MiB ring-3 FAT16 and FAT32 reads: OK")
+    print("8 MiB: ring-3 FAT16/FAT32 cat and 12 MiB stream: OK")
 
 
 def check_profile(work):

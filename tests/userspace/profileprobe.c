@@ -15,8 +15,27 @@ static int check(const char *path, int init)
     return ciel_close(fd) || !ok;
 }
 
+static int stream(void)
+{
+    const char *path = "/volumes/VOL32/STREAM.BIN";
+    int fd = ciel_open(path), other = ciel_open(path);
+    if (fd < 0 || other < 0)
+        return 6;
+    char data[1024];
+    for (unsigned i = 0; i < 12 * 1024; i++) {
+        if (ciel_read(fd, data, sizeof(data)) != sizeof(data) ||
+            (unsigned char)data[0] != (i & 255) || data[1023] != data[0])
+            return 7;
+    }
+    if (ciel_read(fd, data, 1) || ciel_read(other, data, 1) != 1 || data[0])
+        return 8;
+    return 0; /* process exit closes both descriptors */
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "stream"))
+        return stream();
     int init = argc == 2 && !strcmp(argv[1], "init");
     char path[CIEL_PATH_MAX];
     if (ciel_path(CIEL_PATH_DOCUMENTS, "profile", path, sizeof(path)) ||

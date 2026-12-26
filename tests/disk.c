@@ -25,6 +25,11 @@ static bool flush(block_device_t *d)
     return !fflush(d->private_data);
 }
 
+static bool fail_flush(block_device_t *d)
+{
+    return false;
+}
+
 static void exercise(block_device_t *d)
 {
     mount_t *m;
@@ -66,6 +71,11 @@ static void exercise(block_device_t *d)
     }
     assert(!fs_mkdir(dir, "Empty", &node));
     assert(!fs_remove_node(node, false));
+    assert(fs_move(dir, "Long shared name.txt", "/tmp/cross") == FS_ERR_CROSSDEV);
+    assert(!storage_sync(m));
+    d->flush = fail_flush;
+    assert(storage_unmount(m) == FS_ERR_IO && d->refs);
+    d->flush = flush;
     assert(!storage_unmount(m));
     assert(!storage_probe(d, false, &m));
     assert(!fs_resolve(m->root, "Demo Folder/Long shared name.txt", &node));
@@ -100,7 +110,13 @@ int main(int argc, char **argv)
         uint8_t sector[4096];
         assert(!block_read(view, view->sector_count, sector, 1));
         assert(block_read(view, 0, sector, 1));
+        uint8_t original = sector[3];
+        sector[3] ^= 1;
         assert(block_write(&d, view->start_lba, sector, 1));
+        assert(block_read(view, 0, sector, 1) && sector[3] != original);
+        sector[3] = original;
+        assert(block_write(view, 0, sector, 1));
+        assert(block_read(&d, view->start_lba, sector, 1) && sector[3] == original);
         assert(storage_unmount(m) == FS_OK);
     }
     fs_shutdown();
