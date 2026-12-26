@@ -26,7 +26,7 @@ extern NORETURN void arch_leave_user(int status);
 static uint8_t clipboard[CIEL_CLIPBOARD_MAX];
 static uint32_t clipboard_size, clipboard_kind;
 
-static bool copy_user_path(uintptr_t address, size_t length,
+static bool copy_user_name(uintptr_t address, size_t length,
                            char path[FS_PATH_MAX])
 {
     if (!length || length >= FS_PATH_MAX ||
@@ -38,6 +38,13 @@ static bool copy_user_path(uintptr_t address, size_t length,
             return false;
     path[length] = '\0';
     return true;
+}
+
+static bool copy_user_path(uintptr_t address, size_t length, char path[FS_PATH_MAX])
+{
+    char name[FS_PATH_MAX];
+    return copy_user_name(address, length, name) &&
+           process_location(CIEL_PATH_CWD, name, path);
 }
 
 static bool copy_string(uintptr_t address, char *value, size_t capacity)
@@ -73,7 +80,7 @@ static int location(const regs_t *frame)
 static int app_info(const regs_t *frame)
 {
     char key[FS_PATH_MAX];
-    if (!copy_user_path(frame->ebx, frame->ecx, key) ||
+    if (!copy_user_name(frame->ebx, frame->ecx, key) ||
         !process_user_buffer(frame->edx, sizeof(ciel_app_info_t), true))
         return -1;
     const app_entry_t *app;
@@ -103,7 +110,7 @@ static int spawn_user_process(const regs_t *frame)
         return -1;
 
     char path[FS_PATH_MAX];
-    if (!copy_user_path(frame->ebx, frame->ecx, path))
+    if (!copy_user_name(frame->ebx, frame->ecx, path))
         return -1;
 
     uint32_t addresses[16];
@@ -120,8 +127,8 @@ static int spawn_user_process(const regs_t *frame)
     }
 
     fs_node_t *file = frame->eax == CIEL_SYS_APP_LAUNCH ?
-        catalog_desktop(catalog_find(path)) : command_resolve(fs_root(), path);
-    return process_spawn(file, frame->edx, argv);
+        catalog_desktop(catalog_find(path)) : process_command(path);
+    return process_spawn(file, process_cwd(), frame->edx, argv);
 }
 
 static int stat_user_path(const regs_t *frame, bool directory_entry)
@@ -161,6 +168,12 @@ void syscall_dispatch(regs_t *frame)
     }
 
     switch (frame->eax) {
+    case CIEL_SYS_CHDIR: {
+        char path[FS_PATH_MAX];
+        frame->eax = copy_user_name(frame->ebx, frame->ecx, path) ?
+                     process_chdir(path) : -1;
+        return;
+    }
     case CIEL_SYS_LOCATION:
         frame->eax = location(frame);
         return;
@@ -607,7 +620,7 @@ void syscall_dispatch(regs_t *frame)
     }
     case CIEL_SYS_DLOPEN: {
         char name[FS_PATH_MAX];
-        if (!copy_user_path(frame->ebx, frame->ecx, name)) {
+        if (!copy_user_name(frame->ebx, frame->ecx, name)) {
             frame->eax = (uint32_t)-1;
             return;
         }
@@ -616,7 +629,7 @@ void syscall_dispatch(regs_t *frame)
     }
     case CIEL_SYS_DLSYM: {
         char name[FS_PATH_MAX];
-        if (!copy_user_path(frame->ecx, frame->edx, name)) {
+        if (!copy_user_name(frame->ecx, frame->edx, name)) {
             frame->eax = 0;
             return;
         }

@@ -10,9 +10,10 @@ void path_normalize(const char *path, char *out, size_t size)
     if (size == 0)
         return;
 
-    /* Stack of component offsets so ".." can pop the previous one. */
-    size_t starts[64];
-    int    depth = 0;
+    if (size == 1) {
+        out[0] = 0;
+        return;
+    }
     size_t pos   = 0;
 
     out[pos++] = '/';
@@ -32,14 +33,14 @@ void path_normalize(const char *path, char *out, size_t size)
         if (len == 1 && start[0] == '.')
             continue;
         if (len == 2 && start[0] == '.' && start[1] == '.') {
-            if (depth > 0)
-                pos = starts[--depth];
+            while (pos > 1 && out[--pos] != '/')
+                ;
             continue;
         }
-        if (pos + len + 2 > size)
-            break;
-        if (depth < 64)
-            starts[depth++] = pos;
+        if (pos + len + (pos > 1) >= size) {
+            out[0] = 0;
+            return;
+        }
         if (pos > 1)
             out[pos++] = '/';
         memcpy(out + pos, start, len);
@@ -65,8 +66,11 @@ void path_join(const char *base, const char *rel, char *out, size_t size)
     }
 
     size_t blen = strlcpy(joined, base && base[0] ? base : "/", sizeof(joined));
-    if (blen >= sizeof(joined))
-        blen = sizeof(joined) - 1;
+    if (blen + 1 >= sizeof(joined) || strlen(rel) >= sizeof(joined) - blen - 1) {
+        if (size)
+            out[0] = 0;
+        return;
+    }
     if (blen == 0 || joined[blen - 1] != '/') {
         if (blen + 1 < sizeof(joined))
             joined[blen++] = '/';

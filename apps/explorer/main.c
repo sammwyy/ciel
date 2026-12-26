@@ -618,12 +618,9 @@ int main(int argc, char **argv)
         return 1;
     ciel_strlcpy(cwd, home, sizeof(cwd));
     ciel_dirent_t directory;
-    if (argc > 1 && argv[1][0] == '/' &&
-        ciel_stat(argv[1], &directory) == 1 &&
-        directory.type == CIEL_DIRENT_DIR)
-        ciel_strlcpy(cwd, argv[1], sizeof(cwd));
-    else if (ciel_stat(cwd, &directory) != 1 ||
-             directory.type != CIEL_DIRENT_DIR)
+    if (argc > 1 && ciel_path(CIEL_PATH_CWD, argv[1], cwd, sizeof(cwd)) < 0)
+        return 1;
+    if (ciel_stat(cwd, &directory) != 1 || directory.type != CIEL_DIRENT_DIR)
         ciel_strlcpy(cwd, "/", sizeof(cwd));
     history_count = 1;
     ciel_strlcpy(history[0], cwd, PATH_CAP);

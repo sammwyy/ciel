@@ -3,11 +3,12 @@
 
 int main(void)
 {
-    const char *dir = "/users/sammy/actions-probe";
-    const char *source = "/users/sammy/actions-probe/source";
-    const char *copy = "/users/sammy/actions-probe/copy";
-    const char *moved = "/users/sammy/actions-probe/moved";
-    int ok = ciel_mkdir(dir) == 0;
+    char dir[CIEL_PATH_MAX];
+    const char *source = "source", *copy = "copy", *moved = "moved";
+    if (ciel_path(CIEL_PATH_HOME, "actions-probe", dir, sizeof(dir)) ||
+        ciel_mkdir(dir) || ciel_chdir(dir))
+        return 1;
+    int ok = 1;
     int fd = ciel_open_flags(source, CIEL_O_WRONLY | CIEL_O_CREAT);
     ok &= fd >= 0;
     if (fd >= 0) {
@@ -45,7 +46,7 @@ int main(void)
     ok &= ciel_clipboard_get(text, sizeof(text), &kind) == 5;
     ok &= kind == CIEL_CLIPBOARD_TEXT &&
           memcmp(text, "hello", 5) == 0;
-    const char *sample = "/users/sammy/actions-probe/demo.wav";
+    const char *sample = "demo.wav";
     ciel_dirent_t original, copied;
     ok &= ciel_stat("/apps/media_player.app/assets/demo.wav", &original) == 1 &&
           original.size > 64 * 1024;

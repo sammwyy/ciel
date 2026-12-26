@@ -29,8 +29,11 @@ typedef struct {
     const char *executable, *app_id;
 } process_info_t;
 
-int process_spawn(fs_node_t *file, int argc,
+int process_spawn(fs_node_t *file, const char *cwd, int argc,
                   const char *const argv[]);
+const char *process_cwd(void);
+int process_chdir(const char *path);
+fs_node_t *process_command(const char *name);
 uint32_t process_current_pid(void);
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame);
 void process_schedule(void);

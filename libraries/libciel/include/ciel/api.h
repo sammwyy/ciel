@@ -10,6 +10,7 @@
 int ciel_open(const char *path);
 int ciel_open_flags(const char *path, unsigned flags);
 int ciel_mkdir(const char *path);
+int ciel_chdir(const char *path);
 int ciel_unlink(const char *path);
 /* No-overwrite path operations; return -1 when the target already exists. */
 int ciel_rename(const char *source, const char *destination);

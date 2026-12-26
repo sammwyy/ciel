@@ -139,8 +139,7 @@ static int execute(char *command)
         list_dir(path);
     } else if (strcmp(args[0], "cd") == 0) {
         path_join(argc > 1 ? args[1] : "~", path);
-        ciel_dirent_t entry;
-        if (ciel_stat(path, &entry) == 1 && entry.type == CIEL_DIRENT_DIR)
+        if (ciel_chdir(path) == 0)
             ciel_strlcpy(cwd, path, sizeof(cwd));
         else
             print("cd: not a directory\n");
@@ -206,8 +205,8 @@ static int execute(char *command)
         }
         const char *name = command_name(args[first], path);
         char argument[PATH_CAP];
-        if (argc > first + 1 && (!strcmp(name, "edit") || !strcmp(name, "view") ||
-                                 !strcmp(name, "play"))) {
+        if (argc > first + 1 && args[first + 1][0] == '~' &&
+            (args[first + 1][1] == '/' || !args[first + 1][1])) {
             path_join(args[first + 1], argument);
             if (!argument[0]) {
                 print("path too long\n");
@@ -226,6 +225,8 @@ static int execute(char *command)
 
 int main(void)
 {
+    if (ciel_path(CIEL_PATH_CWD, 0, cwd, sizeof(cwd)) < 0)
+        return 1;
     if (ciel_ui_open(&ui, "Terminal", 500, 320) < 0)
         return 1;
     if (ciel_gui_console_attach(ui.handle) < 0)

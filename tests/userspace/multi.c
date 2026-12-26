@@ -4,8 +4,10 @@ int main(void)
 {
     static const char path[] = "/tests/hello.elf";
     const char *args[] = { path };
-    int first = ciel_spawn(path, 1, args);
-    int second = ciel_spawn(path, 1, args);
+    if (ciel_chdir("/tests"))
+        return 1;
+    int first = ciel_spawn("./hello", 1, args);
+    int second = ciel_spawn("../tests/hello.elf", 1, args);
     if (first <= 0 || second <= first)
         return 1;
 

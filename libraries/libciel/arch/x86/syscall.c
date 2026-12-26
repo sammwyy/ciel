@@ -75,6 +75,11 @@ int ciel_mkdir(const char *path)
     return length ? invoke(CIEL_SYS_MKDIR, (unsigned)path, length, 0) : -1;
 }
 
+int ciel_chdir(const char *path)
+{
+    return invoke(CIEL_SYS_CHDIR, (unsigned)path, path_length(path), 0);
+}
+
 int ciel_unlink(const char *path)
 {
     unsigned length = path_length(path);

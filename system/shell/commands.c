@@ -1167,7 +1167,7 @@ int sh_spawn(shell_t *sh, int argc, char **argv, stream_t *out, stream_t *err)
         stream_printf(err, "%s: command not found\n", argv[0]);
         return 127;
     }
-    int pid = process_spawn(file, argc, (const char *const *)argv);
+    int pid = process_spawn(file, shell_cwd(sh), argc, (const char *const *)argv);
     if (pid < 0) {
         stream_puts(err, "run: invalid ELF or insufficient memory\n");
         return 1;

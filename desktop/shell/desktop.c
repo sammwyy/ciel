@@ -1129,7 +1129,7 @@ static void launch_id(const char *id, bool single_instance)
     size_t live = 0, count = process_list(list, PROCESS_MAX);
     for (size_t i = 0; i < count; i++)
         live += list[i].state != PROCESS_EXITED;
-    int pid = process_spawn(file, 1, argv);
+    int pid = process_spawn(file, "/", 1, argv);
     if (pid >= 0)
         desktop_notify("Starting %s", name);
     else if (live >= PROCESS_MAX)

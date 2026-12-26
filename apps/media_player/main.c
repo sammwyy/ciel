@@ -333,10 +333,11 @@ static void render(void)
 
 int main(int argc, char **argv)
 {
-    char sample[CIEL_PATH_MAX];
-    if (argc < 2 && ciel_path(CIEL_APP_BUNDLE, "assets/demo.wav", sample, sizeof(sample)) < 0)
+    char path[CIEL_PATH_MAX];
+    if (ciel_path(argc > 1 ? CIEL_PATH_CWD : CIEL_APP_BUNDLE,
+                  argc > 1 ? argv[1] : "assets/demo.wav", path, sizeof(path)) < 0)
         return 1;
-    collect_tracks(argc > 1 ? argv[1] : sample);
+    collect_tracks(path);
     ciel_system_info_t system;
     bool roomy = ciel_sysinfo(&system) == 0 &&
                  system.memory_total_kib >= 12288;

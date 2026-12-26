@@ -4,7 +4,8 @@
 
 #include <ciel/types.h>
 
-/* Collapse ".", ".." and duplicate separators in an absolute path. */
+/* Collapse ".", ".." and duplicate separators in an absolute path.
+ * Normalize and join return an empty string on overflow, never a prefix. */
 void path_normalize(const char *path, char *out, size_t size);
 
 /* Join `rel` onto `base` (absolute) and normalise the result. */

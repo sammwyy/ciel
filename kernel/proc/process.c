@@ -8,6 +8,7 @@
 #include <ciel/kernel.h>
 #include <ciel/lapic.h>
 #include <ciel/mm.h>
+#include <ciel/path.h>
 #include <ciel/printf.h>
 #include <ciel/process.h>
 #include <ciel/smp.h>
@@ -66,6 +67,7 @@ typedef struct {
     uint32_t cpu_ticks;
     char executable[FS_NAME_MAX], app_id[FS_NAME_MAX];
     fs_node_t *bundle;
+    char *cwd;
 } process_t;
 
 static process_t *running;
@@ -350,10 +352,44 @@ const char *process_app_id(uint32_t pid)
     return NULL;
 }
 
+const char *process_cwd(void)
+{
+    return running && running->cwd ? running->cwd : "/";
+}
+
+int process_chdir(const char *path)
+{
+    char absolute[FS_PATH_MAX];
+    fs_node_t *dir;
+    path_join(process_cwd(), path, absolute, sizeof(absolute));
+    if (!running || !*absolute || fs_resolve(fs_root(), absolute, &dir) != FS_OK ||
+        dir->type != FS_DIR)
+        return -1;
+    char *copy = kstrdup(absolute);
+    if (!copy)
+        return -1;
+    kfree(running->cwd);
+    running->cwd = copy;
+    return 0;
+}
+
+fs_node_t *process_command(const char *name)
+{
+    fs_node_t *cwd = NULL;
+    if (fs_resolve(fs_root(), process_cwd(), &cwd) != FS_OK && name &&
+        *name != '/' && strchr(name, '/'))
+        return NULL;
+    return command_resolve(cwd ? cwd : fs_root(), name);
+}
+
 bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX])
 {
     if (kind == CIEL_COMMAND_PATH)
-        return fs_path(command_resolve(fs_root(), relative), out, FS_PATH_MAX) != 0;
+        return fs_path(process_command(relative), out, FS_PATH_MAX) != 0;
+    if (kind == CIEL_PATH_CWD) {
+        path_join(process_cwd(), relative, out, FS_PATH_MAX);
+        return *out != 0;
+    }
     if (relative && !fs_relative_path(relative))
         return false;
     const char *base = known_path(kind);
@@ -637,6 +673,7 @@ static void release_process(process_t *p)
         kfree(p->files[i].path);
     user_space_destroy(&p->space);
     dynlink_release(&p->libraries);
+    kfree(p->cwd);
     if (p->bundle)
         p->bundle->pins--;
     pmm_free_contig(p->kernel_stack, PROCESS_KERNEL_STACK_FRAMES);
@@ -666,7 +703,7 @@ static void complete_process(process_t *p)
     desktop_user_window_child_exit(p->parent_pid, p->pid, p->status);
 }
 
-static int spawn_image(fs_node_t *file, const void *image, int argc,
+static int spawn_image(fs_node_t *file, const void *image, const char *cwd, int argc,
                        const char *const argv[])
 {
     size_t length = file->size;
@@ -695,6 +732,10 @@ static int spawn_image(fs_node_t *file, const void *image, int argc,
         !user_space_map(&p->space, USER_STACK_TOP - 4096) ||
         !user_space_map(&p->space, USER_STACK_TOP - 8192) ||
         !user_space_map(&p->space, USER_TLS_BASE)) {
+        release_process(p);
+        return -1;
+    }
+    if (strcmp(cwd, "/") && !(p->cwd = kstrdup(cwd))) {
         release_process(p);
         return -1;
     }
@@ -746,18 +787,18 @@ static int spawn_image(fs_node_t *file, const void *image, int argc,
     return (int)p->pid;
 }
 
-int process_spawn(fs_node_t *file, int argc, const char *const argv[])
+int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const argv[])
 {
     if (!file || file->type != FS_FILE || !file->size || file->size > 256 * 1024 ||
         argc < 1 || argc > 16 || !argv || thread_current() ||
         lapic_id() != smp_bsp_apic_id())
         return -1;
     if (file->data)
-        return spawn_image(file, file->data, argc, argv);
+        return spawn_image(file, file->data, cwd, argc, argv);
     void *image = kmalloc(file->size);
     int pid = -1;
     if (image && fs_read_at(file, 0, image, file->size))
-        pid = spawn_image(file, image, argc, argv);
+        pid = spawn_image(file, image, cwd, argc, argv);
     kfree(image);
     return pid;
 }

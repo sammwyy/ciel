@@ -374,9 +374,8 @@ static unsigned position_at(int x, int y)
 
 int main(int argc, char **argv)
 {
-    if (argc > 1 && argv[1][0] == '/')
-        ciel_strlcpy(path, argv[1], sizeof(path));
-    else if (ciel_path(CIEL_PATH_DOCUMENTS, "note.txt", path, sizeof(path)) < 0)
+    if (ciel_path(argc > 1 ? CIEL_PATH_CWD : CIEL_PATH_DOCUMENTS,
+                  argc > 1 ? argv[1] : "note.txt", path, sizeof(path)) < 0)
         return 1;
     int fd = ciel_open(path);
     if (fd >= 0) {
