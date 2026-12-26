@@ -12,12 +12,10 @@
   build/ciel.elf` after kernel changes. Test GUI changes at `--mem 8`.
 
 ## Icons
-- Icons are authored as Crystal SVGs in `tools/draw_icons_svg.mjs` (rendered
-  via `@resvg/resvg-js` into 32-bit BGRA BMPs with alpha) and committed as
-  `resources/icons/<name>[@16|@48].bmp`. After editing run
-  `NODE_PATH=<path-to-resvg-node_modules> node tools/draw_icons_svg.mjs resources/icons`.
-- `tools/gen_icons.py` builds the palettised kernel atlas at build time.
-  Userland gets icons through `CIEL_SYS_ICON` (`ciel_canvas_icon`), never a
+- The kernel links `resources/icons/atlas.bin` directly. Keep the full-colour
+  BMPs, packed pixels and `desktop/icons.h` in sync; there is no generation
+  step. Preserve the Crystal SVG notice and source artwork.
+- Userland gets icons through `CIEL_SYS_ICON` (`ciel_canvas_icon`), never a
   linked copy.
 
 ## Apps

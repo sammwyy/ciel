@@ -41,7 +41,7 @@ arch_resume_context:
     movl  8(%eax), %edi
     movl  12(%eax), %ebp
     movl  16(%eax), %esp
-    sti
+    /* The destination restores IF after its FPU state is live. */
     jmp   *20(%eax)
 .size arch_resume_context, . - arch_resume_context
 

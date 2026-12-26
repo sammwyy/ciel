@@ -99,7 +99,7 @@ possibly `libgcc.i686` and `nasm`.
 | `make vncweb` | launch QEMU with password-protected VNC in a browser (`0.0.0.0:6080`, override `VNC_WEB_PORT`, `VNC_PASSWORD`, `VNC_WEB_HOST`) |
 | `make usb-image` | create or reuse a sparse 4 GiB FAT32 USB development image |
 | `make test` | build and run the host-side unit tests |
-| `make resources` | compile `resources/icons/*.bmp` into the generated icon atlas |
+| `make resources` | assemble the bundled Crystal icon atlas |
 
 Every target above builds for `ARCH=x86` (`make ARCH=x86 ...`), the only
 target implemented today. The build picks its sources from
@@ -108,13 +108,15 @@ target implemented today. The build picks its sources from
 an `ARCH` with no matching directory fails the build immediately with a
 clear error instead of a wall of missing-symbol linker errors.
 
-The icon gallery is drawn by `tools/draw_icons.py`: about 65 icons described
-as anti-aliased vector shapes and rendered at 16 and 32 px (48 px for the
-logo, dialog and media icons) into `resources/icons/<name>[@size].bmp`. The
-BMPs are committed, so the build only needs the script after an icon is
-edited (`python3 tools/draw_icons.py resources/icons`).
-`tools/gen_icons.py` packs every variant into one 8-bit palettised atlas
-(about 115 KiB in the kernel image). Drawing picks the exact size, centres a
+The desktop uses [Crystal SVG from KDE 3.5.10](third_party/crystalsvg/README.md)
+by Everaldo.com Design Studio and the KDE Artists, alongside Ciel's swallow.
+`resources/icons/` holds 66 icons at 16 and 32 px, with 48 px variants for
+selected icons. The kernel links the ready-to-use `atlas.bin` directly:
+256 little-endian ARGB colours followed by 256 x 512 one-byte indices.
+`desktop/icons.h` maps names and sizes to rectangles. The individual BMPs
+are full-colour copies; replacing one does not rebuild the atlas.
+
+Drawing picks the exact size, centres a
 slightly smaller variant, or box-filters a larger one down, and blends the
 alpha edges. `widget_icon()` maps the legacy `icon_t` handles to names;
 `widget_icon_name(x, y, size, "name")` draws any icon. Ring-3 programs do not
@@ -152,10 +154,6 @@ and U8 input to stereo S16, owns the DMA buffer and releases the stream
 if the process exits or faults. This API currently provides playback only,
 not capture or a `/dev` audio node.
 
-To add an icon, add a function decorated with `@icon("name")` to
-`tools/draw_icons.py` and rerun it. A numbered placeholder BMP for quick
-experiments can still be made with
-`python3 tools/make_icon_placeholder.py my-icon 21`.
 | `make check` | host tests **and** the scripted QEMU boot/GUI test |
 | `make verify-reproducible` | build twice from clean and compare the kernel and ISO |
 | `make clean` | delete `build/` |
@@ -283,7 +281,7 @@ signal subscriptions run entirely in the owning process; a changed signal
 marks the view dirty, and `ciel_widget_flush()` paints it on demand.
 Colors come from the compositor's semantic system palette; an application
 can override its local palette without changing the system theme. A userspace
-canvas painter and a compact, generated copy of the original bitmap icons
+canvas painter and icons fetched from the shared kernel atlas
 also let custom widgets keep the historical Ciel designs without running
 application drawing callbacks in ring 0. Explorer, Calculator, Editor, About,
 System Information, Control Panel, Image Viewer and Media Player now paint

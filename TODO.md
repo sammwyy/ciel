@@ -36,7 +36,7 @@ kernel.
 | `desktop/widgets.c`, widget and `text_input_*` part of `desktop/include/ciel/ui.h` | `libraries/ui/` | A new userspace widget toolkit exists in `libraries/libc/widgets.c`; extracting the desktop's trusted controls and sharing more widgets remains pending |
 | Retired `kernel/core/abi.c`, `kernel/include/ciel/{abi,native_app}.h` | remove after preserving porting references | The kernel no longer links the ABI or reserves the arena |
 | `libraries/image`, `libraries/audio` (leave the kernel link; no path change) | - | Phase 3: apps link them directly |
-| `resources/icons` generated atlas (`icons_generated.[ch]`) | image files in the root filesystem | Phase 3: desktop loads icons at runtime |
+| `resources/icons/atlas.bin` | image files in the root filesystem | Phase 3: desktop loads icons at runtime |
 | `kernel/drivers/video/vga_text.c` console logic | `kernel/tty/` | Phase 2: TTY core and console driver interface exist |
 | Bitmap allocator part of `kernel/arch/x86/pmm.c` | `kernel/mm/` | Phase 1: PMM split (needs code change, not a plain move) |
 | Driver-private headers (`e1000.h`, `ata.h`, `uhci.h`, `virtio_blk.h`, `usb_msc.h`, `vbe.h`) | next to each driver in `kernel/drivers/<class>/` | Phase 1: initcall table (so `kernel/main.c` stops including them) |
@@ -787,7 +787,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
       `desktop/`, `apps/` and `libraries/` absent.
 - [ ] Drop the per-directory `CODEC_CFLAGS` override; SSE use in userspace
       needs no special handling.
-- [ ] `build/generated/icons_generated.[ch]` is linked into the kernel; ship
+- [ ] `resources/icons/atlas.bin` is linked into the kernel; ship
       icons as files in the image instead.
 
 ### Kernel interfaces the desktop needs

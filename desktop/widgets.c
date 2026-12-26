@@ -1,11 +1,12 @@
 /* Reusable interface pieces: icons, buttons, panels, scrollbars and a
  * single line text field.  Everything is drawn with the primitives in
- * gfx.c; icons come from the generated resources/icons atlas. */
+ * gfx.c; icons come from the shared resources/icons atlas. */
 
 #include <ciel/gfx.h>
+#include <ciel/kernel.h>
 #include <ciel/string.h>
 #include <ciel/ui.h>
-#include "icons_generated.h"
+#include "icons.h"
 
 /* Icons */
 
@@ -16,16 +17,16 @@
  * ends up on screen. */
 static const custom_icon_t *icon_pick(const char *name, int size, int *drawn)
 {
-    size_t first = custom_icon_count;
-    for (size_t i = 0; i < custom_icon_count; i++)
+    size_t first = ARRAY_SIZE(custom_icons);
+    for (size_t i = 0; i < ARRAY_SIZE(custom_icons); i++)
         if (strcmp(custom_icons[i].name, name) == 0) {
             first = i;
             break;
         }
-    if (first == custom_icon_count)
+    if (first == ARRAY_SIZE(custom_icons))
         return NULL;
     size_t last = first;
-    while (last + 1 < custom_icon_count &&
+    while (last + 1 < ARRAY_SIZE(custom_icons) &&
            strcmp(custom_icons[last + 1].name, name) == 0)
         last++;
 
@@ -51,8 +52,7 @@ static const custom_icon_t *icon_pick(const char *name, int size, int *drawn)
 
 static uint32_t icon_texel(const custom_icon_t *v, int x, int y)
 {
-    return custom_icon_palette[custom_icon_atlas[
-        (size_t)(v->y + y) * custom_icon_atlas_width + v->x + x]];
+    return icon_atlas.palette[icon_atlas.pixels[v->y + y][v->x + x]];
 }
 
 /* Non-premultiplied ARGB of output pixel (px, py) of `v` drawn at `size`. */
