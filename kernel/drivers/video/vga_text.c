@@ -18,9 +18,9 @@ static int     cursor_y;
 static bool    active;
 static const boot_framebuffer_t *display;
 
-static uint32_t *scanline(unsigned y)
+static void *scanline(unsigned y)
 {
-    return (uint32_t *)((uintptr_t)display->address + y * display->pitch);
+    return (void *)((uintptr_t)display->address + y * display->pitch);
 }
 
 static void put_cell(int x, int y, uint8_t c)
@@ -34,17 +34,26 @@ static void put_cell(int x, int y, uint8_t c)
         0x555555, 0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff
     };
     for (int row = 0; row < FONT_H; row++) {
-        uint32_t *dst = scanline(y * FONT_H + row) + x * FONT_W;
-        for (int col = 0; col < FONT_W; col++)
-            dst[col] = colors[(font8x16[c][row] & (0x80 >> col)) ? (attr & 15) : (attr >> 4)];
+        void *dst = scanline(y * FONT_H + row);
+        for (int col = 0; col < FONT_W; col++) {
+            color_t color = colors[(font8x16[c][row] & (0x80 >> col)) ? (attr & 15) : (attr >> 4)];
+            if (display->bpp == 16)
+                ((uint16_t *)dst)[x * FONT_W + col] = rgb565(color);
+            else
+                ((uint32_t *)dst)[x * FONT_W + col] = color;
+        }
     }
 }
 
 static void toggle_cursor(void)
 {
-    uint32_t *row = scanline(cursor_y * FONT_H + FONT_H - 1) + cursor_x * FONT_W;
-    for (unsigned i = 0; i < FONT_W; i++)
-        row[i] ^= 0xffffff;
+    void *row = scanline(cursor_y * FONT_H + FONT_H - 1);
+    for (unsigned i = 0; i < FONT_W; i++) {
+        if (display->bpp == 16)
+            ((uint16_t *)row)[cursor_x * FONT_W + i] ^= 0xffff;
+        else
+            ((uint32_t *)row)[cursor_x * FONT_W + i] ^= 0xffffff;
+    }
 }
 
 static void move_cursor(void)
@@ -106,7 +115,7 @@ static void scroll(void)
 {
     if (display) {
         for (int y = FONT_H; y < VGA_ROWS * FONT_H; y++)
-            memcpy(scanline(y - FONT_H), scanline(y), VGA_COLS * FONT_W * 4);
+            memcpy(scanline(y - FONT_H), scanline(y), VGA_COLS * FONT_W * (display->bpp / 8));
     } else {
         for (int y = 1; y < VGA_ROWS; y++)
             for (int x = 0; x < VGA_COLS; x++)

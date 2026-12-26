@@ -18,6 +18,11 @@ typedef uint32_t color_t;
 #define RGB_G(c) (((c) >> 8) & 0xFF)
 #define RGB_B(c) ((c) & 0xFF)
 
+static inline uint16_t rgb565(color_t c)
+{
+    return ((c >> 8) & 0xf800) | ((c >> 5) & 0x07e0) | ((c >> 3) & 0x001f);
+}
+
 #define FONT_W 8
 #define FONT_H 16
 

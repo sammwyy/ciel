@@ -50,6 +50,18 @@ def main():
         vm.cleanup()
     print("8 MiB Pentium: BIOS VBE desktop and PTY without DISPI: OK")
 
+    for mode, mem, geometry in (("vbe800", 8, "800x600x32"), ("rgb565", 16, "1024x768x16")):
+        vm = Ciel(args.iso, mem=mem, verbose=False)
+        try:
+            vm.start()
+            vm.select_boot_mode(mode)
+            assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+            assert f"[gfx ] {geometry} back buffer" in vm.serial(), vm.serial()
+        finally:
+            vm.stop()
+            vm.cleanup()
+    print("Firmware display modes: XRGB8888 and RGB565: OK")
+
     for mem, vga in ((4, "std"), (16, "cirrus")):
         vm = Ciel(args.iso, mem=mem, vga=vga, verbose=False)
         try:

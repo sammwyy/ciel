@@ -259,9 +259,21 @@ choose_mode:
     call show_selection
     jmp .wait
 .not_up:
-    cmp ah, 0x3c                ; F2: request the firmware framebuffer
-    jne .not_vbe
-    mov byte [want_vbe], 1
+    cmp ah, 0x3c                ; F2-F4: XRGB8888, F5-F7: RGB565
+    jb .not_vbe
+    cmp ah, 0x41
+    ja .not_vbe
+    sub ah, 0x3c
+    mov byte [want_vbe], 32
+    cmp ah, 3
+    jb .resolution
+    sub ah, 3
+    mov byte [want_vbe], 16
+.resolution:
+    movzx bx, ah
+    shl bx, 2
+    mov eax, [resolutions + bx]
+    mov [requested], eax
     mov byte [selection], 0
     jmp .selected
 .not_vbe:
@@ -329,9 +341,11 @@ setup_vbe:
     and al, 0x99                ; supported, color, graphics, linear
     cmp al, 0x99
     jne .skip
-    cmp dword [di + 18], (480 << 16) | 640
+    mov eax, [requested]
+    cmp [di + 18], eax
     jne .skip
-    cmp byte [di + 25], 32
+    mov al, [want_vbe]
+    cmp [di + 25], al
     jne .skip
     cmp byte [di + 27], 6       ; direct color
     jne .skip
@@ -344,14 +358,32 @@ setup_vbe:
     mov ax, [VBE_MODE + 50]     ; VBE 3 has separate linear fields
     mov di, VBE_MODE + 54
 .format:
-    cmp ax, 640 * 4
+    mov dx, [requested]
+    shl dx, 1
+    cmp byte [want_vbe], 16
+    je .rgb565
+    shl dx, 1
+    cmp ax, dx
     jb .skip
     test al, 3
     jnz .skip
     cmp dword [di], 0x08081008  ; red:8@16, green:8@8
     jne .skip
     cmp word [di + 4], 0x0008   ; blue:8@0
-    je .set
+    jne .skip
+    mov dword [BOOT_FB + 20], 0x00081020
+    jmp .set
+.rgb565:
+    cmp ax, dx
+    jb .skip
+    test al, 1
+    jnz .skip
+    cmp dword [di], 0x05060b05  ; red:5@11, green:6@5
+    jne .skip
+    cmp word [di + 4], 0x0005   ; blue:5@0
+    jne .skip
+    mov dword [BOOT_FB + 20], 0x00050b10
+    jmp .set
 .skip:
     dec bp
     jnz .next
@@ -366,9 +398,10 @@ setup_vbe:
     jne .done
     mov eax, [VBE_MODE + 40]
     mov [BOOT_FB], eax
-    mov word [BOOT_FB + 8], 640
-    mov word [BOOT_FB + 12], 480
-    mov dword [BOOT_FB + 20], 0x00081020
+    mov eax, [requested]
+    mov [BOOT_FB + 8], ax
+    shr eax, 16
+    mov [BOOT_FB + 12], ax
     ret
 
 show_selection:
@@ -470,9 +503,12 @@ usable_limit: dd 0
 drive: db 0
 selection: db 0
 want_vbe: db 0
+requested: dd 0
+resolutions: dw 640, 480, 800, 600, 1024, 768
 read_count: dw 0
 remaining: dw 0
-message: db 13, 10, 'Ciel boot: Enter=boot, Down=select, F2=BIOS VBE desktop', 13, 10, 0
+message: db 13, 10, 'Ciel boot: Enter=boot, Down=select', 13, 10
+         db 'VBE 640x480 / 800x600 / 1024x768: F2-F4 (32 bit), F5-F7 (16 bit)', 13, 10, 0
 mode_desktop: db '  > Desktop', 13, 10, 0
 %if HAS_SELFTEST
 mode_selftest: db '  > Kernel self-test', 13, 10, 0

@@ -102,8 +102,8 @@ class Ciel:
         # QMP accepts input before SeaBIOS finishes resetting the keyboard.
         # Send the keys inside the loader's three-second menu.
         time.sleep(0.65)
-        if mode == "vbe":
-            self.key("f2")
+        if mode in ("vbe", "vbe800", "rgb565"):
+            self.key({"vbe": "f2", "vbe800": "f3", "rgb565": "f7"}[mode])
             return
         for _ in range({"selftest": 1, "text": 2}[mode]):
             self.key("down")

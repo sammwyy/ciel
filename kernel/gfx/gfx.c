@@ -49,9 +49,14 @@ rect_t rect_intersect(rect_t a, rect_t b)
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info)
 {
     const boot_framebuffer_t *d = &info->framebuffer;
-    if (d->width != 640 || d->height != 480 || d->bpp != 32 ||
-        d->red_shift != 16 || d->green_shift != 8 || d->blue_shift != 0 ||
-        d->pitch < d->width * 4 || d->pitch > 65535 || ((d->pitch | d->address) & 3) ||
+    bool mode = (d->width == 640 && d->height == 480) ||
+                (d->width == 800 && d->height == 600) ||
+                (d->width == 1024 && d->height == 768);
+    bool format = (d->bpp == 32 && d->red_shift == 16 && d->green_shift == 8) ||
+                  (d->bpp == 16 && d->red_shift == 11 && d->green_shift == 5);
+    unsigned bytes = d->bpp / 8;
+    if (!mode || !format || d->blue_shift || d->pitch < d->width * bytes ||
+        d->pitch > 65535 || ((d->pitch | d->address) & (bytes - 1)) ||
         d->address < 0x100000 || d->address > UINT32_MAX)
         return NULL;
     uint64_t end = d->address + d->height * d->pitch;
@@ -93,7 +98,7 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     fb.phys   = display ? (uintptr_t)display->address : mode.lfb_phys;
     fb.width  = width;
     fb.height = height;
-    fb.bpp    = 32;
+    fb.bpp    = display ? display->bpp : 32;
     fb.pitch  = display ? (int)display->pitch : width * 4;
     fb.back   = back;
     fb.active = true;
@@ -228,9 +233,15 @@ void gfx_present(void)
     for (size_t i = 0; i < dirty_count; i++) {
         rect_t r = dirty_rects[i];
         for (int y = r.y; y < r.y + r.h; y++) {
-            void       *dst = (void *)(lfb + (size_t)y * fb.pitch + r.x * 4);
-            const void *src = fb.back + (size_t)y * fb.width + r.x;
-            memcpy(dst, src, (size_t)r.w * 4);
+            volatile uint8_t *row = lfb + (size_t)y * fb.pitch;
+            const uint32_t *src = fb.back + (size_t)y * fb.width + r.x;
+            if (fb.bpp == 16) {
+                volatile uint16_t *dst = (volatile uint16_t *)row + r.x;
+                for (int x = 0; x < r.w; x++)
+                    dst[x] = rgb565(src[x]);
+            } else {
+                memcpy((void *)(row + r.x * 4), src, (size_t)r.w * 4);
+            }
         }
     }
     dirty_count = 0;
