@@ -4,7 +4,7 @@
 #include <ciel/mm.h>
 #include <ciel/process.h>
 #include <ciel/string.h>
-#include <ciel/ui.h>
+#include <ciel/window_manager.h>
 #include <ciel/user_window.h>
 
 #define GUI_QUEUE 64

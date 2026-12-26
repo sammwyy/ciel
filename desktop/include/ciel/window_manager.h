@@ -1,6 +1,6 @@
-/* Window manager, widgets and the application registry. */
-#ifndef CIEL_UI_H
-#define CIEL_UI_H
+/* Window manager, decorations and the application registry. */
+#ifndef CIEL_WINDOW_MANAGER_H
+#define CIEL_WINDOW_MANAGER_H
 
 #include <ciel/gfx.h>
 #include <ciel/input.h>
@@ -126,7 +126,7 @@ bool wm_handle_mouse(const mouse_event_t *ev);
 /* The area windows may occupy (the screen minus the taskbar). */
 rect_t wm_workspace(void);
 
-/* Widgets */
+/* Decorations */
 
 typedef enum {
     ICON_TERMINAL = 0,
@@ -174,42 +174,14 @@ typedef enum {
 } icon_t;
 
 void widget_icon(int x, int y, int size, icon_t icon);
-/* Resource name of a built-in icon, or NULL. */
-const char *widget_icon_resource(icon_t icon);
 /* Render a named icon as non-premultiplied ARGB into size*size words.
  * Returns false when no such icon exists. */
 bool icon_render(const char *name, int size, uint32_t *out);
 /* Draw a build-time resource icon by its BMP filename stem (e.g. "test").
  * Returns false when no such resource exists. */
 bool widget_icon_name(int x, int y, int size, const char *name);
-void widget_button(rect_t r, const char *label, bool hot, bool pressed);
-void widget_button_icon(rect_t r, icon_t icon, const char *label, bool hot,
-                        bool pressed);
-void widget_slider(rect_t r, int value, int maximum);
-int widget_slider_value(rect_t r, int x, int maximum);
 void widget_panel(rect_t r, color_t fill, color_t border);
 void widget_text_centered(rect_t r, const char *text, color_t color);
-void widget_input_frame(rect_t r);
-void widget_scrollbar(rect_t track, size_t first_visible, size_t visible,
-                      size_t total);
-
-/* A single line text field used by the explorer prompts and the editor. */
-#define TEXT_INPUT_MAX 128
-
-typedef struct {
-    char   buffer[TEXT_INPUT_MAX];
-    size_t length;
-    size_t cursor;
-    bool   active;
-    /* The pre-filled text starts out "selected": the first character typed
-     * replaces it, the way a rename box behaves elsewhere. */
-    bool   select_all;
-} text_input_t;
-
-void text_input_reset(text_input_t *input, const char *initial);
-bool text_input_key(text_input_t *input, const key_event_t *ev);
-void text_input_draw(const text_input_t *input, rect_t r, const char *label,
-                     bool blink_on);
 
 /* Applications */
 
@@ -242,4 +214,4 @@ desktop_wallpaper_mode_t desktop_wallpaper_mode(void);
 /* Used by applications to raise a transient message on the desktop. */
 void desktop_notify(const char *fmt, ...) PRINTFLIKE(1, 2);
 
-#endif /* CIEL_UI_H */
+#endif /* CIEL_WINDOW_MANAGER_H */

@@ -13,7 +13,7 @@
 #include <ciel/sh.h>
 #include <ciel/syscall.h>
 #include <ciel/string.h>
-#include <ciel/ui.h>
+#include <ciel/window_manager.h>
 #include <ciel/user_window.h>
 #include <ciel/user_audio.h>
 #include <uapi/ciel/desktop.h>

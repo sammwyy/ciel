@@ -7,7 +7,7 @@
 #include <ciel/fs.h>
 #include <ciel/printf.h>
 #include <ciel/string.h>
-#include <ciel/ui.h>
+#include <ciel/window_manager.h>
 
 #define REGISTRY_CAPACITY 16
 #define GUI_DIR "/apps/gui/"

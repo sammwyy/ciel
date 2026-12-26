@@ -10,7 +10,7 @@
 #include <ciel/heap.h>
 #include <ciel/kernel.h>
 #include <ciel/string.h>
-#include <ciel/ui.h>
+#include <ciel/window_manager.h>
 
 #define BUTTON_SIZE TITLEBAR_HEIGHT
 #define BUTTON_GAP  0

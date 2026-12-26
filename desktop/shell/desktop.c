@@ -28,7 +28,7 @@
 #include <ciel/process.h>
 #include <ciel/sh.h>
 #include <ciel/string.h>
-#include <ciel/ui.h>
+#include <ciel/window_manager.h>
 #include <ciel/user_window.h>
 
 #define MENU_WIDTH      160
