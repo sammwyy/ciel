@@ -1,0 +1,349 @@
+/* BSP-owned installation index. Strings point into one private, tokenized
+ * copy per manifest; never retain pointers into editable ramfs files. */
+#include <ciel/catalog.h>
+#include <ciel/heap.h>
+#include <ciel/printf.h>
+#include <ciel/string.h>
+
+static app_entry_t *entries;
+static size_t count;
+static uint32_t generation;
+
+const char *known_path(unsigned kind)
+{
+    static const char *const paths[] = {
+        [CIEL_PATH_HOME] = CIEL_DEFAULT_HOME,
+        [CIEL_PATH_DESKTOP] = CIEL_DEFAULT_HOME "/desktop",
+        [CIEL_PATH_DOCUMENTS] = CIEL_DEFAULT_HOME "/documents",
+        [CIEL_PATH_DOWNLOADS] = CIEL_DEFAULT_HOME "/downloads",
+        [CIEL_PATH_PICTURES] = CIEL_DEFAULT_HOME "/pictures",
+        [CIEL_PATH_MUSIC] = CIEL_DEFAULT_HOME "/music",
+        [CIEL_PATH_VIDEOS] = CIEL_DEFAULT_HOME "/videos",
+        [CIEL_PATH_TEMP] = "/tmp", [CIEL_PATH_RUN] = "/run",
+        [CIEL_PATH_SHARED] = "/shared", [CIEL_PATH_VOLUMES] = "/volumes",
+        [CIEL_PATH_USER_APPS] = CIEL_DEFAULT_HOME "/.apps",
+        [CIEL_PATH_USER_BIN] = CIEL_DEFAULT_HOME "/.bin",
+    };
+    return kind < ARRAY_SIZE(paths) ? paths[kind] : NULL;
+}
+
+static void dispose(app_entry_t *app)
+{
+    while (app->commands) {
+        app_command_t *cmd = app->commands;
+        app->commands = cmd->next;
+        kfree(cmd);
+    }
+    kfree(app->storage);
+}
+
+static bool token(const char *s, bool id)
+{
+    if (!s || !*s || strlen(s) >= FS_NAME_MAX || (id && !strchr(s, '.')))
+        return false;
+    bool start = true;
+    for (; *s; s++) {
+        bool alnum = (*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') ||
+                     (!id && *s >= 'A' && *s <= 'Z');
+        if (!alnum && (start || (*s != '.' && *s != '-' && *s != '_' &&
+                                  (id || *s != '+'))))
+            return false;
+        start = *s == '.';
+    }
+    return !start;
+}
+
+static bool member(fs_node_t *dir, const char *base, const char *path, bool elf)
+{
+    fs_node_t *file;
+    size_t n = strlen(path);
+    return fs_relative_path(path) && strlen(base) + 1 + n < FS_PATH_MAX &&
+           (!elf || (n > 4 && !strcmp(path + n - 4, ".elf"))) &&
+           fs_resolve(dir, path, &file) == FS_OK && file->type == FS_FILE &&
+           file->size;
+}
+
+/* 1 accepted, 0 invalid, -1 allocation failure (keep the old index). */
+static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
+{
+    fs_node_t *m = fs_child(dir, "manifest");
+    if (!m || m->type != FS_FILE || !m->data || !m->size || m->size > 4096)
+        return 0;
+    size_t len = strlen(base) + strlen(dir->name) + 2;
+    char *text = app->storage = kmalloc(m->size + 1 + len);
+    if (!text)
+        return -1;
+    memcpy(text, m->data, m->size);
+    text[m->size] = 0;
+    char *bundle = text + m->size + 1;
+    ksnprintf(bundle, len, "%s/%s", base, dir->name);
+    app->bundle = bundle;
+    app->revision = m->revision;
+    for (size_t i = 0; i < m->size; i++)
+        if ((unsigned char)text[i] < 32 && text[i] != '\n' &&
+            !(text[i] == '\r' && text[i + 1] == '\n'))
+            return 0;
+
+    enum { APP = 1, DESKTOP = 2, COMMANDS = 4 };
+    unsigned seen = 0, section = 0;
+    const char *icon = NULL, *shortcut = NULL;
+    while (*text) {
+        char *line = text;
+        while (*text && *text != '\n')
+            text++;
+        if (*text)
+            *text++ = 0;
+        size_t n = strlen(line);
+        if (n && line[n - 1] == '\r')
+            line[n - 1] = 0;
+        if (!*line || *line == '#' || *line == ';')
+            continue;
+        if (*line == '[') {
+            section = !strcmp(line, "[app]") ? APP :
+                      !strcmp(line, "[desktop]") ? DESKTOP :
+                      !strcmp(line, "[commands]") ? COMMANDS : 0;
+            if (!section || (seen & section))
+                return 0;
+            seen |= section;
+            continue;
+        }
+        char *v = strchr(line, '=');
+        if (!v || !v[1])
+            return 0;
+        *v++ = 0;
+        if (section == COMMANDS) {
+            if (!token(line, false) || !member(dir, bundle, v, true))
+                return 0;
+            for (app_command_t *c = app->commands; c; c = c->next)
+                if (!strcmp(c->name, line))
+                    return 0;
+            app_command_t *c = kmalloc(sizeof(*c));
+            if (!c)
+                return -1;
+            *c = (app_command_t){ line, v, app->commands };
+            app->commands = c;
+            continue;
+        }
+        const char **slot = NULL;
+        if (section == APP) {
+            if (!strcmp(line, "id")) slot = &app->id;
+            if (!strcmp(line, "name")) slot = &app->name;
+            if (!strcmp(line, "version")) slot = &app->version;
+            if (!strcmp(line, "summary")) slot = &app->summary;
+        } else if (section == DESKTOP) {
+            if (!strcmp(line, "exec")) slot = &app->exec;
+            if (!strcmp(line, "icon")) slot = &icon;
+            if (!strcmp(line, "category")) slot = &app->category;
+            if (!strcmp(line, "shortcut")) slot = &shortcut;
+        }
+        if (!slot || *slot)
+            return 0;
+        *slot = v;
+    }
+    if (!token(app->id, true) || !app->name || *app->name == ' ' ||
+        strlen(app->name) >= FS_NAME_MAX || !token(app->version, false) ||
+        strlen(app->version) >= sizeof(((ciel_app_info_t *)0)->version) ||
+        (app->personal && !strncmp(app->id, "org.ciel.", 9)) ||
+        ((seen & COMMANDS) && !app->commands) ||
+        (!app->exec && !app->commands))
+        return 0;
+    if ((seen & DESKTOP) && (!app->exec || !member(dir, bundle, app->exec, true)))
+        return 0;
+    if (shortcut && strcmp(shortcut, "1") && strcmp(shortcut, "0"))
+        return 0;
+    app->shortcut = shortcut && *shortcut == '1';
+    if (!app->category)
+        app->category = "Programs";
+    app->icon_name = "app";
+    if (icon && !strncmp(icon, "system:", 7)) {
+        if (!token(icon + 7, false))
+            return 0;
+        app->icon_name = icon + 7;
+    } else if (icon) {
+        if (!member(dir, bundle, icon, false))
+            return 0;
+        app->icon_resource = icon;
+    }
+    return 1;
+}
+
+static int order(const app_entry_t *a, const app_entry_t *b)
+{
+    int cmp = strcmp(a->category, b->category);
+    if (!cmp)
+        cmp = strcmp(a->name, b->name);
+    return cmp ? cmp : strcmp(a->id, b->id);
+}
+
+bool catalog_refresh(void)
+{
+    app_entry_t *next = NULL;
+    size_t used = 0, capacity = 0;
+    const char *roots[] = { "/apps", known_path(CIEL_PATH_USER_APPS) };
+    for (unsigned r = 0; r < ARRAY_SIZE(roots); r++) {
+        fs_node_t *root;
+        if (fs_resolve(fs_root(), roots[r], &root) != FS_OK)
+            continue;
+        for (fs_node_t *d = root->children; d; d = d->next) {
+            size_t n = strlen(d->name);
+            if (d->type != FS_DIR || n <= 4 || strcmp(d->name + n - 4, ".app"))
+                continue;
+            app_entry_t app = { .personal = r != 0 };
+            int result = parse(&app, d, roots[r]);
+            if (result <= 0) {
+                dispose(&app);
+                if (result < 0)
+                    goto fail;
+                continue;
+            }
+            size_t i = 0;
+            while (i < used && strcmp(next[i].id, app.id))
+                i++;
+            if (i < used) {
+                /* Never let a personal install displace a global identity.
+                 * Within one scope exclude all copies, not just the last. */
+                if (next[i].personal == app.personal)
+                    next[i].conflict = true;
+                dispose(&app);
+                continue;
+            }
+            if (used == capacity) {
+                capacity = capacity ? capacity * 2 : 4;
+                app_entry_t *grown = krealloc(next, capacity * sizeof(*next));
+                if (!grown) {
+                    dispose(&app);
+                    goto fail;
+                }
+                next = grown;
+            }
+            next[used++] = app;
+        }
+    }
+    for (size_t i = 0; i < count; i++)
+        dispose(&entries[i]);
+    kfree(entries);
+    entries = next;
+    count = 0;
+    for (size_t i = 0; i < used; i++) {
+        app_entry_t app = entries[i];
+        if (app.conflict) {
+            dispose(&app);
+            continue;
+        }
+        size_t j = count++;
+        while (j && order(&app, &entries[j - 1]) < 0) {
+            entries[j] = entries[j - 1];
+            j--;
+        }
+        entries[j] = app;
+    }
+    generation++;
+    return true;
+fail:
+    while (used)
+        dispose(&next[--used]);
+    kfree(next);
+    return false;
+}
+
+uint32_t catalog_generation(void)
+{
+    return generation;
+}
+
+const app_entry_t *catalog_entries(size_t *size)
+{
+    *size = count;
+    return entries;
+}
+
+static fs_node_t *installed(const app_entry_t *app)
+{
+    fs_node_t *dir;
+    if (!app || fs_resolve(fs_root(), app->bundle, &dir) != FS_OK)
+        return NULL;
+    fs_node_t *m = fs_child(dir, "manifest");
+    return m && m->revision == app->revision ? dir : NULL;
+}
+
+const app_entry_t *catalog_find(const char *id)
+{
+    for (size_t i = 0; id && i < count; i++)
+        if (!strcmp(entries[i].id, id))
+            return &entries[i];
+    return NULL;
+}
+
+const app_entry_t *catalog_owner(const fs_node_t *node)
+{
+    const fs_node_t *global = fs_child(fs_root(), "apps");
+    fs_node_t *personal = NULL;
+    fs_resolve(fs_root(), known_path(CIEL_PATH_USER_APPS), &personal);
+    while (node && node->parent && node->parent != global && node->parent != personal)
+        node = node->parent;
+    if (!node || !node->parent)
+        return NULL;
+    for (size_t i = 0; i < count; i++) {
+        const char *name = strrchr(entries[i].bundle, '/') + 1;
+        if (!strcmp(name, node->name) && installed(&entries[i]) == node)
+            return &entries[i];
+    }
+    return NULL;
+}
+
+static fs_node_t *executable(fs_node_t *dir, const char *path)
+{
+    fs_node_t *file;
+    return dir && path && fs_resolve(dir, path, &file) == FS_OK &&
+           file->type == FS_FILE ? file : NULL;
+}
+
+fs_node_t *catalog_desktop(const app_entry_t *app)
+{
+    return app ? executable(installed(app), app->exec) : NULL;
+}
+
+static fs_node_t *standalone(fs_node_t *dir, const char *name)
+{
+    fs_node_t *file = executable(dir, name);
+    if (file)
+        return file;
+    char path[FS_PATH_MAX];
+    size_t n = strlen(name);
+    if (n + 4 >= sizeof(path) || (n >= 4 && !strcmp(name + n - 4, ".elf")))
+        return NULL;
+    ksnprintf(path, sizeof(path), "%s.elf", name);
+    return executable(dir, path);
+}
+
+fs_node_t *command_resolve(fs_node_t *cwd, const char *name)
+{
+    if (!name || !*name)
+        return NULL;
+    if (strchr(name, '/'))
+        return standalone(cwd, name);
+    if (!token(name, false))
+        return NULL;
+    const char *dirs[] = { "/system/bin", known_path(CIEL_PATH_USER_BIN) };
+    for (size_t i = 0; i < ARRAY_SIZE(dirs); i++) {
+        fs_node_t *dir;
+        if (fs_resolve(fs_root(), dirs[i], &dir) != FS_OK)
+            continue;
+        fs_node_t *file = standalone(dir, name);
+        if (file)
+            return file;
+    }
+    const app_entry_t *best = NULL;
+    const char *path = NULL;
+    for (size_t i = 0; i < count; i++) {
+        const app_entry_t *app = &entries[i];
+        for (app_command_t *c = app->commands; c; c = c->next)
+            if (!strcmp(c->name, name) &&
+                (!best || app->personal > best->personal ||
+                 (app->personal == best->personal && strcmp(app->id, best->id) < 0))) {
+                best = app;
+                path = c->exec;
+            }
+    }
+    return executable(installed(best), path);
+}

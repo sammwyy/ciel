@@ -748,6 +748,7 @@ fs_result_t fs_bind_external(fs_node_t *file, const void *data, size_t len)
     file->capacity = 0;
     file->data_borrowed = true;
     file->modified = fs_clock_ms();
+    file->revision = generation + 1;
     touch_generation();
     return FS_OK;
 }
@@ -793,6 +794,7 @@ fs_result_t fs_write(fs_node_t *file, const void *data, size_t len)
     if (len == 0) {
         file->size     = 0;
         file->modified = fs_clock_ms();
+        file->revision = generation + 1;
         touch_generation();
         return FS_OK;
     }
@@ -802,6 +804,7 @@ fs_result_t fs_write(fs_node_t *file, const void *data, size_t len)
     memcpy(file->data, data, len);
     file->size     = len;
     file->modified = fs_clock_ms();
+    file->revision = generation + 1;
     touch_generation();
     return FS_OK;
 }
@@ -827,6 +830,7 @@ fs_result_t fs_append(fs_node_t *file, const void *data, size_t len)
     memcpy(file->data + file->size, data, len);
     file->size += len;
     file->modified = fs_clock_ms();
+    file->revision = generation + 1;
     touch_generation();
     return FS_OK;
 }
@@ -851,6 +855,7 @@ fs_result_t fs_write_at(fs_node_t *file, size_t offset,
     if (size > file->size)
         file->size = size;
     file->modified = fs_clock_ms();
+    file->revision = generation + 1;
     touch_generation();
     return FS_OK;
 }

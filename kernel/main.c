@@ -11,6 +11,7 @@
 #include <ciel/async.h>
 #include <ciel/audio.h>
 #include <ciel/bus.h>
+#include <ciel/catalog.h>
 #include <ciel/ata.h>
 #include <ciel/storage.h>
 #include <ciel/uhci.h>
@@ -260,6 +261,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
     /* Executables remain data until launched through the ring-3 loader. */
     size_t files = import_userland(info);
     fs_seal();
+    if (!catalog_refresh())
+        boot_note("software catalog: insufficient memory");
     if (files)
         boot_step("userland: imported %u file(s)", (uint32_t)files);
     else

@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include <ciel/fs.h>
+#include <ciel/catalog.h>
 #include <ciel/codec.h>
 #include <ciel/image.h>
 #include <ciel/elf.h>
@@ -329,6 +330,62 @@ static void test_tar_memory(void)
 
     CHECK(tar_extract(archive, 512) == 0);
     fs_shutdown();
+}
+
+static fs_node_t *bundle(const char *path, const char *id, const char *exports)
+{
+    char text[512];
+    int n = snprintf(text, sizeof(text), "[app]\nid=%s\nname=Test\nversion=1.0\n%s",
+                     id, exports);
+    fs_node_t *dir = NULL, *file = NULL;
+    CHECK(fs_mkdir_p(fs_root(), path, &dir) == FS_OK);
+    CHECK(fs_write_path(dir, "manifest", text, n, false) == FS_OK);
+    CHECK(fs_create(dir, "main.elf", &file) == FS_OK);
+    CHECK(fs_write(file, "ELF", 3) == FS_OK);
+    return file;
+}
+
+static void test_catalog(void)
+{
+    SUITE("bundle validation, identity and command resolution");
+    fs_init();
+    fs_node_t *root = fs_root();
+    const char *exports = "[commands]\ntool=main.elf\nalias=main.elf\ncat=main.elf";
+    fs_node_t *global = bundle("/apps/first.app", "org.ciel.tool", exports);
+    CHECK(fs_mkdir_p(root, "/system/bin", NULL) == FS_OK);
+    fs_node_t *cat, *local;
+    CHECK(fs_create(root, "/system/bin/cat.elf", &cat) == FS_OK);
+    fs_seal();
+    fs_node_t *home;
+    CHECK(fs_resolve(root, CIEL_DEFAULT_HOME, &home) == FS_OK);
+    CHECK(catalog_refresh());
+    CHECK(command_resolve(home, "tool") == global);
+    bundle(CIEL_DEFAULT_HOME "/.apps/a.app", "org.test.zz", exports);
+    fs_node_t *winner = bundle(CIEL_DEFAULT_HOME "/.apps/z.app", "org.test.aa", exports);
+    bundle(CIEL_DEFAULT_HOME "/.apps/spoof.app", "org.ciel.tool", exports);
+    bundle(CIEL_DEFAULT_HOME "/.apps/bad.app", "org.bad.path",
+           "[desktop]\nexec=../a.app/main.elf");
+    bundle(CIEL_DEFAULT_HOME "/.apps/abs.app", "org.bad.abs",
+           "[commands]\nx=/apps/first.app/main.elf");
+    bundle(CIEL_DEFAULT_HOME "/.apps/dup.app", "org.bad.dup",
+           "[commands]\nx=main.elf\nx=main.elf");
+    CHECK(catalog_refresh());
+    size_t n;
+    catalog_entries(&n);
+    CHECK(n == 3 && catalog_owner(global) == catalog_find("org.ciel.tool"));
+    CHECK(command_resolve(home, "tool") == winner);
+    CHECK(command_resolve(home, "alias") == winner);
+    CHECK(command_resolve(home, "./.apps/a.app/../z.app/main") == winner);
+    CHECK(fs_create(home, ".bin/tool.elf", &local) == FS_OK);
+    CHECK(fs_create(home, ".bin/cat.elf", NULL) == FS_OK);
+    CHECK(command_resolve(home, "tool") == local);
+    CHECK(command_resolve(home, "cat") == cat);
+    bundle(CIEL_DEFAULT_HOME "/.apps/clash.app", "org.test.aa", exports);
+    CHECK(catalog_refresh() && !catalog_find("org.test.aa"));
+    CHECK(fs_remove(home, ".apps/a.app", true) == FS_OK);
+    CHECK(catalog_refresh() && command_resolve(home, "alias") == global);
+    fs_shutdown();
+    CHECK(catalog_refresh());
 }
 
 /* Parser */
@@ -829,6 +886,7 @@ int main(void)
     test_fs_basics();
     test_fs_mutation();
     test_tar_memory();
+    test_catalog();
     test_parser();
     test_commands();
     test_shared_state();

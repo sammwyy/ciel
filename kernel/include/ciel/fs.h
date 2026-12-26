@@ -9,9 +9,10 @@
 #define CIEL_FS_H
 
 #include <ciel/types.h>
+#include <uapi/ciel/apps.h>
 
-#define FS_NAME_MAX 64
-#define FS_PATH_MAX 512
+#define FS_NAME_MAX CIEL_NAME_MAX
+#define FS_PATH_MAX CIEL_PATH_MAX
 #define CIEL_DEFAULT_USER "sammy"
 #define CIEL_DEFAULT_HOME "/users/" CIEL_DEFAULT_USER
 
@@ -56,6 +57,7 @@ struct fs_node {
     bool     readonly;
     uint8_t  pins; /* running bundles */
     uint32_t modified; /* fs_clock_ms() at the last modification       */
+    uint32_t revision; /* unique across replacements, even within one tick */
     void    *backend;
     fs_read_at_fn read_at;
     fs_backend_release_fn backend_release;
