@@ -396,6 +396,31 @@ types) so a 64-bit port stays possible.
 - [ ] Validate physical PCs, especially Realtek gigabit PHY revisions,
       HDA codec routing, EHCI companions and padded BIOS scanlines.
 
+### PC driver roadmap
+
+#### P2 - Next priorities
+
+- [ ] UEFI GOP: pass the firmware framebuffer to the console and desktop
+      through the same `boot_info_t` used by the BIOS loader.
+- [ ] VirtIO Net: add a virtual NIC using the existing Ethernet backend.
+- [ ] NVMe: expose PCIe SSD namespaces as block devices with read, write
+      and flush support.
+- [ ] SDHCI: expose SD cards through the block layer and handle card removal.
+- [ ] USB Audio: route PCM playback to USB headsets and speakers.
+- [ ] USB hubs: enumerate downstream devices and handle port changes
+      without disrupting devices on other ports.
+
+#### P3 - Longer-term work
+
+- [ ] Wi-Fi: support a first chipset, firmware loading and network association.
+- [ ] Intel and AMD graphics: add hardware acceleration while retaining
+      the software framebuffer fallback.
+- [ ] Bluetooth: add a controller transport and protocol stack.
+
+#### Not yet prioritized
+
+- [ ] VirtIO GPU: support virtual displays without relying on Bochs DISPI.
+
 ---
 
 ## Phase 2 - Userspace
