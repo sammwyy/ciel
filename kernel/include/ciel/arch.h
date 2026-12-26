@@ -15,6 +15,10 @@ typedef struct {
     uint32_t eip, cs, eflags, useresp, ss; /* pushed by the CPU */
 } regs_t;
 
+int arch_enter_user(uintptr_t entry, uintptr_t stack);
+int arch_resume_user(const regs_t *frame);
+NORETURN void arch_leave_user(int status);
+
 /* Global descriptor table */
 #define GDT_KERNEL_CODE 0x08
 #define GDT_KERNEL_DATA 0x10

@@ -1,0 +1,166 @@
+#include "internal.h"
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/mm.h>
+
+static uint32_t next_pid = 1;
+
+static bool pid_in_use(uint32_t pid)
+{
+    for (size_t i = 0; i < PROCESS_MAX; i++)
+        if (proc_table[i].state != PROCESS_UNUSED &&
+            (proc_table[i].pid == pid || proc_table[i].group == pid || proc_table[i].session == pid))
+            return true;
+    return false;
+}
+
+static bool map_image_page(void *context, uintptr_t page)
+{
+    return user_space_map(context, page);
+}
+
+static void protect_image_page(void *context, uintptr_t page)
+{
+    user_space_readonly(context, page);
+}
+
+static bool prepare_user_stack(int argc, const char *const argv[],
+                               uintptr_t *user_sp)
+{
+    uintptr_t top = USER_STACK_TOP;
+    uintptr_t pointers[16];
+    for (int i = argc - 1; i >= 0; i--) {
+        if (!argv[i])
+            return false;
+        size_t length = strlen(argv[i]);
+        if (length >= FS_PATH_MAX ||
+            top < USER_STACK_TOP - 4096 + length + 1 + 128)
+            return false;
+        top -= length + 1;
+        memcpy((void *)top, argv[i], length + 1);
+        pointers[i] = top;
+    }
+    top &= ~(uintptr_t)3;
+    if (top - (size_t)(argc + 2) * sizeof(uint32_t) <
+        USER_STACK_TOP - 4096 + 128)
+        return false;
+    top -= (size_t)(argc + 2) * sizeof(uint32_t);
+    uint32_t *frame = (uint32_t *)top;
+    frame[0] = (uint32_t)argc;
+    for (int i = 0; i < argc; i++)
+        frame[i + 1] = (uint32_t)pointers[i];
+    frame[argc + 1] = 0;
+    *user_sp = top;
+    return true;
+}
+
+static char shell_missing[FS_NAME_MAX];
+
+const char *process_missing(void)
+{
+    return proc_current ? proc_current->libraries->child_missing : shell_missing;
+}
+
+int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
+                       const char *const argv[], const app_entry_t *app, bool graphical,
+                       const ciel_spawn_io_t *io, bool separate)
+{
+    process_t *parent = proc_current;
+    process_t *p = NULL;
+    for (size_t i = 0; i < PROCESS_MAX; i++)
+        if (proc_table[i].state == PROCESS_UNUSED) {
+            p = &proc_table[i];
+            break;
+        }
+    if (!p)
+        for (size_t i = 0; i < PROCESS_MAX; i++)
+            if (proc_table[i].state == PROCESS_EXITED &&
+                proc_table[i].parent_pid == 0) {
+                p = &proc_table[i];
+                break;
+            }
+    if (!p)
+        return -1;
+    memset(p, 0, sizeof(*p));
+
+    p->kernel_stack = pmm_alloc_contig(PROCESS_KERNEL_STACK_FRAMES);
+    if (!p->kernel_stack)
+        return -1;
+    p->libraries = kcalloc(1, sizeof(*p->libraries));
+    if (!p->libraries || !user_space_init(&p->space) ||
+        !user_space_map(&p->space, USER_STACK_TOP - 4096) ||
+        !user_space_map(&p->space, USER_STACK_TOP - 8192) ||
+        !user_space_map(&p->space, USER_TLS_BASE)) {
+        proc_release(p);
+        return -1;
+    }
+    if (!proc_inherit(p, parent, io, separate) || (strcmp(cwd, "/") && !(p->cwd = kstrdup(cwd)))) {
+        proc_release(p);
+        return -1;
+    }
+    strlcpy(p->executable, file->name, sizeof(p->executable));
+    if (argc == 1 && (!parent || !strcmp(parent->app_id, "org.ciel.terminal"))) {
+        fs_node_t *trusted;
+        p->authorized = !fs_resolve(fs_root(), "/system/bin/shell.elf", &trusted) &&
+                        fs_same_object(file, trusted);
+    }
+    p->graphical_entry = graphical;
+    if (app) {
+        strlcpy(p->app_id, app->id, sizeof(p->app_id));
+        if (fs_resolve(fs_root(), app->bundle, &p->bundle)) {
+            proc_release(p);
+            return -1;
+        }
+        p->bundle->pins++;
+        fs_hold(p->bundle);
+        p->libraries->private_lib = fs_child(p->bundle, "lib");
+    } else if (file->parent == fs_child(fs_root(), "tests") && file->parent->readonly) {
+        p->libraries->private_lib = fs_child(file->parent, "lib");
+    }
+    if (p->libraries->private_lib)
+        fs_hold(p->libraries->private_lib);
+    bool tls_interrupts = irq_save();
+    user_space_activate(&p->space);
+    *(uint32_t *)USER_TLS_TOP = USER_TLS_TOP;
+    if (parent)
+        user_space_activate(&parent->space);
+    else
+        user_space_kernel();
+    irq_restore(tls_interrupts);
+
+    bool interrupts = irq_save();
+    user_space_activate(&p->space);
+    void *entry = NULL;
+    char *missing = parent ? parent->libraries->child_missing : shell_missing;
+    *missing = 0;
+    p->libraries->missing_out = missing;
+    elf_program_t program;
+    bool loaded = elf_user_load(file, &program, &p->code, map_image_page, &p->space,
+                                protect_image_page, &entry);
+    if (loaded)
+        loaded = dynlink_load(&program, sizeof(program), &p->space, p->libraries);
+    p->libraries->missing_out = NULL;
+    if (loaded)
+        loaded = prepare_user_stack(argc, argv, &p->user_sp);
+    if (parent)
+        user_space_activate(&parent->space);
+    else
+        user_space_kernel();
+    irq_restore(interrupts);
+    if (!loaded) {
+        proc_release(p);
+        return *missing ? CIEL_APP_DEPENDENCY : -1;
+    }
+    p->entry = (uintptr_t)entry;
+    p->parent_pid = parent ? parent->pid : 0;
+    do {
+        p->pid = next_pid;
+        next_pid = next_pid == INT32_MAX ? 1 : next_pid + 1;
+    } while (pid_in_use(p->pid));
+    if (p->held && !p->group)
+        p->group = p->pid;
+    p->state = PROCESS_READY;
+    klog("[proc] spawned pid %u %s: %u KiB free\n", p->pid, p->executable,
+         (unsigned)(pmm_free_bytes() / 1024));
+    return (int)p->pid;
+}

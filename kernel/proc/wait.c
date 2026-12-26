@@ -1,0 +1,136 @@
+#include "internal.h"
+#include <ciel/heap.h>
+#include <ciel/user_audio.h>
+#include <ciel/user_window.h>
+
+NORETURN void process_block_audio(regs_t *frame, uint32_t maximum)
+{
+    KASSERT(proc_current != NULL && (frame->cs & 3) == 3);
+    memcpy(&proc_current->frame, frame, sizeof(*frame));
+    proc_current->audio_threshold = maximum;
+    proc_current->blocked_audio = true;
+    proc_current->state = PROCESS_BLOCKED;
+    klog("[proc] pid %u waiting for PCM queue\n", proc_current->pid);
+    arch_leave_user(0);
+}
+
+void process_audio_wake(void)
+{
+    for (size_t i = 0; i < PROCESS_MAX; i++) {
+        process_t *p = &proc_table[i];
+        if (p->state != PROCESS_BLOCKED || !p->blocked_audio)
+            continue;
+        int ready = user_audio_wait_ready(p->pid, 1, p->audio_threshold);
+        if (ready == 0)
+            continue;
+        p->frame.eax = ready < 0 ? (uint32_t)-1 : 0;
+        p->blocked_audio = false;
+        p->state = PROCESS_READY;
+    }
+}
+
+int process_network(regs_t *frame, const char *host, const char *path)
+{
+    if (!net_available() || !net_config()->configured)
+        return -1;
+    proc_current->reply = kmalloc(sizeof(*proc_current->reply));
+    if (!proc_current->reply)
+        return -1;
+    proc_current->network = net_async_submit(frame->ebx, host, path);
+    if (!proc_current->network) {
+        kfree(proc_current->reply);
+        proc_current->reply = NULL;
+        return -1;
+    }
+    proc_current->frame = *frame;
+    proc_current->state = PROCESS_BLOCKED;
+    arch_leave_user(0);
+}
+
+void proc_network_wake(void)
+{
+    net_job_result_t result;
+    while (net_async_take_result(&result))
+        for (unsigned i = 0; i < PROCESS_MAX; i++) {
+            process_t *p = proc_table + i;
+            if (p->state == PROCESS_BLOCKED && p->network == result.id) {
+                *p->reply = result;
+                p->state = PROCESS_READY;
+                break;
+            }
+        }
+}
+
+NORETURN void process_block_gui(regs_t *frame, uintptr_t event_address)
+{
+    KASSERT(proc_current != NULL && (frame->cs & 3) == 3);
+    memcpy(&proc_current->frame, frame, sizeof(*frame));
+    proc_current->blocked_gui_address = event_address;
+    proc_current->state = PROCESS_BLOCKED;
+    arch_leave_user(0);
+}
+
+void process_gui_wake(uint32_t pid)
+{
+    for (size_t i = 0; i < PROCESS_MAX; i++)
+        if (proc_table[i].pid == pid && proc_table[i].state == PROCESS_BLOCKED &&
+            proc_table[i].blocked_gui_address) {
+            proc_table[i].state = PROCESS_READY;
+            return;
+        }
+}
+
+int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)
+{
+    if (!proc_current || !pid)
+        return -1;
+    for (size_t i = 0; i < PROCESS_MAX; i++) {
+        process_t *child = &proc_table[i];
+        if (child->state == PROCESS_UNUSED || child->pid != pid ||
+            child->parent_pid != proc_current->pid)
+            continue;
+        if (child->state == PROCESS_EXITED) {
+            if (status_address)
+                *(int *)status_address = child->status;
+            memset(child, 0, sizeof(*child));
+            return (int)pid;
+        }
+        if (child->stopped && proc_current->control)
+            return CIEL_STOPPED;
+        if (!frame)
+            return 0;
+        proc_current->waiting_pid = pid;
+        proc_current->waiting_status_address = status_address;
+        memcpy(&proc_current->frame, frame, sizeof(*frame));
+        proc_current->state = PROCESS_BLOCKED;
+        arch_leave_user(0);
+    }
+    return -1;
+}
+
+/* The caller has restored this task's address space before completing
+ * the suspended syscall. */
+void proc_finish_wait(process_t *p)
+{
+    if (p->reply) {
+        strcpy((char *)p->frame.esi, p->reply->text);
+        p->frame.eax = p->reply->success ? 0 : 1;
+        p->network = 0;
+        kfree(p->reply);
+        p->reply = NULL;
+    }
+    if (p->blocked_gui_address) {
+        ciel_gui_event_t event;
+        KASSERT(desktop_user_window_next(p->pid, 1, &event) == 1);
+        memcpy((void *)p->blocked_gui_address, &event, sizeof(event));
+        p->frame.eax = 1;
+        p->blocked_gui_address = 0;
+    }
+    if (p->wait_ready) {
+        if (p->waiting_status_address)
+            *(int *)p->waiting_status_address = p->waited_status;
+        p->frame.eax = p->waited_pid;
+        p->waiting_status_address = 0;
+        p->wait_ready = false;
+    }
+}

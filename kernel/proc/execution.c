@@ -1,0 +1,126 @@
+#include "internal.h"
+#include <ciel/heap.h>
+#include <ciel/io.h>
+#include <ciel/lapic.h>
+#include <ciel/mm.h>
+#include <ciel/smp.h>
+#include <ciel/thread.h>
+#include <ciel/user_window.h>
+
+#define PROCESS_SLICE_TICKS 5
+
+process_t *proc_current;
+static uint8_t kernel_fx[512] __attribute__((aligned(16)));
+static bool user_fx_active;
+
+static size_t next_slot;
+
+/* The BSP alone enters ring 3. TS defers both allocation and register
+ * switching until the first floating point instruction of a slice. */
+bool process_fpu_fault(void)
+{
+    if (!proc_current || user_fx_active)
+        return false;
+    if (!proc_current->fpu) {
+        proc_current->fpu = kcalloc(1, arch_fpu_size() + 15);
+        if (!proc_current->fpu)
+            return false;
+        arch_fpu_reset_image((void *)ALIGN_UP((uintptr_t)proc_current->fpu, 16u));
+    }
+    arch_user_fpu_enable();
+    arch_fpu_save(kernel_fx);
+    arch_fpu_restore((void *)ALIGN_UP((uintptr_t)proc_current->fpu, 16u));
+    user_fx_active = true;
+    return true;
+}
+
+NORETURN void process_abort(int reason)
+{
+    klog("[proc] user exception %d\n", reason);
+    arch_leave_user(128 + reason);
+}
+
+void process_maybe_preempt(regs_t *frame)
+{
+    if (!proc_current || (frame->cs & 3) != 3 ||
+        timer_ticks() < proc_current->deadline)
+        return;
+    memcpy(&proc_current->frame, frame, sizeof(*frame));
+    proc_current->state = PROCESS_READY;
+    arch_leave_user(0);
+}
+
+void process_on_tick(regs_t *frame)
+{
+    if (proc_current)
+        proc_current->cpu_ticks++;
+    process_maybe_preempt(frame);
+}
+
+void process_schedule(void)
+{
+    if (proc_current || thread_current() || lapic_id() != smp_bsp_apic_id())
+        return;
+    proc_network_wake();
+    for (unsigned i = 0; i < PROCESS_MAX; i++)
+        if (proc_table[i].hungup && proc_table[i].state != PROCESS_EXITED)
+            process_kill(proc_table[i].pid);
+    process_t *p = NULL;
+    for (size_t i = 0; i < PROCESS_MAX; i++) {
+        next_slot = (next_slot + 1) % PROCESS_MAX;
+        if (proc_table[next_slot].state == PROCESS_READY && !proc_table[next_slot].held &&
+            !proc_table[next_slot].stopped && !proc_table[next_slot].hungup) {
+            p = &proc_table[next_slot];
+            break;
+        }
+    }
+    if (!p)
+        return;
+
+    if (p->code.pending && !proc_page_in(p)) {
+        klog("[page] unable to read pid %u text\n", p->pid);
+        p->state = PROCESS_EXITED;
+        p->status = 142;
+        proc_release(p);
+        proc_complete(p);
+        return;
+    }
+    bool interrupts = irq_save();
+    proc_current = p;
+    p->state = PROCESS_RUNNING;
+    p->deadline = timer_ticks() + PROCESS_SLICE_TICKS;
+    user_space_activate(&p->space);
+    proc_finish_wait(p);
+    gdt_set_kernel_stack((uintptr_t)p->kernel_stack +
+                         PROCESS_KERNEL_STACK_FRAMES * 4096);
+    gdt_set_user_tls(USER_TLS_TOP);
+    arch_user_fpu_disable();
+    int status;
+    if (!p->started) {
+        p->started = true;
+        klog("[proc] entering ring 3 at 0x%08x\n", (uint32_t)p->entry);
+        status = arch_enter_user(p->entry, p->user_sp);
+    } else {
+        status = arch_resume_user(&p->frame);
+    }
+    arch_user_fpu_enable();
+    if (user_fx_active) {
+        arch_fpu_save((void *)ALIGN_UP((uintptr_t)p->fpu, 16u));
+        arch_fpu_restore(kernel_fx);
+        user_fx_active = false;
+    }
+    user_space_kernel();
+    proc_current = NULL;
+    if (p->state == PROCESS_RUNNING) {
+        p->status = status;
+        p->state = PROCESS_EXITED;
+        klog("[proc] ring 3 exit status %d\n", status);
+        unsigned pages = user_space_pages(&p->space);
+        proc_release(p);
+        klog("[mem ] exit %s: %u mapped pages, %u KiB free, %u KiB peak, libs %u active/%u idle pages\n",
+             p->executable, pages, (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib(),
+             dynlink_pages(true), dynlink_pages(false));
+        proc_complete(p);
+    }
+    irq_restore(interrupts);
+}

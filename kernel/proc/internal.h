@@ -1,0 +1,69 @@
+#ifndef CIEL_PROCESS_INTERNAL_H
+#define CIEL_PROCESS_INTERNAL_H
+
+#include <ciel/catalog.h>
+#include <ciel/channel.h>
+#include <ciel/dynlink.h>
+#include <ciel/elf.h>
+#include <ciel/net.h>
+#include <ciel/process.h>
+#include <ciel/string.h>
+#include <uapi/ciel/syscall.h>
+
+#define PROCESS_KERNEL_STACK_FRAMES 4
+
+typedef struct {
+    user_space_t space;
+    elf_backing_t code;
+    file_t *files[CIEL_FDS], *control;
+    channel_t *blocked_channel;
+    unsigned session, group, foreground;
+    bool stopped, held, hungup, authorized;
+    char *environment;
+    unsigned env_size, network;
+    net_job_result_t *reply;
+    regs_t frame;
+    void *kernel_stack;
+    void *fpu;
+    uintptr_t entry, user_sp;
+    uint32_t pid;
+    uint32_t parent_pid;
+    dynlink_state_t *libraries;
+    uint32_t waiting_pid;
+    uintptr_t waiting_status_address;
+    uint32_t waited_pid;
+    int waited_status;
+    bool wait_ready;
+    process_state_t state;
+    int status;
+    bool started;
+    bool blocked_audio;
+    uint32_t audio_threshold;
+    uintptr_t blocked_gui_address;
+    uint64_t deadline;
+    uint32_t cpu_ticks;
+    char executable[FS_NAME_MAX], app_id[FS_NAME_MAX];
+    fs_node_t *bundle;
+    bool graphical_entry, activation_notified;
+    char *activation;
+    char *cwd;
+} process_t;
+
+/* Only the BSP dispatches userspace. The scheduler alone changes the
+ * current pointer; the table and task layout never leave this directory. */
+extern process_t proc_table[PROCESS_MAX];
+extern process_t *proc_current;
+
+process_t *proc_live(unsigned pid);
+void proc_release(process_t *p);
+void proc_complete(process_t *p);
+int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
+                       const char *const argv[], const app_entry_t *app, bool graphical,
+                       const ciel_spawn_io_t *io, bool separate);
+file_t *proc_descriptor(int fd);
+bool proc_inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io, bool separate);
+void proc_network_wake(void);
+void proc_finish_wait(process_t *p);
+bool proc_page_in(process_t *p);
+
+#endif

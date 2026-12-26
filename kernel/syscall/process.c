@@ -1,8 +1,6 @@
 #include "internal.h"
 #include <ciel/catalog.h>
 
-extern NORETURN void arch_leave_user(int status);
-
 static int spawn_user_process(const regs_t *frame)
 {
     uint32_t addresses[16];
