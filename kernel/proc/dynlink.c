@@ -103,7 +103,8 @@ typedef struct PACKED {
 } version_requirement_aux_t;
 
 typedef struct {
-    char name[FS_NAME_MAX];
+    const fs_node_t *file;
+    unsigned users;
     uintptr_t base;
     uint32_t span;
     void **frames;
@@ -115,7 +116,7 @@ static shared_library_t libraries[LIB_LIMIT];
 static uint32_t library_span(uintptr_t base)
 {
     for (unsigned i = 0; i < LIB_LIMIT; i++)
-        if (libraries[i].name[0] && libraries[i].base == base)
+        if (libraries[i].file && libraries[i].base == base)
             return libraries[i].span;
     return 0;
 }
@@ -230,8 +231,8 @@ static bool load_tls(const void *image, const elf_header_t *header,
             return false;
         uint32_t alignment = ph[i].align;
         uint32_t end = state->tls_end[slot];
-        if (end && state->tls_size[slot] != ph[i].memsz)
-            return false;
+        if (end && (state->tls_size[slot] != ph[i].memsz || end % alignment))
+            end = 0; /* a different object may now occupy a recycled slot */
         if (!end)
             end = (state->tls_used + ph[i].memsz +
                    alignment - 1) & ~(alignment - 1);
@@ -310,26 +311,19 @@ static bool cache_readonly(const void *image, size_t size,
 
 static bool load_library(shared_library_t *library, user_space_t *space)
 {
-    char path[FS_PATH_MAX];
-    strlcpy(path, "/apps/lib/", sizeof(path));
-    strcat(path, library->name);
-    fs_node_t *file;
-    if (fs_resolve(fs_root(), path, &file) != FS_OK ||
-        file->type != FS_FILE || !file->data_borrowed ||
-        !file->data)
-        return false;
+    const fs_node_t *file = library->file;
     const elf_header_t *header;
     if (!library->ready) {
         if (!cache_readonly(file->data, file->size, library, &header))
             return false;
-        klog("[ld  ] cached %s read-only pages\n", library->name);
+        klog("[ld  ] cached %s read-only pages\n", file->name);
     } else {
         uint32_t span;
         if (!valid_image(file->data, file->size, ELF_DYN, &header) ||
             !shared_segments_valid(file->data, file->size, header, &span) ||
             span != library->span)
             return false;
-        klog("[ld  ] reused %s read-only pages\n", library->name);
+        klog("[ld  ] reused %s read-only pages\n", file->name);
     }
     const program_header_t *ph = programs(file->data, header);
     for (unsigned i = 0; i < header->phnum; i++) {
@@ -372,28 +366,58 @@ static bool valid_library_name(const char *name)
     return true;
 }
 
-static int library_slot(const char *name)
+static void forget(shared_library_t *library)
+{
+    discard_frames(library);
+    *library = (shared_library_t){0};
+}
+
+static void release_mask(uint32_t mask)
+{
+    for (unsigned i = 0; i < LIB_LIMIT; i++) {
+        shared_library_t *lib = &libraries[i];
+        if ((mask & (1u << i)) && !--lib->users &&
+            (!lib->ready || !lib->file->data_borrowed))
+            forget(lib);
+    }
+}
+
+void dynlink_release(dynlink_state_t *state)
+{
+    release_mask(state->mask);
+    state->mask = 0;
+}
+
+static int library_slot(const char *name, const dynlink_state_t *state)
 {
     if (!valid_library_name(name))
         return -1;
-    for (unsigned i = 0; i < LIB_LIMIT; i++)
-        if (libraries[i].name[0] && !strcmp(libraries[i].name, name))
-            return (int)i;
-    char path[FS_PATH_MAX];
-    strlcpy(path, "/apps/lib/", sizeof(path));
-    strcat(path, name);
-    fs_node_t *file;
-    if (fs_resolve(fs_root(), path, &file) != FS_OK ||
-        file->type != FS_FILE || !file->data_borrowed ||
-        !file->data)
+    /* Reserve the runtime and official codecs, not every third-party SONAME. */
+    bool reserved = !strcmp(name, "libc.so") || !strcmp(name, "libciel.so") ||
+                    !strcmp(name, "libcielbmp.so") || !strcmp(name, "libcielwav.so");
+    fs_node_t *file = reserved ? NULL : fs_child(state->private_lib, name);
+    fs_node_t *system;
+    if (!file && fs_resolve(fs_root(), "/system/lib", &system) == FS_OK)
+        file = fs_child(system, name);
+    if (!file || file->type != FS_FILE || !file->data)
         return -1;
+    bool full = true;
+    for (unsigned i = 0; i < LIB_LIMIT; i++)
+        if (libraries[i].file == file)
+            return (int)i;
+        else if (!libraries[i].file)
+            full = false;
     const elf_header_t *header;
     uint32_t span;
     if (!valid_image(file->data, file->size, ELF_DYN, &header) ||
         !shared_segments_valid(file->data, file->size, header, &span))
         return -1;
+    if (full)
+        for (unsigned i = 0; i < LIB_LIMIT; i++)
+            if (!libraries[i].users)
+                forget(&libraries[i]);
     for (unsigned i = 0; i < LIB_LIMIT; i++)
-        if (!libraries[i].name[0]) {
+        if (!libraries[i].file) {
             uintptr_t base = LIB_START;
             bool conflict;
             do {
@@ -401,7 +425,7 @@ static int library_slot(const char *name)
                 if (span > LIB_END - base)
                     return -1;
                 for (unsigned j = 0; j < LIB_LIMIT; j++)
-                    if (libraries[j].name[0] &&
+                    if (libraries[j].file &&
                         base < libraries[j].base + libraries[j].span &&
                         libraries[j].base < base + span) {
                         base = libraries[j].base + libraries[j].span;
@@ -409,7 +433,7 @@ static int library_slot(const char *name)
                         break;
                     }
             } while (conflict);
-            strlcpy(libraries[i].name, name, sizeof(libraries[i].name));
+            libraries[i].file = file;
             libraries[i].base = base;
             libraries[i].span = span;
             return (int)i;
@@ -424,7 +448,7 @@ static bool open_recursive(const char *name, user_space_t *space,
                            dynlink_state_t *state, uint32_t visiting,
                            int *slot_out)
 {
-    int slot = library_slot(name);
+    int slot = library_slot(name, state);
     if (slot < 0)
         return false;
     uint32_t bit = 1u << slot;
@@ -432,11 +456,9 @@ static bool open_recursive(const char *name, user_space_t *space,
         return false;
     if (!(state->mask & bit)) {
         state->mask |= bit;
-        if (!load_library(&libraries[slot], space)) {
-            if (!libraries[slot].ready)
-                libraries[slot].name[0] = '\0';
+        libraries[slot].users++;
+        if (!load_library(&libraries[slot], space))
             return false;
-        }
         if (!link_library((unsigned)slot, space, state, visiting | bit))
             return false;
     }
@@ -462,6 +484,7 @@ int dynlink_open(const char *name, user_space_t *space, dynlink_state_t *state)
             for (unsigned p = 0; p < libraries[i].span / PAGE_SIZE; p++)
                 user_space_unmap(space, libraries[i].base + p * PAGE_SIZE);
         }
+        release_mask(transaction.mask & ~original);
         return -1;
     }
     transaction.opens[slot]++;
@@ -567,6 +590,7 @@ int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state)
             state->finalizers[i].address)
             state->finalizers[remaining++] = state->finalizers[i];
     state->finalizer_count = remaining;
+    release_mask(removed);
     return 0;
 }
 
@@ -918,13 +942,8 @@ static bool export_symbol(const shared_library_t *library,
                           const dynlink_state_t *state, unsigned slot,
                           const char *requested, const char *filename)
 {
-    if (filename && strcmp(filename, library->name))
-        return false;
-    fs_node_t *file;
-    char path[FS_PATH_MAX];
-    strlcpy(path, "/apps/lib/", sizeof(path));
-    strcat(path, library->name);
-    if (fs_resolve(fs_root(), path, &file) != FS_OK)
+    const fs_node_t *file = library->file;
+    if (filename && strcmp(filename, file->name))
         return false;
     const elf_header_t *header;
     if (!valid_image(file->data, file->size, ELF_DYN, &header))
@@ -1272,13 +1291,9 @@ static bool link_library(unsigned slot, user_space_t *space,
                          dynlink_state_t *state, uint32_t visiting)
 {
     shared_library_t *library = &libraries[slot];
-    char path[FS_PATH_MAX];
-    strlcpy(path, "/apps/lib/", sizeof(path));
-    strcat(path, library->name);
-    fs_node_t *file;
+    const fs_node_t *file = library->file;
     const elf_header_t *header;
-    if (fs_resolve(fs_root(), path, &file) != FS_OK ||
-        !valid_image(file->data, file->size, ELF_DYN, &header))
+    if (!valid_image(file->data, file->size, ELF_DYN, &header))
         return false;
     const program_header_t *ph = programs(file->data, header);
     if (!load_tls(file->data, header, space, slot, state))

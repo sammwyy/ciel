@@ -2,6 +2,7 @@
 #define CIEL_DYNLINK_H
 
 #include <ciel/types.h>
+#include <ciel/fs.h>
 #include <uapi/ciel/tls.h>
 #include <ciel/user_vm.h>
 
@@ -15,6 +16,7 @@ typedef struct {
 } dynlink_finalizer_t;
 
 typedef struct {
+    fs_node_t *private_lib;
     uint32_t mask;
     uint32_t needed_roots;
     uint32_t dependencies[DYNLINK_LIBRARY_LIMIT];
@@ -37,6 +39,7 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
                   dynlink_state_t *state);
 int dynlink_open(const char *name, user_space_t *space, dynlink_state_t *state);
 int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state);
+void dynlink_release(dynlink_state_t *state);
 int dynlink_prepare_close(int handle, dynlink_state_t *state);
 uintptr_t dynlink_close_next_finalizer(dynlink_state_t *state);
 uintptr_t dynlink_symbol(int handle, const char *name,
