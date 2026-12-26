@@ -1,4 +1,5 @@
 #include <ciel/elf.h>
+#include <ciel/fs.h>
 #include <ciel/kernel.h>
 #include <ciel/string.h>
 #ifndef CIEL_HOST
@@ -69,6 +70,18 @@ bool elf_entry_address(const void *image, size_t image_size,
         return false;
     *address_out = ehdr->e_entry;
     return true;
+}
+
+bool elf_executable(const fs_node_t *file)
+{
+    elf32_ehdr_t hdr;
+    uintptr_t entry;
+    return file && file->size <= ELF_USER_MAX_SIZE &&
+           fs_read_at(file, 0, &hdr, sizeof(hdr)) &&
+           elf_entry_address(&hdr, sizeof(hdr), &entry) &&
+           hdr.e_phentsize == sizeof(elf32_phdr_t) && hdr.e_phnum &&
+           hdr.e_phoff <= file->size &&
+           hdr.e_phnum <= (file->size - hdr.e_phoff) / sizeof(elf32_phdr_t);
 }
 
 bool elf_load(const void *image, size_t image_size, uintptr_t region_base,

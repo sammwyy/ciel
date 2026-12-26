@@ -392,6 +392,12 @@ static void test_tar_memory(void)
     fs_shutdown();
 }
 
+/* Just enough ELF32 metadata for discovery, without loading a process. */
+static const uint8_t executable[84] = {
+    0x7f, 'E', 'L', 'F', 1, 1, [16] = 2, [18] = 3,
+    [28] = 52, [42] = 32, [44] = 1,
+};
+
 static fs_node_t *bundle(const char *path, const char *id, const char *exports)
 {
     char text[512];
@@ -401,7 +407,7 @@ static fs_node_t *bundle(const char *path, const char *id, const char *exports)
     CHECK(fs_mkdir_p(fs_root(), path, &dir) == FS_OK);
     CHECK(fs_write_path(dir, "manifest", text, n, false) == FS_OK);
     CHECK(fs_create(dir, "main.elf", &file) == FS_OK);
-    CHECK(fs_write(file, "ELF", 3) == FS_OK);
+    CHECK(fs_write(file, executable, sizeof(executable)) == FS_OK);
     return file;
 }
 
@@ -415,6 +421,7 @@ static void test_catalog(void)
     CHECK(fs_mkdir_p(root, "/system/bin", NULL) == FS_OK);
     fs_node_t *cat, *local;
     CHECK(fs_create(root, "/system/bin/cat.elf", &cat) == FS_OK);
+    CHECK(fs_write(cat, executable, sizeof(executable)) == FS_OK);
     fs_seal();
     fs_node_t *home;
     CHECK(fs_resolve(root, CIEL_DEFAULT_HOME, &home) == FS_OK);
@@ -429,6 +436,8 @@ static void test_catalog(void)
            "[commands]\nx=/apps/first.app/main.elf");
     bundle(CIEL_DEFAULT_HOME "/.apps/dup.app", "org.bad.dup",
            "[commands]\nx=main.elf\nx=main.elf");
+    fs_node_t *invalid = bundle(CIEL_DEFAULT_HOME "/.apps/data.app", "org.bad.data", exports);
+    CHECK(fs_write(invalid, "text", 4) == FS_OK);
     CHECK(catalog_refresh());
     size_t n;
     catalog_entries(&n);
@@ -437,7 +446,9 @@ static void test_catalog(void)
     CHECK(command_resolve(home, "alias") == winner);
     CHECK(command_resolve(home, "./.apps/a.app/../z.app/main") == winner);
     CHECK(fs_create(home, ".bin/tool.elf", &local) == FS_OK);
-    CHECK(fs_create(home, ".bin/cat.elf", NULL) == FS_OK);
+    CHECK(command_resolve(home, "tool") == winner);
+    CHECK(fs_write(local, executable, sizeof(executable)) == FS_OK);
+    CHECK(fs_write_path(home, ".bin/cat.elf", executable, sizeof(executable), false) == FS_OK);
     CHECK(command_resolve(home, "tool") == local);
     CHECK(command_resolve(home, "cat") == cat);
     bundle(CIEL_DEFAULT_HOME "/.apps/clash.app", "org.test.aa", exports);

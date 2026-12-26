@@ -789,7 +789,7 @@ static int spawn_image(fs_node_t *file, const void *image, const char *cwd, int 
 
 int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const argv[])
 {
-    if (!file || file->type != FS_FILE || !file->size || file->size > 256 * 1024 ||
+    if (!file || file->type != FS_FILE || !file->size || file->size > ELF_USER_MAX_SIZE ||
         argc < 1 || argc > 16 || !argv || thread_current() ||
         lapic_id() != smp_bsp_apic_id())
         return -1;

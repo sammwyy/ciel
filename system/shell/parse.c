@@ -216,10 +216,12 @@ bool sh_parse(const char *input, sh_line_t *line)
     if (!input)
         input = "";
 
-    /* The arena never needs more than the input plus one terminator per word
-     * plus the home directory expansion, so twice the input is ample. */
+    /* Each word may expand a separate home prefix. */
     size_t input_len = strlen(input);
-    size_t capacity  = input_len * 2 + sizeof(HOME_DIR) + 16;
+    size_t capacity = input_len * 2 + 1;
+    for (const char *p = input; *p; p++)
+        if (*p == '~')
+            capacity += sizeof(HOME_DIR) - 2;
     line->storage    = kmalloc(capacity);
     if (!line->storage) {
         set_error(line, "out of memory");

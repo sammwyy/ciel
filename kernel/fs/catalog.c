@@ -1,6 +1,7 @@
 /* BSP-owned installation index. Strings point into one private, tokenized
  * copy per manifest; never retain pointers into editable ramfs files. */
 #include <ciel/catalog.h>
+#include <ciel/elf.h>
 #include <ciel/heap.h>
 #include <ciel/printf.h>
 #include <ciel/string.h>
@@ -61,7 +62,7 @@ static bool member(fs_node_t *dir, const char *base, const char *path, bool elf)
     return fs_relative_path(path) && strlen(base) + 1 + n < FS_PATH_MAX &&
            (!elf || (n > 4 && !strcmp(path + n - 4, ".elf"))) &&
            fs_resolve(dir, path, &file) == FS_OK && file->type == FS_FILE &&
-           file->size;
+           file->size && (!elf || elf_executable(file));
 }
 
 /* 1 accepted, 0 invalid, -1 allocation failure (keep the old index). */
@@ -298,11 +299,17 @@ const app_entry_t *catalog_owner(const fs_node_t *node)
     return NULL;
 }
 
-static fs_node_t *executable(fs_node_t *dir, const char *path)
+static fs_node_t *member_file(fs_node_t *dir, const char *path)
 {
     fs_node_t *file;
     return dir && path && fs_resolve(dir, path, &file) == FS_OK &&
            file->type == FS_FILE ? file : NULL;
+}
+
+static fs_node_t *executable(fs_node_t *dir, const char *path)
+{
+    fs_node_t *file = member_file(dir, path);
+    return elf_executable(file) ? file : NULL;
 }
 
 fs_node_t *catalog_desktop(const app_entry_t *app)
@@ -313,7 +320,7 @@ fs_node_t *catalog_desktop(const app_entry_t *app)
 const fs_node_t *catalog_icon(const char *id)
 {
     const app_entry_t *app = catalog_find(id);
-    return app ? executable(installed(app), app->icon_resource) : NULL;
+    return app ? member_file(installed(app), app->icon_resource) : NULL;
 }
 
 static fs_node_t *standalone(fs_node_t *dir, const char *name)
@@ -331,7 +338,7 @@ static fs_node_t *standalone(fs_node_t *dir, const char *name)
 
 fs_node_t *command_resolve(fs_node_t *cwd, const char *name)
 {
-    if (!name || !*name)
+    if (!name || !*name || strlen(name) >= FS_PATH_MAX)
         return NULL;
     if (strchr(name, '/'))
         return standalone(cwd, name);

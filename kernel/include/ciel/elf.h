@@ -10,6 +10,12 @@
 
 #include <ciel/types.h>
 
+#define ELF_USER_MAX_SIZE (256u * 1024u)
+struct fs_node;
+
+/* Probe only the ELF header. Segment validation remains a loader operation. */
+bool elf_executable(const struct fs_node *file);
+
 /* Copies image's PT_LOAD segments into [region_base, region_base + region_size)
  * and writes the entry point to *entry_out. Every segment must fall inside
  * that region; anything else (bad magic, wrong class/machine, PIE image, a
