@@ -1,4 +1,4 @@
-#include <ciel/libc.h>
+#include <ciel/api.h>
 #include <ciel/syscall.h>
 
 static int invoke(unsigned number, unsigned a, unsigned b, unsigned c)

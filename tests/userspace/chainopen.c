@@ -1,4 +1,4 @@
-#include <ciel/libc.h>
+#include <ciel/api.h>
 
 typedef unsigned (*chain_next_t)(void);
 typedef unsigned (*chain_initial_t)(void);

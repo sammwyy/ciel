@@ -1,6 +1,6 @@
 /* Minimal userspace I/O API. No kernel-private types cross this boundary. */
-#ifndef CIEL_LIBC_H
-#define CIEL_LIBC_H
+#ifndef CIEL_API_H
+#define CIEL_API_H
 
 #include <ciel/desktop.h>
 #include <ciel/audio.h>
@@ -64,4 +64,4 @@ int ciel_tty_send(int child_pid, char ch);
 int ciel_kill(int child_pid);
 __attribute__((noreturn)) void ciel_exit(int status);
 
-#endif /* CIEL_LIBC_H */
+#endif /* CIEL_API_H */

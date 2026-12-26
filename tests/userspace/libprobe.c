@@ -1,5 +1,5 @@
 #include <ciel/bmp.h>
-#include <ciel/libc.h>
+#include <ciel/api.h>
 #include <ciel/wav.h>
 
 typedef int (*bmp_decode_fn)(ciel_bmp_reader_t, void *, uint32_t *,

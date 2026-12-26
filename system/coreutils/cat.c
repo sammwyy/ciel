@@ -1,4 +1,4 @@
-#include <ciel/libc.h>
+#include <ciel/api.h>
 
 static void write_text(int fd, const char *text)
 {

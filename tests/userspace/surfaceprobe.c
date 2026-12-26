@@ -1,4 +1,4 @@
-#include <ciel/libc.h>
+#include <ciel/api.h>
 #include <ciel/string.h>
 
 static int old_palette_is_bounded(void)

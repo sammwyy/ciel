@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <ciel/libc.h>
+#include <ciel/api.h>
 
 #define CIEL_WIDGET_LIMIT 24u
 

@@ -1,7 +1,7 @@
 #ifndef CIEL_LIBC_UI_H
 #define CIEL_LIBC_UI_H
 
-#include <ciel/libc.h>
+#include <ciel/api.h>
 
 typedef struct {
     int handle;
