@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "dynamic.h"
 
 static void clear_tls(dynlink_state_t *state, unsigned slot)
 {
@@ -68,7 +68,7 @@ int dynlink_open(const char *name, user_space_t *space, dynlink_state_t *state)
     return state->generation[slot] * LIB_LIMIT + slot + 1;
 }
 
-static int handle_index(const dynlink_state_t *state, int handle)
+int elf_handle_index(const dynlink_state_t *state, int handle)
 {
     if (!state || handle < 1)
         return -1;
@@ -94,7 +94,7 @@ static uint32_t reachable_after_close(const dynlink_state_t *state, int handle)
 
 int dynlink_prepare_close(int handle, dynlink_state_t *state)
 {
-    handle = handle_index(state, handle);
+    handle = elf_handle_index(state, handle);
     if (!state || state->close_mask || handle < 1 ||
         handle > (int)LIB_LIMIT || !state->opens[handle - 1])
         return -1;
@@ -128,7 +128,7 @@ uintptr_t dynlink_close_next_finalizer(dynlink_state_t *state)
 
 int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state)
 {
-    handle = handle_index(state, handle);
+    handle = elf_handle_index(state, handle);
     if (!space || !state || handle < 1 || handle > (int)LIB_LIMIT ||
         !state->opens[handle - 1] ||
         (state->close_mask &&
@@ -180,702 +180,6 @@ int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state)
     return 0;
 }
 
-typedef struct {
-    uint32_t strtab, strsz, symtab, syment, hash, gnu_hash, rel, relsz, relent, soname;
-    uint32_t jmprel, pltrelsz;
-    uint32_t pltrel;
-    uint32_t init, init_array, init_array_size;
-    uint32_t fini, fini_array, fini_array_size;
-    uint32_t versym, verdef, verdefnum, verneed, verneednum;
-    uint32_t needed[LIB_LIMIT];
-    unsigned needed_count;
-} dynamic_info_t;
-
-static bool read_dynamic(uintptr_t address, size_t bytes, dynamic_info_t *info)
-{
-    if (!bytes || bytes > 1024 || bytes % sizeof(dynamic_entry_t))
-        return false;
-    memset(info, 0, sizeof(*info));
-    const dynamic_entry_t *entries = (const dynamic_entry_t *)address;
-    for (unsigned i = 0; i < bytes / sizeof(*entries); i++) {
-        switch (entries[i].tag) {
-        case DT_NULL:
-            return true;
-        case DT_NEEDED:
-            if (info->needed_count == LIB_LIMIT)
-                return false;
-            info->needed[info->needed_count++] = entries[i].value;
-            break;
-        case DT_STRTAB: info->strtab = entries[i].value; break;
-        case DT_SONAME:
-            if (info->soname || !entries[i].value)
-                return false;
-            info->soname = entries[i].value;
-            break;
-        case DT_STRSZ: info->strsz = entries[i].value; break;
-        case DT_SYMTAB: info->symtab = entries[i].value; break;
-        case DT_SYMENT: info->syment = entries[i].value; break;
-        case DT_HASH: info->hash = entries[i].value; break;
-        case DT_GNU_HASH: info->gnu_hash = entries[i].value; break;
-        case DT_REL: info->rel = entries[i].value; break;
-        case DT_RELSZ: info->relsz = entries[i].value; break;
-        case DT_RELENT: info->relent = entries[i].value; break;
-        case DT_JMPREL: info->jmprel = entries[i].value; break;
-        case DT_PLTRELSZ: info->pltrelsz = entries[i].value; break;
-        case DT_PLTREL: info->pltrel = entries[i].value; break;
-        case DT_INIT: info->init = entries[i].value; break;
-        case DT_INIT_ARRAY: info->init_array = entries[i].value; break;
-        case DT_INIT_ARRAYSZ: info->init_array_size = entries[i].value; break;
-        case DT_FINI: info->fini = entries[i].value; break;
-        case DT_FINI_ARRAY: info->fini_array = entries[i].value; break;
-        case DT_FINI_ARRAYSZ: info->fini_array_size = entries[i].value; break;
-        case DT_VERSYM: info->versym = entries[i].value; break;
-        case DT_VERDEF: info->verdef = entries[i].value; break;
-        case DT_VERDEFNUM: info->verdefnum = entries[i].value; break;
-        case DT_VERNEED: info->verneed = entries[i].value; break;
-        case DT_VERNEEDNUM: info->verneednum = entries[i].value; break;
-        case DT_RELA:
-        case DT_TEXTREL:
-        case DT_PREINIT_ARRAY:
-        case DT_PREINIT_ARRAYSZ:
-            return false;
-        default:
-            break;
-        }
-    }
-    return false;
-}
-
-static bool string_at(const char *strings, uint32_t size, uint32_t offset,
-                      const char **value)
-{
-    if (offset >= size)
-        return false;
-    for (uint32_t i = offset; i < size; i++)
-        if (!strings[i]) {
-            *value = strings + offset;
-            return true;
-        }
-    return false;
-}
-
-static bool dynamic_range(uintptr_t base, uint32_t offset, size_t length)
-{
-    if (base) {
-        uint32_t span = library_span(base);
-        return offset < span && length <= span - offset;
-    }
-    return offset >= USER_BASE && offset < USER_BASE + 0x100000u &&
-           length <= USER_BASE + 0x100000u - offset;
-}
-
-static bool dynamic_symbol_count(const user_space_t *space, uintptr_t base,
-                                 const dynamic_info_t *info, uint32_t *count)
-{
-    if (info->hash) {
-        if (!dynamic_range(base, info->hash, 8) ||
-            !mapped(space, base + info->hash, 8, false))
-            return false;
-        *count = ((const uint32_t *)(base + info->hash))[1];
-        return *count > 0 && *count <= 128;
-    }
-    if (!info->gnu_hash ||
-        !dynamic_range(base, info->gnu_hash, 16) ||
-        !mapped(space, base + info->gnu_hash, 16, false))
-        return false;
-    const uint32_t *header = (const uint32_t *)(base + info->gnu_hash);
-    uint32_t buckets = header[0], first = header[1], bloom = header[2];
-    if (!buckets || buckets > 128 || !bloom || bloom > 32 ||
-        !first || first > 128)
-        return false;
-    size_t table_size = 16 + (size_t)(bloom + buckets) * sizeof(uint32_t);
-    if (!dynamic_range(base, info->gnu_hash, table_size) ||
-        !mapped(space, base + info->gnu_hash, table_size, false))
-        return false;
-    const uint32_t *bucket = (const uint32_t *)(base + info->gnu_hash +
-                                                16 + bloom * 4u);
-    uint32_t maximum = first;
-    for (uint32_t i = 0; i < buckets; i++) {
-        if (!bucket[i])
-            continue;
-        if (bucket[i] < first || bucket[i] >= 128)
-            return false;
-        bool terminated = false;
-        for (uint32_t n = bucket[i]; n < 128; n++) {
-            size_t end = table_size + ((size_t)n - first + 1) * 4u;
-            if (!dynamic_range(base, info->gnu_hash, end) ||
-                !mapped(space, base + info->gnu_hash + end - 4, 4, false))
-                return false;
-            uint32_t chain = *(const uint32_t *)(base + info->gnu_hash +
-                                                 end - 4);
-            if (n + 1 > maximum)
-                maximum = n + 1;
-            if (chain & 1u) {
-                terminated = true;
-                break;
-            }
-        }
-        if (!terminated)
-            return false;
-    }
-    /* Undefined symbols are not in GNU hash buckets; a contiguous dynsym
-     * followed by dynstr also bounds the executable's import table. */
-    if (info->strtab > info->symtab &&
-        !(info->gnu_hash > info->symtab &&
-          info->gnu_hash < info->strtab)) {
-        uint32_t bytes = info->strtab - info->symtab;
-        if (bytes % sizeof(symbol_t) == 0 &&
-            bytes / sizeof(symbol_t) >= maximum &&
-            bytes / sizeof(symbol_t) <= 128)
-            maximum = bytes / sizeof(symbol_t);
-    }
-    *count = maximum;
-    return true;
-}
-
-typedef struct {
-    const uint16_t *symbols;
-    struct {
-        uint16_t index;
-        const char *name;
-    } definitions[16];
-    struct {
-        uint16_t index;
-        const char *name;
-        const char *file;
-    } requirements[16];
-    unsigned definition_count, requirement_count;
-} version_info_t;
-
-static uint32_t elf_version_hash(const char *name)
-{
-    uint32_t hash = 0;
-    while (*name) {
-        hash = (hash << 4) + (uint8_t)*name++;
-        uint32_t high = hash & 0xf0000000u;
-        if (high)
-            hash ^= high >> 24;
-        hash &= ~high;
-    }
-    return hash;
-}
-
-static bool version_record(const user_space_t *space, uintptr_t base,
-                           uint32_t offset, size_t length)
-{
-    return dynamic_range(base, offset, length) &&
-           mapped(space, base + offset, length, false);
-}
-
-static bool read_versions(const dynamic_info_t *info,
-                          const user_space_t *space, uintptr_t base,
-                          const symbol_t *symbols, uint32_t count,
-                          version_info_t *versions)
-{
-    memset(versions, 0, sizeof(*versions));
-    if (!info->versym)
-        return !info->verdef && !info->verdefnum &&
-               !info->verneed && !info->verneednum;
-    if ((info->verdef != 0) != (info->verdefnum != 0) ||
-        (info->verneed != 0) != (info->verneednum != 0) ||
-        info->verdefnum > 16 || info->verneednum > 16 ||
-        !version_record(space, base, info->versym,
-                        count * sizeof(uint16_t)))
-        return false;
-    versions->symbols = (const uint16_t *)(base + info->versym);
-    const char *strings = (const char *)(base + info->strtab);
-    uint32_t offset = info->verdef;
-    for (unsigned i = 0; i < info->verdefnum; i++) {
-        if (!version_record(space, base, offset,
-                            sizeof(version_definition_t)))
-            return false;
-        const version_definition_t *record =
-            (const version_definition_t *)(base + offset);
-        if (record->version != 1 || !record->index ||
-            record->index >= 0x8000 || !record->count ||
-            record->count > 16 || record->aux <
-            sizeof(version_definition_t) || record->aux > 4096)
-            return false;
-        for (unsigned j = 0; j < versions->definition_count; j++)
-            if (versions->definitions[j].index == record->index)
-                return false;
-        uint32_t aux = offset + record->aux;
-        const char *name = NULL;
-        for (unsigned j = 0; j < record->count; j++) {
-            if (!version_record(space, base, aux,
-                                sizeof(version_definition_aux_t)))
-                return false;
-            const version_definition_aux_t *entry =
-                (const version_definition_aux_t *)(base + aux);
-            const char *part;
-            if (!string_at(strings, info->strsz, entry->name, &part) ||
-                !*part || (j + 1 < record->count &&
-                           (entry->next < sizeof(*entry) ||
-                            entry->next > 4096)))
-                return false;
-            if (!j)
-                name = part;
-            if (j + 1 < record->count)
-                aux += entry->next;
-        }
-        if (elf_version_hash(name) != record->hash)
-            return false;
-        versions->definitions[versions->definition_count].index =
-            record->index;
-        versions->definitions[versions->definition_count++].name = name;
-        if (i + 1 < info->verdefnum) {
-            if (record->next < sizeof(*record) || record->next > 4096)
-                return false;
-            offset += record->next;
-        } else if (record->next)
-            return false;
-    }
-    offset = info->verneed;
-    for (unsigned i = 0; i < info->verneednum; i++) {
-        if (!version_record(space, base, offset,
-                            sizeof(version_requirement_t)))
-            return false;
-        const version_requirement_t *record =
-            (const version_requirement_t *)(base + offset);
-        const char *file;
-        if (record->version != 1 || !record->count ||
-            record->count > 16 || record->aux <
-            sizeof(version_requirement_t) || record->aux > 4096 ||
-            !string_at(strings, info->strsz, record->file, &file) ||
-            !valid_library_name(file))
-            return false;
-        uint32_t aux = offset + record->aux;
-        for (unsigned j = 0; j < record->count; j++) {
-            if (!version_record(space, base, aux,
-                                sizeof(version_requirement_aux_t)) ||
-                versions->requirement_count == 16)
-                return false;
-            const version_requirement_aux_t *entry =
-                (const version_requirement_aux_t *)(base + aux);
-            const char *name;
-            uint16_t index = entry->index & 0x7fffu;
-            if (index < 2 || entry->flags ||
-                !string_at(strings, info->strsz, entry->name, &name) ||
-                !*name || elf_version_hash(name) != entry->hash ||
-                (j + 1 < record->count &&
-                 (entry->next < sizeof(*entry) || entry->next > 4096)))
-                return false;
-            for (unsigned k = 0; k < versions->requirement_count; k++)
-                if (versions->requirements[k].index == index)
-                    return false;
-            unsigned next = versions->requirement_count++;
-            versions->requirements[next].index = index;
-            versions->requirements[next].name = name;
-            versions->requirements[next].file = file;
-            if (j + 1 < record->count)
-                aux += entry->next;
-        }
-        if (i + 1 < info->verneednum) {
-            if (record->next < sizeof(*record) || record->next > 4096)
-                return false;
-            offset += record->next;
-        } else if (record->next)
-            return false;
-    }
-    for (uint32_t i = 0; i < count; i++) {
-        uint16_t index = versions->symbols[i] & 0x7fffu;
-        if (index < 2)
-            continue;
-        bool found = false;
-        if (symbols[i].section) {
-            for (unsigned j = 0; j < versions->definition_count; j++)
-                if (versions->definitions[j].index == index)
-                    found = true;
-        } else {
-            for (unsigned j = 0; j < versions->requirement_count; j++)
-                if (versions->requirements[j].index == index)
-                    found = true;
-        }
-        if (!found)
-            return false;
-    }
-    return true;
-}
-
-static const char *required_version(const version_info_t *versions,
-                                    uint32_t index, const char **file)
-{
-    *file = NULL;
-    if (!versions->symbols || (versions->symbols[index] & 0x7fffu) < 2)
-        return NULL;
-    uint16_t version = versions->symbols[index] & 0x7fffu;
-    for (unsigned i = 0; i < versions->requirement_count; i++)
-        if (versions->requirements[i].index == version) {
-            *file = versions->requirements[i].file;
-            return versions->requirements[i].name;
-        }
-    return NULL;
-}
-
-static bool version_matches(const version_info_t *versions, uint32_t index,
-                            const char *requested)
-{
-    if (!versions->symbols)
-        return !requested;
-    uint16_t number = versions->symbols[index] & 0x7fffu;
-    if (!requested)
-        return number != 0 && !(versions->symbols[index] & 0x8000u);
-    for (unsigned i = 0; i < versions->definition_count; i++)
-        if (versions->definitions[i].index == number &&
-            !strcmp(versions->definitions[i].name, requested))
-            return true;
-    return false;
-}
-
-static bool export_symbol(const shared_library_t *library,
-                          const user_space_t *space, const char *name,
-                          uintptr_t *address,
-                          const dynlink_state_t *state, unsigned slot,
-                          const char *requested, const char *filename)
-{
-    const fs_node_t *file = library->file;
-    if (filename && strcmp(filename, file->name))
-        return false;
-    const elf_header_t *header = library->header;
-    const program_header_t *ph = programs(header, header);
-    for (unsigned i = 0; i < header->phnum; i++) {
-        if (ph[i].type != ELF_DYNAMIC || ph[i].filesz > ph[i].memsz ||
-            ph[i].vaddr >= library->span ||
-            ph[i].filesz > library->span - ph[i].vaddr)
-            continue;
-        uintptr_t dyn = library->base + ph[i].vaddr;
-        if (!mapped(space, dyn, ph[i].filesz, false))
-            return false;
-        dynamic_info_t info;
-        if (!read_dynamic(dyn, ph[i].filesz, &info) ||
-            (!info.hash && !info.gnu_hash) || !info.strtab || !info.symtab ||
-            !info.strsz || info.strsz > 4096 ||
-            info.syment != sizeof(symbol_t) ||
-            !dynamic_range(library->base, info.strtab, info.strsz) ||
-            !dynamic_range(library->base, info.symtab, sizeof(symbol_t)))
-            return false;
-        uint32_t symbols = 0;
-        if (!dynamic_symbol_count(space, library->base, &info, &symbols) ||
-            !mapped(space, library->base + info.strtab, info.strsz, false) ||
-            !mapped(space, library->base + info.symtab,
-                    symbols * sizeof(symbol_t), false))
-            return false;
-        const char *strings = (const char *)(library->base + info.strtab);
-        const symbol_t *table = (const symbol_t *)(library->base + info.symtab);
-        version_info_t versions;
-        if (!read_versions(&info, space, library->base, table,
-                           symbols, &versions))
-            return false;
-        for (uint32_t n = 1; n < symbols; n++) {
-            const char *candidate;
-            if (!table[n].section || (table[n].info >> 4) != 1 ||
-                !string_at(strings, info.strsz, table[n].name, &candidate) ||
-                strcmp(candidate, name) ||
-                !version_matches(&versions, n, requested))
-                continue;
-            if ((table[n].info & 15) == STT_TLS) {
-                if (!state || !state->tls_size[slot] ||
-                    table[n].value >= state->tls_size[slot] ||
-                    table[n].size >
-                        state->tls_size[slot] - table[n].value)
-                    return false;
-                *address = USER_TLS_TOP - state->tls_end[slot] +
-                           table[n].value;
-                return mapped(space, *address, table[n].size ?
-                              table[n].size : 1, true);
-            }
-            if (((table[n].info & 15) == 2 ||
-                 (table[n].info & 15) == 1) &&
-                table[n].value < library->span &&
-                mapped(space, library->base + table[n].value, 1, false) &&
-                ((table[n].info & 15) != 2 ||
-                 !((space->table[(library->base + table[n].value - USER_BASE) /
-                                  PAGE_SIZE]) & 2u))) {
-                *address = library->base + table[n].value;
-                return true;
-            }
-        }
-        return false;
-    }
-    return false;
-}
-
-static bool write_target(const program_header_t *ph, unsigned count,
-                         const user_space_t *space, uintptr_t base,
-                         uintptr_t address)
-{
-    if (address < base)
-        return false;
-    uintptr_t offset = address - base;
-    for (unsigned i = 0; i < count; i++)
-        if (ph[i].type == ELF_LOAD && (ph[i].flags & ELF_WRITE) &&
-            offset >= ph[i].vaddr &&
-            ph[i].memsz >= sizeof(uint32_t) &&
-            offset - ph[i].vaddr <= ph[i].memsz - sizeof(uint32_t) &&
-            mapped(space, address, sizeof(uint32_t), true))
-            return true;
-    return false;
-}
-
-static bool library_range(uintptr_t base, uint32_t offset, size_t length)
-{
-    return dynamic_range(base, offset, length);
-}
-
-static bool resolve_tls_symbol(const symbol_t *table, uint32_t index,
-                               const char *strings, uint32_t strsz,
-                               const user_space_t *space,
-                               const dynlink_state_t *state, unsigned local,
-                               unsigned *module, uint32_t *offset,
-                               const char *version, const char *filename)
-{
-    *module = local;
-    *offset = 0;
-    if (!index)
-        return state->tls_size[local] != 0;
-    if ((table[index].info & 15u) != STT_TLS)
-        return false;
-    if (table[index].section) {
-        *offset = table[index].value;
-        return state->tls_size[local] &&
-               *offset < state->tls_size[local];
-    }
-    const char *name;
-    if (!string_at(strings, strsz, table[index].name, &name))
-        return false;
-    for (unsigned i = 0; i < LIB_LIMIT; i++) {
-        if (!(state->mask & (1u << i)) || !state->tls_size[i])
-            continue;
-        uintptr_t address = 0;
-        if (!export_symbol(&libraries[i], space, name, &address,
-                           state, i, version, filename))
-            continue;
-        uintptr_t block = USER_TLS_TOP - state->tls_end[i];
-        if (address >= block &&
-            address - block < state->tls_size[i]) {
-            *module = i;
-            *offset = address - block;
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool link_relocations(const program_header_t *ph, unsigned phnum,
-                             const user_space_t *space, uintptr_t base,
-                             const dynamic_info_t *info,
-                             const dynlink_state_t *state, unsigned slot)
-{
-    if (info->relsz > 128 * sizeof(relocation_t) ||
-        info->pltrelsz > 128 * sizeof(relocation_t) ||
-        info->relsz % sizeof(relocation_t) ||
-        info->pltrelsz % sizeof(relocation_t) ||
-        (info->relsz && (!info->rel ||
-                         info->relent != sizeof(relocation_t))) ||
-        (info->pltrelsz && (!info->jmprel || info->pltrel != DT_REL)))
-        return false;
-    if (!library_range(base, info->strtab, info->strsz) ||
-        !library_range(base, info->symtab, sizeof(symbol_t)) ||
-        (info->relsz && !library_range(base, info->rel, info->relsz)) ||
-        (info->pltrelsz &&
-         !library_range(base, info->jmprel, info->pltrelsz)) ||
-        !mapped(space, base + info->strtab, info->strsz, false))
-        return false;
-    uint32_t symbols = 0;
-    if (!dynamic_symbol_count(space, base, info, &symbols) ||
-        !library_range(base, info->symtab, symbols * sizeof(symbol_t)) ||
-        !mapped(space, base + info->symtab, symbols * sizeof(symbol_t),
-                false))
-        return false;
-    const char *strings = (const char *)(base + info->strtab);
-    const symbol_t *table = (const symbol_t *)(base + info->symtab);
-    version_info_t versions;
-    if (!read_versions(info, space, base, table, symbols, &versions))
-        return false;
-    const uint32_t offsets[] = { info->rel, info->jmprel };
-    const uint32_t sizes[] = { info->relsz, info->pltrelsz };
-    for (unsigned group = 0; group < 2; group++) {
-        if (!sizes[group])
-            continue;
-        if (!mapped(space, base + offsets[group], sizes[group], false))
-            return false;
-        const relocation_t *rel = (const relocation_t *)(base + offsets[group]);
-        for (unsigned n = 0; n < sizes[group] / sizeof(*rel); n++) {
-            uint32_t index = rel[n].info >> 8;
-            uint32_t type = rel[n].info & 255u;
-            if (!library_range(base, rel[n].offset, sizeof(uint32_t)) ||
-                !write_target(ph, phnum, space, base,
-                              base + rel[n].offset))
-                return false;
-            uint32_t *target = (uint32_t *)(base + rel[n].offset);
-            const char *filename = NULL;
-            const char *version = NULL;
-            if (index && index < symbols && !table[index].section)
-                version = required_version(&versions, index, &filename);
-            if (type == R_386_RELATIVE) {
-                if (index || !library_range(base, *target, 1) ||
-                    !mapped(space, base + *target, 1, false))
-                    return false;
-                *target += (uint32_t)base;
-                continue;
-            }
-            if (type == R_386_TLS_TPOFF) {
-                unsigned module;
-                uint32_t offset;
-                if (index >= symbols ||
-                    !resolve_tls_symbol(table, index, strings, info->strsz,
-                                        space, state, slot, &module,
-                                        &offset, version, filename) ||
-                    *target >= state->tls_size[module] ||
-                    offset > state->tls_size[module] - 1 - *target)
-                    return false;
-                *target += offset - state->tls_end[module];
-                continue;
-            }
-            if (type == R_386_TLS_DTPMOD32 ||
-                type == R_386_TLS_DTPOFF32) {
-                unsigned module;
-                uint32_t offset;
-                if (index >= symbols ||
-                    !resolve_tls_symbol(table, index, strings, info->strsz,
-                                        space, state, slot, &module,
-                                        &offset, version, filename))
-                    return false;
-                if (type == R_386_TLS_DTPMOD32) {
-                    if (*target)
-                        return false;
-                    *target = state->tls_id[module];
-                } else {
-                    if (*target >= state->tls_size[module] ||
-                        offset > state->tls_size[module] - 1 - *target)
-                        return false;
-                    *target += offset;
-                }
-                continue;
-            }
-            if ((type != R_386_GLOB_DAT && type != R_386_JUMP_SLOT &&
-                 type != R_386_32) || !index || index >= symbols)
-                return false;
-            uintptr_t symbol = 0;
-            if (table[index].section) {
-                if (!library_range(base, table[index].value, 1) ||
-                    !mapped(space, base + table[index].value, 1, false))
-                    return false;
-                symbol = base + table[index].value;
-            } else {
-                const char *name;
-                if (!string_at(strings, info->strsz, table[index].name, &name))
-                    return false;
-                for (unsigned j = 0; j < LIB_LIMIT; j++)
-                    if ((state->mask & (1u << j)) &&
-                        export_symbol(&libraries[j], space, name, &symbol,
-                                      NULL, 0, version, filename))
-                        break;
-            }
-            if (!symbol)
-                return false;
-            uint32_t value = (uint32_t)symbol;
-            if (type == R_386_32) {
-                if (value > UINT32_MAX - *target ||
-                    !mapped(space, value + *target, 1, false))
-                    return false;
-                value += *target;
-            }
-            *target = value;
-        }
-    }
-    return true;
-}
-
-static bool executable_library_address(const program_header_t *ph,
-                                       unsigned count,
-                                       const user_space_t *space,
-                                       uintptr_t base, uintptr_t address)
-{
-    if (address < base || !library_range(base, address - base, 1) ||
-        !mapped(space, address, 1, false) ||
-        (space->table[(address - USER_BASE) / PAGE_SIZE] & 2u))
-        return false;
-    for (unsigned i = 0; i < count; i++)
-        if (ph[i].type == ELF_LOAD && (ph[i].flags & ELF_EXECUTE) &&
-            address - base >= ph[i].vaddr &&
-            address - base - ph[i].vaddr < ph[i].memsz)
-            return true;
-    return false;
-}
-
-static bool append_initializers(const program_header_t *ph, unsigned count,
-                                const user_space_t *space, uintptr_t base,
-                                const dynamic_info_t *info,
-                                dynlink_state_t *state)
-{
-    if (info->init_array_size % sizeof(uint32_t) ||
-        info->init_array_size > DYNLINK_INIT_LIMIT * sizeof(uint32_t) ||
-        (info->init_array_size && !info->init_array) ||
-        (info->init_array && !info->init_array_size))
-        return false;
-    if (info->init) {
-        uintptr_t address = base + info->init;
-        if (!executable_library_address(ph, count, space, base, address) ||
-            state->initializer_count == DYNLINK_INIT_LIMIT)
-            return false;
-        state->initializers[state->initializer_count++] = address;
-    }
-    if (!info->init_array_size)
-        return true;
-    if (!library_range(base, info->init_array, info->init_array_size) ||
-        !mapped(space, base + info->init_array, info->init_array_size, false))
-        return false;
-    const uint32_t *array = (const uint32_t *)(base + info->init_array);
-    for (unsigned i = 0; i < info->init_array_size / sizeof(*array); i++) {
-        uintptr_t address = array[i];
-        if (address == 0 || address == UINT32_MAX)
-            continue;
-        if (!executable_library_address(ph, count, space, base, address) ||
-            state->initializer_count == DYNLINK_INIT_LIMIT)
-            return false;
-        state->initializers[state->initializer_count++] = address;
-    }
-    return true;
-}
-
-static bool append_finalizers(const program_header_t *ph, unsigned count,
-                              const user_space_t *space, uintptr_t base,
-                              const dynamic_info_t *info, unsigned slot,
-                              dynlink_state_t *state)
-{
-    if (info->fini_array_size % sizeof(uint32_t) ||
-        info->fini_array_size > DYNLINK_FINI_LIMIT * sizeof(uint32_t) ||
-        (info->fini_array_size && !info->fini_array) ||
-        (info->fini_array && !info->fini_array_size))
-        return false;
-    if (info->fini) {
-        uintptr_t address = base + info->fini;
-        if (!executable_library_address(ph, count, space, base, address) ||
-            state->finalizer_count == DYNLINK_FINI_LIMIT)
-            return false;
-        state->finalizers[state->finalizer_count++] =
-            (dynlink_finalizer_t){ address, (uint8_t)slot };
-    }
-    if (!info->fini_array_size)
-        return true;
-    if (!library_range(base, info->fini_array, info->fini_array_size) ||
-        !mapped(space, base + info->fini_array, info->fini_array_size, false))
-        return false;
-    const uint32_t *array = (const uint32_t *)(base + info->fini_array);
-    for (unsigned i = 0; i < info->fini_array_size / sizeof(*array); i++) {
-        uintptr_t address = array[i];
-        if (!address || address == UINT32_MAX)
-            continue;
-        if (!executable_library_address(ph, count, space, base, address) ||
-            state->finalizer_count == DYNLINK_FINI_LIMIT)
-            return false;
-        state->finalizers[state->finalizer_count++] =
-            (dynlink_finalizer_t){ address, (uint8_t)slot };
-    }
-    return true;
-}
-
 static bool link_library(unsigned slot, user_space_t *space,
                          dynlink_state_t *state, uint32_t visiting)
 {
@@ -893,39 +197,39 @@ static bool link_library(unsigned slot, user_space_t *space,
             dynamic = &ph[i];
         }
     if (!dynamic || dynamic->filesz > dynamic->memsz ||
-        !library_range(library->base, dynamic->vaddr,
+        !elf_dynamic_range(library->base, dynamic->vaddr,
                                    dynamic->filesz) ||
         !mapped(space, library->base + dynamic->vaddr,
                 dynamic->filesz, false))
         return false;
     dynamic_info_t info;
-    if (!read_dynamic(library->base + dynamic->vaddr,
+    if (!elf_read_dynamic(library->base + dynamic->vaddr,
                       dynamic->filesz, &info) ||
         (!info.hash && !info.gnu_hash) || !info.strtab || !info.symtab ||
         !info.strsz || info.strsz > 4096 ||
         info.syment != sizeof(symbol_t) ||
-        !library_range(library->base, info.strtab, info.strsz) ||
+        !elf_dynamic_range(library->base, info.strtab, info.strsz) ||
         !mapped(space, library->base + info.strtab, info.strsz, false))
         return false;
     const char *strings = (const char *)(library->base + info.strtab);
     const char *soname;
-    if (!info.soname || !string_at(strings, info.strsz, info.soname, &soname) ||
+    if (!info.soname || !elf_string_at(strings, info.strsz, info.soname, &soname) ||
         strcmp(soname, file->name))
         return false;
     uint32_t dependencies = 0;
     for (unsigned i = 0; i < info.needed_count; i++) {
         const char *name;
         int dependency;
-        if (!string_at(strings, info.strsz, info.needed[i], &name) ||
+        if (!elf_string_at(strings, info.strsz, info.needed[i], &name) ||
             !open_recursive(name, space, state, visiting, &dependency))
             return false;
         dependencies |= 1u << dependency;
     }
-    if (!link_relocations(ph, header->phnum, space, library->base,
+    if (!elf_link_relocations(ph, header->phnum, space, library->base,
                           &info, state, slot) ||
-        !append_initializers(ph, header->phnum, space, library->base,
+        !elf_append_initializers(ph, header->phnum, space, library->base,
                              &info, state) ||
-        !append_finalizers(ph, header->phnum, space, library->base,
+        !elf_append_finalizers(ph, header->phnum, space, library->base,
                            &info, slot, state))
         return false;
     state->dependencies[slot] = dependencies;
@@ -955,28 +259,28 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
         !mapped(space, dynamic->vaddr, dynamic->filesz, false))
         return false;
     dynamic_info_t info;
-    if (!read_dynamic(dynamic->vaddr, dynamic->filesz, &info) ||
+    if (!elf_read_dynamic(dynamic->vaddr, dynamic->filesz, &info) ||
         !info.needed_count || info.strsz > 4096 || !info.strsz ||
         !info.strtab || !info.symtab || (!info.hash && !info.gnu_hash) ||
         info.syment != sizeof(symbol_t) ||
         !mapped(space, info.strtab, info.strsz, false) ||
-        !dynamic_range(0, info.symtab, sizeof(symbol_t)))
+        !elf_dynamic_range(0, info.symtab, sizeof(symbol_t)))
         return false;
     uint32_t symbol_count = 0;
-    if (!dynamic_symbol_count(space, 0, &info, &symbol_count) ||
+    if (!elf_dynamic_symbol_count(space, 0, &info, &symbol_count) ||
         !mapped(space, info.symtab, symbol_count * sizeof(symbol_t), false))
         return false;
     const char *strings = (const char *)(uintptr_t)info.strtab;
     const symbol_t *symbols = (const symbol_t *)(uintptr_t)info.symtab;
     version_info_t versions;
-    if (!read_versions(&info, space, 0, symbols, symbol_count, &versions))
+    if (!elf_read_versions(&info, space, 0, symbols, symbol_count, &versions))
         return false;
     uint32_t loaded = 0;
     for (unsigned i = 0; i < info.needed_count; i++) {
         const char *name;
-        if (!string_at(strings, info.strsz, info.needed[i], &name))
+        if (!elf_string_at(strings, info.strsz, info.needed[i], &name))
             return false;
-        int handle = handle_index(state, dynlink_open(name, space, state));
+        int handle = elf_handle_index(state, dynlink_open(name, space, state));
         if (handle < 1 || (loaded & (1u << (handle - 1))))
             return false;
         state->needed_roots |= 1u << (handle - 1);
@@ -999,16 +303,16 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
         const char *name;
         if ((type != R_386_JUMP_SLOT && type != R_386_GLOB_DAT) ||
             !index || index >= symbol_count ||
-            !string_at(strings, info.strsz, symbols[index].name, &name) ||
-            !write_target(ph, header->phnum, space, 0,
+            !elf_string_at(strings, info.strsz, symbols[index].name, &name) ||
+            !elf_write_target(ph, header->phnum, space, 0,
                           relocations[i].offset))
             return false;
         uintptr_t target = 0;
         const char *filename = NULL;
-        const char *version = required_version(&versions, index, &filename);
+        const char *version = elf_required_version(&versions, index, &filename);
         for (unsigned j = 0; j < LIB_LIMIT; j++)
             if ((loaded & (1u << j)) &&
-                export_symbol(&libraries[j], space, name, &target, NULL, 0,
+                elf_export_symbol(&libraries[j], space, name, &target, NULL, 0,
                               version, filename))
                 break;
         if (!target)
@@ -1016,41 +320,4 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
         *(uint32_t *)(uintptr_t)relocations[i].offset = (uint32_t)target;
     }
     return true;
-}
-
-uintptr_t dynlink_next_initializer(dynlink_state_t *state)
-{
-    if (!state || state->next_initializer >= state->initializer_count)
-        return 0;
-    return state->initializers[state->next_initializer++];
-}
-
-uintptr_t dynlink_next_finalizer(dynlink_state_t *state)
-{
-    if (!state)
-        return 0;
-    while (state->finalizer_count) {
-        dynlink_finalizer_t entry =
-            state->finalizers[--state->finalizer_count];
-        if (entry.address && (state->mask & (1u << entry.slot)))
-            return entry.address;
-    }
-    return 0;
-}
-
-uintptr_t dynlink_symbol(int handle, const char *name,
-                         const user_space_t *space,
-                         const dynlink_state_t *state,
-                         const char *version)
-{
-    if (!name || !space || !state ||
-        (handle = handle_index(state, handle)) < 1 ||
-        !(state->mask & (1u << (handle - 1))) ||
-        !state->opens[handle - 1])
-        return 0;
-    uintptr_t address = 0;
-    if (!export_symbol(&libraries[handle - 1], space, name, &address,
-                       state, (unsigned)(handle - 1), version, NULL))
-        return 0;
-    return address;
 }
