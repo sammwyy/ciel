@@ -42,6 +42,8 @@ static void collect_tracks(const char *requested)
     if (ciel_stat(requested, &entry) != 1 || entry.type != CIEL_DIRENT_DIR) {
         size_t len = filename(requested) - requested;
         directory[len > 1 ? len - 1 : 1] = '\0';
+        /* A signature match can have any name, even outside the first page. */
+        ciel_strlcpy(tracks[track_count++], filename(requested), sizeof(tracks[0]));
     }
     int dir = ciel_opendir(directory);
     while (dir >= 0 && track_count < 12 && ciel_readdir(dir, &entry) == 1) {
@@ -51,7 +53,7 @@ static void collect_tracks(const char *requested)
             ciel_path_join(directory, entry.name, current, sizeof(current)) < 0)
             continue;
         if (!strcmp(current, requested))
-            track_at = track_count;
+            continue;
         ciel_strlcpy(tracks[track_count++], entry.name, sizeof(tracks[0]));
     }
     if (dir >= 0)

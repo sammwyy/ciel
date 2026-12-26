@@ -8,3 +8,4 @@ summary=Version and credits
 exec=main.elf
 icon=system:info
 category=System
+single_instance=true

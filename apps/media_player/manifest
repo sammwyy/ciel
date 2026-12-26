@@ -8,6 +8,11 @@ summary=Play audio
 exec=main.elf
 icon=system:music
 category=Multimedia
+roles=media_player
+
+[files]
+extensions=wav,ogg
+mime=audio/wav,audio/ogg
 
 [commands]
 play=main.elf

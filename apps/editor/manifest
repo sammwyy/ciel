@@ -9,6 +9,16 @@ exec=main.elf
 icon=system:editor
 category=Accessories
 shortcut=1
+roles=text_editor
+single_instance=false
+
+[files]
+extensions=txt,md,log,conf,c,h
+mime=text/plain
 
 [commands]
 edit=main.elf
+
+[requires]
+system=1.0
+architecture=x86

@@ -12,10 +12,12 @@ typedef struct {
     char *storage;
     const char *id, *name, *version, *summary, *bundle;
     const char *exec, *category, *icon_name, *icon_resource;
+    const char *roles, *extensions, *mime;
+    int compatibility;
     char *icon_key;
     app_command_t *commands;
     uint32_t revision;
-    bool personal, shortcut, conflict;
+    bool personal, shortcut, conflict, single_instance;
 } app_entry_t;
 
 /* Indexed strings remain valid only until the next successful refresh. */
@@ -25,6 +27,9 @@ const app_entry_t *catalog_entries(size_t *count);
 const app_entry_t *catalog_find(const char *id);
 const app_entry_t *catalog_owner(const fs_node_t *node);
 fs_node_t *catalog_desktop(const app_entry_t *app);
+bool catalog_available(const app_entry_t *app);
+bool association_key(unsigned kind, char *key);
+bool association_contains(const char *list, const char *key);
 const fs_node_t *catalog_icon(const char *id);
 fs_node_t *command_resolve(fs_node_t *cwd, const char *command);
 const char *known_path(unsigned kind);

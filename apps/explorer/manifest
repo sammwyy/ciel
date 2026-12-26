@@ -9,3 +9,4 @@ exec=main.elf
 icon=system:folder
 category=System
 shortcut=1
+roles=file_manager

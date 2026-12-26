@@ -8,6 +8,11 @@ summary=View images
 exec=main.elf
 icon=system:image
 category=Multimedia
+roles=image_viewer
+
+[files]
+extensions=bmp,png,jpg,jpeg,webp
+mime=image/bmp,image/png,image/jpeg,image/webp
 
 [commands]
 view=main.elf

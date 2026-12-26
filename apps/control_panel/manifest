@@ -8,4 +8,5 @@ summary=Network, display, sound and keyboard
 exec=main.elf
 icon=system:settings
 category=System
+single_instance=true
 shortcut=1

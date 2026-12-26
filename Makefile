@@ -128,6 +128,8 @@ HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
                -DCIEL_HOST=1 -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include \
                $(addprefix -I,$(addsuffix /include,$(HOST_CODECS))) \
                -Itests/host -I$(BUILD)/generated $(HOST_SAN)
+$(BUILD)/kernel/fs/catalog.c.o: CFLAGS += -DCIEL_TARGET='"$(ARCH)"'
+HOST_CFLAGS += -DCIEL_TARGET='"$(ARCH)"'
 
 .PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
 

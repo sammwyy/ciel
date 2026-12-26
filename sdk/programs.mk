@@ -51,9 +51,16 @@ EXAMPLE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(EXAMPLES)))
 PROGRAMS := $(UTIL_ELFS) $(EXAMPLE_ELFS) $(PROBE_ELFS) $(APP_ELFS)
 SHARED_LIBS := $(MEDIA_LIBS) $(PROBE_LIBS)
 
-$(MANIFESTS): $(STAGE)/apps/%.app/manifest: apps/%/manifest
+$(MANIFESTS): $(STAGE)/apps/%.app/manifest: apps/%/manifest sdk/programs.mk
 	@mkdir -p $(@D)
-	cp $< $@
+	$(if $(BASE_FORMAT),sed -e 's/^extensions=.*/extensions=$(BASE_FORMAT)/' -e 's|^mime=.*|mime=$(BASE_MIME)|' $< > $@,cp $< $@)
+
+ifeq ($(PROFILE),minimal)
+$(STAGE)/apps/image_viewer.app/manifest: private BASE_FORMAT := bmp
+$(STAGE)/apps/image_viewer.app/manifest: private BASE_MIME := image/bmp
+$(STAGE)/apps/media_player.app/manifest: private BASE_FORMAT := wav
+$(STAGE)/apps/media_player.app/manifest: private BASE_MIME := audio/wav
+endif
 
 $(APP_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
 $(UTIL_ELFS): $(STAGE)/system/bin/%.elf: $(USER_OBJ)/system/coreutils/%.o

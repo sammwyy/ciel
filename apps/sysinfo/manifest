@@ -8,3 +8,4 @@ summary=Hardware and memory overview
 exec=main.elf
 icon=system:chip
 category=System
+single_instance=true

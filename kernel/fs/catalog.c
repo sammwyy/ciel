@@ -3,6 +3,7 @@
 #include <ciel/catalog.h>
 #include <ciel/elf.h>
 #include <ciel/heap.h>
+#include <ciel/kernel.h>
 #include <ciel/printf.h>
 #include <ciel/string.h>
 
@@ -55,28 +56,110 @@ static bool token(const char *s, bool id)
     return !start;
 }
 
-static bool member(fs_node_t *dir, const char *base, const char *path, bool elf)
+bool association_key(unsigned kind, char *key)
+{
+    if (kind < CIEL_ROLE || kind > CIEL_MIME || !*key || strlen(key) >= FS_NAME_MAX)
+        return false;
+    bool slash = false;
+    for (char *p = key; *p; p++) {
+        if (*p >= 'A' && *p <= 'Z')
+            *p += 'a' - 'A';
+        if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9'))
+            continue;
+        if (p == key || p[-1] == '/')
+            return false;
+        if (*p == '/' && kind == CIEL_MIME && !slash && p[1])
+            slash = true;
+        else if (!strchr(kind == CIEL_MIME ? "-_+." : "-_+", *p))
+            return false;
+    }
+    return kind != CIEL_MIME || slash;
+}
+
+bool association_contains(const char *list, const char *key)
+{
+    if (!key || !*key)
+        return false;
+    size_t n = strlen(key);
+    while (list) {
+        if (!strncmp(list, key, n) && (!list[n] || list[n] == ','))
+            return true;
+        list = strchr(list, ',');
+        if (list)
+            list++;
+    }
+    return false;
+}
+
+static bool normalize_list(unsigned kind, char *list)
+{
+    char *out = list;
+    for (char *p = list; p; ) {
+        char *end = strchr(p, ',');
+        if (end)
+            *end++ = 0;
+        if (kind == CIEL_EXTENSION && *p == '.')
+            p++;
+        if (!association_key(kind, p) || (out != list && association_contains(list, p)))
+            return false;
+        if (out != list)
+            *out++ = ',';
+        size_t n = strlen(p);
+        memmove(out, p, n + 1);
+        out += n;
+        p = end;
+    }
+    return true;
+}
+
+static bool version(const char *s, unsigned parts[3])
+{
+    for (unsigned i = 0; i < 3; i++) {
+        if (*s < '0' || *s > '9')
+            return false;
+        do {
+            unsigned digit = *s++ - '0';
+            if (parts[i] > (UINT32_MAX - digit) / 10)
+                return false;
+            parts[i] = parts[i] * 10 + digit;
+        } while (*s >= '0' && *s <= '9');
+        if (!*s)
+            return true;
+        if (*s++ != '.')
+            return false;
+    }
+    return false;
+}
+
+static int member(fs_node_t *dir, const char *base, const char *path, bool elf)
 {
     fs_node_t *file;
     size_t n = strlen(path);
-    return fs_relative_path(path) && strlen(base) + 1 + n < FS_PATH_MAX &&
-           (!elf || (n > 4 && !strcmp(path + n - 4, ".elf"))) &&
-           fs_resolve(dir, path, &file) == FS_OK && file->type == FS_FILE &&
+    if (!fs_relative_path(path) || strlen(base) + 1 + n >= FS_PATH_MAX ||
+        (elf && (n <= 4 || strcmp(path + n - 4, ".elf"))))
+        return 0;
+    fs_result_t result = fs_resolve(dir, path, &file);
+    if (result == FS_ERR_NOMEM)
+        return -1;
+    return result == FS_OK && file->type == FS_FILE &&
            file->size && (!elf || file->readonly || elf_executable(file));
 }
 
 /* 1 accepted, 0 invalid, -1 allocation failure (keep the old index). */
 static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
 {
-    fs_node_t *m = fs_child(dir, "manifest");
-    if (!m || m->type != FS_FILE || !m->size || m->size > 4096)
+    fs_node_t *m;
+    fs_result_t result = fs_resolve(dir, "manifest", &m);
+    if (result == FS_ERR_NOMEM)
+        return -1;
+    if (result || m->type != FS_FILE || !m->size || m->size > 4096)
         return 0;
     size_t len = strlen(base) + strlen(dir->name) + 2;
     char *text = app->storage = kmalloc(m->size + 1 + len);
     if (!text)
         return -1;
     if (!fs_read_at(m, 0, text, m->size))
-        return false;
+        return -1;
     text[m->size] = 0;
     char *bundle = text + m->size + 1;
     ksnprintf(bundle, len, "%s/%s", base, dir->name);
@@ -87,9 +170,10 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
             !(text[i] == '\r' && text[i + 1] == '\n'))
             return 0;
 
-    enum { APP = 1, DESKTOP = 2, COMMANDS = 4 };
+    enum { APP = 1, DESKTOP = 2, COMMANDS = 4, FILES = 8, REQUIRES = 16 };
     unsigned seen = 0, section = 0;
     const char *icon = NULL, *shortcut = NULL;
+    const char *single = NULL, *system = NULL, *arch = NULL;
     while (*text) {
         char *line = text;
         while (*text && *text != '\n')
@@ -104,6 +188,8 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
         if (*line == '[') {
             section = !strcmp(line, "[app]") ? APP :
                       !strcmp(line, "[desktop]") ? DESKTOP :
+                      !strcmp(line, "[files]") ? FILES :
+                      !strcmp(line, "[requires]") ? REQUIRES :
                       !strcmp(line, "[commands]") ? COMMANDS : 0;
             if (!section || (seen & section))
                 return 0;
@@ -115,8 +201,9 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
             return 0;
         *v++ = 0;
         if (section == COMMANDS) {
-            if (!token(line, false) || !member(dir, bundle, v, true))
-                return 0;
+            int valid = token(line, false) ? member(dir, bundle, v, true) : 0;
+            if (valid != 1)
+                return valid;
             for (app_command_t *c = app->commands; c; c = c->next)
                 if (!strcmp(c->name, line))
                     return 0;
@@ -138,8 +225,20 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
             if (!strcmp(line, "icon")) slot = &icon;
             if (!strcmp(line, "category")) slot = &app->category;
             if (!strcmp(line, "shortcut")) slot = &shortcut;
+            if (!strcmp(line, "single_instance")) slot = &single;
+            if (!strcmp(line, "roles")) slot = &app->roles;
+        } else if (section == FILES) {
+            if (!strcmp(line, "mime")) slot = &app->mime;
+            if (!strcmp(line, "extensions")) slot = &app->extensions;
+        } else if (section == REQUIRES) {
+            if (!strcmp(line, "system")) slot = &system;
+            if (!strcmp(line, "architecture")) slot = &arch;
         }
         if (!slot || *slot)
+            return 0;
+        if ((slot == &app->roles && !normalize_list(CIEL_ROLE, v)) ||
+            (slot == &app->extensions && !normalize_list(CIEL_EXTENSION, v)) ||
+            (slot == &app->mime && !normalize_list(CIEL_MIME, v)))
             return 0;
         *slot = v;
     }
@@ -150,8 +249,33 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
         ((seen & COMMANDS) && !app->commands) ||
         (!app->exec && !app->commands))
         return 0;
-    if ((seen & DESKTOP) && (!app->exec || !member(dir, bundle, app->exec, true)))
+    if (((seen & FILES) && (!app->exec || (!app->extensions && !app->mime))) ||
+        ((seen & REQUIRES) && !arch && !system) ||
+        (single && strcmp(single, "true") && strcmp(single, "false")))
         return 0;
+    if (seen & DESKTOP) {
+        int valid = app->exec ? member(dir, bundle, app->exec, true) : 0;
+        if (valid != 1)
+            return valid;
+    }
+    app->single_instance = single && !strcmp(single, "true");
+    if (system) {
+        unsigned need[3] = {0}, have[3] = {0};
+        if (!version(system, need) || !version(CIEL_VERSION, have))
+            return 0;
+        for (unsigned i = 0; i < 3; i++)
+            if (need[i] != have[i]) {
+                if (need[i] > have[i])
+                    app->compatibility = CIEL_APP_VERSION;
+                break;
+            }
+    }
+    if (arch) {
+        if (!token(arch, false))
+            return 0;
+        if (strcmp(arch, CIEL_TARGET))
+            app->compatibility = CIEL_APP_ARCH;
+    }
     if (shortcut && strcmp(shortcut, "1") && strcmp(shortcut, "0"))
         return 0;
     app->shortcut = shortcut && *shortcut == '1';
@@ -163,8 +287,9 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
             return 0;
         app->icon_name = icon + 7;
     } else if (icon) {
-        if (!member(dir, bundle, icon, false))
-            return 0;
+        int valid = member(dir, bundle, icon, false);
+        if (valid != 1)
+            return valid;
         app->icon_resource = icon;
         app->icon_key = kmalloc(strlen(app->id) + 2);
         if (!app->icon_key)
@@ -191,7 +316,10 @@ bool catalog_refresh(void)
     const char *roots[] = { "/apps", known_path(CIEL_PATH_USER_APPS) };
     for (unsigned r = 0; r < ARRAY_SIZE(roots); r++) {
         fs_node_t *root;
-        if (fs_resolve(fs_root(), roots[r], &root) != FS_OK)
+        fs_result_t result = fs_resolve(fs_root(), roots[r], &root);
+        if (result == FS_ERR_NOMEM)
+            goto fail;
+        if (result != FS_OK)
             continue;
         fs_iter_t it = {0};
         for (fs_node_t *item; (item = fs_next(root, &it)); ) {
@@ -322,7 +450,12 @@ static fs_node_t *executable(fs_node_t *dir, const char *path)
 
 fs_node_t *catalog_desktop(const app_entry_t *app)
 {
-    return app ? executable(installed(app), app->exec) : NULL;
+    return app && !app->compatibility ? executable(installed(app), app->exec) : NULL;
+}
+
+bool catalog_available(const app_entry_t *app)
+{
+    return app && !app->compatibility && app->exec && member_file(installed(app), app->exec);
 }
 
 const fs_node_t *catalog_icon(const char *id)
@@ -348,8 +481,11 @@ fs_node_t *command_resolve(fs_node_t *cwd, const char *name)
 {
     if (!name || !*name || strlen(name) >= FS_PATH_MAX)
         return NULL;
-    if (strchr(name, '/'))
-        return standalone(cwd, name);
+    if (strchr(name, '/')) {
+        fs_node_t *file = standalone(cwd, name);
+        const app_entry_t *owner = file ? catalog_owner(file) : NULL;
+        return owner && owner->compatibility ? NULL : file;
+    }
     if (!token(name, false))
         return NULL;
     const char *dirs[] = { "/system/bin", known_path(CIEL_PATH_USER_BIN) };
@@ -365,6 +501,8 @@ fs_node_t *command_resolve(fs_node_t *cwd, const char *name)
     const char *path = NULL;
     for (size_t i = 0; i < count; i++) {
         const app_entry_t *app = &entries[i];
+        if (app->compatibility)
+            continue;
         for (app_command_t *c = app->commands; c; c = c->next)
             if (!strcmp(c->name, name) &&
                 (!best || app->personal > best->personal ||
