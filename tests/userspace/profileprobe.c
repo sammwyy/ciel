@@ -58,5 +58,10 @@ int main(int argc, char **argv)
         ciel_command_resolve("edit", path, sizeof(path)) ||
         ciel_open_flags("/apps/write", CIEL_O_CREAT | CIEL_O_WRONLY) >= 0)
         return 4;
+    ciel_handler_t pref;
+    if ((init && ciel_set_default(CIEL_EXTENSION, "md", "org.ciel.editor")) ||
+        ciel_preference(0, &pref) != 1 || pref.kind != CIEL_EXTENSION ||
+        strcmp(pref.key, "md") || strcmp(pref.app.id, "org.ciel.editor"))
+        return 9;
     return ciel_sync() ? 5 : 0;
 }

@@ -77,7 +77,7 @@ int main(int argc, char **argv)
         return 3;
     pid = ciel_app_launch("org.ciel.about", NULL);
     if (pid <= 0 || ciel_app_launch("org.ciel.about", NULL) != CIEL_APP_ACTIVATED ||
-        ciel_app_launch("org.ciel.about", first) != CIEL_APP_UNSUPPORTED ||
+        ciel_app_launch("org.ciel.about", first) != CIEL_APP_REFUSED ||
         ciel_kill(pid) || ciel_wait(pid, NULL) != pid)
         return 4;
     int again = ciel_app_launch("org.ciel.about", NULL);

@@ -528,6 +528,9 @@ static void test_handlers(void)
     const char *doc = "/tmp/one two.v2.TxT";
     CHECK(fs_touch(fs_root(), doc, NULL) == FS_OK);
     ciel_handler_t h;
+    CHECK(handler_query(CIEL_DOCUMENT, doc, 0, NULL, &h) == 1 && !strcmp(h.app.id, "test.two"));
+    CHECK(handler_query(CIEL_DOCUMENT, doc, 1, NULL, &h) == 1 && !strcmp(h.app.id, "test.one"));
+    CHECK(handler_query(CIEL_DOCUMENT, doc, 2, NULL, &h) == 0);
     CHECK(handler_query(CIEL_DOCUMENT, doc, CIEL_DEFAULT_HANDLER, NULL, &h) == CIEL_APP_AMBIGUOUS);
     CHECK(handler_query(CIEL_DOCUMENT, doc, 0, "test.two", &h) == 1 &&
           !strcmp(h.key, "txt") && h.kind == CIEL_EXTENSION);
@@ -552,9 +555,12 @@ static void test_handlers(void)
     CHECK(handler_query(CIEL_DOCUMENT, doc, CIEL_DEFAULT_HANDLER, NULL, &h) == 1 &&
           !strcmp(h.app.id, "test.one"));
     fs_node_t *file;
-    CHECK(!fs_resolve(fs_root(), user, &file) && !memcmp(fs_data(file), other, strlen(other)));
+    char readback[64];
+    CHECK(!fs_resolve(fs_root(), user, &file) && fs_read_at(file, 0, readback, strlen(other)) &&
+          !memcmp(readback, other, strlen(other)));
     CHECK(!fs_resolve(fs_root(), "/config/defaults.conf", &file) &&
-          file->size == strlen(defaults) && !memcmp(fs_data(file), defaults, file->size));
+          file->size == strlen(defaults) && fs_read_at(file, 0, readback, file->size) &&
+          !memcmp(readback, defaults, file->size));
     fs_shutdown();
     CHECK(catalog_refresh());
 }

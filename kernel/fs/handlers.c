@@ -10,9 +10,7 @@
 
 #define CONFIG_LIMIT 8192
 static const char *const sections[] = { "", "[roles]", "[extensions]", "[mime]" };
-static const char *const config[] = {
-    CIEL_DEFAULT_HOME "/.config/defaults.conf", "/config/defaults.conf"
-};
+static const unsigned config[] = { CIEL_PATH_USER_CONFIG, CIEL_PATH_CONFIG };
 static const struct { const char *role, *id; } factory[] = {
     { "terminal", "org.ciel.terminal" }, { "file_manager", "org.ciel.explorer" },
     { "image_viewer", "org.ciel.image_viewer" }, { "media_player", "org.ciel.media_player" },
@@ -129,7 +127,9 @@ static bool accepts(const app_entry_t *app, const target_t *t)
 static char *read_config(unsigned scope)
 {
     fs_node_t *file;
-    fs_result_t result = fs_resolve(fs_root(), config[scope], &file);
+    char path[FS_PATH_MAX];
+    path_join(known_path(config[scope]), "defaults.conf", path, sizeof(path));
+    fs_result_t result = fs_resolve(fs_root(), path, &file);
     if (result == FS_ERR_NOENT)
         return kcalloc(1, 1);
     if (result || file->type != FS_FILE || file->size > CONFIG_LIMIT)
@@ -205,7 +205,8 @@ static const app_entry_t *preferred(const target_t *t)
             if (rank <= priority || strcmp(key, line.key))
                 continue;
             const app_entry_t *app = catalog_find(line.id);
-            if (accepts(app, t) && (line.kind != CIEL_ROLE || association_contains(app->roles, key))) {
+            if (accepts(app, t) && (!scope || !app->personal) &&
+                (line.kind != CIEL_ROLE || association_contains(app->roles, key))) {
                 best = app;
                 priority = rank;
             }
@@ -241,17 +242,21 @@ int handler_query(unsigned kind, const char *key, unsigned index,
     if (!choice) {
         size_t count;
         const app_entry_t *apps = catalog_entries(&count);
-        for (size_t i = 0; i < count; i++) {
-            if (!accepts(&apps[i], &t))
-                continue;
-            if (resolve) {
-                if (choice)
-                    return CIEL_APP_AMBIGUOUS;
-                choice = &apps[i];
-            } else if (!index--) {
-                choice = &apps[i];
-                break;
+        for (int personal = 1; personal >= 0; personal--) {
+            for (size_t i = 0; i < count; i++) {
+                if (apps[i].personal != personal || !accepts(&apps[i], &t))
+                    continue;
+                if (resolve) {
+                    if (choice)
+                        return CIEL_APP_AMBIGUOUS;
+                    choice = &apps[i];
+                } else if (!index--) {
+                    choice = &apps[i];
+                    break;
+                }
             }
+            if (choice && !resolve)
+                break;
         }
     }
     if (!choice)
@@ -325,8 +330,9 @@ int handler_set(unsigned kind, const char *key, const char *id)
     if (used > CONFIG_LIMIT)
         result = CIEL_APP_IO;
     else if (used != strlen(buf) || memcmp(buf, copy, used)) {
-        fs_node_t *file;
-        if (fs_touch(fs_root(), config[0], &file) || file->vnode.multiple_links ||
+        fs_node_t *file, *dir;
+        if (fs_mkdir_p(fs_root(), known_path(config[0]), &dir) ||
+            fs_touch(dir, "defaults.conf", &file) || file->vnode.multiple_links ||
             fs_write_at(file, 0, copy, used) || (file->size > used && fs_truncate(file, used)))
             result = CIEL_APP_IO;
     }

@@ -25,6 +25,8 @@ const char *known_path(unsigned kind)
         [CIEL_PATH_SHARED] = "/shared", [CIEL_PATH_VOLUMES] = "/volumes",
         [CIEL_PATH_USER_APPS] = CIEL_DEFAULT_HOME "/.apps",
         [CIEL_PATH_USER_BIN] = CIEL_DEFAULT_HOME "/.bin",
+        [CIEL_PATH_USER_CONFIG] = CIEL_DEFAULT_HOME "/.config",
+        [CIEL_PATH_CONFIG] = "/config",
     };
     return kind < ARRAY_SIZE(paths) ? paths[kind] : NULL;
 }

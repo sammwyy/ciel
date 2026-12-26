@@ -434,10 +434,10 @@ bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]
                 return false;
         } else {
             switch (kind) {
-            case CIEL_APP_CONFIG: base = CIEL_DEFAULT_HOME "/.config"; break;
+            case CIEL_APP_CONFIG: base = known_path(CIEL_PATH_USER_CONFIG); break;
             case CIEL_APP_DATA: base = CIEL_DEFAULT_HOME "/.data"; break;
             case CIEL_APP_CACHE: base = CIEL_DEFAULT_HOME "/.cache"; break;
-            case CIEL_APP_GLOBAL_CONFIG: base = "/config"; break;
+            case CIEL_APP_GLOBAL_CONFIG: base = known_path(CIEL_PATH_CONFIG); break;
             case CIEL_APP_GLOBAL_DATA: base = "/data"; break;
             default: return false;
             }
@@ -804,7 +804,7 @@ static int reactivate(process_t *p, const app_entry_t *app, const char *cwd,
     char *pending = NULL;
     if (argc > 1) {
         if (argc != 2 || (!app->extensions && !app->mime) || !argv[1] || !*argv[1])
-            return CIEL_APP_UNSUPPORTED;
+            return CIEL_APP_REFUSED;
         if (p->activation)
             return CIEL_APP_BUSY;
         char path[FS_PATH_MAX];
@@ -836,7 +836,7 @@ int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const 
     bool graphical = app && app->single_instance && catalog_desktop(app) == file;
     if (graphical) {
         if (argc > 1 && (argc != 2 || (!app->extensions && !app->mime)))
-            return CIEL_APP_UNSUPPORTED;
+            return CIEL_APP_REFUSED;
         fs_node_t *bundle;
         if (fs_resolve(fs_root(), app->bundle, &bundle))
             return CIEL_APP_FAILED;
@@ -867,7 +867,10 @@ int process_launch(const char *id, const char *cwd, const char *argument)
     if (!desktop_available())
         return CIEL_APP_NO_GUI;
     const char *argv[] = { app->id, argument };
-    int result = process_spawn(catalog_desktop(app), cwd, argument ? 2 : 1, argv);
+    fs_node_t *file = catalog_desktop(app);
+    if (!file)
+        return catalog_available(app) ? CIEL_APP_ELF : CIEL_APP_FAILED;
+    int result = process_spawn(file, cwd, argument ? 2 : 1, argv);
     return result == -1 ? CIEL_APP_FAILED : result;
 }
 

@@ -9,7 +9,8 @@ enum {
     CIEL_APP_INVALID = -1, CIEL_APP_UNSUPPORTED = -2, CIEL_APP_AMBIGUOUS = -3,
     CIEL_APP_ARCH = -4, CIEL_APP_VERSION = -5, CIEL_APP_NO_GUI = -6,
     CIEL_APP_FAILED = -7, CIEL_APP_BUSY = -8, CIEL_APP_IO = -9,
-    CIEL_APP_DEPENDENCY = -10, CIEL_APP_ACTIVATED = 0
+    CIEL_APP_DEPENDENCY = -10, CIEL_APP_REFUSED = -11, CIEL_APP_ELF = -12,
+    CIEL_APP_ACTIVATED = 0
 };
 
 enum { CIEL_ROLE = 1, CIEL_EXTENSION, CIEL_MIME, CIEL_DOCUMENT };
@@ -26,6 +27,8 @@ static inline const char *ciel_launch_error(int status)
     case CIEL_APP_UNSUPPORTED: return "No compatible application";
     case CIEL_APP_IO: return "Cannot access file or preferences";
     case CIEL_APP_DEPENDENCY: return "Missing shared library";
+    case CIEL_APP_REFUSED: return "Application cannot accept this request";
+    case CIEL_APP_ELF: return "Invalid or unreadable ELF executable";
     case CIEL_APP_BUSY: return "Application is busy or closing";
     case CIEL_APP_FAILED: return "Cannot launch: check memory, access and libraries";
     default: return "Invalid request or application not installed";
@@ -39,7 +42,7 @@ enum {
     CIEL_PATH_VOLUMES, CIEL_PATH_USER_APPS, CIEL_PATH_USER_BIN,
     CIEL_APP_ID, CIEL_APP_BUNDLE, CIEL_APP_CONFIG, CIEL_APP_DATA,
     CIEL_APP_CACHE, CIEL_APP_GLOBAL_CONFIG, CIEL_APP_GLOBAL_DATA,
-    CIEL_COMMAND_PATH, CIEL_PATH_CWD
+    CIEL_COMMAND_PATH, CIEL_PATH_CWD, CIEL_PATH_USER_CONFIG, CIEL_PATH_CONFIG
 };
 
 typedef struct {
