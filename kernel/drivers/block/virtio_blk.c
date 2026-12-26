@@ -32,7 +32,7 @@ typedef struct PACKED {
     uint16_t next;
 } virtio_desc_t;
 
-typedef struct PACKED {
+typedef struct {
     uint16_t flags;
     uint16_t index;
     uint16_t ring[];
@@ -43,11 +43,14 @@ typedef struct PACKED {
     uint32_t length;
 } virtio_used_elem_t;
 
-typedef struct PACKED {
+typedef struct {
     uint16_t flags;
-    volatile uint16_t index;
+    uint16_t index;
     virtio_used_elem_t ring[];
 } virtio_used_t;
+
+_Static_assert(sizeof(virtio_avail_t) == 4 && sizeof(virtio_used_t) == 4,
+               "legacy split ring headers");
 
 typedef struct PACKED {
     uint32_t type;
@@ -88,18 +91,27 @@ static void virtio_status(uint8_t status)
     outb((uint16_t)(state.io + 0x12), status);
 }
 
-static bool virtio_wait_used(uint16_t expected)
+/* Coherent x86 DMA: acquire/release order the aligned indices against
+ * ring and payload accesses. Only one chain (head zero) is in flight. */
+static bool virtio_wait_used(void)
 {
     for (uint32_t i = 0; i < VIRTIO_TIMEOUT; i++) {
-        if (state.used->index == expected)
+        uint16_t used = __atomic_load_n(&state.used->index, __ATOMIC_ACQUIRE);
+        if (used != state.last_used) {
+            if (used != (uint16_t)(state.last_used + 1) ||
+                state.used->ring[state.last_used % state.queue_size].index != 0)
+                return false;
+            state.last_used = used;
             return true;
+        }
+        __asm__ volatile("pause");
     }
     return false;
 }
 
 static bool virtio_request(bool write, uint64_t sector, void *buffer)
 {
-    if (!state.ready)
+    if (!state.ready || state.block.removed)
         return false;
 
     state.request->type = !buffer ? 4 : write ? 1 : 0;
@@ -122,20 +134,18 @@ static bool virtio_request(bool write, uint64_t sector, void *buffer)
     else if (write)
         memcpy(state.data, buffer, BLOCK_SECTOR_SIZE);
 
-    uint16_t next = state.avail->index;
+    uint16_t next = state.last_used;
     state.avail->ring[next % state.queue_size] = 0;
-    __asm__ volatile("" ::: "memory");
-    state.avail->index = (uint16_t)(next + 1);
-    __asm__ volatile("" ::: "memory");
+    __atomic_store_n(&state.avail->index, (uint16_t)(next + 1), __ATOMIC_RELEASE);
+    /* Publish the index before the port-I/O doorbell, even on pre-SSE PCs. */
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
     outw((uint16_t)(state.io + 0x10), 0);
 
-    uint16_t expected = state.last_used + 1;
-    if (!virtio_wait_used(expected)) {
+    if (!virtio_wait_used()) {
+        klog("[virt] timeout or invalid completion, taking %s offline\n", state.block.name);
         block_remove(&state.block);
         return false;
     }
-    state.last_used = expected;
-    __asm__ volatile("" ::: "memory");
     if (*state.status != 0)
         return false;
     if (!write && buffer)
@@ -195,7 +205,7 @@ static bool virtio_probe(kernel_device_t *device)
     virtio_status(VIRTIO_STATUS_ACK);
     virtio_status(VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER);
     uint32_t features = inl(state.io);
-    outl((uint16_t)(state.io + 0x04), features & (1u << 9));
+    outl((uint16_t)(state.io + 0x04), features & ((1u << 5) | (1u << 9)));
     outw((uint16_t)(state.io + 0x0E), 0);
     uint16_t queue_size = inw((uint16_t)(state.io + 0x0C));
     if (queue_size < 3 || queue_size > 1024 || (queue_size & (queue_size - 1)))
@@ -204,14 +214,17 @@ static bool virtio_probe(kernel_device_t *device)
      * the available and used rings must follow the full descriptor table. */
     state.queue_size = queue_size;
     size_t avail = queue_size * sizeof(virtio_desc_t);
-    size_t used = (avail + 6 + 2 * queue_size + 4095) & ~4095u;
+    /* Include the trailing event word in each ring's allocation. */
+    size_t used = ALIGN_UP(avail + sizeof(virtio_avail_t) +
+                           (queue_size + 1u) * sizeof(uint16_t), PAGE_SIZE);
 
     uint64_t capacity = (uint64_t)inl((uint16_t)(state.io + 0x14)) |
                         ((uint64_t)inl((uint16_t)(state.io + 0x18)) << 32);
     if (capacity == 0)
         return false;
 
-    if (!dma_alloc(&state.queue_dma, used + 6 + queue_size * sizeof(virtio_used_elem_t)))
+    if (!dma_alloc(&state.queue_dma, used + sizeof(virtio_used_t) +
+                   queue_size * sizeof(virtio_used_elem_t) + sizeof(uint16_t)))
         return false;
     if (!dma_alloc(&state.request_dma, VIRTIO_REQUEST_BYTES)) {
         dma_free(&state.queue_dma);
@@ -227,7 +240,7 @@ static bool virtio_probe(kernel_device_t *device)
     state.data = (uint8_t *)state.request_dma.virt + 64;
     state.status = (uint8_t *)state.request_dma.virt + 576;
 
-    outw((uint16_t)(state.io + 0x0E), 0);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
     outl((uint16_t)(state.io + 0x08), (uint32_t)(state.queue_dma.phys >> 12));
     state.block.sector_count = capacity;
     state.block.sector_size = BLOCK_SECTOR_SIZE;
@@ -241,7 +254,8 @@ static bool virtio_probe(kernel_device_t *device)
     state.ready = true;
     virtio_status(VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER |
                   VIRTIO_STATUS_DRIVER_OK);
-    klog("[virt] %s ready\n", state.block.name);
+    klog("[virt] %s ready: queue=%u sectors=%llu\n", state.block.name,
+         (unsigned)queue_size, (unsigned long long)capacity);
     return true;
 }
 

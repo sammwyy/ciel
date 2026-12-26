@@ -50,10 +50,9 @@ void pci_config_write32(uint8_t bus, uint8_t slot, uint8_t func, uint8_t offset,
 void pci_config_write16(uint8_t bus, uint8_t slot, uint8_t func,
                         uint8_t offset, uint16_t value)
 {
-    uint32_t old = pci_config_read32(bus, slot, func, offset);
-    uint32_t shift = (uint32_t)(offset & 2) * 8;
-    old = (old & ~(0xFFFFu << shift)) | ((uint32_t)value << shift);
-    pci_config_write32(bus, slot, func, offset, old);
+    /* Do not write back the adjacent PCI status bits (write-one-to-clear). */
+    outl(PCI_CONFIG_ADDRESS, config_address(bus, slot, func, offset));
+    outw(PCI_CONFIG_DATA + (offset & 2), value);
 }
 
 static bool read_device(uint8_t bus, uint8_t slot, uint8_t func,

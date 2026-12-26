@@ -66,6 +66,23 @@ def check_reads(iso, work):
         vm.stop()
         vm.cleanup()
     print("8 MiB: ring-3 FAT16/FAT32 cat and 12 MiB stream: OK")
+    # Reuse the same FAT16 bytes, without the IDE disk as a fallback. These
+    # sizes place the used ring on different pages of the legacy queue.
+    for size in (8, 1024):
+        vm = Ciel(iso, mem=8, verbose=False)
+        try:
+            vm.start(extra=("-boot", "d", "-drive",
+                            f"file={disks[0]},if=none,id=fat,format=raw,readonly=on",
+                            "-device", f"virtio-blk-pci,drive=fat,disable-modern=on,queue-size={size}"))
+            vm.select_boot_mode("text")
+            assert vm.wait_for_serial("[tty] text console ready"), vm.serial()
+            assert f"virtio0 ready: queue={size} " in vm.serial(), vm.serial()
+            log = vm.run_program("cat", args="/volumes/VOL16/VALUE.TXT")
+            assert "disk-16-payload" in log, log
+        finally:
+            vm.stop()
+            vm.cleanup()
+    print("8 MiB: FAT16 on legacy VirtIO queues of 8 and 1024 entries: OK")
 
 
 def check_root(work, build):
