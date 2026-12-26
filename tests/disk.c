@@ -25,6 +25,39 @@ static bool flush(block_device_t *d)
     return !fflush(d->private_data);
 }
 
+static void exercise(block_device_t *d)
+{
+    mount_t *m;
+    assert(!storage_probe(d, true, &m));
+    fs_node_t *dir, *node;
+    assert(!fs_mkdir(m->root, "Demo Folder", &dir));
+    assert(!fs_create(dir, "Original long file.txt", &node));
+    file_t *f;
+    assert(!file_open(node, CIEL_O_RDWR, &f));
+    uint8_t data[1024];
+    for (unsigned i = 0; i < 300; i++) {
+        memset(data, i, sizeof(data));
+        assert(file_write(f, data, sizeof(data)) == sizeof(data));
+    }
+    assert(!fs_rename(node, "Long shared name.txt"));
+    assert(file_seek(f, 1021) == 1021 && file_write(f, "changed", 7) == 7);
+    assert(!fs_truncate(node, 270 * 1024 + 123));
+    assert(file_seek(f, 270 * 1024) == 270 * 1024);
+    assert(file_read(f, data, sizeof(data)) == 123 && data[0] == (uint8_t)270);
+    file_close(f);
+    assert(!fs_create(dir, "Long shared name two.txt", &node));
+    assert(!fs_write(node, "other", 5));
+    assert(!fs_remove_node(node, false));
+    assert(!fs_mkdir(dir, "Empty", &node));
+    assert(!fs_remove_node(node, false));
+    assert(!storage_unmount(m));
+    assert(!storage_probe(d, false, &m));
+    assert(!fs_resolve(m->root, "Demo Folder/Long shared name.txt", &node));
+    assert(fs_read_at(node, 1021, data, 7) && !memcmp(data, "changed", 7));
+    assert(fs_write(node, "!", 1) == FS_ERR_ROFS);
+    assert(!storage_unmount(m));
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 4);
@@ -35,7 +68,9 @@ int main(int argc, char **argv)
         .private_data = f, .read = read_image, .write = write_image, .flush = flush };
     fs_init();
     fs_seal();
-    if (!strcmp(argv[3], "reject")) {
+    if (!strcmp(argv[3], "write")) {
+        exercise(&d);
+    } else if (!strcmp(argv[3], "reject")) {
         assert(!storage_mount_device(&d));
         assert(!fs_child_count(fs_child(fs_root(), "volumes")));
     } else {

@@ -33,4 +33,7 @@ static inline void put32(uint8_t *p, uint32_t v)
 
 fs_result_t fat_position(const fs_node_t *node, fs_cursor_t *c, uint64_t pos,
                          uint64_t *offset, bool grow);
+fs_result_t fat_allocate(mount_t *m, uint32_t previous, uint32_t *cluster);
+fs_result_t fat_free(mount_t *m, uint32_t first);
+fs_result_t fat_store(mount_t *m, uint64_t pos, const void *data, size_t size);
 #endif

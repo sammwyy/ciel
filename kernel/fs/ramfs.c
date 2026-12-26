@@ -1138,8 +1138,12 @@ fs_result_t fs_truncate(fs_node_t *node, uint64_t size)
     if (!fs_writable(node))
         return FS_ERR_ROFS;
     mount_t *m = node->vnode.mount;
-    if (m)
-        return m->fs->truncate ? m->fs->truncate(node, size) : FS_ERR_UNSUPPORTED;
+    if (m) {
+        fs_result_t r = m->fs->truncate ? m->fs->truncate(node, size) : FS_ERR_UNSUPPORTED;
+        if (!r)
+            node->revision = ++generation;
+        return r;
+    }
     if (size > SIZE_MAX)
         return FS_ERR_NOMEM;
     if (size > node->size)

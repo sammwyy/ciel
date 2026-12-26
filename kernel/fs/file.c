@@ -85,6 +85,10 @@ int file_read(file_t *file, void *data, size_t size)
         return 0;
     if (size > end - file->offset)
         size = end - file->offset;
+    if (file->revision != file->node->revision) {
+        file->cursor = (fs_cursor_t){0};
+        file->revision = file->node->revision;
+    }
     int n = fs_transfer(file->node, &file->cursor, file->offset, data, size, false);
     if (n > 0)
         file->offset += n;
@@ -98,7 +102,10 @@ int file_write(file_t *file, const void *data, size_t size)
     uint64_t pos = file->flags & CIEL_O_APPEND ? fs_size(file->node) : file->offset;
     if (pos > 0x7fffffffffffffffULL - size)
         return -1;
+    if (file->revision != file->node->revision)
+        file->cursor = (fs_cursor_t){0};
     int n = fs_transfer(file->node, &file->cursor, pos, (void *)data, size, true);
+    file->revision = file->node->revision;
     if (n > 0)
         file->offset = pos + n;
     return n;

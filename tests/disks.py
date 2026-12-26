@@ -68,3 +68,11 @@ with tempfile.TemporaryDirectory() as tmp:
     for size in (512, 4096):
         tables(Path(tmp), size)
     print("MBR, EBR, GPT recovery, CRC rejection and 4K sectors: OK")
+    for bits in ("16", "32"):
+        image = Path(tmp) / f"fat{bits}.img"
+        run("mkfs.fat", "-C", "-F", bits, image, "65536")
+        run(sys.argv[1], image, "512", "write")
+        run("fsck.fat", "-n", image)
+        result = subprocess.check_output(["mtype", "-i", image,
+                                          "::Demo Folder/Long shared name.txt"])
+        assert result[1021:1028] == b"changed" and len(result) == 270 * 1024 + 123

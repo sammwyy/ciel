@@ -58,6 +58,8 @@ typedef void (*fs_io_complete_fn)(fs_io_request_t *request, void *arg);
 struct fs_node {
     vnode_t vnode;
     uint64_t location; /* directory record, not file identity */
+    uint64_t dir_offset;
+    uint8_t long_slots;
     char alias[13];
     char            name[FS_NAME_MAX];
     fs_type_t       type;
@@ -105,6 +107,7 @@ typedef struct file {
     uint32_t flags, refs;
     fs_cursor_t cursor;
     fs_iter_t *directory;
+    uint32_t revision;
 } file_t;
 
 void fs_hold(fs_node_t *node);
