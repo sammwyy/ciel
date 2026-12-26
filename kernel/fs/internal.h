@@ -1,0 +1,24 @@
+#ifndef CIEL_VFS_INTERNAL_H
+#define CIEL_VFS_INTERNAL_H
+
+#include <ciel/fs.h>
+#include <ciel/storage.h>
+#include <ciel/string.h>
+
+uint32_t vfs_touch_generation(void);
+fs_node_t *vfs_node_alloc(const char *name, fs_type_t type);
+void vfs_node_free(fs_node_t *node);
+void vfs_node_link(fs_node_t *dir, fs_node_t *node);
+void vfs_node_unlink(fs_node_t *node);
+void vfs_node_free_tree(fs_node_t *node);
+void vfs_release_mounts(void);
+bool vfs_is_data_root(const fs_node_t *node);
+bool vfs_is_app_overlay(const fs_node_t *node);
+void vfs_modified(fs_node_t *node);
+const char *vfs_next_component(const char *p, char *out, size_t out_size,
+                                  bool *too_long);
+fs_result_t vfs_validate_name(const char *name);
+fs_result_t vfs_create_at(fs_node_t *cwd, const char *path, fs_type_t type,
+                             fs_node_t **out);
+
+#endif
