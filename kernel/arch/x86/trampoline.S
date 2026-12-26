@@ -4,7 +4,7 @@
  * Every core other than the boot processor starts executing here, in
  * 16-bit real mode, at CS:IP = (SIPI vector byte) << 8 : 0x0000. This
  * section is linked *and loaded* at a fixed low physical address (see
- * boot/linker.ld), so every address baked into it below is already
+ * kernel/arch/x86/linker.ld), so every address baked into it below is already
  * correct with no runtime relocation - including ap_gdt_ptr_copy, which
  * kernel/arch/x86/smp.c fills in with the boot processor's real (high,
  * ~1 MiB+) GDT base/limit before sending the SIPI: 16-bit real-mode

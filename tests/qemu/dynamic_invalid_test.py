@@ -168,7 +168,7 @@ def boot_variant(source, kernel, loader, mode, temp):
             output.addfile(member, io.BytesIO(data))
 
     image = temp / "ciel-boot.img"
-    subprocess.run(["python3", "boot/x86/build_image.py", str(kernel),
+    subprocess.run(["python3", "boot/bios/build_image.py", str(kernel),
                     str(archive_path), str(loader), str(image)], check=True)
     iso_tree = temp / "iso" / "boot"
     iso_tree.mkdir(parents=True)
@@ -235,7 +235,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--kernel", default="build/ciel.elf")
     parser.add_argument("--initrd", default="build/ramfs.tar")
-    parser.add_argument("--loader", default="boot/x86/loader.asm")
+    parser.add_argument("--loader", default="boot/bios/loader.asm")
     args = parser.parse_args()
     for mode in ("relocation", "dependency", "initializer", "hash", "tls",
                  "tls_import", "version", "version_missing", "version_need",

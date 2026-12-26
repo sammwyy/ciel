@@ -2,6 +2,7 @@
 CompileFlags:
   Add:
     - -Ikernel/include
+    - -Iboot/common/include
     - -Idesktop/include
     - -Ilibraries/image/include
     - -Ilibraries/audio/include

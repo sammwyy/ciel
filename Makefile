@@ -41,7 +41,7 @@ OBJCOPY   := objcopy
 # Each self-contained unit (kernel core, the desktop/window manager, and the
 # image/audio format libraries) owns its own public headers under its own
 # include/ciel/ tree, so pulling one out only means dropping its -I flag.
-INCLUDES := -Ikernel/include -Idesktop/include \
+INCLUDES := -Ikernel/include -Iboot/common/include -Idesktop/include \
             -Ilibraries/image/include -Ilibraries/audio/include
 
 # Freestanding 32-bit code: no libc, no SSE/MMX (we never save FPU state),
@@ -53,8 +53,8 @@ CFLAGS := -m32 -std=gnu11 -O2 -g \
           -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mgeneral-regs-only \
           -Wall -Wextra -Wno-unused-parameter -Wno-address-of-packed-member \
           $(INCLUDES)
-ASFLAGS := -m32 -g -Ikernel/include
-LDFLAGS := -m elf_i386 -T boot/linker.ld -nostdlib -z noexecstack \
+ASFLAGS := -m32 -g -Ikernel/include -Iboot/common/include
+LDFLAGS := -m elf_i386 -T kernel/arch/$(ARCH)/linker.ld -nostdlib -z noexecstack \
            --build-id=none -Map=$(MAP)
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 
@@ -91,7 +91,7 @@ HOST_SAN := $(shell echo 'int main(void){return 0;}' | \
               $(CC) -fsanitize=address,undefined -x c - -o /dev/null \
               >/dev/null 2>&1 && echo -fsanitize=address,undefined)
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
-               -DCIEL_HOST=1 -Ikernel/include -Ilibraries/audio/include \
+               -DCIEL_HOST=1 -Ikernel/include -Iboot/common/include -Ilibraries/audio/include \
                -Itests/host $(HOST_SAN)
 
 .PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
@@ -133,7 +133,7 @@ $(BUILD)/%.S.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -MMD -MP -c $< -o $@
 
-$(KERNEL): $(OBJS) boot/linker.ld
+$(KERNEL): $(OBJS) kernel/arch/$(ARCH)/linker.ld
 	@mkdir -p $(dir $@)
 	$(LD) $(LDFLAGS) -o $@ $(OBJS) $(LIBGCC)
 	@echo "  kernel: $$(stat -c%s $@) bytes"
@@ -194,8 +194,8 @@ $(RAMFS): userland-apps $(SAMPLE_BMP) $(SAMPLE_WAV) $(GUI_MANIFESTS)
 		media/demo.bmp media/demo.wav
 
 # --- BIOS El Torito ISO ------------------------------------------------
-$(BOOT_IMAGE): $(KERNEL) $(RAMFS) boot/x86/loader.asm boot/x86/build_image.py
-	python3 boot/x86/build_image.py $(KERNEL) $(RAMFS) boot/x86/loader.asm $@
+$(BOOT_IMAGE): $(KERNEL) $(RAMFS) boot/bios/loader.asm boot/bios/build_image.py
+	python3 boot/bios/build_image.py $(KERNEL) $(RAMFS) boot/bios/loader.asm $@
 
 $(ISO): $(BOOT_IMAGE)
 	@mkdir -p $(ISODIR)/boot
@@ -267,7 +267,7 @@ check: test $(ISO)
 	python3 tests/qemu/dynamic_link_test.py --iso $(ISO) --mem 8
 	python3 tests/qemu/dynamic_link_test.py --iso $(ISO) --mem 16
 	python3 tests/qemu/dynamic_invalid_test.py --kernel $(KERNEL) \
-		--initrd $(RAMFS) --loader boot/x86/loader.asm
+		--initrd $(RAMFS) --loader boot/bios/loader.asm
 	python3 tests/qemu/pcm_test.py --iso $(ISO) --mem 8
 	python3 tests/qemu/pcm_test.py --iso $(ISO) --mem 16
 
