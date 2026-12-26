@@ -14,7 +14,6 @@ void desktop_start(void)
 {
     wm_init();
     desktop_user_window_init();
-    apps_discover();
     shell_build_desktop();
     mouse_set_bounds(gfx_width(), gfx_height());
     compositor_present(true, true);

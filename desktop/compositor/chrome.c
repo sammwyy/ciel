@@ -78,8 +78,57 @@ static uint32_t icon_sample(const custom_icon_t *v, int size, int px, int py)
     return ((a / n) << 24) | ((r / a) << 16) | ((g / a) << 8) | (b / a);
 }
 
+/* Bundle icons are small square, uncompressed Windows BMPs. Sample
+ * directly from the validated file; no decoded image or user pointer lives
+ * across a catalog refresh. */
+typedef struct {
+    const uint8_t *pixels;
+    unsigned side, stride, bytes;
+} bundle_icon_t;
+
+static bool bundle_icon(const char *key, bundle_icon_t *icon)
+{
+    if (*key != '@')
+        return false;
+    const fs_node_t *file = catalog_icon(key + 1);
+    if (!file || !file->data || file->size < 54)
+        return false;
+    const uint8_t *data = file->data;
+    uint32_t offset, width, height, format, compression, header;
+    memcpy(&offset, data + 10, 4);
+    memcpy(&header, data + 14, 4);
+    memcpy(&width, data + 18, 4);
+    memcpy(&height, data + 22, 4);
+    memcpy(&format, data + 26, 4);
+    memcpy(&compression, data + 30, 4);
+    if (memcmp(data, "BM", 2) || header < 40 || offset < 54 || offset > file->size ||
+        !width || width > 64 || height != width || compression ||
+        (format != (24u << 16 | 1) && format != (32u << 16 | 1)))
+        return false;
+    unsigned bytes = format >> 19, stride = (width * bytes + 3) & ~3u;
+    if (stride * height > file->size - offset)
+        return false;
+    *icon = (bundle_icon_t){ data + offset, width, stride, bytes };
+    return true;
+}
+
+static uint32_t sample_bundle(const bundle_icon_t *icon, int size, int x, int y)
+{
+    const uint8_t *p = icon->pixels +
+        (icon->side - 1 - y * icon->side / size) * icon->stride +
+        x * icon->side / size * icon->bytes;
+    return 0xff000000u | (p[2] << 16) | (p[1] << 8) | p[0];
+}
+
 bool icon_render(const char *name, int size, uint32_t *out)
 {
+    bundle_icon_t icon;
+    if (name && size > 0 && bundle_icon(name, &icon)) {
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+                out[y * size + x] = sample_bundle(&icon, size, x, y);
+        return true;
+    }
     int drawn;
     const custom_icon_t *v;
     if (!name || size <= 0 || !(v = icon_pick(name, size, &drawn)))
@@ -95,10 +144,12 @@ bool icon_render(const char *name, int size, uint32_t *out)
 
 bool widget_icon_name(int x, int y, int size, const char *name)
 {
-    int drawn;
-    const custom_icon_t *v;
-    if (!name || size <= 0 || !gfx_active() ||
-        !(v = icon_pick(name, size, &drawn)))
+    if (!name || size <= 0 || !gfx_active())
+        return false;
+    int drawn = size;
+    bundle_icon_t icon;
+    const custom_icon_t *v = icon_pick(name, size, &drawn);
+    if (!v && !bundle_icon(name, &icon))
         return false;
     x += (size - drawn) / 2;
     y += (size - drawn) / 2;
@@ -110,7 +161,8 @@ bool widget_icon_name(int x, int y, int size, const char *name)
     for (int py = area.y; py < area.y + area.h; py++) {
         uint32_t *row = fb->back + (size_t)py * fb->width;
         for (int px = area.x; px < area.x + area.w; px++) {
-            uint32_t s = icon_sample(v, drawn, px - x, py - y);
+            uint32_t s = v ? icon_sample(v, drawn, px - x, py - y) :
+                             sample_bundle(&icon, drawn, px - x, py - y);
             uint32_t alpha = s >> 24;
             if (alpha == 255) {
                 row[px] = s & 0x00ffffffu;

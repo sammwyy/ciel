@@ -3,6 +3,7 @@
 
 #include <ciel/kernel.h>
 #include <ciel/arch.h>
+#include <ciel/fs.h>
 #include <ciel/input.h>
 #include <ciel/types.h>
 #include <uapi/ciel/desktop.h>
@@ -25,17 +26,17 @@ typedef struct {
     int status;
     uint32_t pages;     /* user pages currently mapped */
     uint32_t cpu_ticks; /* PIT ticks spent running, at TIMER_HZ */
-    char path[64];      /* argv[0] at spawn */
+    const char *executable, *app_id;
 } process_info_t;
 
-int process_spawn(const void *image, size_t length, int argc,
+int process_spawn(fs_node_t *file, int argc,
                   const char *const argv[]);
 uint32_t process_current_pid(void);
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame);
 void process_schedule(void);
 size_t process_list(process_info_t *out, size_t capacity);
-/* argv[0] of a live process, or NULL. */
-const char *process_path(uint32_t pid);
+const char *process_app_id(uint32_t pid);
+bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]);
 /* Milliseconds of CPU time consumed by processes that have exited. */
 uint32_t process_retired_ms(void);
 bool process_kill(uint32_t pid);

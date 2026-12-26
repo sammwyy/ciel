@@ -3,6 +3,7 @@
 
 #define CIEL_PATH_MAX 512
 #define CIEL_NAME_MAX 64
+#define CIEL_ICON_KEY_MAX (CIEL_NAME_MAX + 1)
 
 enum {
     CIEL_PATH_HOME, CIEL_PATH_DESKTOP, CIEL_PATH_DOCUMENTS,
@@ -17,7 +18,7 @@ enum {
 typedef struct {
     char id[CIEL_NAME_MAX];
     char name[CIEL_NAME_MAX];
-    char icon[CIEL_NAME_MAX];
+    char icon[CIEL_ICON_KEY_MAX];
     char version[32];
     unsigned graphical, personal;
 } ciel_app_info_t;

@@ -59,6 +59,13 @@
 #define CIEL_SYS_TERMINATE 50u
 /* loadinfo: EBX ciel_load_info_t. */
 #define CIEL_SYS_LOADINFO 51u
+/* location: kind, optional relative string, output buffer, capacity. */
+#define CIEL_SYS_LOCATION 52u
+/* app_info: ID or absolute bundle path, length, ciel_app_info_t. */
+#define CIEL_SYS_APP_INFO 53u
+#define CIEL_SYS_APP_REFRESH 54u
+/* Same arguments as spawn, with a permanent app ID instead of a path. */
+#define CIEL_SYS_APP_LAUNCH 55u
 
 #define CIEL_CLIPBOARD_MAX 2048u
 #define CIEL_CLIPBOARD_TEXT 1u

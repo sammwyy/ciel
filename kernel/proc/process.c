@@ -1,4 +1,5 @@
 #include <ciel/arch.h>
+#include <ciel/catalog.h>
 #include <ciel/dynlink.h>
 #include <ciel/elf.h>
 #include <ciel/fs.h>
@@ -7,6 +8,7 @@
 #include <ciel/kernel.h>
 #include <ciel/lapic.h>
 #include <ciel/mm.h>
+#include <ciel/printf.h>
 #include <ciel/process.h>
 #include <ciel/smp.h>
 #include <ciel/string.h>
@@ -61,7 +63,8 @@ typedef struct {
     char input[PROCESS_INPUT_SIZE];
     unsigned input_head, input_tail;
     uint32_t cpu_ticks;
-    char path[64];
+    char executable[FS_NAME_MAX], app_id[FS_NAME_MAX];
+    fs_node_t *bundle;
 } process_t;
 
 static process_t *running;
@@ -329,21 +332,62 @@ size_t process_list(process_info_t *out, size_t capacity)
                 .pages = p->state == PROCESS_EXITED ? 0 :
                          (uint32_t)user_space_pages(&p->space),
                 .cpu_ticks = p->cpu_ticks,
+                .executable = p->executable, .app_id = p->app_id,
             };
-            strlcpy(out[count].path, p->path, sizeof(out[count].path));
         }
         count++;
     }
     return count;
 }
 
-const char *process_path(uint32_t pid)
+const char *process_app_id(uint32_t pid)
 {
     for (size_t i = 0; pid && i < PROCESS_MAX; i++)
         if (processes[i].pid == pid && processes[i].state != PROCESS_UNUSED &&
             processes[i].state != PROCESS_EXITED)
-            return processes[i].path;
+            return processes[i].app_id;
     return NULL;
+}
+
+bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX])
+{
+    if (kind == CIEL_COMMAND_PATH)
+        return fs_path(command_resolve(fs_root(), relative), out, FS_PATH_MAX) != 0;
+    if (relative && !fs_relative_path(relative))
+        return false;
+    const char *base = known_path(kind);
+    if (!base) {
+        if (!running || !running->bundle)
+            return false;
+        if (kind == CIEL_APP_ID)
+            return !relative && strlcpy(out, running->app_id, FS_PATH_MAX) < FS_PATH_MAX;
+        if (kind == CIEL_APP_BUNDLE) {
+            if (!fs_path(running->bundle, out, FS_PATH_MAX))
+                return false;
+        } else {
+            switch (kind) {
+            case CIEL_APP_CONFIG: base = CIEL_DEFAULT_HOME "/.config"; break;
+            case CIEL_APP_DATA: base = CIEL_DEFAULT_HOME "/.data"; break;
+            case CIEL_APP_CACHE: base = CIEL_DEFAULT_HOME "/.cache"; break;
+            case CIEL_APP_GLOBAL_CONFIG: base = "/config"; break;
+            case CIEL_APP_GLOBAL_DATA: base = "/data"; break;
+            default: return false;
+            }
+            if (ksnprintf(out, FS_PATH_MAX, "%s/apps/%s", base, running->app_id)
+                    >= FS_PATH_MAX || fs_mkdir_p(fs_root(), out, NULL) != FS_OK)
+                return false;
+        }
+    } else {
+        strlcpy(out, base, FS_PATH_MAX);
+    }
+    if (relative) {
+        size_t used = strlen(out);
+        if (used + 1 + strlen(relative) >= FS_PATH_MAX)
+            return false;
+        out[used++] = '/';
+        strcpy(out + used, relative);
+    }
+    return true;
 }
 
 int process_file_open(const char *path, uint32_t flags)
@@ -554,7 +598,7 @@ static bool prepare_user_stack(int argc, const char *const argv[],
         if (!argv[i])
             return false;
         size_t length = strlen(argv[i]);
-        if (length > 255 ||
+        if (length >= FS_PATH_MAX ||
             top < USER_STACK_TOP - 4096 + length + 1 + 128)
             return false;
         top -= length + 1;
@@ -586,6 +630,9 @@ static void release_process(process_t *p)
     for (size_t i = 3; i < ARRAY_SIZE(p->files); i++)
         kfree(p->files[i].path);
     user_space_destroy(&p->space);
+    dynlink_release(&p->libraries);
+    if (p->bundle)
+        p->bundle->pins--;
     pmm_free_contig(p->kernel_stack, PROCESS_KERNEL_STACK_FRAMES);
     p->kernel_stack = NULL;
 }
@@ -613,14 +660,10 @@ static void complete_process(process_t *p)
     desktop_user_window_child_exit(p->parent_pid, p->pid, p->status);
 }
 
-int process_spawn(const void *image, size_t length, int argc,
-                  const char *const argv[])
+static int spawn_image(fs_node_t *file, const void *image, int argc,
+                       const char *const argv[])
 {
-    if (!image || !length || length > 256 * 1024 ||
-        argc < 1 || argc > 16 || !argv || thread_current() ||
-        lapic_id() != smp_bsp_apic_id())
-        return -1;
-
+    size_t length = file->size;
     process_t *parent = running;
     process_t *p = NULL;
     for (size_t i = 0; i < PROCESS_MAX; i++)
@@ -644,9 +687,20 @@ int process_spawn(const void *image, size_t length, int argc,
         return -1;
     if (!user_space_init(&p->space) ||
         !user_space_map(&p->space, USER_STACK_TOP - 4096) ||
+        !user_space_map(&p->space, USER_STACK_TOP - 8192) ||
         !user_space_map(&p->space, USER_TLS_BASE)) {
         release_process(p);
         return -1;
+    }
+    strlcpy(p->executable, file->name, sizeof(p->executable));
+    const app_entry_t *app = catalog_owner(file);
+    if (app) {
+        strlcpy(p->app_id, app->id, sizeof(p->app_id));
+        fs_resolve(fs_root(), app->bundle, &p->bundle);
+        p->bundle->pins++;
+        p->libraries.private_lib = fs_child(p->bundle, "lib");
+    } else if (file->parent == fs_child(fs_root(), "tests") && file->parent->readonly) {
+        p->libraries.private_lib = fs_child(file->parent, "lib");
     }
     bool tls_interrupts = irq_save();
     user_space_activate(&p->space);
@@ -677,7 +731,6 @@ int process_spawn(const void *image, size_t length, int argc,
     }
     p->entry = (uintptr_t)entry;
     p->parent_pid = parent ? parent->pid : 0;
-    strlcpy(p->path, argv[0], sizeof(p->path));
     do {
         p->pid = next_pid;
         next_pid = next_pid == INT32_MAX ? 1 : next_pid + 1;
@@ -685,6 +738,22 @@ int process_spawn(const void *image, size_t length, int argc,
     p->state = PROCESS_READY;
     klog("[proc] spawned pid %u\n", p->pid);
     return (int)p->pid;
+}
+
+int process_spawn(fs_node_t *file, int argc, const char *const argv[])
+{
+    if (!file || file->type != FS_FILE || !file->size || file->size > 256 * 1024 ||
+        argc < 1 || argc > 16 || !argv || thread_current() ||
+        lapic_id() != smp_bsp_apic_id())
+        return -1;
+    if (file->data)
+        return spawn_image(file, file->data, argc, argv);
+    void *image = kmalloc(file->size);
+    int pid = -1;
+    if (image && fs_read_at(file, 0, image, file->size))
+        pid = spawn_image(file, image, argc, argv);
+    kfree(image);
+    return pid;
 }
 
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)

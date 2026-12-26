@@ -21,6 +21,13 @@ int ciel_read(int fd, void *buffer, unsigned length);
 /* Absolute SEEK_SET on an open read-only file descriptor. */
 int ciel_seek(int fd, unsigned offset);
 int ciel_write(int fd, const void *buffer, unsigned length);
+/* Optional relative member; app state directories are created on demand. */
+int ciel_path(unsigned kind, const char *relative, char *out, unsigned capacity);
+int ciel_app_info(const char *id_or_bundle, ciel_app_info_t *info);
+int ciel_app_refresh(void);
+int ciel_app_launch(const char *id, const char *argument);
+int ciel_command_resolve(const char *command, char *out, unsigned capacity);
+/* Accepts a command name or an explicit executable path. */
 int ciel_spawn(const char *path, unsigned argc, const char *const argv[]);
 int ciel_wait(int pid, int *status);
 int ciel_getpid(void);

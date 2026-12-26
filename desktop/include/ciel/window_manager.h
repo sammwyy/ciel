@@ -2,6 +2,7 @@
 #ifndef CIEL_WINDOW_MANAGER_H
 #define CIEL_WINDOW_MANAGER_H
 
+#include <ciel/catalog.h>
 #include <ciel/gfx.h>
 #include <ciel/input.h>
 #include <ciel/kernel.h>
@@ -185,20 +186,6 @@ void widget_text_centered(rect_t r, const char *text, color_t color);
 
 /* Applications */
 
-typedef struct {
-    const char *name;
-    const char *summary;
-    const char *category;
-    const char *path; /* userspace ELF pathname, never a kernel entry point */
-    const char *icon_name; /* resources/icons name, preferred over icon */
-    icon_t      icon;
-    bool        desktop;   /* manifest asks for a desktop shortcut */
-} app_entry_t;
-
-const app_entry_t *apps_registry(size_t *count);
-/* The registered application whose executable is `path`, or NULL. */
-const app_entry_t *apps_find_path(const char *path);
-void apps_discover(void);
 void app_icon_draw(int x, int y, int size, const app_entry_t *app);
 
 typedef enum {

@@ -11,7 +11,7 @@
 #define ICON_SLOTS 24u
 
 typedef struct {
-    char name[24];
+    char name[CIEL_ICON_KEY_MAX];
     unsigned size, offset;
     bool missing;
 } icon_slot_t;
@@ -23,7 +23,7 @@ static unsigned slot_count;
 
 static const icon_slot_t *icon_lookup(const char *name, unsigned size)
 {
-    for (unsigned i = 0; i < slot_count; i++)
+    for (unsigned i = 0; name[0] != '@' && i < slot_count; i++)
         if (slots[i].size == size && strcmp(slots[i].name, name) == 0)
             return &slots[i];
     if (strlen(name) >= sizeof(slots[0].name))

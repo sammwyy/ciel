@@ -14,6 +14,7 @@
 typedef struct {
     uint32_t pid;
     window_t *window;
+    char icon[CIEL_ICON_KEY_MAX];
     char cells[CIEL_GUI_TEXT_SIZE];
     size_t columns, rows;
     ciel_gui_event_t events[GUI_QUEUE];
@@ -207,8 +208,9 @@ int desktop_user_window_open(uint32_t pid, const char *title, int width, int hei
     }
     client->window = window;
     window->priv = client;
-    const app_entry_t *app = apps_find_path(process_path(pid));
-    window->icon_name = app && app->icon_name ? app->icon_name : "app";
+    const app_entry_t *app = catalog_find(process_app_id(pid));
+    strlcpy(client->icon, app ? app->icon_name : "app", sizeof(client->icon));
+    window->icon_name = client->icon;
     wm_invalidate(window);
     return 1;
 }

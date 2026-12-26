@@ -35,6 +35,7 @@ static void dispose(app_entry_t *app)
         kfree(cmd);
     }
     kfree(app->storage);
+    kfree(app->icon_key);
 }
 
 static bool token(const char *s, bool id)
@@ -163,6 +164,12 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
         if (!member(dir, bundle, icon, false))
             return 0;
         app->icon_resource = icon;
+        app->icon_key = kmalloc(strlen(app->id) + 2);
+        if (!app->icon_key)
+            return -1;
+        app->icon_key[0] = '@';
+        strcpy(app->icon_key + 1, app->id);
+        app->icon_name = app->icon_key;
     }
     return 1;
 }
@@ -301,6 +308,12 @@ static fs_node_t *executable(fs_node_t *dir, const char *path)
 fs_node_t *catalog_desktop(const app_entry_t *app)
 {
     return app ? executable(installed(app), app->exec) : NULL;
+}
+
+const fs_node_t *catalog_icon(const char *id)
+{
+    const app_entry_t *app = catalog_find(id);
+    return app ? executable(installed(app), app->icon_resource) : NULL;
 }
 
 static fs_node_t *standalone(fs_node_t *dir, const char *name)

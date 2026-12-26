@@ -13,8 +13,8 @@
 
 typedef struct {
     ciel_process_info_t info;
-    char name[32];
-    char icon[20];
+    char name[CIEL_NAME_MAX];
+    char icon[CIEL_ICON_KEY_MAX];
     unsigned cpu_percent;
 } row_t;
 
@@ -29,12 +29,8 @@ static unsigned history_count;
 static ciel_load_info_t load, last_load;
 static char status_line[64];
 
-/* Previous sample per PID: turns CPU totals into a percentage and avoids
- * rereading the app manifest every second. */
 static struct {
     uint32_t pid, cpu_ms;
-    char name[32];
-    char icon[20];
 } previous[MAX_ROWS];
 
 static void append(char *out, size_t size, const char *text)
@@ -63,49 +59,15 @@ static void format_kib(char *out, size_t size, uint32_t kib)
     }
 }
 
-/* "/apps/gui/image_viewer.elf" -> the manifest's name= and icon=, else
- * "image_viewer" with the generic application icon. */
-static void describe(const char *path, char *out, size_t size, char *icon,
-                     size_t icon_size)
+static void describe(row_t *row)
 {
-    ciel_strlcpy(icon, "app", icon_size);
-    const char *base = path;
-    for (const char *c = path; *c; c++)
-        if (*c == '/')
-            base = c + 1;
-    ciel_strlcpy(out, base[0] ? base : "?", size);
-    size_t length = strlen(out);
-    if (length > 4 && strcmp(out + length - 4, ".elf") == 0)
-        out[length - 4] = '\0';
-
-    char manifest[80];
-    ciel_strlcpy(manifest, path, sizeof(manifest));
-    length = strlen(manifest);
-    if (length <= 4 || strcmp(manifest + length - 4, ".elf") != 0)
-        return;
-    ciel_strlcpy(manifest + length - 4, ".app", sizeof(manifest) - length + 4);
-    int fd = ciel_open(manifest);
-    if (fd < 0)
-        return;
-    char text[256];
-    int got = ciel_read(fd, text, sizeof(text) - 1);
-    ciel_close(fd);
-    if (got <= 0)
-        return;
-    text[got] = '\0';
-    for (char *line = text; *line;) {
-        char *end = line;
-        while (*end && *end != '\n')
-            end++;
-        char saved = *end;
-        *end = '\0';
-        if (strncmp(line, "name=", 5) == 0 && line[5])
-            ciel_strlcpy(out, line + 5, size);
-        else if (strncmp(line, "icon=", 5) == 0 && line[5])
-            ciel_strlcpy(icon, line + 5, icon_size);
-        if (!saved)
-            break;
-        line = end + 1;
+    ciel_app_info_t app;
+    if (row->info.app_id[0] && ciel_app_info(row->info.app_id, &app) == 0) {
+        ciel_strlcpy(row->name, app.name, sizeof(row->name));
+        ciel_strlcpy(row->icon, app.icon, sizeof(row->icon));
+    } else {
+        ciel_strlcpy(row->name, row->info.executable, sizeof(row->name));
+        ciel_strlcpy(row->icon, "app", sizeof(row->icon));
     }
 }
 
@@ -142,29 +104,19 @@ static void sample(void)
         row_t *row = &rows[row_count++];
         row->info = info;
         row->cpu_percent = 0;
-        row->name[0] = '\0';
+        describe(row);
         for (unsigned p = 0; p < MAX_ROWS; p++)
             if (previous[p].pid == info.pid) {
                 uint32_t used = info.cpu_ms - previous[p].cpu_ms;
                 if (elapsed)
                     row->cpu_percent = used >= elapsed ? 100 :
                                        used * 100 / elapsed;
-                ciel_strlcpy(row->name, previous[p].name, sizeof(row->name));
-                ciel_strlcpy(row->icon, previous[p].icon, sizeof(row->icon));
+                break;
             }
-        if (!row->name[0])
-            describe(info.path, row->name, sizeof(row->name), row->icon,
-                     sizeof(row->icon));
     }
     for (unsigned p = 0; p < MAX_ROWS; p++) {
         previous[p].pid = p < row_count ? rows[p].info.pid : 0;
         previous[p].cpu_ms = p < row_count ? rows[p].info.cpu_ms : 0;
-        if (p < row_count) {
-            ciel_strlcpy(previous[p].name, rows[p].name,
-                          sizeof(previous[p].name));
-            ciel_strlcpy(previous[p].icon, rows[p].icon,
-                          sizeof(previous[p].icon));
-        }
     }
 
     selected = -1;

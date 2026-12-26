@@ -2,6 +2,7 @@
 #define CIEL_UAPI_DESKTOP_H
 
 #include <stdint.h>
+#include "apps.h"
 
 /* Version 1: process-owned window handles and copied text-cell frames.
  * Version 2: bounded tiled XRGB8888 surfaces and the system color theme.
@@ -111,7 +112,7 @@ typedef struct {
     int32_t status;   /* exit status once EXITED */
     uint32_t pages;   /* mapped 4 KiB user pages */
     uint32_t cpu_ms;  /* time spent running */
-    char path[64];
+    char executable[CIEL_NAME_MAX], app_id[CIEL_NAME_MAX];
 } ciel_process_info_t;
 
 /* Memory and CPU counters; *_ms values are monotonic since boot. */

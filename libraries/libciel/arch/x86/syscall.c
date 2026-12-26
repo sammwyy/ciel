@@ -24,9 +24,36 @@ static unsigned path_length(const char *path)
     if (!path)
         return 0;
     unsigned length = 0;
-    while (length < 512 && path[length])
+    while (length < CIEL_PATH_MAX && path[length])
         length++;
-    return length == 512 ? 0 : length;
+    return length == CIEL_PATH_MAX ? 0 : length;
+}
+
+int ciel_path(unsigned kind, const char *relative, char *out, unsigned capacity)
+{
+    return invoke4(CIEL_SYS_LOCATION, kind, (unsigned)relative, (unsigned)out, capacity);
+}
+
+int ciel_app_info(const char *key, ciel_app_info_t *info)
+{
+    return invoke(CIEL_SYS_APP_INFO, (unsigned)key, path_length(key), (unsigned)info);
+}
+
+int ciel_app_refresh(void)
+{
+    return invoke(CIEL_SYS_APP_REFRESH, 0, 0, 0);
+}
+
+int ciel_app_launch(const char *id, const char *argument)
+{
+    const char *argv[] = { id, argument };
+    return invoke4(CIEL_SYS_APP_LAUNCH, (unsigned)id, path_length(id),
+                   argument ? 2 : 1, (unsigned)argv);
+}
+
+int ciel_command_resolve(const char *command, char *out, unsigned capacity)
+{
+    return ciel_path(CIEL_COMMAND_PATH, command, out, capacity);
 }
 
 int ciel_open(const char *path)

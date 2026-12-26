@@ -1,5 +1,6 @@
 #include <ciel/arch.h>
 #include <ciel/audio.h>
+#include <ciel/catalog.h>
 #include <ciel/console.h>
 #include <ciel/fs.h>
 #include <ciel/gfx.h>
@@ -39,16 +40,59 @@ static bool copy_user_path(uintptr_t address, size_t length,
     return true;
 }
 
-static bool copy_user_symbol(uintptr_t address, char value[64])
+static bool copy_string(uintptr_t address, char *value, size_t capacity)
 {
-    for (unsigned i = 0; i < 64; i++) {
-        if (!process_user_buffer(address + i, 1, false))
+    for (unsigned i = 0; i < capacity; i++) {
+        if (address + i < address || !process_user_buffer(address + i, 1, false))
             return false;
         value[i] = *(const char *)(address + i);
         if (!value[i])
-            return i != 0;
+            return true;
     }
     return false;
+}
+
+static bool copy_user_symbol(uintptr_t address, char value[64])
+{
+    return copy_string(address, value, 64) && *value;
+}
+
+static int location(const regs_t *frame)
+{
+    char input[FS_PATH_MAX], path[FS_PATH_MAX];
+    if ((frame->ecx && !copy_string(frame->ecx, input, sizeof(input))) ||
+        !process_location(frame->ebx, frame->ecx ? input : NULL, path))
+        return -1;
+    size_t length = strlen(path) + 1;
+    if (length > frame->esi || !process_user_buffer(frame->edx, length, true))
+        return -1;
+    memcpy((void *)frame->edx, path, length);
+    return 0;
+}
+
+static int app_info(const regs_t *frame)
+{
+    char key[FS_PATH_MAX];
+    if (!copy_user_path(frame->ebx, frame->ecx, key) ||
+        !process_user_buffer(frame->edx, sizeof(ciel_app_info_t), true))
+        return -1;
+    const app_entry_t *app;
+    if (key[0] == '/') {
+        fs_node_t *dir, *bundle;
+        if (fs_resolve(fs_root(), key, &dir) != FS_OK ||
+            !(app = catalog_owner(dir)) ||
+            fs_resolve(fs_root(), app->bundle, &bundle) != FS_OK || dir != bundle)
+            return -1;
+    } else if (!(app = catalog_find(key))) {
+        return -1;
+    }
+    ciel_app_info_t info = { .personal = app->personal, .graphical = app->exec != NULL };
+    strlcpy(info.id, app->id, sizeof(info.id));
+    strlcpy(info.name, app->name, sizeof(info.name));
+    strlcpy(info.version, app->version, sizeof(info.version));
+    strlcpy(info.icon, app->icon_name, sizeof(info.icon));
+    memcpy((void *)frame->edx, &info, sizeof(info));
+    return 0;
 }
 
 static int spawn_user_process(const regs_t *frame)
@@ -59,36 +103,25 @@ static int spawn_user_process(const regs_t *frame)
         return -1;
 
     char path[FS_PATH_MAX];
-    if (!copy_user_path(frame->ebx, frame->ecx, path) || path[0] != '/')
+    if (!copy_user_path(frame->ebx, frame->ecx, path))
         return -1;
 
     uint32_t addresses[16];
     memcpy(addresses, (const void *)(uintptr_t)frame->esi,
            frame->edx * sizeof(uint32_t));
-    char args[16][256];
+    char args[4096];
+    size_t used = 0;
     const char *argv[16];
     for (size_t i = 0; i < frame->edx; i++) {
-        size_t j = 0;
-        for (; j < sizeof(args[i]); j++) {
-            uintptr_t address = addresses[i] + j;
-            if (address < addresses[i] ||
-                !process_user_buffer(address, 1, false))
-                return -1;
-            args[i][j] = *(const char *)address;
-            if (!args[i][j])
-                break;
-        }
-        if (j == sizeof(args[i]))
+        if (!copy_string(addresses[i], args + used, MIN(FS_PATH_MAX, sizeof(args) - used)))
             return -1;
-        argv[i] = args[i];
+        argv[i] = args + used;
+        used += strlen(argv[i]) + 1;
     }
 
-    fs_node_t *file;
-    if (fs_resolve(fs_root(), path, &file) != FS_OK ||
-        file->type != FS_FILE || !file->data ||
-        fs_size(file) > 256 * 1024)
-        return -1;
-    return process_spawn(file->data, fs_size(file), frame->edx, argv);
+    fs_node_t *file = frame->eax == CIEL_SYS_APP_LAUNCH ?
+        catalog_desktop(catalog_find(path)) : command_resolve(fs_root(), path);
+    return process_spawn(file, frame->edx, argv);
 }
 
 static int stat_user_path(const regs_t *frame, bool directory_entry)
@@ -128,6 +161,15 @@ void syscall_dispatch(regs_t *frame)
     }
 
     switch (frame->eax) {
+    case CIEL_SYS_LOCATION:
+        frame->eax = location(frame);
+        return;
+    case CIEL_SYS_APP_INFO:
+        frame->eax = app_info(frame);
+        return;
+    case CIEL_SYS_APP_REFRESH:
+        frame->eax = catalog_refresh() ? 0 : (uint32_t)-1;
+        return;
     case CIEL_SYS_EXIT:
         arch_leave_user((int)frame->ebx);
     case CIEL_SYS_GETPID:
@@ -424,10 +466,10 @@ void syscall_dispatch(regs_t *frame)
             process_current_pid(), frame->ebx, frame->ecx);
         return;
     case CIEL_SYS_ICON: {
-        char name[64];
+        char name[CIEL_ICON_KEY_MAX];
         uint32_t size = frame->ecx;
         if (!size || size > CIEL_ICON_MAX ||
-            !copy_user_symbol(frame->ebx, name) ||
+            !copy_string(frame->ebx, name, sizeof(name)) ||
             !process_user_buffer(frame->edx, size * size * sizeof(uint32_t),
                                  true)) {
             frame->eax = (uint32_t)-1;
@@ -456,7 +498,8 @@ void syscall_dispatch(regs_t *frame)
             .status = p->status, .pages = p->pages,
             .cpu_ms = p->cpu_ticks * (1000u / TIMER_HZ),
         };
-        strlcpy(info.path, p->path, sizeof(info.path));
+        strlcpy(info.executable, p->executable, sizeof(info.executable));
+        strlcpy(info.app_id, p->app_id, sizeof(info.app_id));
         memcpy((void *)(uintptr_t)frame->ecx, &info, sizeof(info));
         frame->eax = 1;
         return;
@@ -624,6 +667,7 @@ void syscall_dispatch(regs_t *frame)
     case CIEL_SYS_KILL:
         frame->eax = (uint32_t)process_kill_child(frame->ebx);
         return;
+    case CIEL_SYS_APP_LAUNCH:
     case CIEL_SYS_SPAWN:
         frame->eax = (uint32_t)spawn_user_process(frame);
         return;

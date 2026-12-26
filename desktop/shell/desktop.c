@@ -49,24 +49,24 @@
 #define POPUP_MAX_ITEMS 12
 #define POPUP_ITEM_H    22
 
-#define PATH_TERMINAL "/apps/gui/terminal.elf"
-#define PATH_FILES    "/apps/gui/explorer.elf"
-#define PATH_TASKMGR  "/apps/gui/taskmgr.elf"
-#define PATH_SETTINGS "/apps/gui/control_panel.elf"
-#define PATH_ABOUT    "/apps/gui/about.elf"
-#define PATH_SYSINFO  "/apps/gui/sysinfo.elf"
-#define PATH_MEDIA    "/apps/gui/media_player.elf"
+#define APP_TERMINAL "org.ciel.terminal"
+#define APP_FILES    "org.ciel.explorer"
+#define APP_TASKMGR  "org.ciel.taskmgr"
+#define APP_SETTINGS "org.ciel.control_panel"
+#define APP_ABOUT    "org.ciel.about"
+#define APP_SYSINFO  "org.ciel.sysinfo"
+#define APP_MEDIA    "org.ciel.media_player"
 
 typedef struct {
-    const char *path;
+    const char *id;
     const char *icon;
     const char *label;
 } quick_item_t;
 
 static const quick_item_t quick_items[QUICK_COUNT] = {
-    { PATH_FILES,    "folder",   "Files" },
-    { PATH_TERMINAL, "terminal", "Terminal" },
-    { PATH_MEDIA,    "music",    "Media Player" },
+    { APP_FILES,    "folder",   "Files" },
+    { APP_TERMINAL, "terminal", "Terminal" },
+    { APP_MEDIA,    "music",    "Media Player" },
 };
 
 typedef enum {
@@ -99,7 +99,7 @@ typedef enum {
 
 typedef enum {
     ACT_NONE,
-    ACT_LAUNCH,        /* arg: executable path */
+    ACT_LAUNCH,        /* arg: application ID */
     ACT_SHOW_DESKTOP,
     ACT_WIN_RESTORE,
     ACT_WIN_MINIMIZE,
@@ -141,7 +141,7 @@ static desktop_wallpaper_mode_t wallpaper_mode = DESKTOP_WALLPAPER_DEFAULT;
 static color_t wallpaper_top = COLOR_DESKTOP_TOP;
 static color_t wallpaper_bottom = COLOR_DESKTOP_BOTTOM;
 
-/* Desktop shortcuts: apps whose manifest says desktop=1. */
+/* Desktop shortcuts: apps whose manifest says shortcut=1. */
 static const app_entry_t *desktop_icons[DESKTOP_MAX_ICONS];
 static size_t   desktop_icon_count;
 static int      desktop_selected = -1;
@@ -164,7 +164,7 @@ static bool     tooltip_visible;
 static char     tooltip_text[72];
 static rect_t   tooltip_rect;
 
-static void launch_path(const char *path, bool single_instance);
+static void launch_id(const char *id, bool single_instance);
 
 /* Desktop icons */
 
@@ -180,23 +180,23 @@ static rect_t desktop_icon_rect(size_t index)
 static void build_desktop_icons(void)
 {
     size_t count = 0;
-    const app_entry_t *apps = apps_registry(&count);
+    const app_entry_t *apps = catalog_entries(&count);
     desktop_icon_count = 0;
     /* Keep a stable, task oriented order rather than the menu's. */
     static const char *const preferred[] = {
-        PATH_FILES, PATH_TERMINAL, "/apps/gui/editor.elf", PATH_TASKMGR,
-        PATH_SETTINGS,
+        APP_FILES, APP_TERMINAL, "org.ciel.editor", APP_TASKMGR,
+        APP_SETTINGS,
     };
     for (size_t p = 0; p < ARRAY_SIZE(preferred); p++) {
-        const app_entry_t *app = apps_find_path(preferred[p]);
-        if (app && app->desktop && desktop_icon_count < DESKTOP_MAX_ICONS)
+        const app_entry_t *app = catalog_find(preferred[p]);
+        if (app && app->shortcut && desktop_icon_count < DESKTOP_MAX_ICONS)
             desktop_icons[desktop_icon_count++] = app;
     }
     for (size_t i = 0; i < count && desktop_icon_count < DESKTOP_MAX_ICONS; i++) {
         bool listed = false;
         for (size_t j = 0; j < desktop_icon_count; j++)
             listed |= desktop_icons[j] == &apps[i];
-        if (apps[i].desktop && !listed)
+        if (apps[i].shortcut && !listed)
             desktop_icons[desktop_icon_count++] = &apps[i];
     }
 }
@@ -799,10 +799,12 @@ static void menu_rebuild_rows(void);
 static void build_menu(void)
 {
     size_t             app_count = 0;
-    const app_entry_t *apps      = apps_registry(&app_count);
+    const app_entry_t *apps      = catalog_entries(&app_count);
 
     menu_cat_count = 0;
     for (size_t i = 0; i < app_count; i++) {
+        if (!apps[i].exec)
+            continue;
         const char *name = apps[i].category ? apps[i].category : "Other";
         size_t      c;
         for (c = 0; c < menu_cat_count; c++)
@@ -821,10 +823,12 @@ static void build_menu(void)
 static size_t cat_app_at(size_t cat, size_t n)
 {
     size_t             app_count = 0;
-    const app_entry_t *apps      = apps_registry(&app_count);
+    const app_entry_t *apps      = catalog_entries(&app_count);
     const char        *name      = menu_cats[cat].name;
 
     for (size_t i = 0; i < app_count; i++) {
+        if (!apps[i].exec)
+            continue;
         const char *app_cat = apps[i].category ? apps[i].category : "Other";
         if (strcmp(app_cat, name) == 0 && n-- == 0)
             return i;
@@ -842,7 +846,7 @@ static void menu_rebuild_rows(void)
         menu_rows[menu_row_count++] = (menu_row_t){ ROW_CATEGORY, c, NULL };
     }
     menu_rows[menu_row_count++] = (menu_row_t){ ROW_SEPARATOR, 0, NULL };
-    if (apps_find_path(PATH_TASKMGR))
+    if (catalog_find(APP_TASKMGR))
         menu_rows[menu_row_count++] = (menu_row_t){ ROW_TASKMGR, 0, NULL };
     menu_rows[menu_row_count++] = (menu_row_t){ ROW_RESTART, 0, NULL };
     menu_rows[menu_row_count++] = (menu_row_t){ ROW_SHUTDOWN, 0, NULL };
@@ -962,7 +966,7 @@ static void draw_menu_submenu(void)
 
     size_t cat = menu_rows[menu_index].cat;
     size_t app_count = 0;
-    const app_entry_t *apps = apps_registry(&app_count);
+    const app_entry_t *apps = catalog_entries(&app_count);
     size_t n = 0;
     for (;;) {
         size_t app_i = cat_app_at(cat, n);
@@ -1090,12 +1094,12 @@ static void menu_move_app(int delta)
 
 /* Launching */
 
-/* The window belonging to a running instance of `path`, or NULL. */
-static window_t *window_for_path(const char *path)
+/* The window belonging to a running instance of `id`, or NULL. */
+static window_t *window_for_app(const char *id)
 {
     for (window_t *w = wm_top(); w; w = w->below) {
-        const char *running = process_path(desktop_user_window_pid(w));
-        if (running && strcmp(running, path) == 0)
+        const char *running = process_app_id(desktop_user_window_pid(w));
+        if (running && strcmp(running, id) == 0)
             return w;
     }
     return NULL;
@@ -1103,30 +1107,29 @@ static window_t *window_for_path(const char *path)
 
 /* Tools such as the Task Manager and Settings are single instance: asking
  * for them again just brings the open window forward. */
-static void launch_path(const char *path, bool single_instance)
+static void launch_id(const char *id, bool single_instance)
 {
-    const app_entry_t *app = apps_find_path(path);
-    const char *name = app ? app->name : path;
+    const app_entry_t *app = catalog_find(id);
+    const char *name = app ? app->name : id;
     if (single_instance) {
-        window_t *existing = window_for_path(path);
+        window_t *existing = window_for_app(id);
         if (existing) {
             wm_focus(existing);
             taskbar_dirty = true;
             return;
         }
     }
-    fs_node_t *file;
-    if (!path || fs_resolve(fs_root(), path, &file) != FS_OK ||
-        file->type != FS_FILE || !file->data) {
+    fs_node_t *file = catalog_desktop(app);
+    if (!file) {
         desktop_notify("%s is not installed", name);
         return;
     }
-    const char *argv[] = { path };
+    const char *argv[] = { id };
     process_info_t list[PROCESS_MAX];
     size_t live = 0, count = process_list(list, PROCESS_MAX);
     for (size_t i = 0; i < count; i++)
         live += list[i].state != PROCESS_EXITED;
-    int pid = process_spawn(file->data, fs_size(file), 1, argv);
+    int pid = process_spawn(file, 1, argv);
     if (pid >= 0)
         desktop_notify("Starting %s", name);
     else if (live >= PROCESS_MAX)
@@ -1136,21 +1139,21 @@ static void launch_path(const char *path, bool single_instance)
         desktop_notify("Cannot start %s: not enough memory", name);
 }
 
-static bool single_instance_path(const char *path)
+static bool single_instance_app(const char *id)
 {
-    return strcmp(path, PATH_TASKMGR) == 0 ||
-           strcmp(path, PATH_SETTINGS) == 0 ||
-           strcmp(path, PATH_ABOUT) == 0 ||
-           strcmp(path, PATH_SYSINFO) == 0;
+    return strcmp(id, APP_TASKMGR) == 0 ||
+           strcmp(id, APP_SETTINGS) == 0 ||
+           strcmp(id, APP_ABOUT) == 0 ||
+           strcmp(id, APP_SYSINFO) == 0;
 }
 
 static void launch_program(const app_entry_t *app)
 {
-    if (!app || !app->path) {
+    if (!app || !app->exec) {
         desktop_notify("Executable unavailable");
         return;
     }
-    launch_path(app->path, single_instance_path(app->path));
+    launch_id(app->id, single_instance_app(app->id));
 }
 
 static void menu_close_and_launch(const app_entry_t *app)
@@ -1176,7 +1179,7 @@ static void menu_activate(size_t index)
         menu_dirty = true;
         break;
     case ROW_TASKMGR:
-        menu_close_and_launch(apps_find_path(PATH_TASKMGR));
+        menu_close_and_launch(catalog_find(APP_TASKMGR));
         break;
     case ROW_RESTART:
         desktop_shutdown(true);
@@ -1288,14 +1291,14 @@ static void open_desktop_menu(int x, int y)
 {
     popup_close();
     popup_count = 0;
-    popup_add("Terminal", "terminal", ACT_LAUNCH, PATH_TERMINAL);
-    popup_add("Files", "folder", ACT_LAUNCH, PATH_FILES);
+    popup_add("Terminal", "terminal", ACT_LAUNCH, APP_TERMINAL);
+    popup_add("Files", "folder", ACT_LAUNCH, APP_FILES);
     popup_add(NULL, NULL, ACT_NONE, NULL);
-    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, PATH_TASKMGR);
-    popup_add("Settings", "settings", ACT_LAUNCH, PATH_SETTINGS);
+    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
+    popup_add("Settings", "settings", ACT_LAUNCH, APP_SETTINGS);
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Show desktop", "desktop", ACT_SHOW_DESKTOP, NULL);
-    popup_add("About Ciel", "info", ACT_LAUNCH, PATH_ABOUT);
+    popup_add("About Ciel", "info", ACT_LAUNCH, APP_ABOUT);
     popup_show_menu(x, y);
 }
 
@@ -1303,9 +1306,9 @@ static void open_icon_menu(int x, int y, const app_entry_t *app)
 {
     popup_close();
     popup_count = 0;
-    popup_add("Open", app->icon_name, ACT_LAUNCH, app->path);
+    popup_add("Open", app->icon_name, ACT_LAUNCH, app->id);
     popup_add(NULL, NULL, ACT_NONE, NULL);
-    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, PATH_TASKMGR);
+    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
     popup_show_menu(x, y);
 }
 
@@ -1332,8 +1335,8 @@ static void open_tray_menu(int x, int y)
     popup_add(audio_is_muted() ? "Unmute sound" : "Mute sound",
               audio_is_muted() ? "volume" : "volume_mute", ACT_TOGGLE_MUTE,
               NULL);
-    popup_add("Settings", "settings", ACT_LAUNCH, PATH_SETTINGS);
-    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, PATH_TASKMGR);
+    popup_add("Settings", "settings", ACT_LAUNCH, APP_SETTINGS);
+    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
     popup_show_menu(x, y);
 }
 
@@ -1364,7 +1367,7 @@ static void run_action(action_t action, const char *arg, window_t *win)
 {
     switch (action) {
     case ACT_LAUNCH:
-        launch_path(arg, single_instance_path(arg));
+        launch_id(arg, single_instance_app(arg));
         break;
     case ACT_SHOW_DESKTOP:
         wm_show_desktop();
@@ -1702,7 +1705,7 @@ static bool handle_shortcut(const key_event_t *ev)
 
     if ((ev->mods & KMOD_CTRL) && (ev->mods & KMOD_SHIFT) &&
         ev->code == KEY_ESCAPE) {
-        launch_path(PATH_TASKMGR, true);
+        launch_id(APP_TASKMGR, true);
         return true;
     }
     if ((super || ctrl_alt) && key == 'd') {
@@ -1712,15 +1715,15 @@ static bool handle_shortcut(const key_event_t *ev)
         return true;
     }
     if ((super && key == 'e') || (ctrl_alt && key == 'f')) {
-        launch_path(PATH_FILES, false);
+        launch_id(APP_FILES, false);
         return true;
     }
     if ((super && key == 't') || (ctrl_alt && key == 't')) {
-        launch_path(PATH_TERMINAL, false);
+        launch_id(APP_TERMINAL, false);
         return true;
     }
     if (super && key == 'i') {
-        launch_path(PATH_SETTINGS, true);
+        launch_id(APP_SETTINGS, true);
         return true;
     }
     if (super && (ev->code == KEY_LEFT || ev->code == KEY_RIGHT)) {
@@ -1791,7 +1794,7 @@ static bool handle_global_key(const key_event_t *ev)
             if (menu_app_index >= 0 &&
                 menu_rows[menu_index].kind == ROW_CATEGORY) {
                 size_t app_count = 0;
-                const app_entry_t *apps = apps_registry(&app_count);
+                const app_entry_t *apps = catalog_entries(&app_count);
                 size_t app_i = cat_app_at(menu_rows[menu_index].cat,
                                           (size_t)menu_app_index);
                 if (app_i != SIZE_MAX)
@@ -1870,7 +1873,7 @@ static void handle_tray_click(const mouse_event_t *ev, tray_item_t item)
         return;
     switch (item) {
     case TRAY_NETWORK:
-        launch_path(PATH_SETTINGS, true);
+        launch_id(APP_SETTINGS, true);
         break;
     case TRAY_VOLUME:
         if (audio_available())
@@ -1879,7 +1882,7 @@ static void handle_tray_click(const mouse_event_t *ev, tray_item_t item)
             desktop_notify("No sound device found");
         break;
     case TRAY_MEMORY:
-        launch_path(PATH_TASKMGR, true);
+        launch_id(APP_TASKMGR, true);
         break;
     case TRAY_CLOCK:
         open_calendar();
@@ -1909,7 +1912,7 @@ static bool handle_taskbar_click(const mouse_event_t *ev)
     for (size_t i = 0; i < QUICK_COUNT; i++) {
         if (rect_contains(quick_button_rect(i), ev->x, ev->y)) {
             if (ev->pressed & MOUSE_LEFT)
-                launch_path(quick_items[i].path, false);
+                launch_id(quick_items[i].id, false);
             return true;
         }
     }
@@ -2021,7 +2024,7 @@ static void handle_mouse_event(const mouse_event_t *ev)
                     }
                     if (ev->pressed & MOUSE_LEFT) {
                         size_t app_count = 0;
-                        const app_entry_t *apps = apps_registry(&app_count);
+                        const app_entry_t *apps = catalog_entries(&app_count);
                         menu_close_and_launch(&apps[app_i]);
                     }
                     return;
@@ -2103,8 +2106,11 @@ void shell_draw_overlays(bool full)
 static size_t last_window_count;
 static window_t *last_focused;
 
+static uint32_t catalog_version;
+
 void shell_build_desktop(void)
 {
+    catalog_version = catalog_generation();
     build_menu();
     build_desktop_icons();
 
@@ -2117,6 +2123,19 @@ bool shell_poll_desktop(bool *moved)
 {
     bool dirty = false;
     int mx, my;
+
+    if (catalog_version != catalog_generation()) {
+        catalog_version = catalog_generation();
+        menu_open = false;
+        menu_index = 0;
+        menu_app_index = desktop_selected = desktop_last_click = -1;
+        tooltip_hide();
+        popup_close();
+        build_menu();
+        build_desktop_icons();
+        wm_invalidate_all();
+        dirty = true;
+    }
 
     /* Keyboard */
     key_event_t key;
