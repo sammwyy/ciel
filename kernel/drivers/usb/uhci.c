@@ -82,6 +82,7 @@ typedef struct {
     uint32_t *frames;
     usb_msc_transport_t msc_transport;
     block_device_t block;
+    uint16_t port;
     bool ready;
 } uhci_state_t;
 
@@ -351,7 +352,6 @@ static bool enumerate_port(uint16_t port)
     uhci.bulk_out_max = out_max;
     uhci.bulk_in_toggle = 0;
     uhci.bulk_out_toggle = 0;
-    uhci.ready = true;
     if (!msc_reset(&uhci)) {
         klog("[uhci] BOT reset failed\n");
         return false;
@@ -368,6 +368,8 @@ static bool enumerate_port(uint16_t port)
         klog("[uhci] MSC capacity probe failed\n");
         return false;
     }
+    uhci.port = port;
+    uhci.ready = true;
     klog("[uhci] USB mass storage ready\n");
     return true;
 }
@@ -421,6 +423,15 @@ size_t uhci_usb_init(void)
 size_t uhci_usb_count(void)
 {
     return uhci.ready ? 1 : 0;
+}
+
+void uhci_poll_disconnect(void)
+{
+    if (uhci.ready && !(inw(uhci.port) & UHCI_PORT_CONNECT)) {
+        uhci.ready = false;
+        block_remove(&uhci.block);
+        klog("[uhci] storage device removed\n");
+    }
 }
 
 block_device_t *uhci_usb_device(size_t index)
