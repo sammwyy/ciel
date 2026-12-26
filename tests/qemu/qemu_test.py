@@ -14,6 +14,7 @@ can be exercised without a human at the keyboard.
 import argparse
 import json
 import os
+from pathlib import Path
 import shutil
 import socket
 import subprocess
@@ -40,20 +41,19 @@ SHIFTED = {
 }
 
 
-# Start-menu placement of each GUI program: (category, display name), as
-# declared by apps/<program>/manifest.app.
-MENU_APPS = {
-    "about": ("System", "About Ciel"),
-    "calculator": ("Accessories", "Calculator"),
-    "control_panel": ("System", "Settings"),
-    "editor": ("Accessories", "Text Editor"),
-    "explorer": ("System", "Files"),
-    "image_viewer": ("Multimedia", "Image Viewer"),
-    "media_player": ("Multimedia", "Media Player"),
-    "sysinfo": ("System", "System Information"),
-    "taskmgr": ("System", "Task Manager"),
-    "terminal": ("System", "Terminal"),
-}
+def menu_apps():
+    """Read the same category and display name that the launcher sees."""
+    apps = Path(__file__).resolve().parents[2] / "apps"
+    entries = {}
+    for manifest in apps.glob("*/manifest.app"):
+        fields = dict(line.split("=", 1)
+                      for line in manifest.read_text().splitlines()
+                      if "=" in line and not line.startswith("#"))
+        entries[manifest.parent.name] = fields["category"], fields["name"]
+    return entries
+
+
+MENU_APPS = menu_apps()
 MENU_SUBMENU_X = 168  # the submenu column starts right of the categories
 
 

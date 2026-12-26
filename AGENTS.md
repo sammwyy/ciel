@@ -28,7 +28,7 @@
 
 ## QEMU test helpers
 - `tests/qemu/qemu_test.py`: `menu_launch(vm, "<app>")` opens an app via the
-  start menu using `MENU_APPS`; keep it in sync with the manifests.
+  start menu using `MENU_APPS`, derived from the app manifests.
 - `screen_ocr.find_text` returns light-on-dark matches before dark-on-light
   ones; pass `region=` when the same word can appear in both (desktop icon
   labels vs. menus/windows).

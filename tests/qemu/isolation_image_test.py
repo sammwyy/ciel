@@ -2,6 +2,7 @@
 """Ensure the boot image cannot load the retired ring-0 application ABI."""
 
 import argparse
+from pathlib import Path
 import struct
 import subprocess
 import tarfile
@@ -34,12 +35,19 @@ def main():
         assert archive.extractfile("media/demo.wav").read(4) == b"RIFF"
         manifests = [m for m in archive
                      if m.name.startswith("gui/") and m.name.endswith(".app")]
+        apps = Path(__file__).resolve().parents[2] / "apps"
+        expected = {path.parent.name for path in apps.glob("*/main.c")}
+        assert expected, "no GUI sources"
+        assert {m.name for m in manifests} == {f"gui/{app}.app" for app in expected}
+        assert {n for n in names if n.startswith("gui/") and n.endswith(".elf")} == {
+            f"gui/{app}.elf" for app in expected}
         for manifest in manifests:
             # Start-menu metadata is plain key=value text, never code.
             text = archive.extractfile(manifest).read()
             assert not text.startswith(b"\x7fELF"), manifest.name
             assert b"name=" in text, manifest.name
-            assert manifest.name[:-4] + ".elf" in names, manifest.name
+            source = apps / Path(manifest.name).stem / "manifest.app"
+            assert text == source.read_bytes(), source
         assert all(member.isfile() and (
             member.name in (*libraries, "media/demo.bmp", "media/demo.wav") or
             member in manifests or
