@@ -9,9 +9,10 @@ from qemu_test import Ciel
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--iso", default="build/ciel.iso")
+    parser.add_argument("--test-iso", default="build/ciel-test.iso")
     args = parser.parse_args()
 
-    vm = Ciel(args.iso, mem=16, verbose=False)
+    vm = Ciel(args.test_iso, mem=16, verbose=False)
     try:
         vm.start()
         vm.select_boot_mode("selftest")

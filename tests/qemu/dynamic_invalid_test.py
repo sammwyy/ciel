@@ -181,7 +181,7 @@ def boot_variant(source, kernel, loader, modes, temp):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--kernel", default="build/ciel.elf")
+    parser.add_argument("--kernel", default="build/ciel-test.elf")
     parser.add_argument("--initrd", default="build/ramfs-test.tar")
     parser.add_argument("--loader", default="boot/bios/loader.asm")
     args = parser.parse_args()

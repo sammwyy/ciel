@@ -269,7 +269,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
         boot_note("userland: no executable archive loaded");
     pause_ms(BOOT_STEP_DELAY_MS);
 
-    /* Optional self test */
+#ifdef CIEL_TEST
     if (strstr(boot_cmdline, "selftest")) {
         boot_step("selftest: running (log on ttyS0)");
         int failures = selftest_run();
@@ -279,6 +279,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
             boot_step("selftest: all tests passed");
         pause_ms(BOOT_STEP_DELAY_MS);
     }
+
+#endif
 
     /* Devices */
     size_t devices = pci_scan();

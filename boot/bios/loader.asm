@@ -229,8 +229,8 @@ read_disk:
     ret
 
 choose_mode:
-    ; A three-second menu retains the existing normal, self-test and TTY
-    ; boot paths. Arrow keys move selection and Enter boots immediately.
+    ; Only the test kernel has a self-test entry between desktop and TTY.
+%define TEXT_SELECTION (1 + HAS_SELFTEST)
     call show_selection
     mov eax, [0x46c]
     add eax, 54
@@ -248,7 +248,7 @@ choose_mode:
     int 0x16
     cmp ah, 0x50
     jne .not_down
-    cmp byte [selection], 2
+    cmp byte [selection], TEXT_SELECTION
     jae .wait
     inc byte [selection]
     call show_selection
@@ -265,12 +265,14 @@ choose_mode:
     cmp ah, 0x1c
     jne .wait
 .selected:
+%if HAS_SELFTEST
     cmp byte [selection], 1
     jne .not_selftest
     mov si, selftest_command
     jmp .copy_command
 .not_selftest:
-    cmp byte [selection], 2
+%endif
+    cmp byte [selection], TEXT_SELECTION
     jne .done
     mov si, text_command
 .copy_command:
@@ -285,11 +287,13 @@ choose_mode:
 
 show_selection:
     mov si, mode_desktop
+%if HAS_SELFTEST
     cmp byte [selection], 1
     jne .not_selftest
     mov si, mode_selftest
 .not_selftest:
-    cmp byte [selection], 2
+%endif
+    cmp byte [selection], TEXT_SELECTION
     jne .print
     mov si, mode_text
 .print:
@@ -381,13 +385,15 @@ drive: db 0
 selection: db 0
 read_count: dw 0
 remaining: dw 0
-message: db 13, 10, 'Ciel boot: Enter=boot, Down=select (0 OS, 1 tests, 2 text)', 13, 10, 0
+message: db 13, 10, 'Ciel boot: Enter=boot, Down=select', 13, 10, 0
 mode_desktop: db '  > Desktop', 13, 10, 0
+%if HAS_SELFTEST
 mode_selftest: db '  > Kernel self-test', 13, 10, 0
+selftest_command: db 'selftest', 0
+%endif
 mode_text: db '  > Text console', 13, 10, 0
 error_message: db 13, 10, 'Ciel boot: BIOS disk/memory error', 13, 10, 0
 text_command: db 'ciel.mode=text', 0
-selftest_command: db 'selftest', 0
 
 bits 32
 protected_entry:

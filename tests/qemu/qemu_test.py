@@ -204,7 +204,8 @@ class Ciel:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/ciel-test.iso")
+    parser.add_argument("--iso", default="build/ciel.iso")
+    parser.add_argument("--probes", action="store_true", help="exercise the test ISO's GUI probes")
     parser.add_argument("--mem", type=int, default=8)
     args = parser.parse_args()
     vm = Ciel(args.iso, mem=args.mem, verbose=False)
@@ -216,8 +217,9 @@ def main():
 
         # Run from a real terminal so the probes have a live parent window
         # and large writes must drain through the GUI console queue.
-        for probe in ("gui_security", "surfaceprobe", "stream"):
-            vm.run_program(probe)
+        if args.probes:
+            for probe in ("gui_security", "surfaceprobe", "stream"):
+                vm.run_program(probe)
 
         start = len(vm.serial())
         vm.line("play")
@@ -225,7 +227,7 @@ def main():
         vm.key("alt", "f4")
         assert vm.wait_for_serial("closed window", start=start), vm.serial()
         assert "KERNEL PANIC" not in vm.serial()
-        print(f"{args.mem} MiB desktop, GUI isolation, console and playback: OK")
+        print(f"{args.mem} MiB desktop, console and playback: OK")
     finally:
         vm.stop()
         vm.cleanup()

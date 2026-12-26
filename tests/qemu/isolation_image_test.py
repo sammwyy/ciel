@@ -41,7 +41,7 @@ def main():
             assert header[:4] == b"\x7fELF", path
             assert struct.unpack_from("<H", header, 16)[0] == elf_type, path
     symbols = subprocess.check_output(["nm", "-g", args.kernel], text=True)
-    for forbidden in ("ciel_abi_build", "load_native_apps", "apps_register",
+    for forbidden in ("selftest_run", "ciel_abi_build", "load_native_apps", "apps_register",
                       "image_decode", "audio_decoder_open"):
         assert forbidden not in symbols, forbidden
     print("boot image contains ring-3 ELF programs, shared objects, media "

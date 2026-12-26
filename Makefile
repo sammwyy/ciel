@@ -17,9 +17,9 @@
 NAME      := ciel
 BUILD     := build
 KERNEL    := $(BUILD)/$(NAME).elf
+TEST_KERNEL := $(BUILD)/$(NAME)-test.elf
 ISO       := $(BUILD)/$(NAME).iso
 TEST_ISO  := $(BUILD)/$(NAME)-test.iso
-MAP       := $(BUILD)/$(NAME).map
 BOOT_IMAGE := $(BUILD)/ciel-boot.img
 
 # Selects which kernel/arch/<ARCH> subtree gets built, e.g. `make ARCH=arm`.
@@ -51,7 +51,7 @@ CFLAGS := -m32 -std=gnu11 -O2 -g \
           $(INCLUDES)
 ASFLAGS := -m32 -g -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include
 LDFLAGS := -m elf_i386 -T kernel/arch/$(ARCH)/linker.ld -nostdlib -z noexecstack \
-           --build-id=none -Map=$(MAP)
+           --build-id=none
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 
 # --- sources ----------------------------------------------------------
@@ -64,14 +64,16 @@ LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 SRCS_C := $(sort kernel/main.c resources/font8x16.c \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
-                          kernel/net system/shell kernel/tty tests/kernel \
+                          kernel/net system/shell kernel/tty \
                           desktop -name '*.c') \
                   $(addprefix kernel/drivers/,$(ARCH_DRIVERS)) \
                   $(shell find kernel/arch/$(ARCH) -name '*.c'))
 SRCS_S := $(sort $(shell find kernel/arch/$(ARCH) -name '*.S')) desktop/icons.S
 OBJS   := $(patsubst %.c,$(BUILD)/%.c.o,$(SRCS_C)) \
           $(patsubst %.S,$(BUILD)/%.S.o,$(SRCS_S))
-DEPS   := $(OBJS:.o=.d)
+TEST_OBJS := $(filter-out $(BUILD)/kernel/main.c.o,$(OBJS)) \
+             $(BUILD)/kernel/main-test.c.o $(BUILD)/tests/kernel/selftest.c.o
+DEPS   := $(sort $(OBJS:.o=.d) $(TEST_OBJS:.o=.d))
 # Seed text stays available even when booting without an initrd.
 ROOTFS_HEADER := $(BUILD)/generated/rootfs.h
 $(ROOTFS_HEADER): tools/embed_rootfs.py rootfs/system/docs/README.txt rootfs/system/docs/help.txt rootfs/system/docs/motd.txt
@@ -116,9 +118,15 @@ $(BUILD)/%.S.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -MMD -MP -c $< -o $@
 
-$(KERNEL): $(OBJS) kernel/arch/$(ARCH)/linker.ld
+$(BUILD)/kernel/main-test.c.o: kernel/main.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DCIEL_TEST -MMD -MP -c $< -o $@
+
+$(KERNEL): $(OBJS)
+$(TEST_KERNEL): $(TEST_OBJS)
+$(KERNEL) $(TEST_KERNEL): kernel/arch/$(ARCH)/linker.ld Makefile
 	@mkdir -p $(dir $@)
-	$(LD) $(LDFLAGS) -o $@ $(OBJS) $(LIBGCC)
+	$(LD) $(LDFLAGS) -Map=$(@:.elf=.map) -o $@ $(filter %.o,$^) $(LIBGCC)
 	@echo "  kernel: $$(stat -c%s $@) bytes"
 
 kernel: $(KERNEL)
@@ -145,10 +153,10 @@ $(RAMFS) $(TEST_RAMFS): $(RAMFS_FILES) Makefile $(USER_RULES) apps $(wildcard ap
 		$(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^)))
 
 # --- BIOS El Torito ISO ------------------------------------------------
-$(BOOT_IMAGE): $(RAMFS)
-$(BUILD)/ciel-test-boot.img: $(TEST_RAMFS)
-$(BOOT_IMAGE) $(BUILD)/ciel-test-boot.img: $(KERNEL) boot/bios/loader.asm boot/bios/build_image.py
-	python3 boot/bios/build_image.py $(KERNEL) $(filter %.tar,$^) boot/bios/loader.asm $@
+$(BOOT_IMAGE): $(KERNEL) $(RAMFS)
+$(BUILD)/ciel-test-boot.img: $(TEST_KERNEL) $(TEST_RAMFS)
+$(BOOT_IMAGE) $(BUILD)/ciel-test-boot.img: boot/bios/loader.asm boot/bios/build_image.py
+	python3 boot/bios/build_image.py $(filter %.elf %.tar,$^) boot/bios/loader.asm $@
 
 # Map only this build's payload, even if an older staging tree still exists.
 $(ISO): $(BOOT_IMAGE)
@@ -202,13 +210,13 @@ test: $(HOST_BIN)
 
 check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --initrd $(RAMFS)
-	python3 tests/qemu/bootloader_test.py --iso $(ISO)
-	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8
+	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
+	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
 	python3 tests/qemu/user_process_test.py --iso $(TEST_ISO)
 	python3 tests/qemu/process_preemption_test.py --iso $(TEST_ISO) --mem 64 --cpus 2
 	python3 tests/qemu/user_spawn_test.py --iso $(TEST_ISO) --mem 8
 	python3 tests/qemu/dynamic_link_test.py --iso $(TEST_ISO) --mem 8
-	python3 tests/qemu/dynamic_invalid_test.py --kernel $(KERNEL) \
+	python3 tests/qemu/dynamic_invalid_test.py --kernel $(TEST_KERNEL) \
 		--initrd $(TEST_RAMFS) --loader boot/bios/loader.asm
 
 # Build the kernel and ISO twice from a clean tree and compare the results.

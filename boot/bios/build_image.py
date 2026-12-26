@@ -47,6 +47,7 @@ def main():
     assert len(payload) // SECTOR <= 0xffff
     assert len(initrd) // SECTOR <= 0xffff
     defines = {
+        "HAS_SELFTEST": int("selftest_run" in addresses),
         "KERNEL_SECTORS": len(payload) // SECTOR,
         "INITRD_SECTORS": len(initrd) // SECTOR,
         "INITRD_ADDR": initrd_address,
