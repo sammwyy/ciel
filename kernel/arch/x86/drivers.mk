@@ -8,6 +8,7 @@ ARCH_DRIVERS := \
     audio/audio.c \
     audio/speaker.c \
     block/ata.c \
+    block/ahci.c \
     block/virtio_blk.c \
     bus/pci.c \
     char/serial.c \

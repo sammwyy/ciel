@@ -8,6 +8,7 @@
  */
 
 #include <ciel/arch.h>
+#include <ciel/ahci.h>
 #include <ciel/async.h>
 #include <ciel/audio.h>
 #include <ciel/block.h>
@@ -214,6 +215,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     e1000_driver_register();
 #endif
     virtio_blk_driver_register();
+    ahci_register();
     audio_driver_register();
     boot_step("mm: heap and physical allocator online");
     boot_note("async: worker pool online");

@@ -83,6 +83,18 @@ def check_reads(iso, work):
             vm.stop()
             vm.cleanup()
     print("8 MiB: FAT16 on legacy VirtIO queues of 8 and 1024 entries: OK")
+    vm = Ciel(iso, mem=8, verbose=False)
+    try:
+        # Q35 routes both the boot CD and the data disk through ICH9 AHCI.
+        vm.start([disks[0]], extra=("-machine", "q35"))
+        vm.select_boot_mode("text")
+        assert vm.wait_for_serial("text console ready", 15), vm.serial()
+        assert "[ahci]" in vm.serial() and "ATAPI:" in vm.serial(), vm.serial()
+        assert "disk-16-payload" in vm.run_program("cat", args="/volumes/VOL16/VALUE.TXT")
+    finally:
+        vm.stop()
+        vm.cleanup()
+    print("8 MiB: Q35 AHCI Live CD and FAT16: OK")
 
 
 def check_root(work, build):
@@ -122,19 +134,23 @@ def check_profile(work, build):
     subprocess.run(["python3", "boot/bios/build_image.py", build / "ciel-test.elf",
                     build / "test.list", "boot/bios/loader.asm", image,
                     "--data-uuid", identity, "--iso", iso], check=True)
-    for first in (True, False):
+    for transport in ("ata", "ahci", "virtio"):
         vm = Ciel(str(iso), mem=8, verbose=False)
         try:
-            if first:
-                vm.start([disk])
-            else:
+            if transport == "virtio":
                 vm.start(virtio=disk)
+            else:
+                vm.start([disk], extra=("-machine", "q35") if transport == "ahci" else ())
             vm.select_boot_mode("text")
             assert vm.wait_for_serial("[tty] text console ready"), vm.serial()
             assert "persistent profile active" in vm.serial(), vm.serial()
-            if first:
+            if transport == "ata":
                 vm.run_program("bundleprobe")
-            vm.run_program("profileprobe", args="init" if first else "")
+            vm.run_program("profileprobe", args="init" if transport == "ata" else "")
+            if transport == "ahci":
+                vm.line("echo from-sata > /data/transport && sync")
+            if transport != "ata":
+                assert "from-sata" in vm.run_program("cat", args="/data/transport")
             pids = vm.start_jobs("alpha", "ring 3 exit status 27\n")
             assert len(pids) == 2, vm.serial()
             vm.line("shutdown")
@@ -143,7 +159,7 @@ def check_profile(work, build):
             vm.stop()
             vm.cleanup()
         subprocess.run(["e2fsck", "-fn", disk], check=True)
-    print("8 MiB: ATA to VirtIO reboot, persistent profile, catalog and private libraries: OK")
+    print("8 MiB: ATA, AHCI and VirtIO reboot, persistent profile and private libraries: OK")
 
 
 if __name__ == "__main__":

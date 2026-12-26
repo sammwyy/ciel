@@ -7,7 +7,9 @@
 #include <ciel/io.h>
 #include <ciel/driver.h>
 #include <ciel/kernel.h>
+#include <ciel/mm.h>
 #include <ciel/pci.h>
+#include <ciel/user_vm.h>
 
 #define PCI_CONFIG_ADDRESS 0xCF8
 #define PCI_CONFIG_DATA    0xCFC
@@ -91,6 +93,26 @@ uint32_t pci_bar(const pci_device_t *dev, int bar)
     if (value & 1)
         return value & ~0x3u; /* I/O space */
     return value & ~0xFu;     /* memory space */
+}
+
+volatile void *pci_mmio(const pci_device_t *dev, unsigned bar, size_t bytes)
+{
+    if (!dev || bar > 5 || !bytes)
+        return NULL;
+    uint8_t offset = 0x10 + bar * 4;
+    uint32_t raw = pci_config_read32(dev->bus, dev->slot, dev->func, offset);
+    if ((raw & 1) || (raw & 6) == 6 ||
+        ((raw & 6) == 4 && (bar == 5 ||
+         pci_config_read32(dev->bus, dev->slot, dev->func, offset + 4))))
+        return NULL;
+    uintptr_t base = raw & ~15u;
+    if (base < 0x100000 || bytes - 1 > UINT32_MAX - base ||
+        (base < USER_REGION_END && base + bytes - 1 >= USER_BASE))
+        return NULL;
+    for (size_t i = 0; i < bytes; i += PAGE_SIZE)
+        if (pmm_range_is_ram(base + i, 1))
+            return NULL;
+    return pci_enable_memory(dev) ? (volatile void *)base : NULL;
 }
 
 static bool pci_update_command(const pci_device_t *dev, uint16_t bits)
