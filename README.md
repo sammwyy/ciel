@@ -58,8 +58,10 @@ connects its child processes to a bounded stdin/stdout channel, so `run`
 shows their output and forwards keyboard input; `Ctrl+C` stops a running
 child. Programs without a Terminal parent still write stdout to serial.
 This is not a full POSIX pseudo-terminal or pipe API yet.
-At 4 MiB the loader skips the executable archive and boots into the text
-console. Graphics also falls back to
+At 4 MiB Ciel boots into the text console with the same CD-backed commands.
+Leave the CD attached: programs, libraries and assets are read throughout
+the session. See [Live roots, build profiles and modules](docs/live.md).
+Graphics also falls back to
 the console on unsupported video hardware. This BIOS boot image is currently
 for optical ISO media, not UEFI or a raw USB disk.
 
@@ -78,7 +80,7 @@ installed total. The boot screen and serial log report the active limits.
 | 24 MiB or more | Expanded | 128 sectors | 2 MiB | Same graphics, larger I/O budgets |
 
 These are limits, not upfront allocations. The desktop selects the largest
-supported boot mode that leaves at least 2 MiB for programs and kernel work.
+supported boot mode that leaves at least 3 MiB for programs and kernel work.
 With the default QEMU devices, 8 MiB boots at 800x600 and 16 MiB at 1024x768.
 Storage access and write protections do not depend on the memory profile.
 
@@ -102,6 +104,9 @@ possibly `libgcc.i686` and `nasm`.
 |---------|--------|
 | `make` | build `build/ciel.elf` and `build/ciel.iso` |
 | `make build/ciel-test.iso` | add the kernel self-test and a `/tests` tree with probes, SDK examples and fixture libraries |
+| `make PROFILE=minimal run MEM=8` | run the smaller Live distribution (BMP and WAV providers only) |
+| `make live-memory` | compare 8 MiB desktop boots with and without a 16 MiB resource |
+| `make root-iso ROOT=UUID=...` | boot from CD but use an existing matching EXT2 system tree read-only |
 | `make programs` | build ring-3 executables, libraries and manifests |
 | `make run` | build and launch QEMU in a window (serial log to `build/ciel-serial.log`) |
 | `make run-serial` | launch with the kernel log on your terminal |
@@ -141,19 +146,18 @@ link a copy of the atlas: `ciel_canvas_icon()` fetches the pixels through
 
 The current File Explorer opens the user's home directory, browses other
 directories, previews text and launches
-Image Viewer for `.bmp` files and Media Player for `.wav` files.
-Image Viewer decodes uncompressed 24/32-bit
-BMPs (up to 320x192) in ring 3 and submits copied pixels to its own window;
-`/apps/image_viewer.app/assets/demo.bmp` is a sample. The PNG, JPEG and WebP decoders
-are currently built only by the host tests.
+Image Viewer for BMP, PNG, JPEG and WebP and Media Player for WAV and Ogg.
+Image Viewer decodes uncompressed 24/32-bit BMP and, with the optional
+providers, PNG, JPEG and WebP in ring 3 (up to 320x192).
+`/apps/image_viewer.app/assets/demo.bmp` is a sample.
 
 Media Player decodes standard 16-bit mono/stereo PCM WAV in ring 3 and
 submits bounded stereo frames through an audio handle. The ISO includes
 `/apps/media_player.app/assets/demo.wav`; QEMU AC'97 supports playback at 8 MiB. The player
-lists up to 12 `.wav` files beside the opened file, allows clicking tracks,
+lists up to 12 `.wav` and `.ogg` files beside the opened file, allows clicking tracks,
 scrolling the playlist, previous/next, stop, Space to pause/resume, R to
-restart, timeline seeking and system volume changes. Ogg/Vorbis decoding
-and richer playlist formats are not yet ported.
+restart, WAV timeline seeking and system volume changes. The optional
+Ogg/Vorbis provider streams audio forward without seeking.
 
 Other ring-3 applications can play raw PCM through
 `libraries/libciel/include/ciel/api.h`:
@@ -205,7 +209,7 @@ The default QEMU run uses an AC'97 device with the PipeWire audio backend, so
 for example to `driver=pa,id=ciel-audio` or `driver=none,id=ciel-audio`, when
 another backend is required. Automated headless tests select `none` explicitly.
 The `doremi` shell command remains a blocking AC'97 hardware test. The
-current userspace Media Player handles standard PCM16 WAV files; the
+current userspace Media Player handles PCM16 WAV and optional Ogg/Vorbis; the
 former kernel-side player is not installed.
 
 Use Up/Down and Enter in the BIOS menu. The normal image offers Desktop
@@ -409,8 +413,8 @@ changing application paths. `/run`, `/tmp` and `/shared` stay in RAM.
 | `/run`, `/tmp` | Runtime state and scratch files respectively |
 
 There are no placeholder device or process filesystems. Devices remain
-kernel objects. The bootloader can skip the initrd on very small machines;
-`/system/docs` and the built-in text shell still work.
+kernel objects. The boot image carries no initrd. A built-in text shell
+and seed documents remain available if the selected system cannot mount.
 
 ### Applications and commands
 
@@ -494,7 +498,7 @@ Mount names are not permanent identities. In the text console, use
 | Networking | `kernel/net/` | Ethernet, ARP, IPv4, ICMP, UDP, DHCP, DNS, TCP/HTTP and async jobs |
 | Libraries | `libraries/libc/`, `libraries/libciel/` | Freestanding C routines and Ciel syscall wrappers |
 | Graphics libraries | `libraries/libgfx/`, `libraries/libui/` | Tile drawing, icons, text UI and widgets for ring 3 |
-| Media libraries | `libraries/libimage/`, `libraries/libaudio/` | Shared BMP and WAV decoders for ring 3 |
+| Media libraries | `libraries/libimage/`, `libraries/libaudio/`, `libraries/media/` | Ring-3 providers and discovery |
 | Desktop | `desktop/` | Window manager, decorations, launcher, taskbar, menus and event loop |
 | Applications | `apps/<dir>/` | Source and INI manifest for each bundle |
 | SDK | `sdk/` | Shared ABI, startup code, linker scripts and examples |
@@ -560,8 +564,8 @@ blocking operation.
 
 **FPU and SSE.** Kernel code uses `-mgeneral-regs-only -mno-sse -mno-sse2`.
 The x86 boot path enables FXSAVE and SSE2. The thread scheduler saves and
-restores floating-point state across switches. Ring-3 code uses integer
-arithmetic and floating-point instructions trap.
+restores floating-point state across switches. A ring-3 process acquires
+private FXSAVE state on its first floating-point or SSE instruction.
 
 **SMP: real cores, sharing the thread pool.** `kernel/arch/x86/acpi.c` reads
 the RSDP found by the BIOS loader and walks RSDT/XSDT to
@@ -607,7 +611,8 @@ polling-oriented kernel service rather than a userspace socket subsystem.
 
 **Application isolation.** The build packages the ELF programs, manifests,
 shared libraries and sample media listed in the build rules. The kernel
-imports the archive at `/`. Both the desktop and the text shell use
+projects the selected volume's `/system` and `/apps` into the RAM namespace.
+Both the desktop and the text shell use
 `kernel/proc/process.c` to validate each ELF, allocate a private address
 space and enter ring 3. The old fixed-slot loader and its ABI are archived
 under the `legacy-native-apps` tag.
@@ -630,10 +635,10 @@ a process. It accepts SysV `DT_HASH` and bounded GNU `DT_GNU_HASH` symbol
 tables, including libraries and executables linked with GNU hash alone.
 Library code can call into another `.so` and use its own private
 mutable state.
-Image Viewer and Media Player use `libcielbmp.so` and `libcielwav.so`
-for their userspace decoders. Programs can also call `ciel_dlopen()` and
+Image Viewer and Media Player use `libimage.so.1` and `libaudio.so.1`
+to discover decoders. Programs can also call `ciel_dlopen()` and
 `ciel_dlsym()`. Reserved OS names resolve only in `/system/lib`; other names
-search the bundle's `lib/` first, then `/system/lib`. Up to twelve
+search the bundle's `lib/` first, then `/system/lib`. Up to 32
 shared objects receive page-aligned regions sized to their ELF load
 segments inside the 4 MiB i386 user address space. There is no 64 KiB
 per-library limit; the shared objects together must fit between the
@@ -651,7 +656,7 @@ userspace startup or `ciel_dlopen()` wrapper, never inside the kernel.
 `ciel_dlclose()` releases a process's private library pages when neither
 an open handle nor a dependency needs them; reopening the library creates
 fresh writable state and runs its constructors again. Outstanding function
-pointers must not be called after the final close. Unused archive-backed
+pointers must not be called after the final close. Unused immutable
 code can be reused or evicted. `DT_FINI` and `DT_FINI_ARRAY` destructors
 run in reverse dependency order in ring 3 on a clean return from `main`,
 `ciel_exit()` or `ciel_dlclose()`. A kill or fault releases resources
@@ -750,7 +755,7 @@ pointer interaction and rendering.
   The ring-3 ABI includes writable session files, window surfaces, audio,
   dynamic libraries and bounded settings requests; it does not yet provide
   POSIX compatibility. Up to eight processes share the boot processor
-  while its kernel-owned loop runs. Per-process FPU context is still pending.
+  while its kernel-owned loop runs.
 * The RTC is read directly, so the taskbar clock follows the host clock via
   `-rtc base=localtime`; without that flag QEMU reports UTC.
 * Only the Bochs/QEMU DISPI graphics interface is supported. On hardware or

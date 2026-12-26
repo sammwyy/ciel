@@ -36,7 +36,7 @@ exit without blocking the boot processor.
 | SMP                 | APs brought up via ACPI MADT + LAPIC INIT/SIPI               |
 | Interrupts          | 8259 PIC, PIT timer                                          |
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
-| Filesystem          | RAM root, initrd, lazy FAT16/FAT32 and EXT2, optional EXT2 profile |
+| Filesystem          | RAM namespace, ISO9660 or EXT2 system, FAT16/FAT32, optional EXT2 profile |
 | Network             | Polling Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel |
 | Graphics            | Bochs/QEMU DISPI only, software framebuffer in the kernel    |
 
@@ -44,22 +44,22 @@ exit without blocking the boot processor.
 
 ```
 Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
-  -> BIOS E820 memory map, optional initrd, ACPI RSDP -> boot_info_t v1
+  -> E820, ACPI RSDP, BIOS drive, root selector, driver index digest -> boot_info_t v2
   -> load kernel at 1 MiB, enter 32-bit protected mode
   -> kernel/arch/x86/boot.S     _start, 64 KiB boot stack
   -> kernel/main.c kmain()
        serial, VGA text console
        GDT, IDT, PIC, FPU/SSE, identity paging, PIT, RTC
-       PMM (reserves the initrd), heap
+       PMM (low memory + kernel), heap
        async pool, event bus, threads, timers, driver model
        SMP bring-up
        PS/2 keyboard + mouse, ATA PIO, ramfs root, read-only disk discovery
-       import_userland(): import root-relative files, seal managed trees
-       PCI scan, driver binding (e1000, virtio-blk, AC'97), UHCI
+       PCI scan, integrated drivers (virtio-blk, AC'97), UHCI
+       storage_root(): project system trees, seal, load matching verified PCI modules
        storage_activate(): select profile or retain RAM; catalog_refresh()
        network + DHCP
        select memory profile and report disabled features
-       if ciel.mode=text or no archive: tty_start(); kernel_loop_run(tty_step)
+       if ciel.mode=text, root error or low RAM: tty_start(); kernel_loop_run(tty_step)
        desktop command resumes kmain
        try gfx_init(1024x768, 800x600, 640x480)
        if no supported mode or not enough RAM: tty_start(); kernel_loop_run(tty_step)
@@ -84,7 +84,9 @@ kernel bounce buffer. A keyboard read parks the calling process in BLOCKED
 state and saves its syscall frame. A key wakes the process and completes
 the read without blocking the kernel. The TTY forwards input to the reader
 until it exits or Ctrl+C cancels it.
-Floating-point instructions trap until per-process FPU state exists.
+The first user FP instruction per dispatch traps to switch FXSAVE state.
+Kernel code uses general registers only. The original kernel state is
+restored on every return to the BSP loop, including faults and waits.
 
 ### 1.3 Kernel subsystems
 
@@ -140,17 +142,17 @@ can still stall this loop.
   separate ELF32 programs. The linker uses the SDK startup object for
   programs that define `main`. Low-level examples and probes can supply
   their own `_start`.
-- `libraries/libimage/bmp.c` and `libraries/libaudio/wav.c` build the shared
-  libraries used by the viewer and player. The additional format decoders
-  under each library's `decoders/` still depend on kernel services. Only
-  the host tests build them, with adapters from `tests/host/shim.c`.
-- `kernel/proc/dynlink.c` follows bounded ELF32 `DT_NEEDED` chains,
+- `libimage` and `libaudio` discover [ring-3 providers](docs/programs.md#provider-declarations).
+  BMP and WAV expose direct functions and provider tables in the same file.
+  The other providers wrap stb_image, simplewebp and stb_vorbis with bounded
+  user memory. The old kernel-facing adapter code remains host-test only.
+- `kernel/proc/elf/dynamic.c` follows bounded ELF32 `DT_NEEDED` chains,
   applies `R_386_RELATIVE`, `R_386_32`, `R_386_GLOB_DAT` and
   `R_386_JUMP_SLOT` only to private writable pages, and offers
   `dlopen`/`dlsym`/`dlvsym`. SysV `DT_HASH` and bounded GNU `DT_GNU_HASH` tables
   support eager symbol lookup. Cyclic dependencies, invalid hash tables
   and invalid relocation targets fail
-  loading. At most twelve ET_DYN objects occupy distinct page-aligned
+  loading. At most 32 resident ET_DYN objects occupy distinct page-aligned
   regions sized to their load segments. The first-fit allocator confines
   them to the space between the executable and TLS/stack, rejecting
   overlaps or objects that cannot fit; there is no per-object 64 KiB cap.
@@ -164,7 +166,7 @@ can still stall this loop.
   after relocation and dependency initialization. `dlclose` counts direct
   opens and retains the dependency closure of all active handles and
   executable `DT_NEEDED` roots. Once unreachable, a library's private pages
-  are unmapped and freed. Unused archive-backed frames may be reused or
+  are unmapped and freed. Unused immutable frames may be reused or
   evicted; editable files leave the cache before their bundle is unpinned.
   `DT_FINI` and `DT_FINI_ARRAY` callbacks are validated and invoked by
   `libciel` in ring 3, in reverse dependency order on clean exit or before
@@ -180,18 +182,17 @@ can still stall this loop.
   selects a specific export and `dlsym` skips nondefault versions.
   Multiple user threads per process, weak-version fallbacks and lazy
   binding remain unsupported.
-- The initrd is root-relative ustar. Only regular members under `system/`,
-  `apps/` and `tests/` are considered. Checksums, bounds, component syntax
-  and create-only installation protect the embedded seed files. File contents
-  borrow the reserved module rather than duplicating it on the heap.
-  With no module the profile, writable areas and `/system/docs` still exist.
+- [Live boot](docs/live.md) does not import an archive. Only El Torito
+  code, the kernel and AP trampoline enter RAM before storage discovery.
+  The ustar reader remains independently testable, not part of Live startup.
 - `kernel/fs/vfs.c` seals `/system`, `/apps`, `/volumes` and the test tree.
   Mutations check the resolved ancestry, including both ends of moves.
   Disk drivers publish a detached root only after probing succeeds. No
   recursive directory import is needed. See [storage](#storage-contract).
 - `kernel/fs/catalog.c` indexes direct `.app` children of `/apps` and
   `~/.apps` in text and graphical sessions. Each record owns one tokenized
-  manifest, its path and export records. Discovery probes ELF headers only.
+  manifest, its path and export records. Immutable targets need only metadata
+  during discovery; editable targets also undergo the ELF header probe.
   `refresh` builds a replacement index before releasing the old one. The
   desktop rebuilds menus and shortcuts on generation changes. Launch checks
   the manifest revision and re-resolves the target, not a cached node pointer.
@@ -221,13 +222,13 @@ can still stall this loop.
   the current tile and fetches icons from `resources/icons/atlas.bin`
   through `CIEL_SYS_ICON`. Terminal uses the text-cell UI in `libui`.
   All application callbacks run inside their owning process.
-  Image Viewer decodes BMP in its own address space and submits a validated, copied pixel
+  Image Viewer uses `libimage` in its own address space and submits a validated, copied pixel
   surface (at most 320x192); the compositor owns the resulting buffer.
-  Media Player decodes standard PCM WAV in userspace and sends at most 256
+  Media Player uses `libaudio` in userspace and sends at most 256
   stereo frames per syscall to a single-owner PCM audio stream. GUI timer
   events pace its playback without busy-waiting in the kernel. The audio
   stream is stopped when its process exits, even on a fault or kill.
-  The userspace player indexes up to twelve WAV files beside the opened
+  The userspace player indexes up to twelve WAV or Ogg files beside the opened
   track and controls pause, seek, volume, and previous/next entirely in
   ring 3. The compositor now coalesces pending timer and drag-motion
   events in a bounded queue so these do not displace interactive keys.
@@ -281,11 +282,11 @@ kernel APIs. Running them as processes requires the interfaces in section 2.
   (`make test`). ASan and UBSan are enabled when available.
 - `build/ciel.iso` contains the production kernel and user software.
   `build/ciel-test.iso` adds a separate kernel entry object and self-test
-  (`tests/kernel/`), BIOS menu selection and `/tests` archive members.
+  (`tests/kernel/`), BIOS menu selection and `/tests` ISO members.
   Both builds share the remaining objects.
 - Headless QEMU scenarios with serial checks (`make check`, `tests/qemu/qemu_test.py`).
-- Current memory acceptance in QEMU: 4 MiB boots the text console without
-  the executable archive; 8 MiB starts the desktop with ring-3 menu
+- Current memory acceptance in QEMU: 4 MiB boots the text console with
+  Live commands; 8 MiB starts the desktop with ring-3 menu
   programs (resolution selected from available RAM). With an unsupported display
   adapter, boot continues into the VGA text console.
 
@@ -293,10 +294,8 @@ kernel APIs. Running them as processes requires the interfaces in section 2.
 
 `kernel/mm/policy.c` selects the [memory profile](README.md#memory-profiles)
 once after drivers, catalog and network startup. Boot uses the remaining
-physical frames to choose a back buffer with a 2 MiB reserve. The BIOS
-loader independently checks that the archive fits before copying it.
-Without that archive the text shell remains available, including access to
-mounted disks, but the graphical session cannot start.
+physical frames to choose a back buffer with a 3 MiB reserve. Without a
+valid system root the text shell remains available for diagnostics.
 
 Compact mode suppresses the compositor's optional second copy of each
 window, not its client buffer. Uncached windows repaint only the damaged
@@ -331,9 +330,10 @@ have their own dispatch. Polling disk I/O can delay UI work.
 `fs_io_poll` advances one 1 KiB quantum or reports completion/cancellation;
 the owner releases the request. Executables use a bounded ELF header table
 (16 entries) and load validated segments directly into the 1 MiB executable
-window, not a copy of the file. `fs_image_acquire` pins borrowed initrd
-bytes; the dynamic linker still needs a contiguous, size-limited temporary
-image for a disk-backed `.so` until last use. RAM file contents, decoded
+window, not a copy of the file. `kernel/proc/elf/cache.c` retains the
+program headers and file reference, reading library segments directly into
+shared or private pages. See [text faults and eviction](docs/live.md#memory).
+RAM file contents, decoded
 images, process mappings and catalog metadata must fit in available memory.
 Buffered shell pipelines grow on demand to the profile ceiling, including
 the terminating NUL; that is not a file size limit. Explorer pages through
@@ -345,7 +345,7 @@ it can grow to 32 or 128 slots, retaining the existing entries. Sector data
 is allocated on demand (4 to 64 KiB total at 512 bytes per sector).
 Writes go to the driver immediately; partition and parent share cache keys.
 The kernel reclaims buffers below 128 KiB free physical memory. The block
-layer accepts 512 and 4096 bytes; the current PC transports use 512. ATA
+layer accepts 512, 2048 (ATAPI) and 4096 bytes. ATA
 PIO is LBA28 (128 GiB), USB is single-device UHCI with SCSI READ10, and
 the transitional VirtIO driver handles one disk with 64-bit capacity.
 
@@ -624,8 +624,9 @@ libraries/
   libciel/            Ciel API and architecture-specific syscall wrappers
   libgfx/             tile drawing, font rendering and icon cache
   libui/              text-cell UI, widget layout, events and signals
-  libimage/           shared BMP library and host-only image decoders
-  libaudio/           shared WAV library and host-only audio decoders
+  libimage/           image API and BMP, PNG/JPEG and WebP providers
+  libaudio/           sound API and WAV and Vorbis providers
+  media/              provider index, shared interfaces and decoder workspace
 sdk/
   include/uapi/       public headers shared with the kernel
   crt/                process entry, constructors and destructors

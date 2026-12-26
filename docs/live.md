@@ -1,0 +1,192 @@
+# Live system and boot diagnostics
+
+`make` and `make run` use `build/ciel.iso`. Leave the CD attached. The
+BIOS reads only `/boot/ciel-boot.img`: one 2048-byte El Torito stage, the
+sector-padded kernel (without BSS or debugging sections), and one sector
+for the AP trampoline. The loader checks the kernel's entire in-memory
+range including BSS. The v2 handoff is 3260 bytes, with a 128-byte command
+line, 128 E820 slots, BIOS drive at 3224 and driver-index digest at 3228.
+The two legacy initrd bounds must be zero. No TAR is imported, borrowed,
+reserved or freed. Recovery documents are embedded independently.
+
+`build/rootfs/` is incremental staging, **not** a recursive packaging
+source. `build/live.list` and `build/test.list` enumerate files. The image
+builder adds the boot file, boot catalog and `/system/live.id`. Tests,
+fixture libraries and the self-test menu are absent from production.
+`xorriso -J` and the kernel's read-only ISO9660 driver use the Joliet
+supplementary descriptor (`%/E`) rather than legacy uppercase aliases.
+The generator emits names without ISO version suffixes in that namespace.
+The reader supports single extents, not interleaving, multi-extent files,
+Rock Ridge links or arbitrary third-party ISO layouts. Legacy ATAPI PIO
+uses READ CAPACITY and READ(10), 2048-byte sectors and bounded polling.
+
+## Root selection
+
+The BIOS drive number is logged, not interpreted as a kernel device ID.
+The system volume and the RAM-backed `/` namespace are distinct:
+
+- `--root live` (default) becomes `root=live:<32 hex digits>`. The ID is
+  the first 128 bits of SHA-256 over the sector-padded kernel and, for
+  every member in sorted order, its NUL-terminated name and SHA-256.
+  The same bytes in hex form are stored in `/system/live.id`. Labels
+  and enumeration order do not decide the match.
+- `make root-iso ROOT=UUID=<ext2-uuid>` builds `build/ciel-root.iso`.
+  The firmware still boots the CD; Ciel reads `/system` and `/apps` from
+  the unique clean EXT2 volume with that UUID. It is never made writable.
+  The selector uses filesystem UUID, not partition GUID. `make storage-test`
+  exercises this path with a disposable populated EXT2 image and a
+  file absent from the CD. This is not an installer.
+- `make data-iso DATA_UUID=...` remains an independent opt-in writable
+  profile, not a system selector. It requires its own marked EXT2 volume.
+
+The selected system must have `/system/bin/cat.elf`, `/system/lib`,
+`/apps/terminal.app/manifest` and, for the test kernel, `/tests`. Its
+mount stays pinned, hidden from `/volumes`, and its managed directories
+replace the seed trees before catalog discovery. `/users`, `/config`,
+`/data`, `/tmp`, `/run` and `/shared` start in RAM. A selected data
+profile supplies the first three and merges global apps with factory
+bundles. Neither the app loader nor `dlopen` needs a device name.
+
+Look for `[disk]`, `[root]`, `[mod ]`, `[ld  ]`, `[page]` and `[mem ]`
+in serial output. A missing, invalid or ambiguous root (including two
+identical CDs) starts the diagnostic console; no fallback to the first
+disk. A failed optical transfer marks the device removed. Cached pages
+may continue to run, but uncached reads fail and a failed text fault ends
+the affected process. Reboot to reselect a root; no automatic hot swap.
+
+## Privileged modules
+
+The kernel keeps the complete root path, console, interrupts, timers,
+scheduler, MM, VFS, process and ELF machinery built in. Only the optional
+e1000 driver is modular by default. `make E1000=builtin run` selects the
+integrated variant. The network stack currently accepts one active adapter.
+
+`tools/drivers.py` emits `/system/registry/drivers.idx`. Up to 16 sorted
+records use little-endian `<HHI64s32s`: PCI vendor, device, dependency
+bitmap by record number, relative path under `/system/drivers`, raw
+SHA-256. The input syntax is `vendor:device=staged-path[,dependency.ko...]`.
+The loader matches enumerated PCI functions, detects cycles and retains
+successful modules for the boot lifetime. There is no user load syscall,
+arbitrary search path, hot unload or unsigned fallback.
+
+The payload carries the index digest. Before relocation the loader hashes
+the exact buffered object against the verified index. This protects against
+substituting files **only if the BIOS payload is trusted**. The build ID
+and Live marker are not signatures. There is no secure boot, anti-rollback,
+or authentication of arbitrary user programs. An author who can replace
+the boot image can also replace the trust anchor.
+
+The loader accepts little-endian i386 ET_REL, at most 48 sections, 128 KiB
+file and 128 KiB page-rounded allocation per module. Imports are limited to
+`exports` in `kernel/core/module.c`, relocations to `R_386_32` and
+`R_386_PC32` on bounded allocated sections. `ciel_module` supplies ABI,
+compatible build string and init/rollback callbacks as defined in
+`kernel/include/ciel/module.h`. Text and constants become supervisor
+read-only before init; writable executable sections are rejected. The
+non-PAE i386 MMU does not enforce NX. A failed probe frees partial DMA
+allocations and driver registration is rolled back. A rejected module
+does not disable the console or desktop.
+
+## Profiles
+
+These build choices are separate from the runtime compact/standard/expanded
+policy. `make run` passes the chosen ISO to `tools/run.sh`.
+
+| Build | Directory | Default image |
+|---|---|---|
+| `make` or `PROFILE=release` | `build` | `ciel.iso` |
+| `make PROFILE=debug` | `build/debug` | `ciel.iso`, `-Og`, external user symbols in `symbols/` |
+| `make PROFILE=minimal` | `build/minimal` | `ciel.iso`, BMP and WAV only |
+| `make PROFILE=test` | `build/test` | `ciel-test.iso`, fixtures and probes |
+
+`E1000=builtin` adds a `builtin/` subdirectory. `make build/ciel-test.iso`
+still builds the test variant alongside release. Inspect kernel symbols
+in the corresponding `ciel.elf` or `ciel-test.elf`, not the boot image.
+See [programs](programs.md#sdk-wrapper) for static and dynamic SDK usage.
+
+## Memory
+
+Executable and shared ELF headers are read by range (16 program headers
+maximum). System catalog discovery does not read the ELF payloads.
+Read-only library frames are shared, writable mappings private. A slot
+pins the backing file and mount, distinguishing file identity and revision.
+The resident table is allocated on first use. Its 32 slots bound the
+simultaneous global image set, not the number installed. Each process has
+separate dependency masks, generation-checked handles, up to 255 opens per
+object, 32 init/fini entries each, and 12 TLS IDs in one private TLS page.
+Only PT_TLS users need IDs. Cycles or depth beyond eight are rejected.
+The single 4 MiB user region still limits simultaneous library spans.
+
+With less than 8 MiB free, up to 64 idle shared frames are retained; the
+larger budget is 256. Exceeding the budget evicts idle images. Below
+512 KiB free the BSP drops idle libraries and discards clean code from
+blocked processes. Below 128 KiB it also frees idle block buffers.
+The block cache has 8/32/128 lazy slots: at most 16/64/256 KiB of CD
+sector payload. Releasing a heap allocation allows reuse but does not
+guarantee the heap returns an arena to the PMM. Active library frames,
+DMA, display buffers and the single kernel icon atlas are not disposable.
+
+On x86, the static SDK script marks the pure executable segment with
+`PF_CIEL_TEXT` (`0x10000000`). Constants used by syscall copy-in are
+separate. Only immutable ISO text uses demand paging. Non-present user
+read faults save the process frame and return to the BSP, which fills a
+zeroed frame on the next dispatch, copies the exact file intersection
+and clears write permission before retrying. The fault handler itself
+never issues disk I/O. The retained file is dropped on exit, kill or
+failed spawn. Stack growth is bounded to 64 KiB with a guard before TLS.
+Dynamic ELFs, shared libraries and non-ISO sources still load by segment:
+linking reads dynamic tables synchronously, and general kernel copy-in
+cannot yet suspend and resume arbitrary faults. No swap or page-out of
+dirty state. Without `CIEL_DEMAND_TEXT` the segment path remains usable.
+
+## Measurements
+
+Single runs on QEMU i386 `pc`, 1 vCPU, 8 MiB, std VGA, IDE CD, e1000,
+AC97 with no host audio output, no USB disk. The earlier tree was
+`909e501`; desktop and peak counters were backported only to an isolated
+measurement copy. The desktop sample is immediately after initialization,
+before launching any app. Peak means maximum managed physical frames
+in use through that point, including reservations, not QEMU host RSS.
+
+| Release measurement | Earlier | Live |
+|---|---:|---:|
+| `size` text + data + BSS, bytes | 686685 | 627109 |
+| El Torito payload, bytes | 876544 | 342016 |
+| initrd bytes in payload | 481280 | 0 |
+| ISO bytes | 1253376 | 1529856 |
+| free before graphics, KiB | 5104 | 5612 |
+| free at desktop, KiB | 3228 | 3736 |
+| peak through desktop, KiB | 4448 | 3940 |
+
+`make live-memory` builds two temporary test ISOs (2332672 and 19109888
+bytes) differing in one optional 16 MiB file plus derived identity and ISO
+metadata. From the
+desktop it opens Terminal, runs the same reader on each, checks absence
+in the control and verifies every byte in 1024-byte reads through EOF
+in the larger image. Both measured 5608 KiB free before graphics, 3732
+at desktop, 3676 after reader exit with Terminal still open, and a peak
+of 4044 KiB. No additional PMM frame was required by the directory record.
+This is not a claim that adding executable bundles has zero metadata cost.
+
+The production launcher adds UHCI and a USB disk. A separate 8 MiB run
+with a disposable FAT image had 5532 KiB free before graphics, then a
+4676 KiB peak through playback, closing the player and running `cat`
+from Terminal. With the same devices at 4 MiB the text session ran
+`cat /system/live.id` and had 1436 KiB free after it exited.
+
+At 8 MiB in text mode the `manylibs` probe measured 5564 KiB free before
+opening 14 tiny libraries plus a TLS dependency, 5324 during and 5440
+after close; 30 idle shared pages (120 KiB) remained reclaimable.
+Static and dynamic math probes measured 3660 and 3964 bytes by `size`;
+small recovery commands stay static.
+
+Kernel experiments used separate object trees, function/data sections,
+`ld --gc-sections` and explicit `KEEP` for the trampoline. `_start` is
+the script entry, driver registrations reference their tables, modules
+are built separately and ring-3 constructor arrays are not garbage
+collected. With the same user tree, `-O2`, `-Os`, `-Oz` and `-Os -flto`
+produced boot payloads of 395264, 342016, 337920 and 333824 bytes.
+All completed a Terminal `cat` of the system README in the same QMP
+polling interval (about 0.12 s; not a CPU benchmark). `-Os` keeps the
+direct `ld` build and broad compiler support. LTO required the GCC link
+driver for an additional 8 KiB reduction and is not the default.

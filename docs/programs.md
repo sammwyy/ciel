@@ -1,9 +1,8 @@
 # Building Ciel programs
 
 Run Make from the repository root. `make -j16 programs` builds the ring-3
-targets. `make -j16` also builds the kernel, sample media, initrd and ISO.
-The bootloader can omit the initrd on low-memory machines, so documents
-under `rootfs/` are embedded separately and remain available in text mode.
+targets. `make -j16` also builds the kernel, sample media and Live ISO.
+The BIOS payload contains no initrd. The system tree remains on the medium.
 
 The default build also writes `build/compile_commands.json`. The repository
 configures clangd to read it, so kernel and userspace files see their own
@@ -13,15 +12,15 @@ headers even when they share names such as `<ciel/desktop.h>`.
 
 | Source | Build output | Path inside Ciel |
 |---|---|---|
-| `apps/editor/main.c` | `build/ramfs/apps/editor.app/main.elf` | `/apps/editor.app/main.elf` |
-| `apps/editor/manifest` | `build/ramfs/apps/editor.app/manifest` | `/apps/editor.app/manifest` |
-| `system/coreutils/cat.c` | `build/ramfs/system/bin/cat.elf` | `/system/bin/cat.elf` |
-| `libraries/libimage/bmp.c` | `build/ramfs/system/lib/libcielbmp.so` | `/system/lib/libcielbmp.so` |
-| `sdk/examples/hello.c` | `build/ramfs/tests/hello.elf` | `/tests/hello.elf` (test only) |
+| `apps/editor/main.c` | `build/rootfs/apps/editor.app/main.elf` | `/apps/editor.app/main.elf` |
+| `apps/editor/manifest` | `build/rootfs/apps/editor.app/manifest` | `/apps/editor.app/manifest` |
+| `system/coreutils/cat.c` | `build/rootfs/system/bin/cat.elf` | `/system/bin/cat.elf` |
+| `libraries/libimage/bmp.c` | `build/rootfs/system/lib/libcielbmp.so.1` | `/system/lib/libcielbmp.so.1` |
+| `sdk/examples/hello.c` | `build/rootfs/tests/hello.elf` | `/tests/hello.elf` (test only) |
 
 `make` and `make run` use `build/ciel.iso`. `make build/ciel-test.iso` adds
 the kernel self-test and `/tests` (probes, SDK examples and fixture libraries).
-Both archives use explicit member lists, never a recursive copy of staging.
+Both ISOs use explicit member lists, never a recursive copy of staging.
 
 ## Bundle layout and installation
 
@@ -88,7 +87,8 @@ exclude the whole bundle.
   Every bundle must have a desktop entry, commands, or both.
 - Internal paths are relative, with no empty, `.` or `..` components,
   backslashes or colons. Declared executables must be `.elf` files with
-  supported ELF32 headers. The full loader checks segments at execution.
+  supported ELF32 headers. Immutable targets defer the header probe until
+  launch. The full loader checks segments at execution.
 
 ## Resolution and process context
 
@@ -188,13 +188,77 @@ Fetch icons through `ciel_canvas_icon` so the kernel keeps the only atlas.
 
 Shared libraries are declared in [libraries/libraries.mk](../libraries/libraries.mk).
 Declare the required shared object as a prerequisite of its executable
-in `sdk/programs.mk`, as Image Viewer does for `libcielbmp.so`. The
+in `sdk/programs.mk`, as Image Viewer does for `libimage.so.1`. The
 linker records the library's SONAME. `DT_NEEDED` and `ciel_dlopen` accept
-library basenames, not paths. `libc.so`, `libciel.so`, `libcielbmp.so` and
-`libcielwav.so` resolve only from `/system/lib`. Other dependencies search
+library basenames, not paths. Runtime stems generated from `PUBLIC` plus
+`libdl`, `libui` and `libgfx` resolve only from `/system/lib`, including
+their versioned forms. Other dependencies search
 the owning bundle's `lib/` first and then `/system/lib`, never the working
 directory. Two bundles can supply different files with the same SONAME.
 Only test executables directly under `/tests` use `/tests/lib`.
+
+### SDK wrapper
+
+Run `make sdk`, then use `sdk/i686-ciel-gcc`. This is a wrapper around
+host GCC with i386 multilib and binutils, not a hosted libc or a cross GCC.
+It supplies freestanding flags, the project include/library roots, CRT,
+linker script and base archives. `CIEL_BUILD` overrides the absolute build
+directory. Use a normal `int main(...)` (not the raw `_start` ABI example).
+
+```sh
+sdk/i686-ciel-gcc hello.c -o hello.elf
+sdk/i686-ciel-gcc apps/editor/main.c -o editor.elf -lciel -lui -lgfx
+sdk/i686-ciel-gcc calc.c -o calc.elf -lmath
+sdk/i686-ciel-gcc calc.c -o calc.elf -lm
+sdk/i686-ciel-gcc -static hello.c -o hello-static.elf
+sdk/i686-ciel-gcc tests/userspace/mathprobe.c -o probe.elf -ldl -lm
+readelf -d probe.elf
+```
+
+`<math.h>` provides `sqrt` and `fabs` only. `-lm` and `-lmath` use the
+same implementation; SDK `INPUT` scripts point to `libmath.so.1` or the
+static archive. No symlink is required on the target. `<dlfcn.h>` with
+`-ldl` provides `dlopen` (`RTLD_NOW | RTLD_LOCAL`), `dlsym` and `dlclose`
+over libciel. A missing dependency rejects launch or returns a null
+handle; the serial `[ld]` diagnostic names the failed dependency.
+
+Use `lib` + an ASCII alphanumeric/underscore stem + `.so` optionally
+followed by a positive decimal major, without leading zeros. `DT_SONAME`
+must match the installed basename. A request for `.so.1` never tries
+`.so.2` or `.so`. Unversioned names remain valid for existing fixtures.
+Package versions in manifests, SONAME majors, ELF symbol versions
+(`ciel_dlvsym`) and provider ABI numbers are independent.
+
+### Provider declarations
+
+`libraries/media/providers.txt` lists family, format, MIME, SONAME,
+signature offset and hexadecimal bytes. `tools/providers.py` emits sorted,
+unique 114-byte v1 records for installed providers only. `ciel_formats`
+in `libmedia.so.1` examines up to 32 records per index without opening
+ELFs. Decode is the only advertised capability. A bundle's
+`lib/libraries.idx` precedes `/system/registry/libraries.idx`. The first
+record for a format wins enumeration. At open, candidates are considered
+in index order; `ciel_dlopen_from` requires the normal resolver's result
+to have the declared origin. Missing or stale records, invalid versions
+and rejected signatures are skipped. There is no directory scan fallback.
+
+See `libraries/media/include/ciel/media.h`. `ciel_image_codec_v1` and
+`ciel_audio_codec_v1` return tables beginning with ABI, size, capabilities
+and identification. Only the selected handle supplies the symbol. The
+reader returns a count, 0 at EOF or a negative error. Probing replays up
+to 64 bytes even for nonseekable readers. Once accepted, a failed decode
+is an error, not an attempt to rewind. The caller owns readers and output
+buffers. Images use one synchronous decode block, BMP reads a row at a
+time. Compressed input is bounded to 128 KiB and decoding must fit the
+engine's 768 KiB scratch arena. PNG and JPEG share one callback-driven
+stb_image build. WebP buffers a file smaller than 128 KiB because
+simplewebp needs random access. `ciel_sound_open`
+retains its handle until `ciel_sound_close`; keep the stream object at
+the same address throughout. Read stereo PCM16 frames incrementally.
+Vorbis uses stb pushdata, one active stream per process, a 64 KiB input
+window and 384 KiB workspace. WAV supports seeking; Vorbis duration is
+unknown until EOF. Providers are ring-3 code, not sandboxed from their
+own caller. See `tests/userspace/mediaprobe.c` for direct and indirect use.
 
 ## Test a change
 
