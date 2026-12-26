@@ -2,7 +2,7 @@
 id=org.ciel.image_viewer
 name=Image Viewer
 version=1.0.0
-summary=View BMP images
+summary=View images
 
 [desktop]
 exec=main.elf

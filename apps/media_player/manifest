@@ -2,7 +2,7 @@
 id=org.ciel.media_player
 name=Media Player
 version=1.0.0
-summary=Play WAV audio
+summary=Play audio
 
 [desktop]
 exec=main.elf

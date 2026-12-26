@@ -238,12 +238,13 @@ static void enter_selected(void)
         }
         navigate(path, true);
     } else {
-        size_t length = strlen(path);
-        if (length >= 4 && strcmp(path + length - 4, ".bmp") == 0) {
+        if (has_suffix(path, ".bmp") || has_suffix(path, ".jpg") ||
+            has_suffix(path, ".jpeg") || has_suffix(path, ".png") ||
+            has_suffix(path, ".webp")) {
             ciel_app_launch("org.ciel.image_viewer", path);
             return;
         }
-        if (length >= 4 && strcmp(path + length - 4, ".wav") == 0) {
+        if (has_suffix(path, ".wav") || has_suffix(path, ".ogg")) {
             ciel_app_launch("org.ciel.media_player", path);
             return;
         }
