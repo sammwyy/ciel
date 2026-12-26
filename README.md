@@ -149,7 +149,8 @@ providers, PNG, JPEG and WebP in ring 3 (up to 320x192).
 
 Media Player decodes standard 16-bit mono/stereo PCM WAV in ring 3 and
 submits bounded stereo frames through an audio handle. The ISO includes
-`/apps/media_player.app/assets/demo.wav`; QEMU AC'97 supports playback at 8 MiB. The player
+`/apps/media_player.app/assets/demo.wav`. Both AC'97 and Intel HD Audio
+support PCM playback in QEMU at 8 MiB. The player
 lists up to 12 `.wav` and `.ogg` files beside the opened file, allows clicking tracks,
 scrolling the playlist, previous/next, stop, Space to pause/resume, R to
 restart, WAV timeline seeking and system volume changes. The optional
@@ -197,15 +198,16 @@ make run-serial
 Override the image and source directory with `USB_IMAGE` and `USB_SOURCE`.
 
 `-vga std` supports the default Bochs/QEMU **DISPI** mode switch. Press
-**F2** during the three-second boot menu to try a BIOS VBE framebuffer
-instead. It uses a fixed 640x480 32-bit mode. If the BIOS does not offer
-that mode, Ciel tries normal startup. See [display selection](docs/live.md#display-selection).
+**F2/F3/F4** during the three-second boot menu for BIOS VBE at 640x480,
+800x600 or 1024x768 in 32-bit color. **F5/F6/F7** request the same sizes
+in RGB565. If the BIOS does not offer that mode, Ciel tries normal startup.
+See [display selection](docs/live.md#display-selection).
 
 The default QEMU run uses an AC'97 device with the PipeWire audio backend, so
 `beep` is audible through the host sound server. Set `AUDIODEV`,
 for example to `driver=pa,id=ciel-audio` or `driver=none,id=ciel-audio`, when
 another backend is required. Automated headless tests select `none` explicitly.
-The `doremi` command starts an AC'97 hardware test on a worker. The
+The `doremi` command starts a PCM playback test on a worker. The
 current userspace Media Player handles PCM16 WAV and optional Ogg/Vorbis; the
 former kernel-side player is not installed.
 
@@ -274,7 +276,7 @@ Calculator handles bounded integer arithmetic; System Information reads
 system status through a validated syscall. Control Panel changes the
 keyboard between US and ES through an `ioctl` on the console descriptor.
 It also reads/configures network addresses, tests connectivity on request,
-controls AC'97 volume/mute and switches wallpaper or supported display
+controls PCM volume/mute and switches wallpaper or supported display
 modes. Configuration requests accept fixed-size values, not app callbacks.
 
 `libraries/libui/include/ciel/widgets.h` provides a ring-3 UI toolkit:
@@ -347,7 +349,7 @@ session change use `shell -c 'cd /tmp; pwd'`.
 | `clear` | |
 | `help [command]` | |
 | `beep [frequency] [milliseconds]` | test the PC speaker (defaults to 880 Hz for 120 ms) |
-| `doremi` | test AC'97 PCM output with a short melody |
+| `doremi` | test PCM output with a short melody |
 
 Extras: `tree`, `wc`, `head`, `tail`, `sort`, `stat`, `free`, `date`,
 `uptime`, `uname -a`, `sysinfo`, `history`, `about`, `reboot`, `shutdown`,
@@ -463,9 +465,10 @@ renamed or removed until its last process exits.
 ### Storage
 
 Ciel currently supports several block transports. ATA PIO is the simplest
-legacy path and uses polling with 28-bit LBA over 512-byte sectors. VirtIO-blk
-is available for virtual machines, and USB Mass Storage uses a polling UHCI
-host controller plus BOT/SCSI. All of them feed the same partition and
+legacy path and uses polling with 28-bit LBA over 512-byte sectors. AHCI
+supports SATA disks and ATAPI Live CDs, including QEMU's Q35 machine.
+VirtIO-blk is available for virtual machines. UHCI, EHCI and xHCI support
+one USB mass-storage device via BOT/SCSI. All of them feed the same partition and
 filesystem layers and mount supported volumes below `/volumes/`.
 
 **Optional persistent profile.** With `mkfs.ext2` installed, create a **new**
@@ -625,8 +628,9 @@ the small driver model (`kernel/core/driver.c`). Drivers register a match and
 probe callback, and the model binds each device to at most one matching
 driver. PCI helpers expose command/status, IRQ routing, BARs and bus-master
 enablement. `kernel/mm/dma.c` exposes physically contiguous DMA buffers behind
-an API that can later absorb virtual-to-physical mappings. The e1000 driver
-backs the current Ethernet stack; networking is intentionally a small
+an API that can later absorb virtual-to-physical mappings. The Ethernet stack
+prefers e1000, then tries Realtek. RTL8139 runs in QEMU; RTL8168/8169 are
+experimental, with descriptor tests only. Networking is a small
 polling-oriented kernel service rather than a userspace socket subsystem.
 
 **Application isolation.** The build packages the ELF programs, manifests,
@@ -736,7 +740,8 @@ decoders and ELF loader. The build enables ASan and UBSan when available.
 
 `make check` also verifies the packaged image and runs QEMU scenarios
 sequentially on QMP port 4455. They cover BIOS self-test, 4 MiB text boot,
-display fallback, process isolation, preemption, child ownership, PCM,
+display fallback, process isolation, preemption, child ownership, PCM
+(including WAV capture from Intel HDA), RTL8139 DHCP,
 shared objects and recovery after loader errors. The session test runs the
 same commands on VGA and a PTY, streams a 10 MiB disposable log with 8 MiB
 RAM and checks job isolation, slot exhaustion, hangup and recovery.
@@ -747,7 +752,9 @@ names, full volumes, sparse files above 4 GiB and independent offline
 checks. It runs the production launcher with a temporary USB disk, reads it
 from Terminal, disconnects it and checks that the desktop still responds.
 QEMU also reads 12 MiB with 8 MiB RAM, then boots a profile via ATA,
-installs personal bundles and reopens the same profile via VirtIO.
+installs personal bundles, writes via AHCI and reopens the same profile
+via VirtIO. USB tests use direct root ports and also disable PS/2 to
+verify the USB keyboard and relative mouse on all three host controllers.
 
 For desktop changes, run the 8 MiB integration test directly.
 
@@ -773,7 +780,9 @@ pointer interaction and rendering.
 * Persistence requires a selected EXT2 image. The FAT writer is available to
   explicit kernel mounts, not an automatic write policy for removable media.
 * There are no user accounts, per-app settings permissions, userspace
-  signals, per-CPU run queues, NTFS or USB host controllers beyond UHCI.
+  signals, per-CPU run queues, NTFS, USB hubs or USB hotplug enumeration.
+  Attach USB devices before boot. Keyboards and mice must implement HID
+  boot protocol; see [PC device coverage](docs/live.md#pc-device-coverage).
   The ring-3 ABI includes writable session files, window surfaces, audio,
   dynamic libraries and bounded settings requests; it does not yet provide
   POSIX compatibility. Up to eight processes share the boot processor

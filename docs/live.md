@@ -25,9 +25,17 @@ uses READ CAPACITY and READ(10), 2048-byte sectors and bounded polling.
 ## Display selection
 
 Enter keeps VGA text until the kernel can allocate a desktop back buffer
-and switch the Bochs DISPI adapter. F2 requests a BIOS VBE desktop instead.
+and switch the Bochs DISPI adapter. To request a BIOS VBE desktop instead,
+press a function key during the boot menu:
+
+| Size | 32-bit XRGB8888 | 16-bit RGB565 |
+|---|---|---|
+| 640x480 | F2 | F5 |
+| 800x600 | F3 | F6 |
+| 1024x768 | F4 | F7 |
+
 While still in real mode the loader queries the firmware mode list (at
-most 256 entries) for 640x480 direct color with a linear 32-bit XRGB buffer.
+most 256 entries) for a matching linear direct-color buffer.
 For VBE 3 it checks the linear stride and color fields, not the banked ones.
 If the mode is unavailable, boot follows the normal path.
 
@@ -35,8 +43,46 @@ The loader passes a physical address, dimensions, pitch, depth and RGB
 shifts. The kernel validates the format and range against usable RAM and
 the user mapping before drawing. Boot output and the low-memory/recovery
 console draw directly with the existing 8x16 font. The desktop copies dirty
-rows at the reported pitch and cannot resize a firmware mode. No BIOS calls
-are made in protected mode. This is not a UEFI loader.
+rows at the reported pitch and cannot resize a firmware mode. RGB565
+conversion happens at presentation: the compositor still uses 4 bytes
+per pixel (3 MiB for 1024x768). Try 640x480 at 8 MiB and 1024x768 at
+16 MiB. No BIOS calls are made in protected mode. This is not a UEFI loader.
+
+## PC device coverage
+
+These are emulated configurations, not a physical hardware compatibility list.
+For example, to try SATA optical boot with an xHCI keyboard and mouse,
+HDA playback and RTL8139 networking without a writable disk:
+
+```sh
+qemu-system-i386 -machine q35 -m 8 -cdrom build/ciel.iso -vga std \
+  -device qemu-xhci,id=u -device usb-kbd,bus=u.0,port=1 \
+  -device usb-mouse,bus=u.0,port=2 -device intel-hda \
+  -audiodev none,id=pcm -device hda-output,audiodev=pcm \
+  -nic user,model=rtl8139,restrict=on -serial stdio
+```
+
+The production ISO with this combination reached an 800x600 desktop with
+3920 KiB free. Ctrl+Alt+T opened Terminal and `ifconfig && cat /system/live.id`
+completed with both processes returning zero. The `none` backend is silent;
+the separate HDA tests capture output to a temporary WAV file.
+
+- AHCI: ICH9 on Q35, SATA disks and 2048-byte ATAPI media. No NCQ, port
+  multipliers, hot-swap discovery or native SATA bootloader. El Torito
+  still requires the BIOS to read the initial optical image.
+- USB: `piix3-usb-uhci`, `usb-ehci` and `qemu-xhci`. Attach devices
+  directly at boot; QEMU can insert a hub if ports are left implicit.
+  EHCI handles high-speed devices, not full/low-speed devices without
+  a supported companion. One interface per device, one BOT disk (512-byte
+  sectors), boot keyboards and relative mice only. No general report
+  descriptor parser, hubs, hot re-enumeration or SuperSpeed streams.
+- Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
+  `hda-duplex`. One analog stereo output; no input, jack switching,
+  digital passthrough or vendor-specific codec setup.
+- Networking: RTL8139 DHCP with QEMU user networking. RTL8168 and RTL8169
+  use a basic descriptor and PHY path. Only the ring logic was host-tested:
+  QEMU here has no matching gigabit device. Revisions needing firmware or
+  vendor-specific PHY setup may not establish a link.
 
 ## Root selection
 

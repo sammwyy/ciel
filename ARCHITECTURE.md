@@ -55,7 +55,7 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        async pool, event bus, threads, timers, driver model
        SMP bring-up
        PS/2 keyboard + mouse, ATA PIO, ramfs root, read-only disk discovery
-       PCI scan, integrated drivers (virtio-blk, AC'97), UHCI
+       PCI scan, integrated drivers (AHCI, virtio-blk, AC'97 or HDA), USB discovery
        storage_root(): project system trees, seal, load matching verified PCI modules
        storage_activate(): select profile or retain RAM; catalog_refresh()
        network + DHCP
@@ -120,7 +120,7 @@ restored on every return to the BSP loop, including faults and waits.
 | Syscalls    | `kernel/syscall/`, `sdk/include/uapi/ciel/` | `int 0x80` ABI, user pointer validation |
 | TTY         | `kernel/tty/`                         | console, bounded pipes, PTYs and line discipline |
 | Memory      | `kernel/mm/`                          | first-fit coalescing heap, DMA buffers |
-| Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, PS/2 keyboard/mouse, ATA PIO, virtio-blk, e1000, UHCI, USB mass storage, AC'97, PC speaker |
+| Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, PS/2, ATA PIO, AHCI, virtio-blk, e1000, Realtek, UHCI/EHCI/xHCI, USB HID and storage, AC'97, Intel HDA, PC speaker |
 | Filesystem  | `kernel/fs/`                          | namespace, open files, RAMFS, FAT, EXT2, ustar, ranged I/O, block cache and partition readers |
 | Network     | `kernel/net/`                         | Ethernet through TCP, DHCP, DNS, async jobs |
 | Graphics    | `kernel/gfx/`                         | back buffer, dirty-region present, primitives, clipping, 8x16 font |
@@ -283,7 +283,11 @@ can still stall this loop.
   Other clients can open the same raw PCM device with a fixed-width format
   (U8/S16, mono/stereo, 8–48 kHz). Each syscall validates and copies up to
   256 frames; the trusted audio boundary converts them to stereo S16
-  before AC'97 DMA. `ciel_pcm_wait()` blocks only the owner process until
+  before AC'97 or Intel HDA playback. HDA feeds an eight-period cyclic
+  buffer at 48 kHz from that queue. A phase accumulator repeats samples
+  at lower input rates; volume is applied as periods are filled. Input
+  frames retire when the link position passes their period.
+  `ciel_pcm_wait()` blocks only the owner process until
   a chosen queue threshold is reached, with wakeups from the kernel loop.
   There is no audio capture or virtual audio-device filesystem node yet.
   Terminal owns the PTY master, ANSI rendering, a 96-row history including
@@ -319,8 +323,8 @@ The desktop still depends on private kernel interfaces.
 - Headless QEMU scenarios with serial checks (`make check`, `tests/qemu/qemu_test.py`).
 - Current memory acceptance in QEMU: 4 MiB boots the text console with
   Live commands; 8 MiB starts the desktop with ring-3 menu
-  programs (DISPI resolution selected from available RAM, or fixed 640x480
-  via BIOS VBE with F2). Without a usable mode, boot continues in text.
+  programs (DISPI resolution selected from available RAM, or BIOS VBE
+  selected at boot with F2-F7). Without a usable mode, boot continues in text.
 
 ### Memory policy
 
@@ -386,8 +390,12 @@ is allocated on demand (4 to 64 KiB total at 512 bytes per sector).
 Writes go to the driver immediately; partition and parent share cache keys.
 The kernel reclaims buffers below 128 KiB free physical memory. The block
 layer accepts 512, 2048 (ATAPI) and 4096 bytes. ATA
-PIO is LBA28 (128 GiB), USB is single-device UHCI with SCSI READ10, and
-the transitional VirtIO driver handles one disk with 64-bit capacity.
+PIO is LBA28 (128 GiB). AHCI issues one non-NCQ command at a time per
+port. Each identified disk uses an 8 KiB DMA allocation for the command
+list, received FIS, command table and a single-sector bounce buffer.
+The ATA path uses LBA48 DMA and FLUSH CACHE EXT; ATAPI uses PACKET with
+READ CAPACITY and READ(10). Controllers do not DMA directly into VFS buffers.
+The transitional VirtIO driver handles one disk with 64-bit capacity.
 It enables PCI I/O and bus mastering and uses the legacy split queue size
 reported by the device (power of two, 4-1024 entries). It submits one
 descriptor chain at a time. On coherent x86 DMA, release publishes the
@@ -409,12 +417,26 @@ suffix and final numeric disambiguator are naming hints only.
 `storage_unmount` refuses active references and requires a successful sync
 before normal detach. `block_remove` instead takes a device offline and
 invalidates its cache. Pending I/O fails and the BSP detaches the external
-mount after the last close. UHCI polls for disconnect; there is no general
+mount after the last close. USB polls for disconnect; there is no general
 hotplug re-enumeration. Removing the selected profile does not silently
 redirect writes to RAM.
-UHCI enumeration uses bulk transfers to probe capacity before publishing a
-ready disk. On failed enumeration or disconnect, the controller must confirm
-that its schedule halted before the allocator can reuse the DMA pages.
+
+**USB.** `drivers/usb/usb.c` selects a boot HID or SCSI BOT interface on
+each direct device. One BOT transport owns `usb0`. HID interrupt IN data
+feeds the keyboard layout and mouse event queues shared with PS/2.
+The BSP collects completed reports without waiting for input. UHCI uses
+frame-list TDs; EHCI uses high-speed periodic and asynchronous QHs and
+hands slow ports to companions. xHCI uses per-slot endpoint rings and
+dispatches HID completions even while waiting for a bulk or command event.
+Disconnect takes the endpoint offline. Active schedules and their DMA
+pages live for the boot, including after unplug.
+
+**Ethernet.** The IPv4 stack calls `ethernet_backend_t` through
+`kernel/net/backend.c`. A working e1000 takes precedence. Otherwise,
+the first supported Realtek function supplies the single interface.
+RTL8139 uses an 8 KiB receive ring with spill space and four TX addresses.
+RTL8168/8169 use separate RX/TX descriptor rings with explicit ownership
+transfer. These latter devices still need physical PHY and MAC validation.
 
 **Writers and recovery.** `storage.c` registers FAT and EXT2. Discovered
 volumes start read-only. The internal writable probe requires write and

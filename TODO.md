@@ -26,7 +26,7 @@ in ring 0 and its migration requires runtime changes.
 | `resources/icons/atlas.bin` | image files in the root filesystem | Phase 3: desktop loads icons at runtime |
 | `kernel/drivers/video/vga_text.c` console logic | `kernel/tty/` | Phase 2: TTY core and console driver interface exist |
 | Bitmap allocator part of `kernel/arch/x86/pmm.c` | `kernel/mm/` | Phase 1: PMM split (needs code change, not a plain move) |
-| Driver-private headers (`e1000.h`, `ata.h`, `uhci.h`, `virtio_blk.h`, `usb_msc.h`, `bochs_dispi.h`) | next to each driver in `kernel/drivers/<class>/` | Phase 1: initcall table (so `kernel/main.c` stops including them) |
+| Driver-private headers (`e1000.h`, `ata.h`, `ahci.h`, `virtio_blk.h`, `usb_msc.h`, `bochs_dispi.h`) | next to each driver in `kernel/drivers/<class>/` | Phase 1: initcall table (so `kernel/main.c` stops including them) |
 | Public error codes and shared structs (new files) | `sdk/include/uapi/ciel/` | Once the existing syscall numbers need structured results |
 | README sections (build, shell, filesystem, testing) | `docs/` | Any time; pure documentation |
 
@@ -303,8 +303,7 @@ Keep CPU, firmware and device details out of higher layers.
 - [ ] `kernel/include/ciel/io.h` (x86 port I/O) is in the shared include
       tree. Move it under `kernel/arch/x86/include/` and add an MMIO accessor
       API (`mmio_read32` etc.) for portable drivers.
-- [ ] 11 of the 13 drivers call `inb`/`outb` directly; only `net/e1000.c` and
-      `usb/usb_msc.c` do not.
+- [ ] Separate drivers that call `inb`/`outb` directly from MMIO drivers.
   - PC-only by nature, stay x86-only: `char/serial.c` (COM1 ports),
     `video/vga_text.c`, `input/keyboard.c`, `input/mouse.c` (i8042),
     `audio/speaker.c`, `block/ata.c` (legacy ISA ports).
@@ -382,20 +381,20 @@ types) so a 64-bit port stays possible.
 - [x] Per-architecture driver selection: `kernel/arch/<ARCH>/drivers.mk`
       lists the files under `kernel/drivers/` that the target builds.
 - [ ] `kmain()` calls each driver's register and init function by name
-      (`e1000_driver_register()`, `ata_pio_init()`, `uhci_usb_init()`, ...).
+      (`e1000_driver_register()`, `ata_pio_init()`, `usb_init()`, ...).
       Replace with a linker-section initcall table.
 - [ ] Remove `DRIVER_MAX` = 32 and `DEVICE_MAX` = 64 static limits.
 - [ ] `device_bus_t` only knows PCI; add USB and platform buses.
-- [ ] Driver-private headers (`e1000.h`, `ata.h`, `uhci.h`, `virtio_blk.h`,
+- [ ] Driver-private headers (`e1000.h`, `ata.h`, `ahci.h`, `virtio_blk.h`,
       `usb_msc.h`, `bochs_dispi.h`) sit in the shared `kernel/include/ciel/`; move
       them next to their drivers.
-- [x] Graphics: keep Bochs DISPI and support a fixed BIOS VBE framebuffer.
-- [ ] Storage: prioritize AHCI for SATA disks and ATAPI optical boot media.
-      Keep ATA PIO as a fallback. Defer NVMe until after SATA.
-- [ ] USB: implement boot-protocol HID keyboards and mice on UHCI, then
-      extend controller coverage to EHCI (with companions) and xHCI.
-- [ ] Expand display formats beyond 32-bit XRGB and test padded scanlines.
-- [ ] Evaluate Intel HD Audio and RTL8139/8168 with physical test devices.
+- [x] Graphics: DISPI and BIOS VBE at three sizes in XRGB8888 and RGB565.
+- [x] Storage: AHCI SATA disks and ATAPI optical boot, with legacy ATA PIO.
+- [x] USB: boot HID and BOT on UHCI, high-speed EHCI and xHCI root ports.
+- [x] Intel HDA analog playback and RTL8139 DHCP on QEMU.
+- [x] Basic RTL8168/8169 support with host-tested descriptor handling.
+- [ ] Validate physical PCs, especially Realtek gigabit PHY revisions,
+      HDA codec routing, EHCI companions and padded BIOS scanlines.
 
 ---
 
