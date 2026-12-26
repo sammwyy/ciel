@@ -118,45 +118,7 @@ static void node_free_tree(fs_node_t *node)
 
 /* Initial tree */
 
-static const char readme_txt[] =
-    "Welcome to Ciel!\n"
-    "\n"
-    "This is an in-memory filesystem: everything you create lives in RAM\n"
-    "and disappears when the machine is reset.\n"
-    "\n"
-    "Try this in the Terminal:\n"
-    "  ls /\n"
-    "  cd " CIEL_DEFAULT_HOME "\n"
-    "  echo hello > greeting.txt\n"
-    "  cat greeting.txt\n"
-    "  cat greeting.txt | grep hell\n"
-    "\n"
-    "Then press F5 in the File Explorer to see the new file appear.\n";
-
-static const char help_txt[] =
-    "Ciel quick reference\n"
-    "======================\n"
-    "\n"
-    "Desktop\n"
-    "  Ctrl+Esc / F12   open or close the start menu\n"
-    "  Alt+Tab          switch between windows\n"
-    "  Alt+F4           close the focused window\n"
-    "  Arrows + Enter   navigate menus and lists\n"
-    "\n"
-    "Terminal\n"
-    "  help             list every built-in command\n"
-    "  Up / Down        walk through the command history\n"
-    "\n"
-    "File Explorer\n"
-    "  Enter            open the selected entry\n"
-    "  Backspace        go to the parent directory\n"
-    "  F2 rename, F5 refresh, Delete remove\n"
-    "  Ctrl+C copy, Ctrl+V paste, Ctrl+N new folder, Ctrl+T new file\n";
-
-static const char motd_txt[] =
-    "Ciel 0.1.0\n"
-    "A tiny, fast graphical operating system.\n"
-    "Use the start menu to open apps, and read /README.txt to get started.\n";
+#include "rootfs.h"
 
 static void seed_file(fs_node_t *dir, const char *name, const char *text)
 {

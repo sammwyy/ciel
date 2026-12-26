@@ -72,7 +72,14 @@ SRCS_S := $(sort $(shell find kernel/arch/$(ARCH) -name '*.S')) desktop/icons.S
 OBJS   := $(patsubst %.c,$(BUILD)/%.c.o,$(SRCS_C)) \
           $(patsubst %.S,$(BUILD)/%.S.o,$(SRCS_S))
 DEPS   := $(OBJS:.o=.d)
-FORCE:
+# Seed text stays available even when booting without an initrd.
+ROOTFS_HEADER := $(BUILD)/generated/rootfs.h
+$(ROOTFS_HEADER): tools/embed_rootfs.py rootfs/README.txt rootfs/system/help.txt rootfs/system/motd.txt
+	@mkdir -p $(dir $@)
+	python3 $^ > $@
+
+$(BUILD)/kernel/fs/ramfs.c.o: $(ROOTFS_HEADER)
+$(BUILD)/kernel/fs/ramfs.c.o: CFLAGS += -I$(BUILD)/generated
 
 # --- host unit tests --------------------------------------------------
 HOST_CODECS := libraries/libaudio/decoders libraries/libimage/decoders
@@ -90,7 +97,7 @@ HOST_SAN := $(shell echo 'int main(void){return 0;}' | \
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
                -DCIEL_HOST=1 -Ikernel/include -Iboot/common/include -Isystem/shell/include \
                $(addprefix -I,$(addsuffix /include,$(HOST_CODECS))) \
-               -Itests/host $(HOST_SAN)
+               -Itests/host -I$(BUILD)/generated $(HOST_SAN)
 
 .PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
 
@@ -208,7 +215,7 @@ usb-image:
 	tools/make_usb_image.sh
 
 # --- tests ------------------------------------------------------------
-$(HOST_BIN): $(HOST_SRCS) $(wildcard kernel/include/ciel/*.h system/shell/include/ciel/*.h) \
+$(HOST_BIN): $(HOST_SRCS) $(ROOTFS_HEADER) $(wildcard kernel/include/ciel/*.h system/shell/include/ciel/*.h) \
              $(wildcard $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) $(wildcard tests/host/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) -o $@

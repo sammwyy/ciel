@@ -1,0 +1,18 @@
+Ciel quick reference
+======================
+
+Desktop
+  Ctrl+Esc / F12   open or close the start menu
+  Alt+Tab          switch between windows
+  Alt+F4           close the focused window
+  Arrows + Enter   navigate menus and lists
+
+Terminal
+  help             list every built-in command
+  Up / Down        walk through the command history
+
+File Explorer
+  Enter            open the selected entry
+  Backspace        go to the parent directory
+  F2 rename, F5 refresh, Delete remove
+  Ctrl+C copy, Ctrl+V paste, Ctrl+N new folder, Ctrl+T new file
