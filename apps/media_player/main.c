@@ -100,7 +100,7 @@ static void start_track(void)
     ciel_pcm_format_t format = { wav.sample_rate, 2, 16 };
     audio = ciel_pcm_open(&format);
     if (audio < 0) {
-        error = "AC97 audio unavailable or busy";
+        error = "PCM audio unavailable or busy";
         close_track();
     }
 }

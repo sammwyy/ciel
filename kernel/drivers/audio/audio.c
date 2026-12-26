@@ -1,3 +1,4 @@
+#include "hda.h"
 #include <ciel/audio.h>
 #include <ciel/arch.h>
 #include <ciel/bus.h>
@@ -49,6 +50,7 @@ typedef struct {
 static uint16_t     mixer_base;
 static uint16_t     bus_master_base;
 static bool         available;
+static bool         high_definition;
 static dma_buffer_t descriptors;
 static dma_buffer_t samples;
 static uint32_t queued_frames;
@@ -93,6 +95,8 @@ static bool ac97_match(const kernel_device_t *device)
 
 static bool ac97_probe(kernel_device_t *device)
 {
+    if (available)
+        return false;
     const pci_device_t *pci = device->bus_data;
     uint32_t mixer = pci_bar(pci, 0);
     uint32_t bus_master = pci_bar(pci, 1);
@@ -146,9 +150,31 @@ static kernel_driver_t ac97_driver = {
     .remove = ac97_remove,
 };
 
+static bool hda_match(const kernel_device_t *dev)
+{
+    const pci_device_t *pci = dev->bus_data;
+    return pci->vendor_id == 0x8086 && pci->class_code == 4 && pci->subclass == 3;
+}
+
+static bool hda_probe(kernel_device_t *dev)
+{
+    if (available || !dma_alloc(&samples, AC97_BUFFER_FRAMES * AC97_BUFFER_COUNT * 4u))
+        return false;
+    if (!hda_init(dev->bus_data)) {
+        dma_free(&samples);
+        return false;
+    }
+    available = high_definition = true;
+    return true;
+}
+
 void audio_driver_register(void)
 {
+    static kernel_driver_t hda = {
+        .name = "intel-hda", .bus = DEVICE_BUS_PCI, .match = hda_match, .probe = hda_probe
+    };
     driver_register(&ac97_driver);
+    driver_register(&hda);
 }
 
 bool audio_available(void)
@@ -162,9 +188,10 @@ void audio_set_volume(uint8_t value)
     if (!available)
         return;
     uint16_t attenuation = (uint16_t)((100 - volume) * 31 / 100);
-    ac97_mixer_write(AC97_MASTER_VOL,
-                     (uint16_t)(attenuation | (attenuation << 8) |
-                                (muted ? 0x8000 : 0)));
+    if (!high_definition)
+        ac97_mixer_write(AC97_MASTER_VOL,
+                         (uint16_t)(attenuation | (attenuation << 8) |
+                                    (muted ? 0x8000 : 0)));
     bus_publish(&(bus_event_t){ BUS_AUDIO_CHANGED, volume, muted, 0 });
 }
 
@@ -183,7 +210,9 @@ static void ac97_reset_dma(void);
 /* Callers below must hold audio_lock. */
 static void audio_stream_stop_locked(void)
 {
-    if (available)
+    if (high_definition)
+        hda_stop();
+    else if (available)
         ac97_reset_dma();
     stream_active = false;
     stream_paused = false;
@@ -203,7 +232,14 @@ bool audio_stream_start(const audio_format_t *format)
 
     bool saved = spin_lock_irqsave(&audio_lock);
     audio_stream_stop_locked();
-    ac97_mixer_write(AC97_PCM_RATE, (uint16_t)format->sample_rate);
+    if (high_definition) {
+        if (!hda_start(format->sample_rate)) {
+            spin_unlock_irqrestore(&audio_lock, saved);
+            return false;
+        }
+    } else {
+        ac97_mixer_write(AC97_PCM_RATE, (uint16_t)format->sample_rate);
+    }
     queued_frames = 0;
     played_frames = 0;
     submitted_frames = 0;
@@ -342,6 +378,14 @@ static void audio_poll_locked(void)
     if (!stream_active || stream_paused)
         return;
 
+    if (high_definition) {
+        unsigned capacity = audio_stream_capacity_frames();
+        unsigned played = hda_poll(samples.virt, capacity, played_frames % capacity,
+                                   queued_frames, muted ? 0 : volume, stream_draining);
+        played_frames += played;
+        queued_frames -= played;
+        return;
+    }
     if (!dma_running) {
         ac97_start_dma();
         return;
@@ -388,7 +432,9 @@ void audio_stream_pause(bool paused)
 {
     bool saved = spin_lock_irqsave(&audio_lock);
     stream_paused = paused;
-    if (available && stream_active)
+    if (high_definition && stream_active)
+        hda_pause(paused);
+    else if (available && stream_active)
         outb((uint16_t)(bus_master_base + AC97_PO_CR), paused ? 0 : 1);
     spin_unlock_irqrestore(&audio_lock, saved);
 }
