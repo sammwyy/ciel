@@ -15,8 +15,6 @@
 
 #define VIRTIO_VENDOR             0x1AF4
 #define VIRTIO_BLK_LEGACY         0x1001
-#define VIRTIO_QUEUE_SIZE         8
-#define VIRTIO_QUEUE_BYTES        8192
 #define VIRTIO_REQUEST_BYTES      1024
 #define VIRTIO_TIMEOUT             1000000u
 
@@ -37,7 +35,7 @@ typedef struct PACKED {
 typedef struct PACKED {
     uint16_t flags;
     uint16_t index;
-    uint16_t ring[VIRTIO_QUEUE_SIZE];
+    uint16_t ring[];
 } virtio_avail_t;
 
 typedef struct PACKED {
@@ -47,8 +45,8 @@ typedef struct PACKED {
 
 typedef struct PACKED {
     uint16_t flags;
-    uint16_t index;
-    virtio_used_elem_t ring[VIRTIO_QUEUE_SIZE];
+    volatile uint16_t index;
+    virtio_used_elem_t ring[];
 } virtio_used_t;
 
 typedef struct PACKED {
@@ -69,6 +67,7 @@ typedef struct {
     uint8_t *data;
     uint8_t *status;
     uint16_t last_used;
+    uint16_t queue_size;
     block_device_t block;
     bool ready;
 } virtio_state_t;
@@ -124,9 +123,10 @@ static bool virtio_request(bool write, uint64_t sector, void *buffer)
         memcpy(state.data, buffer, BLOCK_SECTOR_SIZE);
 
     uint16_t next = state.avail->index;
-    state.avail->ring[next % VIRTIO_QUEUE_SIZE] = 0;
+    state.avail->ring[next % state.queue_size] = 0;
     __asm__ volatile("" ::: "memory");
     state.avail->index = (uint16_t)(next + 1);
+    __asm__ volatile("" ::: "memory");
     outw((uint16_t)(state.io + 0x10), 0);
 
     uint16_t expected = state.last_used + 1;
@@ -135,6 +135,7 @@ static bool virtio_request(bool write, uint64_t sector, void *buffer)
         return false;
     }
     state.last_used = expected;
+    __asm__ volatile("" ::: "memory");
     if (*state.status != 0)
         return false;
     if (!write && buffer)
@@ -179,12 +180,14 @@ static bool virtio_flush(block_device_t *device)
 
 static bool virtio_probe(kernel_device_t *device)
 {
+    if (state.ready || state.block.refs)
+        return false;
     const pci_device_t *pci = device->bus_data;
     memset(&state, 0, sizeof(state));
     state.pci = *pci;
     uint32_t bar = pci_bar(pci, 0);
     if (!bar || !(pci_config_read32(pci->bus, pci->slot, pci->func, 0x10) & 1) ||
-        !pci_enable_io(pci))
+        !pci_enable_io(pci) || !pci_enable_bus_master(pci))
         return false;
     state.io = (uint16_t)bar;
 
@@ -195,25 +198,31 @@ static bool virtio_probe(kernel_device_t *device)
     outl((uint16_t)(state.io + 0x04), features & (1u << 9));
     outw((uint16_t)(state.io + 0x0E), 0);
     uint16_t queue_size = inw((uint16_t)(state.io + 0x0C));
-    if (queue_size < 3)
+    if (queue_size < 3 || queue_size > 1024 || (queue_size & (queue_size - 1)))
         return false;
-    if (queue_size > VIRTIO_QUEUE_SIZE)
-        queue_size = VIRTIO_QUEUE_SIZE;
-    (void)queue_size;
+    /* Legacy devices fix the ring size. Even with one outstanding request,
+     * the available and used rings must follow the full descriptor table. */
+    state.queue_size = queue_size;
+    size_t avail = queue_size * sizeof(virtio_desc_t);
+    size_t used = (avail + 6 + 2 * queue_size + 4095) & ~4095u;
 
     uint64_t capacity = (uint64_t)inl((uint16_t)(state.io + 0x14)) |
                         ((uint64_t)inl((uint16_t)(state.io + 0x18)) << 32);
     if (capacity == 0)
         return false;
 
-    if (!dma_alloc(&state.queue_dma, VIRTIO_QUEUE_BYTES) ||
-        !dma_alloc(&state.request_dma, VIRTIO_REQUEST_BYTES))
+    if (!dma_alloc(&state.queue_dma, used + 6 + queue_size * sizeof(virtio_used_elem_t)))
         return false;
+    if (!dma_alloc(&state.request_dma, VIRTIO_REQUEST_BYTES)) {
+        dma_free(&state.queue_dma);
+        return false;
+    }
     dma_zero(&state.queue_dma);
     dma_zero(&state.request_dma);
     state.descs = state.queue_dma.virt;
-    state.avail = (void *)((uintptr_t)state.queue_dma.virt + 128);
-    state.used = (void *)((uintptr_t)state.queue_dma.virt + 4096);
+    state.avail = (void *)((uintptr_t)state.queue_dma.virt + avail);
+    state.avail->flags = 1; /* polling, no interrupts */
+    state.used = (void *)((uintptr_t)state.queue_dma.virt + used);
     state.request = state.request_dma.virt;
     state.data = (uint8_t *)state.request_dma.virt + 64;
     state.status = (uint8_t *)state.request_dma.virt + 576;
@@ -241,6 +250,7 @@ static void virtio_remove(kernel_device_t *device)
     UNUSED(device);
     block_remove(&state.block);
     state.ready = false;
+    virtio_status(0);
     dma_free(&state.queue_dma);
     dma_free(&state.request_dma);
 }

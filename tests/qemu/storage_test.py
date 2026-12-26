@@ -54,7 +54,10 @@ def check_profile(work):
     for first in (True, False):
         vm = Ciel(str(iso), mem=8, verbose=False)
         try:
-            vm.start([disk])
+            if first:
+                vm.start([disk])
+            else:
+                vm.start(virtio=disk)
             vm.select_boot_mode("text")
             assert vm.wait_for_serial("[tty] text console ready"), vm.serial()
             assert "persistent profile active" in vm.serial(), vm.serial()
@@ -69,7 +72,7 @@ def check_profile(work):
             vm.stop()
             vm.cleanup()
         subprocess.run(["e2fsck", "-fn", disk], check=True)
-    print("8 MiB: clean shutdown, persistent profile, catalog and private libraries: OK")
+    print("8 MiB: ATA to VirtIO reboot, persistent profile, catalog and private libraries: OK")
 
 
 if __name__ == "__main__":

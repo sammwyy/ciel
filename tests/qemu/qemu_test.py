@@ -56,7 +56,7 @@ class Ciel:
         self.cpus = cpus
 
     # -- lifecycle ---------------------------------------------------------
-    def start(self, disks=()):
+    def start(self, disks=(), *, virtio=None):
         cmd = [
             "qemu-system-i386",
             "-cdrom", self.iso,
@@ -73,7 +73,9 @@ class Ciel:
         ]
         for index, image in enumerate(disks):
             cmd += ["-drive", f"file={image},format=raw,if=ide,index={index}"]
-        if disks:
+        if virtio:
+            cmd += ["-drive", f"file={virtio},format=raw,if=virtio"]
+        if disks or virtio:
             cmd += ["-boot", "d"]
         self.log("+ " + " ".join(cmd))
         self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
