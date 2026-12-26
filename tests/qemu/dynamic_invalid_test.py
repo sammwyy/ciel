@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Boot altered initrds and ensure corrupt shared objects fail without a panic."""
+"""Boot altered Live media and reject corrupt shared objects without a panic."""
 
 import argparse
-import io
 import pathlib
+import shutil
 import struct
 import subprocess
-import tarfile
 import tempfile
 
 from qemu_test import Ciel
@@ -134,28 +133,21 @@ def invalid_version_requirement(image):
 
 
 def boot_variant(source, kernel, loader, modes, temp):
-    archive_path = temp / "ramfs.tar"
-    with tarfile.open(source) as archive, tarfile.open(
-            archive_path, "w", format=tarfile.USTAR_FORMAT) as output:
-        assert modes.keys() <= set(archive.getnames()), modes
-        for member in archive:
-            data = archive.extractfile(member).read()
-            if member.name in modes:
-                transform, _ = modes[member.name]
-                data = transform(bytearray(data))
-            output.addfile(member, io.BytesIO(data))
-
+    members = pathlib.Path(source)
+    tree = temp / "rootfs"
+    names = members.read_text().splitlines()
+    assert modes.keys() <= set(names), modes
+    for name in names:
+        path = tree / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(members.parent / "rootfs" / name, path)
+        if name in modes:
+            transform, _ = modes[name]
+            path.write_bytes(transform(bytearray(path.read_bytes())))
     image = temp / "ciel-boot.img"
-    subprocess.run(["python3", "boot/bios/build_image.py", str(kernel),
-                    str(archive_path), str(loader), str(image)], check=True)
     iso = temp / "invalid.iso"
-    subprocess.run([
-        "xorriso", "-as", "mkisofs", "-o", str(iso), "-volid", "CIEL",
-        "--modification-date=2000010100000000",
-        "--set_all_file_dates", "2000010100000000",
-        "-b", "boot/ciel-boot.img", "-no-emul-boot", "-boot-load-size", "4",
-        "-boot-info-table", "-graft-points", f"/boot/ciel-boot.img={image}",
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    subprocess.run(["python3", "boot/bios/build_image.py", kernel, members, loader,
+                    image, "--iso", iso, "--tree", tree], check=True)
     vm = Ciel(str(iso), mem=16, verbose=False)
     try:
         vm.start()
@@ -182,7 +174,7 @@ def boot_variant(source, kernel, loader, modes, temp):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--kernel", default="build/ciel-test.elf")
-    parser.add_argument("--initrd", default="build/ramfs-test.tar")
+    parser.add_argument("--members", default="build/test.list")
     parser.add_argument("--loader", default="boot/bios/loader.asm")
     args = parser.parse_args()
     # Independent programs can share one boot. Variants of the same
@@ -203,7 +195,7 @@ def main():
     ]
     for modes in variants:
         with tempfile.TemporaryDirectory(prefix="ciel-invalid-so-") as path:
-            boot_variant(args.initrd, pathlib.Path(args.kernel),
+            boot_variant(args.members, pathlib.Path(args.kernel),
                          pathlib.Path(args.loader), modes, pathlib.Path(path))
     print("invalid library relocation, dependency, initializer, GNU hash, "
           "TLS, version metadata and oversized segments rejected: OK")

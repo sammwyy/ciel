@@ -1,7 +1,7 @@
 # Ring-3 builds use only published ABI and library headers.
 USER_OBJ := $(BUILD)/obj
 USER_LIB := $(BUILD)/lib
-STAGE := $(BUILD)/ramfs
+STAGE := $(BUILD)/rootfs
 SHARED := $(STAGE)/system/lib
 TEST_STAGE := $(STAGE)/tests
 TEST_LIB := $(TEST_STAGE)/lib

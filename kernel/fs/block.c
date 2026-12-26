@@ -35,7 +35,7 @@ unsigned block_cache_expand(unsigned sectors)
 static block_device_t *translate(block_device_t *d, uint64_t *lba, uint32_t n, bool write)
 {
     while (d && !d->removed && (!write || !d->read_only) &&
-           (d->sector_size == 512 || d->sector_size == 4096) &&
+           (d->sector_size == 512 || d->sector_size == 2048 || d->sector_size == 4096) &&
            n && n <= SIZE_MAX / d->sector_size && *lba < d->sector_count &&
            n <= d->sector_count - *lba) {
         if (!d->parent)

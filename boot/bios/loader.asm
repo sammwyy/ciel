@@ -1,5 +1,5 @@
 ; BIOS El Torito loader. The ISO boot information table supplies the boot
-; image LBA; the remaining sectors contain the kernel, initrd and AP code.
+; image LBA; the remaining sectors contain just the kernel and AP code.
 bits 16
 org 0x7c00
 
@@ -42,11 +42,17 @@ entry:
     out 0x92, al
 
     mov di, BOOT_INFO
-    mov cx, (152 + 24 * BOOT_MAX_MAP) / 2
+    mov cx, 3260 / 2
     xor ax, ax
     rep stosw
-    mov dword [BOOT_INFO], 152 + 24 * BOOT_MAX_MAP
-    mov dword [BOOT_VERSION], 1
+    mov dword [BOOT_INFO], 3260
+    mov dword [BOOT_VERSION], 2
+    mov al, [drive]
+    mov [BOOT_INFO + 3224], al
+    mov si, index_hash
+    mov di, BOOT_INFO + 3228
+    mov cx, 16
+    rep movsw
 
     xor ebx, ebx
 .e820:
@@ -95,23 +101,6 @@ entry:
     mov word [remaining], KERNEL_SECTORS
     call load_sectors
 
-    mov eax, [usable_limit]
-    ; On 4 MiB machines, retain RAM for the TTY and skip the initrd.
-    cmp eax, 0x780000
-    jb .skip_initrd
-    mov eax, INITRD_ADDR
-    mov edx, INITRD_ADDR + INITRD_SIZE + 0x80000
-    call range_available
-    jc .skip_initrd
-    mov dword [BOOT_INITRD], INITRD_ADDR
-    mov dword [BOOT_INITRD + 4], INITRD_ADDR + INITRD_SIZE
-    mov dword [destination], INITRD_ADDR
-    mov word [remaining], INITRD_SECTORS
-    call load_sectors
-    jmp .trampoline
-.skip_initrd:
-    add dword [lba], INITRD_SECTORS
-.trampoline:
     mov si, dap
     mov word [si + 2], 1
     mov dword [si + 8], 0
@@ -273,12 +262,8 @@ choose_mode:
 .not_selftest:
 %endif
     cmp byte [selection], TEXT_SELECTION
-%ifdef DATA_UUID
     mov si, desktop_command
     jne .copy_command
-%else
-    jne .done
-%endif
     mov si, text_command
 .copy_command:
     mov di, BOOT_CMDLINE
@@ -394,16 +379,13 @@ message: db 13, 10, 'Ciel boot: Enter=boot, Down=select', 13, 10, 0
 mode_desktop: db '  > Desktop', 13, 10, 0
 %if HAS_SELFTEST
 mode_selftest: db '  > Kernel self-test', 13, 10, 0
-selftest_command: db 'selftest', 0
+selftest_command: db 'selftest ', ROOT_CMD, 0
 %endif
 mode_text: db '  > Text console', 13, 10, 0
 error_message: db 13, 10, 'Ciel boot: BIOS disk/memory error', 13, 10, 0
-%ifdef DATA_UUID
 text_command: db 'ciel.mode=text '
-desktop_command: db 'ciel.data=', DATA_UUID, 0
-%else
-text_command: db 'ciel.mode=text', 0
-%endif
+desktop_command: db ROOT_CMD, 0
+index_hash: db INDEX_HASH
 
 bits 32
 protected_entry:

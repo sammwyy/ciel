@@ -28,7 +28,8 @@ def main():
             ready = "[tty] text console ready"
             assert vm.wait_for_serial(ready), vm.serial()
             if mem == 4:
-                assert "userland: imported" not in vm.serial()
+                assert "[root] root=live:" in vm.serial(), vm.serial()
+                vm.run_program("cat", args="/system/live.id")
                 assert "[boot] WARN" in vm.serial(), vm.serial()
                 vm.line("desktop")
                 vm.line("shutdown")

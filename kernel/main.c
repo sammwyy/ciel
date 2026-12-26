@@ -158,14 +158,6 @@ static void reserve_initrd(const boot_info_t *info)
     }
 }
 
-static size_t import_userland(const boot_info_t *info)
-{
-    if (info->initrd_end <= info->initrd_start)
-        return 0;
-    return tar_extract((const void *)(uintptr_t)info->initrd_start,
-                       info->initrd_end - info->initrd_start);
-}
-
 void kmain(uint32_t magic, uint32_t info_addr)
 {
     const boot_info_t *info = (const boot_info_t *)(uintptr_t)info_addr;
@@ -181,13 +173,13 @@ void kmain(uint32_t magic, uint32_t info_addr)
     if (magic != CIEL_BOOT_MAGIC || !info ||
         info->size != sizeof(*info) ||
         info->version != CIEL_BOOT_VERSION ||
-        info->memory_count > BOOT_MEMORY_ENTRIES) {
+        info->command_line[127] || info->memory_count > BOOT_MEMORY_ENTRIES) {
         boot_fail("boot: invalid handoff 0x%08x", magic);
         panic("invalid boot information");
     }
 
     boot_cmdline = info->command_line;
-    boot_step("boot: Ciel BIOS loader");
+    boot_step("boot: Ciel BIOS loader, drive 0x%02x", info->bios_drive);
 
     /* Platform */
     gdt_init();
@@ -262,16 +254,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
     boot_note("vfs: %u nodes in tree", (uint32_t)fs_node_count());
     pause_ms(BOOT_STEP_DELAY_MS);
 
-    /* Executables remain data until launched through the ring-3 loader. */
-    size_t files = import_userland(info);
-    fs_seal();
-    if (files)
-        boot_step("userland: imported %u file(s)", (uint32_t)files);
-    else
-        boot_note("userland: no executable archive loaded");
-    pause_ms(BOOT_STEP_DELAY_MS);
-
 #ifdef CIEL_TEST
+    const bool testing = true;
     if (strstr(boot_cmdline, "selftest")) {
         boot_step("selftest: running (log on ttyS0)");
         int failures = selftest_run();
@@ -282,6 +266,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
         pause_ms(BOOT_STEP_DELAY_MS);
     }
 
+#else
+    const bool testing = false;
 #endif
 
     /* Devices */
@@ -292,10 +278,16 @@ void kmain(uint32_t magic, uint32_t info_addr)
     size_t usb_disks = uhci_usb_init();
     if (usb_disks)
         storage_mount_device(uhci_usb_device(0));
-    fs_result_t profile = storage_activate(boot_cmdline);
+    fs_result_t root_status = storage_root(boot_cmdline, testing);
+    if (root_status)
+        boot_fail("root: %s (%s)", fs_strerror(root_status), boot_cmdline);
+    boot_note("initrd: %u bytes reserved, 0 retained files, 0 pages released",
+              info->initrd_end - info->initrd_start);
+    fs_seal();
+    fs_result_t profile = root_status ? FS_OK : storage_activate(boot_cmdline);
     if (profile)
         boot_note("using ramfs profile: %s", fs_strerror(profile));
-    if (!catalog_refresh())
+    if (!root_status && !catalog_refresh())
         boot_note("software catalog: insufficient memory");
     bool network = net_init();
     if (network)
@@ -314,17 +306,19 @@ void kmain(uint32_t magic, uint32_t info_addr)
         boot_warn("Not enough memory to expand the disk cache.");
 
     const char *warning = NULL;
-    if (!files)
-        warning = info->initrd_end <= info->initrd_start ?
-            "Low RAM: application archive and graphical desktop disabled." :
-            "No applications loaded; graphical desktop disabled.";
+    if (root_status)
+        warning = root_status == FS_ERR_EXIST ? "Ambiguous system root; recovery console." :
+                                               "System root unavailable; recovery console.";
+    else if (pmm_free_bytes() < 4 * 1024 * 1024)
+        warning = "Low RAM: graphical desktop disabled; Live commands available.";
     else if (!policy->cache_windows)
         warning = "Low RAM: compact UI, window cache off, smaller disk and shell buffers.";
     if (warning)
         boot_warn(warning);
 
-    if (!files || strstr(boot_cmdline, "ciel.mode=text")) {
-        tty_start(warning, files != 0);
+    bool graphical = !root_status && pmm_free_bytes() >= 4 * 1024 * 1024;
+    if (!graphical || strstr(boot_cmdline, "ciel.mode=text")) {
+        tty_start(warning, graphical);
         kernel_loop_run(tty_step, NULL);
     }
 
@@ -344,7 +338,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
         for (size_t i = 0; i < ARRAY_SIZE(screen_modes); i++) {
             size_t bytes = (size_t)screen_modes[i].width *
                            (size_t)screen_modes[i].height * 4;
-            if (pmm_free_bytes() < bytes + 2 * 1024 * 1024)
+            if (pmm_free_bytes() < bytes + 3 * 1024 * 1024)
                 continue;
             fits = true;
             if (gfx_init(screen_modes[i].width, screen_modes[i].height)) {
@@ -366,6 +360,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
     /* Desktop */
     desktop_start();
+    klog("[mem ] desktop: %u KiB free\n", (unsigned)(pmm_free_bytes() / 1024));
     kernel_loop_run(desktop_step, NULL);
 
     panic("desktop loop returned unexpectedly");

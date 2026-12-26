@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Package the BIOS loader, kernel image, initrd and AP trampoline."""
+"""Package El Torito boot code and a separate, explicit Live filesystem."""
 
 import argparse
+import hashlib
 import pathlib
 import subprocess
 import uuid
@@ -22,10 +23,13 @@ def sector_pad(data):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("kernel", type=pathlib.Path)
-    parser.add_argument("initrd", type=pathlib.Path)
+    parser.add_argument("members", type=pathlib.Path)
     parser.add_argument("loader", type=pathlib.Path)
     parser.add_argument("image", type=pathlib.Path)
     parser.add_argument("--data-uuid", type=uuid.UUID)
+    parser.add_argument("--root", default="live")
+    parser.add_argument("--iso", required=True)
+    parser.add_argument("--tree", type=pathlib.Path)
     args = parser.parse_args()
 
     addresses = symbols(args.kernel)
@@ -40,33 +44,52 @@ def main():
                     str(args.kernel), str(ap_binary)], check=True)
 
     payload = sector_pad(kernel_binary.read_bytes())
-    initrd = sector_pad(args.initrd.read_bytes())
+    tree = args.tree or args.members.parent / "rootfs"
+    files = {name: tree / name for name in args.members.read_text().splitlines()}
+    digest = hashlib.sha256(payload)
+    for name, path in sorted(files.items()):
+        digest.update(name.encode() + b"\0")
+        with path.open("rb") as src:
+            digest.update(hashlib.file_digest(src, "sha256").digest())
+    marker = args.image.with_suffix(".id")
+    marker.write_text(digest.hexdigest()[:32])
+    files["system/live.id"] = marker
+    index = files.get("system/registry/drivers.idx")
+    index_hash = hashlib.sha256(index.read_bytes()).digest() if index else bytes(32)
+    selector = "live:" + marker.read_text() if args.root == "live" else (
+        "UUID=" + uuid.UUID(args.root.removeprefix("UUID=")).hex)
+    cmd = "root=" + selector
+    if args.data_uuid:
+        cmd += " ciel.data=" + args.data_uuid.hex
+    assert len(cmd) + len("ciel.mode=text ") < 128
     trampoline = sector_pad(ap_binary.read_bytes())
     assert len(trampoline) == SECTOR
 
-    initrd_address = addresses["__kernel_end"]
-    assert 0x100000 + len(payload) <= initrd_address
+    assert 0x100000 + len(payload) <= addresses["__kernel_end"]
     assert len(payload) // SECTOR <= 0xffff
-    assert len(initrd) // SECTOR <= 0xffff
     defines = {
         "HAS_SELFTEST": int("selftest_run" in addresses),
         "KERNEL_SECTORS": len(payload) // SECTOR,
-        "INITRD_SECTORS": len(initrd) // SECTOR,
-        "INITRD_ADDR": initrd_address,
-        "INITRD_SIZE": args.initrd.stat().st_size,
+        "INITRD_ADDR": addresses["__kernel_end"],
         "BSS_START": addresses["__bss_start"],
         "BSS_END": addresses["__bss_end"],
         "KERNEL_ENTRY": addresses["_start"],
     }
     command = ["nasm", "-f", "bin"]
-    if args.data_uuid:
-        command.append(f'-DDATA_UUID="{args.data_uuid.hex}"')
+    command += [f'-DROOT_CMD="{cmd}"', "-DINDEX_HASH=" + ",".join(map(str, index_hash))]
     command += ["-D%s=%d" % (key, value) for key, value in defines.items()]
     command += [str(args.loader), "-o", str(args.image.with_suffix(".stage.bin"))]
     subprocess.run(command, check=True)
     stage = args.image.with_suffix(".stage.bin").read_bytes()
     assert len(stage) == SECTOR
-    args.image.write_bytes(stage + payload + initrd + trampoline)
+    args.image.write_bytes(stage + payload + trampoline)
+    files["boot/ciel-boot.img"] = args.image
+    subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-J", "-o", args.iso,
+                    "-volid", "CIEL", "--modification-date=2000010100000000",
+                    "--set_all_file_dates", "2000010100000000", "-b", "boot/ciel-boot.img",
+                    "-no-emul-boot", "-boot-load-size", "4", "-boot-info-table",
+                    "-graft-points", *[f"/{name}={path}" for name, path in sorted(files.items())]],
+                   check=True)
 
 
 if __name__ == "__main__":

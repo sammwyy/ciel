@@ -75,6 +75,8 @@ static bool ata_wait(const ata_disk_t *disk, bool data_request)
 {
     for (uint32_t i = 0; i < ATA_TIMEOUT; i++) {
         uint8_t status = ata_status(disk);
+        if (status & ATA_STATUS_BSY)
+            continue;
         if (status & ATA_STATUS_ERR)
             return false;
         if (status & ATA_STATUS_DF)
@@ -124,6 +126,78 @@ static bool ata_identify(ata_disk_t *disk)
     if (disk->sectors > 0x10000000u)
         disk->sectors = 0x10000000u;
     return disk->sectors != 0;
+}
+
+/* Packet PIO. Do not rely on PIT interrupts: VFS reads can run inside a
+ * syscall. Each phase must agree with the requested direction and size. */
+static bool packet(ata_disk_t *disk, uint8_t opcode, uint32_t lba,
+                   uint8_t *out, unsigned length)
+{
+    uint16_t io = disk->position.io;
+    uint8_t cmd[12] = { opcode, 0, lba >> 24, lba >> 16, lba >> 8, lba };
+    if (opcode == 0x28)
+        cmd[8] = 1;
+    outb(io + 6, 0xa0 | (disk->position.slave << 4));
+    for (unsigned i = 0; i < 4; i++)
+        inb(disk->position.control);
+    outb(io + 1, 0);
+    outb(io + 4, length);
+    outb(io + 5, length >> 8);
+    outb(io + 7, 0xa0);
+    if (!ata_wait(disk, true) || (inb(io + 2) & 3) != 1)
+        return false;
+    for (unsigned i = 0; i < sizeof(cmd); i += 2)
+        outw(io, cmd[i] | cmd[i + 1] << 8);
+    while (length) {
+        if (!ata_wait(disk, true) || (inb(io + 2) & 3) != 2)
+            return false;
+        unsigned n = inb(io + 4) | inb(io + 5) << 8;
+        if (!n || n > length || n % 2)
+            return false;
+        length -= n;
+        for (unsigned i = 0; i < n; i += 2) {
+            uint16_t word = inw(io);
+            *out++ = word;
+            *out++ = word >> 8;
+        }
+    }
+    return ata_wait(disk, false) && !(ata_status(disk) & ATA_STATUS_DRQ);
+}
+
+static bool optical_read(block_device_t *dev, uint64_t lba, void *buffer, uint32_t count)
+{
+    uint8_t *out = buffer;
+    while (count--) {
+        if (lba >= dev->sector_count || !packet(dev->private_data, 0x28, lba++, out, 2048)) {
+            block_remove(dev);
+            return false;
+        }
+        out += 2048;
+    }
+    return true;
+}
+
+static bool optical_probe(ata_disk_t *disk, block_device_t *dev, unsigned index)
+{
+    unsigned io = disk->position.io;
+    if (inb(io + 4) != 0x14 || inb(io + 5) != 0xeb)
+        return false;
+    uint8_t cap[8];
+    for (unsigned i = 0; i < 3; i++) {
+        if (!packet(disk, 0x25, 0, cap, sizeof(cap)))
+            continue;
+        if (cap[4] || cap[5] || cap[6] != 8 || cap[7])
+            return false;
+        dev->sector_count = 1ULL + ((uint32_t)cap[0] << 24 | cap[1] << 16 |
+                                    cap[2] << 8 | cap[3]);
+        dev->sector_size = 2048;
+        dev->read_only = true;
+        dev->read = optical_read;
+        dev->private_data = disk;
+        ksnprintf(dev->name, sizeof(dev->name), "atapi%u", index);
+        return true;
+    }
+    return false;
 }
 
 static bool ata_bounds(const ata_disk_t *disk, uint64_t lba, uint32_t sectors)
@@ -205,10 +279,12 @@ size_t ata_pio_init(void)
     for (size_t i = 0; i < ARRAY_SIZE(positions); i++) {
         ata_disk_t *disk = &disks[i];
         disk->position = positions[i];
-        if (!ata_identify(disk))
-            continue;
-
         block_device_t *device = &devices[device_count];
+        if (!ata_identify(disk)) {
+            if (optical_probe(disk, device, i))
+                device_count++;
+            continue;
+        }
         ksnprintf(device->name, sizeof(device->name), "ata%u", (uint32_t)i);
         device->sector_count = disk->sectors;
         device->sector_size = BLOCK_SECTOR_SIZE;

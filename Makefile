@@ -134,8 +134,12 @@ kernel: $(KERNEL)
 # --- isolated userspace and initrd -----------------------------------
 include sdk/programs.mk
 
-RAMFS := $(BUILD)/ramfs.tar
-TEST_RAMFS := $(BUILD)/ramfs-test.tar
+MEMBERS := $(BUILD)/live.list
+TEST_MEMBERS := $(BUILD)/test.list
+DOCS := $(patsubst rootfs/%,$(STAGE)/%,$(wildcard rootfs/system/docs/*.txt))
+$(DOCS): $(STAGE)/%: rootfs/%
+	@mkdir -p $(@D)
+	sed 's|@HOME@|/users/sammy|g' $< > $@
 SAMPLES := $(STAGE)/apps/image_viewer.app/assets/demo.bmp \
            $(STAGE)/apps/media_player.app/assets/demo.wav
 $(STAGE)/apps/image_viewer.app/assets/demo.bmp: tools/gen_sample_bmp.py
@@ -145,35 +149,20 @@ $(SAMPLES):
 	python3 $< $@
 
 # Explicit members keep stale build products out of the boot image.
-RAMFS_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES)
-$(TEST_RAMFS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS)
-$(RAMFS) $(TEST_RAMFS): $(RAMFS_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
-	tar -C $(STAGE) --format=ustar --sort=name --mtime=@0 \
-		--owner=0 --group=0 --numeric-owner -cf $@ \
-		$(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^)))
+LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS)
+$(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS)
+$(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
+	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
 
 # --- BIOS El Torito ISO ------------------------------------------------
-$(BOOT_IMAGE): $(KERNEL) $(RAMFS)
-$(BUILD)/ciel-test-boot.img: $(TEST_KERNEL) $(TEST_RAMFS)
-.PHONY: data-iso storage-test
-data-iso: $(KERNEL) $(RAMFS)
-	python3 boot/bios/build_image.py $^ boot/bios/loader.asm $(BUILD)/data-boot.img --data-uuid "$(DATA_UUID)"
-	xorriso -as mkisofs -o $(BUILD)/ciel-data.iso -volid CIEL \
-		--modification-date=2000010100000000 --set_all_file_dates 2000010100000000 \
-		-b boot/ciel-boot.img -no-emul-boot -boot-load-size 4 \
-		-boot-info-table -graft-points /boot/ciel-boot.img=$(BUILD)/data-boot.img
-$(BOOT_IMAGE) $(BUILD)/ciel-test-boot.img: boot/bios/loader.asm boot/bios/build_image.py
-	python3 boot/bios/build_image.py $(filter %.elf %.tar,$^) boot/bios/loader.asm $@
-
-# Map only this build's payload, even if an older staging tree still exists.
-$(ISO): $(BOOT_IMAGE)
-$(TEST_ISO): $(BUILD)/ciel-test-boot.img
-$(ISO) $(TEST_ISO): Makefile
-	xorriso -as mkisofs -o $@ -volid CIEL \
-		--modification-date=2000010100000000 \
-		--set_all_file_dates 2000010100000000 \
-		-b boot/ciel-boot.img -no-emul-boot -boot-load-size 4 \
-		-boot-info-table -graft-points /boot/ciel-boot.img=$(filter %.img,$^) >/dev/null 2>&1
+.PHONY: data-iso root-iso storage-test
+data-iso root-iso: $(KERNEL) $(MEMBERS)
+	python3 boot/bios/build_image.py $^ boot/bios/loader.asm $(BUILD)/$@.img \
+	    --iso $(BUILD)/ciel-$(subst -iso,,$@).iso $(if $(filter data-iso,$@),--data-uuid "$(DATA_UUID)",--root "$(ROOT)")
+$(ISO): $(KERNEL) $(MEMBERS)
+$(TEST_ISO): $(TEST_KERNEL) $(TEST_MEMBERS)
+$(ISO) $(TEST_ISO): boot/bios/loader.asm boot/bios/build_image.py Makefile
+	python3 boot/bios/build_image.py $(filter %.elf %.list,$^) boot/bios/loader.asm $(@:.iso=-boot.img) --iso $@
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 
 iso: $(ISO)
@@ -224,7 +213,7 @@ storage-test: $(BUILD)/tests/disk $(TEST_ISO) $(ISO)
 	python3 tests/qemu/storage_test.py --iso $(TEST_ISO) --production $(ISO)
 
 check: test $(ISO) $(TEST_ISO)
-	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --initrd $(RAMFS)
+	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
 	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
 	python3 tests/qemu/user_process_test.py --iso $(TEST_ISO)
@@ -232,7 +221,7 @@ check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/user_spawn_test.py --iso $(TEST_ISO) --mem 8
 	python3 tests/qemu/dynamic_link_test.py --iso $(TEST_ISO) --mem 8
 	python3 tests/qemu/dynamic_invalid_test.py --kernel $(TEST_KERNEL) \
-		--initrd $(TEST_RAMFS) --loader boot/bios/loader.asm
+		--members $(TEST_MEMBERS) --loader boot/bios/loader.asm
 
 # Build the kernel and ISO twice from a clean tree and compare the results.
 verify-reproducible:

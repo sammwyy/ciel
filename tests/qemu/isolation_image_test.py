@@ -5,39 +5,44 @@ import argparse
 from pathlib import Path
 import struct
 import subprocess
-import tarfile
+import tempfile
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--kernel", default="build/ciel.elf")
-    parser.add_argument("--initrd", default="build/ramfs.tar")
+    parser.add_argument("--iso", default="build/ciel.iso")
+    parser.add_argument("--members", default="build/live.list")
     args = parser.parse_args()
 
-    with tarfile.open(args.initrd) as archive:
-        names = set(archive.getnames())
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["xorriso", "-osirrox", "on", "-indev", args.iso, "-extract",
+                        "/", tmp], check=True, stderr=subprocess.DEVNULL)
+        names = {str(p.relative_to(tmp)) for p in Path(tmp).rglob("*") if p.is_file()}
+        assert names == set(Path(args.members).read_text().splitlines()) | {
+            "boot/ciel-boot.img", "boot.catalog", "system/live.id"}, names
+        assert not any(n.startswith("tests/") for n in names)
         apps = Path(__file__).resolve().parents[2] / "apps"
         expected = {path.parent.name for path in apps.glob("*/manifest")}
         assert expected, "no app sources"
         assert {f"apps/{app}.app/{file}" for app in expected
                 for file in ("manifest", "main.elf")} <= names
-        assert {n for n in names if not n.startswith("apps/")} == {
-            "system/bin/cat.elf", "system/bin/echo.elf",
-            "system/lib/libcielwav.so", "system/lib/libcielbmp.so"}
-        for member in archive:
-            path = Path(member.name)
-            assert member.isfile(), path
+        assert {"system/bin/cat.elf", "system/bin/echo.elf"} <= names
+        for name in names:
+            path = Path(name)
+            if name.startswith(("boot/", "system/docs/", "system/registry/", "system/drivers/")) or name in ("boot.catalog", "system/live.id"):
+                continue
             if path.parts[0] == "apps":
                 assert path.parts[1] in {f"{app}.app" for app in expected}, path
                 if path.name == "manifest" or path.parent.name == "assets":
                     continue
             if path.parent.name == "lib":
-                assert path.suffix == ".so", path
+                assert ".so" in path.name, path
                 elf_type = 3  # ET_DYN
             else:
                 assert path.suffix == ".elf", path
                 elf_type = 2  # ET_EXEC
-            header = archive.extractfile(member).read(20)
+            header = (Path(tmp) / path).read_bytes()[:20]
             assert header[:4] == b"\x7fELF", path
             assert struct.unpack_from("<H", header, 16)[0] == elf_type, path
     symbols = subprocess.check_output(["nm", "-g", args.kernel], text=True)

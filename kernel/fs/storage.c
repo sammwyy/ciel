@@ -21,7 +21,7 @@ static bool valid_label(char *label)
     return true;
 }
 
-static const filesystem_t *const drivers[] = { &fat_fs, &ext2_fs };
+static const filesystem_t *const drivers[] = { &iso9660_fs, &fat_fs, &ext2_fs };
 fs_result_t storage_sync_all(void)
 {
     fs_node_t *users = fs_child(fs_root(), "users");
@@ -31,6 +31,58 @@ fs_result_t storage_sync_all(void)
     for (fs_node_t *d; (d = fs_next(volumes, &it)); )
         if (d->vnode.mount && d->vnode.mount->writable && storage_sync(d->vnode.mount))
             r = FS_ERR_IO;
+    return r;
+}
+
+fs_result_t storage_root(const char *cmd, bool tests)
+{
+    const char *key = strstr(cmd, "root=");
+    if (!key || (key != cmd && key[-1] != ' ') || strstr(key + 5, "root="))
+        return FS_ERR_INVAL;
+    key += 5;
+    bool live = !strncmp(key, "live:", 5);
+    if (!live && strncmp(key, "UUID=", 5))
+        return FS_ERR_UNSUPPORTED;
+    key += 5;
+    uint8_t uuid[16] = {0};
+    const char digits[] = "0123456789abcdef";
+    unsigned nonzero = 0;
+    for (unsigned i = 0; i < 32; i++) {
+        const char *p = strchr(digits, key[i]);
+        if (!key[i] || !p)
+            return FS_ERR_INVAL;
+        uuid[i/2] = uuid[i/2] * 16 + (p - digits);
+        nonzero |= uuid[i/2];
+    }
+    if (!nonzero || (key[32] && key[32] != ' '))
+        return FS_ERR_INVAL;
+    mount_t *chosen = NULL;
+    fs_iter_t it = {0};
+    fs_node_t *volumes = fs_child(fs_root(), "volumes");
+    for (fs_node_t *d; (d = fs_next(volumes, &it)); ) {
+        mount_t *m = d->vnode.mount;
+        if (!m)
+            continue;
+        if (live) {
+            char marker[32];
+            fs_node_t *id;
+            if (m->fs != &iso9660_fs || fs_resolve(d, "system/live.id", &id) ||
+                id->size != sizeof(marker) || !fs_read_at(id, 0, marker, sizeof(marker)) ||
+                memcmp(marker, key, sizeof(marker)))
+                continue;
+        } else if (m->fs != &ext2_fs || memcmp(m->uuid, uuid, 16))
+            continue;
+        if (chosen)
+            return FS_ERR_EXIST;
+        chosen = m;
+    }
+    if (!chosen)
+        return FS_ERR_NOENT;
+    if (chosen->needs_recovery)
+        return FS_ERR_CORRUPT;
+    fs_result_t r = fs_system_root(chosen, tests);
+    if (!r)
+        klog("[root] %s via %s (%s) read-only\n", cmd, chosen->device->name, chosen->fs->name);
     return r;
 }
 
@@ -112,7 +164,8 @@ fs_result_t storage_unmount(mount_t *m)
 
 fs_result_t storage_probe(block_device_t *device, bool writable, mount_t **out)
 {
-    if (!device || (device->sector_size != 512 && device->sector_size != 4096))
+    if (!device || (device->sector_size != 512 && device->sector_size != 2048 &&
+                    device->sector_size != 4096))
         return FS_ERR_UNSUPPORTED;
     if (writable && (device->read_only || !device->write || !device->flush))
         return FS_ERR_ROFS;
@@ -183,6 +236,8 @@ size_t storage_mount_device(block_device_t *device)
 {
     if (!device)
         return 0;
+    if (device->sector_size == 2048)
+        return storage_probe(device, false, NULL) == FS_OK;
     size_t mounted = 0;
     /* A FAT boot sector can have a signature and boot code in the MBR
      * slots. Recognize its BPB first, except on a protective MBR. */

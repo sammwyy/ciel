@@ -34,7 +34,7 @@ static bool tty_execute(shell_t *sh, const char *line)
     switch (sh_request) {
     case SH_REQ_DESKTOP:
         if (!desktop_available) {
-            vga_text_write("Desktop unavailable without the application archive.\n");
+            vga_text_write("Desktop unavailable in this session.\n");
             break;
         }
         return true;

@@ -9,6 +9,7 @@
 
 static fs_node_t *root;
 static fs_node_t *data_root;
+static fs_node_t *system_root;
 static fs_node_t *global_apps;
 static size_t     node_count;
 static uint32_t   generation;
@@ -288,6 +289,11 @@ void fs_shutdown(void)
         node_free_tree(data_root);
     }
     data_root = global_apps = NULL;
+    if (system_root) {
+        system_root->vnode.mount->refs--;
+        node_free_tree(system_root);
+        system_root = NULL;
+    }
     root        = NULL;
 }
 
@@ -336,7 +342,7 @@ fs_node_t *fs_next(const fs_node_t *dir, fs_iter_t *it)
         shadow = false;
         if (!it->error && dir == global_apps)
             for (fs_node_t *c = dir->children; c; c = c->next)
-                if (!c->vnode.mount && !strcmp(c->name, it->entry.name))
+                if (c->vnode.mount != m && !strcmp(c->name, it->entry.name))
                     shadow = true;
     } while (shadow);
     if (!it->error && it->entry.type == FS_DIR) {
@@ -637,6 +643,36 @@ bool fs_mount_publish(fs_node_t *mount, const char *name)
     return true;
 }
 
+fs_result_t fs_system_root(mount_t *m, bool tests)
+{
+    const char *names[] = { "system", "apps", "tests" };
+    fs_node_t *dirs[3], *check;
+    unsigned count = tests ? 3 : 2;
+    if (system_root || m->writable || m->refs)
+        return FS_ERR_BUSY;
+    for (unsigned i = 0; i < count; i++) {
+        dirs[i] = fs_child(m->root, names[i]);
+        if (!dirs[i] || dirs[i]->type != FS_DIR)
+            return FS_ERR_INVAL;
+    }
+    if (fs_resolve(dirs[0], "bin/cat.elf", &check) || check->type != FS_FILE ||
+        fs_resolve(dirs[0], "lib", &check) || check->type != FS_DIR ||
+        fs_resolve(dirs[1], "terminal.app/manifest", &check) || check->type != FS_FILE)
+        return FS_ERR_INVAL;
+    system_root = m->root;
+    node_unlink(system_root);
+    m->refs++;
+    for (unsigned i = 0; i < count; i++) {
+        fs_node_t *old = fs_child(root, names[i]);
+        if (old)
+            fs_detach(old);
+        node_unlink(dirs[i]);
+        dirs[i]->mountpoint = true;
+        node_link(root, dirs[i]);
+    }
+    return FS_OK;
+}
+
 /* Switch all four roots together before the first process starts. The
  * underlying volume is hidden: no second path can bypass /apps policy. */
 fs_result_t fs_project(mount_t *m)
@@ -656,6 +692,15 @@ fs_result_t fs_project(mount_t *m)
     }
     if (fs_resolve(dirs[0], CIEL_DEFAULT_USER "/.apps", &home) || home->type != FS_DIR)
         return FS_ERR_INVAL;
+    /* The merged applications directory needs only factory bundle names. */
+    if (old[3]->vnode.mount) {
+        fs_iter_t it = {0};
+        for (fs_node_t *app; (app = fs_next(old[3], &it)); )
+            if (!fs_child(old[3], app->name))
+                return FS_ERR_IO;
+        if (it.error != FS_ERR_NOENT)
+            return it.error;
+    }
     data_root = m->root;
     node_unlink(data_root);
     m->refs++;
@@ -669,6 +714,7 @@ fs_result_t fs_project(mount_t *m)
                 fs_node_t *factory = old[i]->children;
                 node_unlink(factory);
                 factory->readonly = true;
+                factory->mountpoint = true;
                 node_link(global_apps, factory);
             }
         }

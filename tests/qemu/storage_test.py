@@ -72,12 +72,8 @@ def check_profile(work):
                                        text=True).strip()
     image, iso = work / "data-boot.img", work / "data.iso"
     subprocess.run(["python3", "boot/bios/build_image.py", "build/ciel-test.elf",
-                    "build/ramfs-test.tar", "boot/bios/loader.asm", image,
-                    "--data-uuid", identity], check=True)
-    subprocess.run(["xorriso", "-as", "mkisofs", "-o", iso, "-volid", "CIEL",
-                    "-b", "boot/ciel-boot.img", "-no-emul-boot", "-boot-load-size", "4",
-                    "-boot-info-table", "-graft-points", f"/boot/ciel-boot.img={image}"],
-                   stderr=subprocess.DEVNULL, check=True)
+                    "build/test.list", "boot/bios/loader.asm", image,
+                    "--data-uuid", identity, "--iso", iso], check=True)
     for first in (True, False):
         vm = Ciel(str(iso), mem=8, verbose=False)
         try:
