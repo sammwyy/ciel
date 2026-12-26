@@ -466,9 +466,10 @@ system/
   shell/              text shell, commands, parser and streams
   coreutils/          standalone cat and echo programs
 desktop/
-  compositor/         framebuffer decorations and icon rendering
+  compositor/         damaged regions, frame presentation, cursor and icons
   launcher/           application registry and manifest parsing
-  shell/              desktop loop, composition, menus and taskbar
+  session/            startup, frame pacing and shutdown
+  shell/              input, wallpaper, overlays, menus and taskbar
   window_manager/     windows and process-owned surfaces
   include/            trusted desktop interfaces
 apps/<id>/            main.c and manifest.app for one graphical program

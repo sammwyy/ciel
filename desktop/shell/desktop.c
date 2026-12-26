@@ -1,21 +1,10 @@
-/* Desktop environment: wallpaper and desktop icons, taskbar with status
- * tray, start menu, context menus, tooltips, the mouse cursor and the event
- * loop that ties the drivers, the window manager and the applications
- * together.
- *
- * Compositing works on damage: windows repaint themselves when their content
- * changes, and the whole screen is only repainted when the geometry changes
- * (a window opened, closed, moved or was minimised).  The cursor is painted
- * on top of the finished frame and lifted again afterwards, so moving the
- * mouse only uploads a few hundred pixels.  Overlays (menus, popups,
- * tooltips) are drawn last and hand their area back to the window manager
- * as an exposed rectangle when they close.
- */
+/* Desktop shell, menus, notifications and input routing. */
 
 #include <ciel/arch.h>
 #include <ciel/audio.h>
 #include <ciel/bus.h>
 #include <ciel/desktop.h>
+#include <ciel/desktop_shell.h>
 #include <ciel/fs.h>
 #include <ciel/gfx.h>
 #include <ciel/heap.h>
@@ -176,80 +165,6 @@ static char     tooltip_text[72];
 static rect_t   tooltip_rect;
 
 static void launch_path(const char *path, bool single_instance);
-
-/* Mouse cursor */
-
-#define CURSOR_W 12
-#define CURSOR_H 19
-
-/* '#' outline, '.' fill, ' ' transparent */
-static const char *const cursor_shape[CURSOR_H] = {
-    "#           ",
-    "##          ",
-    "#.#         ",
-    "#..#        ",
-    "#...#       ",
-    "#....#      ",
-    "#.....#     ",
-    "#......#    ",
-    "#.......#   ",
-    "#........#  ",
-    "#.....##### ",
-    "#..#..#     ",
-    "#.# #..#    ",
-    "##  #..#    ",
-    "#    #..#   ",
-    "     #..#   ",
-    "      #..#  ",
-    "      #..#  ",
-    "       ##   ",
-};
-
-static uint32_t cursor_backup[CURSOR_W * CURSOR_H];
-static rect_t   cursor_rect;
-static bool     cursor_drawn;
-
-static void cursor_save_and_draw(int cx, int cy)
-{
-    const fb_info_t *fb = gfx_info();
-    rect_t area = rect_intersect(rect_make(cx, cy, CURSOR_W, CURSOR_H),
-                                 rect_make(0, 0, fb->width, fb->height));
-    cursor_rect = area;
-    if (rect_empty(area)) {
-        cursor_drawn = false;
-        return;
-    }
-
-    for (int y = 0; y < area.h; y++)
-        for (int x = 0; x < area.w; x++)
-            cursor_backup[y * CURSOR_W + x] =
-                fb->back[(size_t)(area.y + y) * fb->width + area.x + x];
-
-    for (int y = 0; y < area.h; y++) {
-        const char *row = cursor_shape[area.y + y - cy];
-        for (int x = 0; x < area.w; x++) {
-            char c = row[area.x + x - cx];
-            if (c == ' ')
-                continue;
-            fb->back[(size_t)(area.y + y) * fb->width + area.x + x] =
-                (c == '#') ? RGB(0x10, 0x12, 0x18) : RGB(0xff, 0xff, 0xff);
-        }
-    }
-    gfx_mark_dirty(area.x, area.y, area.w, area.h);
-    cursor_drawn = true;
-}
-
-static void cursor_restore(void)
-{
-    if (!cursor_drawn)
-        return;
-    const fb_info_t *fb = gfx_info();
-    for (int y = 0; y < cursor_rect.h; y++)
-        for (int x = 0; x < cursor_rect.w; x++)
-            fb->back[(size_t)(cursor_rect.y + y) * fb->width + cursor_rect.x +
-                     x] = cursor_backup[y * CURSOR_W + x];
-    cursor_drawn = false;
-}
 
 /* Desktop icons */
 
@@ -615,7 +530,7 @@ static void draw_wallpaper_art(rect_t space)
 /* Callers set the clip: the full workspace for a full repaint, or a single
  * exposed rect when repairing the area a moved/closed/minimised window
  * uncovered. */
-static void draw_wallpaper(void)
+void shell_draw_wallpaper(void)
 {
     rect_t space = wm_workspace();
 
@@ -1770,34 +1685,6 @@ static void track_hover(int x, int y)
     hover_since = timer_ticks();
 }
 
-/* Shutdown */
-
-NORETURN void desktop_shutdown(bool reboot)
-{
-    const char *message = reboot ? "Restarting Ciel ..."
-                                 : "Ciel has been shut down.";
-    gfx_clip_reset();
-    gfx_clear(RGB(0x14, 0x35, 0x7c));
-    widget_icon_name(gfx_width() / 2 - 24, gfx_height() / 2 - 90, 48,
-                     "ciel_white");
-    gfx_text(gfx_width() / 2 - gfx_text_width(message) / 2, gfx_height() / 2,
-             message, RGB(0xf2, 0xf6, 0xff));
-    if (!reboot) {
-        const char *hint = "It is now safe to close the QEMU window.";
-        gfx_text(gfx_width() / 2 - gfx_text_width(hint) / 2,
-                 gfx_height() / 2 + 24, hint, RGB(0xb8, 0xd0, 0xf0));
-    }
-    gfx_mark_all_dirty();
-    gfx_present();
-
-    klog("[boot] %s\n", message);
-    timer_sleep(900);
-
-    if (reboot)
-        arch_reboot();
-    arch_shutdown();
-}
-
 /* Input handling */
 
 static int lower(int c)
@@ -2178,24 +2065,16 @@ static void handle_mouse_event(const mouse_event_t *ev)
         desktop_select(-1);
 }
 
-/* Compositing */
+/* Overlays */
 
 static bool rects_overlap(rect_t a, rect_t b)
 {
     return !rect_empty(rect_intersect(a, b));
 }
 
-static rect_t rect_union_local(rect_t a, rect_t b)
-{
-    int x0 = MIN(a.x, b.x), y0 = MIN(a.y, b.y);
-    int x1 = MAX(a.x + a.w, b.x + b.w);
-    int y1 = MAX(a.y + a.h, b.y + b.h);
-    return rect_make(x0, y0, x1 - x0, y1 - y0);
-}
-
 /* Overlays sit above the windows; anything repainted underneath them has to
  * be covered again. */
-static void touch_overlays(rect_t area)
+void shell_damage_overlays(rect_t area)
 {
     if (rects_overlap(taskbar_rect(), area))
         taskbar_dirty = true;
@@ -2205,8 +2084,12 @@ static void touch_overlays(rect_t area)
         popup_dirty = true;
 }
 
-static void draw_overlays(void)
+void shell_draw_overlays(bool full)
 {
+    if (full) {
+        taskbar_dirty = menu_dirty = true;
+        popup_dirty = popup_kind != POPUP_NONE;
+    }
     if (taskbar_dirty)
         draw_taskbar();
     if (menu_open && menu_dirty)
@@ -2217,84 +2100,21 @@ static void draw_overlays(void)
     draw_tooltip();
 }
 
-static void composite(bool full)
-{
-    if (full) {
-        gfx_clip_reset();
-        draw_wallpaper();
-        for (window_t *w = wm_bottom(); w; w = w->above)
-            wm_draw_window(w);
-        taskbar_dirty = menu_dirty = true;
-        popup_dirty = popup_kind != POPUP_NONE;
-        draw_overlays();
-        return;
-    }
-
-    /* Render invalidated windows independently, then compose every cached
-     * surface bottom-to-top.  A lower window can never paint over a higher
-     * one just because it happened to be invalidated later. */
-    rect_t exposed[16];
-    size_t nexposed = wm_take_exposed(exposed, ARRAY_SIZE(exposed));
-    rect_t repaint = rect_make(0, 0, 0, 0);
-    for (size_t i = 0; i < nexposed; i++) {
-        repaint = rect_empty(repaint) ? exposed[i] : rect_union_local(repaint, exposed[i]);
-        touch_overlays(exposed[i]);
-    }
-    for (window_t *w = wm_bottom(); w; w = w->above)
-        if (!w->minimized && w->needs_redraw)
-            repaint = rect_empty(repaint) ? w->frame : rect_union_local(repaint, w->frame);
-
-    if (!rect_empty(repaint)) {
-        gfx_clip_push(repaint);
-        draw_wallpaper();
-        gfx_clip_pop();
-        for (window_t *w = wm_bottom(); w; w = w->above) {
-            if (w->minimized || !rects_overlap(w->frame, repaint))
-                continue;
-            if (w->needs_redraw || !wm_window_cached(w))
-                wm_draw_window(w);
-            gfx_clip_push(repaint);
-            wm_blit_window(w);
-            gfx_clip_pop();
-            touch_overlays(w->frame);
-        }
-    }
-    draw_overlays();
-}
-
-/* Display state shared by successive kernel loop ticks. */
-static uint64_t last_frame;
-static bool pending_full;
 static size_t last_window_count;
 static window_t *last_focused;
 
-void desktop_start(void)
+void shell_build_desktop(void)
 {
-    wm_init();
-    desktop_user_window_init();
-    apps_discover();
     build_menu();
     build_desktop_icons();
-    mouse_set_bounds(gfx_width(), gfx_height());
 
     klog("[desk] desktop starting (%dx%d, %u menu categories, %u icons)\n",
          gfx_width(), gfx_height(), (uint32_t)menu_cat_count,
          (uint32_t)desktop_icon_count);
-
-    composite(true);
-    int mx, my;
-    mouse_get_position(&mx, &my);
-    cursor_save_and_draw(mx, my);
-    gfx_present();
-    cursor_restore();
-
-    last_frame = 0;
-    pending_full = false;
 }
 
-bool desktop_step(void *context)
+bool shell_poll_desktop(bool *moved)
 {
-    UNUSED(context);
     bool dirty = false;
     int mx, my;
 
@@ -2309,10 +2129,10 @@ bool desktop_step(void *context)
 
     /* Mouse */
     mouse_event_t mouse;
-    bool moved = false;
+    *moved = false;
     while (mouse_poll(&mouse)) {
         handle_mouse_event(&mouse);
-        moved = true;
+        *moved = true;
     }
 
     /* Application ticks */
@@ -2355,30 +2175,5 @@ bool desktop_step(void *context)
         dirty = true;
     }
 
-    /* A full repaint may be requested in a frame we end up skipping, so
-     * the request has to survive until we actually draw. */
-    pending_full |= wm_take_full_redraw();
-    if (wm_any_dirty() || taskbar_dirty || menu_dirty || popup_dirty)
-        dirty = true;
-
-    uint64_t now = timer_ticks();
-    if ((dirty || moved) && now - last_frame >= 15) {
-        last_frame = now;
-
-        /* Repair the area the cursor covered in the previous frame. */
-        if (!rect_empty(cursor_rect))
-            gfx_mark_dirty(cursor_rect.x, cursor_rect.y, cursor_rect.w,
-                           cursor_rect.h);
-        if (dirty || pending_full) {
-            composite(pending_full);
-            pending_full = false;
-        }
-
-        mouse_get_position(&mx, &my);
-        cursor_save_and_draw(mx, my);
-        gfx_present();
-        cursor_restore();
-    }
-
-    return false;
+    return wm_any_dirty() || taskbar_dirty || menu_dirty || popup_dirty || dirty;
 }

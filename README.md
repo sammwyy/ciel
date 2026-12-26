@@ -17,7 +17,7 @@ Ciel also has a small, independently linked ELF32 userspace.
    |            gdt -> idt/pic -> pit/rtc -> pmm/heap ->        |
    |            keyboard/mouse -> ramfs -> pci -> vbe           |
    |                              |                             |
-   |                  desktop/shell/desktop.c                   |
+   |                 desktop/session/session.c                  |
    |          window manager, taskbar, start menu, cursor       |
    |            /            |             |          \         |
    |      terminal      explorer        editor      sysinfo     |
