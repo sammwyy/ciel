@@ -159,6 +159,7 @@ fs_result_t fs_touch(fs_node_t *cwd, const char *path, fs_node_t **out);
 fs_result_t fs_remove(fs_node_t *cwd, const char *path, bool recursive);
 fs_result_t fs_remove_node(fs_node_t *node, bool recursive);
 fs_result_t fs_rename(fs_node_t *node, const char *new_name);
+fs_result_t fs_link(fs_node_t *dir, const char *name, fs_node_t *source);
 fs_result_t fs_move(fs_node_t *cwd, const char *src, const char *dst);
 fs_result_t fs_copy(fs_node_t *cwd, const char *src, const char *dst,
                     bool recursive);

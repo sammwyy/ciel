@@ -1,0 +1,628 @@
+/* Classic little-endian ext2, revision 1. No journal, extents, indexed
+ * directories, compression, external attributes or 64-bit block numbers. */
+#include <ciel/heap.h>
+#include <ciel/storage.h>
+#include <ciel/string.h>
+
+typedef struct __attribute__((packed)) {
+    uint32_t inodes, blocks, reserved, free_blocks, free_inodes, first, log_block;
+    uint32_t log_frag, bpg, fpg, ipg, mtime, wtime;
+    uint16_t mounts, max_mounts, magic, state, errors, minor;
+    uint32_t lastcheck, interval, os, rev;
+    uint16_t uid, gid;
+    uint32_t first_inode;
+    uint16_t inode_size, group;
+    uint32_t compat, incompat, ro;
+    uint8_t uuid[16];
+    char label[16];
+} super_t;
+
+typedef struct {
+    uint32_t blocks, inodes, table;
+    uint16_t free_blocks, free_inodes, dirs, padding;
+    uint32_t reserved[3];
+} group_t;
+
+typedef struct {
+    uint16_t mode, uid;
+    uint32_t low, atime, ctime, mtime, deleted;
+    uint16_t gid, links;
+    uint32_t sectors, flags, os, ptr[15], generation, acl, high, fragment, extra[3];
+} inode_t;
+
+typedef struct {
+    uint32_t ino;
+    uint16_t len;
+    uint8_t chars, type;
+} header_t;
+
+typedef struct {
+    super_t sb;
+    uint32_t size, groups;
+    uint64_t descriptors;
+    bool dirty;
+} ext_t;
+
+_Static_assert(sizeof(inode_t) == 128 && sizeof(group_t) == 32, "ext2 layout");
+
+#define TRY(call) do { fs_result_t err_ = (call); if (err_) return err_; } while (0)
+
+static fs_result_t get(mount_t *m, uint64_t pos, void *buf, size_t n)
+{
+    return block_bytes(m->device, pos, buf, n) ? FS_OK : FS_ERR_IO;
+}
+
+static fs_result_t put(mount_t *m, uint64_t pos, const void *buf, size_t n)
+{
+    ext_t *e = m->data;
+    if (!m->writable || m->failed)
+        return FS_ERR_ROFS;
+    /* A subsequent boot must not mount an interrupted update writable. */
+    if (!e->dirty) {
+        uint16_t unclean = 0;
+        if (!block_store(m->device, 1024 + 58, &unclean, 2) || !block_flush(m->device))
+            goto fail;
+        e->dirty = true;
+    }
+    if (block_store(m->device, pos, buf, n))
+        return FS_OK;
+fail:
+    m->failed = true;
+    return FS_ERR_IO;
+}
+
+static fs_result_t sync_ext(mount_t *m)
+{
+    ext_t *e = m->data;
+    if (m->failed)
+        return FS_ERR_IO;
+    if (!e->dirty)
+        return FS_OK;
+    if (!block_flush(m->device) || !block_store(m->device, 1024 + 58, &e->sb.state, 2) ||
+        !block_flush(m->device)) {
+        m->failed = true;
+        return FS_ERR_IO;
+    }
+    e->dirty = false;
+    return FS_OK;
+}
+
+static uint64_t block(ext_t *e, uint32_t number)
+{
+    return (uint64_t)number * e->size;
+}
+
+static fs_result_t group(mount_t *m, unsigned index, group_t *g)
+{
+    ext_t *e = m->data;
+    if (index >= e->groups)
+        return FS_ERR_CORRUPT;
+    TRY(get(m, e->descriptors + index * 32ULL, g, sizeof(*g)));
+    uint64_t first = e->sb.first + (uint64_t)index * e->sb.bpg;
+    uint64_t end = first + e->sb.bpg;
+    if (end > e->sb.blocks)
+        end = e->sb.blocks;
+    if (g->blocks < first || g->inodes <= g->blocks || g->table <= g->inodes ||
+        g->table + (uint64_t)e->sb.ipg * e->sb.inode_size / e->size > end)
+        return FS_ERR_CORRUPT;
+    return FS_OK;
+}
+
+static fs_result_t inode_pos(mount_t *m, uint32_t ino, uint64_t *pos)
+{
+    ext_t *e = m->data;
+    if (!ino || ino > e->sb.inodes)
+        return FS_ERR_CORRUPT;
+    group_t g;
+    TRY(group(m, (ino - 1) / e->sb.ipg, &g));
+    *pos = block(e, g.table) + (ino - 1) % e->sb.ipg * e->sb.inode_size;
+    return FS_OK;
+}
+
+static fs_result_t read_inode(mount_t *m, uint32_t ino, inode_t *i)
+{
+    uint64_t pos;
+    TRY(inode_pos(m, ino, &pos));
+    TRY(get(m, pos, i, sizeof(*i)));
+    if (!i->links || i->deleted)
+        return FS_ERR_CORRUPT;
+    if (i->acl || i->flags & 0x8100c)
+        return FS_ERR_UNSUPPORTED;
+    return FS_OK;
+}
+
+static fs_result_t save(mount_t *m, uint32_t ino, inode_t *i)
+{
+    uint64_t pos;
+    TRY(inode_pos(m, ino, &pos));
+    return put(m, pos, i, sizeof(*i));
+}
+
+static fs_result_t mount_ext(mount_t *m)
+{
+    super_t s;
+    if (m->device->sector_count < 2)
+        return FS_ERR_FORMAT;
+    TRY(get(m, 1024, &s, sizeof(s)));
+    if (s.magic != 0xef53)
+        return FS_ERR_FORMAT;
+    if (s.rev != 1 || s.log_block > 2 || s.log_frag != s.log_block ||
+        (s.compat & ~0x38u) || s.incompat != 2 || (s.ro & ~3u) ||
+        (s.inode_size != 128 && s.inode_size != 256))
+        return FS_ERR_UNSUPPORTED;
+    if (s.state != 1 && m->writable)
+        return FS_ERR_CORRUPT;
+    unsigned size = 1024u << s.log_block;
+    if (s.first != (size == 1024) || !s.ipg || !s.bpg || s.ipg > size * 8 ||
+        s.bpg > size * 8 || s.ipg * s.inode_size % size || s.first_inode < 11 ||
+        s.blocks <= s.first || s.inodes < s.first_inode ||
+        (uint64_t)s.blocks * size > m->device->sector_count * m->device->sector_size)
+        return FS_ERR_CORRUPT;
+    ext_t *e = kcalloc(1, sizeof(*e));
+    if (!e)
+        return FS_ERR_NOMEM;
+    m->data = e;
+    e->sb = s;
+    e->size = size;
+    e->groups = (s.blocks - s.first - 1) / s.bpg + 1;
+    e->descriptors = block(e, s.first + 1);
+    if ((s.inodes - 1) / s.ipg + 1 != e->groups)
+        return FS_ERR_CORRUPT;
+    memcpy(m->label, s.label, sizeof(s.label));
+    memcpy(m->uuid, s.uuid, sizeof(s.uuid));
+    memcpy(&m->serial, s.uuid, sizeof(m->serial));
+    inode_t root;
+    TRY(read_inode(m, 2, &root));
+    if ((root.mode & 0xf000) != 0x4000)
+        return FS_ERR_CORRUPT;
+    m->root->vnode.id = 2;
+    m->root->size = root.low;
+    return FS_OK;
+}
+
+static void unmount_ext(mount_t *m)
+{
+    kfree(m->data);
+}
+
+/* Change one allocation bit, then the matching group and global counts.
+ * The bitmap is visited a byte at a time through the shared sector cache. */
+static fs_result_t bitmap(mount_t *m, bool inode, bool dir, bool allocate, uint32_t *number)
+{
+    ext_t *e = m->data;
+    unsigned step = inode ? e->sb.ipg : e->sb.bpg;
+    unsigned base = inode ? 1 : e->sb.first;
+    uint64_t limit = inode ? (uint64_t)e->sb.inodes + 1 : e->sb.blocks;
+    if (!allocate && (*number < base || *number >= limit))
+        return FS_ERR_CORRUPT;
+    for (unsigned j = allocate ? 0 : (*number - base) / step; j < e->groups; j++) {
+        group_t g;
+        TRY(group(m, j, &g));
+        uint16_t *count = inode ? &g.free_inodes : &g.free_blocks;
+        if (allocate && !*count)
+            continue;
+        uint64_t bits = block(e, inode ? g.inodes : g.blocks);
+        uint64_t first = base + (uint64_t)j * step;
+        unsigned k = allocate ? 0 : *number - first;
+        for (; k < step && first + k < limit; k++) {
+            uint8_t byte;
+            TRY(get(m, bits + k / 8, &byte, 1));
+            if (allocate && byte == 255) {
+                k |= 7;
+                continue;
+            }
+            uint8_t mask = 1u << (k % 8);
+            if (allocate && (byte & mask))
+                continue;
+            if ((!allocate && !(byte & mask)) ||
+                (inode && first + k < e->sb.first_inode) ||
+                (!inode && first + k < g.table + e->sb.ipg * e->sb.inode_size / e->size))
+                return FS_ERR_CORRUPT;
+            byte ^= mask;
+            TRY(put(m, bits + k / 8, &byte, 1));
+            int delta = allocate ? -1 : 1;
+            *count += delta;
+            if (inode) {
+                e->sb.free_inodes += delta;
+                if (dir)
+                    g.dirs -= delta;
+            } else {
+                e->sb.free_blocks += delta;
+            }
+            TRY(put(m, e->descriptors + j * 32ULL, &g, sizeof(g)));
+            TRY(put(m, 1024 + 12, &e->sb.free_blocks, 8));
+            *number = first + k;
+            return FS_OK;
+        }
+        return FS_ERR_CORRUPT;
+    }
+    return FS_ERR_NOSPACE;
+}
+
+static fs_result_t new_block(mount_t *m, inode_t *i, uint32_t *b)
+{
+    ext_t *e = m->data;
+    static const uint8_t zero[512];
+    if (i->sectors > UINT32_MAX - e->size / 512)
+        return FS_ERR_NOSPACE;
+    TRY(bitmap(m, false, false, true, b));
+    for (unsigned j = 0; j < e->size; j += sizeof(zero))
+        TRY(put(m, block(e, *b) + j, zero, sizeof(zero)));
+    i->sectors += e->size / 512;
+    return FS_OK;
+}
+
+static fs_result_t map(mount_t *m, inode_t *i, uint64_t index, bool alloc, uint32_t *out)
+{
+    ext_t *e = m->data;
+    uint64_t span = 1, per = e->size / 4;
+    unsigned slot;
+    if (index < 12) {
+        slot = index;
+    } else {
+        index -= 12;
+        for (slot = 12; slot < 15; slot++) {
+            span *= per;
+            if (index < span)
+                break;
+            index -= span;
+        }
+        if (slot == 15)
+            return FS_ERR_UNSUPPORTED;
+    }
+    uint32_t b = i->ptr[slot];
+    if (!b && alloc) {
+        TRY(new_block(m, i, &b));
+        i->ptr[slot] = b;
+    }
+    while (b && span > 1) {
+        if (b >= e->sb.blocks)
+            return FS_ERR_CORRUPT;
+        span /= per;
+        uint64_t pos = block(e, b) + 4 * (index / span);
+        index %= span;
+        TRY(get(m, pos, &b, 4));
+        if (!b && alloc) {
+            TRY(new_block(m, i, &b));
+            TRY(put(m, pos, &b, 4));
+        }
+    }
+    if (b >= e->sb.blocks)
+        return FS_ERR_CORRUPT;
+    *out = b;
+    return FS_OK;
+}
+
+static void set_size(inode_t *i, uint64_t size)
+{
+    i->low = size;
+    i->high = size >> 32;
+}
+
+static int ext_transfer(fs_node_t *n, fs_cursor_t *c, uint64_t off, void *buf,
+                        size_t len, bool write)
+{
+    mount_t *m = n->vnode.mount;
+    ext_t *e = m->data;
+    inode_t i;
+    fs_result_t r = read_inode(m, n->vnode.id, &i);
+    if (r)
+        return -(int)r;
+    if (write && off + len > 0x7fffffff && !(e->sb.ro & 2))
+        return -FS_ERR_UNSUPPORTED;
+    int done = 0;
+    while (len) {
+        unsigned start = off % e->size, count = e->size - start;
+        if (count > len)
+            count = len;
+        uint32_t b;
+        r = map(m, &i, off / e->size, write, &b);
+        if (r)
+            break;
+        uint64_t pos = block(e, b) + start;
+        uint8_t *bytes = (uint8_t *)buf + done;
+        if (write)
+            r = put(m, pos, bytes, count);
+        else if (!b)
+            memset(bytes, 0, count);
+        else
+            r = get(m, pos, bytes, count);
+        if (r)
+            break;
+        off += count;
+        done += count;
+        len -= count;
+    }
+    if (write) {
+        if (done && off > n->size)
+            set_size(&i, off);
+        if (save(m, n->vnode.id, &i))
+            return -FS_ERR_IO;
+        n->size = i.low | (uint64_t)i.high << 32;
+    }
+    return done ?: -(int)r;
+}
+
+/* Descend only allocated subtrees intersecting the truncated suffix. */
+static fs_result_t prune(mount_t *m, inode_t *i, uint32_t *pointer, uint64_t span, uint64_t keep)
+{
+    ext_t *e = m->data;
+    uint32_t b = *pointer;
+    if (!b || keep >= span)
+        return FS_OK;
+    if (b >= e->sb.blocks)
+        return FS_ERR_CORRUPT;
+    if (span > 1) {
+        uint64_t part = span / (e->size / 4);
+        bool any = false;
+        for (unsigned j = 0; j < e->size / 4; j++) {
+            uint64_t pos = block(e, b) + j * 4;
+            uint32_t child;
+            TRY(get(m, pos, &child, 4));
+            if (!child)
+                continue;
+            TRY(prune(m, i, &child, part, keep > j * part ? keep - j * part : 0));
+            if (child)
+                any = true;
+            else
+                TRY(put(m, pos, &child, 4));
+        }
+        if (any)
+            return FS_OK;
+    }
+    if (i->sectors < e->size / 512)
+        return FS_ERR_CORRUPT;
+    TRY(bitmap(m, false, false, false, &b));
+    i->sectors -= e->size / 512;
+    *pointer = 0;
+    return FS_OK;
+}
+
+static fs_result_t resize(fs_node_t *node, uint64_t size)
+{
+    mount_t *m = node->vnode.mount;
+    ext_t *e = m->data;
+    inode_t i;
+    TRY(read_inode(m, node->vnode.id, &i));
+    if (size > 0x7fffffff && !(e->sb.ro & 2))
+        return FS_ERR_UNSUPPORTED;
+    uint32_t b;
+    if (size)
+        TRY(map(m, &i, (size - 1) / e->size, false, &b));
+    if (size < node->size) {
+        if (size % e->size && b) {
+            static const uint8_t zero[512];
+            for (unsigned j = size % e->size; j < e->size; j += 512)
+                TRY(put(m, block(e, b) + j, zero, e->size - j > 512 ? 512 : e->size - j));
+        }
+        uint64_t keep = (size + e->size - 1) / e->size, span = 1;
+        for (unsigned j = 0; j < 15; j++) {
+            if (j >= 12)
+                span *= e->size / 4;
+            TRY(prune(m, &i, &i.ptr[j], span, keep));
+            keep = keep > span ? keep - span : 0;
+        }
+    }
+    set_size(&i, size);
+    TRY(save(m, node->vnode.id, &i));
+    node->size = size;
+    return FS_OK;
+}
+
+static fs_result_t entry(mount_t *m, inode_t *dir, uint64_t pos, header_t *h, uint64_t *where)
+{
+    ext_t *e = m->data;
+    uint32_t b;
+    TRY(map(m, dir, pos / e->size, false, &b));
+    if (!b)
+        return FS_ERR_CORRUPT;
+    *where = block(e, b) + pos % e->size;
+    TRY(get(m, *where, h, sizeof(*h)));
+    if (h->len < 8 + h->chars || h->len % 4 || h->len > e->size - pos % e->size ||
+        pos + h->len > dir->low)
+        return FS_ERR_CORRUPT;
+    return FS_OK;
+}
+
+static fs_result_t next_ext(const fs_node_t *dir, fs_iter_t *it)
+{
+    mount_t *m = dir->vnode.mount;
+    inode_t i;
+    TRY(read_inode(m, dir->vnode.id, &i));
+    while (it->pos < i.low) {
+        fs_node_t *n = &it->entry;
+        header_t h;
+        TRY(entry(m, &i, it->pos, &h, &n->location));
+        it->pos += h.len;
+        if (!h.ino)
+            continue;
+        if (h.chars >= FS_NAME_MAX)
+            return FS_ERR_NAMETOOLONG;
+        TRY(get(m, n->location + 8, n->name, h.chars));
+        n->name[h.chars] = 0;
+        if (!strcmp(n->name, ".") || !strcmp(n->name, ".."))
+            continue;
+        if (!h.chars || strlen(n->name) != h.chars || strchr(n->name, '/'))
+            return FS_ERR_CORRUPT;
+        inode_t child;
+        TRY(read_inode(m, h.ino, &child));
+        unsigned type = child.mode & 0xf000;
+        if (type != 0x4000 && type != 0x8000)
+            return FS_ERR_UNSUPPORTED;
+        n->vnode.id = h.ino;
+        n->type = type == 0x4000 ? FS_DIR : FS_FILE;
+        n->size = child.low | ((uint64_t)child.high << 32);
+        n->revision = child.generation;
+        n->readonly = child.flags & 0x30;
+        return FS_OK;
+    }
+    return FS_ERR_NOENT;
+}
+
+static fs_result_t put_entry(mount_t *m, uint64_t at, unsigned len, uint32_t ino,
+                             const char *name, bool directory)
+{
+    header_t h = { ino, len, strlen(name), directory ? 2 : 1 };
+    TRY(put(m, at + 8, name, h.chars));
+    return put(m, at, &h, sizeof(h));
+}
+
+static fs_result_t insert(fs_node_t *dir, fs_node_t *node, const char *name)
+{
+    mount_t *m = dir->vnode.mount;
+    ext_t *e = m->data;
+    inode_t i;
+    TRY(read_inode(m, dir->vnode.id, &i));
+    if (i.flags & 0x1000)
+        return FS_ERR_UNSUPPORTED;
+    unsigned required = (strlen(name) + 11) & ~3u;
+    bool folder = node->type == FS_DIR;
+    uint64_t pos = 0, at;
+    for (; pos < i.low;) {
+        header_t h;
+        TRY(entry(m, &i, pos, &h, &at));
+        unsigned used = h.ino ? (h.chars + 11) & ~3u : 0;
+        if (h.len - used >= required) {
+            node->location = at + used;
+            TRY(put_entry(m, at + used, h.len - used, node->vnode.id, name, folder));
+            if (used) {
+                h.len = used;
+                TRY(put(m, at, &h, sizeof(h)));
+            }
+            break;
+        }
+        pos += h.len;
+    }
+    if (pos == i.low) {
+        uint32_t b;
+        if (i.low > UINT32_MAX - e->size)
+            return FS_ERR_NOSPACE;
+        TRY(map(m, &i, pos / e->size, true, &b));
+        node->location = block(e, b);
+        TRY(put_entry(m, node->location, e->size, node->vnode.id, name, folder));
+        dir->size = i.low += e->size;
+    }
+    if (folder)
+        i.links++;
+    return save(m, dir->vnode.id, &i);
+}
+
+static fs_result_t create_ext(fs_node_t *dir, fs_node_t *node)
+{
+    mount_t *m = dir->vnode.mount;
+    ext_t *e = m->data;
+    bool folder = node->type == FS_DIR;
+    uint32_t ino = 0;
+    TRY(bitmap(m, true, folder, true, &ino));
+    uint64_t at;
+    TRY(inode_pos(m, ino, &at));
+    uint8_t zero[256] = {0};
+    TRY(put(m, at, zero, e->sb.inode_size));
+    inode_t i = { .mode = folder ? 0040755 : 0100644, .links = folder ? 2 : 1,
+                  .generation = fs_generation() + 1 };
+    node->vnode.id = ino;
+    if (folder) {
+        fs_result_t r = new_block(m, &i, &i.ptr[0]);
+        if (r) {
+            bitmap(m, true, true, false, &ino);
+            return r;
+        }
+        node->size = i.low = e->size;
+        uint64_t pos = block(e, i.ptr[0]);
+        TRY(put_entry(m, pos, 12, ino, ".", true));
+        TRY(put_entry(m, pos + 12, e->size - 12, dir->vnode.id, "..", true));
+    }
+    TRY(save(m, ino, &i));
+    fs_result_t r = insert(dir, node, node->name);
+    if (r && !m->failed) {
+        if (folder)
+            bitmap(m, false, false, false, &i.ptr[0]);
+        bitmap(m, true, folder, false, &ino);
+    }
+    return r;
+}
+
+static fs_result_t erase(fs_node_t *node)
+{
+    mount_t *m = node->vnode.mount;
+    uint32_t zero = 0;
+    TRY(put(m, node->location, &zero, 4));
+    if (node->type == FS_DIR) {
+        inode_t parent;
+        TRY(read_inode(m, node->parent->vnode.id, &parent));
+        parent.links--;
+        TRY(save(m, node->parent->vnode.id, &parent));
+    }
+    return FS_OK;
+}
+
+static fs_result_t remove_ext(fs_node_t *n)
+{
+    mount_t *m = n->vnode.mount;
+    bool folder = n->type == FS_DIR;
+    if (folder) {
+        fs_iter_t it = {0};
+        if (fs_next(n, &it))
+            return FS_ERR_NOTEMPTY;
+        if (it.error != FS_ERR_NOENT)
+            return it.error;
+    }
+    uint32_t ino = n->vnode.id;
+    inode_t i;
+    TRY(read_inode(m, ino, &i));
+    TRY(erase(n));
+    if (!folder && i.links > 1) {
+        i.links--;
+        return save(m, ino, &i);
+    }
+    TRY(resize(n, 0));
+    i = (inode_t){0};
+    TRY(save(m, ino, &i));
+    return bitmap(m, true, folder, false, &ino);
+}
+
+static fs_result_t link_ext(fs_node_t *dir, fs_node_t *node, fs_node_t *source)
+{
+    mount_t *m = dir->vnode.mount;
+    inode_t i;
+    TRY(read_inode(m, source->vnode.id, &i));
+    if (i.links >= 32000)
+        return FS_ERR_NOSPACE;
+    node->vnode = source->vnode;
+    node->size = source->size;
+    i.links++;
+    TRY(save(m, source->vnode.id, &i));
+    fs_result_t r = insert(dir, node, node->name);
+    if (r) {
+        i.links--;
+        TRY(save(m, source->vnode.id, &i));
+    }
+    return r;
+}
+
+static fs_result_t rename_ext(fs_node_t *node, fs_node_t *dir, const char *name)
+{
+    mount_t *m = node->vnode.mount;
+    fs_node_t copy = *node;
+    TRY(insert(dir, &copy, name));
+    if (node->type == FS_DIR && node->parent != dir) {
+        inode_t i;
+        header_t h;
+        uint64_t at;
+        TRY(read_inode(m, node->vnode.id, &i));
+        TRY(entry(m, &i, 0, &h, &at));
+        TRY(entry(m, &i, h.len, &h, &at));
+        uint32_t parent = dir->vnode.id;
+        TRY(put(m, at, &parent, 4));
+    }
+    TRY(erase(node));
+    node->location = copy.location;
+    return FS_OK;
+}
+
+const filesystem_t ext2_fs = {
+    .name = "ext2", .mount = mount_ext, .unmount = unmount_ext, .sync = sync_ext,
+    .next = next_ext, .transfer = ext_transfer, .truncate = resize,
+    .create = create_ext, .remove = remove_ext, .rename = rename_ext,
+    .link = link_ext,
+};

@@ -48,6 +48,17 @@ static void exercise(block_device_t *d)
     assert(!fs_create(dir, "Long shared name two.txt", &node));
     assert(!fs_write(node, "other", 5));
     assert(!fs_remove_node(node, false));
+    if (m->fs == &ext2_fs) {
+        assert(!fs_resolve(dir, "Long shared name.txt", &node));
+        assert(!fs_link(dir, "second", node));
+        assert(!fs_remove(dir, "second", false));
+        assert(!fs_create(dir, "sparse", &node));
+        assert(!file_open(node, CIEL_O_RDWR, &f));
+        uint64_t large = (1ULL << 32) + 9;
+        assert(file_seek(f, large) == (int64_t)large && file_write(f, "z", 1) == 1);
+        assert(fs_read_at(node, large - 1, data, 2) && !data[0] && data[1] == 'z');
+        file_close(f);
+    }
     assert(!fs_mkdir(dir, "Empty", &node));
     assert(!fs_remove_node(node, false));
     assert(!storage_unmount(m));

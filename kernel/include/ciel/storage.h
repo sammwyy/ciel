@@ -27,6 +27,7 @@ struct filesystem {
     fs_result_t (*next)(const fs_node_t *, fs_iter_t *);
     int (*transfer)(fs_node_t *, fs_cursor_t *, uint64_t, void *, size_t, bool);
     fs_result_t (*create)(fs_node_t *, fs_node_t *);
+    fs_result_t (*link)(fs_node_t *, fs_node_t *, fs_node_t *);
     fs_result_t (*truncate)(fs_node_t *, uint64_t);
     fs_result_t (*remove)(fs_node_t *);
     fs_result_t (*rename)(fs_node_t *, fs_node_t *, const char *);
@@ -35,6 +36,7 @@ struct filesystem {
 };
 
 extern const filesystem_t fat_fs;
+extern const filesystem_t ext2_fs;
 fs_result_t storage_probe(block_device_t *dev, bool writable, mount_t **out);
 fs_result_t storage_unmount(mount_t *mount);
 fs_result_t storage_sync(mount_t *mount);

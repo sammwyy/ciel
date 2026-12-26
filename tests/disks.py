@@ -76,3 +76,11 @@ with tempfile.TemporaryDirectory() as tmp:
         result = subprocess.check_output(["mtype", "-i", image,
                                           "::Demo Folder/Long shared name.txt"])
         assert result[1021:1028] == b"changed" and len(result) == 270 * 1024 + 123
+    for size in (1024, 4096):
+        image = Path(tmp) / f"ext{size}.img"
+        run("mkfs.ext2", "-q", "-b", str(size), image, "32M")
+        run(sys.argv[1], image, "512", "write")
+        run("e2fsck", "-fn", image)
+        result = subprocess.check_output(["debugfs", "-R",
+                                          'cat "/Demo Folder/Long shared name.txt"', image])
+        assert result[1021:1028] == b"changed" and len(result) == 270 * 1024 + 123

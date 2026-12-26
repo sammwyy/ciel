@@ -21,7 +21,7 @@ static bool valid_label(char *label)
     return true;
 }
 
-static const filesystem_t *const drivers[] = { &fat_fs };
+static const filesystem_t *const drivers[] = { &fat_fs, &ext2_fs };
 
 bool storage_online(const mount_t *m)
 {

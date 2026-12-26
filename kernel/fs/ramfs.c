@@ -705,6 +705,32 @@ fs_result_t fs_remove(fs_node_t *cwd, const char *path, bool recursive)
     return fs_remove_node(node, recursive);
 }
 
+fs_result_t fs_link(fs_node_t *dir, const char *name, fs_node_t *source)
+{
+    if (!dir || !source || source->type != FS_FILE || validate_name(name))
+        return FS_ERR_INVAL;
+    mount_t *m = dir->vnode.mount;
+    if (m != source->vnode.mount)
+        return FS_ERR_CROSSDEV;
+    if (!m || !m->fs->link)
+        return FS_ERR_UNSUPPORTED;
+    if (!fs_writable(dir) || !fs_writable(source))
+        return FS_ERR_ROFS;
+    fs_node_t *node;
+    fs_result_t r = fs_lookup(dir, name, &node);
+    if (r != FS_ERR_NOENT)
+        return r ?: FS_ERR_EXIST;
+    node = node_alloc(name, FS_FILE);
+    if (!node)
+        return FS_ERR_NOMEM;
+    r = m->fs->link(dir, node, source);
+    if (r)
+        node_free(node);
+    else
+        node_link(dir, node);
+    return r;
+}
+
 fs_result_t fs_rename(fs_node_t *node, const char *new_name)
 {
     if (!node)
