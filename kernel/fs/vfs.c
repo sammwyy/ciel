@@ -1173,32 +1173,6 @@ const uint8_t *fs_data(const fs_node_t *file)
     return file && file->type == FS_FILE ? file->data : NULL;
 }
 
-bool fs_image_acquire(fs_node_t *node, size_t limit, fs_image_t *image)
-{
-    if (!node || node->type != FS_FILE || !node->size || node->size > limit)
-        return false;
-    *image = (fs_image_t){ .node = node, .size = node->size, .bytes = fs_data(node) };
-    if (!image->bytes) {
-        image->owned = kmalloc(image->size);
-        if (!image->owned || !fs_read_at(node, 0, image->owned, image->size)) {
-            kfree(image->owned);
-            return false;
-        }
-        image->bytes = image->owned;
-    }
-    fs_hold(node);
-    node->pins++;
-    return true;
-}
-
-void fs_image_release(fs_image_t *image)
-{
-    image->node->pins--;
-    fs_drop(image->node);
-    kfree(image->owned);
-    *image = (fs_image_t){0};
-}
-
 bool fs_read_at(const fs_node_t *file, uint64_t offset, void *buffer,
                 size_t length)
 {

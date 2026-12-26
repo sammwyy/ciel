@@ -34,6 +34,7 @@ _Static_assert(sizeof(boot_memory_entry_t) == 24, "boot memory entry size");
 _Static_assert(__builtin_offsetof(boot_info_t, memory) == 152,
                "boot memory map offset");
 _Static_assert(__builtin_offsetof(boot_info_t, bios_drive) == 3224, "drive offset");
+_Static_assert(__builtin_offsetof(boot_info_t, driver_index_hash) == 3228, "index digest offset");
 _Static_assert(sizeof(boot_info_t) == 3260,
                "boot information size");
 

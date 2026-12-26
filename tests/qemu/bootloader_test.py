@@ -29,7 +29,8 @@ def main():
             assert vm.wait_for_serial(ready), vm.serial()
             if mem == 4:
                 assert "[root] root=live:" in vm.serial(), vm.serial()
-                vm.run_program("cat", args="/system/live.id")
+                marker = vm.serial().split("root=live:", 1)[1][:32]
+                assert marker in vm.run_program("cat", args="/system/live.id")
                 assert "[boot] WARN" in vm.serial(), vm.serial()
                 vm.line("desktop")
                 vm.line("shutdown")

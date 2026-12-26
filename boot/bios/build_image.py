@@ -70,7 +70,7 @@ def main():
     defines = {
         "HAS_SELFTEST": int("selftest_run" in addresses),
         "KERNEL_SECTORS": len(payload) // SECTOR,
-        "INITRD_ADDR": addresses["__kernel_end"],
+        "KERNEL_END": addresses["__kernel_end"],
         "BSS_START": addresses["__bss_start"],
         "BSS_END": addresses["__bss_end"],
         "KERNEL_ENTRY": addresses["_start"],

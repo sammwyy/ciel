@@ -1,9 +1,11 @@
 """Exercise disk reads in ring 3, using only freshly created test images."""
 import argparse
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
+import uuid
 
 from qemu_test import Ciel
 
@@ -66,13 +68,42 @@ def check_reads(iso, work):
     print("8 MiB: ring-3 FAT16/FAT32 cat and 12 MiB stream: OK")
 
 
-def check_profile(work):
+def check_root(work, build):
+    tree = work / "system-tree"
+    identity = str(uuid.uuid4())
+    for name in (build / "live.list").read_text().splitlines():
+        (tree / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(build / "rootfs" / name, tree / name)
+    (tree / "system/proof").write_text("selected-ext2-root\n")
+    disk = work / "root.img"
+    with disk.open("xb") as image:
+        image.truncate(16 << 20)
+    subprocess.run(["mkfs.ext2", "-q", "-O", "none,filetype,large_file",
+                    "-U", identity, "-d", tree, disk], check=True)
+    iso = work / "root.iso"
+    subprocess.run(["python3", "boot/bios/build_image.py", build / "ciel.elf",
+                    build / "live.list", "boot/bios/loader.asm", work / "root-boot.img",
+                    "--root", identity, "--iso", iso], check=True)
+    vm = Ciel(str(iso), mem=8, verbose=False)
+    try:
+        vm.start([disk])
+        vm.select_boot_mode("text")
+        assert vm.wait_for_serial("text console ready"), vm.serial()
+        assert "(ext2) read-only" in vm.serial(), vm.serial()
+        assert "selected-ext2-root" in vm.run_program("cat", args="/system/proof")
+    finally:
+        vm.stop()
+        vm.cleanup()
+    print("BIOS CD boot with independent read-only EXT2 system root: OK")
+
+
+def check_profile(work, build):
     disk = work / "data.img"
     identity = subprocess.check_output(["python3", "tools/create_data.py", disk],
                                        text=True).strip()
     image, iso = work / "data-boot.img", work / "data.iso"
-    subprocess.run(["python3", "boot/bios/build_image.py", "build/ciel-test.elf",
-                    "build/test.list", "boot/bios/loader.asm", image,
+    subprocess.run(["python3", "boot/bios/build_image.py", build / "ciel-test.elf",
+                    build / "test.list", "boot/bios/loader.asm", image,
                     "--data-uuid", identity, "--iso", iso], check=True)
     for first in (True, False):
         vm = Ciel(str(iso), mem=8, verbose=False)
@@ -106,4 +137,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         check_launcher(args.production, Path(tmp))
         check_reads(args.iso, Path(tmp))
-        check_profile(Path(tmp))
+        check_root(Path(tmp), Path(args.production).parent)
+        check_profile(Path(tmp), Path(args.iso).parent)

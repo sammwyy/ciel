@@ -176,14 +176,6 @@ fs_result_t fs_append(fs_node_t *file, const void *data, size_t len);
 fs_result_t fs_write_path(fs_node_t *cwd, const char *path, const void *data,
                           size_t len, bool append);
 const uint8_t *fs_data(const fs_node_t *file);
-typedef struct {
-    fs_node_t *node;
-    const uint8_t *bytes;
-    size_t size;
-    void *owned;
-} fs_image_t;
-bool fs_image_acquire(fs_node_t *node, size_t limit, fs_image_t *image);
-void fs_image_release(fs_image_t *image);
 bool fs_read_at(const fs_node_t *file, uint64_t offset, void *buffer,
                 size_t length);
 fs_io_request_t *fs_read_async(fs_node_t *file, uint64_t offset, size_t size,

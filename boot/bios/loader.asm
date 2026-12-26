@@ -6,7 +6,6 @@ org 0x7c00
 %define BOOT_INFO       0x5000
 %define BOOT_VERSION    (BOOT_INFO + 4)
 %define BOOT_COUNT      (BOOT_INFO + 8)
-%define BOOT_INITRD     (BOOT_INFO + 12)
 %define BOOT_RSDP       (BOOT_INFO + 20)
 %define BOOT_CMDLINE    (BOOT_INFO + 24)
 %define BOOT_MEMORY     (BOOT_INFO + 152)
@@ -91,7 +90,7 @@ entry:
     call choose_mode
 
     mov eax, 0x100000
-    mov edx, INITRD_ADDR
+    mov edx, KERNEL_END
     call range_available
     jc disk_error
     mov eax, [boot_image_lba]
