@@ -70,6 +70,18 @@ with tempfile.TemporaryDirectory() as tmp:
     for size in (512, 4096):
         tables(Path(tmp), size)
     print("MBR, EBR, GPT recovery, CRC rejection and 4K sectors: OK")
+    small = Path(tmp) / "small.img"
+    run("mkfs.ext2", "-q", "-b", "1024", small, "4M")
+    run(sys.argv[1], small, "512", "full")
+    run("e2fsck", "-fn", small)
+    with small.open("r+b") as f:
+        f.seek(1024 + 58)
+        f.write(b"\0\0")
+    run(sys.argv[1], small, "512", "dirty")
+    fat = Path(tmp) / "small-fat.img"
+    run("mkfs.fat", "-C", "-F16", "-s", "1", fat, "4096")
+    run(sys.argv[1], fat, "512", "full")
+    run("fsck.fat", "-n", fat)
     for bits in ("16", "32"):
         image = Path(tmp) / f"fat{bits}.img"
         run("mkfs.fat", "-C", "-F", bits, image, "65536")

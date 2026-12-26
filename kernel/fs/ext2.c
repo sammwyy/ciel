@@ -49,7 +49,12 @@ _Static_assert(sizeof(inode_t) == 128 && sizeof(group_t) == 32, "ext2 layout");
 
 static fs_result_t get(mount_t *m, uint64_t pos, void *buf, size_t n)
 {
-    return block_bytes(m->device, pos, buf, n) ? FS_OK : FS_ERR_IO;
+    if (block_bytes(m->device, pos, buf, n))
+        return FS_OK;
+    ext_t *e = m->data;
+    if (e && e->dirty)
+        m->failed = true;
+    return FS_ERR_IO;
 }
 
 static fs_result_t put(mount_t *m, uint64_t pos, const void *buf, size_t n)
@@ -126,7 +131,7 @@ static fs_result_t read_inode(mount_t *m, uint32_t ino, inode_t *i)
     TRY(get(m, pos, i, sizeof(*i)));
     if (!i->links || i->deleted)
         return FS_ERR_CORRUPT;
-    if (i->acl || i->flags & 0x8100c)
+    if (i->acl || i->flags & 0x8100c || i->fragment)
         return FS_ERR_UNSUPPORTED;
     return FS_OK;
 }
@@ -146,7 +151,7 @@ static fs_result_t mount_ext(mount_t *m)
     TRY(get(m, 1024, &s, sizeof(s)));
     if (s.magic != 0xef53)
         return FS_ERR_FORMAT;
-    if (s.rev != 1 || s.log_block > 2 || s.log_frag != s.log_block ||
+    if (s.rev != 1 || s.log_block > 2 || s.log_frag != s.log_block || s.fpg != s.bpg ||
         (s.compat & ~0x38u) || s.incompat != 2 || (s.ro & ~3u) ||
         (s.inode_size != 128 && s.inode_size != 256))
         return FS_ERR_UNSUPPORTED;
@@ -156,7 +161,8 @@ static fs_result_t mount_ext(mount_t *m)
     unsigned size = 1024u << s.log_block;
     if (s.first != (size == 1024) || !s.ipg || !s.bpg || s.ipg > size * 8 ||
         s.bpg > size * 8 || s.ipg * s.inode_size % size || s.first_inode < 11 ||
-        s.blocks <= s.first || s.inodes < s.first_inode ||
+        s.blocks <= s.first || s.inodes < s.first_inode || s.free_blocks > s.blocks ||
+        s.free_inodes > s.inodes ||
         (uint64_t)s.blocks * size > m->device->sector_count * m->device->sector_size)
         return FS_ERR_CORRUPT;
     ext_t *e = kcalloc(1, sizeof(*e));
@@ -174,7 +180,7 @@ static fs_result_t mount_ext(mount_t *m)
     memcpy(&m->serial, s.uuid, sizeof(m->serial));
     inode_t root;
     TRY(read_inode(m, 2, &root));
-    if ((root.mode & 0xf000) != 0x4000)
+    if ((root.mode & 0xf000) != 0x4000 || !root.low || root.low % size || root.high)
         return FS_ERR_CORRUPT;
     m->root->vnode.id = 2;
     m->root->size = root.low;
@@ -273,6 +279,10 @@ static fs_result_t map(mount_t *m, inode_t *i, uint64_t index, bool alloc, uint3
     }
     uint32_t b = i->ptr[slot];
     if (!b && alloc) {
+        /* Do not strand an empty indirect tree when the disk fills. */
+        unsigned needed = slot < 12 ? 1 : slot - 10;
+        if (e->sb.free_blocks < needed || (UINT32_MAX - i->sectors) / (e->size / 512) < needed)
+            return FS_ERR_NOSPACE;
         TRY(new_block(m, i, &b));
         i->ptr[slot] = b;
     }
@@ -284,6 +294,9 @@ static fs_result_t map(mount_t *m, inode_t *i, uint64_t index, bool alloc, uint3
         index %= span;
         TRY(get(m, pos, &b, 4));
         if (!b && alloc) {
+            unsigned needed = span == 1 ? 1 : span == per ? 2 : 3;
+            if (e->sb.free_blocks < needed || (UINT32_MAX - i->sectors) / (e->size / 512) < needed)
+                return FS_ERR_NOSPACE;
             TRY(new_block(m, i, &b));
             TRY(put(m, pos, &b, 4));
         }
@@ -388,7 +401,7 @@ static fs_result_t resize(fs_node_t *node, uint64_t size)
     TRY(read_inode(m, node->vnode.id, &i));
     if (size > 0x7fffffff && !(e->sb.ro & 2))
         return FS_ERR_UNSUPPORTED;
-    uint32_t b;
+    uint32_t b = 0;
     if (size)
         TRY(map(m, &i, (size - 1) / e->size, false, &b));
     if (size < node->size) {
@@ -422,6 +435,7 @@ static fs_result_t entry(mount_t *m, inode_t *dir, uint64_t pos, header_t *h, ui
     *where = block(e, b) + pos % e->size;
     TRY(get(m, *where, h, sizeof(*h)));
     if (h->len < 8 + h->chars || h->len % 4 || h->len > e->size - pos % e->size ||
+        h->ino > e->sb.inodes ||
         pos + h->len > dir->low)
         return FS_ERR_CORRUPT;
     return FS_OK;
@@ -452,6 +466,8 @@ static fs_result_t next_ext(const fs_node_t *dir, fs_iter_t *it)
         unsigned type = child.mode & 0xf000;
         if (type != 0x4000 && type != 0x8000)
             return FS_ERR_UNSUPPORTED;
+        if (type == 0x4000 && (!child.low || child.high || child.low % ((ext_t *)m->data)->size))
+            return FS_ERR_CORRUPT;
         n->vnode.id = h.ino;
         n->type = type == 0x4000 ? FS_DIR : FS_FILE;
         n->vnode.multiple_links = n->type == FS_FILE && child.links > 1;
@@ -481,6 +497,8 @@ static fs_result_t insert(fs_node_t *dir, fs_node_t *node, const char *name)
         return FS_ERR_UNSUPPORTED;
     unsigned required = (strlen(name) + 11) & ~3u;
     bool folder = node->type == FS_DIR;
+    if (folder && i.links >= 32000)
+        return FS_ERR_NOSPACE;
     uint64_t pos = 0, at;
     for (; pos < i.low;) {
         header_t h;
@@ -539,9 +557,12 @@ static fs_result_t create_ext(fs_node_t *dir, fs_node_t *node)
     TRY(save(m, ino, &i));
     fs_result_t r = insert(dir, node, node->name);
     if (r && !m->failed) {
+        uint32_t node_block = i.ptr[0];
+        i = (inode_t){0};
+        TRY(save(m, ino, &i));
         if (folder)
-            bitmap(m, false, false, false, &i.ptr[0]);
-        bitmap(m, true, folder, false, &ino);
+            TRY(bitmap(m, false, false, false, &node_block));
+        TRY(bitmap(m, true, folder, false, &ino));
     }
     return r;
 }

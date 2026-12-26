@@ -96,7 +96,29 @@ int main(int argc, char **argv)
         .private_data = f, .read = read_image, .write = write_image, .flush = flush };
     fs_init();
     fs_seal();
-    if (!strcmp(argv[3], "write")) {
+    if (!strcmp(argv[3], "full")) {
+        mount_t *m;
+        fs_node_t *node;
+        file_t *out;
+        assert(!storage_probe(&d, true, &m));
+        assert(!fs_create(m->root, "payload", &node));
+        assert(!file_open(node, CIEL_O_WRONLY, &out));
+        uint8_t chunk[4096] = {1};
+        int n;
+        uint64_t size = 0;
+        while ((n = file_write(out, chunk, sizeof(chunk))) > 0) {
+            size += n;
+            assert(size <= d.sector_count * width);
+        }
+        assert(n == -FS_ERR_NOSPACE && size && node->size == size);
+        assert(fs_remove_node(node, false) == FS_ERR_BUSY);
+        file_close(out);
+        assert(!fs_remove_node(node, false));
+        assert(!storage_unmount(m));
+    } else if (!strcmp(argv[3], "dirty")) {
+        assert(storage_probe(&d, true, NULL) == FS_ERR_CORRUPT);
+        assert(!fs_child_count(fs_child(fs_root(), "volumes")));
+    } else if (!strcmp(argv[3], "write")) {
         exercise(&d);
     } else if (!strcmp(argv[3], "reject")) {
         assert(!storage_mount_device(&d));

@@ -180,7 +180,9 @@ fs_result_t partition_scan(block_device_t *d, partition_fn visit, void *ctx)
     unsigned protective = 0;
     for (unsigned i = 0; i < 4; i++)
         if (sector[10 + i * 16] == 0xee) {
-            if (u32(sector + 14 + i * 16) != 1 || !u32(sector + 18 + i * 16))
+            uint64_t length = d->sector_count - 1;
+            if (u32(sector + 14 + i * 16) != 1 ||
+                u32(sector + 18 + i * 16) != (length > UINT32_MAX ? UINT32_MAX : length))
                 return FS_ERR_CORRUPT;
             protective++;
         }
