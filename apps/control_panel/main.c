@@ -1,3 +1,4 @@
+#include <ciel/chooser.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
@@ -9,6 +10,17 @@ static ciel_audio_settings_t audio;
 static int wallpaper, active_field = -1;
 static bool field_select_all;
 static char fields[4][16], message[96];
+enum { DEFAULTS = 4 };
+static const struct { const char *role, *label; } roles[] = {
+    { "text_editor", "Text" }, { "image_viewer", "Images" },
+    { "media_player", "Audio" }, { "terminal", "Terminal" },
+    { "file_manager", "Files" }
+};
+static char effective[sizeof(roles) / sizeof(roles[0])][CIEL_NAME_MAX];
+static ciel_handler_t association;
+static unsigned association_index;
+static bool choosing, has_association, has_next;
+static ciel_chooser_t chooser;
 
 static void ip_text(uint32_t address, char out[16])
 {
@@ -87,6 +99,7 @@ static const struct {
     { "Display", "Resolution and desktop presentation", "display", display, 2 },
     { "Sound", "Audio output and volume", "volume", sound, 1 },
     { "Keyboard", "Layout and input behaviour", "keyboard", keyboard, 1 },
+    { "Defaults", "Choose an app or reset your choice", "app", NULL, 0 },
 };
 
 static int sidebar_width(void)
@@ -94,8 +107,8 @@ static int sidebar_width(void)
     return ui.width >= 620 ? 210 : 140;
 }
 
-static int category_step(void) { return ui.height < 380 ? 28 : 32; }
-static int page_step(void) { return ui.height < 380 ? 20 : 24; }
+static int category_step(void) { return ui.height < 380 ? 24 : 32; }
+static int page_step(void) { return ui.height < 380 ? 18 : 24; }
 
 static int category_y(unsigned index)
 {
@@ -114,6 +127,95 @@ static void value_row(ciel_canvas_t *canvas, int x, int y, int width,
                       theme->foreground);
 }
 
+static int file_choice(unsigned index, ciel_handler_t *out)
+{
+    int result;
+    for (unsigned i = 0; (result = ciel_preference(i, out)) == 1; i++)
+        if (out->kind != CIEL_ROLE && !index--)
+            return 1;
+    return result;
+}
+
+static void load_defaults(void)
+{
+    ciel_handler_t item;
+    for (unsigned i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+        int result = ciel_handler(CIEL_ROLE, roles[i].role, CIEL_DEFAULT_HANDLER, &item);
+        ciel_strlcpy(effective[i], result == 1 ? item.app.name :
+                     result == CIEL_APP_AMBIGUOUS ? "Choose..." : "No app", sizeof(effective[i]));
+    }
+    int result = file_choice(association_index, &association);
+    if (!result && association_index) {
+        association_index = 0;
+        result = file_choice(0, &association);
+    }
+    if (result < 0)
+        status(ciel_launch_message(result));
+    has_association = result == 1;
+    has_next = has_association && file_choice(association_index + 1, &item) == 1;
+    if (has_association) {
+        result = ciel_handler(association.kind, association.key, CIEL_DEFAULT_HANDLER, &item);
+        ciel_strlcpy(association.app.name, result == 1 ? item.app.name : "Unavailable",
+                     sizeof(association.app.name));
+    }
+}
+
+static void paint_defaults(ciel_canvas_t *canvas, int x, int w)
+{
+    const ciel_gui_theme_t *t = &ui.theme;
+    for (unsigned i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+        int y = 62 + i * 28;
+        ciel_canvas_text(canvas, x, y + 5, 72, roles[i].label, t->foreground);
+        ciel_canvas_button(canvas, x + 74, y, w - 142, 25, effective[i], false);
+        ciel_canvas_button(canvas, x + w - 62, y, 62, 25, "Reset", false);
+    }
+    ciel_canvas_fill(canvas, x, 207, w, 1, t->border);
+    if (!has_association) {
+        ciel_canvas_text(canvas, x, 220, w, "No personal file associations", t->muted);
+        ciel_canvas_text(canvas, x, 242, w, "Use Open with... in Files", t->muted);
+        return;
+    }
+    ciel_canvas_text(canvas, x, 218, 88, association.kind == CIEL_MIME ? "MIME:" : "Extension:", t->muted);
+    ciel_canvas_text(canvas, x + 90, 218, w - 160, association.key, t->foreground);
+    if (association_index)
+        ciel_canvas_button(canvas, x + w - 62, 214, 28, 23, "<", false);
+    if (has_next)
+        ciel_canvas_button(canvas, x + w - 28, 214, 28, 23, ">", false);
+    ciel_canvas_button(canvas, x, 242, w - 68, 26, association.app.name, false);
+    ciel_canvas_button(canvas, x + w - 62, 242, 62, 26, "Reset", false);
+}
+
+static void defaults_click(int x, int y, int w)
+{
+    if (x < 0 || x >= w)
+        return;
+    unsigned kind;
+    const char *key;
+    if (y >= 62 && y < 202 && x >= 74) {
+        kind = CIEL_ROLE;
+        key = roles[(y - 62) / 28].role;
+    } else if (has_association && y >= 242 && y < 268) {
+        kind = association.kind;
+        key = association.key;
+    } else {
+        if (has_association && y >= 214 && y < 237) {
+            if (x >= w - 62 && x < w - 34 && association_index)
+                association_index--;
+            else if (x >= w - 28 && has_next)
+                association_index++;
+        }
+        return;
+    }
+    if (x >= w - 62) {
+        int result = ciel_set_default(kind, key, NULL);
+        status(result ? ciel_launch_message(result) : "Personal choice reset");
+    } else if (x < w - 68) {
+        int result = ciel_chooser_begin(&chooser, kind, key);
+        choosing = !result;
+        status(result ? ciel_launch_message(result) : "");
+    }
+}
+
 static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                   void *context)
 {
@@ -127,12 +229,12 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_canvas_text(canvas, 16, 10, sidebar - 28,
                       "Control Panel", theme->foreground);
 
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; i < sizeof(categories) / sizeof(categories[0]); i++) {
         int y = category_y(i);
-        if (y + 28 > h)
+        if (y + category_step() > h)
             break;
         if ((int)i == category)
-            ciel_canvas_fill(canvas, 8, y, sidebar - 16, 28,
+            ciel_canvas_fill(canvas, 8, y, sidebar - 16, category_step(),
                               theme->selection);
         ciel_canvas_icon(canvas, categories[i].icon, 16, y + 5, 18);
         ciel_canvas_text(canvas, 42, y + 6, sidebar - 50,
@@ -165,7 +267,9 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_canvas_text(canvas, x, 36, content - 44, summary, theme->muted);
     ciel_canvas_fill(canvas, sidebar + 18, 54, content - 36, 1,
                       theme->border);
-    if (page < 0) {
+    if (category == DEFAULTS) {
+        paint_defaults(canvas, x, content - 44);
+    } else if (page < 0) {
         unsigned cards = categories[category].count;
         int cols = content >= 500 ? 2 : 1;
         int cw = cols == 2 ? (content - 62) / 2 : content - 48;
@@ -308,10 +412,14 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                           category == 0 && page == 1 && h < 320 ?
                           h - 18 : h - 25, content - 44,
                           message, theme->muted);
+    if (choosing)
+        ciel_chooser_paint(&chooser, view, canvas);
 }
 
 static void show_settings(void)
 {
+    if (category == DEFAULTS && !choosing)
+        load_defaults();
     ciel_sysinfo(&info);
     keyboard_layout = ciel_ioctl(0, CIEL_IOCTL_KBD_GET_LAYOUT, 0);
     ciel_ioctl(0, CIEL_IOCTL_NET_GET, (unsigned)(uintptr_t)&network);
@@ -394,6 +502,28 @@ int main(void)
     ciel_widget_flush(&ui);
     ciel_gui_event_t event;
     while (ciel_gui_event(ui.handle, &event) == 1) {
+        if (event.type == CIEL_GUI_HANDLERS_CHANGED && category == DEFAULTS) {
+            if (choosing)
+                status("Applications changed. Choose again.");
+            choosing = false;
+            show_settings();
+            continue;
+        }
+        if (choosing && event.type != CIEL_GUI_CLOSE) {
+            int action = ciel_chooser_event(&chooser, &ui, &event);
+            if (action != CIEL_CHOOSING) {
+                choosing = false;
+                if (action == CIEL_REMEMBER) {
+                    const char *id = chooser.items[chooser.selected].app.id;
+                    int result = ciel_set_default(chooser.kind, chooser.key, id);
+                    status(result ? ciel_launch_message(result) : "Default saved");
+                } else if (action < 0)
+                    status(ciel_launch_message(action));
+                show_settings();
+            } else
+                ciel_widget_flush(&ui);
+            continue;
+        }
         if (event.type == CIEL_GUI_CLOSE ||
             (event.type == CIEL_GUI_KEY &&
              event.code == CIEL_KEY_ESCAPE && active_field < 0))
@@ -403,9 +533,9 @@ int main(void)
         if (event.type == CIEL_GUI_MOUSE && event.code == 1) {
             int sidebar = sidebar_width();
             if (event.x < sidebar) {
-                for (unsigned i = 0; i < 4; i++) {
+                for (unsigned i = 0; i < sizeof(categories) / sizeof(categories[0]); i++) {
                     int y = category_y(i);
-                    if (event.y >= y && event.y < y + 28) {
+                    if (event.y >= y && event.y < y + category_step()) {
                         category = (int)i;
                         page = -1;
                         active_field = -1;
@@ -427,6 +557,9 @@ int main(void)
                         break;
                     }
                 }
+            } else if (category == DEFAULTS) {
+                defaults_click(event.x - sidebar - 22, event.y, ui.width - sidebar - 44);
+                show_settings();
             } else if (page < 0 && event.y >= 76) {
                 int content = ui.width - sidebar;
                 int cols = content >= 500 ? 2 : 1;

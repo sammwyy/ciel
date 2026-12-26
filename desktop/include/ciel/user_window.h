@@ -8,6 +8,7 @@
 void desktop_user_window_init(void);
 bool desktop_available(void);
 bool desktop_activate(uint32_t pid);
+void desktop_handlers_changed(void);
 struct window;
 /* PID owning a userspace window, or 0 for a kernel-side window. */
 uint32_t desktop_user_window_pid(const struct window *window);

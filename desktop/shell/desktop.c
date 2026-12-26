@@ -54,19 +54,17 @@
 #define APP_TASKMGR  "org.ciel.taskmgr"
 #define APP_SETTINGS "org.ciel.control_panel"
 #define APP_ABOUT    "org.ciel.about"
-#define APP_SYSINFO  "org.ciel.sysinfo"
-#define APP_MEDIA    "org.ciel.media_player"
 
 typedef struct {
-    const char *id;
+    const char *role;
     const char *icon;
     const char *label;
 } quick_item_t;
 
 static const quick_item_t quick_items[QUICK_COUNT] = {
-    { APP_FILES,    "folder",   "Files" },
-    { APP_TERMINAL, "terminal", "Terminal" },
-    { APP_MEDIA,    "music",    "Media Player" },
+    { "file_manager", "folder",   "Files" },
+    { "terminal",     "terminal", "Terminal" },
+    { "media_player", "music",    "Media Player" },
 };
 
 typedef enum {
@@ -100,6 +98,7 @@ typedef enum {
 typedef enum {
     ACT_NONE,
     ACT_LAUNCH,        /* arg: application ID */
+    ACT_ROLE,
     ACT_SHOW_DESKTOP,
     ACT_WIN_RESTORE,
     ACT_WIN_MINIMIZE,
@@ -164,7 +163,7 @@ static bool     tooltip_visible;
 static char     tooltip_text[72];
 static rect_t   tooltip_rect;
 
-static void launch_id(const char *id, bool single_instance);
+static void launch_id(const char *id);
 
 /* Desktop icons */
 
@@ -1094,57 +1093,28 @@ static void menu_move_app(int delta)
 
 /* Launching */
 
-/* The window belonging to a running instance of `id`, or NULL. */
-static window_t *window_for_app(const char *id)
+static void launch_result(int result)
 {
-    for (window_t *w = wm_top(); w; w = w->below) {
-        const char *running = process_app_id(desktop_user_window_pid(w));
-        if (running && strcmp(running, id) == 0)
-            return w;
-    }
-    return NULL;
+    if (result == CIEL_APP_DEPENDENCY)
+        desktop_notify("Missing: %s", process_missing());
+    else if (result == CIEL_APP_AMBIGUOUS)
+        desktop_notify("Choose a default in Settings");
+    else if (result < 0)
+        desktop_notify("%s", ciel_launch_error(result));
+    taskbar_dirty = true;
 }
 
-/* Tools such as the Task Manager and Settings are single instance: asking
- * for them again just brings the open window forward. */
-static void launch_id(const char *id, bool single_instance)
+static void launch_id(const char *id)
 {
-    const app_entry_t *app = catalog_find(id);
-    const char *name = app ? app->name : id;
-    if (single_instance) {
-        window_t *existing = window_for_app(id);
-        if (existing) {
-            wm_focus(existing);
-            taskbar_dirty = true;
-            return;
-        }
-    }
-    fs_node_t *file = catalog_desktop(app);
-    if (!file) {
-        desktop_notify("%s is not installed", name);
-        return;
-    }
-    const char *argv[] = { id };
-    process_info_t list[PROCESS_MAX];
-    size_t live = 0, count = process_list(list, PROCESS_MAX);
-    for (size_t i = 0; i < count; i++)
-        live += list[i].state != PROCESS_EXITED;
-    int pid = process_spawn(file, "/", 1, argv);
-    if (pid >= 0)
-        desktop_notify("Starting %s", name);
-    else if (live >= PROCESS_MAX)
-        desktop_notify("Cannot start %s: all %u task slots are busy", name,
-                       (uint32_t)PROCESS_MAX);
-    else
-        desktop_notify("Cannot start %s: not enough memory", name);
+    int result = process_launch(id, "/", NULL);
+    if (result > 0)
+        desktop_notify("Starting %s", catalog_find(id)->name);
+    launch_result(result);
 }
 
-static bool single_instance_app(const char *id)
+static void launch_role(const char *role)
 {
-    return strcmp(id, APP_TASKMGR) == 0 ||
-           strcmp(id, APP_SETTINGS) == 0 ||
-           strcmp(id, APP_ABOUT) == 0 ||
-           strcmp(id, APP_SYSINFO) == 0;
+    launch_result(process_open("/", CIEL_ROLE, role, NULL, NULL));
 }
 
 static void launch_program(const app_entry_t *app)
@@ -1153,7 +1123,7 @@ static void launch_program(const app_entry_t *app)
         desktop_notify("Executable unavailable");
         return;
     }
-    launch_id(app->id, single_instance_app(app->id));
+    launch_id(app->id);
 }
 
 static void menu_close_and_launch(const app_entry_t *app)
@@ -1291,8 +1261,8 @@ static void open_desktop_menu(int x, int y)
 {
     popup_close();
     popup_count = 0;
-    popup_add("Terminal", "terminal", ACT_LAUNCH, APP_TERMINAL);
-    popup_add("Files", "folder", ACT_LAUNCH, APP_FILES);
+    popup_add("Terminal", "terminal", ACT_ROLE, "terminal");
+    popup_add("Files", "folder", ACT_ROLE, "file_manager");
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
     popup_add("Settings", "settings", ACT_LAUNCH, APP_SETTINGS);
@@ -1367,7 +1337,10 @@ static void run_action(action_t action, const char *arg, window_t *win)
 {
     switch (action) {
     case ACT_LAUNCH:
-        launch_id(arg, single_instance_app(arg));
+        launch_id(arg);
+        break;
+    case ACT_ROLE:
+        launch_role(arg);
         break;
     case ACT_SHOW_DESKTOP:
         wm_show_desktop();
@@ -1705,7 +1678,7 @@ static bool handle_shortcut(const key_event_t *ev)
 
     if ((ev->mods & KMOD_CTRL) && (ev->mods & KMOD_SHIFT) &&
         ev->code == KEY_ESCAPE) {
-        launch_id(APP_TASKMGR, true);
+        launch_id(APP_TASKMGR);
         return true;
     }
     if ((super || ctrl_alt) && key == 'd') {
@@ -1715,15 +1688,15 @@ static bool handle_shortcut(const key_event_t *ev)
         return true;
     }
     if ((super && key == 'e') || (ctrl_alt && key == 'f')) {
-        launch_id(APP_FILES, false);
+        launch_role("file_manager");
         return true;
     }
     if ((super && key == 't') || (ctrl_alt && key == 't')) {
-        launch_id(APP_TERMINAL, false);
+        launch_role("terminal");
         return true;
     }
     if (super && key == 'i') {
-        launch_id(APP_SETTINGS, true);
+        launch_id(APP_SETTINGS);
         return true;
     }
     if (super && (ev->code == KEY_LEFT || ev->code == KEY_RIGHT)) {
@@ -1873,7 +1846,7 @@ static void handle_tray_click(const mouse_event_t *ev, tray_item_t item)
         return;
     switch (item) {
     case TRAY_NETWORK:
-        launch_id(APP_SETTINGS, true);
+        launch_id(APP_SETTINGS);
         break;
     case TRAY_VOLUME:
         if (audio_available())
@@ -1882,7 +1855,7 @@ static void handle_tray_click(const mouse_event_t *ev, tray_item_t item)
             desktop_notify("No sound device found");
         break;
     case TRAY_MEMORY:
-        launch_id(APP_TASKMGR, true);
+        launch_id(APP_TASKMGR);
         break;
     case TRAY_CLOCK:
         open_calendar();
@@ -1912,7 +1885,7 @@ static bool handle_taskbar_click(const mouse_event_t *ev)
     for (size_t i = 0; i < QUICK_COUNT; i++) {
         if (rect_contains(quick_button_rect(i), ev->x, ev->y)) {
             if (ev->pressed & MOUSE_LEFT)
-                launch_id(quick_items[i].id, false);
+                launch_role(quick_items[i].role);
             return true;
         }
     }

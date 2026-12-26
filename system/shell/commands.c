@@ -1207,18 +1207,40 @@ static int cmd_refresh(shell_t *sh, int argc, char **argv, stream_t *in,
 #ifndef CIEL_HOST
 int sh_spawn(shell_t *sh, int argc, char **argv, stream_t *out, stream_t *err)
 {
-    fs_node_t *file = command_resolve(shell_cwd_node(sh), argv[0]);
+    int reason;
+    fs_node_t *file = command_lookup(shell_cwd_node(sh), argv[0], &reason);
     if (!file) {
-        stream_printf(err, "%s: command not found\n", argv[0]);
+        stream_printf(err, "%s: %s\n", argv[0], reason == -1 ?
+                      "command not found" : ciel_launch_error(reason));
         return 127;
     }
     int pid = process_spawn(file, shell_cwd(sh), argc, (const char *const *)argv);
     if (pid < 0) {
-        stream_puts(err, "run: invalid ELF or insufficient memory\n");
+        if (pid == CIEL_APP_DEPENDENCY)
+            stream_printf(err, "run: missing %s\n", process_missing());
+        else
+            stream_printf(err, "run: %s\n", pid == -1 ? "invalid ELF or insufficient memory" :
+                          ciel_launch_error(pid));
         return 1;
     }
-    stream_printf(out, "run: started process %d\n", pid);
+    if (pid > 0)
+        stream_printf(out, "run: started process %d\n", pid);
+    else
+        stream_puts(out, "run: activated existing instance\n");
     return 0;
+}
+
+static int cmd_open(shell_t *sh, int argc, char **argv, stream_t *in,
+                    stream_t *out, stream_t *err)
+{
+    if (argc != 2) {
+        usage_error(err, "open");
+        return 1;
+    }
+    int result = process_open(shell_cwd(sh), CIEL_DOCUMENT, argv[1], NULL, NULL);
+    if (result < 0)
+        stream_printf(err, "open: %s\n", ciel_launch_error(result));
+    return result < 0;
 }
 
 static int cmd_run(shell_t *sh, int argc, char **argv, stream_t *in,
@@ -1411,6 +1433,7 @@ static const sh_command_def_t commands[] = {
       "remove files and directories",                cmd_rm },
 #ifndef CIEL_HOST
     { "jobs",     "jobs", "list user processes",       cmd_jobs },
+    { "open",     "open <path>", "open a document on the desktop", cmd_open },
     { "kill",     "kill <pid>", "stop a user process",  cmd_kill },
     { "reap",     "reap <pid>", "release an exited job", cmd_reap },
     { "run",      "run <ELF32 file> [arguments...]",

@@ -55,10 +55,10 @@ uint32_t desktop_user_window_pid(const struct window *window)
 
 static void enqueue(gui_client_t *client, ciel_gui_event_t event)
 {
-    if (event.type == CIEL_GUI_TIMER) {
+    if (event.type == CIEL_GUI_TIMER || event.type == CIEL_GUI_HANDLERS_CHANGED) {
         for (unsigned i = client->head; i != client->tail;
              i = (i + 1) % GUI_QUEUE)
-            if (client->events[i].type == CIEL_GUI_TIMER)
+            if (client->events[i].type == event.type)
                 return;
     }
     if (event.type == CIEL_GUI_MOUSE && !event.code &&
@@ -74,7 +74,7 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
     }
     unsigned next = (client->tail + 1) % GUI_QUEUE;
     if (next == client->head) {
-        if (event.type == CIEL_GUI_TIMER ||
+        if (event.type == CIEL_GUI_TIMER || event.type == CIEL_GUI_HANDLERS_CHANGED ||
             (event.type == CIEL_GUI_MOUSE && !event.code &&
              !(event.mods >> 8)))
             return;
@@ -83,6 +83,13 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
     client->events[client->tail] = event;
     client->tail = next;
     process_gui_wake(client->pid);
+}
+
+void desktop_handlers_changed(void)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(clients); i++)
+        if (clients[i] && clients[i]->window)
+            enqueue(clients[i], (ciel_gui_event_t){ .type = CIEL_GUI_HANDLERS_CHANGED });
 }
 
 static void user_draw(window_t *window, rect_t area)

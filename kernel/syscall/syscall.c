@@ -117,8 +117,12 @@ static int handler_request(const regs_t *frame)
     if (frame->ebx == CIEL_HANDLER_OPEN)
         return process_open(process_cwd(), r.kind, key, r.id ? id : NULL,
                             r.argument ? argument : NULL);
-    if (frame->ebx == CIEL_HANDLER_SET)
-        return handler_set(r.kind, key, r.id ? id : NULL);
+    if (frame->ebx == CIEL_HANDLER_SET) {
+        int result = handler_set(r.kind, key, r.id ? id : NULL);
+        if (!result)
+            desktop_handlers_changed();
+        return result;
+    }
     ciel_handler_t out;
     if (!process_user_buffer(frame->edx, sizeof(out), true))
         return CIEL_APP_INVALID;
@@ -225,6 +229,8 @@ void syscall_dispatch(regs_t *frame)
         return;
     case CIEL_SYS_APP_REFRESH:
         frame->eax = catalog_refresh() ? 0 : (uint32_t)-1;
+        if (!frame->eax)
+            desktop_handlers_changed();
         return;
     case CIEL_SYS_EXIT:
         arch_leave_user((int)frame->ebx);

@@ -40,7 +40,7 @@ static int builtin(const char *name)
 {
     static const char *const names[] = {
         "help", "ls", "cd", "pwd", "cat", "echo", "touch", "mkdir", "rm",
-        "run", "clear", "exit", "which", "refresh", "sync"
+        "run", "open", "clear", "exit", "which", "refresh", "sync"
     };
     for (unsigned i = 0; i < sizeof(names) / sizeof(*names); i++)
         if (!strcmp(name, names[i]))
@@ -93,8 +93,58 @@ static void read_file(const char *path)
     print("\n");
 }
 
+/* open consumes the rest as a single path. Never feed it back to execute. */
+static void open_document(char *arg)
+{
+    while (*arg == ' ')
+        arg++;
+    const char *id = NULL;
+    if (!strncmp(arg, "--with ", 7)) {
+        arg += 7;
+        id = arg;
+        while (*arg && *arg != ' ')
+            arg++;
+        if (*arg)
+            *arg++ = 0;
+        while (*arg == ' ')
+            arg++;
+    }
+    size_t len = strlen(arg);
+    if (len >= 2 && (*arg == '"' || *arg == '\'') && arg[len - 1] == *arg) {
+        arg[len - 1] = 0;
+        arg++;
+    }
+    if (!*arg) {
+        print("open [--with ID] path\n");
+        return;
+    }
+    char path[PATH_CAP];
+    path_join(arg, path);
+    int result = id ? ciel_open_with(path, id) : ciel_open_file(path);
+    if (result == CIEL_APP_AMBIGUOUS) {
+        print("Choose with open --with ID path:\n");
+        ciel_handler_t item;
+        for (unsigned i = 0; ciel_handler(CIEL_DOCUMENT, path, i, &item) == 1; i++) {
+            print(item.app.id);
+            print("  ");
+            print(item.app.name);
+            print("\n");
+        }
+    } else if (result < 0) {
+        print("open: ");
+        print(ciel_launch_message(result));
+        print("\n");
+    }
+}
+
 static int execute(char *command)
 {
+    while (*command == ' ')
+        command++;
+    if (!strncmp(command, "open", 4) && (!command[4] || command[4] == ' ')) {
+        open_document(command + 4);
+        return 0;
+    }
     char *args[16];
     unsigned argc = 0;
     while (*command) {
@@ -131,7 +181,7 @@ static int execute(char *command)
         if (ciel_sync() < 0)
             print("sync: disk flush failed\n");
     } else if (strcmp(args[0], "help") == 0)
-        print("help ls cd pwd cat echo touch mkdir rm which refresh sync run clear exit\n");
+        print("help ls cd pwd cat echo touch mkdir rm which refresh sync run open clear exit\n");
     else if (strcmp(args[0], "pwd") == 0) {
         print(cwd);
         print("\n");
@@ -218,9 +268,10 @@ static int execute(char *command)
             args[first + 1] = argument;
         }
         int pid = ciel_spawn(name, argc - first, (const char *const *)(args + first));
-        if (pid < 0)
-            print("cannot start command\n");
-        else
+        if (pid < 0) {
+            print(pid == -1 ? "cannot start command" : ciel_launch_message(pid));
+            print("\n");
+        } else if (pid > 0)
             foreground = pid;
     }
     return 0;

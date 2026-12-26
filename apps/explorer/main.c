@@ -1,3 +1,4 @@
+#include <ciel/chooser.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
@@ -16,7 +17,7 @@ enum {
     ACTION_NEW_FILE, ACTION_RENAME, ACTION_COPY, ACTION_CUT, ACTION_PASTE,
 };
 enum { MODE_BROWSE, MODE_NEW_DIR, MODE_NEW_FILE, MODE_RENAME,
-       MODE_DELETE, MODE_LOCATION };
+       MODE_DELETE, MODE_LOCATION, MODE_CONTEXT, MODE_CHOOSER };
 
 static ciel_widget_view_t ui;
 static char cwd[PATH_CAP], home[PATH_CAP], volumes[PATH_CAP];
@@ -38,7 +39,10 @@ static int mode, dragging, drag_moved;
 static unsigned drag_source;
 static unsigned last_click = MAX_ENTRIES, last_click_ms;
 static char form[PATH_CAP], notice[96];
+static ciel_chooser_t chooser;
+static int menu_x, menu_y;
 static void refresh(void);
+static void set_notice(const char *text);
 
 static bool has_suffix(const char *name, const char *suffix)
 {
@@ -221,6 +225,33 @@ static void render_preview(void)
     ui.dirty = true;
 }
 
+static void choose_document(const char *path)
+{
+    int error = ciel_chooser_begin(&chooser, CIEL_DOCUMENT, path);
+    if (error)
+        set_notice(ciel_launch_message(error));
+    else {
+        mode = MODE_CHOOSER;
+        ui.dirty = true;
+    }
+}
+
+static void open_document(const char *path)
+{
+    int result = ciel_open_file(path);
+    if (result == CIEL_APP_AMBIGUOUS)
+        choose_document(path);
+    else if (result == CIEL_APP_UNSUPPORTED) {
+        ciel_strlcpy(preview_path, path, sizeof(preview_path));
+        preview = 1;
+        scroll = 0;
+        render_preview();
+    } else if (result < 0)
+        set_notice(ciel_launch_message(result));
+    else
+        set_notice("");
+}
+
 static void enter_selected(void)
 {
     if (selected >= count)
@@ -230,33 +261,14 @@ static void enter_selected(void)
     if (entries[selected].type == CIEL_DIRENT_DIR) {
         ciel_app_info_t app;
         if (bundle_info(selected, &app) && app.graphical) {
-            if (ciel_app_launch(app.id, NULL) < 0) {
-                ciel_strlcpy(notice, "Cannot launch application", sizeof(notice));
-                ui.dirty = true;
-            }
+            int result = ciel_app_launch(app.id, NULL);
+            if (result < 0)
+                set_notice(ciel_launch_message(result));
             return;
         }
         navigate(path, true);
-    } else {
-        if (has_suffix(path, ".bmp") || has_suffix(path, ".jpg") ||
-            has_suffix(path, ".jpeg") || has_suffix(path, ".png") ||
-            has_suffix(path, ".webp")) {
-            ciel_app_launch("org.ciel.image_viewer", path);
-            return;
-        }
-        if (has_suffix(path, ".wav") || has_suffix(path, ".ogg")) {
-            ciel_app_launch("org.ciel.media_player", path);
-            return;
-        }
-        if (has_suffix(path, ".elf")) {
-            const char *args[] = { path };
-            ciel_spawn(path, 1, args);
-            return;
-        }
-        ciel_strlcpy(preview_path, path, sizeof(preview_path));
-        preview = 1;
-        render_preview();
-    }
+    } else
+        open_document(path);
 }
 
 static unsigned visible_rows(void)
@@ -424,7 +436,21 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                          0xe6edf7u, 0xd2deeeu);
     ciel_canvas_fill(canvas, 0, h - STATUS_H, w, 1, 0x9eb2ccu);
     ciel_canvas_fill(canvas, 0, h - STATUS_H + 1, w, 1, 0xf8fbffu);
-    if (mode == MODE_DELETE) {
+    if (mode == MODE_CHOOSER) {
+        ciel_chooser_paint(&chooser, view, canvas);
+    } else if (mode == MODE_CONTEXT) {
+        int rows = has_suffix(form, ".elf") ? 3 : 2;
+        ciel_canvas_fill(canvas, menu_x, menu_y, 156, rows * 26 + 4, theme->panel_light);
+        ciel_canvas_frame(canvas, menu_x, menu_y, 156, rows * 26 + 4, theme->border);
+        for (int i = 0; i < rows; i++) {
+            int y = menu_y + i * 26 + 6;
+            ciel_canvas_icon(canvas, i == 2 ? "app" : i ? "settings" : "folder",
+                             menu_x + 8, y, 16);
+            ciel_canvas_text(canvas, menu_x + 32, y, 118,
+                             i == 2 ? "Run program" : i ? "Open with..." : "Open",
+                             theme->foreground);
+        }
+    } else if (mode == MODE_DELETE) {
         ciel_canvas_text(canvas, 8, h - STATUS_H + 4, w - 16,
                           "Delete selected item? Enter yes / Esc cancel",
                           theme->danger);
@@ -441,7 +467,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         ciel_canvas_text(canvas, 8, h - STATUS_H + 4, w - 16,
                           notice[0] ? notice :
                           preview ? "Esc or Up: return to directory" :
-                          "Enter open  Ctrl+Enter inspect  Ctrl+H hidden",
+                          "Enter open  Ctrl+O open with  Ctrl+H hidden",
                           notice[0] ? theme->accent : theme->muted);
     }
 }
@@ -630,9 +656,55 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
             begin_prompt(MODE_RENAME, entries[selected].name);
         } else if (id == ACTION_EDIT &&
                    entries[selected].type == CIEL_DIRENT_FILE) {
-            if (ciel_app_launch("org.ciel.editor", path) < 0)
-                set_notice("Unable to launch editor (low memory)");
+            int result = ciel_launch_default("text_editor", path);
+            if (result < 0)
+                set_notice(ciel_launch_message(result));
         }
+    }
+}
+
+static void file_menu(const ciel_gui_event_t *event)
+{
+    if (mode == MODE_CHOOSER) {
+        int action = ciel_chooser_event(&chooser, &ui, event);
+        if (action == CIEL_CHOOSING)
+            return;
+        mode = MODE_BROWSE;
+        ui.dirty = true;
+        if (action == CIEL_CANCEL)
+            return;
+        if (action < 0) {
+            set_notice(ciel_launch_message(action));
+            return;
+        }
+        ciel_handler_t *choice = &chooser.items[chooser.selected];
+        int result = ciel_open_with(chooser.key, choice->app.id);
+        if (result < 0)
+            set_notice(ciel_launch_message(result));
+        else if (action == CIEL_REMEMBER &&
+                 ciel_set_default(choice->kind, choice->key, choice->app.id))
+            set_notice("Opened, but could not save the default");
+        else
+            set_notice(action == CIEL_REMEMBER ? "Default saved" : "");
+        return;
+    }
+    if (event->type != CIEL_GUI_KEY && !(event->type == CIEL_GUI_MOUSE && event->code))
+        return;
+    mode = MODE_BROWSE;
+    ui.dirty = true;
+    int y = event->y - menu_y - 2;
+    if (!(event->code & CIEL_GUI_MOUSE_LEFT) || event->type != CIEL_GUI_MOUSE ||
+        event->x < menu_x || event->x >= menu_x + 156 || y < 0)
+        return;
+    if (y < 26)
+        open_document(form);
+    else if (y < 52)
+        choose_document(form);
+    else if (y < 78 && has_suffix(form, ".elf")) {
+        const char *args[] = { form };
+        int result = ciel_spawn(form, 1, args);
+        if (result < 0)
+            set_notice(ciel_launch_message(result));
     }
 }
 
@@ -665,10 +737,36 @@ int main(int argc, char **argv)
     while (ciel_gui_event(ui.handle, &event) == 1) {
         if (event.type == CIEL_GUI_CLOSE)
             break;
+        if (event.type == CIEL_GUI_HANDLERS_CHANGED && mode == MODE_CHOOSER) {
+            mode = MODE_BROWSE;
+            set_notice("Applications changed. Choose again.");
+        }
         if (event.type == CIEL_GUI_CHILD_EXIT) {
             ciel_wait(event.code, 0);
             if (!preview)
                 refresh();
+        }
+        if (mode == MODE_CHOOSER || mode == MODE_CONTEXT) {
+            file_menu(&event);
+            if (ciel_widget_flush(&ui) < 0)
+                break;
+            continue;
+        }
+        if (event.type == CIEL_GUI_MOUSE && mode == MODE_BROWSE && !preview &&
+            (event.code & CIEL_GUI_MOUSE_RIGHT) &&
+            event.x >= (int)(ui.width > 360 ? SIDEBAR_W : ui.width / 3) &&
+            event.y >= TOOLBAR_H + PATHBAR_H && event.y < (int)ui.height - STATUS_H) {
+            unsigned index = scroll + (event.y - TOOLBAR_H - PATHBAR_H) / ROW_H;
+            if (index < count && entries[index].type == CIEL_DIRENT_FILE) {
+                selected = index;
+                dragging = 0;
+                last_click = MAX_ENTRIES;
+                join_path(entries[index].name, form);
+                menu_x = event.x + 156 > (int)ui.width ? (int)ui.width - 156 : event.x;
+                menu_y = event.y + 82 > (int)ui.height ? (int)ui.height - 82 : event.y;
+                mode = MODE_CONTEXT;
+                ui.dirty = true;
+            }
         }
         if (event.type == CIEL_GUI_MOUSE && (int32_t)event.ch) {
             int step = (int32_t)event.ch > 0 ? -3 : 3;
@@ -806,6 +904,10 @@ int main(int argc, char **argv)
                     char path[PATH_CAP];
                     join_path(entries[selected].name, path);
                     navigate(path, true);
+                } else if (!preview && (event.ch == 'o' || event.ch == 'O') && selected < count &&
+                           entries[selected].type == CIEL_DIRENT_FILE) {
+                    join_path(entries[selected].name, form);
+                    choose_document(form);
                 } else if (event.ch == 'h' || event.ch == 'H') {
                     show_hidden = !show_hidden;
                     refresh();
