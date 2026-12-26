@@ -14,7 +14,9 @@ headers even when they share names such as `<ciel/desktop.h>`.
 |---|---|---|
 | `apps/editor/main.c` | `build/rootfs/apps/editor.app/main.elf` | `/apps/editor.app/main.elf` |
 | `apps/editor/manifest` | `build/rootfs/apps/editor.app/manifest` | `/apps/editor.app/manifest` |
-| `system/coreutils/cat.c` | `build/rootfs/system/bin/cat.elf` | `/system/bin/cat.elf` |
+| `system/shell/` | `build/rootfs/system/bin/shell.elf` | `/system/bin/shell.elf` |
+| `system/coreutils/` | `build/rootfs/system/bin/corebox.elf` | `/system/bin/corebox.elf` |
+| `system/netutils/` | `build/rootfs/system/bin/netutils.elf` | `/system/bin/netutils.elf` |
 | `libraries/libimage/bmp.c` | `build/rootfs/system/lib/libcielbmp.so.1` | `/system/lib/libcielbmp.so.1` |
 | `sdk/examples/hello.c` | `build/rootfs/tests/hello.elf` | `/tests/hello.elf` (test only) |
 
@@ -39,7 +41,7 @@ requires building the ISO or provisioning a distinct bundle under `apps/`
 on the offline data image. Ordinary clients cannot write `/apps`.
 
 For a personal install, copy the complete directory into `~/.apps/` in
-Ciel, then run `refresh` in either shell or call `ciel_app_refresh()`.
+Ciel, then run `refresh` in the shell or call `ciel_app_refresh()`.
 Repeat after a change or removal. Close running instances before changing
 their bundle. Files shows hidden entries with Ctrl+H; Ctrl+Enter inspects
 a bundle. Personal installs persist with a [selected EXT2 profile](../README.md#storage);
@@ -128,7 +130,7 @@ associations, including stale ones. Reset removes the override, not the app.
 
 In Terminal, `open my notes.md` passes a single path, not shell source.
 `open --with org.ciel.editor my notes.md` selects a compatible app once.
-Quote paths with spaces in the VGA shell. It can resolve a request but
+Quote paths containing shell operators in either session. VGA can resolve a request but
 cannot start a window: use `desktop` first. `open` does not run an ELF
 because of its suffix. Use `run ./tool.elf` or Files' **Run program**
 action for explicit execution. Opening a directory requests `file_manager`;
@@ -231,7 +233,7 @@ An app that cannot protect unsaved work should remain multi-instance.
 
 ## Resolution and process context
 
-Both shells check their own built-ins first. A slash selects an explicit
+The shell expands a one-word alias, then checks its built-ins. A slash selects an explicit
 absolute or relative path, e.g. `./tool`, `../bin/tool.elf` or
 `/volumes/Storage/tool.elf`. Otherwise look in this order:
 
@@ -245,6 +247,15 @@ in one scope goes to the lexicographically smallest ID. No implicit current
 directory search or per-app PATH entries. Use `which NAME` for the shell's
 answer; `run NAME` bypasses built-ins. A standalone executable needs no
 manifest. `cd` changes the working directory inherited by child processes.
+
+The catalog and multicall dispatchers expand [the same command table](../system/commands.def).
+`which ls` returns `/system/bin/corebox.elf`. Pass `{"ls", "/"}` to
+`ciel_spawn("ls", 2, argv)` or `{"corebox", "ls", "/"}` to `ciel_spawn("corebox", 3, argv)`.
+The first word selects a function, not an identity or privilege. There is
+only one installed copy of CoreBox. `/system/bin/cat.elf` and
+`/system/bin/echo.elf` remain executable via lookup, not readable files.
+Only the latter spelling with no arguments runs the old line-reader demo.
+`ping`, `nslookup`, `httpget` and `ifconfig` resolve to `netutils.elf`.
 
 Use `<ciel/api.h>` with the constants in [apps.h](../sdk/include/uapi/ciel/apps.h).
 Paths hold up to 511 bytes plus NUL, individual names 63 plus NUL. Path
@@ -286,6 +297,65 @@ compact and a larger layout. The hint considers the boot profile, current
 memory headroom and display width. It is not a reservation: handle failed
 allocations and resize events even when the hint returns true. Do not
 duplicate RAM thresholds in individual applications.
+
+## Descriptors and sessions
+
+`ciel_spawn` shares only 0, 1 and 2. `ciel_spawn_io` instead takes three
+simultaneous source descriptors in the parent; `-1` closes that slot in the
+child. No other handles cross the boundary. `ciel_dup(fd, -1)` selects a free
+slot starting at 3; `ciel_dup(fd, target)` replaces a slot, including 0-2.
+Each process has 16 slots. Duplicates and inherited handles share the open
+position, flags and lifetime, unlike independent opens. Close unused endpoints
+even on errors. For example, this drains the child's output before waiting:
+
+```c
+int list_root(void)
+{
+    int p[2], status;
+    if (ciel_pipe(p))
+        return -1;
+    const char *args[] = {"ls", "/"};
+    ciel_spawn_io_t io = {{-1, p[1], 2}, -1};
+    int pid = ciel_spawn_io("ls", 2, args, &io);
+    ciel_close(p[1]);
+    char buf[256];
+    int n = 0;
+    while (pid > 0 && (n = ciel_read(p[0], buf, sizeof(buf))) > 0) {
+        /* Consume exactly n bytes. No implicit NUL. */
+    }
+    ciel_close(p[0]);
+    if (pid <= 0 || ciel_wait(pid, &status) != pid || n < 0)
+        return -1;
+    return status;
+}
+```
+
+`ciel_pipe` returns reader then writer. The 4096-byte ring blocks on empty
+or full, allows short transfers and delivers EOF after the last writer and
+all queued bytes are gone. Losing all readers wakes writers with
+`CIEL_BROKEN_PIPE`. `ciel_pty` returns a nonblocking master (`CIEL_AGAIN`
+when unavailable) and a terminal endpoint. See [Terminal](../apps/terminal/main.c)
+for `CIEL_GUI_OUTPUT`, partial writes, and spawning the shell with all
+three slots bound to the terminal. `ciel_tty` uses `CIEL_TTY_SIZE` and
+master-only `CIEL_TTY_RESIZE` with `(rows << 16) | columns`. Cooked mode
+echoes and edits a line, with Ctrl+D for EOF at the start of a line.
+`CIEL_TTY_RAW` disables that editing and echo; `CIEL_TTY_COOKED` restores
+them. Ctrl+C and Ctrl+Z still target the foreground group.
+
+Group `-1` inherits. The interactive session owner calls
+`ciel_job(CIEL_JOB_SESSION, 0)` once, then spawns group `0` to hold a new
+leader, or uses its positive PID to join more stages before releasing them
+with `CIEL_JOB_FG` or `CIEL_JOB_BG`. `CIEL_JOB_PROMPT` restores the prompt.
+`ciel_wait_poll` returns zero for an unfinished child. Both wait variants
+return the collected PID, `CIEL_STOPPED` for a suspended child of the session
+owner or an error for a non-child. The shell waits for every stage; the last
+one supplies `$?`. Closing the master hangs up the session. `open` and
+explicit application launches use a separate console, not a pipeline writer.
+
+`ciel_environment(block, capacity, 0)` returns the byte count of the inherited
+NUL-terminated `NAME=value` entries. Mode 1 replaces the block (1024 bytes
+maximum). `export` and `unset` update the copy for future command children.
+Aliases and history stay in the interactive shell. See [shell usage](../README.md#shell).
 
 ## Files and directories
 

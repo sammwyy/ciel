@@ -7,16 +7,34 @@ Desktop
   Alt+F4           close the focused window
   Arrows + Enter   navigate menus and lists
 
-Terminal
-  help             list every built-in command
+Console and Terminal
+  help             list session commands, local tools and network tools
+  help grep        print usage for a command
   which NAME       show a built-in or resolved executable
+  corebox --help   list local tools (ls / and corebox ls / are equivalent)
+  cd ~             go home; cd - returns to the previous directory
+  history          show recent lines; Up/Down recall, Tab completes
+  export X=hello   set a variable for this shell and its children
+  shell -c 'echo "$X" | wc -c'
+  source FILE      run lines in this shell
+  < > >> 2> 2>>    redirect input, output and errors
+  | ; && ||        pipe, sequence, on success, on failure
+  command &        start a background job
+  Ctrl+C / Ctrl+Z  cancel / suspend the foreground pipeline
+  jobs, fg, bg     list jobs, resume in foreground or background
+  Ctrl+D           EOF on an empty line; exit at the prompt
   refresh          reload global and personal application manifests
   open PATH        open a document (open --with ID PATH for one use)
   sync             flush writable volumes
+  unmount PATH     detach an idle volume under /volumes
   ./program.elf    start a local program
 
-Text console
-  unmount PATH     detach an idle volume under /volumes
+Terminal window
+  PageUp/PageDown  scroll through recent output
+  Ctrl+Shift+C     copy the mouse selection
+  Ctrl+V           paste text
+
+Text console: desktop starts graphics when available.
 
 File Explorer
   Enter            open the selected entry

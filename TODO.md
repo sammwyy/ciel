@@ -14,13 +14,11 @@ before the dependent work starts.
 ## Remaining boundaries
 
 See [the source tree](ARCHITECTURE.md#3-repository-layout) for current
-locations. The text shell and desktop still execute in ring 0. Their
-remaining migrations require runtime changes.
+locations. The shell runs in ring 3. The desktop compositor still executes
+in ring 0 and its migration requires runtime changes.
 
 | Component | Goal | Prerequisite |
 |-----------|------|--------------|
-| `system/shell/` | Run as a process | TTY, pipes and public APIs for built-ins |
-| `system/shell/commands.c` | Extract standalone commands into `system/coreutils/` and `system/netutils/` | File, network and process interfaces |
 | `kernel/lib/printf.c` and `kernel/fs/path.c` | Provide userspace equivalents in `libraries/libc/` | Public C interfaces |
 | `kernel/gfx/` | Retain a minimal console renderer | Framebuffer device and desktop process |
 | `desktop/` | Run as a compositor process | Display handoff, input devices and IPC |
@@ -147,8 +145,7 @@ remaining migrations require runtime changes.
       report child exit, and allow a parent to kill its own child with Ctrl+C.
 - [ ] Port the remaining media formats: PNG/JPEG/WebP and Ogg/Vorbis
       userspace decoders and richer playlist formats. Remove the
-      unused ring-0 codec implementations; add PTYs/pipes for arbitrary
-      programs and shell pipelines.
+      unused ring-0 codec implementations.
 - [ ] Add heap canaries / redzones and a `heap_check()` callable from the
       self-test and from the panic path (`kernel/mm/heap.c`).
 - [ ] Add stack guard words to thread stacks and check them on context switch
@@ -581,15 +578,15 @@ Testing:
       enters ring 3 and frees the address space on return. GUI programs
       live in `apps/` and share the same process loader.
 - [x] Preempt i386 user execution with the PIT and resume its saved register
-      frame in a later slice. Up to four processes have separate address
-      spaces and kernel stacks on the BSP; `run` returns a PID immediately.
-      `jobs`, `kill` and `reap` control them from the text console. QEMU
+      frame in a later slice. Up to eight processes have separate address
+      spaces and kernel stacks on the BSP; `&` starts background jobs.
+      `jobs`, `fg`, `bg` and `kill` work in both environments. QEMU
       covers child processes with 8 MiB and preemption alongside kernel AP
       startup with two CPUs and 64 MiB.
 - [x] Park a process in BLOCKED state on empty keyboard input and wake it
       from the TTY when a key arrives. The kernel never waits inside the
       syscall or burns a time slice polling for the next character.
-- [ ] Replace the single stdin owner with a TTY line discipline and
+- [x] Replace the single stdin owner with a TTY line discipline and
       process-group/foreground-job policy, including backspace and raw mode.
 - [x] Move scheduling and idle handling out of the TTY/desktop event loops
       into `kernel/sched/loop.c`, so both interfaces can be replaced without
@@ -599,12 +596,10 @@ Testing:
 - [x] Add parent-child relationships and `getpid`, `spawn`, `wait` syscalls.
       Parents wait without blocking the kernel, child statuses are retained
       until wait, and exiting parents orphan their children to the kernel.
-- [ ] Add userspace `kill`/signal handling and process groups. Job control
-      (`jobs`, `kill`, `reap`) is currently exposed only in the kernel shell;
-      root jobs may be evicted if all four slots are occupied.
-- [ ] Route process standard streams through terminal/TTY file descriptors
-      so `run` works from the graphical terminal too. It currently starts
-      only from VGA text; jobs that persist into desktop mode write to serial.
+- [x] Add session-local job groups, cancellation, stop and resume.
+- [ ] Support user-defined signal handlers.
+- [x] Route process standard streams through terminal/TTY file descriptors
+      so `run` works from the graphical terminal too.
 - [x] Processes have separate address spaces, kernel stacks, PIDs, exit
       status and 16-slot descriptor tables. Open objects retain RAM files
       across rename, unlink and path reuse without snapshot copies.
@@ -688,14 +683,14 @@ Testing:
 
 ### TTY and console
 
-- [ ] `kernel/tty/`: TTY core with a line discipline (canonical and raw
+- [x] `kernel/tty/`: TTY core with a line discipline (canonical and raw
       modes, echo, control characters).
 - [ ] Console driver with two backends: VGA text and framebuffer text
       rendering. The framebuffer backend keeps a minimal font renderer in the
       kernel; the rest of `kernel/gfx` leaves.
 - [ ] Virtual terminals and switching; the display is handed to and reclaimed
       from a graphical process.
-- [ ] Pseudo-terminals for the graphical terminal emulator.
+- [x] Pseudo-terminals for the graphical terminal emulator.
 - [ ] `klog` to a ring buffer readable from userspace.
 - [ ] Panic screen: stop depending on `gfx_*` drawing primitives
       (`kernel/core/panic.c`); render through the console.
@@ -714,11 +709,9 @@ Testing:
 
 - [ ] `system/init/`: PID 1, mounts filesystems, reads boot mode, spawns
       getty or the desktop, reaps children.
-- [ ] Run `system/shell/` in ring 3 with child processes and real pipes.
-- [ ] `system/coreutils/`: split `system/shell/commands.c` (1320 lines, 32
-      built-ins) into individual programs; keep only true built-ins (`cd`,
-      `exit`, `export`) in the shell.
-- [ ] Commands that reach into kernel internals (`crash`, network
+- [x] Run `system/shell/` in ring 3 with child processes and real pipes.
+- [x] Split local tools into CoreBox and network commands into netutils.
+- [x] Commands that reach into kernel internals (`crash`, network
       configuration, desktop control) become syscalls, device ioctls, or
       desktop IPC requests.
 - [x] `ciel.mode=text` boots an interactive VGA shell, and its `desktop`
@@ -785,7 +778,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 ### Applications
 
 - [x] Package each program in `apps/` as a `.app` directory with a manifest.
-- [ ] Run `system/shell` as a child of Terminal through a pseudo-terminal.
+- [x] Run `system/shell` as a child of Terminal through a pseudo-terminal.
 - [x] Link Image Viewer and Media Player with the shared ring-3 BMP and
       WAV libraries.
 - [ ] Extend manifests with file associations.

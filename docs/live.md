@@ -39,13 +39,17 @@ The system volume and the RAM-backed `/` namespace are distinct:
 - `make data-iso DATA_UUID=...` remains an independent opt-in writable
   profile, not a system selector. It requires its own marked EXT2 volume.
 
-The selected system must have `/system/bin/cat.elf`, `/system/lib`,
+The selected system must have `/system/bin/shell.elf`, `/system/bin/corebox.elf`, `/system/lib`,
 `/apps/terminal.app/manifest` and, for the test kernel, `/tests`. Its
 mount stays pinned, hidden from `/volumes`, and its managed directories
 replace the seed trees before catalog discovery. `/users`, `/config`,
 `/data`, `/tmp`, `/run` and `/shared` start in RAM. A selected data
 profile supplies the first three and merges global apps with factory
 bundles. Neither the app loader nor `dlopen` needs a device name.
+
+If the system cannot mount or the console cannot launch the shell, the VGA
+monitor only supports `mem`, `retry` (retry the shell on the mounted root),
+`reboot` and `shutdown`. It does not search other volumes for executables.
 
 Look for `[disk]`, `[root]`, `[mod ]`, `[ld  ]`, `[page]` and `[mem ]`
 in serial output. A missing, invalid or ambiguous root (including two

@@ -39,25 +39,19 @@ The first screen is the Ciel boot menu (3 seconds), then the text-mode boot log
 for about three seconds, then the desktop.
 
 Press Down once (twice on the test ISO) and Enter to keep the VGA console and run
-the interactive shell. Type `desktop` to enter the graphical session. The text
-console currently runs in the kernel address space; the desktop is not yet a
-separate process and cannot return to the console after it starts.
+the interactive shell. Type `desktop` to enter the graphical session. The
+desktop compositor still runs in the kernel; there is no switch back to VGA.
 
-From the VGA console or Terminal, try `which play`, `run echo` or
-`/system/bin/cat.elf /system/docs/README.txt`. Both shells can launch
-programs by name or by path, including standalone ELF32 files. In the
-text console launches return a PID immediately. Use `jobs`, `kill <pid>`
-and `reap <pid>` to manage them. The PIT preempts CPU loops every 5 ms;
-Ctrl+C stops a console reader. Application code runs only in ring 3.
+From the VGA console or Terminal, try `which play`, `corebox ls /` or
+`cat /system/docs/README.txt | head`. Each session runs its own copy of
+the same ring-3 [shell](#shell). Commands run in the foreground unless
+followed by `&`. Ctrl+C interrupts the foreground pipeline, not the shell.
 
 At 8 MiB of QEMU RAM the graphical desktop can launch Terminal, File
 Explorer, Text Editor, Image Viewer, Media Player, Calculator, System
 Information, Control Panel and About as separate ring-3 ELF programs with their own
-windows. Terminal
-connects its child processes to a bounded stdin/stdout channel, so `run`
-shows their output and forwards keyboard input; `Ctrl+C` stops a running
-child. Programs without a Terminal parent still write stdout to serial.
-This is not a full POSIX pseudo-terminal or pipe API yet.
+windows. Terminal owns a PTY master. The shell and its jobs use the other
+end. Programs launched directly from the desktop write stdout to serial.
 At 4 MiB Ciel boots into the text console with the same CD-backed commands.
 Leave the CD attached: programs, libraries and assets are read throughout
 the session. See [Live roots, build profiles and modules](docs/live.md).
@@ -73,11 +67,11 @@ initialization, Ciel selects a profile from **free physical memory**, not the
 installed total. The boot screen and serial log report the active limits.
 `[WARN]` lists features skipped on low-memory boots.
 
-| Free before graphics | Profile | Disk cache | Per shell buffer | Window rendering |
-|---|---|---:|---:|---|
-| Below 8 MiB | Compact | 8 sectors | 128 KiB | Smaller windows, no extra cached copy |
-| 8 to under 24 MiB | Standard | 32 sectors | 512 KiB | Larger windows and cached frames when space permits |
-| 24 MiB or more | Expanded | 128 sectors | 2 MiB | Same graphics, larger I/O budgets |
+| Free before graphics | Profile | Disk cache | Window rendering |
+|---|---|---:|---|
+| Below 8 MiB | Compact | 8 sectors | Smaller windows, no extra cached copy |
+| 8 to under 24 MiB | Standard | 32 sectors | Larger windows and cached frames when space permits |
+| 24 MiB or more | Expanded | 128 sectors | Same graphics, larger I/O budgets |
 
 These are limits, not upfront allocations. The desktop selects the largest
 supported boot mode that leaves at least 3 MiB for programs and kernel work.
@@ -210,7 +204,7 @@ The default QEMU run uses an AC'97 device with the PipeWire audio backend, so
 `beep` is audible through the host sound server. Set `AUDIODEV`,
 for example to `driver=pa,id=ciel-audio` or `driver=none,id=ciel-audio`, when
 another backend is required. Automated headless tests select `none` explicitly.
-The `doremi` shell command remains a blocking AC'97 hardware test. The
+The `doremi` command starts an AC'97 hardware test on a worker. The
 current userspace Media Player handles PCM16 WAV and optional Ogg/Vorbis; the
 former kernel-side player is not installed.
 
@@ -262,9 +256,10 @@ CPU share, and *End task* (or `Delete`) for any other process. It reads
 `CIEL_SYS_TERMINATE`; CPU load is measured from the ticks the kernel loop
 spends halted. Applications use `int 0x80` to open a window,
 submit bounded text-cell frames or tiled XRGB8888 surfaces, and block while
-awaiting keyboard/mouse/resize events. Terminal supports `ls`, `cd`, `pwd`,
-`cat`, `echo`, `touch`, `mkdir`,
-`rm`, `which`, `refresh`, `sync`, `run`, `open`, `clear` and `exit`. Installed manifests
+awaiting keyboard/mouse/resize events. Terminal supports basic ANSI cursor
+movement, erase and color, selection by dragging, Ctrl+Shift+C to copy,
+Ctrl+V or right click to paste and PageUp/PageDown or the mouse wheel to
+scroll. It keeps 96 rows including the visible area. Installed manifests
 export `edit`, `view` and `play`. Explorer browses directories,
 previews unassociated files and opens files in the preferred text editor
 with `E`. It creates, renames, copies, moves and removes
@@ -272,9 +267,8 @@ writable entries through bounded userspace calls. The editor supports
 multiline selection, a shared text clipboard, bounded undo/redo and saving
 with `Ctrl+S`. These are new userspace implementations, not old
 kernel-callback GUI apps.
-`run echo` demonstrates interactive child I/O in the GUI; Ctrl+C cancels
-the foreground process. The child stdout queue blocks writers when full and
-wakes them when Terminal reads it, without busy-waiting in the kernel.
+`cat` demonstrates interactive input; Ctrl+D on an empty line ends it.
+Full output queues block writers until Terminal drains them.
 Calculator handles bounded integer arithmetic; System Information reads
 system status through a validated syscall. Control Panel changes the
 keyboard between US and ES through an `ioctl` on the console descriptor.
@@ -319,21 +313,22 @@ and their historical controls.
 
 ## Shell
 
-The VGA text shell operates on the same filesystem as ring-3
-programs.
+The prompt starts at `sammy@ciel:~$` without a banner. Each console or
+window owns its working directory, history (64 lines or 4096 bytes),
+aliases and environment. Up/Down recall commands, Left/Right and Home/End
+move the cursor, Tab completes unique local names, and Ctrl+L clears the
+screen. `exit` or Ctrl+D at an empty prompt closes a window; VGA starts
+a fresh shell. Closing a terminal ends its jobs.
 
-### Built-in commands
+### Commands
 
-```
-about     beep      cat       cd        clear     cp        crash     date
-echo      exit      refresh   free      grep      head      help      history
-ls        mkdir     mv        pwd       reboot    rm        shutdown  sort
-stat      sync      sysinfo   tail      touch     tree      uname     unmount
-uptime    wc        which
-```
-
-`help` lists them with a one-line summary; `help <command>` shows the usage
-line. The required set behaves as expected:
+`help` lists commands; `help grep` shows usage. `corebox --help` lists
+the local tools in `/system/bin/corebox.elf`. `ls /` and `corebox ls /`
+run the same code. Network commands use `/system/bin/netutils.elf`.
+The shell owns `cd`, `exit`, `history`, `source`, `export`, `unset`,
+`alias`, job control, lookup, document launch and authorized system actions.
+Built-ins cannot be pipeline stages or background jobs. To isolate a
+session change use `shell -c 'cd /tmp; pwd'`.
 
 | Command | Notes |
 |---------|-------|
@@ -355,28 +350,46 @@ line. The required set behaves as expected:
 
 Extras: `tree`, `wc`, `head`, `tail`, `sort`, `stat`, `free`, `date`,
 `uptime`, `uname -a`, `sysinfo`, `history`, `about`, `reboot`, `shutdown`,
-`exit`, and `crash` (deliberately faults the kernel to demonstrate the panic
-screen - see *Error handling*).
+`exit`, `mount` (list `/volumes`), `sync`, `umount` and `unmount`.
+The `crash` diagnostic is available only on the test ISO.
 
 ### Operators
 
-Pipelines and redirections operate on built-in streams, not the stdin and
-stdout of asynchronously launched processes.
+Stages run concurrently. Each pipe uses a 4 KiB ring regardless of input
+size. The shell waits for all stages and reports the last stage's exit
+status. Errors use descriptor 2, separate from the pipe.
 
 | Syntax | Meaning |
 |--------|---------|
 | `cmd > file` | write the output to a file (created or truncated) |
 | `cmd >> file` | append |
 | `cmd < file` | read the input from a file |
-| `a \| b` | pipe a's output into b (up to 8 stages) |
-| `a & b`, `a ; b` | run a, then b - **sequential**, there is no background execution |
+| `cmd 2> file`, `cmd 2>> file` | redirect or append errors |
+| `a \| b` | pipe a's output into b |
+| `a & b`, `a ; b` | start a in the background, or wait for a before starting b |
 | `a && b` | run b only if a succeeded |
 | `a \|\| b` | run b only if a failed |
 
 Words honour `'single'` and `"double"` quotes and `\` escapes, and a leading
 `~` expands to the current user's directory (the built-in default user is
-`sammy`, whose home is `/users/sammy`). Error messages go to the terminal even inside a
-pipeline, so a mistake in the middle of a pipe is still visible.
+`sammy`, whose home is `/users/sammy`). `$NAME` and `$?` expand outside
+single quotes without reparsing or word splitting. `alias show=echo` defines
+a single-word alias; `alias show=` removes it. `source FILE` runs one
+line at a time in this shell; nested source is not supported. `shell -c`
+does not print a prompt or accept background jobs.
+
+Use `jobs` for group IDs, Ctrl+Z to suspend, `bg [id]` and `fg [id]`
+to resume. Background terminal reads wait for foreground ownership.
+`kill PID` targets a process in this session. Children are collected
+automatically; `reap PID` handles an exited orphan.
+
+There are eight process slots system-wide, including Terminal and the shell.
+The interactive line limit is 511 bytes. External commands accept 16
+arguments including the name, fitting in the initial stack page. `cat`,
+`head` and `wc` stream input; `grep` accepts text lines up to 4096 bytes
+and patterns up to 192 bytes. `tail` retains at most 16 KiB and `sort`
+accepts up to 1024 lines in 16 KiB. Exceeding these limits reports an
+error, not a truncated result. This is not a POSIX scripting language.
 
 For example:
 
@@ -386,6 +399,8 @@ cd ~/documents
 echo hello > greeting.txt
 cat greeting.txt
 cat greeting.txt | grep hell
+export WORD=hello
+shell -c 'grep "$WORD" greeting.txt' && echo found
 mkdir projects
 cd projects
 touch notes.txt
@@ -415,8 +430,8 @@ changing application paths. `/run`, `/tmp` and `/shared` stay in RAM.
 | `/run`, `/tmp` | Runtime state and scratch files respectively |
 
 There are no placeholder device or process filesystems. Devices remain
-kernel objects. The boot image carries no initrd. A built-in text shell
-and seed documents remain available if the selected system cannot mount.
+kernel objects. The boot image carries no initrd. If the system cannot
+mount, the monitor provides only `mem`, `retry`, `reboot` and `shutdown`.
 
 ### Applications and commands
 
@@ -432,7 +447,7 @@ copy it into `~/.apps` and run `refresh`. Do the same after removal or
 changes. Personal software cannot claim an official `org.ciel.*` identity
 or override an installed global ID. This is not a user authentication system.
 
-Both shells check their built-ins first. Use a slash for an explicit path
+The shell checks built-ins first. Use a slash for an explicit path
 (`./tool`, `../program.elf` or `/volumes/Storage/tool.elf`). Bare external
 names search protected `/system/bin`, then `~/.bin`, then personal and
 global `[commands]` exports, in that order. For competing exports within
@@ -506,7 +521,7 @@ Mount names are not permanent identities. In the text console, use
 | SDK | `sdk/` | Shared ABI, startup code, linker scripts and examples |
 
 User programs include headers from `sdk/include/uapi/` and the libraries'
-`include/` trees. The desktop and text shell still use private kernel
+`include/` trees. Only the desktop compositor still uses private kernel
 interfaces. See [Building Ciel programs](docs/programs.md) for examples.
 
 ### Decisions worth knowing
@@ -536,12 +551,11 @@ visible everywhere is simplest. The mouse cursor is painted on top of the
 finished frame and lifted off again, so moving the mouse uploads a small region
 rather than three megabytes.
 
-**Streams, not terminals, in the shell.** Commands read and write
-`stream_t` byte buffers. That is what makes pipelines and `>` redirection
-fall out naturally - and it is why the whole shell and filesystem can be
-compiled natively and unit-tested on the host.
+**Descriptors, not buffered pipeline stages.** The shell uses the same
+[spawn and descriptor API](docs/programs.md#descriptors-and-sessions) as
+any other program. The kernel owns queues and terminal line discipline.
 
-**The desktop and text shell remain kernel services.** A kernel-owned loop
+**The desktop compositor remains a kernel service.** A kernel-owned loop
 advances workers and preemptible ring-3 programs before calling an optional
 TTY or desktop tick. A CPU-bound userspace program cannot monopolize the
 console, and a keyboard read parks only its caller. Kernel UI callbacks
@@ -697,7 +711,7 @@ path also works before the graphics stack is up (it falls back to the VGA
 text console) and refuses to recurse. User-originated exceptions instead
 terminate only the affected process.
 
-You can see it on purpose:
+The test ISO alone exposes these diagnostics:
 
 ```sh
 crash divide   # division by zero      (exception 0)
@@ -713,13 +727,15 @@ exit status.
 
 ## Testing
 
-Run `make test` for fast host checks of the filesystem, shell, media
+Run `make test` for fast host checks of the filesystem, shell parser, regex, media
 decoders and ELF loader. The build enables ASan and UBSan when available.
 
 `make check` also verifies the packaged image and runs QEMU scenarios
 sequentially on QMP port 4455. They cover BIOS self-test, 4 MiB text boot,
 display fallback, process isolation, preemption, child ownership, PCM,
-shared objects and recovery after loader errors.
+shared objects and recovery after loader errors. The session test runs the
+same commands on VGA and a PTY, streams a 10 MiB disposable log with 8 MiB
+RAM and checks job isolation, slot exhaustion, hangup and recovery.
 
 Run `make storage-test` separately, not alongside `make check`. It needs
 dosfstools, mtools and e2fsprogs. It tests partition maps, Unicode VFAT
@@ -780,5 +796,5 @@ are derived. No operating system code was copied from another project.
 
 [Architecture](ARCHITECTURE.md#3-repository-layout) maps each source
 directory to its responsibilities and describes the remaining work to
-run the shell and desktop as processes. [Building Ciel programs](docs/programs.md)
+run the desktop as a process. [Building Ciel programs](docs/programs.md)
 covers adding an application, linking libraries and testing in QEMU.

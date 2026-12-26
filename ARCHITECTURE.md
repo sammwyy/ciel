@@ -16,9 +16,10 @@ code.
 
 ### 1.1 Summary
 
-The text shell and desktop still run in ring 0 with the kernel. Programs
-run in ring 3 through a command, an explicit ELF path or the desktop menu.
-The boot processor can run up to eight jobs. PIT preemption keeps the
+The desktop compositor still runs in ring 0. The console and Terminal
+each launch `/system/bin/shell.elf` in ring 3. Other programs run through
+a command, an explicit ELF path or the desktop menu.
+The boot processor can run up to eight user processes. PIT preemption keeps the
 console responsive when a user program loops. They have console I/O and filesystem access
 through private integer descriptors over RAM and mounted filesystems.
 User programs can create child processes with `spawn` and wait for their
@@ -28,7 +29,7 @@ exit without blocking the boot processor.
 |---------------------|--------------------------------------------------------------|
 | CPU target          | i386 (`-m32`), protected mode                                |
 | Boot                | Ciel El Torito loader, BIOS only, VGA text console at handoff |
-| Privilege           | Kernel/shell/desktop ring 0; executable apps ring 3          |
+| Privilege           | Kernel/desktop ring 0; shell, utilities and apps ring 3     |
 | Paging              | Supervisor identity map (PSE); 4 KiB user pages per process  |
 | Memory isolation    | Ring-3 programs cannot access the kernel or each other       |
 | Processes           | Eight slots, distinct address spaces and kernel stacks; BSP-only scheduling |
@@ -66,24 +67,39 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        otherwise: VGA text disabled; desktop_start(); kernel_loop_run(desktop_step)
 ```
 
-The text console runs the existing in-kernel shell without the graphics
-device. `desktop` leaves the console and enters the desktop; it cannot
-return to the console. Neither shell nor desktop is a userspace process yet.
-From the VGA text console, `run` loads a validated ELF32 into a fresh
-address space, copies arguments onto the user stack, assigns a PID and
-returns to the prompt. Each process has a 16 KiB kernel stack for its
-BSP TSS transitions. Its mapped pages and open-file references are released on
-exit; `jobs` can inspect a root job's status until `reap` collects it or a
-full table reuses an exited slot. Child exit statuses stay available to
-their parent until `wait` collects them. A waiting parent is BLOCKED and
-wakes when the child exits or is killed. Parent exit orphans its children
-to the kernel job table. User faults terminate only the affected process.
-`int 0x80` validates mapped user
-buffers, copies pathnames into the kernel and reads file data through a
-kernel bounce buffer. A keyboard read parks the calling process in BLOCKED
-state and saves its syscall frame. A key wakes the process and completes
-the read without blocking the kernel. The TTY forwards input to the reader
-until it exits or Ctrl+C cancels it.
+`tty_start` launches the protected shell on the VGA console. `desktop`
+syncs storage, exits that session and resumes graphics startup; there is no
+switch back once graphics starts. If no shell is available, the kernel has
+only a recovery monitor (`mem`, `retry`, `reboot`, `shutdown`). Power actions
+require the controlling system shell started directly or by the official
+Terminal, not a command name. The fault hook is linked only in the test image.
+
+```
+VGA + keyboard -> console TTY -> shell.elf
+Terminal.app   -> PTY master <-> slave -> shell.elf
+shell.elf      -> built-ins or spawn_io -> CoreBox, netutils, bundle or standalone ELF
+```
+
+Each user process has a private address space, a 16 KiB kernel stack and
+an initially 8 KiB user stack that grows by fault up to 64 KiB. The BSP
+validates user buffers at syscall entry. Each of 16 slots references a
+shared open description, including standard input, output and error.
+A spawn copies only the three requested references and the command
+environment. A pipe has one 4 KiB ring; a PTY has two. On a full write
+or empty read the kernel saves the interrupt frame and parks the caller.
+Data, space or last close wakes waiters to retry in their own address
+space. The GUI master instead returns immediately; events wake its owner.
+
+The shell edits the prompt in raw mode. Releasing a held foreground group
+switches the terminal to cooked input. Ctrl+C cancels that group; Ctrl+Z
+stops it and interrupts the owner's wait. Background jobs may write but
+must regain the foreground to read the terminal. Exits release mappings
+and descriptors before reporting status. A parent collects only its own
+children. Uncollected root statuses may be reused under slot pressure.
+PTY hangup or session-owner exit schedules termination even for blocked
+and stopped members. Applications opened through the document resolver
+retain parentage for wait but are not terminal jobs.
+
 The first user FP instruction per dispatch traps to switch FXSAVE state.
 Kernel code uses general registers only. The original kernel state is
 restored on every return to the BSP loop, including faults and waits.
@@ -97,13 +113,13 @@ restored on every return to the BSP loop, including faults and waits.
 | Scheduling  | `kernel/sched/`                       | kernel loop, threads, mutexes/events |
 | Loader      | `kernel/proc/`                        | ELF32 loader and dynamic linker, asynchronous process lifecycle |
 | Syscalls    | `kernel/syscall/`, `sdk/include/uapi/ciel/` | `int 0x80` ABI, user pointer validation |
-| TTY         | `kernel/tty/`                         | text console and keyboard input |
+| TTY         | `kernel/tty/`                         | console, bounded pipes, PTYs and line discipline |
 | Memory      | `kernel/mm/`                          | first-fit coalescing heap, DMA buffers |
 | Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, PS/2 keyboard/mouse, ATA PIO, virtio-blk, e1000, UHCI, USB mass storage, AC'97, PC speaker |
 | Filesystem  | `kernel/fs/`                          | namespace, open files, RAMFS, FAT, EXT2, ustar, ranged I/O, block cache and partition readers |
 | Network     | `kernel/net/`                         | Ethernet through TCP, DHCP, DNS, async jobs |
 | Graphics    | `kernel/gfx/`                         | back buffer, dirty-region present, primitives, clipping, 8x16 font |
-| Shell       | `system/shell/`                          | streams, parser, execution engine, built-in commands, regex |
+| Shell       | `system/shell/`                       | line editor, parser, jobs, built-ins and regex used by grep |
 | Lib         | `kernel/lib/`                         | freestanding `string` and `printf` |
 
 ### 1.4 Scheduling
@@ -233,7 +249,7 @@ can still stall this loop.
   receive that many bytes). `libraries/libui/widgets.c` handles layout,
   controls, signals and paint callbacks. `libraries/libgfx/` draws into
   the current tile and fetches icons from `resources/icons/atlas.bin`
-  through `CIEL_SYS_ICON`. Terminal uses the text-cell UI in `libui`.
+  through `CIEL_SYS_ICON`. Terminal submits copied text cells and color attributes.
   All application callbacks run inside their owning process.
   Image Viewer uses `libimage` in its own address space and submits a validated, copied pixel
   surface (at most 320x192); the compositor owns the resulting buffer.
@@ -265,33 +281,31 @@ can still stall this loop.
   before AC'97 DMA. `ciel_pcm_wait()` blocks only the owner process until
   a chosen queue threshold is reached, with wakeups from the kernel loop.
   There is no audio capture or virtual audio-device filesystem node yet.
-  The terminal handles simple commands itself and bridges its children's
-  fd 0/1/2 to a bounded parent-owned byte stream and input queue. Full
-  streams block child writers; the compositor wakes them when the terminal
-  drains data. Child exit and window events wake only their owner. Programs
-  without a terminal parent still write stdout to serial; pipes and a
-  general pseudo-terminal device are not implemented.
+  Terminal owns the PTY master, ANSI rendering, a 96-row history including
+  the visible screen, selection, clipboard and resize. The shell alone
+  parses commands. Programs launched outside a terminal write to serial.
 
 ### 1.6 Dependency direction today
 
 ```
 apps/                  -> libui -> libgfx -> libciel + libc
-system/coreutils/      -> libciel or raw syscalls
+system/{shell,coreutils,netutils}/ -> libciel + libc
 libciel                -> sdk/include/uapi/ciel
 kernel/main.c          -> desktop + kernel loop
-kernel/tty/            -> system/shell
-desktop/ + system/shell -> kernel/fs/catalog.c -> VFS and ELF header probes
+kernel/tty/            -> channels + process scheduler
+desktop/ + syscall     -> kernel/fs/catalog.c -> VFS and ELF header probes
 desktop/               -> kernel graphics, filesystem, input and processes
 ```
 
-The shell and desktop have separate source trees but still use private
-kernel APIs. Running them as processes requires the interfaces in section 2.
+The shell uses only the public ABI. `system/commands.def` supplies command
+names to the catalog and help and dispatch tables to the user programs.
+The desktop still depends on private kernel interfaces.
 
 ### 1.7 Build and test
 
 - GNU Make, host `gcc -m32`, host `ld`; NASM and `xorriso` for the ISO.
 - Byte-reproducible kernel and ISO (`make verify-reproducible`).
-- Host unit tests for the filesystem, shell, ELF loader and media decoders
+- Host unit tests for the filesystem, shell parser, regex, ELF loader and media decoders
   (`make test`). ASan and UBSan are enabled when available.
 - `build/ciel.iso` contains the production kernel and user software.
   `build/ciel-test.iso` adds a separate kernel entry object and self-test
@@ -308,7 +322,7 @@ kernel APIs. Running them as processes requires the interfaces in section 2.
 `kernel/mm/policy.c` selects the [memory profile](README.md#memory-profiles)
 once after drivers, catalog and network startup. Boot uses the remaining
 physical frames to choose a back buffer with a 3 MiB reserve. Without a
-valid system root the text shell remains available for diagnostics.
+valid system root only the recovery monitor remains available.
 
 Compact mode suppresses the compositor's optional second copy of each
 window, not its client buffer. Uncached windows repaint only the damaged
@@ -316,6 +330,15 @@ area in stacking order. Larger profiles still skip a new cache allocation
 if it would leave less than 1 MiB of free frames. The display layout hint
 also checks current free frames and screen width when a client starts;
 applications do not need to infer the profile from installed RAM.
+
+In an 8 MiB headless QEMU run, sampling the physical allocator after
+each step gave 3744 KiB free at the desktop, 3608 after opening Terminal,
+3444 with `cat | grep error | head` waiting for input, 3596 after Ctrl+C,
+and 3744 after closing Terminal. These deltas include lazy stack growth,
+heap and cache effects. The three launches each consumed 40 KiB of frames
+at spawn, before text faults; the three instances do not share their ELF
+text simply because the file is multicall. Retaining separate shell and
+utility images avoids loading the parser into every stage.
 
 ### Storage contract
 
@@ -335,9 +358,8 @@ shares that state, unlike another open. RAM unlink drops the namespace
 entry, not the bytes of an open file. Disk drivers reject unlink while
 that entry is open. Rename updates the held object, and cross-mount moves
 return `FS_ERR_CROSSDEV`. File operations run on the BSP between user
-slices, including append's end selection. There is no global I/O lock,
-parallel VFS on APs or general `dup`/pipe ABI. Console handles 0-2 still
-have their own dispatch. Polling disk I/O can delay UI work.
+slices, including append's end selection. There is no global I/O lock
+or parallel VFS on APs. Polling disk I/O can delay UI work.
 
 `fs_read_async` retains an open and buffers at most 16 KiB per request.
 `fs_io_poll` advances one 1 KiB quantum or reports completion/cancellation;
@@ -348,9 +370,9 @@ program headers and file reference, reading library segments directly into
 shared or private pages. See [text faults and eviction](docs/live.md#memory).
 RAM file contents, decoded
 images, process mappings and catalog metadata must fit in available memory.
-Buffered shell pipelines grow on demand to the profile ceiling, including
-the terminating NUL; that is not a file size limit. Explorer pages through
-64 entries at a time.
+Pipeline memory depends on the live stages and rings, not file size.
+CoreBox limits retained text for `sort`, `tail` and `grep` explicitly.
+Explorer pages through 64 entries at a time.
 
 **Devices.** `block.c` bounds each 64-bit partition view before translation.
 The clean, round-robin cache starts with eight slots. After device discovery
@@ -542,8 +564,7 @@ Dependency rule: arrows only point down. The kernel must build and boot with
 - Expand `libraries/libc/` with stdio, allocation and a POSIX subset. Keep
   system calls in `libraries/libciel/` and process startup in `sdk/crt/`.
 - Add PID 1 in `system/init/` to choose between a getty and the desktop.
-- Run the existing `system/shell/` parser and execution engine in a process.
-- Split external commands into `system/coreutils/` and `system/netutils/`.
+- Keep the shell, local multicall utilities and network commands independent.
 
 ### 2.6 Desktop as an optional process
 
@@ -622,8 +643,9 @@ kernel/
   syscall/            syscall dispatch and user buffer validation
   tty/                text console
 system/
-  shell/              text shell, commands, parser and streams
-  coreutils/          standalone cat and echo programs
+  shell/              ring-3 shell, line editor, parser and jobs
+  coreutils/          CoreBox local multicall tools
+  netutils/           separate network command front end
 desktop/
   compositor/         damaged regions, frame presentation, cursor and icons
   launcher/           application icon presentation
