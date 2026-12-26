@@ -148,7 +148,7 @@ $(RAMFS) $(TEST_RAMFS): $(RAMFS_FILES) Makefile $(USER_RULES) apps $(wildcard ap
 $(BOOT_IMAGE): $(RAMFS)
 $(BUILD)/ciel-test-boot.img: $(TEST_RAMFS)
 $(BOOT_IMAGE) $(BUILD)/ciel-test-boot.img: $(KERNEL) boot/bios/loader.asm boot/bios/build_image.py
-	python3 boot/bios/build_image.py $(KERNEL) $< boot/bios/loader.asm $@
+	python3 boot/bios/build_image.py $(KERNEL) $(filter %.tar,$^) boot/bios/loader.asm $@
 
 # Map only this build's payload, even if an older staging tree still exists.
 $(ISO): $(BOOT_IMAGE)
@@ -158,7 +158,7 @@ $(ISO) $(TEST_ISO): Makefile
 		--modification-date=2000010100000000 \
 		--set_all_file_dates 2000010100000000 \
 		-b boot/ciel-boot.img -no-emul-boot -boot-load-size 4 \
-		-boot-info-table -graft-points /boot/ciel-boot.img=$< >/dev/null 2>&1
+		-boot-info-table -graft-points /boot/ciel-boot.img=$(filter %.img,$^) >/dev/null 2>&1
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 
 iso: $(ISO)
