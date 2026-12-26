@@ -17,8 +17,11 @@ typedef struct {
     char  *data;
     size_t size;
     size_t capacity;
+    void (*putc_fn)(char);
+    bool failed;
 } stream_t;
 
+bool stream_file(stream_t *s, fs_node_t *node, char *last);
 void stream_init(stream_t *s);
 void stream_free(stream_t *s);
 void stream_reset(stream_t *s);

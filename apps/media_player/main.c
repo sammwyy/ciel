@@ -43,7 +43,8 @@ static void collect_tracks(const char *requested)
         size_t len = filename(requested) - requested;
         directory[len > 1 ? len - 1 : 1] = '\0';
     }
-    for (unsigned i = 0; track_count < 12 && ciel_readdir(directory, i, &entry) == 1; i++) {
+    int dir = ciel_opendir(directory);
+    while (dir >= 0 && track_count < 12 && ciel_readdir(dir, &entry) == 1) {
         size_t len = strlen(entry.name);
         if (entry.type != CIEL_DIRENT_FILE || len < 4 ||
             strcmp(entry.name + len - 4, ".wav") ||
@@ -53,6 +54,8 @@ static void collect_tracks(const char *requested)
             track_at = track_count;
         ciel_strlcpy(tracks[track_count++], entry.name, sizeof(tracks[0]));
     }
+    if (dir >= 0)
+        ciel_close(dir);
     track = requested;
     if (track_count && !ciel_path_join(directory, tracks[track_at], current, sizeof(current)))
         track = current;

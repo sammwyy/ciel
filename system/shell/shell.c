@@ -181,7 +181,10 @@ static int run_stage(shell_t *sh, sh_command_t *cmd, stream_t *in,
             stream_free(&redirected_in);
             return 1;
         }
-        stream_write(&redirected_in, fs_data(file), fs_size(file));
+        if (!stream_file(&redirected_in, file, NULL)) {
+            stream_free(&redirected_in);
+            return 1;
+        }
         in = &redirected_in;
     }
 
@@ -199,9 +202,17 @@ static int run_pipeline(shell_t *sh, sh_segment_t *segment, stream_t *out)
     for (int i = 0; i < segment->nstages; i++) {
         sh_command_t *cmd = &segment->stages[i];
         stream_init(&pipe_out);
+        if (i + 1 == segment->nstages && cmd->redirect == SH_REDIR_NONE)
+            pipe_out.putc_fn = out->putc_fn;
 
         /* Errors always go straight to the terminal, never into the pipe. */
         status = run_stage(sh, cmd, &pipe_in, &pipe_out, out);
+        if (pipe_out.failed) {
+            stream_puts(out, "ciel: pipeline buffer exhausted\n");
+            stream_free(&pipe_out);
+            stream_free(&pipe_in);
+            return 1;
+        }
 
         if (cmd->redirect != SH_REDIR_NONE) {
             fs_result_t r = fs_write_path(
@@ -293,10 +304,13 @@ bool shell_complete(shell_t *sh, const char *word, char *out, size_t out_size)
     if (dir_part[0] && fs_resolve(dir, dir_part, &dir) != FS_OK)
         dir = NULL;
 
+    char filename[FS_NAME_MAX];
     if (dir && dir->type == FS_DIR) {
-        for (fs_node_t *c = dir->children; c; c = c->next) {
+        fs_iter_t it = {0};
+        for (fs_node_t *c; (c = fs_next(dir, &it)); ) {
             if (strncmp(c->name, prefix, prefix_len) == 0) {
-                match = c->name;
+                strlcpy(filename, c->name, sizeof(filename));
+                match = filename;
                 matches++;
             }
         }

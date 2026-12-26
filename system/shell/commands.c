@@ -124,7 +124,7 @@ static void format_duration(uint32_t ms, char *buf, size_t size)
 }
 
 /* Human readable size, e.g. "1.4 KiB". */
-static void format_size(size_t bytes, char *buf, size_t size)
+static void format_size(uint64_t bytes, char *buf, size_t size)
 {
     if (bytes < 1024)
         ksnprintf(buf, size, "%u B", (uint32_t)bytes);
@@ -191,7 +191,7 @@ static void ls_long_entry(stream_t *out, const fs_node_t *node)
         ksnprintf(sizebuf, sizeof(sizebuf), "%u items",
                   (uint32_t)fs_child_count(node));
     else
-        ksnprintf(sizebuf, sizeof(sizebuf), "%u B", (uint32_t)node->size);
+        ksnprintf(sizebuf, sizeof(sizebuf), "%llu B", (unsigned long long)node->size);
 
     stream_printf(out, "%c  %10s  %s  %s%s\n",
                   node->type == FS_DIR ? 'd' : '-', sizebuf, stamp, node->name,
@@ -201,7 +201,8 @@ static void ls_long_entry(stream_t *out, const fs_node_t *node)
 static void ls_columns(stream_t *out, const fs_node_t *dir)
 {
     size_t widest = 0;
-    for (fs_node_t *c = dir->children; c; c = c->next) {
+    fs_iter_t it = {0};
+    for (fs_node_t *c; (c = fs_next(dir, &it)); ) {
         size_t len = strlen(c->name) + (c->type == FS_DIR ? 1 : 0);
         if (len > widest)
             widest = len;
@@ -215,7 +216,8 @@ static void ls_columns(stream_t *out, const fs_node_t *dir)
         per_line = 1;
 
     size_t index = 0;
-    for (fs_node_t *c = dir->children; c; c = c->next, index++) {
+    it = (fs_iter_t){0};
+    for (fs_node_t *c; (c = fs_next(dir, &it)); index++) {
         char name[FS_NAME_MAX + 2];
         ksnprintf(name, sizeof(name), "%s%s", c->name,
                   c->type == FS_DIR ? "/" : "");
@@ -266,13 +268,14 @@ static int cmd_ls(shell_t *sh, int argc, char **argv, stream_t *in,
                 stream_printf(out, "%s\n", node->name);
             continue;
         }
+        fs_iter_t it = {0};
         if (long_form) {
             stream_printf(out, "total %u\n",
                           (uint32_t)fs_child_count(node));
-            for (fs_node_t *c = node->children; c; c = c->next)
+            for (fs_node_t *c; (c = fs_next(node, &it)); )
                 ls_long_entry(out, c);
         } else if (one_col) {
-            for (fs_node_t *c = node->children; c; c = c->next)
+            for (fs_node_t *c; (c = fs_next(node, &it)); )
                 stream_printf(out, "%s%s\n", c->name,
                               c->type == FS_DIR ? "/" : "");
         } else {
@@ -285,7 +288,8 @@ static int cmd_ls(shell_t *sh, int argc, char **argv, stream_t *in,
 static void tree_walk(stream_t *out, const fs_node_t *dir, const char *prefix,
                       size_t *dirs, size_t *files)
 {
-    for (fs_node_t *c = dir->children; c; c = c->next) {
+    fs_iter_t it = {0};
+    for (fs_node_t *c; (c = fs_next(dir, &it)); ) {
         bool last = c->next == NULL;
         stream_printf(out, "%s%s%s%s\n", prefix, last ? "`-- " : "|-- ",
                       c->name, c->type == FS_DIR ? "/" : "");
@@ -589,8 +593,12 @@ static int cmd_cat(shell_t *sh, int argc, char **argv, stream_t *in,
             status = 1;
             continue;
         }
-        stream_write(out, fs_data(node), fs_size(node));
-        if (fs_size(node) && fs_data(node)[fs_size(node) - 1] != '\n')
+        char last = 0;
+        if (!stream_file(out, node, &last)) {
+            report(err, "cat", argv[i], FS_ERR_IO);
+            status = 1;
+        }
+        if (fs_size(node) && last != '\n')
             stream_putc(out, '\n');
     }
     return status;
@@ -670,9 +678,14 @@ static int cmd_grep(shell_t *sh, int argc, char **argv, stream_t *in,
                 status = 2;
                 continue;
             }
-            grep_buffer(out, pattern, (const char *)fs_data(node),
-                        fs_size(node), nfiles > 1 ? argv[i] : NULL,
-                        ignore_case, invert, numbers, count_only, &matches);
+            stream_t text;
+            stream_init(&text);
+            if (!stream_file(&text, node, NULL))
+                status = 2;
+            else
+                grep_buffer(out, pattern, text.data, text.size, nfiles > 1 ? argv[i] : NULL,
+                            ignore_case, invert, numbers, count_only, &matches);
+            stream_free(&text);
         }
     }
 
@@ -707,7 +720,11 @@ static bool gather_input(shell_t *sh, int argc, char **argv, int first,
             *status = 1;
             continue;
         }
-        stream_write(collected, fs_data(node), fs_size(node));
+        if (!stream_file(collected, node, NULL)) {
+            report(err, name, argv[i], FS_ERR_IO);
+            *status = 1;
+            return false;
+        }
         any = true;
     }
     return any;

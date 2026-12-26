@@ -104,6 +104,7 @@ typedef struct PACKED {
 
 typedef struct {
     const fs_node_t *file;
+    fs_image_t image;
     unsigned users;
     uintptr_t base;
     uint32_t span;
@@ -314,18 +315,18 @@ static bool load_library(shared_library_t *library, user_space_t *space)
     const fs_node_t *file = library->file;
     const elf_header_t *header;
     if (!library->ready) {
-        if (!cache_readonly(file->data, file->size, library, &header))
+        if (!cache_readonly(library->image.bytes, file->size, library, &header))
             return false;
         klog("[ld  ] cached %s read-only pages\n", file->name);
     } else {
         uint32_t span;
-        if (!valid_image(file->data, file->size, ELF_DYN, &header) ||
-            !shared_segments_valid(file->data, file->size, header, &span) ||
+        if (!valid_image(library->image.bytes, file->size, ELF_DYN, &header) ||
+            !shared_segments_valid(library->image.bytes, file->size, header, &span) ||
             span != library->span)
             return false;
         klog("[ld  ] reused %s read-only pages\n", file->name);
     }
-    const program_header_t *ph = programs(file->data, header);
+    const program_header_t *ph = programs(library->image.bytes, header);
     for (unsigned i = 0; i < header->phnum; i++) {
         if (ph[i].type != ELF_LOAD || !ph[i].memsz)
             continue;
@@ -341,7 +342,7 @@ static bool load_library(shared_library_t *library, user_space_t *space)
         }
         if (ph[i].flags & ELF_WRITE)
             memcpy((void *)(library->base + ph[i].vaddr),
-                   file->data + ph[i].offset, ph[i].filesz);
+                   library->image.bytes + ph[i].offset, ph[i].filesz);
     }
     return true;
 }
@@ -369,6 +370,7 @@ static bool valid_library_name(const char *name)
 static void forget(shared_library_t *library)
 {
     discard_frames(library);
+    fs_image_release(&library->image);
     *library = (shared_library_t){0};
 }
 
@@ -399,7 +401,7 @@ static int library_slot(const char *name, const dynlink_state_t *state)
     fs_node_t *system;
     if (!file && fs_resolve(fs_root(), "/system/lib", &system) == FS_OK)
         file = fs_child(system, name);
-    if (!file || file->type != FS_FILE || !file->data)
+    if (!file || file->type != FS_FILE)
         return -1;
     bool full = true;
     for (unsigned i = 0; i < LIB_LIMIT; i++)
@@ -409,9 +411,12 @@ static int library_slot(const char *name, const dynlink_state_t *state)
             full = false;
     const elf_header_t *header;
     uint32_t span;
-    if (!valid_image(file->data, file->size, ELF_DYN, &header) ||
-        !shared_segments_valid(file->data, file->size, header, &span))
+    fs_image_t image;
+    if (!fs_image_acquire(file, LIB_MAX_SPAN, &image))
         return -1;
+    if (!valid_image(image.bytes, file->size, ELF_DYN, &header) ||
+        !shared_segments_valid(image.bytes, file->size, header, &span))
+        goto fail;
     if (full)
         for (unsigned i = 0; i < LIB_LIMIT; i++)
             if (!libraries[i].users)
@@ -423,7 +428,7 @@ static int library_slot(const char *name, const dynlink_state_t *state)
             do {
                 conflict = false;
                 if (span > LIB_END - base)
-                    return -1;
+                    goto fail;
                 for (unsigned j = 0; j < LIB_LIMIT; j++)
                     if (libraries[j].file &&
                         base < libraries[j].base + libraries[j].span &&
@@ -434,10 +439,13 @@ static int library_slot(const char *name, const dynlink_state_t *state)
                     }
             } while (conflict);
             libraries[i].file = file;
+            libraries[i].image = image;
             libraries[i].base = base;
             libraries[i].span = span;
             return (int)i;
         }
+fail:
+    fs_image_release(&image);
     return -1;
 }
 
@@ -946,9 +954,9 @@ static bool export_symbol(const shared_library_t *library,
     if (filename && strcmp(filename, file->name))
         return false;
     const elf_header_t *header;
-    if (!valid_image(file->data, file->size, ELF_DYN, &header))
+    if (!valid_image(library->image.bytes, file->size, ELF_DYN, &header))
         return false;
-    const program_header_t *ph = programs(file->data, header);
+    const program_header_t *ph = programs(library->image.bytes, header);
     for (unsigned i = 0; i < header->phnum; i++) {
         if (ph[i].type != ELF_DYNAMIC || ph[i].filesz > ph[i].memsz ||
             ph[i].vaddr >= library->span ||
@@ -1293,10 +1301,10 @@ static bool link_library(unsigned slot, user_space_t *space,
     shared_library_t *library = &libraries[slot];
     const fs_node_t *file = library->file;
     const elf_header_t *header;
-    if (!valid_image(file->data, file->size, ELF_DYN, &header))
+    if (!valid_image(library->image.bytes, file->size, ELF_DYN, &header))
         return false;
-    const program_header_t *ph = programs(file->data, header);
-    if (!load_tls(file->data, header, space, slot, state))
+    const program_header_t *ph = programs(library->image.bytes, header);
+    if (!load_tls(library->image.bytes, header, space, slot, state))
         return false;
     const program_header_t *dynamic = NULL;
     for (unsigned i = 0; i < header->phnum; i++)

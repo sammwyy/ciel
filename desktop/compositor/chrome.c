@@ -82,7 +82,8 @@ static uint32_t icon_sample(const custom_icon_t *v, int size, int px, int py)
  * directly from the validated file; no decoded image or user pointer lives
  * across a catalog refresh. */
 typedef struct {
-    const uint8_t *pixels;
+    const fs_node_t *file;
+    uint32_t offset;
     unsigned side, stride, bytes;
 } bundle_icon_t;
 
@@ -91,9 +92,9 @@ static bool bundle_icon(const char *key, bundle_icon_t *icon)
     if (*key != '@')
         return false;
     const fs_node_t *file = catalog_icon(key + 1);
-    if (!file || !file->data || file->size < 54)
+    uint8_t data[54];
+    if (!fs_read_at(file, 0, data, sizeof(data)))
         return false;
-    const uint8_t *data = file->data;
     uint32_t offset, width, height, format, compression, header;
     memcpy(&offset, data + 10, 4);
     memcpy(&header, data + 14, 4);
@@ -108,15 +109,18 @@ static bool bundle_icon(const char *key, bundle_icon_t *icon)
     unsigned bytes = format >> 19, stride = (width * bytes + 3) & ~3u;
     if (stride * height > file->size - offset)
         return false;
-    *icon = (bundle_icon_t){ data + offset, width, stride, bytes };
+    *icon = (bundle_icon_t){ file, offset, width, stride, bytes };
     return true;
 }
 
 static uint32_t sample_bundle(const bundle_icon_t *icon, int size, int x, int y)
 {
-    const uint8_t *p = icon->pixels +
+    uint8_t p[4];
+    uint32_t pos = icon->offset +
         (icon->side - 1 - y * icon->side / size) * icon->stride +
         x * icon->side / size * icon->bytes;
+    if (!fs_read_at(icon->file, pos, p, icon->bytes))
+        return 0;
     return 0xff000000u | (p[2] << 16) | (p[1] << 8) | p[0];
 }
 

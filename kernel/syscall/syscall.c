@@ -131,26 +131,16 @@ static int spawn_user_process(const regs_t *frame)
     return process_spawn(file, process_cwd(), frame->edx, argv);
 }
 
-static int stat_user_path(const regs_t *frame, bool directory_entry)
+static int stat_user_path(const regs_t *frame)
 {
     char path[FS_PATH_MAX];
-    uintptr_t output = directory_entry ? frame->esi : frame->edx;
+    uintptr_t output = frame->edx;
     if (!copy_user_path(frame->ebx, frame->ecx, path) ||
-        !process_user_buffer(output, sizeof(ciel_dirent_t), true) ||
-        (directory_entry && frame->edx > 4096))
+        !process_user_buffer(output, sizeof(ciel_dirent_t), true))
         return -1;
     fs_node_t *node;
     if (fs_resolve(fs_root(), path, &node) != FS_OK)
         return -1;
-    if (directory_entry) {
-        if (node->type != FS_DIR)
-            return -1;
-        node = node->children;
-        for (uint32_t i = 0; i < frame->edx && node; i++)
-            node = node->next;
-        if (!node)
-            return 0;
-    }
     ciel_dirent_t entry = {
         .type = node->type == FS_DIR ? CIEL_DIRENT_DIR : CIEL_DIRENT_FILE,
         .size = fs_size(node),
@@ -188,11 +178,17 @@ void syscall_dispatch(regs_t *frame)
     case CIEL_SYS_GETPID:
         frame->eax = process_current_pid();
         return;
+    case CIEL_SYS_OPENDIR: {
+        char path[FS_PATH_MAX];
+        frame->eax = copy_user_path(frame->ebx, frame->ecx, path) ? process_opendir(path) : -1;
+        return;
+    }
     case CIEL_SYS_READDIR:
-        frame->eax = (uint32_t)stat_user_path(frame, true);
+        frame->eax = process_user_buffer(frame->ecx, sizeof(ciel_dirent_t), true) ?
+            process_readdir(frame->ebx, (ciel_dirent_t *)frame->ecx) : -1;
         return;
     case CIEL_SYS_STAT:
-        frame->eax = (uint32_t)stat_user_path(frame, false);
+        frame->eax = (uint32_t)stat_user_path(frame);
         return;
     case CIEL_SYS_SYSINFO: {
         if (!process_user_buffer(frame->ebx, sizeof(ciel_system_info_t),

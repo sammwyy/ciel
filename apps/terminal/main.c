@@ -60,19 +60,17 @@ static void prompt(void)
 static void list_dir(const char *path)
 {
     ciel_dirent_t entry;
-    for (unsigned i = 0; i < 128; i++) {
-        int result = ciel_readdir(path, i, &entry);
-        if (result == 0)
-            return;
-        if (result < 0) {
-            print("ls: cannot open directory\n");
-            return;
-        }
+    int fd = ciel_opendir(path), result = -1;
+    while (fd >= 0 && (result = ciel_readdir(fd, &entry)) == 1) {
         print(entry.name);
         if (entry.type == CIEL_DIRENT_DIR)
             print("/");
         print("\n");
     }
+    if (fd >= 0)
+        ciel_close(fd);
+    if (result < 0)
+        print("ls: cannot read directory\n");
 }
 
 static void read_file(const char *path)

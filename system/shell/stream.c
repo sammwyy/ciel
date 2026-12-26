@@ -7,9 +7,7 @@
 
 void stream_init(stream_t *s)
 {
-    s->data     = NULL;
-    s->size     = 0;
-    s->capacity = 0;
+    *s = (stream_t){0};
 }
 
 void stream_free(stream_t *s)
@@ -44,13 +42,37 @@ void stream_write(stream_t *s, const void *data, size_t len)
 {
     if (len == 0)
         return;
-    if (!stream_grow(s, s->size + len + 1))
-        return; /* out of memory: output is truncated rather than fatal */
+    if (s->putc_fn) {
+        for (size_t i = 0; i < len; i++)
+            s->putc_fn(((const char *)data)[i]);
+        return;
+    }
+    if (s->failed || len >= 131072 - s->size || !stream_grow(s, s->size + len + 1)) {
+        s->failed = true;
+        return;
+    }
     memcpy(s->data + s->size, data, len);
     s->size += len;
     s->data[s->size] = '\0';
 }
 
+bool stream_file(stream_t *s, fs_node_t *node, char *last)
+{
+    file_t *in;
+    if (file_open(node, 0, &in))
+        return false;
+    char buffer[512];
+    int n;
+    while ((n = file_read(in, buffer, sizeof(buffer))) > 0) {
+        if (last)
+            *last = buffer[n - 1];
+        stream_write(s, buffer, n);
+        if (s->failed)
+            break;
+    }
+    file_close(in);
+    return !n && !s->failed;
+}
 void stream_puts(stream_t *s, const char *text)
 {
     stream_write(s, text, strlen(text));

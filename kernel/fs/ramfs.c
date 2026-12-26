@@ -12,6 +12,7 @@
 
 #include <ciel/fs.h>
 #include <ciel/heap.h>
+#include <ciel/storage.h>
 #include <ciel/string.h>
 
 static fs_node_t *root;
@@ -74,6 +75,15 @@ static fs_node_t *node_alloc(const char *name, fs_type_t type)
 
 static void node_free(fs_node_t *node)
 {
+    mount_t *m = node->vnode.mount;
+    if (m && m->root == node) {
+        if (m->fs && m->fs->unmount)
+            m->fs->unmount(m);
+        block_device_t *disk = m->device->parent ? m->device->parent : m->device;
+        if (!--disk->refs)
+            block_invalidate(disk);
+        kfree(m);
+    }
     if (node->backend_release && node->backend)
         node->backend_release(node->backend);
     if (node->data && !node->data_borrowed) {
@@ -116,11 +126,15 @@ static void node_unlink(fs_node_t *node)
 
 void fs_hold(fs_node_t *node)
 {
+    if (node->vnode.mount)
+        node->vnode.mount->refs++;
     node->refs++;
 }
 
 void fs_drop(fs_node_t *node)
 {
+    if (node->vnode.mount)
+        node->vnode.mount->refs--;
     if (!--node->refs && node->unlinked)
         node_free(node);
 }
@@ -204,7 +218,10 @@ void fs_seal(void)
 
 bool fs_writable(const fs_node_t *node)
 {
-    for (; node; node = node->parent)
+    mount_t *m = node ? node->vnode.mount : NULL;
+    if (m && (!m->writable || m->failed || !storage_online(m)))
+        return false;
+    for (; node && node->vnode.mount == m; node = node->parent)
         if (node->readonly || node->pins)
             return false;
     return true;
@@ -246,14 +263,78 @@ size_t fs_total_bytes(void)
 
 /* Lookup */
 
-fs_node_t *fs_child(const fs_node_t *dir, const char *name)
+fs_node_t *fs_next(const fs_node_t *dir, fs_iter_t *it)
+{
+    if (!dir || dir->type != FS_DIR || it->error)
+        return NULL;
+    mount_t *m = dir->vnode.mount;
+    if (!m) {
+        if (it->pos && it->generation != generation) {
+            it->error = FS_ERR_BUSY;
+            return NULL;
+        }
+        it->generation = generation;
+        fs_node_t *entry = it->pos ? it->previous->next : dir->children;
+        if (!entry) {
+            it->error = FS_ERR_NOENT;
+            return NULL;
+        }
+        it->pos++;
+        return it->previous = entry;
+    }
+    if (!storage_online(m)) {
+        it->error = FS_ERR_REMOVED;
+        return NULL;
+    }
+    memset(&it->entry, 0, sizeof(it->entry));
+    it->entry.vnode.mount = m;
+    it->entry.parent = (fs_node_t *)dir;
+    it->error = m->fs->next(dir, it);
+    return it->error ? NULL : &it->entry;
+}
+
+static bool matches(const fs_node_t *node, const char *name)
+{
+    mount_t *m = node->vnode.mount;
+    if (m && node != m->root && m->fs->fold_case)
+        return !kstrcasecmp(node->name, name) ||
+               (*node->alias && !kstrcasecmp(node->alias, name));
+    return !strcmp(node->name, name);
+}
+
+fs_result_t fs_lookup(const fs_node_t *dir, const char *name, fs_node_t **out)
 {
     if (!dir || dir->type != FS_DIR)
-        return NULL;
+        return FS_ERR_NOTDIR;
+    if (!storage_online(dir->vnode.mount))
+        return FS_ERR_REMOVED;
     for (fs_node_t *c = dir->children; c; c = c->next)
-        if (strcmp(c->name, name) == 0)
-            return c;
-    return NULL;
+        if (matches(c, name)) {
+            *out = c;
+            return FS_OK;
+        }
+    if (!dir->vnode.mount)
+        return FS_ERR_NOENT;
+    fs_iter_t it = {0};
+    for (fs_node_t *c; (c = fs_next(dir, &it)); ) {
+        if (!matches(c, name))
+            continue;
+        fs_node_t *cached = node_alloc(c->name, c->type);
+        if (!cached)
+            return FS_ERR_NOMEM;
+        *cached = *c;
+        cached->next = dir->children;
+        ((fs_node_t *)dir)->children = cached;
+        *out = cached;
+        return FS_OK;
+    }
+    return it.error;
+}
+
+fs_node_t *fs_child(const fs_node_t *dir, const char *name)
+{
+    fs_node_t *node;
+    return fs_lookup(dir, name, &node) == FS_OK ? node : NULL;
 }
 
 size_t fs_child_count(const fs_node_t *dir)
@@ -261,7 +342,8 @@ size_t fs_child_count(const fs_node_t *dir)
     size_t n = 0;
     if (!dir || dir->type != FS_DIR)
         return 0;
-    for (fs_node_t *c = dir->children; c; c = c->next)
+    fs_iter_t it = {0};
+    while (fs_next(dir, &it))
         n++;
     return n;
 }
@@ -318,10 +400,9 @@ fs_result_t fs_resolve(fs_node_t *cwd, const char *path, fs_node_t **out)
         }
         if (node->type != FS_DIR)
             return FS_ERR_NOTDIR;
-        fs_node_t *child = fs_child(node, component);
-        if (!child)
-            return FS_ERR_NOENT;
-        node = child;
+        fs_result_t r = fs_lookup(node, component, &node);
+        if (r != FS_OK)
+            return r;
     }
 
     if (out)
@@ -447,6 +528,35 @@ fs_node_t *fs_mount_new(void)
     return node_alloc("", FS_DIR);
 }
 
+void fs_detach(fs_node_t *node)
+{
+    node_unlink(node);
+    node_free_tree(node);
+}
+
+static void trim(fs_node_t *dir)
+{
+    fs_node_t **p = &dir->children;
+    while (*p) {
+        fs_node_t *c = *p;
+        if (c->children)
+            trim(c);
+        mount_t *m = c->vnode.mount;
+        if (m && c != m->root && !c->refs && !c->pins && !c->children) {
+            *p = c->next;
+            node_free(c);
+        } else {
+            p = &c->next;
+        }
+    }
+}
+
+void fs_reclaim(void)
+{
+    if (root)
+        trim(root);
+}
+
 bool fs_mount_publish(fs_node_t *mount, const char *name)
 {
     fs_node_t *dir = fs_child(root, "volumes");
@@ -471,12 +581,25 @@ static fs_result_t create_at(fs_node_t *cwd, const char *path, fs_type_t type,
         return r;
     if (!fs_writable(dir))
         return FS_ERR_ROFS;
-    if (fs_child(dir, name))
+    fs_node_t *existing;
+    r = fs_lookup(dir, name, &existing);
+    if (r == FS_OK)
         return FS_ERR_EXIST;
+    if (r != FS_ERR_NOENT)
+        return r;
 
     fs_node_t *node = node_alloc(name, type);
     if (!node)
         return FS_ERR_NOMEM;
+    mount_t *m = dir->vnode.mount;
+    if (m) {
+        node->vnode.mount = m;
+        r = m->fs->create ? m->fs->create(dir, node) : FS_ERR_UNSUPPORTED;
+        if (r != FS_OK) {
+            node_free(node);
+            return r;
+        }
+    }
     node_link(dir, node);
     if (out)
         *out = node;
@@ -518,15 +641,12 @@ fs_result_t fs_mkdir_p(fs_node_t *cwd, const char *path, fs_node_t **out)
         if (node->type != FS_DIR)
             return FS_ERR_NOTDIR;
 
-        fs_node_t *child = fs_child(node, component);
-        if (!child) {
-            if (!fs_writable(node))
-                return FS_ERR_ROFS;
-            child = node_alloc(component, FS_DIR);
-            if (!child)
-                return FS_ERR_NOMEM;
-            node_link(node, child);
-        }
+        fs_node_t *child;
+        fs_result_t r = fs_lookup(node, component, &child);
+        if (r == FS_ERR_NOENT)
+            r = fs_mkdir(node, component, &child);
+        if (r != FS_OK)
+            return r;
         node = child;
     }
     if (out)
@@ -559,7 +679,16 @@ fs_result_t fs_remove_node(fs_node_t *node, bool recursive)
         return FS_ERR_ROOT;
     if (!fs_writable(node) || pinned_tree(node))
         return FS_ERR_ROFS;
-    if (node->type == FS_DIR && node->children && !recursive)
+    mount_t *m = node->vnode.mount;
+    if (m) {
+        if (node == m->root || node->refs || (node->type == FS_DIR && node->children && pinned_tree(node)))
+            return FS_ERR_BUSY;
+        if (!m->fs->remove)
+            return FS_ERR_UNSUPPORTED;
+        fs_result_t r = m->fs->remove(node);
+        if (r != FS_OK)
+            return r;
+    } else if (node->type == FS_DIR && node->children && !recursive)
         return FS_ERR_NOTEMPTY;
 
     node_unlink(node);
@@ -593,6 +722,14 @@ fs_result_t fs_rename(fs_node_t *node, const char *new_name)
         return FS_ERR_EXIST;
 
     fs_node_t *dir = node->parent;
+    mount_t *m = node->vnode.mount;
+    if (m) {
+        if (m->root == node || !m->fs->rename)
+            return FS_ERR_UNSUPPORTED;
+        r = m->fs->rename(node, dir, new_name);
+        if (r != FS_OK)
+            return r;
+    }
     node_unlink(node);
     strlcpy(node->name, new_name, sizeof(node->name));
     node_link(dir, node);
@@ -631,12 +768,24 @@ fs_result_t fs_move(fs_node_t *cwd, const char *src, const char *dst)
             return r;
     }
 
+    if (node->vnode.mount != target_dir->vnode.mount)
+        return FS_ERR_CROSSDEV;
     if (!fs_writable(node) || pinned_tree(node) || !fs_writable(target_dir))
         return FS_ERR_ROFS;
     if (fs_is_ancestor(node, target_dir))
         return FS_ERR_LOOP;
 
     fs_node_t *clash = fs_child(target_dir, new_name);
+    mount_t *m = node->vnode.mount;
+    if (m) {
+        if (clash)
+            return FS_ERR_EXIST;
+        if (node == m->root || !m->fs->rename)
+            return FS_ERR_UNSUPPORTED;
+        r = m->fs->rename(node, target_dir, new_name);
+        if (r != FS_OK)
+            return r;
+    }
     if (clash && clash != node) {
         if (clash->type == FS_DIR)
             return FS_ERR_EXIST; /* never silently replace a directory */
@@ -677,43 +826,44 @@ fs_result_t fs_copy_node(fs_node_t *src, fs_node_t *dst_dir,
         fs_remove_node(clash, false);
     }
 
-    fs_node_t *copy = node_alloc(new_name, src->type);
-    if (!copy)
-        return FS_ERR_NOMEM;
-    node_link(dst_dir, copy);
+    fs_node_t *copy;
+    r = create_at(dst_dir, new_name, src->type, &copy);
+    if (r)
+        return r;
 
     if (src->type == FS_FILE) {
         r = FS_OK;
-        if (src->backend) {
-            uint8_t chunk[1024];
-            for (size_t offset = 0; offset < src->size; offset += sizeof(chunk)) {
-                size_t size = src->size - offset;
-                if (size > sizeof(chunk))
-                    size = sizeof(chunk);
-                if (!fs_read_at(src, offset, chunk, size)) {
-                    r = FS_ERR_INVAL;
-                    break;
-                }
-                r = fs_write_at(copy, offset, chunk, size);
-                if (r != FS_OK)
-                    break;
-            }
-        } else if (src->size) {
-            r = src->data ? fs_write(copy, src->data, src->size) :
-                            FS_ERR_INVAL;
+        file_t *in = NULL, *dest = NULL;
+        uint8_t *chunk = kmalloc(1024);
+        r = chunk ? file_open(src, 0, &in) : FS_ERR_NOMEM;
+        if (!r)
+            r = file_open(copy, 1, &dest);
+        while (!r) {
+            int n = file_read(in, chunk, 1024);
+            if (!n)
+                break;
+            if (n < 0 || file_write(dest, chunk, n) != n)
+                r = FS_ERR_IO;
         }
+        file_close(in);
+        file_close(dest);
+        kfree(chunk);
         if (r != FS_OK) {
             fs_remove_node(copy, false);
             return r;
         }
     } else {
-        for (fs_node_t *child = src->children; child; child = child->next) {
+        fs_iter_t it = {0};
+        for (fs_node_t *child; (child = fs_next(src, &it)); ) {
             r = fs_copy_node(child, copy, child->name, true, NULL);
+            it.generation = generation;
             if (r != FS_OK) {
                 fs_remove_node(copy, true);
                 return r;
             }
         }
+        if (it.error != FS_ERR_NOENT)
+            return it.error;
     }
     if (out)
         *out = copy;
@@ -810,6 +960,10 @@ fs_result_t fs_write(fs_node_t *file, const void *data, size_t len)
         return FS_ERR_NOENT;
     if (file->type != FS_FILE)
         return FS_ERR_ISDIR;
+    if (file->vnode.mount) {
+        fs_result_t r = fs_truncate(file, 0);
+        return r == FS_OK ? fs_write_at(file, 0, data, len) : r;
+    }
     if (file->backend)
         return FS_ERR_INVAL;
 
@@ -839,6 +993,8 @@ fs_result_t fs_append(fs_node_t *file, const void *data, size_t len)
         return FS_ERR_NOENT;
     if (file->type != FS_FILE)
         return FS_ERR_ISDIR;
+    if (file->vnode.mount)
+        return fs_write_at(file, file->size, data, len);
     if (file->backend)
         return FS_ERR_INVAL;
     if (len == 0)
@@ -862,6 +1018,11 @@ fs_result_t fs_write_at(fs_node_t *file, uint64_t offset,
 {
     if (!fs_writable(file))
         return FS_ERR_ROFS;
+    if (file && file->vnode.mount) {
+        fs_cursor_t cursor = {0};
+        int n = fs_transfer(file, &cursor, offset, (void *)data, len, true);
+        return n < 0 ? (fs_result_t)-n : (size_t)n == len ? FS_OK : FS_ERR_IO;
+    }
     if (!file || file->type != FS_FILE || file->backend ||
         offset > SIZE_MAX || len > SIZE_MAX - offset)
         return FS_ERR_INVAL;
@@ -903,21 +1064,33 @@ fs_result_t fs_write_path(fs_node_t *cwd, const char *path, const void *data,
 
 const uint8_t *fs_data(const fs_node_t *file)
 {
-    if (!file || file->type != FS_FILE)
-        return NULL;
-    if (!file->data && file->backend && file->size) {
-        fs_node_t *mutable_file = (fs_node_t *)file;
-        uint8_t *loaded = kmalloc(file->size);
-        if (!loaded || !file->read_at(file, 0, loaded, file->size)) {
-            if (loaded)
-                kfree(loaded);
-            return NULL;
+    return file && file->type == FS_FILE ? file->data : NULL;
+}
+
+bool fs_image_acquire(fs_node_t *node, size_t limit, fs_image_t *image)
+{
+    if (!node || node->type != FS_FILE || !node->size || node->size > limit)
+        return false;
+    *image = (fs_image_t){ .node = node, .size = node->size, .bytes = fs_data(node) };
+    if (!image->bytes) {
+        image->owned = kmalloc(image->size);
+        if (!image->owned || !fs_read_at(node, 0, image->owned, image->size)) {
+            kfree(image->owned);
+            return false;
         }
-        mutable_file->data = loaded;
-        mutable_file->capacity = file->size;
-        total_bytes += file->size;
+        image->bytes = image->owned;
     }
-    return file->data;
+    fs_hold(node);
+    node->pins++;
+    return true;
+}
+
+void fs_image_release(fs_image_t *image)
+{
+    image->node->pins--;
+    fs_drop(image->node);
+    kfree(image->owned);
+    *image = (fs_image_t){0};
 }
 
 bool fs_read_at(const fs_node_t *file, uint64_t offset, void *buffer,
@@ -928,6 +1101,11 @@ bool fs_read_at(const fs_node_t *file, uint64_t offset, void *buffer,
         return false;
     if (!length)
         return true;
+    if (file->vnode.mount) {
+        fs_cursor_t cursor = {0};
+        int n = fs_transfer((fs_node_t *)file, &cursor, offset, buffer, length, false);
+        return n >= 0 && (size_t)n == length;
+    }
     if (file->data) {
         memcpy(buffer, file->data + offset, length);
         return true;
@@ -947,7 +1125,51 @@ uint64_t fs_size_recursive(const fs_node_t *node)
     if (node->type == FS_FILE)
         return node->size;
     uint64_t total = 0;
-    for (fs_node_t *c = node->children; c; c = c->next)
+    fs_iter_t it = {0};
+    for (fs_node_t *c; (c = fs_next(node, &it)); )
         total += fs_size_recursive(c);
     return total;
+}
+
+fs_result_t fs_truncate(fs_node_t *node, uint64_t size)
+{
+    if (!node || node->type != FS_FILE)
+        return FS_ERR_INVAL;
+    if (!fs_writable(node))
+        return FS_ERR_ROFS;
+    mount_t *m = node->vnode.mount;
+    if (m)
+        return m->fs->truncate ? m->fs->truncate(node, size) : FS_ERR_UNSUPPORTED;
+    if (size > SIZE_MAX)
+        return FS_ERR_NOMEM;
+    if (size > node->size)
+        return fs_write_at(node, size - 1, "", 1);
+    node->size = size;
+    node->revision = ++generation;
+    return FS_OK;
+}
+
+int fs_transfer(fs_node_t *node, fs_cursor_t *cursor, uint64_t offset,
+                void *buffer, size_t size, bool write)
+{
+    if (!node || node->type != FS_FILE || size > INT32_MAX ||
+        (size && !buffer) || offset + size < offset)
+        return -FS_ERR_INVAL;
+    if (!size)
+        return 0;
+    mount_t *m = node->vnode.mount;
+    if (!storage_online(m))
+        return -FS_ERR_REMOVED;
+    if (write && !fs_writable(node))
+        return -FS_ERR_ROFS;
+    if (!m) {
+        if (!write)
+            return fs_read_at(node, offset, buffer, size) ? (int)size : -FS_ERR_IO;
+        fs_result_t r = fs_write_at(node, offset, buffer, size);
+        return r ? -(int)r : (int)size;
+    }
+    int n = m->fs->transfer(node, cursor, offset, buffer, size, write);
+    if (write && n > 0)
+        node->revision = ++generation;
+    return n;
 }

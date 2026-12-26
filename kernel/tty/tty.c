@@ -22,6 +22,7 @@ static bool tty_execute(shell_t *sh, const char *line)
 {
     stream_t out;
     stream_init(&out);
+    out.putc_fn = vga_text_putc;
     shell_execute(sh, line, &out);
     vga_text_write(stream_text(&out));
     stream_free(&out);

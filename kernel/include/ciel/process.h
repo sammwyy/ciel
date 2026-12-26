@@ -67,6 +67,8 @@ int process_file_read(int fd, void *buffer, size_t length);
 int64_t process_file_seek(int fd, uint64_t offset);
 int process_file_write(int fd, const void *buffer, size_t length);
 int process_file_close(int fd);
+int process_opendir(const char *path);
+int process_readdir(int fd, ciel_dirent_t *entry);
 int process_file_mkdir(const char *path);
 int process_file_unlink(const char *path);
 int process_file_transfer(const char *source, const char *destination,

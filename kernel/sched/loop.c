@@ -18,6 +18,7 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     thread_run(8);
     process_schedule();
     fs_io_poll();
+    fs_reclaim();
     ktimer_poll(4);
     return ui_tick && ui_tick(context);
 }

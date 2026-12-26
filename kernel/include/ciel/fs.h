@@ -39,6 +39,16 @@ typedef enum {
 } fs_result_t;
 
 typedef struct fs_node fs_node_t;
+typedef struct fs_node dentry_t;
+typedef struct mount mount_t;
+typedef struct filesystem filesystem_t;
+typedef struct {
+    mount_t *mount;
+    uint64_t id;
+} vnode_t;
+typedef struct {
+    uint32_t index, cluster, checkpoint, span;
+} fs_cursor_t;
 typedef bool (*fs_read_at_fn)(const fs_node_t *node, uint64_t offset,
                               void *buffer, size_t length);
 typedef void (*fs_backend_release_fn)(void *backend);
@@ -46,6 +56,9 @@ typedef struct fs_io_request fs_io_request_t;
 typedef void (*fs_io_complete_fn)(fs_io_request_t *request, void *arg);
 
 struct fs_node {
+    vnode_t vnode;
+    uint64_t location; /* directory record, not file identity */
+    char alias[13];
     char            name[FS_NAME_MAX];
     fs_type_t       type;
     struct fs_node *parent;
@@ -67,11 +80,31 @@ struct fs_node {
     fs_backend_release_fn backend_release;
 };
 
+typedef struct {
+    uint64_t pos;
+    fs_cursor_t cursor;
+    fs_node_t entry;
+    fs_node_t *previous;
+    uint32_t generation;
+    fs_result_t error;
+} fs_iter_t;
+
+/* Disk entries are borrowed until the next iteration. Lookup results
+ * survive the current BSP dispatch; retain anything held across ticks. */
+fs_node_t *fs_next(const fs_node_t *dir, fs_iter_t *it);
+fs_result_t fs_lookup(const fs_node_t *dir, const char *name, fs_node_t **out);
+void fs_reclaim(void);
+void fs_detach(fs_node_t *node);
+int fs_transfer(fs_node_t *node, fs_cursor_t *cursor, uint64_t offset,
+                void *buffer, size_t size, bool write);
+fs_result_t fs_truncate(fs_node_t *node, uint64_t size);
+
 typedef struct file {
     fs_node_t *node;
     uint64_t offset;
     uint32_t flags, refs;
-    void *private_data;
+    fs_cursor_t cursor;
+    fs_iter_t *directory;
 } file_t;
 
 void fs_hold(fs_node_t *node);
@@ -82,6 +115,7 @@ void file_close(file_t *file);
 int file_read(file_t *file, void *data, size_t size);
 int file_write(file_t *file, const void *data, size_t size);
 int64_t file_seek(file_t *file, uint64_t offset);
+fs_result_t file_opendir(fs_node_t *node, file_t **out);
 
 /* Millisecond clock used for modification times; supplied by the kernel
  * (arch timer) and by the host test harness. */
@@ -140,6 +174,14 @@ fs_result_t fs_append(fs_node_t *file, const void *data, size_t len);
 fs_result_t fs_write_path(fs_node_t *cwd, const char *path, const void *data,
                           size_t len, bool append);
 const uint8_t *fs_data(const fs_node_t *file);
+typedef struct {
+    fs_node_t *node;
+    const uint8_t *bytes;
+    size_t size;
+    void *owned;
+} fs_image_t;
+bool fs_image_acquire(fs_node_t *node, size_t limit, fs_image_t *image);
+void fs_image_release(fs_image_t *image);
 bool fs_read_at(const fs_node_t *file, uint64_t offset, void *buffer,
                 size_t length);
 fs_io_request_t *fs_read_async(fs_node_t *file, uint64_t offset, size_t size,

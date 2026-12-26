@@ -450,6 +450,30 @@ static file_t *descriptor(int fd)
            running->files[fd] : NULL;
 }
 
+int process_opendir(const char *path)
+{
+    fs_node_t *dir;
+    if (!running || fs_resolve(fs_root(), path, &dir))
+        return -1;
+    for (int i = 3; i < (int)ARRAY_SIZE(running->files); i++)
+        if (!running->files[i])
+            return file_opendir(dir, &running->files[i]) ? -1 : i;
+    return -1;
+}
+
+int process_readdir(int fd, ciel_dirent_t *entry)
+{
+    file_t *file = descriptor(fd);
+    if (!file || !file->directory)
+        return -1;
+    fs_node_t *node = fs_next(file->node, file->directory);
+    if (!node)
+        return file->directory->error == FS_ERR_NOENT ? 0 : -1;
+    *entry = (ciel_dirent_t){ .type = node->type, .size = fs_size(node) };
+    strlcpy(entry->name, node->name, sizeof(entry->name));
+    return 1;
+}
+
 int process_file_read(int fd, void *buffer, size_t length)
 {
     return file_read(descriptor(fd), buffer, length);
@@ -563,8 +587,12 @@ static void release_process(process_t *p)
     user_space_destroy(&p->space);
     dynlink_release(&p->libraries);
     kfree(p->cwd);
-    if (p->bundle)
+    if (p->libraries.private_lib)
+        fs_drop(p->libraries.private_lib);
+    if (p->bundle) {
         p->bundle->pins--;
+        fs_drop(p->bundle);
+    }
     pmm_free_contig(p->kernel_stack, PROCESS_KERNEL_STACK_FRAMES);
     p->kernel_stack = NULL;
 }
@@ -634,10 +662,13 @@ static int spawn_image(fs_node_t *file, const void *image, const char *cwd, int 
         strlcpy(p->app_id, app->id, sizeof(p->app_id));
         fs_resolve(fs_root(), app->bundle, &p->bundle);
         p->bundle->pins++;
+        fs_hold(p->bundle);
         p->libraries.private_lib = fs_child(p->bundle, "lib");
     } else if (file->parent == fs_child(fs_root(), "tests") && file->parent->readonly) {
         p->libraries.private_lib = fs_child(file->parent, "lib");
     }
+    if (p->libraries.private_lib)
+        fs_hold(p->libraries.private_lib);
     bool tls_interrupts = irq_save();
     user_space_activate(&p->space);
     *(uint32_t *)USER_TLS_TOP = USER_TLS_TOP;
@@ -682,13 +713,11 @@ int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const 
         argc < 1 || argc > 16 || !argv || thread_current() ||
         lapic_id() != smp_bsp_apic_id())
         return -1;
-    if (file->data)
-        return spawn_image(file, file->data, cwd, argc, argv);
-    void *image = kmalloc(file->size);
-    int pid = -1;
-    if (image && fs_read_at(file, 0, image, file->size))
-        pid = spawn_image(file, image, cwd, argc, argv);
-    kfree(image);
+    fs_image_t image;
+    if (!fs_image_acquire(file, ELF_USER_MAX_SIZE, &image))
+        return -1;
+    int pid = spawn_image(file, image.bytes, cwd, argc, argv);
+    fs_image_release(&image);
     return pid;
 }
 

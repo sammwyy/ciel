@@ -69,13 +69,14 @@ static bool member(fs_node_t *dir, const char *base, const char *path, bool elf)
 static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
 {
     fs_node_t *m = fs_child(dir, "manifest");
-    if (!m || m->type != FS_FILE || !m->data || !m->size || m->size > 4096)
+    if (!m || m->type != FS_FILE || !m->size || m->size > 4096)
         return 0;
     size_t len = strlen(base) + strlen(dir->name) + 2;
     char *text = app->storage = kmalloc(m->size + 1 + len);
     if (!text)
         return -1;
-    memcpy(text, m->data, m->size);
+    if (!fs_read_at(m, 0, text, m->size))
+        return false;
     text[m->size] = 0;
     char *bundle = text + m->size + 1;
     ksnprintf(bundle, len, "%s/%s", base, dir->name);
@@ -192,10 +193,15 @@ bool catalog_refresh(void)
         fs_node_t *root;
         if (fs_resolve(fs_root(), roots[r], &root) != FS_OK)
             continue;
-        for (fs_node_t *d = root->children; d; d = d->next) {
+        fs_iter_t it = {0};
+        for (fs_node_t *item; (item = fs_next(root, &it)); ) {
+            fs_node_t *d = item;
             size_t n = strlen(d->name);
             if (d->type != FS_DIR || n <= 4 || strcmp(d->name + n - 4, ".app"))
                 continue;
+            d = fs_child(root, item->name);
+            if (!d)
+                goto fail;
             app_entry_t app = { .personal = r != 0 };
             int result = parse(&app, d, roots[r]);
             if (result <= 0) {
@@ -226,6 +232,8 @@ bool catalog_refresh(void)
             }
             next[used++] = app;
         }
+        if (it.error != FS_ERR_NOENT)
+            goto fail;
     }
     for (size_t i = 0; i < count; i++)
         dispose(&entries[i]);

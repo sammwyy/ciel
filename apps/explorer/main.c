@@ -24,6 +24,8 @@ static bool show_hidden;
 static ciel_dirent_t entries[MAX_ENTRIES];
 static char preview_lines[MAX_PREVIEW_LINES][64];
 static unsigned count, selected, scroll, preview_count;
+static unsigned page;
+static bool more;
 static int preview;
 static char preview_path[PATH_CAP];
 static ciel_dirent_t home_dirs[8];
@@ -127,6 +129,7 @@ static void navigate(const char *path, bool remember)
         history_at = history_count - 1;
     }
     ciel_strlcpy(cwd, path, sizeof(cwd));
+    page = 0;
     selected = scroll = preview = 0;
     notice[0] = '\0';
     refresh();
@@ -136,29 +139,49 @@ static void refresh(void)
 {
     last_click = MAX_ENTRIES;
     count = 0;
-    for (unsigned index = 0; index < 128 && count < MAX_ENTRIES; index++) {
+    more = false;
+    int fd = ciel_opendir(cwd);
+    unsigned skip = page * MAX_ENTRIES;
+    while (fd >= 0) {
         ciel_dirent_t entry;
-        if (ciel_readdir(cwd, index, &entry) != 1)
+        if (ciel_readdir(fd, &entry) != 1)
             break;
-        if (show_hidden || entry.name[0] != '.')
-            entries[count++] = entry;
+        if (!show_hidden && entry.name[0] == '.')
+            continue;
+        if (skip) {
+            skip--;
+            continue;
+        }
+        if (count == MAX_ENTRIES) {
+            more = true;
+            break;
+        }
+        entries[count++] = entry;
     }
+    if (fd >= 0)
+        ciel_close(fd);
     if (selected >= count)
         selected = count ? count - 1 : 0;
     home_count = 0;
-    for (unsigned i = 0; home_count < 8; i++) {
+    fd = ciel_opendir(home);
+    while (fd >= 0 && home_count < 8) {
         ciel_dirent_t entry;
-        if (ciel_readdir(home, i, &entry) != 1)
+        if (ciel_readdir(fd, &entry) != 1)
             break;
         if (entry.type == CIEL_DIRENT_DIR && entry.name[0] != '.')
             home_dirs[home_count++] = entry;
     }
+    if (fd >= 0)
+        ciel_close(fd);
     mount_count = 0;
     ciel_dirent_t volume;
-    while (mount_count < 8 && ciel_readdir(volumes, mount_count, &volume) == 1) {
+    fd = ciel_opendir(volumes);
+    while (fd >= 0 && mount_count < 8 && ciel_readdir(fd, &volume) == 1) {
         ciel_strlcpy(mounts[mount_count], volume.name, sizeof(mounts[0]));
         mount_count++;
     }
+    if (fd >= 0)
+        ciel_close(fd);
     ui.dirty = true;
 }
 
@@ -385,8 +408,9 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         if (dir)
             ciel_strlcpy(detail, bundle ? "application" : "folder", sizeof(detail));
         else {
-            ciel_u32(detail, entries[index].size);
-            ciel_strlcpy(detail + strlen(detail), " B",
+            bool large = entries[index].size > 0xffffffffu;
+            ciel_u32(detail, large ? entries[index].size >> 30 : entries[index].size);
+            ciel_strlcpy(detail + strlen(detail), large ? " GiB" : " B",
                           sizeof(detail) - strlen(detail));
         }
         if (list_w >= 280)
@@ -819,7 +843,17 @@ int main(int argc, char **argv)
             } else if (event.ch == 'r' || event.ch == 'R') {
                 on_action(&ui, ACTION_REFRESH, NULL);
             } else {
-                if (!preview && event.code == CIEL_KEY_UP && selected)
+                if (!preview && more && selected + 1 == count &&
+                    (event.code == CIEL_KEY_DOWN || event.code == CIEL_KEY_PAGEDOWN)) {
+                    page++;
+                    selected = scroll = 0;
+                    refresh();
+                } else if (!preview && page && !selected &&
+                           (event.code == CIEL_KEY_UP || event.code == CIEL_KEY_PAGEUP)) {
+                    page--;
+                    selected = MAX_ENTRIES - 1;
+                    refresh();
+                } else if (!preview && event.code == CIEL_KEY_UP && selected)
                     selected--;
                 else if (!preview && event.code == CIEL_KEY_DOWN &&
                          selected + 1 < count)

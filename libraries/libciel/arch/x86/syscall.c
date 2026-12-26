@@ -161,13 +161,14 @@ int ciel_getpid(void)
     return invoke(CIEL_SYS_GETPID, 0, 0, 0);
 }
 
-int ciel_readdir(const char *path, unsigned index, ciel_dirent_t *entry)
+int ciel_opendir(const char *path)
 {
-    unsigned length = path_length(path);
-    if (!length)
-        return -1;
-    return invoke4(CIEL_SYS_READDIR, (unsigned)path, length, index,
-                   (unsigned)entry);
+    return invoke(CIEL_SYS_OPENDIR, (unsigned)path, path_length(path), 0);
+}
+
+int ciel_readdir(int fd, ciel_dirent_t *entry)
+{
+    return invoke(CIEL_SYS_READDIR, fd, (unsigned)entry, 0);
 }
 
 int ciel_stat(const char *path, ciel_dirent_t *entry)

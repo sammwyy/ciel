@@ -1,30 +1,162 @@
-/* Generic validation wrappers for sector-addressable block devices. */
-
 #include <ciel/block.h>
-#ifndef CIEL_HOST
-#include <ciel/thread.h>
-#endif
+#include <ciel/heap.h>
+#include <ciel/string.h>
+
+/* The BSP serializes cache mutations. Only clean sectors are cached, keyed
+ * by physical device and absolute LBA (including access via partitions). */
+static struct {
+    block_device_t *disk;
+    uint64_t lba;
+    uint8_t *bytes;
+    unsigned size;
+} cache[8];
+static unsigned hand;
+
+static block_device_t *translate(block_device_t *d, uint64_t *lba, uint32_t n, bool write)
+{
+    while (d && !d->removed && (!write || !d->read_only) &&
+           (d->sector_size == 512 || d->sector_size == 4096) &&
+           n && n <= SIZE_MAX / d->sector_size && *lba < d->sector_count &&
+           n <= d->sector_count - *lba) {
+        if (!d->parent)
+            return d;
+        if (d->sector_size != d->parent->sector_size ||
+            d->start_lba > d->parent->sector_count ||
+            d->sector_count > d->parent->sector_count - d->start_lba)
+            return NULL;
+        *lba += d->start_lba;
+        d = d->parent;
+    }
+    return NULL;
+}
+
+void block_invalidate(block_device_t *d)
+{
+    while (d && d->parent)
+        d = d->parent;
+    for (unsigned i = 0; i < 8; i++)
+        if (!d || cache[i].disk == d) {
+            kfree(cache[i].bytes);
+            memset(&cache[i], 0, sizeof(cache[i]));
+        }
+}
+
+void block_remove(block_device_t *d)
+{
+    d->removed = true;
+    block_invalidate(d);
+}
+
+static uint8_t *sector(block_device_t *disk, uint64_t lba)
+{
+    for (unsigned i = 0; i < 8; i++)
+        if (cache[i].disk == disk && cache[i].lba == lba)
+            return cache[i].bytes;
+    unsigned i = hand++ % 8;
+    cache[i].disk = NULL;
+    if (cache[i].size < disk->sector_size) {
+        void *p = krealloc(cache[i].bytes, disk->sector_size);
+        if (!p)
+            return NULL;
+        cache[i].bytes = p;
+        cache[i].size = disk->sector_size;
+    }
+    if (!disk->read || !disk->read(disk, lba, cache[i].bytes, 1) || disk->removed)
+        return NULL;
+    cache[i].disk = disk;
+    cache[i].lba = lba;
+    return cache[i].bytes;
+}
 
 bool block_read(block_device_t *device, uint64_t lba, void *buffer,
                 uint32_t sectors)
 {
-    bool ok = device && device->read &&
-              device->sector_size == BLOCK_SECTOR_SIZE &&
-              device->read(device, lba, buffer, sectors);
-#ifndef CIEL_HOST
-    thread_yield();
-#endif
-    return ok;
+    block_device_t *d = translate(device, &lba, sectors, false);
+    if (!d || !buffer || !d->read || d->busy)
+        return false;
+    d->busy = true;
+    bool ok;
+    if (sectors == 1) {
+        uint8_t *p = sector(d, lba);
+        ok = p != NULL;
+        if (ok)
+            memcpy(buffer, p, d->sector_size);
+    } else {
+        ok = d->read(d, lba, buffer, sectors);
+    }
+    d->busy = false;
+    return ok && !d->removed;
 }
 
 bool block_write(block_device_t *device, uint64_t lba, const void *buffer,
                  uint32_t sectors)
 {
-    bool ok = device && !device->read_only && device->write &&
-              device->sector_size == BLOCK_SECTOR_SIZE &&
-              device->write(device, lba, buffer, sectors);
-#ifndef CIEL_HOST
-    thread_yield();
-#endif
-    return ok;
+    block_device_t *d = translate(device, &lba, sectors, true);
+    if (!d || !buffer || !d->write || d->busy)
+        return false;
+    d->busy = true;
+    bool ok = d->write(d, lba, buffer, sectors);
+    for (unsigned i = 0; i < 8; i++)
+        if (cache[i].disk == d && cache[i].lba >= lba && cache[i].lba - lba < sectors)
+            cache[i].disk = NULL;
+    d->busy = false;
+    return ok && !d->removed;
+}
+
+static bool bytes_io(block_device_t *dev, uint64_t off, void *buf, size_t len, bool write)
+{
+    if (!dev || !dev->sector_size || !buf || off + len < off)
+        return false;
+    unsigned width = dev->sector_size;
+    if (len && (off + len - 1) / width >= dev->sector_count)
+        return false;
+    while (len) {
+        uint64_t lba = off / width;
+        unsigned start = off % width, n = width - start;
+        if (n > len)
+            n = len;
+        block_device_t *d = translate(dev, &lba, 1, write);
+        if (!d || d->busy || (write && !d->write))
+            return false;
+        d->busy = true;
+        uint8_t *p = sector(d, lba);
+        bool ok = p != NULL;
+        if (p && write) {
+            memcpy(p + start, buf, n);
+            ok = d->write(d, lba, p, 1);
+        } else if (p) {
+            memcpy(buf, p + start, n);
+        }
+        d->busy = false;
+        if (!ok || d->removed) {
+            block_invalidate(d);
+            return false;
+        }
+        off += n;
+        buf = (uint8_t *)buf + n;
+        len -= n;
+    }
+    return true;
+}
+
+bool block_bytes(block_device_t *d, uint64_t off, void *buf, size_t len)
+{
+    return bytes_io(d, off, buf, len, false);
+}
+
+bool block_store(block_device_t *d, uint64_t off, const void *buf, size_t len)
+{
+    return bytes_io(d, off, (void *)buf, len, true);
+}
+
+bool block_flush(block_device_t *device)
+{
+    uint64_t lba = 0;
+    block_device_t *d = translate(device, &lba, 1, false);
+    if (!d || d->busy || !d->flush)
+        return false;
+    d->busy = true;
+    bool ok = d->flush(d);
+    d->busy = false;
+    return ok && !d->removed;
 }

@@ -23,13 +23,23 @@ struct block_device {
     block_read_fn  read;
     block_write_fn write;
     block_device_t *parent;
-    uint32_t        start_lba;
+    uint64_t        start_lba;
     uint32_t        disk_signature;
+    unsigned refs;
+    bool removed, busy;
+    bool (*flush)(block_device_t *);
+    uint8_t guid[16];
+    char partition_name[64];
 };
 
 bool block_read(block_device_t *device, uint64_t lba, void *buffer,
                 uint32_t sectors);
 bool block_write(block_device_t *device, uint64_t lba, const void *buffer,
                  uint32_t sectors);
+bool block_bytes(block_device_t *device, uint64_t offset, void *buffer, size_t size);
+bool block_store(block_device_t *device, uint64_t offset, const void *buffer, size_t size);
+bool block_flush(block_device_t *device);
+void block_invalidate(block_device_t *device);
+void block_remove(block_device_t *device);
 
 #endif /* CIEL_BLOCK_H */

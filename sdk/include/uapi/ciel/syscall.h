@@ -68,6 +68,7 @@
 /* Same arguments as spawn, with a permanent app ID instead of a path. */
 #define CIEL_SYS_APP_LAUNCH 55u
 #define CIEL_SYS_CHDIR 56u
+#define CIEL_SYS_OPENDIR 57u
 
 #define CIEL_CLIPBOARD_MAX 2048u
 #define CIEL_CLIPBOARD_TEXT 1u

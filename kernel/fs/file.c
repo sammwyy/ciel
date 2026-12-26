@@ -2,6 +2,7 @@
  * owns one node reference regardless of the number of descriptor aliases. */
 #include <ciel/fs.h>
 #include <ciel/heap.h>
+#include <ciel/storage.h>
 #include <uapi/ciel/syscall.h>
 
 fs_result_t file_open(fs_node_t *node, unsigned flags, file_t **out)
@@ -19,7 +20,7 @@ fs_result_t file_open(fs_node_t *node, unsigned flags, file_t **out)
     if (!file)
         return FS_ERR_NOMEM;
     if (flags & CIEL_O_TRUNC) {
-        fs_result_t result = fs_write(node, NULL, 0);
+        fs_result_t result = fs_truncate(node, 0);
         if (result != FS_OK) {
             kfree(file);
             return result;
@@ -29,6 +30,22 @@ fs_result_t file_open(fs_node_t *node, unsigned flags, file_t **out)
     file->refs = 1;
     file->flags = flags;
     file->node = node;
+    *out = file;
+    return FS_OK;
+}
+
+fs_result_t file_opendir(fs_node_t *node, file_t **out)
+{
+    if (!node || node->type != FS_DIR)
+        return FS_ERR_NOTDIR;
+    file_t *file = kcalloc(1, sizeof(*file));
+    if (!file || !(file->directory = kcalloc(1, sizeof(fs_iter_t)))) {
+        kfree(file);
+        return FS_ERR_NOMEM;
+    }
+    fs_hold(node);
+    file->node = node;
+    file->refs = 1;
     *out = file;
     return FS_OK;
 }
@@ -46,13 +63,13 @@ void file_close(file_t *file)
     if (!file || --file->refs)
         return;
     fs_drop(file->node);
-    kfree(file->private_data);
+    kfree(file->directory);
     kfree(file);
 }
 
 int64_t file_seek(file_t *file, uint64_t offset)
 {
-    if (!file || offset > 0x7fffffffffffffffULL)
+    if (!file || file->directory || offset > 0x7fffffffffffffffULL)
         return -1;
     file->offset = offset;
     return (int64_t)offset;
@@ -60,17 +77,18 @@ int64_t file_seek(file_t *file, uint64_t offset)
 
 int file_read(file_t *file, void *data, size_t size)
 {
-    if (!file || (file->flags & 3) == CIEL_O_WRONLY || size > INT32_MAX)
+    if (!file || file->directory || (file->flags & 3) == CIEL_O_WRONLY || size > INT32_MAX ||
+        !storage_online(file->node->vnode.mount))
         return -1;
     uint64_t end = fs_size(file->node);
     if (file->offset >= end || !size)
         return 0;
     if (size > end - file->offset)
         size = end - file->offset;
-    if (!fs_read_at(file->node, file->offset, data, size))
-        return -1;
-    file->offset += size;
-    return (int)size;
+    int n = fs_transfer(file->node, &file->cursor, file->offset, data, size, false);
+    if (n > 0)
+        file->offset += n;
+    return n;
 }
 
 int file_write(file_t *file, const void *data, size_t size)
@@ -78,9 +96,10 @@ int file_write(file_t *file, const void *data, size_t size)
     if (!file || !(file->flags & 3) || size > INT32_MAX)
         return -1;
     uint64_t pos = file->flags & CIEL_O_APPEND ? fs_size(file->node) : file->offset;
-    if (pos > 0x7fffffffffffffffULL - size ||
-        fs_write_at(file->node, pos, data, size) != FS_OK)
+    if (pos > 0x7fffffffffffffffULL - size)
         return -1;
-    file->offset = pos + size;
-    return (int)size;
+    int n = fs_transfer(file->node, &file->cursor, pos, (void *)data, size, true);
+    if (n > 0)
+        file->offset = pos + n;
+    return n;
 }

@@ -338,7 +338,85 @@ static void test_volumes(void)
     char value;
     CHECK(fs_read_at(first, 0, &value, 1) && value == 'a');
     CHECK(fs_read_at(second, 0, &value, 1) && value == 'b');
+    file_t *open;
+    CHECK(file_open(first, 0, &open) == FS_OK);
+    fs_hold(second);
+    mount_t *mount = first->vnode.mount;
+    fs_reclaim();
+    CHECK(storage_unmount(mount) == FS_ERR_BUSY);
+    CHECK(file_read(open, &value, 1) == 1 && value == 'a');
+    block_remove(&a);
+    CHECK(file_seek(open, 0) == 0 && file_read(open, &value, 1) < 0);
+    file_close(open);
+    CHECK(storage_unmount(mount) == FS_OK && !a.refs);
+    CHECK(fs_read_at(second, 0, &value, 1) && value == 'b');
+    fs_drop(second);
     CHECK(fs_remove_node(dir, true) == FS_ERR_ROFS);
+    fs_shutdown();
+}
+
+/* A generated FAT32 disk with no resident file payload or directory tree. */
+static bool generated_read(block_device_t *d, uint64_t lba, void *out, uint32_t count)
+{
+    if (count != 1)
+        return false;
+    uint8_t *b = out;
+    memset(b, 0, 512);
+    if (lba == 0) {
+        b[12] = 2;
+        b[13] = b[14] = b[16] = 1;
+        b[34] = 2;
+        b[37] = 4;
+        b[44] = 2;
+        b[510] = 0x55;
+        b[511] = 0xaa;
+    } else if (lba <= 1024) {
+        for (unsigned i = 0; i < 128; i++) {
+            uint32_t cluster = (lba - 1) * 128 + i;
+            uint32_t next = cluster == 257 ? 0xfffffff : cluster + 1;
+            memcpy(b + i * 4, &next, 4);
+        }
+    } else if (lba < 1281) {
+        for (unsigned i = 0; i < 16; i++) {
+            unsigned index = (lba - 1025) * 16 + i;
+            uint8_t *e = b + i * 32;
+            snprintf((char *)e, 12, "%08uBIN", index);
+            if (!index) {
+                e[26] = 2;
+                e[27] = 1;
+                e[31] = 1;
+            }
+        }
+    } else {
+        memset(b, (uint8_t)(lba - 1281), 512);
+    }
+    return true;
+}
+
+static void test_lazy_io(void)
+{
+    SUITE("stream a 16 MiB FAT32 file with two independent cursors");
+    fs_init();
+    block_device_t dev = { .sector_size = 512, .sector_count = 131072,
+                           .read = generated_read };
+    size_t nodes = fs_node_count();
+    mount_t *mount;
+    CHECK(storage_probe(&dev, false, &mount) == FS_OK);
+    CHECK(fs_child_count(mount->root) == 4096 && fs_node_count() == nodes + 1);
+    fs_node_t *n = fs_child(mount->root, "00000000.bin");
+    file_t *a, *b;
+    CHECK(file_open(n, 0, &a) == FS_OK && file_open(n, 0, &b) == FS_OK);
+    file_t *shared = file_share(a);
+    uint8_t bytes[512];
+    bool ok = true;
+    for (unsigned i = 0; i < 32768; i++)
+        if (file_read(i & 1 ? a : shared, bytes, 512) != 512 || bytes[0] != (uint8_t)i)
+            ok = false;
+    CHECK(ok && file_read(a, bytes, 1) == 0 && file_read(b, bytes, 1) == 1 && !bytes[0]);
+    CHECK(fs_node_count() == nodes + 2 && !fs_data(n));
+    file_close(shared);
+    file_close(a);
+    file_close(b);
     fs_shutdown();
 }
 
@@ -957,6 +1035,7 @@ int main(void)
     test_fs_basics();
     test_fs_mutation();
     test_volumes();
+    test_lazy_io();
     test_tar_memory();
     test_catalog();
     test_parser();
