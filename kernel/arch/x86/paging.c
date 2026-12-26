@@ -52,6 +52,28 @@ void paging_init(void)
     paging_activate();
 }
 
+/* Boot-only, before creating any user page directories. Split only the
+ * identity regions containing module text and immutable data. */
+bool paging_module_permissions(uintptr_t page, bool writable)
+{
+    unsigned index = page >> 22;
+    uint32_t pde = page_directory[index];
+    if (pde & PDE_PAGE_SIZE) {
+        if (writable)
+            return true;
+        uint32_t *table = pmm_alloc_frame();
+        if (!table)
+            return false;
+        for (unsigned i = 0; i < 1024; i++)
+            table[i] = (index << 22) | (i << 12) | PDE_PRESENT | PDE_WRITABLE;
+        page_directory[index] = (uintptr_t)table | PDE_PRESENT | PDE_WRITABLE;
+    }
+    uint32_t *table = (void *)(page_directory[index] & ~4095u);
+    table[(page >> 12) & 1023] = page | PDE_PRESENT | (writable ? PDE_WRITABLE : 0);
+    __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
+    return true;
+}
+
 bool user_space_init(user_space_t *space)
 {
     space->directory = pmm_alloc_frame();

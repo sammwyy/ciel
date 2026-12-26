@@ -30,6 +30,7 @@ void heap_init(void);
  * bring-up, and so the kernel is no longer permanently committed to the
  * "no paging" design. */
 void paging_init(void);
+bool paging_module_permissions(uintptr_t page, bool writable);
 void paging_activate(void); /* per-CPU: load CR3/CR4/CR0 for an SMP AP core */
 
 #endif /* CIEL_MM_H */

@@ -56,7 +56,7 @@ class Ciel:
         self.cpus = cpus
 
     # -- lifecycle ---------------------------------------------------------
-    def start(self, disks=(), *, virtio=None):
+    def start(self, disks=(), *, virtio=None, extra=()):
         cmd = [
             "qemu-system-i386",
             "-cdrom", self.iso,
@@ -77,7 +77,7 @@ class Ciel:
             cmd += ["-drive", f"file={virtio},format=raw,if=virtio"]
         if disks or virtio:
             cmd += ["-boot", "d"]
-        self.launch(cmd)
+        self.launch(cmd + list(extra))
 
     def launch(self, cmd, *, env=None, stdout=subprocess.DEVNULL):
         self.log("+ " + " ".join(cmd))

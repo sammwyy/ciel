@@ -28,6 +28,7 @@
 #include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/memory_policy.h>
+#include <ciel/module.h>
 #include <ciel/mm.h>
 #include <ciel/net.h>
 #include <ciel/boot_info.h>
@@ -213,7 +214,9 @@ void kmain(uint32_t magic, uint32_t info_addr)
     thread_init();
     ktimer_init();
     driver_model_init();
+#ifdef CIEL_BUILTIN_NIC
     e1000_driver_register();
+#endif
     virtio_blk_driver_register();
     audio_driver_register();
     boot_step("mm: heap and physical allocator online");
@@ -272,7 +275,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
     /* Devices */
     size_t devices = pci_scan();
-    size_t bound = driver_bind_all();
+    driver_bind_all();
     for (size_t i = 0; i < virtio_blk_count(); i++)
         storage_mount_device(virtio_blk_device(i));
     size_t usb_disks = uhci_usb_init();
@@ -284,6 +287,10 @@ void kmain(uint32_t magic, uint32_t info_addr)
     boot_note("initrd: %u bytes reserved, 0 retained files, 0 pages released",
               info->initrd_end - info->initrd_start);
     fs_seal();
+#ifndef CIEL_BUILTIN_NIC
+    if (!root_status)
+        module_discover(info->driver_index_hash);
+#endif
     fs_result_t profile = root_status ? FS_OK : storage_activate(boot_cmdline);
     if (profile)
         boot_note("using ramfs profile: %s", fs_strerror(profile));
@@ -293,6 +300,9 @@ void kmain(uint32_t magic, uint32_t info_addr)
     if (network)
         net_async_init();
     boot_step("pci: %u device(s) found", (uint32_t)devices);
+    size_t bound = 0;
+    for (size_t i = 0; i < device_count(); i++)
+        bound += device_at(i)->bound;
     boot_note("driver: %u devices, %u drivers bound",
               (uint32_t)device_count(), (uint32_t)bound);
     boot_note("net: %s", network ? "dhcp configured" : "unavailable");

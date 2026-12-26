@@ -16,6 +16,19 @@
 
 NAME      := ciel
 BUILD     := build
+PROFILE   ?= release
+E1000     ?= module
+ifneq ($(filter $(PROFILE),release debug test minimal),$(PROFILE))
+$(error unknown PROFILE)
+endif
+ifneq ($(PROFILE),release)
+BUILD := build/$(PROFILE)
+endif
+ifeq ($(E1000),builtin)
+BUILD := $(BUILD)/builtin
+else ifneq ($(E1000),module)
+$(error E1000 must be module or builtin)
+endif
 KERNEL    := $(BUILD)/$(NAME).elf
 TEST_KERNEL := $(BUILD)/$(NAME)-test.elf
 ISO       := $(BUILD)/$(NAME).iso
@@ -32,6 +45,9 @@ ifeq ($(wildcard kernel/arch/$(ARCH)),)
 $(error unknown ARCH '$(ARCH)' - no kernel/arch/$(ARCH) directory)
 endif
 include kernel/arch/$(ARCH)/drivers.mk
+ifeq ($(E1000),module)
+ARCH_DRIVERS := $(filter-out net/e1000.c,$(ARCH_DRIVERS))
+endif
 
 # --- toolchain --------------------------------------------------------
 CC        := gcc
@@ -50,6 +66,9 @@ CFLAGS := -m32 -std=gnu11 -O2 -g \
           -Wall -Wextra -Wno-unused-parameter -Wno-address-of-packed-member \
           $(INCLUDES)
 ASFLAGS := -m32 -g -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include
+ifeq ($(E1000),builtin)
+CFLAGS += -DCIEL_BUILTIN_NIC
+endif
 LDFLAGS := -m elf_i386 -T kernel/arch/$(ARCH)/linker.ld -nostdlib -z noexecstack \
            --build-id=none
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
@@ -68,6 +87,9 @@ SRCS_C := $(sort kernel/main.c resources/font8x16.c \
                           desktop -name '*.c') \
                   $(addprefix kernel/drivers/,$(ARCH_DRIVERS)) \
                   $(shell find kernel/arch/$(ARCH) -name '*.c'))
+ifeq ($(E1000),builtin)
+SRCS_C := $(filter-out kernel/core/module.c kernel/core/digest.c,$(SRCS_C))
+endif
 SRCS_S := $(sort $(shell find kernel/arch/$(ARCH) -name '*.S')) desktop/icons.S
 OBJS   := $(patsubst %.c,$(BUILD)/%.c.o,$(SRCS_C)) \
           $(patsubst %.S,$(BUILD)/%.S.o,$(SRCS_S))
@@ -134,6 +156,18 @@ kernel: $(KERNEL)
 # --- isolated userspace and initrd -----------------------------------
 include sdk/programs.mk
 
+ifeq ($(E1000),module)
+NIC_MODULE := $(STAGE)/system/drivers/network/e1000.ko
+DRIVER_INDEX := $(STAGE)/system/registry/drivers.idx
+$(NIC_MODULE): kernel/drivers/net/e1000.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -MMD -MP -c $< -o $@
+-include $(NIC_MODULE:.ko=.d)
+$(DRIVER_INDEX): $(NIC_MODULE) tools/drivers.py
+	@mkdir -p $(@D)
+	python3 tools/drivers.py $@ 8086:100e=$<
+endif
+
 $(BUILD)/generated/runtime.h: libraries/libraries.mk sdk/programs.mk
 	@mkdir -p $(@D)
 	printf '"%s",\n' libc libciel libdl libui libgfx libmath \
@@ -157,6 +191,7 @@ $(SAMPLES):
 
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS) $(REGISTRY)
+LIVE_FILES += $(NIC_MODULE) $(DRIVER_INDEX)
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
@@ -222,6 +257,7 @@ storage-test: $(BUILD)/tests/disk $(TEST_ISO) $(ISO)
 check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
+	python3 tests/qemu/live_test.py $(BUILD)
 	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
 	python3 tests/qemu/user_process_test.py --iso $(TEST_ISO)
 	python3 tests/qemu/process_preemption_test.py --iso $(TEST_ISO) --mem 64 --cpus 2

@@ -1,0 +1,57 @@
+"""Root identity, independent system volume, and integrity-bound PCI modules."""
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from qemu_test import Ciel
+
+
+def boot(iso, extra=(), recovery=False):
+    vm = Ciel(str(iso), mem=8, verbose=False)
+    try:
+        vm.start(extra=extra)
+        assert vm.wait_for_serial("text console ready" if recovery else "desktop starting"), vm.serial()
+        log = vm.serial()
+        assert ("[root]" in log) != recovery, log
+        return log
+    finally:
+        vm.stop()
+        vm.cleanup()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("build", type=Path)
+    build = parser.parse_args().build
+    iso = build / "ciel.iso"
+    members = build / "live.list"
+    module = "system/drivers/network/e1000.ko"
+    if module not in members.read_text().splitlines():
+        return
+    second = ("-drive", f"file={iso},media=cdrom,index=3,readonly=on", "-boot", "d")
+    assert "[mod ]" not in boot(iso, ("-nic", "none"))
+    assert "Ambiguous system root" in boot(iso, second, recovery=True)
+    with tempfile.TemporaryDirectory() as temp:
+        tree = Path(temp) / "rootfs"
+        for name in members.read_text().splitlines():
+            (tree / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(build / "rootfs" / name, tree / name)
+        bad = Path(temp) / "variant.iso"
+        command = ["python3", "boot/bios/build_image.py", build / "ciel.elf",
+                   members, "boot/bios/loader.asm", Path(temp) / "boot.img",
+                   "--tree", tree, "--iso", bad]
+        (tree / module).write_bytes(b"bad module")
+        subprocess.run(command, check=True)
+        log = boot(bad, second)
+        assert "[mod ] rejected network/e1000.ko" in log and "dhcp configured" not in log, log
+        subprocess.run(command + ["--root", "1" * 32], check=True)
+        assert "System root unavailable" in boot(bad, second, recovery=True)
+    log = boot(iso)
+    assert "[mod ] loaded network/e1000.ko" in log and "dhcp configured" in log, log
+    print("Live root identity, recovery and PCI module integrity: OK")
+
+
+if __name__ == "__main__":
+    main()

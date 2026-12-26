@@ -7,6 +7,7 @@
 #include <ciel/heap.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
+#include <ciel/module.h>
 #include <ciel/pci.h>
 #include <ciel/string.h>
 
@@ -84,7 +85,8 @@ typedef struct {
     bool ready;
 } e1000_state_t;
 
-static e1000_state_t nic;
+static e1000_state_t *adapter;
+#define nic (*adapter)
 
 static inline uint32_t reg_read(uint32_t reg)
 {
@@ -119,11 +121,11 @@ static bool e1000_match(const kernel_device_t *device)
 static void e1000_irq(regs_t *regs)
 {
     UNUSED(regs);
-    if (nic.ready)
+    if (adapter && nic.ready)
         (void)reg_read(0x00C0); /* ICR: acknowledge pending causes. */
 }
 
-static bool e1000_probe(kernel_device_t *device)
+static bool prepare_adapter(kernel_device_t *device)
 {
     const pci_device_t *pci = (const pci_device_t *)device->bus_data;
     memset(&nic, 0, sizeof(nic));
@@ -227,6 +229,25 @@ static bool e1000_probe(kernel_device_t *device)
     return true;
 }
 
+static bool e1000_probe(kernel_device_t *device)
+{
+    /* The network stack owns one interface. Never reset an already bound
+     * adapter on seeing another matching PCI function. */
+    if (adapter || !(adapter = kcalloc(1, sizeof(*adapter))))
+        return false;
+    if (prepare_adapter(device))
+        return true;
+    for (unsigned i = 0; i < RX_COUNT; i++)
+        dma_free(&nic.rx_buffers[i]);
+    for (unsigned i = 0; i < TX_COUNT; i++)
+        dma_free(&nic.tx_buffers[i]);
+    dma_free(&nic.rx_desc_dma);
+    dma_free(&nic.tx_desc_dma);
+    kfree(adapter);
+    adapter = NULL;
+    return false;
+}
+
 static void e1000_remove(kernel_device_t *device)
 {
     UNUSED(device);
@@ -246,13 +267,13 @@ bool e1000_driver_register(void)
     return driver_register(&e1000_driver);
 }
 
-bool e1000_available(void) { return nic.ready; }
+bool e1000_available(void) { return adapter && nic.ready; }
 
 const uint8_t *e1000_mac(void) { return nic.mac; }
 
 bool e1000_send(const void *data, size_t length)
 {
-    if (!nic.ready || !data || length == 0 || length > BUFFER_SIZE)
+    if (!e1000_available() || !data || length == 0 || length > BUFFER_SIZE)
         return false;
     uint16_t index = nic.tx_next;
     e1000_tx_desc_t *desc = &nic.tx_desc[index];
@@ -269,7 +290,7 @@ bool e1000_send(const void *data, size_t length)
 
 size_t e1000_receive(void *data, size_t capacity)
 {
-    if (!nic.ready || !data || capacity == 0)
+    if (!e1000_available() || !data || capacity == 0)
         return 0;
     e1000_rx_desc_t *desc = &nic.rx_desc[nic.rx_next];
     uint8_t status = *(volatile uint8_t *)&desc->status;
@@ -286,6 +307,26 @@ size_t e1000_receive(void *data, size_t capacity)
 
 void e1000_poll(void)
 {
-    if (nic.ready)
+    if (e1000_available())
         (void)reg_read(0x00C0);
 }
+
+#ifdef CIEL_MODULE
+static bool start(void)
+{
+    static const ethernet_backend_t backend = {
+        e1000_available, e1000_mac, e1000_send, e1000_receive
+    };
+    if (!e1000_driver_register() || !e1000_available())
+        return false;
+    ethernet_attach(&backend);
+    return true;
+}
+
+static void rollback(void)
+{
+    driver_unregister(&e1000_driver);
+}
+
+const module_entry_t ciel_module = {MODULE_ABI, MODULE_BUILD, start, rollback};
+#endif
