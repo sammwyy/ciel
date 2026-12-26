@@ -1,0 +1,194 @@
+#include "box.h"
+
+int cmd_pwd(int argc, char **argv)
+{
+    (void)argv;
+    char path[CIEL_PATH_MAX] = {0};
+    if (argc != 1)
+        return 2;
+    return ciel_path(CIEL_PATH_CWD, NULL, path, sizeof(path)) || !out(path) || !out("\n");
+}
+
+static bool details(const char *path, ciel_dirent_t *e)
+{
+    unsigned time = ciel_fs_action(CIEL_FS_MODIFIED, path, NULL);
+    char bytes[21];
+    unsigned n = sizeof(bytes);
+    bytes[--n] = 0;
+    /* Avoid a compiler-specific 64-bit division runtime on i386. */
+    uint64_t size = e->size;
+    do {
+        unsigned rem = 0;
+        uint64_t q = 0;
+        for (int i = 63; i >= 0; i--) {
+            rem = rem * 2 + ((size >> i) & 1);
+            q = (q << 1) | (rem >= 10);
+            if (rem >= 10)
+                rem -= 10;
+        }
+        bytes[--n] = '0' + rem;
+        size = q;
+    } while (size);
+    return out(e->type == CIEL_DIRENT_DIR ? "dir   " : "file  ") &&
+           out(bytes + n) && out(" B  ") && number(time) && out(" ms  ");
+}
+
+static int list(const char *path, unsigned flags, unsigned depth, bool tree)
+{
+    ciel_dirent_t e = {0};
+    if (ciel_stat(path, &e) != 1)
+        return error("cannot stat", path);
+    if (e.type != CIEL_DIRENT_DIR || (flags & 8))
+        return ((flags & 9) && !details(path, &e)) || !out(path) || !out("\n");
+    int fd = ciel_opendir(path);
+    if (fd < 0)
+        return error("cannot list directory", path);
+    int r, failed = 0;
+    unsigned col = 0;
+    while ((r = ciel_readdir(fd, &e)) == 1) {
+        if (!(flags & 2) && e.name[0] == '.')
+            continue;
+        char child[CIEL_PATH_MAX];
+        char base[CIEL_PATH_MAX];
+        if (ciel_path(CIEL_PATH_CWD, path, base, sizeof(base)) ||
+            ciel_path_join(base, e.name, child, sizeof(child))) {
+            failed = error("path too long", path);
+            break;
+        }
+        bool dir = e.type == CIEL_DIRENT_DIR;
+        if (tree && !write_all(1, "                          ", depth * 2))
+            break;
+        if (((flags & 1) && !details(child, &e)) || !out(e.name) || (dir && !out("/")))
+            break;
+        if (flags & 5 || tree || ++col == 4) {
+            if (!out("\n"))
+                break;
+            col = 0;
+        } else if (!out("  "))
+            break;
+        if (tree && dir && list(child, flags, depth + 1, true)) {
+            failed = 1;
+            break;
+        }
+    }
+    ciel_close(fd);
+    return failed || r != 0 || (col && !out("\n"));
+}
+
+int cmd_ls(int argc, char **argv)
+{
+    unsigned flags;
+    int i = options(argc, argv, "la1", &flags);
+    if (i < 0)
+        return 2;
+    if (i == argc)
+        return list(".", flags, 0, false);
+    int failed = 0;
+    bool many = argc - i > 1;
+    for (; i < argc; i++) {
+        if (many && (!out(argv[i]) || !out(":\n")))
+            return 1;
+        failed |= list(argv[i], flags, 0, false);
+    }
+    return failed;
+}
+
+int cmd_stat(int argc, char **argv)
+{
+    if (argc < 2)
+        return 2;
+    int failed = 0;
+    for (int i = 1; i < argc; i++)
+        failed |= list(argv[i], 8, 0, false);
+    return failed;
+}
+
+int cmd_tree(int argc, char **argv)
+{
+    return argc > 2 ? 2 : list(argc == 2 ? argv[1] : ".", 2, 0, true);
+}
+
+static int transfer(int argc, char **argv, bool copy)
+{
+    unsigned flags = 0;
+    int i = copy ? options(argc, argv, "r", &flags) : 1;
+    if (i < 0 || argc - i < 2)
+        return 2;
+    const char *dest = argv[argc - 1];
+    ciel_dirent_t entry;
+    if (argc - i > 2 && (ciel_stat(dest, &entry) != 1 || entry.type != CIEL_DIRENT_DIR))
+        return error("expected directory", dest);
+    int failed = 0;
+    for (; i < argc - 1; i++) {
+        if (copy && !flags && ciel_stat(argv[i], &entry) == 1 && entry.type == CIEL_DIRENT_DIR)
+            failed = error("cp: directory requires -r", argv[i]);
+        else if (ciel_fs_action(copy ? CIEL_FS_COPY : CIEL_FS_MOVE, argv[i], dest))
+            failed = error(argv[0], argv[i]);
+    }
+    return failed;
+}
+
+int cmd_cp(int argc, char **argv) { return transfer(argc, argv, true); }
+int cmd_mv(int argc, char **argv) { return transfer(argc, argv, false); }
+
+int cmd_rm(int argc, char **argv)
+{
+    unsigned flags;
+    int i = options(argc, argv, "rf", &flags);
+    if (i < 0 || i == argc)
+        return 2;
+    int failed = 0;
+    for (; i < argc; i++) {
+        ciel_dirent_t e;
+        if ((flags & 2) && ciel_stat(argv[i], &e) < 0)
+            continue;
+        if ((flags & 1) ? ciel_fs_action(CIEL_FS_REMOVE_TREE, argv[i], NULL) : ciel_unlink(argv[i]))
+            failed = error("rm", argv[i]);
+    }
+    return failed;
+}
+
+int cmd_mkdir(int argc, char **argv)
+{
+    unsigned parents;
+    int i = options(argc, argv, "p", &parents);
+    if (i < 0 || i == argc)
+        return 2;
+    int failed = 0;
+    for (; i < argc; i++)
+        if (parents ? ciel_fs_action(CIEL_FS_MKDIRS, argv[i], NULL) : ciel_mkdir(argv[i]))
+            failed = error("mkdir", argv[i]);
+    return failed;
+}
+
+int cmd_touch(int argc, char **argv)
+{
+    if (argc < 2)
+        return 2;
+    int failed = 0;
+    for (int i = 1; i < argc; i++)
+        if (ciel_fs_action(CIEL_FS_TOUCH, argv[i], NULL))
+            failed = error("touch", argv[i]);
+    return failed;
+}
+
+int cmd_mount(int argc, char **argv)
+{
+    (void)argv;
+    return argc != 1 ? 2 : list("/volumes", 6, 0, false);
+}
+
+int cmd_umount(int argc, char **argv)
+{
+    if (argc != 2)
+        return 2;
+    return ciel_fs_action(CIEL_FS_UNMOUNT, argv[1], NULL) ? error("cannot unmount", argv[1]) : 0;
+}
+
+int cmd_sync(int argc, char **argv)
+{
+    (void)argv;
+    if (argc != 1)
+        return 2;
+    return ciel_sync() ? error("sync", "write failed") : 0;
+}

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <ciel/types.h>
+#include <stdbool.h>
+#include <stddef.h>
 
 /* A small backtracking regex matcher for grep: literals, '.', '*', '+', '?',
  * '^' and '$' anchors, '[...]'/'[^...]' character classes with ranges, and

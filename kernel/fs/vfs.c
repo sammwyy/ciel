@@ -655,7 +655,8 @@ fs_result_t fs_system_root(mount_t *m, bool tests)
         if (!dirs[i] || dirs[i]->type != FS_DIR)
             return FS_ERR_INVAL;
     }
-    if (fs_resolve(dirs[0], "bin/cat.elf", &check) || check->type != FS_FILE ||
+    if (fs_resolve(dirs[0], "bin/corebox.elf", &check) || check->type != FS_FILE ||
+        fs_resolve(dirs[0], "bin/shell.elf", &check) || check->type != FS_FILE ||
         fs_resolve(dirs[0], "lib", &check) || check->type != FS_DIR ||
         fs_resolve(dirs[1], "terminal.app/manifest", &check) || check->type != FS_FILE)
         return FS_ERR_INVAL;

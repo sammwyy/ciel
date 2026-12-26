@@ -3,9 +3,9 @@
 #define CIEL_KERNEL_H
 
 #include <ciel/types.h>
+#include <uapi/ciel/version.h>
 
 #define CIEL_NAME    "Ciel"
-#define CIEL_VERSION "1.0.0"
 
 #define ARRAY_SIZE(a)  (sizeof(a) / sizeof((a)[0]))
 #define MIN(a, b)      ((a) < (b) ? (a) : (b))

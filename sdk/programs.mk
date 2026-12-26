@@ -44,7 +44,7 @@ include tests/userspace/probes.mk
 # Source directories determine physical names, never application identities.
 MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,$(wildcard apps/*/manifest))
 APP_ELFS := $(patsubst %/manifest,%/main.elf,$(MANIFESTS))
-COREUTILS := cat echo
+COREUTILS := corebox netutils shell
 EXAMPLES := hello pcm_demo
 UTIL_ELFS := $(addprefix $(STAGE)/system/bin/,$(addsuffix .elf,$(COREUTILS)))
 EXAMPLE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(EXAMPLES)))
@@ -63,11 +63,16 @@ $(STAGE)/apps/media_player.app/manifest: private BASE_MIME := audio/wav
 endif
 
 $(APP_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
-$(UTIL_ELFS): $(STAGE)/system/bin/%.elf: $(USER_OBJ)/system/coreutils/%.o
+$(USER_OBJ)/system/%.o: USER_CFLAGS += -Os -Isystem/shell/include -ffunction-sections -fdata-sections
+$(UTIL_ELFS): USER_LDFLAGS += --gc-sections
+$(STAGE)/system/bin/corebox.elf: $(patsubst %.c,$(USER_OBJ)/%.o,$(wildcard system/coreutils/*.c)) \
+                                  $(USER_OBJ)/system/shell/regex.o
+$(STAGE)/system/bin/netutils.elf: $(USER_OBJ)/system/netutils/main.o
+$(STAGE)/system/bin/shell.elf: $(USER_OBJ)/system/shell/shell.o $(USER_OBJ)/system/shell/parse.o
 $(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
 $(PROBE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/tests/userspace/%.o
 
-RAW_ELFS := $(STAGE)/system/bin/echo.elf $(TEST_STAGE)/hello.elf \
+RAW_ELFS := $(TEST_STAGE)/hello.elf \
             $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(RAW_PROBES)))
 $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS)
 

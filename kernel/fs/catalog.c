@@ -490,6 +490,8 @@ fs_node_t *command_lookup(fs_node_t *cwd, const char *name, int *error)
     *error = CIEL_APP_INVALID;
     if (!name || !*name || strlen(name) >= FS_PATH_MAX)
         return NULL;
+    if (!strcmp(name, "/system/bin/cat.elf") || !strcmp(name, "/system/bin/echo.elf"))
+        return executable(fs_root(), "/system/bin/corebox.elf");
     if (strchr(name, '/')) {
         fs_node_t *file = standalone(cwd, name);
         const app_entry_t *owner = file ? catalog_owner(file) : NULL;
@@ -501,11 +503,22 @@ fs_node_t *command_lookup(fs_node_t *cwd, const char *name, int *error)
     }
     if (!token(name, false))
         return NULL;
+    static const struct { const char *name, *image; } aliases[] = {
+#define LOCAL(cmd, entry, usage) { #cmd, "corebox.elf" },
+#define NET(cmd, entry, usage) { #cmd, "netutils.elf" },
+#include "../../system/commands.def"
+#undef LOCAL
+#undef NET
+    };
     const char *dirs[] = { "/system/bin", known_path(CIEL_PATH_USER_BIN) };
     for (size_t i = 0; i < ARRAY_SIZE(dirs); i++) {
         fs_node_t *dir;
         if (fs_resolve(fs_root(), dirs[i], &dir) != FS_OK)
             continue;
+        if (!i)
+            for (unsigned j = 0; j < ARRAY_SIZE(aliases); j++)
+                if (!strcmp(aliases[j].name, name))
+                    return executable(dir, aliases[j].image);
         fs_node_t *file = standalone(dir, name);
         if (file)
             return file;

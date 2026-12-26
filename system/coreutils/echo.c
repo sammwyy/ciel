@@ -1,37 +1,18 @@
-#include <ciel/syscall.h>
+#include "box.h"
 
-static void write_console(const char *data, unsigned length)
+int cmd_echo(int argc, char **argv)
 {
-    unsigned number = CIEL_SYS_WRITE;
-    __asm__ volatile("int $0x80" : "+a"(number) : "b"(1),
-                     "c"(data), "d"(length) : "memory");
-}
-
-void _start(void)
-{
-    static const char prompt[] = "ring3: type a line> ";
-    static const char prefix[] = "ring3 echo: ";
-    char line[64];
-    unsigned length = 0;
-    write_console(prompt, sizeof(prompt) - 1);
-    while (length < sizeof(line) - 1) {
-        char ch;
-        unsigned result;
-        __asm__ volatile("int $0x80" : "=a"(result)
-                         : "a"(CIEL_SYS_READ), "b"(0), "c"(&ch), "d"(1)
-                         : "memory");
-        if (result != 1)
-            break;
-        write_console(&ch, 1);
-        if (ch == '\n')
-            break;
-        line[length++] = ch;
+    /* Old SDK examples invoke this absolute path as a line-reader demo. */
+    if (argc == 1 && eq(argv[0], "/system/bin/echo.elf")) {
+        char line[64];
+        out("ring3: type a line> ");
+        int n = ciel_read(0, line, sizeof(line));
+        return n < 0 || !out("ring3 echo: ") || !write_all(1, line, n);
     }
-    write_console(prefix, sizeof(prefix) - 1);
-    write_console(line, length);
-    write_console("\n", 1);
-    __asm__ volatile("int $0x80" : : "a"(CIEL_SYS_EXIT), "b"(0)
-                     : "memory");
-    for (;;)
-        ;
+    bool newline = argc < 2 || !eq(argv[1], "-n");
+    int first = newline ? 1 : 2;
+    for (int i = first; i < argc; i++)
+        if ((i != first && !out(" ")) || !out(argv[i]))
+            return 1;
+    return newline && !out("\n");
 }
