@@ -153,8 +153,6 @@ void kmain(uint32_t magic, uint32_t info_addr)
     const boot_info_t *info = (const boot_info_t *)(uintptr_t)info_addr;
 
     serial_init();
-    vga_text_init();
-    boot_banner();
 
     klog("[boot] " CIEL_NAME " " CIEL_VERSION " starting, magic=0x%08x "
          "boot_info=0x%08x\n",
@@ -165,10 +163,19 @@ void kmain(uint32_t magic, uint32_t info_addr)
         info->version != CIEL_BOOT_VERSION ||
         info->command_line[127] || info->memory_count > BOOT_MEMORY_ENTRIES ||
         info->initrd_start || info->initrd_end) {
+        vga_text_init(NULL);
         boot_fail("boot: invalid handoff 0x%08x", magic);
         panic("invalid boot information");
     }
 
+    const boot_framebuffer_t *display = gfx_boot_display(info);
+    if (display)
+        klog("[boot] firmware framebuffer %ux%u pitch=%u\n",
+             display->width, display->height, display->pitch);
+    else if (info->framebuffer.address)
+        klog("[boot] rejected invalid firmware framebuffer\n");
+    vga_text_init(display);
+    boot_banner();
     boot_cmdline = info->command_line;
     boot_step("boot: Ciel BIOS loader, drive 0x%02x", info->bios_drive);
 
@@ -339,7 +346,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
             if (pmm_free_bytes() < bytes + 3 * 1024 * 1024)
                 continue;
             fits = true;
-            if (gfx_init(screen_modes[i].width, screen_modes[i].height)) {
+            if (gfx_init(screen_modes[i].width, screen_modes[i].height, display)) {
                 graphics = true;
                 break;
             }

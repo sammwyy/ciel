@@ -6,6 +6,7 @@
 #ifndef CIEL_GFX_H
 #define CIEL_GFX_H
 
+#include <ciel/boot_info.h>
 #include <ciel/kernel.h>
 #include <ciel/types.h>
 
@@ -37,7 +38,8 @@ typedef struct {
 extern const uint8_t font8x16[256][16];
 
 /* Mode setting */
-bool             gfx_init(int width, int height);
+const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
+bool             gfx_init(int width, int height, const boot_framebuffer_t *display);
 bool             gfx_resize(int width, int height);
 const fb_info_t *gfx_info(void);
 bool             gfx_active(void);

@@ -15,10 +15,12 @@
 #include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/string.h>
+#include <ciel/user_vm.h>
 
 #define CLIP_STACK_DEPTH 16
 
 static fb_info_t fb;
+static bool fixed_mode;
 static rect_t    clip_stack[CLIP_STACK_DEPTH];
 static int       clip_depth;
 static rect_t    clip;
@@ -44,12 +46,37 @@ rect_t rect_intersect(rect_t a, rect_t b)
 
 /* Mode setting */
 
-bool gfx_init(int width, int height)
+const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info)
+{
+    const boot_framebuffer_t *d = &info->framebuffer;
+    if (d->width != 640 || d->height != 480 || d->bpp != 32 ||
+        d->red_shift != 16 || d->green_shift != 8 || d->blue_shift != 0 ||
+        d->pitch < d->width * 4 || d->pitch > 65535 || ((d->pitch | d->address) & 3) ||
+        d->address < 0x100000 || d->address > UINT32_MAX)
+        return NULL;
+    uint64_t end = d->address + d->height * d->pitch;
+    if (end > 0x100000000ULL || (d->address < USER_REGION_END && end > USER_BASE))
+        return NULL;
+    /* Never draw into usable RAM, including the kernel and its heap. */
+    for (unsigned i = 0; i < info->memory_count; i++) {
+        const boot_memory_entry_t *e = &info->memory[i];
+        if (e->type == BOOT_MEMORY_USABLE && e->length && e->base < end &&
+            (e->base >= d->address || d->address - e->base < e->length))
+            return NULL;
+    }
+    return d;
+}
+
+bool gfx_init(int width, int height, const boot_framebuffer_t *display)
 {
     bochs_dispi_mode_t mode;
 
-    if (!bochs_dispi_probe(&mode))
+    if (display) {
+        if (width != (int)display->width || height != (int)display->height)
+            return false;
+    } else if (!bochs_dispi_probe(&mode)) {
         return false;
+    }
 
     size_t bytes = (size_t)width * (size_t)height * 4;
     uint32_t *back = kmalloc(bytes);
@@ -57,16 +84,17 @@ bool gfx_init(int width, int height)
         klog("[gfx ] out of memory for the %dx%d back buffer\n", width, height);
         return false;
     }
-    if (!bochs_dispi_set_mode((uint16_t)width, (uint16_t)height, 32)) {
+    if (!display && !bochs_dispi_set_mode((uint16_t)width, (uint16_t)height, 32)) {
         bochs_dispi_disable();
         kfree(back);
         return false;
     }
-    fb.phys   = mode.lfb_phys;
+    fixed_mode = display != NULL;
+    fb.phys   = display ? (uintptr_t)display->address : mode.lfb_phys;
     fb.width  = width;
     fb.height = height;
     fb.bpp    = 32;
-    fb.pitch  = width * 4;
+    fb.pitch  = display ? (int)display->pitch : width * 4;
     fb.back   = back;
     fb.active = true;
 
@@ -81,6 +109,8 @@ bool gfx_init(int width, int height)
 
 bool gfx_resize(int width, int height)
 {
+    if (fixed_mode)
+        return width == fb.width && height == fb.height;
     if (width < 640 || height < 480)
         return false;
     uint32_t *back = kmalloc((size_t)width * (size_t)height * 4);

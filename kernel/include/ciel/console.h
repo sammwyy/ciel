@@ -2,6 +2,7 @@
 #ifndef CIEL_CONSOLE_H
 #define CIEL_CONSOLE_H
 
+#include <ciel/boot_info.h>
 #include <ciel/kernel.h>
 #include <ciel/types.h>
 
@@ -12,7 +13,7 @@ enum {
     VGA_LRED, VGA_LMAGENTA, VGA_YELLOW, VGA_WHITE
 };
 
-void vga_text_init(void);
+void vga_text_init(const boot_framebuffer_t *display);
 void vga_text_clear(void);
 void vga_text_set_color(uint8_t fg, uint8_t bg);
 void vga_text_putc(char c);

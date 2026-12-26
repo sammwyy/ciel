@@ -36,6 +36,20 @@ def main():
             vm.cleanup()
     print("Pentium without APIC and Pentium III: x87/SSE isolation and math: OK")
 
+    vm = Ciel(args.test_iso, mem=8, vga="vmware", verbose=False)
+    try:
+        vm.start(extra=("-cpu", "pentium,-apic"))
+        vm.select_boot_mode("vbe")
+        assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+        assert "firmware framebuffer" in vm.serial() and "[dispi]" not in vm.serial()
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("[page] shell.elf"), vm.serial()
+        vm.run_program("fpu")
+    finally:
+        vm.stop()
+        vm.cleanup()
+    print("8 MiB Pentium: BIOS VBE desktop and PTY without DISPI: OK")
+
     for mem, vga in ((4, "std"), (16, "cirrus")):
         vm = Ciel(args.iso, mem=mem, vga=vga, verbose=False)
         try:

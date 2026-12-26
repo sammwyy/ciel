@@ -1,11 +1,7 @@
-/* VGA text mode console used for the boot stage.
- *
- * The BIOS loader leaves the adapter in VGA text mode. The kernel prints
- * its start-up progress here before the VBE
- * driver switches the adapter into a linear framebuffer mode.
- */
+/* Boot and recovery console. Firmware graphics mode has no VGA text plane. */
 
 #include <ciel/console.h>
+#include <ciel/gfx.h>
 #include <ciel/io.h>
 #include <ciel/printf.h>
 #include <ciel/string.h>
@@ -20,9 +16,43 @@ static uint8_t attr   = (VGA_BLACK << 4) | VGA_LGRAY;
 static int     cursor_x;
 static int     cursor_y;
 static bool    active;
+static const boot_framebuffer_t *display;
 
-static void move_hw_cursor(void)
+static uint32_t *scanline(unsigned y)
 {
+    return (uint32_t *)((uintptr_t)display->address + y * display->pitch);
+}
+
+static void put_cell(int x, int y, uint8_t c)
+{
+    if (!display) {
+        VGA_MEM[y * VGA_COLS + x] = (uint16_t)(c | (attr << 8));
+        return;
+    }
+    static const uint32_t colors[] = {
+        0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xaa5500, 0xaaaaaa,
+        0x555555, 0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff
+    };
+    for (int row = 0; row < FONT_H; row++) {
+        uint32_t *dst = scanline(y * FONT_H + row) + x * FONT_W;
+        for (int col = 0; col < FONT_W; col++)
+            dst[col] = colors[(font8x16[c][row] & (0x80 >> col)) ? (attr & 15) : (attr >> 4)];
+    }
+}
+
+static void toggle_cursor(void)
+{
+    uint32_t *row = scanline(cursor_y * FONT_H + FONT_H - 1) + cursor_x * FONT_W;
+    for (unsigned i = 0; i < FONT_W; i++)
+        row[i] ^= 0xffffff;
+}
+
+static void move_cursor(void)
+{
+    if (display) {
+        toggle_cursor();
+        return;
+    }
     uint16_t pos = (uint16_t)(cursor_y * VGA_COLS + cursor_x);
     outb(CRTC_INDEX, 0x0F);
     outb(CRTC_DATA, (uint8_t)(pos & 0xFF));
@@ -30,11 +60,14 @@ static void move_hw_cursor(void)
     outb(CRTC_DATA, (uint8_t)((pos >> 8) & 0xFF));
 }
 
-void vga_text_init(void)
+void vga_text_init(const boot_framebuffer_t *mode)
 {
+    display = mode;
     active = true;
     vga_text_set_color(VGA_LGRAY, VGA_BLACK);
     vga_text_clear();
+    if (display)
+        return;
 
     /* Enable a visible underline cursor (scanlines 13-14). */
     outb(CRTC_INDEX, 0x0A);
@@ -62,21 +95,25 @@ void vga_text_clear(void)
 {
     if (!active)
         return;
-    uint16_t blank = (uint16_t)(' ' | (attr << 8));
-    for (int i = 0; i < VGA_COLS * VGA_ROWS; i++)
-        VGA_MEM[i] = blank;
+    for (int y = 0; y < VGA_ROWS; y++)
+        for (int x = 0; x < VGA_COLS; x++)
+            put_cell(x, y, ' ');
     cursor_x = cursor_y = 0;
-    move_hw_cursor();
+    move_cursor();
 }
 
 static void scroll(void)
 {
-    uint16_t blank = (uint16_t)(' ' | (attr << 8));
-    for (int y = 1; y < VGA_ROWS; y++)
-        for (int x = 0; x < VGA_COLS; x++)
-            VGA_MEM[(y - 1) * VGA_COLS + x] = VGA_MEM[y * VGA_COLS + x];
+    if (display) {
+        for (int y = FONT_H; y < VGA_ROWS * FONT_H; y++)
+            memcpy(scanline(y - FONT_H), scanline(y), VGA_COLS * FONT_W * 4);
+    } else {
+        for (int y = 1; y < VGA_ROWS; y++)
+            for (int x = 0; x < VGA_COLS; x++)
+                VGA_MEM[(y - 1) * VGA_COLS + x] = VGA_MEM[y * VGA_COLS + x];
+    }
     for (int x = 0; x < VGA_COLS; x++)
-        VGA_MEM[(VGA_ROWS - 1) * VGA_COLS + x] = blank;
+        put_cell(x, VGA_ROWS - 1, ' ');
     cursor_y = VGA_ROWS - 1;
 }
 
@@ -102,18 +139,24 @@ void vga_text_putc(char c)
         if (escape == 2 && c == 'J' && value == 2)
             vga_text_clear();
         if (escape == 2 && c == 'D') {
+            if (display)
+                toggle_cursor();
             if (cursor_x)
                 cursor_x--;
             else if (cursor_y) {
                 cursor_x = VGA_COLS - 1;
                 cursor_y--;
             }
-            move_hw_cursor();
+            move_cursor();
         }
         escape = 0;
         return;
     }
 
+    if ((uint8_t)c < 0x20 && c != '\n' && c != '\t' && c != '\b' && c != '\r')
+        return;
+    if (display)
+        toggle_cursor();
     switch (c) {
     case '\n':
         cursor_x = 0;
@@ -132,14 +175,10 @@ void vga_text_putc(char c)
             cursor_x = VGA_COLS - 1;
             cursor_y--;
         }
-        VGA_MEM[cursor_y * VGA_COLS + cursor_x] =
-            (uint16_t)(' ' | (attr << 8));
+        put_cell(cursor_x, cursor_y, ' ');
         break;
     default:
-        if ((uint8_t)c < 0x20)
-            return;
-        VGA_MEM[cursor_y * VGA_COLS + cursor_x] =
-            (uint16_t)((uint8_t)c | (attr << 8));
+        put_cell(cursor_x, cursor_y, (uint8_t)c);
         cursor_x++;
         break;
     }
@@ -150,7 +189,7 @@ void vga_text_putc(char c)
     }
     while (cursor_y >= VGA_ROWS)
         scroll();
-    move_hw_cursor();
+    move_cursor();
 }
 
 void vga_text_write(const char *s)

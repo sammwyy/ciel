@@ -9,6 +9,10 @@ org 0x7c00
 %define BOOT_RSDP       (BOOT_INFO + 20)
 %define BOOT_CMDLINE    (BOOT_INFO + 24)
 %define BOOT_MEMORY     (BOOT_INFO + 152)
+%define BOOT_FB         (BOOT_INFO + 3260)
+%define BOOT_SIZE       3284
+%define VBE_CONTROLLER  0x6000
+%define VBE_MODE        0x6200
 %define BOOT_MAX_MAP    128
 %define BOUNCE_SEGMENT  0x1000
 %define BOUNCE_ADDRESS  0x10000
@@ -41,11 +45,11 @@ entry:
     out 0x92, al
 
     mov di, BOOT_INFO
-    mov cx, 3260 / 2
+    mov cx, BOOT_SIZE / 2
     xor ax, ax
     rep stosw
-    mov dword [BOOT_INFO], 3260
-    mov dword [BOOT_VERSION], 2
+    mov dword [BOOT_INFO], BOOT_SIZE
+    mov dword [BOOT_VERSION], 3
     mov al, [drive]
     mov [BOOT_INFO + 3224], al
     mov si, index_hash
@@ -111,7 +115,12 @@ entry:
     mov [si + 4], ax
     call read_disk
 
+    cmp byte [want_vbe], 0
+    je .enter
+    call setup_vbe
+.enter:
     cli
+    cld
     lgdt [gdt_pointer]
     mov eax, cr0
     or eax, 1
@@ -250,6 +259,12 @@ choose_mode:
     call show_selection
     jmp .wait
 .not_up:
+    cmp ah, 0x3c                ; F2: request the firmware framebuffer
+    jne .not_vbe
+    mov byte [want_vbe], 1
+    mov byte [selection], 0
+    jmp .selected
+.not_vbe:
     cmp ah, 0x1c
     jne .wait
 .selected:
@@ -272,6 +287,88 @@ choose_mode:
     test al, al
     jnz .copy_string
 .done:
+    ret
+
+; VBE 2+ supplies a far pointer to mode numbers, not fixed mode IDs.
+; Keep the controller block intact: BIOS may store the list inside it.
+setup_vbe:
+    xor ax, ax
+    mov es, ax
+    mov di, VBE_CONTROLLER
+    mov dword [di], 'VBE2'
+    mov ax, 0x4f00
+    int 0x10
+    cmp ax, 0x004f
+    jne .done
+    cmp dword [VBE_CONTROLLER], 'VESA'
+    jne .done
+    cmp word [VBE_CONTROLLER + 4], 0x0200
+    jb .done
+    lgs si, [VBE_CONTROLLER + 14]
+    mov bp, 256
+.next:
+    mov cx, [gs:si]
+    add si, 2
+    cmp cx, 0xffff
+    je .done
+    push gs
+    push bp
+    push si
+    push cx
+    mov di, VBE_MODE
+    mov ax, 0x4f01
+    int 0x10
+    pop bx
+    pop si
+    pop bp
+    pop gs
+    mov di, VBE_MODE
+    cmp ax, 0x004f
+    jne .skip
+    mov ax, [di]
+    and al, 0x99                ; supported, color, graphics, linear
+    cmp al, 0x99
+    jne .skip
+    cmp dword [di + 18], (480 << 16) | 640
+    jne .skip
+    cmp byte [di + 25], 32
+    jne .skip
+    cmp byte [di + 27], 6       ; direct color
+    jne .skip
+    cmp dword [di + 40], 0
+    je .skip
+    mov ax, [di + 16]
+    add di, 31
+    cmp word [VBE_CONTROLLER + 4], 0x0300
+    jb .format
+    mov ax, [VBE_MODE + 50]     ; VBE 3 has separate linear fields
+    mov di, VBE_MODE + 54
+.format:
+    cmp ax, 640 * 4
+    jb .skip
+    test al, 3
+    jnz .skip
+    cmp dword [di], 0x08081008  ; red:8@16, green:8@8
+    jne .skip
+    cmp word [di + 4], 0x0008   ; blue:8@0
+    je .set
+.skip:
+    dec bp
+    jnz .next
+.done:
+    ret
+.set:
+    mov [BOOT_FB + 16], ax
+    or bx, 0x4000
+    mov ax, 0x4f02
+    int 0x10
+    cmp ax, 0x004f
+    jne .done
+    mov eax, [VBE_MODE + 40]
+    mov [BOOT_FB], eax
+    mov word [BOOT_FB + 8], 640
+    mov word [BOOT_FB + 12], 480
+    mov dword [BOOT_FB + 20], 0x00081020
     ret
 
 show_selection:
@@ -372,9 +469,10 @@ deadline: dd 0
 usable_limit: dd 0
 drive: db 0
 selection: db 0
+want_vbe: db 0
 read_count: dw 0
 remaining: dw 0
-message: db 13, 10, 'Ciel boot: Enter=boot, Down=select', 13, 10, 0
+message: db 13, 10, 'Ciel boot: Enter=boot, Down=select, F2=BIOS VBE desktop', 13, 10, 0
 mode_desktop: db '  > Desktop', 13, 10, 0
 %if HAS_SELFTEST
 mode_selftest: db '  > Kernel self-test', 13, 10, 0
