@@ -12,8 +12,9 @@
 #include <ciel/mm.h>
 #include <ciel/process.h>
 #include <ciel/storage.h>
+#include <ciel/tty.h>
 #include <ciel/runloop.h>
-#include <ciel/sh.h>
+#include <ciel/sysinfo.h>
 #include <ciel/syscall.h>
 #include <ciel/string.h>
 #include <ciel/window_manager.h>
@@ -149,7 +150,14 @@ static int spawn_user_process(const regs_t *frame)
         return -1;
 
     char path[FS_PATH_MAX];
-    if (!copy_user_name(frame->ebx, frame->ecx, path))
+    ciel_spawn_io_t io, *actions = NULL;
+    if (frame->eax == CIEL_SYS_SPAWN_IO) {
+        if (!process_user_buffer(frame->ecx, sizeof(io), false) ||
+            !copy_string(frame->ebx, path, sizeof(path)))
+            return -1;
+        memcpy(&io, (void *)frame->ecx, sizeof(io));
+        actions = &io;
+    } else if (!copy_user_name(frame->ebx, frame->ecx, path))
         return -1;
 
     uint32_t addresses[16];
@@ -170,7 +178,36 @@ static int spawn_user_process(const regs_t *frame)
                                                      frame->edx == 2 ? argv[1] : NULL);
     int error;
     fs_node_t *file = process_command(path, &error);
-    return file ? process_spawn(file, process_cwd(), frame->edx, argv) : error;
+    return file ? process_spawn_io(file, process_cwd(), frame->edx, argv, actions) : error;
+}
+
+static int fs_action(unsigned op, uintptr_t arg, uintptr_t other)
+{
+    char name[FS_PATH_MAX], path[FS_PATH_MAX], dest[FS_PATH_MAX];
+    fs_node_t *node;
+    if (!copy_string(arg, name, sizeof(name)) || !*name ||
+        !process_location(CIEL_PATH_CWD, name, path))
+        return -1;
+    switch (op) {
+    case CIEL_FS_TOUCH: return fs_touch(fs_root(), path, NULL) ? -1 : 0;
+    case CIEL_FS_MKDIRS: return fs_mkdir_p(fs_root(), path, NULL) ? -1 : 0;
+    case CIEL_FS_REMOVE_TREE: return fs_remove(fs_root(), path, true) ? -1 : 0;
+    case CIEL_FS_COPY:
+    case CIEL_FS_MOVE:
+        if (!copy_string(other, name, sizeof(name)) || !*name ||
+            !process_location(CIEL_PATH_CWD, name, dest))
+            return -1;
+        return (op == CIEL_FS_COPY ? fs_copy(fs_root(), path, dest, true) :
+                                    fs_move(fs_root(), path, dest)) ? -1 : 0;
+    case CIEL_FS_MODIFIED:
+        return fs_resolve(fs_root(), path, &node) ? -1 : (int)node->modified;
+    case CIEL_FS_UNMOUNT:
+        if (fs_resolve(fs_root(), path, &node) || !node->vnode.mount ||
+            node->vnode.mount->root != node)
+            return -1;
+        return storage_unmount(node->vnode.mount) ? -1 : 0;
+    default: return -1;
+    }
 }
 
 static int stat_user_path(const regs_t *frame)
@@ -237,6 +274,37 @@ void syscall_dispatch(regs_t *frame)
     case CIEL_SYS_GETPID:
         frame->eax = process_current_pid();
         return;
+    case CIEL_SYS_PAIR:
+        frame->eax = process_user_buffer(frame->ebx, 2 * sizeof(int), true) ?
+                     process_pair((int *)frame->ebx, frame->ecx != 0) : -1;
+        return;
+    case CIEL_SYS_DUP:
+        frame->eax = process_dup(frame->ebx, frame->ecx);
+        return;
+    case CIEL_SYS_TTY:
+        frame->eax = process_tty(frame->ebx, frame->ecx, frame->edx);
+        return;
+    case CIEL_SYS_JOB:
+        frame->eax = process_job(frame->ebx, frame->ecx);
+        return;
+    case CIEL_SYS_ENV:
+        frame->eax = process_environment((char *)frame->ebx, frame->ecx, frame->edx);
+        return;
+    case CIEL_SYS_FS_ACTION:
+        frame->eax = fs_action(frame->ebx, frame->ecx, frame->edx);
+        return;
+    case CIEL_SYS_SESSION:
+        frame->eax = tty_action(frame->ebx, frame->ecx);
+        return;
+    case CIEL_SYS_NETWORK: {
+        char host[128], path[256];
+        frame->eax = frame->ebx <= NET_JOB_HTTP &&
+                     copy_string(frame->ecx, host, sizeof(host)) &&
+                     copy_string(frame->edx, path, sizeof(path)) &&
+                     process_user_buffer(frame->esi, 2048, true) ?
+                     process_network(frame, host, path) : -1;
+        return;
+    }
     case CIEL_SYS_OPENDIR: {
         char path[FS_PATH_MAX];
         frame->eax = copy_user_path(frame->ebx, frame->ecx, path) ? process_opendir(path) : -1;
@@ -721,38 +789,23 @@ void syscall_dispatch(regs_t *frame)
     case CIEL_SYS_DL_FINI_NEXT:
         frame->eax = (uint32_t)process_library_finalizer();
         return;
-    case CIEL_SYS_GUI_CONSOLE_ATTACH:
-        frame->eax = (uint32_t)desktop_user_window_console_attach(
-            process_current_pid(), frame->ebx);
-        return;
-    case CIEL_SYS_GUI_CONSOLE_READ:
-        if (frame->edx > 1024 ||
-            !process_user_buffer(frame->ecx, frame->edx, true)) {
-            frame->eax = (uint32_t)-1;
-            return;
-        }
-        frame->eax = (uint32_t)desktop_user_window_console_read(
-            process_current_pid(), frame->ebx,
-            (char *)(uintptr_t)frame->ecx, frame->edx);
-        return;
-    case CIEL_SYS_TTY_SEND:
-        frame->eax = (uint32_t)(frame->ecx > 255 ? -1 :
-                                 process_console_send(frame->ebx, frame->ecx));
-        return;
     case CIEL_SYS_KILL:
         frame->eax = (uint32_t)process_kill_child(frame->ebx);
         return;
     case CIEL_SYS_APP_LAUNCH:
+    case CIEL_SYS_SPAWN_IO:
     case CIEL_SYS_SPAWN:
         frame->eax = (uint32_t)spawn_user_process(frame);
         return;
     case CIEL_SYS_WAIT:
+    case CIEL_SYS_WAIT_POLL:
         if (frame->ecx &&
             !process_user_buffer(frame->ecx, sizeof(int), true)) {
             frame->eax = (uint32_t)-1;
             return;
         }
-        frame->eax = (uint32_t)process_wait(frame->ebx, frame->ecx, frame);
+        frame->eax = process_wait(frame->ebx, frame->ecx,
+                                  frame->eax == CIEL_SYS_WAIT ? frame : NULL);
         return;
     case CIEL_SYS_OPEN: {
         char path[FS_PATH_MAX];
@@ -769,62 +822,9 @@ void syscall_dispatch(regs_t *frame)
     case CIEL_SYS_CLOSE:
         frame->eax = (uint32_t)process_file_close((int)frame->ebx);
         return;
-    case CIEL_SYS_READ: {
-        if (frame->ebx >= 3 && frame->edx > 1024)
-            frame->edx = 1024;
-        if (frame->edx > 1024 ||
-            !process_user_buffer(frame->ecx, frame->edx, true)) {
-            frame->eax = (uint32_t)-1;
-            return;
-        }
-        if (frame->ebx != 0) {
-            uint8_t buffer[1024];
-            int count = process_file_read((int)frame->ebx, buffer, frame->edx);
-            if (count > 0)
-                memcpy((void *)(uintptr_t)frame->ecx, buffer, (size_t)count);
-            frame->eax = (uint32_t)count;
-            return;
-        }
-        if (frame->edx != 1) {
-            frame->eax = (uint32_t)-1;
-            return;
-        }
-        int result = process_read_console((char *)(uintptr_t)frame->ecx);
-        if (result == PROCESS_INPUT_WAIT)
-            process_block_console(frame);
-        frame->eax = (uint32_t)result;
-        return;
-    }
+    case CIEL_SYS_READ:
     case CIEL_SYS_WRITE:
-        if (frame->ebx >= 3 && frame->edx > 1024)
-            frame->edx = 1024;
-        if (frame->edx > 1024 ||
-            !process_user_buffer(frame->ecx, frame->edx, false)) {
-            frame->eax = (uint32_t)-1;
-            return;
-        }
-        if (frame->ebx != 1 && frame->ebx != 2) {
-            frame->eax = (uint32_t)process_file_write(
-                (int)frame->ebx, (const void *)(uintptr_t)frame->ecx, frame->edx);
-            return;
-        }
-        if (frame->edx) {
-            int sent = process_console_output((const void *)(uintptr_t)frame->ecx,
-                                               frame->edx);
-            if (sent == 0)
-                process_block_console_output(frame);
-            if (sent > 0) {
-                frame->eax = (uint32_t)sent;
-                return;
-            }
-        }
-        for (size_t i = 0; i < frame->edx; i++) {
-            char c = ((const char *)(uintptr_t)frame->ecx)[i];
-            serial_putc(c);
-            if (vga_text_active())
-                vga_text_putc(c);
-        }
-        frame->eax = frame->edx;
+        frame->eax = process_transfer(frame);
         return;
     default:
         frame->eax = (uint32_t)-1;

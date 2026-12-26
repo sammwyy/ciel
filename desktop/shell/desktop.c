@@ -15,7 +15,6 @@
 #include <ciel/net.h>
 #include <ciel/printf.h>
 #include <ciel/process.h>
-#include <ciel/sh.h>
 #include <ciel/string.h>
 #include <ciel/window_manager.h>
 #include <ciel/user_window.h>

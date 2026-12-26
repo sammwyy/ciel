@@ -89,7 +89,7 @@ LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 SRCS_C := $(sort kernel/main.c resources/font8x16.c \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
-                          kernel/net system/shell kernel/tty \
+                          kernel/net kernel/tty \
                           desktop -name '*.c') \
                   $(addprefix kernel/drivers/,$(ARCH_DRIVERS)) \
                   $(shell find kernel/arch/$(ARCH) -name '*.c'))
@@ -113,7 +113,7 @@ $(BUILD)/kernel/fs/vfs.c.o: CFLAGS += -I$(BUILD)/generated
 
 # --- host unit tests --------------------------------------------------
 HOST_CODECS := libraries/libaudio/decoders libraries/libimage/decoders
-HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) $(wildcard system/shell/*.c) \
+HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) system/shell/parse.c system/shell/regex.c \
                       kernel/proc/elf/loader.c kernel/mm/policy.c \
                       $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \
                       kernel/lib/printf.c \

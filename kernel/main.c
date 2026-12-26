@@ -248,6 +248,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
 #ifdef CIEL_TEST
     const bool testing = true;
+    tty_test_hook(selftest_fault);
     if (strstr(boot_cmdline, "selftest")) {
         boot_step("selftest: running (log on ttyS0)");
         int failures = selftest_run();
@@ -298,8 +299,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     memory_policy_init(pmm_free_bytes());
     const memory_policy_t *policy = memory_policy();
     unsigned slots = block_cache_expand(policy->cache_sectors);
-    boot_note("RAM: %s; disk cache: %u sectors; shell buffers: %u KiB",
-              policy->name, slots, (unsigned)(policy->stream_limit / 1024));
+    boot_note("RAM: %s; disk cache: %u sectors", policy->name, slots);
     if (slots < policy->cache_sectors)
         boot_warn("Not enough memory to expand the disk cache.");
 
@@ -310,7 +310,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     else if (pmm_free_bytes() < 4 * 1024 * 1024)
         warning = "Low RAM: graphical desktop disabled; Live commands available.";
     else if (!policy->cache_windows)
-        warning = "Low RAM: compact UI, window cache off, smaller disk and shell buffers.";
+        warning = "Low RAM: compact UI, window cache off, smaller disk cache.";
     if (warning)
         boot_warn(warning);
 

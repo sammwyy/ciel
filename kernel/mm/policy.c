@@ -1,8 +1,8 @@
 #include <ciel/memory_policy.h>
 
-static const memory_policy_t compact = { "compact", 8, 128 * 1024, false };
-static const memory_policy_t standard = { "standard", 32, 512 * 1024, true };
-static const memory_policy_t expanded = { "expanded", 128, 2048 * 1024, true };
+static const memory_policy_t compact = { "compact", 8, false };
+static const memory_policy_t standard = { "standard", 32, true };
+static const memory_policy_t expanded = { "expanded", 128, true };
 static const memory_policy_t *active = &compact;
 
 void memory_policy_init(uint64_t available)

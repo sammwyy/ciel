@@ -12,7 +12,7 @@
 #include <ciel/heap.h>
 #include <ciel/speaker.h>
 #include <ciel/net.h>
-#include <ciel/sh.h>
+#include <ciel/sysinfo.h>
 
 /* Heap */
 

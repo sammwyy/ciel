@@ -4,6 +4,8 @@
 #include <ciel/types.h>
 
 void tty_start(const char *warning, bool allow_desktop);
+int tty_action(unsigned op, unsigned value);
+void tty_test_hook(void (*hook)(unsigned));
 /* Returns true when the shell requests the graphical desktop. */
 bool tty_step(void *context);
 

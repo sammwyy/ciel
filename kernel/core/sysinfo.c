@@ -5,7 +5,7 @@
 #include <ciel/heap.h>
 #include <ciel/mm.h>
 #include <ciel/printf.h>
-#include <ciel/sh.h>
+#include <ciel/sysinfo.h>
 #include <ciel/string.h>
 
 void sys_info_get(sys_info_t *out)

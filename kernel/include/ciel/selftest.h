@@ -7,5 +7,6 @@
 
 /* Returns the number of failed checks (0 on success). */
 int selftest_run(void);
+void selftest_fault(unsigned fault);
 
 #endif /* CIEL_SELFTEST_H */

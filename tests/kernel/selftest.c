@@ -1,7 +1,7 @@
 /* In-kernel self tests.
  *
  * Run when the boot command line contains "selftest" (the second boot
- * selection). These exercise the same filesystem and shell code the host test
+ * selection). These exercise the same filesystem code the host test
  * harness covers, but inside the real kernel with the real heap, which is
  * what catches allocator problems the host build cannot see.
  *
@@ -20,7 +20,6 @@
 #include <ciel/queue.h>
 #include <ciel/runloop.h>
 #include <ciel/selftest.h>
-#include <ciel/sh.h>
 #include <ciel/string.h>
 #include <ciel/sync.h>
 #include <ciel/thread.h>
@@ -49,30 +48,6 @@ static void check_str(const char *actual, const char *expected,
         klog("[test] FAIL %s\n       expected \"%s\"\n       actual   \"%s\"\n",
              what, expected, actual);
     }
-}
-
-/* Run a command line and compare its complete output. */
-static void check_command(shell_t *sh, const char *line, const char *expected)
-{
-    stream_t out;
-    stream_init(&out);
-    shell_execute(sh, line, &out);
-    check_str(stream_text(&out), expected, line);
-    stream_free(&out);
-}
-
-static void check_contains(shell_t *sh, const char *line, const char *needle)
-{
-    stream_t out;
-    stream_init(&out);
-    shell_execute(sh, line, &out);
-    checks++;
-    if (!strstr(stream_text(&out), needle)) {
-        failures++;
-        klog("[test] FAIL '%s' should mention '%s'\n       got: %s\n", line,
-             needle, stream_text(&out));
-    }
-    stream_free(&out);
 }
 
 static void test_heap(void)
@@ -317,39 +292,17 @@ static void test_font(void)
     check(has_bits, "0xF1 (n-tilde) has a non-blank glyph");
 }
 
-static void test_shell(void)
+/* Linked only on the test medium; never present in production. */
+void selftest_fault(unsigned fault)
 {
-    shell_t *sh = shell_create("/tmp");
-    check(sh != NULL, "shell_create");
-    if (!sh)
-        return;
-
-    check_command(sh, "pwd", "/tmp\n");
-    check_command(sh, "echo hello", "hello\n");
-    check_command(sh, "mkdir shtest", "");
-    check_command(sh, "cd shtest", "");
-    check_command(sh, "pwd", "/tmp/shtest\n");
-    check_command(sh, "echo kernel test > notes.txt", "");
-    check_command(sh, "cat notes.txt", "kernel test\n");
-    check_command(sh, "cat notes.txt | grep kernel", "kernel test\n");
-    check_command(sh, "cat notes.txt | grep missing", "");
-    check_command(sh, "cp notes.txt backup.txt", "");
-    check_command(sh, "mv backup.txt archive.txt", "");
-    check_command(sh, "cat archive.txt", "kernel test\n");
-    check_command(sh, "echo more >> notes.txt", "");
-    check_command(sh, "cat notes.txt", "kernel test\nmore\n");
-    check_command(sh, "wc -l < notes.txt", "       2\n");
-    check_contains(sh, "ls", "archive.txt");
-    check_command(sh, "rm archive.txt", "");
-    check_contains(sh, "cat archive.txt", "no such file");
-    check_contains(sh, "nosuchcommand", "command not found");
-    check_command(sh, "echo a && echo b", "a\nb\n");
-    check_command(sh, "cd /nope || echo recovered",
-                  "cd: /nope: no such file or directory\nrecovered\n");
-    check_command(sh, "cd /tmp", "");
-    check_command(sh, "rm -r shtest", "");
-
-    shell_destroy(sh);
+    if (fault == 1)
+        __asm__ volatile("xorl %%edx, %%edx; xorl %%ecx, %%ecx; divl %%ecx" ::: "eax", "edx", "ecx", "cc");
+    if (fault == 2)
+        __asm__ volatile("ud2");
+    if (fault == 3)
+        __asm__ volatile("movl $0x1234, %%eax; movw %%ax, %%ds" ::: "eax", "memory");
+    if (fault == 4)
+        panic("test console request");
 }
 
 int selftest_run(void)
@@ -368,7 +321,6 @@ int selftest_run(void)
     test_paths();
     test_filesystem();
     test_font();
-    test_shell();
 
     uint32_t elapsed = (uint32_t)(timer_ticks() - start);
     klog("[test] %d checks, %d failures, %u ms\n", checks, failures, elapsed);

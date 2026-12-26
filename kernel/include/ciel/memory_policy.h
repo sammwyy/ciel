@@ -6,7 +6,6 @@
 typedef struct {
     const char *name;
     unsigned cache_sectors;
-    size_t stream_limit;
     bool cache_windows;
 } memory_policy_t;
 
