@@ -28,6 +28,9 @@ def main():
 
         vm.run_program("libtamper", status=142)
         vm.run_program("libprobe")
+        vm.run_program("bundleprobe")
+        pids = vm.start_jobs("alpha", "ring 3 exit status 27\n")
+        assert len(pids) == 2, vm.serial()
         print(f"{args.mem} MiB shared objects, TLS and write protection: OK")
     finally:
         vm.stop()

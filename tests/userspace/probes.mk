@@ -3,7 +3,7 @@ RAW_PROBES := fault badptr fpu io df textwrite
 PROBES := $(RAW_PROBES) fdtest spin spawn spawn_badarg multi gui_security \
           surfaceprobe actionsprobe stream libprobe libtamper chainprobe \
           chainopen chainclose tlsprobe gdprobe gd_consumer_probe versionprobe \
-          versionopen largeprobe
+          versionopen largeprobe bundleprobe
 PROBE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(PROBES)))
 
 # Loader fixtures cover both hash formats, transitive dependencies, TLS
