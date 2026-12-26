@@ -260,7 +260,7 @@ kernel APIs. Running them as processes requires the interfaces in section 2.
 - Host unit tests for the filesystem, shell, ELF loader and media decoders
   (`make test`). ASan and UBSan are enabled when available.
 - In-kernel self-test (`tests/kernel/`) selected by the `selftest` kernel command-line flag.
-- Scripted QEMU session with screenshot OCR (`make check`, `tests/qemu/qemu_test.py`).
+- Headless QEMU scenarios with serial checks (`make check`, `tests/qemu/qemu_test.py`).
 - Current memory acceptance in QEMU: 4 MiB boots the text console without
   the executable archive; 8 MiB starts the desktop with ring-3 menu
   programs (resolution selected from available RAM). With an unsupported display
@@ -492,7 +492,7 @@ tests/
   host/               native unit tests and adapters
   kernel/             boot-time self-test
   userspace/          ring-3 probes and loader fixture libraries
-  qemu/               VM scenarios, input helpers and screen OCR
+  qemu/               VM scenarios, keyboard input and serial checks
 tools/                development and image-building helpers
 docs/                 development guides
 ```

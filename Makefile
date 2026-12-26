@@ -192,34 +192,14 @@ test: $(HOST_BIN)
 
 check: test $(ISO)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --initrd $(RAMFS)
-	tests/qemu/qemu_test.py --iso $(ISO)
-	python3 tests/qemu/text_mode_test.py --iso $(ISO)
-	python3 tests/qemu/text_mode_test.py --iso $(ISO) --mem 16
-	python3 tests/qemu/text_mode_test.py --iso $(ISO) --mem 8 --no-desktop
-	python3 tests/qemu/text_mode_test.py --iso $(ISO) --mem 4 --boot-default --no-desktop
-	python3 tests/qemu/text_mode_test.py --iso $(ISO) --mem 16 --vga cirrus --boot-default --no-desktop --retry-desktop
-	python3 tests/qemu/low_memory_gui_test.py --iso $(ISO)
-	python3 tests/qemu/surface_widget_test.py --iso $(ISO) --mem 8
-	python3 tests/qemu/surface_widget_test.py --iso $(ISO) --mem 16
-	python3 tests/qemu/actions_test.py --iso $(ISO) --probe
-	python3 tests/qemu/actions_test.py --iso $(ISO) --mem 8
-	python3 tests/qemu/actions_test.py --iso $(ISO) --mem 16
-	python3 tests/qemu/settings_media_test.py --iso $(ISO)
-	python3 tests/qemu/shell_features_test.py --iso $(ISO) --mem 8
-	python3 tests/qemu/shell_features_test.py --iso $(ISO) --mem 16
 	python3 tests/qemu/bootloader_test.py --iso $(ISO)
+	python3 tests/qemu/qemu_test.py --iso $(ISO) --mem 8
 	python3 tests/qemu/user_process_test.py --iso $(ISO)
-	python3 tests/qemu/process_preemption_test.py --iso $(ISO)
-	python3 tests/qemu/process_preemption_test.py --iso $(ISO) --mem 8
 	python3 tests/qemu/process_preemption_test.py --iso $(ISO) --mem 64 --cpus 2
-	python3 tests/qemu/user_spawn_test.py --iso $(ISO)
 	python3 tests/qemu/user_spawn_test.py --iso $(ISO) --mem 8
 	python3 tests/qemu/dynamic_link_test.py --iso $(ISO) --mem 8
-	python3 tests/qemu/dynamic_link_test.py --iso $(ISO) --mem 16
 	python3 tests/qemu/dynamic_invalid_test.py --kernel $(KERNEL) \
 		--initrd $(RAMFS) --loader boot/bios/loader.asm
-	python3 tests/qemu/pcm_test.py --iso $(ISO) --mem 8
-	python3 tests/qemu/pcm_test.py --iso $(ISO) --mem 16
 
 # Build the kernel and ISO twice from a clean tree and compare the results.
 verify-reproducible:

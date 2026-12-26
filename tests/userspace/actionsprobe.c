@@ -1,18 +1,8 @@
 #include <ciel/api.h>
 #include <ciel/string.h>
 
-int main(int argc, char **argv)
+int main(void)
 {
-    if (argc > 1 && strcmp(argv[1], "--playlist") == 0) {
-        int ok = ciel_copy("/apps/media/demo.wav",
-                            "/users/sammy/one.wav") == 0 &&
-                 ciel_copy("/apps/media/demo.wav",
-                            "/users/sammy/two.wav") == 0;
-        const char *message = ok ? "ring3: playlist ready\n" :
-                                   "ring3: playlist FAILED\n";
-        ciel_write(1, message, strlen(message));
-        return ok ? 0 : 1;
-    }
     const char *dir = "/users/sammy/actions-probe";
     const char *source = "/users/sammy/actions-probe/source";
     const char *copy = "/users/sammy/actions-probe/copy";

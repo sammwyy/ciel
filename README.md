@@ -82,7 +82,7 @@ for optical ISO media, not UEFI or a raw USB disk.
 | `nasm` | assembles the 16-bit BIOS loader | `nasm` |
 | `xorriso` | writes the El Torito ISO | `xorriso` |
 | `qemu-system-i386` | runs the image | `qemu-system-x86` |
-| `python3` + Pillow + numpy | optional: automated GUI tests | `python3-pillow`, `python3-numpy` |
+| `python3` | build helpers and QEMU tests | `python3` |
 
 Everything above is already present on a stock Fedora workstation except
 possibly `libgcc.i686` and `nasm`.
@@ -100,6 +100,9 @@ possibly `libgcc.i686` and `nasm`.
 | `make vncweb` | launch QEMU with password-protected VNC in a browser (`0.0.0.0:6080`, override `VNC_WEB_PORT`, `VNC_PASSWORD`, `VNC_WEB_HOST`) |
 | `make usb-image` | create or reuse a sparse 4 GiB FAT32 USB development image |
 | `make test` | build and run the host-side unit tests |
+| `make check` | run host tests and the headless QEMU suite |
+| `make verify-reproducible` | compare two clean kernel and ISO builds |
+| `make clean` | delete `build/` |
 | `make resources` | assemble the bundled Crystal icon atlas |
 
 Every target above builds for `ARCH=x86` (`make ARCH=x86 ...`), the only
@@ -153,10 +156,6 @@ with a zero threshold before closing the handle. The kernel converts mono
 and U8 input to stereo S16, owns the DMA buffer and releases the stream
 if the process exits or faults. This API currently provides playback only,
 not capture or a `/dev` audio node.
-
-| `make check` | host tests **and** the scripted QEMU boot/GUI test |
-| `make verify-reproducible` | build twice from clean and compare the kernel and ISO |
-| `make clean` | delete `build/` |
 
 The exact QEMU invocation (also in `tools/run.sh`):
 
@@ -709,7 +708,7 @@ executable and user stack/TLS. The kernel caches their read-only pages
 once, maps those physical frames into each process as read-only, and
 allocates writable data pages privately. The bounded cache remains in
 RAM until reboot; on a system without an initrd, no objects are loaded.
-QEMU tests cover reusing a library larger than 64 KiB at 8 and 16 MiB,
+QEMU tests cover loading a library larger than 64 KiB at 8 MiB,
 private state across processes, dependency resolution, rejection of
 malformed relocation targets and missing dependencies, invalid GNU hash
 tables, and a ring-3 write to shared code.
@@ -774,32 +773,25 @@ exit status.
 
 ## Testing
 
-Three layers, all runnable:
+Run `make test` for fast host checks of the filesystem, shell, media
+decoders and ELF loader. The build enables ASan and UBSan when available.
+
+`make check` also verifies the packaged image and runs QEMU scenarios
+sequentially on QMP port 4455. They cover BIOS self-test, 4 MiB text boot,
+display fallback, process isolation, preemption, child ownership, PCM,
+shared objects and recovery after loader errors.
+
+For desktop changes, run the 8 MiB integration test directly.
 
 ```sh
-make test      # host assertions (path, filesystem, parser and commands)
-make check     # the above plus the scripted QEMU boot/GUI session
+make -j16
+python3 tests/qemu/qemu_test.py --iso build/ciel.iso --mem 8
 ```
 
-* **Host unit tests** (`tests/host/`) compile the portable filesystem and
-  shell sources natively - with AddressSanitizer when the runtime is
-  installed - and cover path normalisation, filesystem semantics and error
-  codes, the parser (including malformed input), every required command,
-  redirection, pipelines, sequencing, two shells sharing one tree, and a
-  hostile-input fuzz list.
-
-* **In-kernel self-test** (`tests/kernel/selftest.c`, second boot selection) runs
-  the kernel assertions against the real heap and prints the result to serial.
-
-* **Scripted QEMU session** (`tests/qemu/qemu_test.py`) boots the ISO headless,
-  drives it through the QMP monitor (keystrokes, mouse moves, clicks, drags),
-  captures screenshots and *reads the text off them*: `tests/qemu/screen_ocr.py`
-  template-matches the screen against the kernel's own 8x16 font, so a check
-  like "the terminal shows `kernel test`" is verified against real pixels.
-  `menu_launch(vm, "terminal")` opens a program through its start-menu
-  category using the names in `MENU_APPS`; `shell_features_test.py` covers
-  desktop shortcuts, context menus, Win shortcuts, the calendar and Task
-  Manager's End task at 8 and 16 MiB.
+The test opens Terminal by keyboard, checks GUI handle and surface
+isolation, drains a large child write and starts WAV playback. It observes
+process exits and device events on the serial port. Use `make run` to
+inspect layout, pointer interaction and rendering.
 
 ## Known limitations
 

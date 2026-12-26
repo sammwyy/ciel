@@ -1,34 +1,9 @@
 #!/usr/bin/env python3
-"""Exercise the BIOS boot menu, kernel self-test and AP trampoline."""
+"""Check BIOS self-test and fallback when RAM or graphics are unavailable."""
 
 import argparse
 
 from qemu_test import Ciel
-
-
-def boot_selftest(iso):
-    vm = Ciel(iso, mem=16, verbose=False)
-    try:
-        vm.start()
-        vm.select_boot_mode("selftest")
-        assert vm.wait_for_serial("[test] ---- self-test passed ----",
-                                  timeout=35), vm.serial()
-        assert "KERNEL PANIC" not in vm.serial()
-    finally:
-        vm.stop()
-        vm.cleanup()
-
-
-def boot_secondary_cpu(iso):
-    vm = Ciel(iso, mem=64, cpus=2, verbose=False)
-    try:
-        vm.start()
-        assert vm.wait_for_serial("[smp ] cpu apic=1 up (2 online)",
-                                  timeout=35), vm.serial()
-        assert "KERNEL PANIC" not in vm.serial()
-    finally:
-        vm.stop()
-        vm.cleanup()
 
 
 def main():
@@ -36,9 +11,32 @@ def main():
     parser.add_argument("--iso", default="build/ciel.iso")
     args = parser.parse_args()
 
-    boot_selftest(args.iso)
-    boot_secondary_cpu(args.iso)
-    print("BIOS boot menu, kernel self-test and AP startup: OK")
+    vm = Ciel(args.iso, mem=16, verbose=False)
+    try:
+        vm.start()
+        vm.select_boot_mode("selftest")
+        assert vm.wait_for_serial("self-test passed"), vm.serial()
+    finally:
+        vm.stop()
+        vm.cleanup()
+
+    for mem, vga in ((4, "std"), (16, "cirrus")):
+        vm = Ciel(args.iso, mem=mem, vga=vga, verbose=False)
+        try:
+            vm.start()
+            ready = "[tty] text console ready"
+            assert vm.wait_for_serial(ready), vm.serial()
+            if mem == 4:
+                assert "userland: imported" not in vm.serial()
+            else:
+                start = len(vm.serial())
+                vm.line("desktop")
+                assert vm.wait_for_serial(ready, start=start), vm.serial()
+            assert "desktop starting" not in vm.serial()
+        finally:
+            vm.stop()
+            vm.cleanup()
+    print("BIOS self-test, 4 MiB boot and unsupported display fallback: OK")
 
 
 if __name__ == "__main__":

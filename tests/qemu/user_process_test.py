@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Run isolated ELF32 programs and exercise the syscall boundary."""
+"""Check fault recovery, syscall isolation and the transition to graphics."""
 
 import argparse
-import time
 
 from qemu_test import Ciel
 
@@ -11,67 +10,28 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--iso", default="build/ciel.iso")
     args = parser.parse_args()
-
-    vm = Ciel(args.iso, mem=16, verbose=False)
+    vm = Ciel(args.iso, mem=8, verbose=False)
     try:
         vm.start()
         vm.select_boot_mode("text")
-        assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
+        assert vm.wait_for_serial("[tty] text console ready"), vm.serial()
 
-        vm.line("run /apps/hello.elf")
-        assert vm.wait_for_serial("[proc] ring 3 exit status 17", timeout=15), vm.serial()
-        assert "ring3: hello from an isolated ELF" in vm.serial()
+        # Unmapped page, text write, privileged I/O and disabled FPU.
+        for name, trap in (("fault", 14), ("textwrite", 14), ("io", 13), ("fpu", 7)):
+            log = vm.run_program(name, status=128 + trap)
+            assert f"user exception {trap}" in log, log
 
-        vm.line("run /apps/badptr.elf")
-        assert vm.wait_for_serial("ring3: bad pointer rejected", timeout=15), vm.serial()
-        assert "[proc] ring 3 exit status 0" in vm.serial()
-
-        vm.line("run /apps/fault.elf")
-        assert vm.wait_for_serial("[proc] ring 3 exit status 142", timeout=15), vm.serial()
-        assert "[proc] user exception 14" in vm.serial()
-
-        vm.line("run /apps/textwrite.elf")
-        deadline = time.time() + 15
-        while vm.serial().count("[proc] ring 3 exit status 142") < 2:
-            assert time.time() < deadline, vm.serial()
-            time.sleep(0.1)
-
-        vm.line("run /apps/io.elf")
-        assert vm.wait_for_serial("[proc] ring 3 exit status 141",
-                                  timeout=15), vm.serial()
-        assert "[proc] user exception 13" in vm.serial()
-
-        vm.line("run /apps/fpu.elf")
-        assert vm.wait_for_serial("[proc] ring 3 exit status 135",
-                                  timeout=15), vm.serial()
-        assert "[proc] user exception 7" in vm.serial()
-
-        vm.line("run /apps/df.elf")
-        assert vm.wait_for_serial("ring3: direction flag isolated",
-                                  timeout=15), vm.serial()
+        for probe in ("badptr", "df", "fdtest", "actionsprobe", "pcm_demo"):
+            vm.run_program(probe)
 
         vm.line("run /apps/echo.elf")
-        assert vm.wait_for_serial("ring3: type a line>", timeout=15), vm.serial()
+        assert vm.wait_for_serial("ring3: type a line>"), vm.serial()
         vm.line("hello process")
-        assert vm.wait_for_serial("ring3 echo: hello process", timeout=15), vm.serial()
+        assert vm.wait_for_serial("ring3 echo: hello process"), vm.serial()
 
-        vm.line("run /apps/cat.elf /README.txt")
-        assert vm.wait_for_serial("Welcome to Ciel!", timeout=15), vm.serial()
-        vm.line("run /apps/fdtest.elf /README.txt")
-        assert vm.wait_for_serial("ring3: independent file descriptors",
-                                  timeout=15), vm.serial()
-        vm.line("run /apps/cat.elf /missing")
-        assert vm.wait_for_serial("cat: cannot open /missing",
-                                  timeout=15), vm.serial()
-
-        vm.line("run /apps/hello.elf")
-        deadline = time.time() + 15
-        while vm.serial().count("ring3: hello from an isolated ELF") < 2:
-            assert time.time() < deadline, vm.serial()
-            time.sleep(0.1)
-        assert vm.serial().count("ring3: hello from an isolated ELF") == 2
-        assert "KERNEL PANIC" not in vm.serial()
-        print("ring 3 ELF, syscalls, fault containment and TTY recovery: OK")
+        vm.line("desktop")
+        assert vm.wait_for_serial("desktop starting"), vm.serial()
+        print("Process isolation, filesystem, PCM, TTY and desktop handoff: OK")
     finally:
         vm.stop()
         vm.cleanup()

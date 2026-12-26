@@ -210,7 +210,7 @@ graphics; this is not yet a claim of support for arbitrary PCs.
 - [ ] Ensure FAT/ramfs and the app loader degrade gracefully under OOM;
       track kernel, ramfs, processes, heap and framebuffer usage separately.
 - [x] Add QEMU tests for 8 and 16 MiB, and for a non-DISPI VGA adapter.
-- [x] Add an 8 MiB graphical boot/window-layout acceptance test.
+- [x] Check 8 MiB graphical boot, window isolation and console backpressure.
 - [x] Add a 4 MiB text console boot test under QEMU.
 - [ ] Extend
       low-memory testing to file editing, image decode and multiple windows.
@@ -396,7 +396,7 @@ GBATEK before implementing):
 | Storage | SD/MMC host controller, internal NAND | New block driver; FAT is already supported |
 | Network | Wi-Fi only (no Ethernet) | Wireless driver + WPA supplicant before any networking |
 | Buses | No PCI, no ACPI, no devicetree | Static platform device table |
-| Emulation | melonDS, no$gba (not QEMU) | `tests/qemu` harness (QMP + screenshots) does not apply |
+| Emulation | melonDS, no$gba (not QEMU) | `tests/qemu` harness (QMP and serial logs) does not apply |
 
 The missing MMU conflicts with parts of the target architecture in
 ARCHITECTURE.md (higher-half kernel, per-process page tables, `mmap` of
@@ -584,8 +584,8 @@ Testing:
       frame in a later slice. Up to four processes have separate address
       spaces and kernel stacks on the BSP; `run` returns a PID immediately.
       `jobs`, `kill` and `reap` control them from the text console. QEMU
-      covers concurrent user jobs with 8/16 MiB, and kernel AP startup
-      alongside BSP user jobs with two CPUs and 64 MiB.
+      covers child processes with 8 MiB and preemption alongside kernel AP
+      startup with two CPUs and 64 MiB.
 - [x] Park a process in BLOCKED state on empty keyboard input and wake it
       from the TTY when a key arrives. The kernel never waits inside the
       syscall or burns a time slice polling for the next character.

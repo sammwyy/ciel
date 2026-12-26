@@ -73,7 +73,7 @@ linker records the library's SONAME. The process loader resolves it from
 make -j16
 make test
 python3 tests/qemu/isolation_image_test.py
-python3 tests/qemu/surface_widget_test.py --iso build/ciel.iso --mem 8
+python3 tests/qemu/qemu_test.py --iso build/ciel.iso --mem 8
 ```
 
 Run QEMU scenarios sequentially because they share the QMP port. Use

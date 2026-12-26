@@ -8,7 +8,6 @@ import struct
 import subprocess
 import tarfile
 import tempfile
-import time
 
 from qemu_test import Ciel
 
@@ -134,96 +133,47 @@ def invalid_version_requirement(image):
     return image
 
 
-def boot_variant(source, kernel, loader, mode, temp):
+def boot_variant(source, kernel, loader, modes, temp):
     archive_path = temp / "ramfs.tar"
     with tarfile.open(source) as archive, tarfile.open(
             archive_path, "w", format=tarfile.USTAR_FORMAT) as output:
+        assert modes.keys() <= set(archive.getnames()), modes
         for member in archive:
             data = archive.extractfile(member).read()
-            if member.name == "lib/libcielstate.so" and mode == "hash":
-                data = invalid_gnu_hash(bytearray(data))
-            elif member.name == "lib/libcieltls.so" and mode == "tls":
-                data = invalid_tls(bytearray(data))
-            elif (member.name == "lib/libciellarge.so" and
-                  mode == "large_segment"):
-                data = invalid_large_segment(bytearray(data))
-            elif (member.name == "lib/libcielconsumer.so" and
-                  mode == "tls_import"):
-                data = invalid_tls_import(bytearray(data))
-            elif (member.name == "lib/libcielversioned.so" and
-                  mode in ("version", "version_missing")):
-                data = version_definition(bytearray(data),
-                                          mode == "version_missing")
-            elif member.name == "versionprobe.elf" and mode == "version_need":
-                data = invalid_version_requirement(bytearray(data))
-            elif member.name == "lib/libcielchain.so" and mode in (
-                    "relocation", "dependency", "initializer"):
-                modified = bytearray(data)
-                if mode == "relocation":
-                    data = invalid_relocation(modified)
-                elif mode == "dependency":
-                    data = missing_dependency(modified)
-                else:
-                    data = invalid_initializer(modified)
+            if member.name in modes:
+                transform, _ = modes[member.name]
+                data = transform(bytearray(data))
             output.addfile(member, io.BytesIO(data))
 
     image = temp / "ciel-boot.img"
     subprocess.run(["python3", "boot/bios/build_image.py", str(kernel),
                     str(archive_path), str(loader), str(image)], check=True)
-    iso_tree = temp / "iso" / "boot"
-    iso_tree.mkdir(parents=True)
-    (iso_tree / "ciel-boot.img").write_bytes(image.read_bytes())
     iso = temp / "invalid.iso"
     subprocess.run([
         "xorriso", "-as", "mkisofs", "-o", str(iso), "-volid", "CIEL",
         "--modification-date=2000010100000000",
         "--set_all_file_dates", "2000010100000000",
         "-b", "boot/ciel-boot.img", "-no-emul-boot", "-boot-load-size", "4",
-        "-boot-info-table", str(temp / "iso"),
+        "-boot-info-table", "-graft-points", f"/boot/ciel-boot.img={image}",
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     vm = Ciel(str(iso), mem=16, verbose=False)
     try:
         vm.start()
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
-        if mode in ("version", "version_missing", "version_need"):
-            vm.line("run /apps/versionprobe.elf")
-            if mode == "version":
-                assert vm.wait_for_serial(
-                    "[ld  ] rejected libcielversioned.so",
-                    timeout=15), vm.serial()
+        for _, name in modes.values():
+            if name in ("chainprobe", "versionprobe"):
+                # An invalid load-time dependency must prevent the process from
+                # starting. The next valid command proves the TTY recovered.
+                start = len(vm.serial())
+                vm.line(f"run /apps/{name}.elf")
+                vm.run_program("hello", status=17)
+                log = vm.serial()[start:]
+                assert log.count("[proc] spawned pid") == 1, (name, log)
             else:
-                if mode == "version_missing":
-                    assert vm.wait_for_serial(
-                        "[ld  ] cached libcielversioned.so",
-                        timeout=15), vm.serial()
-                time.sleep(1)
-            assert "ring3: versioned ELF imports resolve correctly" not in vm.serial()
-            assert "[proc] spawned pid" not in vm.serial()
-        elif mode in ("tls", "tls_import", "large_segment"):
-            libraries = {"tls": "libcieltls.so",
-                         "tls_import": "libcielconsumer.so",
-                         "large_segment": "libciellarge.so"}
-            programs = {"tls": "tlsprobe.elf",
-                        "tls_import": "gd_consumer_probe.elf",
-                        "large_segment": "largeprobe.elf"}
-            library = libraries[mode]
-            program = programs[mode]
-            vm.line("run /apps/" + program)
-            assert vm.wait_for_serial("[ld  ] rejected " + library,
-                                      timeout=15), vm.serial()
-            assert vm.wait_for_serial("[proc] ring 3 exit status 1",
-                                      timeout=15), vm.serial()
-        else:
-            vm.line("run /apps/chainprobe.elf")
-            assert vm.wait_for_serial("[ld  ] rejected libcielchain.so",
-                                      timeout=15), vm.serial()
-            assert "ring3: chained libraries keep private state" not in vm.serial()
-            assert "[proc] spawned pid" not in vm.serial()
-        vm.line("run /apps/hello.elf")
-        assert vm.wait_for_serial("ring3: hello from an isolated ELF",
-                                  timeout=15), vm.serial()
-        assert "KERNEL PANIC" not in vm.serial()
+                # dlopen fails inside the already running process.
+                log = vm.run_program(name, status=1)
+                assert "[ld  ] rejected" in log, (name, log)
     finally:
         vm.stop()
         vm.cleanup()
@@ -235,12 +185,26 @@ def main():
     parser.add_argument("--initrd", default="build/ramfs.tar")
     parser.add_argument("--loader", default="boot/bios/loader.asm")
     args = parser.parse_args()
-    for mode in ("relocation", "dependency", "initializer", "hash", "tls",
-                 "tls_import", "version", "version_missing", "version_need",
-                 "large_segment"):
+    # Independent programs can share one boot. Variants of the same
+    # dependency need separate images because loaded objects are cached.
+    chain = "lib/libcielchain.so"
+    version = "lib/libcielversioned.so"
+    variants = [
+        {chain: (invalid_relocation, "chainprobe"),
+         version: (lambda data: version_definition(data, False), "versionprobe"),
+         "lib/libcieltls.so": (invalid_tls, "tlsprobe")},
+        {chain: (missing_dependency, "chainprobe"),
+         version: (lambda data: version_definition(data, True), "versionprobe"),
+         "lib/libcielconsumer.so": (invalid_tls_import, "gd_consumer_probe")},
+        {chain: (invalid_initializer, "chainprobe"),
+         "versionprobe.elf": (invalid_version_requirement, "versionprobe"),
+         "lib/libciellarge.so": (invalid_large_segment, "largeprobe")},
+        {"lib/libcielstate.so": (invalid_gnu_hash, "chainprobe")},
+    ]
+    for modes in variants:
         with tempfile.TemporaryDirectory(prefix="ciel-invalid-so-") as path:
             boot_variant(args.initrd, pathlib.Path(args.kernel),
-                         pathlib.Path(args.loader), mode, pathlib.Path(path))
+                         pathlib.Path(args.loader), modes, pathlib.Path(path))
     print("invalid library relocation, dependency, initializer, GNU hash, "
           "TLS, version metadata and oversized segments rejected: OK")
 

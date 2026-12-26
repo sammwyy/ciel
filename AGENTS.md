@@ -1,9 +1,9 @@
 # Ciel agent notes
 
 ## Build and verify
-- `make -j16` builds kernel, libc, userland and `build/ciel.iso`.
+- `make -j16` builds the kernel, libraries, programs and `build/ciel.iso`.
 - `make test` runs host unit tests; `make check` runs host tests plus every
-  QEMU scenario sequentially (about 10 minutes). `make check` stops at the
+  QEMU scenario sequentially. `make check` stops at the
   first failure, so when iterating run the individual
   `tests/qemu/*_test.py` lines from the Makefile's `check` recipe.
 - QEMU tests use QMP on port 4455 by default: do not run two at once.
@@ -26,9 +26,10 @@
 - Use `make programs` for ring-3 code. The public ABI is in
   `sdk/include/uapi/ciel/`. Generated dependency files track header changes.
 
-## QEMU test helpers
-- `tests/qemu/qemu_test.py`: `menu_launch(vm, "<app>")` opens an app via the
-  start menu using `MENU_APPS`, derived from the app manifests.
-- `screen_ocr.find_text` returns light-on-dark matches before dark-on-light
-  ones; pass `region=` when the same word can appear in both (desktop icon
-  labels vs. menus/windows).
+## Test scope
+- Keep tests for distinct failure modes. Prefer exit status, data round trips
+  and process or device events over interface text, pixels and coordinates.
+- Run `python3 tests/qemu/qemu_test.py --iso build/ciel.iso --mem 8` for
+  desktop integration. Check appearance and layout manually with `make run`.
+- Use `vm.run_program("probe")` for a single process. It checks the exit
+  status in the new portion of the serial log.
