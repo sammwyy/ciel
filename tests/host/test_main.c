@@ -795,7 +795,7 @@ static void test_robustness(void)
 static uint8_t streamed_wav[70044];
 static size_t streamed_wav_reads;
 
-static bool read_streamed_wav(const fs_node_t *node, size_t offset,
+static bool read_streamed_wav(const fs_node_t *node, uint64_t offset,
                               void *buffer, size_t length)
 {
     (void)node;

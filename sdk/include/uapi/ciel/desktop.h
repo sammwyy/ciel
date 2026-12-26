@@ -86,7 +86,7 @@ typedef struct {
 typedef struct {
     char name[64];
     uint32_t type;
-    uint32_t size;
+    uint64_t size;
 } ciel_dirent_t;
 
 typedef struct {

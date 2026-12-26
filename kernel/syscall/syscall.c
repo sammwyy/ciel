@@ -364,9 +364,13 @@ void syscall_dispatch(regs_t *frame)
         *(uint32_t *)(uintptr_t)frame->edx = clipboard_kind;
         frame->eax = clipboard_size;
         return;
-    case CIEL_SYS_SEEK:
-        frame->eax = (uint32_t)process_file_seek((int)frame->ebx, frame->ecx);
+    case CIEL_SYS_SEEK: {
+        uint64_t pos = process_file_seek((int)frame->ebx,
+                                         ((uint64_t)frame->edx << 32) | frame->ecx);
+        frame->eax = (uint32_t)pos;
+        frame->edx = pos >> 32;
         return;
+    }
     case CIEL_SYS_MKDIR:
     case CIEL_SYS_UNLINK: {
         char path[FS_PATH_MAX];

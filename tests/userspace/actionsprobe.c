@@ -9,10 +9,21 @@ int main(void)
         ciel_mkdir(dir) || ciel_chdir(dir))
         return 1;
     int ok = 1;
-    int fd = ciel_open_flags(source, CIEL_O_WRONLY | CIEL_O_CREAT);
+    int fd = ciel_open_flags(source, CIEL_O_RDWR | CIEL_O_CREAT);
     ok &= fd >= 0;
     if (fd >= 0) {
         ok &= ciel_write(fd, "seed", 4) == 4;
+        int reader = ciel_open(source);
+        char live[5] = {0};
+        ok &= ciel_rename(source, moved) == 0 && ciel_unlink(moved) == 0;
+        int replacement = ciel_open_flags(source, CIEL_O_CREAT | CIEL_O_WRONLY);
+        ok &= replacement >= 0 && ciel_write(replacement, "seed", 4) == 4;
+        ciel_close(replacement);
+        ok &= ciel_seek(fd, 0) == 0 && ciel_write(fd, "live", 4) == 4;
+        ok &= ciel_read(reader, live, 4) == 4 && !strcmp(live, "live");
+        ok &= ciel_seek(reader, 0x100000009ULL) == 0x100000009ULL &&
+              ciel_read(reader, live, 1) == 0;
+        ciel_close(reader);
         ciel_close(fd);
     }
     ok &= ciel_copy(source, copy) == 0;

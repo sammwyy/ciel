@@ -1,141 +1,88 @@
-/* Asynchronous VFS reads. Device I/O may block inside a private worker, but
- * completion callbacks always run from the desktop's normal context. */
-
+/* Queue range reads on the BSP. Pump one quantum per tick so there is no
+ * outstanding worker touching a buffer after cancellation or close. */
 #include <ciel/fs.h>
 #include <ciel/heap.h>
-#include <ciel/string.h>
-#ifndef CIEL_HOST
-#include <ciel/thread.h>
-#endif
 
 struct fs_io_request {
-    const fs_node_t *file;
-    uint8_t *data;
-    size_t size;
-    bool ok;
-    bool completed;
-    bool notified;
-    bool cancelled;
-    bool released;
     struct fs_io_request *next;
+    file_t *file;
     fs_io_complete_fn complete;
     void *arg;
-#ifndef CIEL_HOST
-    kernel_thread_t *worker;
-#endif
+    size_t size, done;
+    bool cancelled, notified;
+    uint8_t data[];
 };
 
 static fs_io_request_t *requests;
 
-#ifndef CIEL_HOST
-static void io_worker(void *arg)
+fs_io_request_t *fs_read_async(fs_node_t *node, uint64_t offset, size_t size,
+                               fs_io_complete_fn complete, void *arg)
 {
-    fs_io_request_t *request = arg;
-    if (!thread_cancelled() && !request->cancelled)
-        request->ok = fs_read_at(request->file, 0, request->data,
-                                 request->size);
-    request->completed = true;
-    if (request->cancelled && request->released) {
-        kfree(request->data);
-        kfree(request);
-    }
-    thread_exit();
-}
-#endif
-
-fs_io_request_t *fs_read_all_async(const fs_node_t *file,
-                                   fs_io_complete_fn complete, void *arg)
-{
-    if (!file || file->type != FS_FILE || !complete)
+    if (!complete || size > 16384 || offset > fs_size(node))
         return NULL;
-    fs_io_request_t *request = kcalloc(1, sizeof(*request));
-    if (!request)
+    fs_io_request_t *r = kcalloc(1, sizeof(*r) + size);
+    if (!r)
         return NULL;
-    request->file = file;
-    request->size = file->size;
-    request->complete = complete;
-    request->arg = arg;
-    request->next = requests;
-    requests = request;
-    if (request->size) {
-        request->data = kmalloc(request->size);
-        if (!request->data) {
-            kfree(request);
-            return NULL;
-        }
-    }
-#ifdef CIEL_HOST
-    request->ok = !request->size || fs_read_at(file, 0, request->data,
-                                               request->size);
-    request->completed = true;
-#else
-    request->worker = thread_spawn_pinned("fs-read", io_worker, request);
-    if (!request->worker) {
-        kfree(request->data);
-        kfree(request);
+    if (file_open(node, 0, &r->file) != FS_OK || file_seek(r->file, offset) < 0) {
+        file_close(r->file);
+        kfree(r);
         return NULL;
     }
-#endif
-    return request;
+    r->size = size;
+    r->complete = complete;
+    r->arg = arg;
+    r->next = requests;
+    requests = r;
+    return r;
 }
 
 void fs_io_poll(void)
 {
-    for (fs_io_request_t *request = requests; request;) {
-        fs_io_request_t *next = request->next;
-        if (request->completed && !request->notified) {
-            request->notified = true;
-            request->complete(request, request->arg);
+    for (fs_io_request_t *r = requests; r; r = r->next) {
+        if (r->notified)
+            continue;
+        size_t left = r->size - r->done;
+        int n = r->cancelled ? -1 :
+                file_read(r->file, r->data + r->done, left > 1024 ? 1024 : left);
+        if (n > 0)
+            r->done += n;
+        if (n <= 0 || r->done == r->size) {
+            r->notified = true;
+            r->complete(r, r->arg);
         }
-        request = next;
+        return; /* The callback may release any request. */
     }
 }
 
-void fs_io_cancel(fs_io_request_t *request)
+void fs_io_cancel(fs_io_request_t *r)
 {
-    if (!request)
-        return;
-#ifndef CIEL_HOST
-    if (request->worker) {
-        request->cancelled = true;
-        thread_cancel(request->worker);
-        thread_detach(request->worker);
-    }
-#endif
-    request->completed = true;
+    if (r && !r->notified)
+        r->cancelled = true;
 }
 
-bool fs_io_ok(const fs_io_request_t *request)
+bool fs_io_ok(const fs_io_request_t *r)
 {
-    return request && request->completed && request->ok;
+    return r && r->notified && !r->cancelled && r->done == r->size;
 }
 
-const uint8_t *fs_io_data(const fs_io_request_t *request)
+const uint8_t *fs_io_data(const fs_io_request_t *r)
 {
-    return request ? request->data : NULL;
+    return r ? r->data : NULL;
 }
 
-size_t fs_io_size(const fs_io_request_t *request)
+size_t fs_io_size(const fs_io_request_t *r)
 {
-    return request ? request->size : 0;
+    return r ? r->done : 0;
 }
 
-void fs_io_release(fs_io_request_t *request)
+void fs_io_release(fs_io_request_t *r)
 {
-    if (!request)
-        return;
-    for (fs_io_request_t **link = &requests; *link; link = &(*link)->next) {
-        if (*link == request) {
-            *link = request->next;
-            break;
+    for (fs_io_request_t **p = &requests; *p; p = &(*p)->next) {
+        if (*p == r) {
+            *p = r->next;
+            file_close(r->file);
+            kfree(r);
+            return;
         }
     }
-#ifndef CIEL_HOST
-    if (request->worker && thread_state(request->worker) != THREAD_DEAD) {
-        request->released = true;
-        return;
-    }
-#endif
-    kfree(request->data);
-    kfree(request);
 }

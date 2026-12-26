@@ -19,8 +19,8 @@ int ciel_clipboard_set(const void *data, unsigned length, unsigned kind);
 int ciel_clipboard_get(void *data, unsigned capacity, unsigned *kind);
 int ciel_close(int fd);
 int ciel_read(int fd, void *buffer, unsigned length);
-/* Absolute SEEK_SET on an open read-only file descriptor. */
-int ciel_seek(int fd, unsigned offset);
+/* Absolute offset, or -1 on error. */
+int64_t ciel_seek(int fd, uint64_t offset);
 int ciel_write(int fd, const void *buffer, unsigned length);
 /* Optional relative member; app state directories are created on demand. */
 int ciel_path(unsigned kind, const char *relative, char *out, unsigned capacity);

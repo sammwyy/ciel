@@ -34,10 +34,12 @@ typedef enum {
     FS_ERR_LOOP,
     FS_ERR_ROOT,
     FS_ERR_ROFS,
+    FS_ERR_IO, FS_ERR_CORRUPT, FS_ERR_FORMAT, FS_ERR_UNSUPPORTED,
+    FS_ERR_BUSY, FS_ERR_CROSSDEV, FS_ERR_NOSPACE, FS_ERR_REMOVED,
 } fs_result_t;
 
 typedef struct fs_node fs_node_t;
-typedef bool (*fs_read_at_fn)(const fs_node_t *node, size_t offset,
+typedef bool (*fs_read_at_fn)(const fs_node_t *node, uint64_t offset,
                               void *buffer, size_t length);
 typedef void (*fs_backend_release_fn)(void *backend);
 typedef struct fs_io_request fs_io_request_t;
@@ -51,7 +53,9 @@ struct fs_node {
     struct fs_node *next;     /* next sibling                           */
 
     uint8_t *data;     /* regular files: contents (not NUL terminated) */
-    size_t   size;
+    uint64_t size;
+    unsigned refs;
+    bool unlinked;
     size_t   capacity; /* owned heap bytes, zero for external contents */
     bool     data_borrowed;
     bool     readonly;
@@ -62,6 +66,22 @@ struct fs_node {
     fs_read_at_fn read_at;
     fs_backend_release_fn backend_release;
 };
+
+typedef struct file {
+    fs_node_t *node;
+    uint64_t offset;
+    uint32_t flags, refs;
+    void *private_data;
+} file_t;
+
+void fs_hold(fs_node_t *node);
+void fs_drop(fs_node_t *node);
+fs_result_t file_open(fs_node_t *node, unsigned flags, file_t **out);
+file_t *file_share(file_t *file);
+void file_close(file_t *file);
+int file_read(file_t *file, void *data, size_t size);
+int file_write(file_t *file, const void *data, size_t size);
+int64_t file_seek(file_t *file, uint64_t offset);
 
 /* Millisecond clock used for modification times; supplied by the kernel
  * (arch timer) and by the host test harness. */
@@ -114,15 +134,15 @@ fs_result_t fs_copy_node(fs_node_t *src, fs_node_t *dst_dir,
  * the file from this storage by copying its contents into the heap. */
 fs_result_t fs_bind_external(fs_node_t *file, const void *data, size_t len);
 fs_result_t fs_write(fs_node_t *file, const void *data, size_t len);
-fs_result_t fs_write_at(fs_node_t *file, size_t offset,
+fs_result_t fs_write_at(fs_node_t *file, uint64_t offset,
                         const void *data, size_t len);
 fs_result_t fs_append(fs_node_t *file, const void *data, size_t len);
 fs_result_t fs_write_path(fs_node_t *cwd, const char *path, const void *data,
                           size_t len, bool append);
 const uint8_t *fs_data(const fs_node_t *file);
-bool fs_read_at(const fs_node_t *file, size_t offset, void *buffer,
+bool fs_read_at(const fs_node_t *file, uint64_t offset, void *buffer,
                 size_t length);
-fs_io_request_t *fs_read_all_async(const fs_node_t *file,
+fs_io_request_t *fs_read_async(fs_node_t *file, uint64_t offset, size_t size,
                                    fs_io_complete_fn complete, void *arg);
 void fs_io_poll(void);
 void fs_io_cancel(fs_io_request_t *request);
@@ -130,9 +150,9 @@ bool fs_io_ok(const fs_io_request_t *request);
 const uint8_t *fs_io_data(const fs_io_request_t *request);
 size_t fs_io_size(const fs_io_request_t *request);
 void fs_io_release(fs_io_request_t *request);
-size_t         fs_size(const fs_node_t *file);
+uint64_t fs_size(const fs_node_t *file);
 
 /* Recursive size of a directory (or the file size for a file). */
-size_t fs_size_recursive(const fs_node_t *node);
+uint64_t fs_size_recursive(const fs_node_t *node);
 
 #endif /* CIEL_FS_H */

@@ -120,7 +120,7 @@ static bool fat32_file_batch(fat32_file_backend_t *file, uint32_t cluster,
     return true;
 }
 
-static bool fat32_file_read(const fs_node_t *node, size_t offset,
+static bool fat32_file_read(const fs_node_t *node, uint64_t offset,
                             void *buffer, size_t length)
 {
     fat32_file_backend_t *file = node->backend;

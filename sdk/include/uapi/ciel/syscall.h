@@ -47,6 +47,7 @@
 #define CIEL_SYS_COPY 43u
 #define CIEL_SYS_CLIPBOARD_SET 44u
 #define CIEL_SYS_CLIPBOARD_GET 45u
+/* EBX fd, EDX:ECX absolute byte offset; returns EDX:EAX or -1. */
 #define CIEL_SYS_SEEK 46u
 #define CIEL_SYS_GUI_SURFACE_UPDATE 47u
 /* icon: EBX NUL-terminated name, ECX edge in pixels (1..64), EDX buffer of

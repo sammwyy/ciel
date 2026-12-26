@@ -28,19 +28,8 @@ extern NORETURN void arch_leave_user(int status);
 #define PROCESS_INPUT_SIZE 64
 
 typedef struct {
-    const uint8_t *data;
-    fs_node_t *mounted;
-    uint8_t *owned;
-    char *path;
-    uint32_t flags;
-    size_t size;
-    size_t offset;
-    bool open;
-} process_file_t;
-
-typedef struct {
     user_space_t space;
-    process_file_t files[16];
+    file_t *files[16];
     regs_t frame;
     void *kernel_stack;
     uintptr_t entry, user_sp;
@@ -439,7 +428,7 @@ int process_file_open(const char *path, uint32_t flags)
         return -1;
     int available = -1;
     for (int fd = 3; fd < (int)ARRAY_SIZE(running->files); fd++) {
-        if (!running->files[fd].open) {
+        if (!running->files[fd]) {
             available = fd;
             break;
         }
@@ -450,103 +439,30 @@ int process_file_open(const char *path, uint32_t flags)
     fs_result_t result = fs_resolve(fs_root(), path, &node);
     if (result == FS_ERR_NOENT && (flags & CIEL_O_CREAT))
         result = fs_create(fs_root(), path, &node);
-    if (result != FS_OK || node->type != FS_FILE ||
-        (!node->data && !node->read_at && node->size))
+    if (result != FS_OK || file_open(node, flags, &running->files[available]) != FS_OK)
         return -1;
-    process_file_t *file = &running->files[available];
-    if (node->backend) {
-        /* Published volumes are immutable and live until shutdown. */
-        if (writable || !node->read_at || fs_writable(node))
-            return -1;
-        *file = (process_file_t){ .mounted = node, .size = node->size, .open = true };
-    } else if (writable) {
-        if (!fs_writable(node))
-            return -1;
-        char *copy = kstrdup(path);
-        if (!copy)
-            return -1;
-        if ((flags & CIEL_O_TRUNC) && fs_write(node, NULL, 0) != FS_OK) {
-            kfree(copy);
-            return -1;
-        }
-        *file = (process_file_t){
-            .path = copy, .flags = flags, .offset =
-                (flags & CIEL_O_APPEND) ? node->size : 0, .open = true,
-        };
-    } else {
-        uint8_t *copy = NULL;
-        if (!node->data_borrowed && node->size) {
-            copy = kmalloc(node->size);
-            if (!copy)
-                return -1;
-            memcpy(copy, node->data, node->size);
-        }
-        *file = (process_file_t){
-            .data = copy ? copy : node->data,
-            .owned = copy,
-            .size = node->size,
-            .open = true,
-        };
-    }
     return available;
+}
+
+static file_t *descriptor(int fd)
+{
+    return running && fd >= 3 && fd < (int)ARRAY_SIZE(running->files) ?
+           running->files[fd] : NULL;
 }
 
 int process_file_read(int fd, void *buffer, size_t length)
 {
-    if (!running || fd < 3 || fd >= (int)ARRAY_SIZE(running->files) ||
-        !running->files[fd].open)
-        return -1;
-    process_file_t *file = &running->files[fd];
-    fs_node_t *node = file->mounted;
-    size_t size = file->size;
-    if (file->path) {
-        if ((file->flags & 3u) == CIEL_O_WRONLY ||
-            fs_resolve(fs_root(), file->path, &node) != FS_OK ||
-            node->type != FS_FILE || node->backend)
-            return -1;
-        size = node->size;
-    }
-    if (file->offset >= size)
-        return 0;
-    size_t remain = size - file->offset;
-    if (length > remain)
-        length = remain;
-    if (node) {
-        if (!fs_read_at(node, file->offset, buffer, length))
-            return -1;
-    } else {
-        memcpy(buffer, file->data + file->offset, length);
-    }
-    file->offset += length;
-    return (int)length;
+    return file_read(descriptor(fd), buffer, length);
 }
 
-int process_file_seek(int fd, uint32_t offset)
+int64_t process_file_seek(int fd, uint64_t offset)
 {
-    if (!running || fd < 3 || fd >= (int)ARRAY_SIZE(running->files) ||
-        !running->files[fd].open || running->files[fd].path ||
-        offset > running->files[fd].size)
-        return -1;
-    running->files[fd].offset = offset;
-    return (int)offset;
+    return file_seek(descriptor(fd), offset);
 }
 
 int process_file_write(int fd, const void *buffer, size_t length)
 {
-    if (!running || fd < 3 || fd >= (int)ARRAY_SIZE(running->files) ||
-        !running->files[fd].open || !running->files[fd].path)
-        return -1;
-    process_file_t *file = &running->files[fd];
-    fs_node_t *node;
-    if (fs_resolve(fs_root(), file->path, &node) != FS_OK ||
-        node->type != FS_FILE || node->backend)
-        return -1;
-    size_t offset = (file->flags & CIEL_O_APPEND) ? node->size : file->offset;
-    if (offset > 64 * 1024 || length > 64 * 1024 - offset ||
-        fs_write_at(node, offset, buffer, length) != FS_OK)
-        return -1;
-    file->offset = offset + length;
-    return (int)length;
+    return file_write(descriptor(fd), buffer, length);
 }
 
 int process_file_mkdir(const char *path)
@@ -563,24 +479,6 @@ int process_file_unlink(const char *path)
     return fs_remove(fs_root(), path, false) == FS_OK ? 0 : -1;
 }
 
-static bool copy_fits(fs_node_t *node, size_t *bytes, unsigned *nodes,
-                      unsigned depth)
-{
-    if (depth >= 16 || ++*nodes > 128)
-        return false;
-    if (node->type == FS_FILE) {
-        size_t size = fs_size(node);
-        if (size > 256 * 1024 - *bytes)
-            return false;
-        *bytes += size;
-    } else {
-        for (fs_node_t *child = node->children; child; child = child->next)
-            if (!copy_fits(child, bytes, nodes, depth + 1))
-                return false;
-    }
-    return true;
-}
-
 int process_file_transfer(const char *source, const char *destination,
                           bool copy)
 {
@@ -592,12 +490,6 @@ int process_file_transfer(const char *source, const char *destination,
         node == fs_root() ||
         fs_resolve(fs_root(), destination, &existing) != FS_ERR_NOENT)
         return -1;
-    if (copy) {
-        size_t bytes = 0;
-        unsigned nodes = 0;
-        if (!copy_fits(node, &bytes, &nodes, 0))
-            return -1;
-    }
     fs_result_t result = copy ?
         fs_copy(fs_root(), source, destination, true) :
         fs_move(fs_root(), source, destination);
@@ -606,12 +498,11 @@ int process_file_transfer(const char *source, const char *destination,
 
 int process_file_close(int fd)
 {
-    if (!running || fd < 3 || fd >= (int)ARRAY_SIZE(running->files) ||
-        !running->files[fd].open)
+    file_t *file = descriptor(fd);
+    if (!file)
         return -1;
-    kfree(running->files[fd].owned);
-    kfree(running->files[fd].path);
-    memset(&running->files[fd], 0, sizeof(running->files[fd]));
+    running->files[fd] = NULL;
+    file_close(file);
     return 0;
 }
 
@@ -668,9 +559,7 @@ static void release_process(process_t *p)
     user_audio_release(p->pid);
     desktop_user_window_release(p->pid);
     for (size_t i = 3; i < ARRAY_SIZE(p->files); i++)
-        kfree(p->files[i].owned);
-    for (size_t i = 3; i < ARRAY_SIZE(p->files); i++)
-        kfree(p->files[i].path);
+        file_close(p->files[i]);
     user_space_destroy(&p->space);
     dynlink_release(&p->libraries);
     kfree(p->cwd);

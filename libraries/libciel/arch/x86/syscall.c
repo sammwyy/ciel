@@ -125,9 +125,12 @@ int ciel_read(int fd, void *buffer, unsigned length)
     return invoke(CIEL_SYS_READ, (unsigned)fd, (unsigned)buffer, length);
 }
 
-int ciel_seek(int fd, unsigned offset)
+int64_t ciel_seek(int fd, uint64_t offset)
 {
-    return invoke(CIEL_SYS_SEEK, (unsigned)fd, offset, 0);
+    unsigned low = CIEL_SYS_SEEK, high = offset >> 32;
+    __asm__ volatile("int $0x80" : "+a"(low), "+d"(high)
+                     : "b"(fd), "c"((unsigned)offset) : "memory");
+    return (int64_t)(((uint64_t)high << 32) | low);
 }
 
 int ciel_write(int fd, const void *buffer, unsigned length)

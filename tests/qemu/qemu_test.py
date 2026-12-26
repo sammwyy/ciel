@@ -56,7 +56,7 @@ class Ciel:
         self.cpus = cpus
 
     # -- lifecycle ---------------------------------------------------------
-    def start(self):
+    def start(self, disks=()):
         cmd = [
             "qemu-system-i386",
             "-cdrom", self.iso,
@@ -71,6 +71,10 @@ class Ciel:
             "-qmp", "tcp:127.0.0.1:%d,server,nowait" % self.qmp_port,
             "-no-reboot",
         ]
+        for index, image in enumerate(disks):
+            cmd += ["-drive", f"file={image},format=raw,if=ide,index={index}"]
+        if disks:
+            cmd += ["-boot", "d"]
         self.log("+ " + " ".join(cmd))
         self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.PIPE)

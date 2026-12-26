@@ -46,6 +46,14 @@ const char *fs_strerror(fs_result_t err)
     case FS_ERR_LOOP:        return "cannot move a directory into itself";
     case FS_ERR_ROOT:        return "operation not permitted on the root";
     case FS_ERR_ROFS:        return "read-only filesystem";
+    case FS_ERR_IO:          return "I/O error";
+    case FS_ERR_CORRUPT:     return "damaged filesystem";
+    case FS_ERR_FORMAT:      return "unrecognized format";
+    case FS_ERR_UNSUPPORTED: return "unsupported operation";
+    case FS_ERR_BUSY:        return "object busy";
+    case FS_ERR_CROSSDEV:    return "different mounts";
+    case FS_ERR_NOSPACE:     return "volume full";
+    case FS_ERR_REMOVED:     return "device removed";
     default:                 return "unknown error";
     }
 }
@@ -106,6 +114,17 @@ static void node_unlink(fs_node_t *node)
     touch_generation();
 }
 
+void fs_hold(fs_node_t *node)
+{
+    node->refs++;
+}
+
+void fs_drop(fs_node_t *node)
+{
+    if (!--node->refs && node->unlinked)
+        node_free(node);
+}
+
 static void node_free_tree(fs_node_t *node)
 {
     fs_node_t *child = node->children;
@@ -114,7 +133,10 @@ static void node_free_tree(fs_node_t *node)
         node_free_tree(child);
         child = next;
     }
-    node_free(node);
+    node->children = node->parent = node->next = NULL;
+    node->unlinked = true;
+    if (!node->refs)
+        node_free(node);
 }
 
 /* Initial tree */
@@ -835,13 +857,13 @@ fs_result_t fs_append(fs_node_t *file, const void *data, size_t len)
     return FS_OK;
 }
 
-fs_result_t fs_write_at(fs_node_t *file, size_t offset,
+fs_result_t fs_write_at(fs_node_t *file, uint64_t offset,
                         const void *data, size_t len)
 {
     if (!fs_writable(file))
         return FS_ERR_ROFS;
     if (!file || file->type != FS_FILE || file->backend ||
-        len > (size_t)-1 - offset)
+        offset > SIZE_MAX || len > SIZE_MAX - offset)
         return FS_ERR_INVAL;
     if (!len)
         return FS_OK;
@@ -898,7 +920,7 @@ const uint8_t *fs_data(const fs_node_t *file)
     return file->data;
 }
 
-bool fs_read_at(const fs_node_t *file, size_t offset, void *buffer,
+bool fs_read_at(const fs_node_t *file, uint64_t offset, void *buffer,
                 size_t length)
 {
     if (!file || file->type != FS_FILE || (!buffer && length) ||
@@ -913,18 +935,18 @@ bool fs_read_at(const fs_node_t *file, size_t offset, void *buffer,
     return file->read_at && file->read_at(file, offset, buffer, length);
 }
 
-size_t fs_size(const fs_node_t *file)
+uint64_t fs_size(const fs_node_t *file)
 {
     return file ? file->size : 0;
 }
 
-size_t fs_size_recursive(const fs_node_t *node)
+uint64_t fs_size_recursive(const fs_node_t *node)
 {
     if (!node)
         return 0;
     if (node->type == FS_FILE)
         return node->size;
-    size_t total = 0;
+    uint64_t total = 0;
     for (fs_node_t *c = node->children; c; c = c->next)
         total += fs_size_recursive(c);
     return total;
