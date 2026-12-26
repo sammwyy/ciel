@@ -64,15 +64,14 @@ LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 # kernel/arch/$(ARCH)/drivers.mk) selects files under kernel/drivers/.
 # tests/kernel holds the in-kernel self-test.
 # Everything under kernel/arch/$(ARCH) is that target's own: CPU/platform
-# bring-up, page tables and the boot stub. The retired native-app ABI is not
-# linked into the kernel; only the ELF32 userspace path can run app images.
-SRCS_C := $(filter-out kernel/core/abi.c,$(sort kernel/main.c \
+# bring-up, page tables and the boot stub.
+SRCS_C := $(sort kernel/main.c \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
                           kernel/net kernel/sh kernel/tty tests/kernel \
                           desktop libraries/image libraries/audio -name '*.c') \
                   $(addprefix kernel/drivers/,$(ARCH_DRIVERS)) \
-                  $(shell find kernel/arch/$(ARCH) -name '*.c')))
+                  $(shell find kernel/arch/$(ARCH) -name '*.c'))
 SRCS_S := $(sort $(shell find kernel/arch/$(ARCH) -name '*.S')) desktop/icons.S
 OBJS   := $(patsubst %.c,$(BUILD)/%.c.o,$(SRCS_C)) \
           $(patsubst %.S,$(BUILD)/%.S.o,$(SRCS_S))
@@ -167,11 +166,6 @@ $(SAMPLE_BMP): tools/gen_sample_bmp.py
 $(SAMPLE_WAV): tools/gen_sample_wav.py
 	@mkdir -p $(dir $@)
 	python3 tools/gen_sample_wav.py $@
-
-.PHONY: native-apps
-native-apps:
-	@echo "native ring-0 apps are disabled; port apps/ sources to userland/bin/" >&2
-	@false
 
 .PHONY: userland-apps
 userland-apps:

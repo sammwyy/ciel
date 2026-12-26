@@ -1276,10 +1276,7 @@ static void menu_activate(size_t index)
 
 /* Notifications */
 
-/* desktop_notify() itself is variadic and so cannot be forwarded through a
- * plain function pointer; native apps format locally (they link printf.c
- * directly) and reach the notification banner through this instead. */
-void desktop_notify_str(const char *text)
+static void desktop_notify_str(const char *text)
 {
     if (notification[0])
         wm_expose_rect(notification_rect);

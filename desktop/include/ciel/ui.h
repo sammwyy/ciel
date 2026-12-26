@@ -244,9 +244,5 @@ desktop_wallpaper_mode_t desktop_wallpaper_mode(void);
 
 /* Used by applications to raise a transient message on the desktop. */
 void desktop_notify(const char *fmt, ...) PRINTFLIKE(1, 2);
-/* Pre-formatted variant desktop_notify() itself uses, exposed for callers
- * (the native app ABI) that cannot forward a variadic function through a
- * pointer. */
-void desktop_notify_str(const char *text);
 
 #endif /* CIEL_UI_H */
