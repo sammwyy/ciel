@@ -27,8 +27,8 @@ exit without blocking the boot processor.
 
 | Property            | Today                                                        |
 |---------------------|--------------------------------------------------------------|
-| CPU target          | i386 (`-m32`), protected mode                                |
-| Boot                | Ciel El Torito loader, BIOS only, VGA text console at handoff |
+| CPU target          | i386 ABI (`-m32 -march=i586`), protected mode                |
+| Boot                | Ciel El Torito loader, BIOS only, VGA text or VBE handoff    |
 | Privilege           | Kernel/desktop ring 0; shell, utilities and apps ring 3     |
 | Paging              | Supervisor identity map (PSE); 4 KiB user pages per process  |
 | Memory isolation    | Ring-3 programs cannot access the kernel or each other       |
@@ -39,17 +39,17 @@ exit without blocking the boot processor.
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
 | Filesystem          | RAM namespace, ISO9660 or EXT2 system, FAT16/FAT32, optional EXT2 profile |
 | Network             | Polling Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel |
-| Graphics            | Bochs/QEMU DISPI only, software framebuffer in the kernel    |
+| Graphics            | Bochs DISPI or firmware XRGB8888, software compositor        |
 
 ### 1.2 Boot flow
 
 ```
 Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
-  -> E820, ACPI RSDP, BIOS drive, root selector, driver index digest -> boot_info_t v2
+  -> E820, RSDP, BIOS drive, root selector, driver digest, optional framebuffer -> boot_info_t v3
   -> load kernel at 1 MiB, enter 32-bit protected mode
   -> kernel/arch/x86/boot.S     _start, 64 KiB boot stack
   -> kernel/main.c kmain()
-       serial, VGA text console
+       serial, text console on VGA or firmware framebuffer
        GDT, IDT, PIC, FPU/SSE, identity paging, PIT, RTC
        PMM (low memory + kernel), heap
        async pool, event bus, threads, timers, driver model
@@ -67,7 +67,7 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        otherwise: VGA text disabled; desktop_start(); kernel_loop_run(desktop_step)
 ```
 
-`tty_start` launches the protected shell on the VGA console. `desktop`
+`tty_start` launches the protected shell on the text console. `desktop`
 syncs storage, exits that session and resumes graphics startup; there is no
 switch back once graphics starts. If no shell is available, the kernel has
 only a recovery monitor (`mem`, `retry`, `reboot`, `shutdown`). Power actions
@@ -100,7 +100,12 @@ PTY hangup or session-owner exit schedules termination even for blocked
 and stopped members. Applications opened through the document resolver
 retain parentage for wait but are not terminal jobs.
 
-The first user FP instruction per dispatch traps to switch FXSAVE state.
+The boot CPU checks CPUID, x87 and PSE before paging. Without a local
+APIC the scheduler uses CPU 0 and the PIC; it does not access LAPIC MMIO.
+CPUs with both FXSR and SSE use FXSAVE/FXRSTOR (512 bytes). Older CPUs use
+the 108-byte FNSAVE/FRSTOR format with a full x87 tag word. All scheduled
+cores must agree on the context format. SSE2 is not a prerequisite.
+The first user FP instruction per dispatch traps to switch that state.
 Kernel code uses general registers only. The original kernel state is
 restored on every return to the BSP loop, including faults and waits.
 
@@ -314,8 +319,8 @@ The desktop still depends on private kernel interfaces.
 - Headless QEMU scenarios with serial checks (`make check`, `tests/qemu/qemu_test.py`).
 - Current memory acceptance in QEMU: 4 MiB boots the text console with
   Live commands; 8 MiB starts the desktop with ring-3 menu
-  programs (resolution selected from available RAM). With an unsupported display
-  adapter, boot continues into the VGA text console.
+  programs (DISPI resolution selected from available RAM, or fixed 640x480
+  via BIOS VBE with F2). Without a usable mode, boot continues in text.
 
 ### Memory policy
 
@@ -383,6 +388,14 @@ The kernel reclaims buffers below 128 KiB free physical memory. The block
 layer accepts 512, 2048 (ATAPI) and 4096 bytes. ATA
 PIO is LBA28 (128 GiB), USB is single-device UHCI with SCSI READ10, and
 the transitional VirtIO driver handles one disk with 64-bit capacity.
+It enables PCI I/O and bus mastering and uses the legacy split queue size
+reported by the device (power of two, 4-1024 entries). It submits one
+descriptor chain at a time. On coherent x86 DMA, release publishes the
+available index, a full fence precedes the port notification, and acquire
+polling precedes reading the used entry, status and data. A timeout or
+wrong completion takes the disk offline. The storage suite reads the same
+FAT16 image with 8 and 1024 entries, plus a writable EXT2 profile on the
+default queue. Modern-only VirtIO PCI is not supported.
 
 `partition.c` retains occupied spans, including EBR sectors, until ranges,
 overlaps and cycles have been checked. GPT 1.0 uses the protective MBR,
@@ -465,47 +478,13 @@ not establish that every application or arbitrary filesystem fits in 4 MiB.
 
 | Target | CPU | Memory model | Status |
 |--------|-----|--------------|--------|
-| PC, 32-bit | i386 | MMU, paging | Existing, kept |
+| PC, 32-bit | Pentium or newer | MMU, paging | Existing, kept |
 | PC, 64-bit | x86_64 | MMU, 4-level paging | Deferred |
-| Nintendo DSi | ARM946E-S (ARMv5TE) + ARM7TDMI coprocessor | **MPU only, no MMU**, 16 MiB RAM | Planned |
 
-The DSi has no MMU, so the kernel has two memory configurations:
-
-- **MMU targets**: per-process page tables, higher-half kernel, as described
-  in 2.4.
-- **No-MMU targets**: one shared address space, position-independent or
-  load-relocated executables, `spawn` instead of copy-on-write `fork`, fixed
-  stack and heap sizes, MPU regions protecting the kernel from user code.
-
-The DSi runs the full system (processes, shell, desktop), not a reduced
-profile. Whether its process isolation uses the plain no-MMU model or a
-software-emulated MMU is an open decision (TODO.md).
-
-The desktop is the same on every target: the display driver reports the
-mode (resolution, pixel format, screen count) and the desktop lays itself
-out for it, from 1024x768 on a PC down to 256x192 on the DSi.
-
-On the DSi the two screens have fixed roles. The top screen is the system
-display. The bottom touch screen is an **input panel** owned by the
-platform layer: an on-screen keyboard, switchable by an on-panel button to
-a touchpad that moves the pointer on the top screen; the D-pad also moves
-the pointer and the face buttons click. The panel emits the same key and
-pointer events a PC keyboard and mouse produce, so the TTY, the desktop and
-apps contain no DSi-specific input code.
-
-```
- top screen (256x192)        console / desktop      <- display driver
- bottom screen (touch)       keyboard | touchpad    <- input panel
- D-pad, A/B/X/Y, L/R         pointer, clicks, mods  <- input panel
-                                   |
-                     key + pointer events (same as PS/2 on PC)
-```
-
-Code above the syscall boundary must not assume `fork`, file-backed `mmap`
-or a fixed link address, so the same userspace builds for both. Platform
-differences (PCI + ACPI on PC, a static device table and an ARM7 companion
-processor on the DSi) stay inside `kernel/arch/<arch>/` and the per-arch
-driver list.
+Ciel targets PCs. The 32-bit build uses the i386 ELF ABI and a Pentium
+instruction baseline, not the original 80386. All supported machines need
+an MMU with PSE, CPUID and x87. The 4-16 MiB goal is a RAM budget, not a
+separate platform or a requirement to support CPUs without paging.
 
 ### 2.3 Layering
 
@@ -531,7 +510,7 @@ Dependency rule: arrows only point down. The kernel must build and boot with
 
 ### 2.4 Kernel
 
-- **Privilege and memory** (MMU targets; see 2.2 for no-MMU): unprivileged
+- **Privilege and memory**: unprivileged
   mode for all non-kernel code, a TSS per CPU on x86, per-process page
   tables, kernel mapped in the higher half, copy-in/copy-out
   validation for every user pointer.

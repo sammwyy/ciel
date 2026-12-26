@@ -4,8 +4,10 @@
 BIOS reads only `/boot/ciel-boot.img`: one 2048-byte El Torito stage, the
 sector-padded kernel (without BSS or debugging sections), and one sector
 for the AP trampoline. The loader checks the kernel's entire in-memory
-range including BSS. The v2 handoff is 3260 bytes, with a 128-byte command
-line, 128 E820 slots, BIOS drive at 3224 and driver-index digest at 3228.
+range including BSS. The v3 handoff is 3284 bytes, with a 128-byte command
+line, 128 E820 slots, BIOS drive at 3224, driver-index digest at 3228 and
+an optional framebuffer at 3260. Rebuild loader and kernel together; the
+kernel requires an exact size and version match.
 The two legacy initrd bounds must be zero. No TAR is imported, borrowed,
 reserved or freed. Recovery documents are embedded independently.
 
@@ -19,6 +21,22 @@ The generator emits names without ISO version suffixes in that namespace.
 The reader supports single extents, not interleaving, multi-extent files,
 Rock Ridge links or arbitrary third-party ISO layouts. Legacy ATAPI PIO
 uses READ CAPACITY and READ(10), 2048-byte sectors and bounded polling.
+
+## Display selection
+
+Enter keeps VGA text until the kernel can allocate a desktop back buffer
+and switch the Bochs DISPI adapter. F2 requests a BIOS VBE desktop instead.
+While still in real mode the loader queries the firmware mode list (at
+most 256 entries) for 640x480 direct color with a linear 32-bit XRGB buffer.
+For VBE 3 it checks the linear stride and color fields, not the banked ones.
+If the mode is unavailable, boot follows the normal path.
+
+The loader passes a physical address, dimensions, pitch, depth and RGB
+shifts. The kernel validates the format and range against usable RAM and
+the user mapping before drawing. Boot output and the low-memory/recovery
+console draw directly with the existing 8x16 font. The desktop copies dirty
+rows at the reported pitch and cannot resize a firmware mode. No BIOS calls
+are made in protected mode. This is not a UEFI loader.
 
 ## Root selection
 

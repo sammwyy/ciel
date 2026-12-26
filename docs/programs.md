@@ -410,6 +410,9 @@ Only test executables directly under `/tests` use `/tests/lib`.
 
 Run `make sdk`, then use `sdk/i686-ciel-gcc`. This is a wrapper around
 host GCC with i386 multilib and binutils, not a hosted libc or a cross GCC.
+The wrapper keeps its historical name but defaults to `-march=i586` with
+SSE and SSE2 disabled. Overriding that baseline can make an ELF unusable
+on older PCs; the manifest's `architecture=x86` does not check CPU features.
 It supplies freestanding flags, the project include/library roots, CRT,
 linker script and base archives. `CIEL_BUILD` overrides the absolute build
 directory. Use a normal `int main(...)` (not the raw `_start` ABI example).

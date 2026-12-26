@@ -26,7 +26,7 @@ in ring 0 and its migration requires runtime changes.
 | `resources/icons/atlas.bin` | image files in the root filesystem | Phase 3: desktop loads icons at runtime |
 | `kernel/drivers/video/vga_text.c` console logic | `kernel/tty/` | Phase 2: TTY core and console driver interface exist |
 | Bitmap allocator part of `kernel/arch/x86/pmm.c` | `kernel/mm/` | Phase 1: PMM split (needs code change, not a plain move) |
-| Driver-private headers (`e1000.h`, `ata.h`, `uhci.h`, `virtio_blk.h`, `usb_msc.h`, `vbe.h`) | next to each driver in `kernel/drivers/<class>/` | Phase 1: initcall table (so `kernel/main.c` stops including them) |
+| Driver-private headers (`e1000.h`, `ata.h`, `uhci.h`, `virtio_blk.h`, `usb_msc.h`, `bochs_dispi.h`) | next to each driver in `kernel/drivers/<class>/` | Phase 1: initcall table (so `kernel/main.c` stops including them) |
 | Public error codes and shared structs (new files) | `sdk/include/uapi/ciel/` | Once the existing syscall numbers need structured results |
 | README sections (build, shell, filesystem, testing) | `docs/` | Any time; pure documentation |
 
@@ -160,8 +160,8 @@ in ring 0 and its migration requires runtime changes.
 ### Low-memory i386 boot
 
 The target is a usable text or graphical session on i386 PCs with 4-16 MiB
-of physical RAM. The current prototype still needs SSE2 and Bochs DISPI for
-graphics; this is not yet a claim of support for arbitrary PCs.
+of physical RAM. The minimum CPU target is Pentium with CPUID, PSE and
+x87. The QEMU matrix does not imply support for arbitrary physical PCs.
 
 - [x] Retire the fixed native-app arena and its physical-memory reservation.
       The 8 MiB GUI now has room for the executable archive and a back buffer
@@ -176,8 +176,7 @@ graphics; this is not yet a claim of support for arbitrary PCs.
 - [ ] Implement a BIOS disk boot path (raw USB/HDD image). The current boot
       image uses El Torito CD-ROM BIOS services and is not a USB bootloader.
 - [ ] Add an alternative firmware loader for UEFI PCs. Keep both loaders
-      behind the same `boot_info_t`; there is no universal BIOS/UEFI/DSi
-      executable.
+      behind the same `boot_info_t` and report GOP framebuffer geometry.
 - [ ] Harden the BIOS loader for real hardware: E820 failure handling,
       verify ACPI RSDP before use, A20 activation fallback, EDD/ATAPI
       compatibility, disk read errors and a memory bound for every
@@ -202,8 +201,9 @@ graphics; this is not yet a claim of support for arbitrary PCs.
 - [ ] Continue reducing the compositor and per-window surface memory
       footprint: every opened window currently allocates a cached
       32-bit surface in addition to the desktop back buffer.
-- [ ] Review the SSE2 boot requirement for
-      older i386 processors. Test on representative pre-SSE2 hardware.
+- [x] Remove the SSE2 requirement from kernel and SDK. Test x87 and SSE
+      state switching with QEMU Pentium and Pentium III models.
+- [ ] Test the BIOS, x87, PIC and VBE paths on physical pre-SSE2 PCs.
 - [ ] Ensure FAT/ramfs and the app loader degrade gracefully under OOM;
       track kernel, ramfs, processes, heap and framebuffer usage separately.
 - [x] Add QEMU tests for 8 and 16 MiB, and for a non-DISPI VGA adapter.
@@ -237,11 +237,9 @@ graphics; this is not yet a claim of support for arbitrary PCs.
 
 ### Target and toolchain
 
-- [x] Targets decided: **i386** stays the PC target, **Nintendo DSi** (ARM9)
-      is the second target. **x86_64 is deferred** (see "Port: x86_64
-      (deferred)").
-- [ ] Build with cross-compilers (`i686-elf-gcc`,
-      `arm-none-eabi-gcc`) instead of host `gcc -m32`; scripts go in
+- [x] Target 32-bit x86 PCs. The 64-bit PC port is deferred.
+- [ ] Build with a cross-compiler targeting i586
+      instead of host `gcc -m32`; scripts go in
       `toolchain/`. `CC`/`LD` are hard-coded to `gcc`/`ld` in both Makefiles.
 - [x] Use Ciel's own BIOS El Torito loader and a versionable `boot_info_t`
       handoff. An independent UEFI boot path remains future work.
@@ -286,15 +284,11 @@ graphics; this is not yet a claim of support for arbitrary PCs.
 - [ ] Per-CPU LAPIC timer for scheduling ticks instead of the PIT.
 - [ ] HPET or TSC-based monotonic clock.
 
-### Portability to other architectures
-
-Targets: **i386** (existing, kept) and **Nintendo DSi** (ARM9). x86_64 is
-deferred. This section is the arch-neutral groundwork the DSi port needs;
-the target-specific work is in "Port: Nintendo DSi" below.
+### PC platform boundaries
 
 State today: only `kernel/arch/x86` exists. `kernel/fs`, `kernel/net`
 protocols, `kernel/mm/heap.c`, `system/shell` and `kernel/lib` are portable C.
-The items below are what any second architecture trips over.
+Keep CPU, firmware and device details out of higher layers.
 
 - [x] Replace `sti; hlt` in the desktop, TTY, network waits and timer sleep
       with `arch_idle()`, implemented by `kernel/arch/x86/cpu.c`.
@@ -318,19 +312,16 @@ The items below are what any second architecture trips over.
     (config space via ports 0xCF8/0xCFC; add ECAM), `block/virtio_blk.c`
     (legacy I/O-port transport; add virtio-mmio / modern PCI),
     `usb/uhci.c` and `audio/audio.c` (I/O BARs; go through a BAR accessor
-    that handles both I/O and memory BARs), `video/vbe.c` (DISPI ports; add
-    a generic bootloader framebuffer driver).
+    that handles both I/O and memory BARs).
 - [ ] `kernel/sched/thread.c` includes `arch.h` and manipulates `regs_t`
-      frames and FXSAVE areas; isolate behind `arch_thread_init_frame()` and
-      `arch_fpu_save/restore()`.
-- [ ] Interrupt controller abstraction (8259/IOAPIC on x86, GIC on ARM, PLIC
-      on RISC-V) and a timer abstraction (PIT/LAPIC, generic timer, CLINT).
+      frames; isolate behind `arch_thread_init_frame()`. FPU save/restore
+      already goes through the x86 CPU implementation.
+- [ ] Interrupt controller abstraction (8259/IOAPIC) and timer selection
+      (PIT/LAPIC).
 - [x] `kmain()`, PMM and SMP consume size- and version-checked `boot_info_t`
       (memory map, command line, initrd and ACPI RSDP) instead of
       Multiboot2 tags.
-- [ ] Add optional framebuffer/devicetree fields and compatibility rules
-      for extending the versioned handoff on future platforms.
-- [ ] Device discovery without PCI/ACPI: devicetree parser and a platform bus.
+- [x] Add a validated optional firmware framebuffer to the versioned handoff.
 - [ ] `kernel/main.c` calls x86 functions by name (`gdt_init`, `idt_init`,
       `paging_init`, `rtc_init`, `vga_text_*`, `keyboard_init`, `mouse_init`,
       `ata_pio_init`). Replace with `arch_early_init()` plus the initcall
@@ -377,168 +368,6 @@ types) so a 64-bit port stays possible.
 - [ ] `tools/run.sh` and `tests/qemu/qemu_test.py`: `qemu-system-x86_64`.
 - [ ] Syscall entry via `syscall`/`sysret` (Phase 2).
 
-### Port: Nintendo DSi (ARM9)
-
-Hardware facts that shape the port (verify register-level details against
-GBATEK before implementing):
-
-| Property | DSi | Consequence |
-|----------|-----|-------------|
-| Main CPU | ARM946E-S, ARMv5TE, 32-bit, up to 133 MHz | New `kernel/arch/arm/`, ARM + Thumb code, no FPU, no SIMD |
-| Memory protection | **MPU (8 regions, CP15), no MMU** | No virtual memory, no per-process address spaces, no demand paging |
-| RAM | 16 MiB main RAM | Kernel + userspace must fit; no 3 MiB back buffer |
-| Second CPU | ARM7TDMI with its own program | Sound, touchscreen, power, RTC, Wi-Fi sit behind it; needs a separate ARM7 binary and an IPC FIFO protocol |
-| Display | Two 256x192 screens, 15/16-bit colour | Desktop designed for 1024x768x32 does not fit as is |
-| Input | Buttons, resistive touchscreen, no keyboard | On-screen keyboard; touch as pointer |
-| Storage | SD/MMC host controller, internal NAND | New block driver; FAT is already supported |
-| Network | Wi-Fi only (no Ethernet) | Wireless driver + WPA supplicant before any networking |
-| Buses | No PCI, no ACPI, no devicetree | Static platform device table |
-| Emulation | melonDS, no$gba (not QEMU) | `tests/qemu` harness (QMP and serial logs) does not apply |
-
-The missing MMU conflicts with parts of the target architecture in
-ARCHITECTURE.md (higher-half kernel, per-process page tables, `mmap` of
-files, copy-on-write `fork`). The kernel has to support a **no-MMU
-configuration** alongside the MMU one:
-
-- [x] Scope decided: **full OS with processes** on the DSi, not a reduced
-      profile. Processes run without an MMU.
-- [ ] **(decision)** How process isolation works without an MMU:
-  - *No-MMU model* (default assumption): shared address space, relocated
-    executables, MPU protects the kernel and the non-running processes'
-    memory as far as 8 regions allow.
-  - *Software-emulated MMU*: run user code through an interpreter or
-    translated/instrumented code that checks every memory access. Gives
-    real per-process address spaces but costs a large constant factor on a
-    133 MHz CPU; evaluate with a prototype before committing.
-- [ ] `kernel/mm`: abstract "address space" so it is page tables on x86 and
-      a flat physical allocation set on no-MMU targets.
-- [ ] Process model without an MMU: no `fork` with copy-on-write. Use
-      `spawn`/`vfork`+`exec` as the portable primitive. This settles the
-      `fork` vs `spawn` open decision in favour of `spawn`.
-- [ ] Executable format for no-MMU: all processes share one address space,
-      so binaries must be position-independent or relocated at load (PIE
-      with load-time relocation, or FDPIC/bFLT-style). The current
-      fixed-link-address scheme does not scale to this either.
-- [ ] `kernel/proc/elf.c`: `EM_ARM`, relocation processing.
-- [ ] Fixed-size user stacks and heaps (no growth by page fault);
-      per-process memory limit declared in the executable or manifest.
-- [ ] MPU use: protect kernel memory from user code and switch the user
-      region(s) on context switch. With 8 regions isolation between
-      processes is coarse; document what is and is not guaranteed.
-- [ ] Syscall entry via `svc`; user/system mode split still applies.
-- [ ] `mmap`: anonymous and shared memory only; file mappings become reads.
-- [ ] Memory footprint budget: kernel image, heap, thread stacks
-      (`THREAD_STACK_SIZE` 16 KiB x N), file cache. `kernel/fs/ramfs.c`
-      keeps whole files in RAM, which is not viable in 16 MiB.
-- [ ] Build-time kernel configuration to drop subsystems (network stack,
-      codecs, SMP, USB, PCI) - required here, not optional.
-
-Arch and platform bring-up:
-
-- [ ] Toolchain: `arm-none-eabi-gcc` (`-mcpu=arm946e-s -mthumb-interwork`),
-      added to `toolchain/`.
-- [ ] `kernel/arch/arm/`: startup code, exception vectors (reset, undefined,
-      SVC, prefetch/data abort, IRQ, FIQ), CP15 setup (caches, MPU regions),
-      context switch, `arch_irq_save/restore`, `arch_idle`.
-- [ ] Platform layer `kernel/arch/arm/dsi/` (or `kernel/platform/dsi/`):
-      memory map, interrupt controller (IE/IF/IME registers), hardware
-      timers, static device table. Keep CPU code separate from the board so
-      another ARM board can reuse it.
-- [ ] Boot format: produce a `.nds`/DSi-mode image with ARM9 and ARM7
-      binaries and header, loadable by a homebrew launcher; build script in
-      `tools/`. No GRUB, no Multiboot2 - depends on the `boot_info`
-      abstraction above.
-- [ ] Initrd/ramfs delivery without a bootloader module: embed in the image
-      or load from SD.
-- [ ] ARM7 companion program (`kernel/arch/arm/dsi/arm7/` or a top-level
-      `firmware/`): owns sound, touchscreen, RTC, power management, Wi-Fi
-      hardware; define the FIFO message protocol with the ARM9 kernel.
-- [ ] No SMP on this target: the ARM7 is a peripheral processor, not a
-      second scheduler CPU. `smp_init()` and spinlocks must compile out.
-- [ ] No hardware divide and no FPU: libgcc/soft-float routines; audit
-      `float`/`double` use in `libraries/libaudio/decoders` (stb_vorbis) and
-      `libraries/libimage/decoders` for performance.
-
-Drivers (`kernel/drivers/`):
-
-- [ ] `video/`: DS 2D engine in bitmap/framebuffer mode for both screens.
-- [ ] `input/`: button matrix; touchscreen via the ARM7.
-- [ ] `block/`: DSi SD/MMC host controller; later internal NAND (read-only
-      first; writing NAND can brick a console).
-- [ ] `audio/`: sound channels via the ARM7.
-- [ ] `char/`: debug output channel (emulator debug port; no UART).
-- [ ] RTC and power (sleep on lid close, backlight, shutdown) via the ARM7.
-- [ ] `net/`: DSi Wi-Fi (SDIO Atheros-based) - large; needs an 802.11 layer
-      and WPA2. Lowest priority.
-- [ ] `kernel/arch/arm/drivers.mk` listing the above.
-
-Console, desktop and apps on a 256x192 dual-screen device:
-
-- [ ] Console: 8x16 font gives 32x12 characters on the top screen; add a
-      smaller font (e.g. 4x6 or 6x8). The console uses the top screen only.
-- [ ] `gfx`: support 16-bit pixel formats (currently 32-bit `color_t`
-      framebuffer) and non-fixed resolution.
-- [x] Decided: one desktop for every target. The display driver reports the
-      mode and the desktop always adapts to it; no separate small-screen UI.
-- [ ] Display driver interface reports width, height, pixel format and
-      screen count; nothing above the driver assumes a resolution. Remove
-      `SCREEN_WIDTH`/`SCREEN_HEIGHT` (1024x768) from `kernel/main.c`.
-- [ ] Desktop layout computed from the reported mode: taskbar height, start
-      menu, window default sizes, title bars and fonts scale down to
-      256x192; windows open maximized below a width threshold.
-- [x] Dual-screen mapping decided: the **top screen is the OS display**
-      (console or desktop); the **bottom touch screen is an input panel**
-      and never shows OS content. See "DSi input panel" below.
-- [ ] Apps: window sizes and widget metrics are pixel constants
-      (`apps/*`, `desktop/compositor/chrome.c`); replace with layout relative to the
-      client rect and font metrics.
-- [ ] Add a small-resolution QEMU test run (e.g. 320x240) on i386 so layout
-      regressions show up without DSi hardware.
-
-DSi input panel (bottom screen):
-
-The panel turns DSi hardware input into ordinary keyboard and pointer
-events, so the TTY, the desktop and apps see a normal keyboard and mouse and
-need no DSi-specific code. It has to work in text mode before any desktop
-exists, so it lives below the desktop: in the DSi platform layer
-(`kernel/arch/arm/dsi/`) at first, feeding the same input event queues the
-PS/2 drivers feed on PC.
-
-- [ ] Panel owns the bottom screen framebuffer; the display driver exposes
-      only the top screen (256x192) as the system display.
-- [ ] **Keyboard mode**: on-screen keyboard; a touch on a key emits a key
-      press/release event. Layout pages for letters, digits/symbols, and
-      modifiers (Shift, Ctrl, Alt as sticky keys), plus Esc, Tab, Enter,
-      Backspace and arrow keys.
-- [ ] **Touchpad mode**: the bottom screen acts as a relative touchpad;
-      dragging moves the pointer on the top screen, tap is a left click.
-- [ ] Mode toggle button always visible on the panel, switching between
-      keyboard and touchpad.
-- [ ] D-pad moves the mouse pointer in both modes (with acceleration while
-      held).
-- [ ] Physical button mapping (proposal, adjust after testing): A = left
-      click, B = right click, X/Y = scroll up/down, L/R = hold for
-      Shift/Ctrl, Start = Enter, Select = toggle panel mode.
-- [ ] In text mode with no pointer consumer, the D-pad emits arrow keys
-      instead of pointer motion.
-- [ ] Touch input pipeline: raw samples from the ARM7, calibration (read
-      the firmware calibration data), debouncing, pressure threshold.
-- [ ] Key repeat for held on-screen keys; visual feedback on press.
-- [ ] Keyboard layout of the panel follows the system layout setting.
-- [ ] Later, when userspace exists: consider moving the panel to a
-      userspace input service; keep the event interface identical.
-- [ ] Generalise as a "virtual input panel" usable on any touch-only
-      target, and runnable on i386/QEMU in a second window or region for
-      testing.
-
-Testing:
-
-- [ ] Abstract `tests/qemu/qemu_test.py` into an emulator-neutral harness
-      (boot, inject input, capture screen, read log) with QEMU and melonDS
-      backends.
-- [ ] Test on real hardware regularly; emulators differ from the console in
-      timing and SD behaviour.
-
 ### Locking
 
 - [ ] `kernel/fs`: the node tree is protected only by `irq_save()`. Add
@@ -558,12 +387,15 @@ Testing:
 - [ ] Remove `DRIVER_MAX` = 32 and `DEVICE_MAX` = 64 static limits.
 - [ ] `device_bus_t` only knows PCI; add USB and platform buses.
 - [ ] Driver-private headers (`e1000.h`, `ata.h`, `uhci.h`, `virtio_blk.h`,
-      `usb_msc.h`, `vbe.h`) sit in the shared `kernel/include/ciel/`; move
+      `usb_msc.h`, `bochs_dispi.h`) sit in the shared `kernel/include/ciel/`; move
       them next to their drivers.
-- [ ] USB: only UHCI exists; add EHCI/xHCI and a HID class driver.
-- [ ] Graphics: only Bochs DISPI is supported; accept a bootloader-provided
-      linear framebuffer as a generic fallback.
-- [ ] Storage: AHCI and NVMe; ATA is PIO only.
+- [x] Graphics: keep Bochs DISPI and support a fixed BIOS VBE framebuffer.
+- [ ] Storage: prioritize AHCI for SATA disks and ATAPI optical boot media.
+      Keep ATA PIO as a fallback. Defer NVMe until after SATA.
+- [ ] USB: implement boot-protocol HID keyboards and mice on UHCI, then
+      extend controller coverage to EHCI (with companions) and xHCI.
+- [ ] Expand display formats beyond 32-bit XRGB and test padded scanlines.
+- [ ] Evaluate Intel HD Audio and RTL8139/8168 with physical test devices.
 
 ---
 
@@ -834,19 +666,15 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 | Decision | Outcome |
 |----------|---------|
 | PC target | i386 is kept; x86_64 deferred |
-| Second target | Nintendo DSi (ARM9) |
-| DSi scope | Full OS with processes, without a hardware MMU |
+| Process creation | `spawn` with explicit descriptor mappings |
 | UI on small screens | Single desktop that always adapts to the mode the display driver reports |
-| DSi screens | Top screen = OS display; bottom touch screen = input panel (on-screen keyboard / touchpad, toggle button), D-pad moves the pointer |
 | Desktop packaging | Optional separate process in `desktop/`; text mode is the base system |
 
 ### Open decisions
 
 | Decision | Blocks |
 |----------|--------|
-| DSi process isolation: plain no-MMU model vs software-emulated MMU | Process model, executable format, VM design |
 | BIOS only vs UEFI | Console backend, framebuffer discovery |
-| `fork`+`exec` vs `spawn` (the DSi has no MMU, which favours `spawn`) | Process model, VM (copy-on-write) |
 | POSIX-like vs native syscalls | uapi design, libc, porting effort |
 | Own libc vs newlib/musl | Phase 2 SDK, licensing |
 | Persistent filesystem format | VFS write path |

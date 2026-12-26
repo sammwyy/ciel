@@ -15,7 +15,7 @@ Ciel also has a small, independently linked ELF32 userspace.
    |  Ciel BIOS loader  -->  kernel/main.c  (text mode)        |
    |                              |                             |
    |            gdt -> idt/pic -> pit/rtc -> pmm/heap ->        |
-   |            keyboard/mouse -> ramfs -> pci -> vbe           |
+   |            keyboard/mouse -> ramfs -> pci -> display       |
    |                              |                             |
    |                 desktop/session/session.c                  |
    |          window manager, taskbar, start menu, cursor       |
@@ -196,9 +196,10 @@ make run-serial
 
 Override the image and source directory with `USB_IMAGE` and `USB_SOURCE`.
 
-`-vga std` matters: the graphics driver programs the Bochs/QEMU **DISPI**
-registers of the standard VGA adapter. `-m 256` is a comfortable default;
-Ciel runs in far less.
+`-vga std` supports the default Bochs/QEMU **DISPI** mode switch. Press
+**F2** during the three-second boot menu to try a BIOS VBE framebuffer
+instead. It uses a fixed 640x480 32-bit mode. If the BIOS does not offer
+that mode, Ciel tries normal startup. See [display selection](docs/live.md#display-selection).
 
 The default QEMU run uses an AC'97 device with the PipeWire audio backend, so
 `beep` is audible through the host sound server. Set `AUDIODEV`,
@@ -533,7 +534,7 @@ with 4 KiB user pages at `0x40000000` for its ELF and a separate stack. It
 cannot access the kernel or another process's pages. Kernel-linked apps
 still share the kernel address space with no isolation.
 
-**Text mode first, then our own mode switch.** The BIOS loader leaves the
+**Default display path.** The BIOS loader leaves the
 machine in VGA text mode, and the kernel switches to graphics on its own by
 programming the DISPI registers (ports 0x1CE/0x1CF) and reading the
 framebuffer address out of BAR0 of the PCI display device, rather than
@@ -579,9 +580,12 @@ only publish data and wake a worker, never acquire a mutex or execute a
 blocking operation.
 
 **FPU and SSE.** Kernel code uses `-mgeneral-regs-only -mno-sse -mno-sse2`.
-The x86 boot path enables FXSAVE and SSE2. The thread scheduler saves and
-restores floating-point state across switches. A ring-3 process acquires
-private FXSAVE state on its first floating-point or SSE instruction.
+The kernel, bundled programs and SDK default to `-march=i586`. The minimum
+is a Pentium-class CPU with CPUID, x87 and PSE (4 MiB pages), not a 386
+or 486. SSE2 is optional. The scheduler uses FNSAVE/FRSTOR on x87-only
+systems or FXSAVE/FXRSTOR with FXSR and SSE. A ring-3 process acquires
+private state on its first floating-point or SSE instruction. Third-party
+programs may still require newer CPU instructions.
 
 **SMP: real cores, sharing the thread pool.** `kernel/arch/x86/acpi.c` reads
 the RSDP found by the BIOS loader and walks RSDT/XSDT to
@@ -776,8 +780,9 @@ pointer interaction and rendering.
   while its kernel-owned loop runs.
 * The RTC is read directly, so the taskbar clock follows the host clock via
   `-rtc base=localtime`; without that flag QEMU reports UTC.
-* Only the Bochs/QEMU DISPI graphics interface is supported. On hardware or
-  a VM without it the kernel keeps the VGA text console.
+* Graphics requires Bochs DISPI or the optional BIOS VBE mode. Without
+  either, Ciel keeps the text console. Physical PC support is unverified;
+  boot still needs a BIOS and a supported controller for the system medium.
 
 ## What is original and what is reused
 
