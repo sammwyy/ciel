@@ -10,6 +10,7 @@
 #include <ciel/arch.h>
 #include <ciel/async.h>
 #include <ciel/audio.h>
+#include <ciel/block.h>
 #include <ciel/bus.h>
 #include <ciel/catalog.h>
 #include <ciel/ata.h>
@@ -26,6 +27,7 @@
 #include <ciel/input.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
+#include <ciel/memory_policy.h>
 #include <ciel/mm.h>
 #include <ciel/net.h>
 #include <ciel/boot_info.h>
@@ -135,6 +137,14 @@ static void boot_fail(const char *fmt, ...)
 static void pause_ms(uint32_t ms)
 {
     timer_sleep(ms);
+}
+
+static void boot_warn(const char *message)
+{
+    vga_text_set_color(VGA_YELLOW, VGA_BLACK);
+    vga_text_printf("  [WARN] %s\n", message);
+    vga_text_set_color(VGA_LGRAY, VGA_BLACK);
+    klog("[boot] WARN %s\n", message);
 }
 
 /* Reserve bootloader payloads before the heap acquires its first frame. */
@@ -295,8 +305,26 @@ void kmain(uint32_t magic, uint32_t info_addr)
               (uint32_t)device_count(), (uint32_t)bound);
     boot_note("net: %s", network ? "dhcp configured" : "unavailable");
 
-    if (strstr(boot_cmdline, "ciel.mode=text")) {
-        tty_start();
+    memory_policy_init(pmm_free_bytes());
+    const memory_policy_t *policy = memory_policy();
+    unsigned slots = block_cache_expand(policy->cache_sectors);
+    boot_note("RAM: %s; disk cache: %u sectors; shell buffers: %u KiB",
+              policy->name, slots, (unsigned)(policy->stream_limit / 1024));
+    if (slots < policy->cache_sectors)
+        boot_warn("Not enough memory to expand the disk cache.");
+
+    const char *warning = NULL;
+    if (!files)
+        warning = info->initrd_end <= info->initrd_start ?
+            "Low RAM: application archive and graphical desktop disabled." :
+            "No applications loaded; graphical desktop disabled.";
+    else if (!policy->cache_windows)
+        warning = "Low RAM: compact UI, window cache off, smaller disk and shell buffers.";
+    if (warning)
+        boot_warn(warning);
+
+    if (!files || strstr(boot_cmdline, "ciel.mode=text")) {
+        tty_start(warning, files != 0);
         kernel_loop_run(tty_step, NULL);
     }
 
@@ -312,11 +340,13 @@ void kmain(uint32_t magic, uint32_t info_addr)
         pause_ms(BOOT_HOLD_MS);
 
         bool graphics = false;
+        bool fits = false;
         for (size_t i = 0; i < ARRAY_SIZE(screen_modes); i++) {
             size_t bytes = (size_t)screen_modes[i].width *
                            (size_t)screen_modes[i].height * 4;
-            if (pmm_free_bytes() < bytes + 1024 * 1024)
+            if (pmm_free_bytes() < bytes + 2 * 1024 * 1024)
                 continue;
+            fits = true;
             if (gfx_init(screen_modes[i].width, screen_modes[i].height)) {
                 graphics = true;
                 break;
@@ -325,8 +355,10 @@ void kmain(uint32_t magic, uint32_t info_addr)
         if (graphics)
             break;
 
-        boot_fail("no supported framebuffer mode or insufficient RAM");
-        tty_start();
+        const char *fallback = fits ? "No supported display; graphical desktop disabled." :
+                                      "Low RAM: graphical desktop disabled.";
+        boot_warn(fallback);
+        tty_start(fallback, true);
         kernel_loop_run(tty_step, NULL);
     }
     vga_text_disable(); /* text console memory is no longer displayed */

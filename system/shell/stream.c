@@ -1,6 +1,7 @@
 /* Growable byte streams: the plumbing behind pipelines and redirection. */
 
 #include <ciel/heap.h>
+#include <ciel/memory_policy.h>
 #include <ciel/printf.h>
 #include <ciel/sh.h>
 #include <ciel/string.h>
@@ -47,7 +48,8 @@ void stream_write(stream_t *s, const void *data, size_t len)
             s->putc_fn(((const char *)data)[i]);
         return;
     }
-    if (s->failed || len >= 131072 - s->size || !stream_grow(s, s->size + len + 1)) {
+    if (s->failed || len >= memory_policy()->stream_limit - s->size ||
+        !stream_grow(s, s->size + len + 1)) {
         s->failed = true;
         return;
     }

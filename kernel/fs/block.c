@@ -1,16 +1,36 @@
 #include <ciel/block.h>
 #include <ciel/heap.h>
+#include <ciel/kernel.h>
 #include <ciel/string.h>
 
 /* The BSP serializes cache mutations. Only clean sectors are cached, keyed
  * by physical device and absolute LBA (including access via partitions). */
-static struct {
+typedef struct {
     block_device_t *disk;
     uint64_t lba;
     uint8_t *bytes;
     unsigned size;
-} cache[8];
+} cache_entry_t;
+
+static cache_entry_t boot_cache[8];
+static cache_entry_t *cache = boot_cache;
+static unsigned capacity = ARRAY_SIZE(boot_cache);
 static unsigned hand;
+
+unsigned block_cache_expand(unsigned sectors)
+{
+    /* Preserve sectors fetched during discovery. Payloads are still lazy. */
+    if (sectors > capacity && cache == boot_cache) {
+        cache_entry_t *larger = kcalloc(sectors, sizeof(*larger));
+        if (larger) {
+            memcpy(larger, boot_cache, sizeof(boot_cache));
+            cache = larger;
+            hand = capacity;
+            capacity = sectors;
+        }
+    }
+    return capacity;
+}
 
 static block_device_t *translate(block_device_t *d, uint64_t *lba, uint32_t n, bool write)
 {
@@ -34,7 +54,7 @@ void block_invalidate(block_device_t *d)
 {
     while (d && d->parent)
         d = d->parent;
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < capacity; i++)
         if (!d || cache[i].disk == d) {
             kfree(cache[i].bytes);
             memset(&cache[i], 0, sizeof(cache[i]));
@@ -51,7 +71,7 @@ void block_remove(block_device_t *d)
 bool block_reclaim(void)
 {
     bool released = false;
-    for (unsigned i = 0; i < 8; i++) {
+    for (unsigned i = 0; i < capacity; i++) {
         if (!cache[i].bytes || (cache[i].disk && cache[i].disk->busy))
             continue;
         kfree(cache[i].bytes);
@@ -63,15 +83,15 @@ bool block_reclaim(void)
 
 static uint8_t *sector(block_device_t *disk, uint64_t lba)
 {
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < capacity; i++)
         if (cache[i].disk == disk && cache[i].lba == lba)
             return cache[i].bytes;
     /* A different disk may be waiting for its transfer to complete. */
     unsigned i, scanned = 0;
     do {
-        if (scanned++ == 8)
+        if (scanned++ == capacity)
             return NULL;
-        i = hand++ % 8;
+        i = hand++ % capacity;
     } while (cache[i].disk && cache[i].disk != disk && cache[i].disk->busy);
     cache[i].disk = NULL;
     if (cache[i].size < disk->sector_size) {
@@ -118,7 +138,7 @@ bool block_write(block_device_t *device, uint64_t lba, const void *buffer,
         return false;
     d->busy = true;
     bool ok = d->write(d, lba, buffer, sectors);
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < capacity; i++)
         if (cache[i].disk == d && cache[i].lba >= lba && cache[i].lba - lba < sectors)
             cache[i].disk = NULL;
     d->busy = false;

@@ -11,6 +11,7 @@
 #define TTY_LINE_MAX 512
 
 static shell_t *tty_shell;
+static bool desktop_available;
 static char tty_line[TTY_LINE_MAX];
 static size_t tty_line_length;
 
@@ -32,6 +33,10 @@ static bool tty_execute(shell_t *sh, const char *line)
     sh_request_t sh_request = shell_take_request(sh, arg, sizeof(arg));
     switch (sh_request) {
     case SH_REQ_DESKTOP:
+        if (!desktop_available) {
+            vga_text_write("Desktop unavailable without the application archive.\n");
+            break;
+        }
         return true;
     case SH_REQ_CLEAR:
         vga_text_clear();
@@ -47,7 +52,8 @@ static bool tty_execute(shell_t *sh, const char *line)
         arch_shutdown();
         break;
     case SH_REQ_EXIT:
-        vga_text_write("Use 'desktop' to start the graphical session.\n");
+        vga_text_write(desktop_available ? "Use 'desktop' to start the graphical session.\n" :
+                                           "Use 'shutdown' to turn off Ciel.\n");
         break;
     case SH_REQ_ABOUT:
     case SH_REQ_SYSINFO:
@@ -59,15 +65,23 @@ static bool tty_execute(shell_t *sh, const char *line)
     return false;
 }
 
-void tty_start(void)
+void tty_start(const char *warning, bool allow_desktop)
 {
+    desktop_available = allow_desktop;
     tty_shell = shell_create("/");
     if (!tty_shell)
         panic("cannot allocate text shell");
     tty_line_length = 0;
 
     vga_text_clear();
-    vga_text_write("Ciel text console\nType 'help' for commands or 'desktop' for graphics.\n\n");
+    vga_text_write("Ciel text console\n");
+    if (warning) {
+        vga_text_set_color(VGA_YELLOW, VGA_BLACK);
+        vga_text_printf("[WARN] %s\n", warning);
+        vga_text_set_color(VGA_LGRAY, VGA_BLACK);
+    }
+    vga_text_write(allow_desktop ? "Type 'help' for commands or 'desktop' for graphics.\n\n" :
+                                   "Type 'help' for commands.\n\n");
     klog("[tty] text console ready\n");
     tty_prompt(tty_shell);
 }

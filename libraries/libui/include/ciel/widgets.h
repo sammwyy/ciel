@@ -54,6 +54,7 @@ struct ciel_widget_view {
     uint32_t tile[CIEL_GUI_TILE_MAX_WIDTH * CIEL_GUI_TILE_MAX_HEIGHT];
 };
 
+bool ciel_widget_roomy(void);
 int ciel_widget_open(ciel_widget_view_t *view, const char *title,
                       unsigned width, unsigned height);
 int ciel_widget_add(ciel_widget_view_t *view, unsigned parent,

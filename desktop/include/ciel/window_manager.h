@@ -100,7 +100,7 @@ size_t    wm_take_exposed(rect_t *out, size_t max);
 /* Repaint `r` from the wallpaper up on the next frame, e.g. after an overlay
  * drawn on top of the windows (menu, tooltip) goes away. */
 void      wm_expose_rect(rect_t r);
-void      wm_draw_window(window_t *win); /* frame + client contents */
+void      wm_draw_window(window_t *win, rect_t damage);
 bool      wm_window_cached(const window_t *win);
 void      wm_blit_window(window_t *win);
 rect_t    wm_client_rect(const window_t *win);

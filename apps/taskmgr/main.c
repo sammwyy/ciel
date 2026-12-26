@@ -293,9 +293,7 @@ static void end_task(void)
 
 int main(void)
 {
-    ciel_system_info_t system;
-    bool roomy = ciel_sysinfo(&system) == 0 &&
-                 system.memory_total_kib >= 12288;
+    bool roomy = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "Task Manager", roomy ? 520 : 440,
                           roomy ? 400 : 330) < 0)
         return 1;

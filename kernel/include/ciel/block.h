@@ -41,6 +41,7 @@ bool block_store(block_device_t *device, uint64_t offset, const void *buffer, si
 bool block_flush(block_device_t *device);
 void block_invalidate(block_device_t *device);
 void block_remove(block_device_t *device);
+unsigned block_cache_expand(unsigned sectors);
 bool block_reclaim(void);
 
 #endif /* CIEL_BLOCK_H */

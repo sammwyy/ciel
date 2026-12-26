@@ -4,6 +4,11 @@
 static int minimum(int a, int b) { return a < b ? a : b; }
 static int maximum(int a, int b) { return a > b ? a : b; }
 
+bool ciel_widget_roomy(void)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISPLAY_ROOMY, 0) == 1;
+}
+
 static void layout(ciel_widget_view_t *view, unsigned parent, unsigned depth)
 {
     if (depth >= CIEL_WIDGET_LIMIT)

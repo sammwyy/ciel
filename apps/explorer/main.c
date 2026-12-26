@@ -648,10 +648,7 @@ int main(int argc, char **argv)
         ciel_strlcpy(cwd, "/", sizeof(cwd));
     history_count = 1;
     ciel_strlcpy(history[0], cwd, PATH_CAP);
-    ciel_system_info_t info;
-    bool full_size = ciel_sysinfo(&info) == 0 &&
-                     info.memory_total_kib >= 12288 &&
-                     info.screen_width >= 760;
+    bool full_size = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "File Explorer",
                           full_size ? 700 : 480,
                           full_size ? 430 : 310) < 0)

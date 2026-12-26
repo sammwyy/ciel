@@ -8,6 +8,7 @@
 #include <ciel/input.h>
 #include <ciel/net.h>
 #include <ciel/heap.h>
+#include <ciel/memory_policy.h>
 #include <ciel/mm.h>
 #include <ciel/process.h>
 #include <ciel/storage.h>
@@ -310,6 +311,9 @@ void syscall_dispatch(regs_t *frame)
                 desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT,
                                       COLOR_DESKTOP_TOP, COLOR_DESKTOP_BOTTOM);
             frame->eax = 0;
+        } else if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_DISPLAY_ROOMY) {
+            frame->eax = memory_policy()->cache_windows && gfx_width() >= 760 &&
+                         pmm_free_bytes() >= 4 * 1024 * 1024;
         } else if (frame->ebx == 0 && frame->ecx == CIEL_IOCTL_DISPLAY_MODE &&
                    (frame->edx == (800u << 16 | 600u) ||
                     frame->edx == (1024u << 16 | 768u))) {

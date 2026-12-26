@@ -15,6 +15,7 @@
 #include <ciel/catalog.h>
 #include <ciel/codec.h>
 #include <ciel/image.h>
+#include <ciel/memory_policy.h>
 #include <ciel/elf.h>
 #include <ciel/path.h>
 #include <ciel/sh.h>
@@ -873,6 +874,23 @@ static void test_robustness(void)
     check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
     check_output(sh, "echo still-works > /tmp/ok.txt", "");
     check_output(sh, "cat /tmp/ok.txt", "still-works\n");
+
+    /* A rejected redirection must not truncate the destination. The same
+     * pipeline should work when the machine has room for larger buffers. */
+    size_t length = 200 * 1024;
+    char *large = malloc(length);
+    memset(large, 'x', length);
+    large[length - 1] = '\n';
+    CHECK(fs_write_path(fs_root(), "/tmp/source", large, length, false) == FS_OK);
+    free(large);
+    memory_policy_init(5 * 1024 * 1024);
+    check_failure(sh, "cat /tmp/source > /tmp/ok.txt");
+    check_output(sh, "cat /tmp/ok.txt", "still-works\n");
+    memory_policy_init(12 * 1024 * 1024);
+    check_output(sh, "cat /tmp/source > /tmp/ok.txt", "");
+    fs_node_t *result;
+    CHECK(fs_resolve(fs_root(), "/tmp/ok.txt", &result) == FS_OK &&
+          fs_size(result) == length);
 
     /* Deep nesting and long names. */
     check_output(sh, "mkdir -p /tmp/deep/a/a/a/a/a/a/a/a/a/a", "");

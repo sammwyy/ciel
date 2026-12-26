@@ -341,9 +341,7 @@ int main(int argc, char **argv)
                   argc > 1 ? argv[1] : "assets/demo.wav", path, sizeof(path)) < 0)
         return 1;
     collect_tracks(path);
-    ciel_system_info_t system;
-    bool roomy = ciel_sysinfo(&system) == 0 &&
-                 system.memory_total_kib >= 12288;
+    bool roomy = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "Media Player",
                           roomy ? 600 : 440, roomy ? 360 : 280) < 0)
         return 1;

@@ -383,9 +383,7 @@ static void change_audio(int step, bool toggle_mute)
 
 int main(void)
 {
-    ciel_system_info_t system;
-    bool roomy = ciel_sysinfo(&system) == 0 &&
-                 system.memory_total_kib >= 12288;
+    bool roomy = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "Control Panel",
                           roomy ? 720 : 480, roomy ? 470 : 350) < 0)
         return 1;

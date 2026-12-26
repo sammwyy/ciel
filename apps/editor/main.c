@@ -390,9 +390,7 @@ int main(int argc, char **argv)
     document[length] = '\0';
     cursor = length;
     anchor = cursor;
-    ciel_system_info_t info;
-    bool roomy = ciel_sysinfo(&info) == 0 &&
-                 info.memory_total_kib >= 12288;
+    bool roomy = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "Text Editor",
                           roomy ? 660 : 500, roomy ? 400 : 320) < 0)
         return 1;

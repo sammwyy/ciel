@@ -9,6 +9,8 @@
 #include <ciel/gfx.h>
 #include <ciel/heap.h>
 #include <ciel/kernel.h>
+#include <ciel/memory_policy.h>
+#include <ciel/mm.h>
 #include <ciel/string.h>
 #include <ciel/window_manager.h>
 
@@ -142,6 +144,8 @@ static void push_to_top(window_t *win)
 
 static bool surface_resize(window_t *win)
 {
+    if (!memory_policy()->cache_windows)
+        return false;
     size_t words = (size_t)MAX(0, win->frame.w) *
                    (size_t)MAX(0, win->frame.h);
     if (win->surface && win->surface_words == words)
@@ -151,7 +155,7 @@ static bool surface_resize(window_t *win)
     win->surface = NULL;
     win->surface_words = 0;
     win->surface_valid = false;
-    if (!words)
+    if (!words || pmm_free_bytes() < words * sizeof(uint32_t) + 1024 * 1024)
         return false;
     win->surface = (uint32_t *)kmalloc(words * sizeof(uint32_t));
     if (!win->surface)
@@ -474,7 +478,7 @@ static void draw_maximize_glyph(rect_t r, color_t color)
     gfx_hline(bx, by + 1, 9, color);
 }
 
-void wm_draw_window(window_t *win)
+void wm_draw_window(window_t *win, rect_t damage)
 {
     if (!win || win->minimized)
         return;
@@ -487,8 +491,11 @@ void wm_draw_window(window_t *win)
     color_t border  = focused ? RGB(0x2f, 0x4b, 0x82) : RGB(0x76, 0x89, 0xa5);
     color_t inner   = focused ? RGB(0xbd, 0xd3, 0xee) : RGB(0xe2, 0xe8, 0xf2);
 
+    /* Only a cached window needs a complete new snapshot. Direct rendering
+     * must not overwrite higher windows outside the damaged rectangle. */
+    bool cache = surface_resize(win);
     gfx_clip_reset();
-    gfx_clip_push(win->frame);
+    gfx_clip_push(cache ? win->frame : rect_intersect(win->frame, damage));
 
     /* Body frame */
     gfx_fill_rect(fx, fy + TITLEBAR_HEIGHT, fw, fh - TITLEBAR_HEIGHT,
@@ -571,7 +578,7 @@ void wm_draw_window(window_t *win)
     gfx_clip_pop();
     gfx_clip_reset();
 
-    if (surface_resize(win)) {
+    if (cache) {
         const fb_info_t *fb = gfx_info();
         rect_t visible = rect_intersect(
             win->frame, rect_make(0, 0, fb->width, fb->height));

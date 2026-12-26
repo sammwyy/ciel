@@ -94,7 +94,7 @@ static void composite(bool full)
         gfx_clip_reset();
         shell_draw_wallpaper();
         for (window_t *w = wm_bottom(); w; w = w->above)
-            wm_draw_window(w);
+            wm_draw_window(w, w->frame);
         shell_draw_overlays(true);
         return;
     }
@@ -121,7 +121,7 @@ static void composite(bool full)
             if (w->minimized || rect_empty(rect_intersect(w->frame, repaint)))
                 continue;
             if (w->needs_redraw || !wm_window_cached(w))
-                wm_draw_window(w);
+                wm_draw_window(w, repaint);
             gfx_clip_push(repaint);
             wm_blit_window(w);
             gfx_clip_pop();

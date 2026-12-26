@@ -76,9 +76,7 @@ int main(int argc, char **argv)
     if (ciel_path(argc > 1 ? CIEL_PATH_CWD : CIEL_APP_BUNDLE,
                   argc > 1 ? argv[1] : "assets/demo.bmp", path, sizeof(path)) < 0)
         return 1;
-    ciel_system_info_t system;
-    bool roomy = ciel_sysinfo(&system) == 0 &&
-                 system.memory_total_kib >= 12288;
+    bool roomy = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "Image Viewer",
                           roomy ? 640 : 380, roomy ? 430 : 300) < 0)
         return 1;

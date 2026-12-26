@@ -37,9 +37,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
 
 int main(void)
 {
-    ciel_system_info_t info;
-    bool roomy = ciel_sysinfo(&info) == 0 &&
-                 info.memory_total_kib >= 12288;
+    bool roomy = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "About Ciel",
                           roomy ? 512 : 440, roomy ? 420 : 320) < 0)
         return 1;

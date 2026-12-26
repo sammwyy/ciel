@@ -1,6 +1,7 @@
 #include <ciel/arch.h>
 #include <ciel/gfx.h>
 #include <ciel/heap.h>
+#include <ciel/memory_policy.h>
 #include <ciel/mm.h>
 #include <ciel/process.h>
 #include <ciel/string.h>
@@ -298,12 +299,12 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
     size_t old_bytes = (size_t)client->surface_width *
                        client->surface_height * sizeof(uint32_t);
     if (client->surface && bytes > old_bytes) {
-        /* Growing also grows the compositor's cached window copy, so keep
-         * a reserve for the kernel instead of running it out of memory. */
+        /* Compact mode repaints directly instead of keeping a second copy. */
         heap_stats_t heap;
         heap_get_stats(&heap);
         uint64_t available = pmm_free_bytes() + heap.heap_free;
-        if (available < 2 * (uint64_t)(bytes - old_bytes) + SURFACE_RESERVE) {
+        unsigned copies = memory_policy()->cache_windows ? 2 : 1;
+        if (available < copies * (uint64_t)(bytes - old_bytes) + SURFACE_RESERVE) {
             klog("[gui ] pid %u surface %ux%u refused: %u KiB available\n",
                  pid, width, height, (uint32_t)(available / 1024));
             return -1;

@@ -29,6 +29,10 @@ def main():
             assert vm.wait_for_serial(ready), vm.serial()
             if mem == 4:
                 assert "userland: imported" not in vm.serial()
+                assert "[boot] WARN" in vm.serial(), vm.serial()
+                vm.line("desktop")
+                vm.line("shutdown")
+                assert vm.proc.wait(timeout=10) == 0, vm.serial()
             else:
                 start = len(vm.serial())
                 vm.line("desktop")
