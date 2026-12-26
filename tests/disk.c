@@ -71,6 +71,7 @@ static void exercise(block_device_t *d)
     }
     assert(!fs_mkdir(dir, "Empty", &node));
     assert(!fs_remove_node(node, false));
+    assert(!fs_create(dir, "M\xc3\xbasica \xf0\x9f\x8e\xb5.txt", &node));
     assert(fs_move(dir, "Long shared name.txt", "/tmp/cross") == FS_ERR_CROSSDEV);
     assert(!storage_sync(m));
     d->flush = fail_flush;
@@ -81,6 +82,7 @@ static void exercise(block_device_t *d)
     assert(!fs_resolve(m->root, "Demo Folder/Long shared name.txt", &node));
     assert(fs_read_at(node, 1021, data, 7) && !memcmp(data, "changed", 7));
     assert(fs_write(node, "!", 1) == FS_ERR_ROFS);
+    assert(!fs_resolve(m->root, "Demo Folder/M\xc3\xbasica \xf0\x9f\x8e\xb5.txt", &node));
     assert(!storage_unmount(m));
 }
 

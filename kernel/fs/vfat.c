@@ -5,6 +5,69 @@
 
 static const uint8_t slots[] = {1,3,5,7,9,14,16,18,20,22,24,28,30};
 
+/* UTF-8 cannot use fewer bytes than UTF-16 code units. A longer disk name
+ * can still be addressed by its complete short alias, never a prefix. */
+static bool decode_name(const uint16_t *units, char *out)
+{
+    unsigned used = 0;
+    for (unsigned i = 0; i < FS_NAME_MAX && units[i]; i++) {
+        uint32_t ch = units[i];
+        if (ch >= 0xd800 && ch < 0xdc00) {
+            if (++i == FS_NAME_MAX || units[i] < 0xdc00 || units[i] >= 0xe000)
+                return false;
+            ch = 0x10000 + ((ch - 0xd800) << 10) + units[i] - 0xdc00;
+        } else if (ch < 32 || ch == '/' || ch == '\\' || ch == 0xffff ||
+                   (ch >= 0xdc00 && ch < 0xe000)) {
+            return false;
+        }
+        unsigned n = ch < 128 ? 1 : ch < 2048 ? 2 : ch < 65536 ? 3 : 4;
+        if (used + n >= FS_NAME_MAX)
+            return false;
+        for (unsigned j = n - 1; j; j--) {
+            out[used + j] = 128 | (ch & 63);
+            ch >>= 6;
+        }
+        out[used] = ch | (n == 1 ? 0 : n == 2 ? 192 : n == 3 ? 224 : 240);
+        used += n;
+    }
+    out[used] = 0;
+    return used != 0;
+}
+
+static unsigned encode_name(const char *name, uint16_t *units)
+{
+    const uint8_t *p = (const uint8_t *)name;
+    unsigned used = 0;
+    while (*p) {
+        uint32_t ch = *p++;
+        if (ch < 32 || (ch < 128 && strchr(":*?\"<>|\\/", ch)) ||
+            (!*p && (ch == ' ' || ch == '.')))
+            return 0;
+        if (ch >= 128) {
+            if (ch < 194 || ch > 244)
+                return 0;
+            unsigned n = ch < 224 ? 1 : ch < 240 ? 2 : 3;
+            ch &= 63u >> n;
+            for (unsigned i = 0; i < n; i++) {
+                if ((*p & 192) != 128)
+                    return 0;
+                ch = (ch << 6) | (*p++ & 63);
+            }
+            if ((n == 2 && ch < 2048) || (n == 3 && ch < 65536) ||
+                (ch >= 0xd800 && ch < 0xe000) || ch == 0xffff || ch > 0x10ffff)
+                return 0;
+        }
+        if (ch >= 65536) {
+            ch -= 65536;
+            units[used++] = 0xd800 + (ch >> 10);
+            ch = 0xdc00 + (ch & 1023);
+        }
+        units[used++] = ch;
+    }
+    units[used] = 0;
+    return used;
+}
+
 static uint8_t checksum(const uint8_t *name)
 {
     uint8_t sum = 0;
@@ -33,6 +96,7 @@ fs_result_t vfat_next(const fs_node_t *dir, fs_iter_t *it)
     mount_t *m = dir->vnode.mount;
     fs_node_t *n = &it->entry;
     unsigned expected = 0, sum = 0, count = 0;
+    uint16_t units[FS_NAME_MAX];
     bool valid = false;
     for (;;) {
         uint8_t rec[32];
@@ -52,25 +116,20 @@ fs_result_t vfat_next(const fs_node_t *dir, fs_iter_t *it)
         if (rec[11] == 15) {
             unsigned order = rec[0] & 63;
             if (rec[0] & 64) {
-                valid = true;
+                valid = order && order <= 20;
                 count = expected = order;
                 sum = rec[13];
-                memset(n->name, 0, sizeof(n->name));
+                memset(units, 0, sizeof(units));
             }
-            if (!order || expected != order || rec[13] != sum)
+            if (!order || expected != order || rec[13] != sum || rec[12] || get16(rec + 26))
                 valid = false;
             if (!valid)
                 continue;
             expected--;
             for (unsigned i = 0; i < 13; i++) {
                 unsigned ch = get16(rec + slots[i]), at = expected * 13 + i;
-                if (!ch || ch == 0xffff)
-                    break;
-                if (at >= FS_NAME_MAX - 1 || ch < 32 || ch > 126 || ch == '/') {
-                    valid = false;
-                    break;
-                }
-                n->name[at] = ch;
+                if (at < FS_NAME_MAX)
+                    units[at] = ch;
             }
             continue;
         }
@@ -79,10 +138,10 @@ fs_result_t vfat_next(const fs_node_t *dir, fs_iter_t *it)
             continue;
         }
         short_name(n->alias, rec);
-        if (!valid || expected || checksum(rec) != sum || !*n->name)
-            strlcpy(n->name, n->alias, sizeof(n->name));
-        else
+        if (valid && !expected && checksum(rec) == sum)
             n->long_slots = count;
+        if (!n->long_slots || !decode_name(units, n->name))
+            strlcpy(n->name, n->alias, sizeof(n->name));
         if (strchr(n->name, '/') || !*n->name || !strcmp(n->name, ".") || !strcmp(n->name, ".."))
             return FS_ERR_CORRUPT;
         n->location = offset;
@@ -110,10 +169,6 @@ static void record(uint8_t *raw, const uint8_t *alias, bool dir, uint32_t first,
 static fs_result_t alias_for(fs_node_t *dir, const char *name, uint8_t *alias, char *text)
 {
     const char *dot = strrchr(name, '.');
-    for (unsigned i = 0; name[i]; i++)
-        if (name[i] < 32 || name[i] > 126 || strchr(":*?\"<>|\\/", name[i]) ||
-            (!name[i + 1] && (name[i] == ' ' || name[i] == '.')))
-            return FS_ERR_INVAL;
     for (unsigned seq = 1; seq < 1000000; seq++) {
         memset(alias, ' ', 11);
         char suffix[9];
@@ -146,7 +201,10 @@ static fs_result_t insert(fs_node_t *dir, fs_node_t *node, const char *name)
 {
     uint8_t raw[32], alias[32] = {0};
     mount_t *m = dir->vnode.mount;
-    unsigned len = strlen(name), parts = (len + 12) / 13;
+    uint16_t units[FS_NAME_MAX];
+    unsigned len = encode_name(name, units), parts = (len + 12) / 13;
+    if (!len)
+        return FS_ERR_INVAL;
     fs_result_t r = alias_for(dir, name, alias, node->alias);
     if (r)
         return r;
@@ -174,7 +232,7 @@ static fs_result_t insert(fs_node_t *dir, fs_node_t *node, const char *name)
         raw[13] = checksum(alias);
         for (unsigned j = 0; j < 13; j++) {
             unsigned at = (i - 1) * 13 + j;
-            put16(raw + slots[j], at > len ? 0xffff : name[at]);
+            put16(raw + slots[j], at > len ? 0xffff : units[at]);
         }
         if ((r = fat_position(dir, &cursor, pos - i * 32, &disk, false)) ||
             (r = fat_store(m, disk, raw, sizeof(raw))))
