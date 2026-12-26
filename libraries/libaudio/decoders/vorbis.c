@@ -10,12 +10,11 @@
 typedef struct {
     audio_decoder_t base;
     stb_vorbis *vorbis;
-    const fs_node_t *file;
     uint8_t *input;
     size_t input_capacity;
     size_t input_size;
     size_t input_at;
-    size_t file_at;
+    uint64_t file_at;
     int16_t pending[4096 * 2];
     size_t pending_frames;
     size_t pending_at;
@@ -145,7 +144,6 @@ static audio_decoder_t *vorbis_open_file(const char *path,
         return NULL;
     }
     decoder->vorbis = vorbis;
-    decoder->file = file;
     decoder->input = input;
     decoder->input_capacity = read_amount;
     size_t leftover = read_amount - (size_t)consumed;
@@ -168,13 +166,14 @@ static bool vorbis_more(vorbis_decoder_t *decoder)
         memmove(decoder->input, decoder->input + decoder->input_at, left);
     decoder->input_size = left;
     decoder->input_at = 0;
-    if (decoder->file_at >= decoder->file->size) return left != 0;
+    file_t *stream = decoder->base.stream;
+    if (decoder->file_at >= fs_size(stream->node)) return left != 0;
     size_t room = decoder->input_capacity - decoder->input_size;
     if (!room) return false;
-    size_t remaining = decoder->file->size - decoder->file_at;
+    uint64_t remaining = fs_size(stream->node) - decoder->file_at;
     size_t want = remaining < room ? remaining : room;
-    if (!want || !fs_read_at(decoder->file, decoder->file_at,
-                             decoder->input + decoder->input_size, want))
+    if (!want || file_seek(stream, decoder->file_at) < 0 ||
+        file_read(stream, decoder->input + decoder->input_size, want) != (int)want)
         return left != 0;
     decoder->input_size += want;
     decoder->file_at += want;
@@ -184,7 +183,7 @@ static bool vorbis_more(vorbis_decoder_t *decoder)
 static size_t vorbis_read(audio_decoder_t *decoder, int16_t *out, size_t frames)
 {
     vorbis_decoder_t *v = (vorbis_decoder_t *)decoder;
-    if (v->file) {
+    if (decoder->stream) {
         size_t copied = 0;
         while (copied < frames) {
             while (v->pending_at < v->pending_frames && copied < frames) {
@@ -228,7 +227,7 @@ static size_t vorbis_read(audio_decoder_t *decoder, int16_t *out, size_t frames)
 static bool vorbis_seek(audio_decoder_t *base, uint64_t frame)
 {
     vorbis_decoder_t *decoder = (vorbis_decoder_t *)base;
-    if (decoder->file || frame > 0xffffffffu)
+    if (base->stream || frame > 0xffffffffu)
         return false;
     decoder->pending_frames = decoder->pending_at = 0;
     return stb_vorbis_seek(decoder->vorbis, (unsigned int)frame) != 0;

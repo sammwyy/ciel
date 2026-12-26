@@ -961,7 +961,7 @@ static void test_audio_codecs(void)
     streamed_wav_reads = 0;
     decoder = audio_decoder_open_file("stream.wav", &file, &format, &frames,
                                       &codec);
-    CHECK(decoder != NULL && streamed_wav_reads == 1);
+    CHECK(decoder != NULL && streamed_wav_reads == 1 && file.refs == 1);
     int16_t *stream_samples = malloc(1014 * 2 * sizeof(*stream_samples));
     CHECK(stream_samples != NULL);
     CHECK(audio_decoder_read(decoder, stream_samples, 1013) == 1013);
@@ -970,6 +970,7 @@ static void test_audio_codecs(void)
     CHECK(streamed_wav_reads == 2);
     free(stream_samples);
     audio_decoder_close(decoder);
+    CHECK(!file.refs);
 }
 
 static void test_elf_loader(void)

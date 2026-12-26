@@ -11,8 +11,7 @@ typedef struct {
     uint16_t bits;
     uint32_t rate;
     uint32_t block_align;
-    const fs_node_t *file;
-    size_t data_offset;
+    uint64_t data_offset;
     uint8_t *chunk;
     size_t chunk_at;
     size_t chunk_size;
@@ -129,7 +128,6 @@ static audio_decoder_t *wav_open_file(const char *path, const fs_node_t *file,
         return NULL;
     }
     decoder->data = NULL;
-    decoder->file = file;
     decoder->data_offset = data_offset;
     decoder->chunk = kmalloc(32768);
     if (!decoder->chunk) {
@@ -154,16 +152,16 @@ static size_t wav_read(audio_decoder_t *base, int16_t *out, size_t frames)
     if (frames > available) frames = available;
     for (size_t i = 0; i < frames; i++) {
         const uint8_t *p;
-        if (decoder->file) {
+        if (base->stream) {
             size_t absolute = decoder->cursor;
             if (absolute < decoder->chunk_at ||
                 absolute >= decoder->chunk_at + decoder->chunk_size) {
                 decoder->chunk_at = absolute & ~(size_t)32767;
                 size_t remaining = decoder->bytes - decoder->chunk_at;
                 size_t want = remaining < (size_t)32768 ? remaining : 32768;
-                if (!fs_read_at(decoder->file,
-                                decoder->data_offset + decoder->chunk_at,
-                                decoder->chunk, want)) return i;
+                if (file_seek(base->stream, decoder->data_offset + decoder->chunk_at) < 0 ||
+                    file_read(base->stream, decoder->chunk, want) != (int)want)
+                    return i;
                 decoder->chunk_size = want;
             }
             p = decoder->chunk + (absolute - decoder->chunk_at);

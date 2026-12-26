@@ -23,6 +23,7 @@ typedef struct audio_codec {
 
 struct audio_decoder {
     const audio_codec_t *codec;
+    file_t *stream;
 };
 
 void audio_codecs_init(void);
@@ -34,7 +35,7 @@ audio_decoder_t *audio_decoder_open(const char *path, const uint8_t *data,
                                     uint64_t *total_frames,
                                     const audio_codec_t **codec_out);
 audio_decoder_t *audio_decoder_open_file(const char *path,
-                                         const fs_node_t *file,
+                                         fs_node_t *file,
                                          audio_format_t *format,
                                          uint64_t *total_frames,
                                          const audio_codec_t **codec_out);

@@ -40,7 +40,7 @@ static int builtin(const char *name)
 {
     static const char *const names[] = {
         "help", "ls", "cd", "pwd", "cat", "echo", "touch", "mkdir", "rm",
-        "run", "clear", "exit", "which", "refresh"
+        "run", "clear", "exit", "which", "refresh", "sync"
     };
     for (unsigned i = 0; i < sizeof(names) / sizeof(*names); i++)
         if (!strcmp(name, names[i]))
@@ -127,8 +127,11 @@ static int execute(char *command)
     } else if (strcmp(args[0], "refresh") == 0) {
         if (ciel_app_refresh() < 0)
             print("refresh: insufficient memory\n");
+    } else if (strcmp(args[0], "sync") == 0) {
+        if (ciel_sync() < 0)
+            print("sync: disk flush failed\n");
     } else if (strcmp(args[0], "help") == 0)
-        print("help ls cd pwd cat echo touch mkdir rm which refresh run clear exit\n");
+        print("help ls cd pwd cat echo touch mkdir rm which refresh sync run clear exit\n");
     else if (strcmp(args[0], "pwd") == 0) {
         print(cwd);
         print("\n");
@@ -158,20 +161,22 @@ static int execute(char *command)
         }
         if (end != argc && fd < 0)
             print("echo: cannot create file\n");
+        int failed = 0;
         for (unsigned i = 1; i < end; i++) {
             if (i != 1) {
                 if (fd >= 0)
-                    ciel_write(fd, " ", 1);
+                    failed |= ciel_write(fd, " ", 1) != 1;
                 else if (end == argc)
                     print(" ");
             }
             if (fd >= 0)
-                ciel_write(fd, args[i], strlen(args[i]));
+                failed |= ciel_write(fd, args[i], strlen(args[i])) != (int)strlen(args[i]);
             else if (end == argc)
                 print(args[i]);
         }
         if (fd >= 0) {
-            ciel_write(fd, "\n", 1);
+            if (failed || ciel_write(fd, "\n", 1) != 1)
+                print("echo: incomplete write\n");
             ciel_close(fd);
         } else if (end == argc) {
             print("\n");

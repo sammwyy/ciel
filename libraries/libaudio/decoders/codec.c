@@ -44,6 +44,7 @@ audio_decoder_t *audio_decoder_open(const char *path, const uint8_t *data,
     audio_decoder_t *decoder = codec->open(data, size, format, total_frames);
     if (decoder) {
         decoder->codec = codec;
+        decoder->stream = NULL;
         if (codec_out)
             *codec_out = codec;
     }
@@ -51,33 +52,36 @@ audio_decoder_t *audio_decoder_open(const char *path, const uint8_t *data,
 }
 
 audio_decoder_t *audio_decoder_open_file(const char *path,
-                                         const fs_node_t *file,
+                                         fs_node_t *file,
                                          audio_format_t *format,
                                          uint64_t *total_frames,
                                          const audio_codec_t **codec_out)
 {
-    if (!file || file->type != FS_FILE || !file->size)
+    if (!fs_size(file) || file->type != FS_FILE)
         return NULL;
-    size_t size = file->size < 4096 ? file->size : 4096;
+    size_t size = fs_size(file) < 4096 ? fs_size(file) : 4096;
     uint8_t *probe = kmalloc(size);
     if (!probe || !fs_read_at(file, 0, probe, size)) {
         kfree(probe);
         return NULL;
     }
     for (audio_codec_t *codec = codecs; codec; codec = codec->next) {
-        if (!codec->matches(path, probe, size))
+        if (!codec->open_file || !codec->matches(path, probe, size))
             continue;
-        audio_decoder_t *decoder = codec->open_file
-            ? codec->open_file(path, file, probe, size, format, total_frames)
-            : audio_decoder_open(path, fs_data(file), file->size,
-                                 format, total_frames, codec_out);
+        audio_decoder_t *decoder = codec->open_file(path, file, probe, size, format,
+                                                    total_frames);
         kfree(probe);
         if (decoder) {
             decoder->codec = codec;
+            if (file_open(file, 0, &decoder->stream)) {
+                codec->close(decoder);
+                return NULL;
+            }
             if (codec_out) *codec_out = codec;
         }
         return decoder;
     }
+    kfree(probe);
     return NULL;
 }
 
@@ -99,5 +103,6 @@ void audio_decoder_close(audio_decoder_t *decoder)
 {
     if (!decoder)
         return;
+    file_close(decoder->stream);
     decoder->codec->close(decoder);
 }
