@@ -100,7 +100,7 @@ HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
 
 .PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
 
-all: $(ISO)
+all: $(ISO) $(BUILD)/compile_commands.json
 
 resources: $(BUILD)/desktop/icons.S.o
 
@@ -152,6 +152,13 @@ $(ISO): $(BOOT_IMAGE) Makefile
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 
 iso: $(ISO)
+
+# --- editor support ---------------------------------------------------
+$(BUILD)/compile_commands.json: tools/compile_commands.py Makefile $(USER_RULES) \
+                               kernel/arch/$(ARCH)/drivers.mk $(SRCS_C) $(HOST_SRCS) \
+                               | $(ISO)
+	python3 $< $(MAKE_COMMAND) ARCH=$(ARCH) BUILD=$(BUILD) CC="$(CC)" kernel programs $(HOST_BIN) > $@.tmp
+	mv $@.tmp $@
 
 # --- running ----------------------------------------------------------
 run: $(ISO)

@@ -5,6 +5,10 @@ targets. `make -j16` also builds the kernel, sample media, initrd and ISO.
 The bootloader can omit the initrd on low-memory machines, so documents
 under `rootfs/` are embedded separately and remain available in text mode.
 
+The default build also writes `build/compile_commands.json`. The repository
+configures clangd to read it, so kernel and userspace files see their own
+headers even when they share names such as `<ciel/desktop.h>`.
+
 ## Source and installed paths
 
 | Source | Build output | Path inside Ciel |

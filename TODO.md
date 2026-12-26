@@ -221,7 +221,7 @@ graphics; this is not yet a claim of support for arbitrary PCs.
       and initrd, with separate kernel and userspace compiler flags.
 - [ ] `HOST_BIN` is rebuilt as one compile of all sources; split into objects.
 - [ ] `distclean` is an alias of `clean`.
-- [ ] Generate `compile_commands.json` instead of hand-maintaining `.clangd`.
+- [x] Generate `build/compile_commands.json` from the target and host builds.
 
 ### Repository hygiene
 
