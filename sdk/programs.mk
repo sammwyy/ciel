@@ -68,7 +68,7 @@ $(UTIL_ELFS): USER_LDFLAGS += --gc-sections
 $(STAGE)/system/bin/corebox.elf: $(patsubst %.c,$(USER_OBJ)/%.o,$(wildcard system/coreutils/*.c)) \
                                   $(USER_OBJ)/system/shell/regex.o
 $(STAGE)/system/bin/netutils.elf: $(USER_OBJ)/system/netutils/main.o
-$(STAGE)/system/bin/shell.elf: $(USER_OBJ)/system/shell/shell.o $(USER_OBJ)/system/shell/parse.o
+$(STAGE)/system/bin/shell.elf: $(addprefix $(USER_OBJ)/system/shell/,shell.o parse.o commands.o stream.o)
 $(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
 $(PROBE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/tests/userspace/%.o
 

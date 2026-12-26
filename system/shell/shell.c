@@ -1,323 +1,338 @@
-/* Shell execution engine.
- *
- * A shell owns a working directory (kept as a path string so that it stays
- * meaningful even if another application deletes the directory), a command
- * history and a pending request for the UI layer (clear, exit, launch an
- * application).  Execution walks the parsed line, running each pipeline
- * stage into a stream that becomes the next stage's input.
- */
+#include "session.h"
 
-#include <ciel/heap.h>
-#include <ciel/path.h>
-#include <ciel/printf.h>
-#include <ciel/sh.h>
-#include <ciel/string.h>
+char home[CIEL_PATH_MAX];
+bool interactive, leaving;
+int last_status;
 
-struct shell {
-    char         cwd[FS_PATH_MAX];
-    char         previous_cwd[FS_PATH_MAX];
-    char        *history[SH_HISTORY_MAX];
-    size_t       history_count;
-    sh_request_t request;
-    char         request_arg[FS_PATH_MAX];
-    int          last_status;
-};
+typedef struct {
+    int group, pid[STAGES], count, result;
+    bool stopped;
+    char name[64];
+} job_t;
+static job_t jobs[JOBS];
 
-/* Lifecycle */
-
-shell_t *shell_create(const char *initial_cwd)
+static int wait_job(job_t *job, bool block)
 {
-    shell_t *sh = kcalloc(1, sizeof(shell_t));
-    if (!sh)
-        return NULL;
-    path_normalize(initial_cwd && initial_cwd[0] ? initial_cwd : "/", sh->cwd,
-                   sizeof(sh->cwd));
-    strlcpy(sh->previous_cwd, sh->cwd, sizeof(sh->previous_cwd));
-
-    /* Fall back to the root if the requested directory does not exist. */
-    fs_node_t *node = NULL;
-    if (fs_resolve(fs_root(), sh->cwd, &node) != FS_OK || node->type != FS_DIR)
-        strlcpy(sh->cwd, "/", sizeof(sh->cwd));
-    return sh;
-}
-
-void shell_destroy(shell_t *sh)
-{
-    if (!sh)
-        return;
-    for (size_t i = 0; i < sh->history_count; i++)
-        kfree(sh->history[i]);
-    kfree(sh);
-}
-
-/* Working directory */
-
-const char *shell_cwd(shell_t *sh)
-{
-    return sh->cwd;
-}
-
-fs_node_t *shell_cwd_node(shell_t *sh)
-{
-    fs_node_t *node = NULL;
-    if (fs_resolve(fs_root(), sh->cwd, &node) == FS_OK && node->type == FS_DIR)
-        return node;
-
-    /* The directory vanished (deleted from the file explorer, say): fall
-     * back to the nearest surviving ancestor. */
-    char probe[FS_PATH_MAX];
-    strlcpy(probe, sh->cwd, sizeof(probe));
-    while (strcmp(probe, "/") != 0) {
-        char parent[FS_PATH_MAX];
-        path_dirname(probe, parent, sizeof(parent));
-        strlcpy(probe, parent, sizeof(probe));
-        if (fs_resolve(fs_root(), probe, &node) == FS_OK &&
-            node->type == FS_DIR) {
-            strlcpy(sh->cwd, probe, sizeof(sh->cwd));
-            return node;
+    int pending = 0;
+    for (int i = 0; i < job->count; i++) {
+        int status = 1;
+        if (!job->pid[i])
+            continue;
+        int r = block ? ciel_wait(job->pid[i], &status) : ciel_wait_poll(job->pid[i], &status);
+        if (r == CIEL_STOPPED) {
+            job->stopped = true;
+            return 148;
         }
+        if (!r) {
+            pending++;
+            continue;
+        }
+        job->pid[i] = 0;
+        if (i == job->count - 1)
+            job->result = status;
     }
-    strlcpy(sh->cwd, "/", sizeof(sh->cwd));
-    return fs_root();
+    if (!pending)
+        job->group = 0;
+    return job->result;
 }
 
-void shell_set_cwd(shell_t *sh, const char *path)
+void collect(void)
 {
-    strlcpy(sh->previous_cwd, sh->cwd, sizeof(sh->previous_cwd));
-    path_normalize(path, sh->cwd, sizeof(sh->cwd));
-}
-
-/* Used by `cd -`. */
-const char *shell_previous_cwd(shell_t *sh)
-{
-    return sh->previous_cwd;
-}
-
-/* Requests to the UI */
-
-void shell_request(shell_t *sh, sh_request_t request, const char *arg)
-{
-    sh->request = request;
-    strlcpy(sh->request_arg, arg ? arg : "", sizeof(sh->request_arg));
-}
-
-sh_request_t shell_take_request(shell_t *sh, char *arg, size_t arg_size)
-{
-    sh_request_t request = sh->request;
-    if (arg && arg_size)
-        strlcpy(arg, sh->request_arg, arg_size);
-    sh->request        = SH_REQ_NONE;
-    sh->request_arg[0] = '\0';
-    return request;
-}
-
-/* History */
-
-static void history_add(shell_t *sh, const char *line)
-{
-    while (*line == ' ')
-        line++;
-    if (!*line)
-        return;
-    if (sh->history_count &&
-        strcmp(sh->history[sh->history_count - 1], line) == 0)
-        return;
-
-    char *copy = kstrdup(line);
-    if (!copy)
-        return;
-    if (sh->history_count == SH_HISTORY_MAX) {
-        kfree(sh->history[0]);
-        for (size_t i = 1; i < SH_HISTORY_MAX; i++)
-            sh->history[i - 1] = sh->history[i];
-        sh->history_count--;
-    }
-    sh->history[sh->history_count++] = copy;
-}
-
-size_t shell_history_count(shell_t *sh)
-{
-    return sh->history_count;
-}
-
-const char *shell_history_at(shell_t *sh, size_t index)
-{
-    if (index >= sh->history_count)
-        return NULL;
-    return sh->history[index];
-}
-
-/* Execution */
-
-static int run_stage(shell_t *sh, sh_command_t *cmd, stream_t *in,
-                     stream_t *out, stream_t *err)
-{
-    const sh_command_def_t *def = sh_find_command(cmd->argv[0]);
-    if (!def) {
-#ifndef CIEL_HOST
-        return sh_spawn(sh, cmd->argc, cmd->argv, out, err);
-#else
-        stream_printf(err, "ciel: %s: command not found\n", cmd->argv[0]);
-        stream_puts(err, "      type 'help' to list the built-in commands\n");
-        return 127;
-#endif
-    }
-
-    /* "< file" replaces this stage's input. */
-    stream_t redirected_in;
-    stream_init(&redirected_in);
-    if (cmd->input_path) {
-        fs_node_t  *file = NULL;
-        fs_result_t r = fs_resolve(shell_cwd_node(sh), cmd->input_path, &file);
-        if (r != FS_OK) {
-            stream_printf(err, "%s: %s: %s\n", cmd->argv[0], cmd->input_path,
-                          fs_strerror(r));
-            stream_free(&redirected_in);
-            return 1;
-        }
-        if (file->type != FS_FILE) {
-            stream_printf(err, "%s: %s: %s\n", cmd->argv[0], cmd->input_path,
-                          fs_strerror(FS_ERR_ISDIR));
-            stream_free(&redirected_in);
-            return 1;
-        }
-        if (!stream_file(&redirected_in, file, NULL)) {
-            stream_free(&redirected_in);
-            return 1;
-        }
-        in = &redirected_in;
-    }
-
-    int status = def->fn(sh, cmd->argc, cmd->argv, in, out, err);
-    stream_free(&redirected_in);
-    return status;
-}
-
-static int run_pipeline(shell_t *sh, sh_segment_t *segment, stream_t *out)
-{
-    stream_t pipe_in, pipe_out;
-    stream_init(&pipe_in);
-    int status = 0;
-
-    for (int i = 0; i < segment->nstages; i++) {
-        sh_command_t *cmd = &segment->stages[i];
-        stream_init(&pipe_out);
-        if (i + 1 == segment->nstages && cmd->redirect == SH_REDIR_NONE)
-            pipe_out.putc_fn = out->putc_fn;
-
-        /* Errors always go straight to the terminal, never into the pipe. */
-        status = run_stage(sh, cmd, &pipe_in, &pipe_out, out);
-        if (pipe_out.failed) {
-            stream_puts(out, "ciel: pipeline buffer exhausted\n");
-            stream_free(&pipe_out);
-            stream_free(&pipe_in);
-            return 1;
-        }
-
-        if (cmd->redirect != SH_REDIR_NONE) {
-            fs_result_t r = fs_write_path(
-                shell_cwd_node(sh), cmd->redirect_path, pipe_out.data,
-                pipe_out.size, cmd->redirect == SH_REDIR_APPEND);
-            if (r != FS_OK) {
-                stream_printf(out, "ciel: %s: %s\n", cmd->redirect_path,
-                              fs_strerror(r));
-                status = 1;
-            }
-            stream_reset(&pipe_out);
-        }
-
-        if (i + 1 < segment->nstages) {
-            stream_take(&pipe_in, &pipe_out);
-            stream_free(&pipe_out);
+    for (int i = 0; i < JOBS; i++)
+        if (jobs[i].group)
+            wait_job(jobs + i, false);
+    /* Only collect children outside the job table here. A pipeline stage
+     * may have exited since wait_job polled it, or be behind a stopped one. */
+    ciel_process_info_t p;
+    for (int i = 0; ciel_proclist(i, &p) == 1;) {
+        bool tracked = false;
+        if (p.state == CIEL_PROC_EXITED && p.parent_pid == (unsigned)ciel_getpid()) {
+            for (int j = 0; j < JOBS; j++)
+                for (int k = 0; jobs[j].group && k < jobs[j].count; k++)
+                    tracked |= jobs[j].pid[k] == (int)p.pid;
         } else {
-            stream_write(out, pipe_out.data, pipe_out.size);
-            stream_free(&pipe_out);
+            i++;
+            continue;
+        }
+        if (!tracked && ciel_wait_poll(p.pid, NULL) > 0)
+            continue;
+        i++;
+    }
+}
+
+static int foreground(job_t *job)
+{
+    if (interactive && ciel_job(CIEL_JOB_FG, job->group))
+        return error("fg", "job not available");
+    job->stopped = false;
+    int status = wait_job(job, true);
+    if (interactive)
+        ciel_job(CIEL_JOB_PROMPT, 0);
+    if (job->stopped)
+        out("Stopped\n");
+    return status;
+}
+
+int job_command(int argc, char **argv)
+{
+    if (!interactive)
+        return error(argv[0], "requires an interactive session");
+    int id = argc == 2 ? decimal(argv[1]) : 0;
+    if (eq(argv[0], "kill"))
+        return id <= 0 || ciel_job(CIEL_JOB_KILL, id) ? error("kill", "no such session process")
+                                                      : 0;
+    if (eq(argv[0], "reap")) {
+        return id > 0 && !ciel_job(CIEL_JOB_REAP, id)
+                   ? 0
+                   : error("reap", "expected an exited orphan PID");
+    }
+    bool list = eq(argv[0], "jobs");
+    job_t *job = NULL;
+    for (unsigned i = 0; i < JOBS; i++) {
+        job_t *j = jobs + i;
+        if (!j->group || (id && j->group != id))
+            continue;
+        job = j;
+        if (list) {
+            number(j->group);
+            out(j->stopped ? " stopped " : " running ");
+            out(j->name);
+            out("\n");
         }
     }
-
-    stream_free(&pipe_in);
-    return status;
+    if (list)
+        return 0;
+    if (!job)
+        return error(argv[0], "no such job");
+    if (eq(argv[0], "fg"))
+        return foreground(job);
+    job->stopped = false;
+    return ciel_job(CIEL_JOB_BG, job->group) != 0;
 }
 
-int shell_execute(shell_t *sh, const char *input, stream_t *out)
+/* Tokenization protects quoted and escaped dollars. Expand only when the
+ * segment runs so that export and $? on this same line take effect. */
+static bool expand(char **arg, char **next, char *end)
 {
-    history_add(sh, input);
-
-    sh_line_t line;
-    if (!sh_parse(input, &line)) {
-        stream_printf(out, "ciel: %s\n", line.error);
-        sh_line_free(&line);
-        sh->last_status = 2;
-        return 2;
-    }
-
-    int status = sh->last_status;
-    for (int i = 0; i < line.nsegments; i++) {
-        sh_segment_t *segment = &line.segments[i];
-        if (segment->join == SH_JOIN_AND && status != 0)
-            continue;
-        if (segment->join == SH_JOIN_OR && status == 0)
-            continue;
-        status = run_pipeline(sh, segment, out);
-    }
-
-    sh_line_free(&line);
-    sh->last_status = status;
-    return status;
-}
-
-/* Completion */
-
-bool shell_complete(shell_t *sh, const char *word, char *out, size_t out_size)
-{
-    const char *prefix = word;
-    char        dir_part[FS_PATH_MAX];
-    dir_part[0] = '\0';
-
-    const char *slash = strrchr(word, '/');
-    if (slash) {
-        size_t n = (size_t)(slash - word) + 1;
-        if (n >= sizeof(dir_part))
+    if (!*arg)
+        return true;
+    char *s = *arg;
+    *arg = *next;
+    while (*s) {
+        if (*next + 1 >= end)
             return false;
-        memcpy(dir_part, word, n);
-        dir_part[n] = '\0';
-        prefix      = slash + 1;
-    }
-
-    const char *match = NULL;
-    size_t      matches = 0;
-    size_t      prefix_len = strlen(prefix);
-
-    /* Command names, but only for the first word of a line. */
-    if (!slash) {
-        size_t                  count;
-        const sh_command_def_t *cmds = sh_commands(&count);
-        for (size_t i = 0; i < count; i++) {
-            if (strncmp(cmds[i].name, prefix, prefix_len) == 0) {
-                match = cmds[i].name;
-                matches++;
+        if (*s != 1) {
+            *(*next)++ = *s++;
+            continue;
+        }
+        s++;
+        char key[64], status[11];
+        const char *value;
+        if (*s == '?') {
+            s++;
+            ciel_u32(status, last_status);
+            value = status;
+        } else {
+            unsigned n = 0;
+            while ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
+                   (*s >= '0' && *s <= '9') || *s == '_') {
+                if (n + 1 >= sizeof(key))
+                    return false;
+                key[n++] = *s++;
             }
+            key[n] = 0;
+            value = n ? lookup(key, false) : "$";
+        }
+        if (value) {
+            unsigned length = strlen(value);
+            if (length >= (unsigned)(end - *next))
+                return false;
+            memcpy(*next, value, length);
+            *next += length;
         }
     }
-
-    fs_node_t *dir = shell_cwd_node(sh);
-    if (dir_part[0] && fs_resolve(dir, dir_part, &dir) != FS_OK)
-        dir = NULL;
-
-    char filename[FS_NAME_MAX];
-    if (dir && dir->type == FS_DIR) {
-        fs_iter_t it = {0};
-        for (fs_node_t *c; (c = fs_next(dir, &it)); ) {
-            if (strncmp(c->name, prefix, prefix_len) == 0) {
-                strlcpy(filename, c->name, sizeof(filename));
-                match = filename;
-                matches++;
-            }
-        }
-    }
-
-    if (matches != 1 || !match)
+    if (*next == end)
         return false;
-    ksnprintf(out, out_size, "%s%s", dir_part, match);
+    *(*next)++ = 0;
     return true;
+}
+
+static int redirect(sh_command_t *cmd, int fd[3], int opened[3])
+{
+    char *paths[] = {cmd->input_path, cmd->redirect_path, cmd->error_path};
+    for (int i = 0; i < 3; i++) {
+        if (!paths[i])
+            continue;
+        bool append = i == 1 ? cmd->redirect == SH_REDIR_APPEND : cmd->append_error;
+        int flags = i ? CIEL_O_WRONLY | CIEL_O_CREAT | (append ? CIEL_O_APPEND : CIEL_O_TRUNC) : 0;
+        opened[i] = ciel_open_flags(paths[i], flags);
+        if (opened[i] < 0)
+            return error("cannot redirect", paths[i]);
+        fd[i] = opened[i];
+    }
+    return 0;
+}
+
+static int run_builtin(sh_command_t *cmd, int fd[3])
+{
+    int saved[3] = {-1, -1, -1}, result = 1;
+    for (int i = 0; i < 3; i++) {
+        if (fd[i] == i)
+            continue;
+        saved[i] = ciel_dup(i, -1);
+        if (saved[i] < 0 || ciel_dup(fd[i], i) < 0)
+            goto restore;
+    }
+    result = builtin(cmd->argc, cmd->argv);
+restore:
+    for (int i = 0; i < 3; i++)
+        if (saved[i] >= 0) {
+            ciel_dup(saved[i], i);
+            ciel_close(saved[i]);
+        }
+    return result;
+}
+
+static int pipeline(sh_segment_t *segment)
+{
+    if (segment->nstages > STAGES || (segment->background && !interactive))
+        return error("shell", "pipeline too long or noninteractive background job");
+    char expanded[4096], *at = expanded, *end = expanded + sizeof(expanded);
+    bool local = false;
+    for (int i = 0; i < segment->nstages; i++) {
+        sh_command_t *c = segment->stages + i;
+        for (int k = 0; k < c->argc; k++)
+            if (!expand(c->argv + k, &at, end))
+                return error("shell", "argument expansion too long");
+        if (!expand(&c->input_path, &at, end) || !expand(&c->redirect_path, &at, end) ||
+            !expand(&c->error_path, &at, end))
+            return error("shell", "path expansion too long");
+        const char *alias = lookup(c->argv[0], true);
+        if (alias)
+            c->argv[0] = (char *)alias;
+        if (eq(c->argv[0], "run")) {
+            c->argv++;
+            if (!--c->argc)
+                return error("usage", "run program [arguments]");
+        } else if (internal(c->argv[0])) {
+            if (segment->nstages != 1 || segment->background)
+                return error(c->argv[0], "session command cannot run in a pipeline or background");
+            local = true;
+        }
+        if (!local && c->argc > 16)
+            return error(c->argv[0], "maximum 16 arguments including command");
+    }
+    job_t *job = NULL;
+    for (int i = 0; i < JOBS; i++)
+        if (!jobs[i].group) {
+            job = jobs + i;
+            break;
+        }
+    if (!job && !local)
+        return error("shell", "job table full");
+    if (!local) {
+        *job = (job_t){0};
+        ciel_strlcpy(job->name, segment->stages->argv[0], sizeof(job->name));
+    }
+    int previous = -1;
+    for (int i = 0; i < segment->nstages; i++) {
+        sh_command_t *c = segment->stages + i;
+        int pipe[2] = {-1, -1}, opened[3] = {-1, -1, -1};
+        bool more = i + 1 < segment->nstages;
+        int result = 1, pid = -1;
+        bool failed = more && ciel_pipe(pipe);
+        ciel_spawn_io_t io = {{i ? previous : 0, more ? pipe[1] : 1, 2},
+                              interactive && !local ? job->group : -1};
+        if (failed)
+            error("pipe", "out of descriptors or memory");
+        else if (!(failed = redirect(c, io.fd, opened))) {
+            if (local)
+                result = run_builtin(c, io.fd);
+            else {
+                pid = ciel_spawn_io(c->argv[0], c->argc, (const char *const *)c->argv, &io);
+                if (pid < 0) {
+                    char path[CIEL_PATH_MAX];
+                    bool unknown =
+                        pid == -1 && ciel_command_resolve(c->argv[0], path, sizeof(path));
+                    error(c->argv[0], unknown     ? "command not found"
+                                      : pid == -1 ? "cannot spawn: check resources and arguments"
+                                                  : ciel_launch_message(pid));
+                    result = unknown ? 127 : 126;
+                    failed = true;
+                } else if (!pid && segment->nstages > 1)
+                    failed = error(c->argv[0], "reactivation cannot provide a stream");
+            }
+        }
+        for (int k = 0; k < 3; k++)
+            if (opened[k] >= 0)
+                ciel_close(opened[k]);
+        if (previous >= 0)
+            ciel_close(previous);
+        if (pipe[1] >= 0)
+            ciel_close(pipe[1]);
+        previous = pipe[0];
+        if (local)
+            return result;
+        if (failed) {
+            if (previous >= 0)
+                ciel_close(previous);
+            for (int k = 0; k < job->count; k++) {
+                ciel_kill(job->pid[k]);
+                ciel_wait(job->pid[k], NULL);
+            }
+            job->group = 0;
+            return result;
+        }
+        if (!pid)
+            return 0;
+        if (!i)
+            job->group = pid;
+        job->pid[job->count++] = pid;
+    }
+    if (!segment->background)
+        return foreground(job);
+    ciel_job(CIEL_JOB_BG, job->group);
+    out("[");
+    number(job->group);
+    out("]\n");
+    return 0;
+}
+
+int execute(const char *line)
+{
+    sh_line_t parsed;
+    if (!sh_parse_home(line, home, &parsed)) {
+        error("shell", parsed.error);
+        return last_status = 2;
+    }
+    for (int i = 0; !leaving && i < parsed.nsegments; i++) {
+        sh_segment_t *s = parsed.segments + i;
+        if ((s->join == SH_JOIN_AND && last_status) || (s->join == SH_JOIN_OR && !last_status))
+            continue;
+        collect();
+        last_status = pipeline(s);
+    }
+    return last_status;
+}
+
+int main(int argc, char **argv)
+{
+    if (ciel_path(CIEL_PATH_HOME, NULL, home, sizeof(home)))
+        return 1;
+    if (argc != 1 && !(argc == 3 && eq(argv[1], "-c")))
+        return error("usage", "shell [-c line]");
+    interactive = argc == 1 && ciel_job(CIEL_JOB_SESSION, 0) == 0;
+    variables();
+    if (argc == 3)
+        return execute(argv[2]);
+    char line[LINE];
+    while (!leaving) {
+        collect();
+        int n = readline(line);
+        if (n < 0)
+            break;
+        if (n)
+            execute(line);
+    }
+    return last_status;
 }

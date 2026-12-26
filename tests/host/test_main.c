@@ -1,5 +1,5 @@
 /* Host-side unit tests for the portable parts of Ciel: path handling, the
- * in-memory filesystem, the shell parser and the built-in commands.
+ * in-memory filesystem, the shell parser and regex matcher.
  *
  * Built and run with `make test`; compiled with AddressSanitizer so that
  * memory errors in the filesystem show up here rather than in the kernel.
@@ -19,6 +19,7 @@
 #include <ciel/elf.h>
 #include <ciel/path.h>
 #include <ciel/sh.h>
+#include <ciel/regex.h>
 #include <ciel/storage.h>
 #include <ciel/tar.h>
 #include <uapi/ciel/syscall.h>
@@ -52,52 +53,6 @@ static const char *current_suite = "";
 #define SUITE(name)                                                           \
     current_suite = name;                                                     \
     printf("- %s\n", name)
-
-/* Helpers */
-
-/* Run a command line in a fresh-ish shell and return its output. The caller
- * must free the returned string. */
-static char *run(shell_t *sh, const char *line, int *status_out)
-{
-    stream_t out;
-    stream_init(&out);
-    int status = shell_execute(sh, line, &out);
-    if (status_out)
-        *status_out = status;
-    char *text = strdup(stream_text(&out));
-    stream_free(&out);
-    return text;
-}
-
-static void check_output(shell_t *sh, const char *line, const char *expected)
-{
-    char *text = run(sh, line, NULL);
-    checks++;
-    if (strcmp(text, expected) != 0) {
-        failures++;
-        printf("  FAIL command '%s' in %s:\n    expected: %s\n    actual  : %s\n",
-               line, current_suite, expected, text);
-    }
-    free(text);
-}
-
-static bool output_contains(shell_t *sh, const char *line, const char *needle)
-{
-    char *text = run(sh, line, NULL);
-    bool  hit  = strstr(text, needle) != NULL;
-    free(text);
-    return hit;
-}
-
-static void check_failure(shell_t *sh, const char *line)
-{
-    int status;
-    char *text = run(sh, line, &status);
-    if (!status || !*text)
-        printf("  Expected a diagnostic and failure for '%s'\n", line);
-    CHECK(status != 0 && *text);
-    free(text);
-}
 
 /* Path normalisation */
 
@@ -574,7 +529,7 @@ static void test_catalog(void)
     fs_node_t *global = bundle("/apps/first.app", "org.ciel.tool", exports);
     CHECK(fs_mkdir_p(root, "/system/bin", NULL) == FS_OK);
     fs_node_t *cat, *local;
-    CHECK(fs_create(root, "/system/bin/cat.elf", &cat) == FS_OK);
+    CHECK(fs_create(root, "/system/bin/corebox.elf", &cat) == FS_OK);
     CHECK(fs_write(cat, executable, sizeof(executable)) == FS_OK);
     fs_seal();
     fs_node_t *home;
@@ -626,168 +581,68 @@ static void test_parser(void)
     CHECK(line.segments[0].stages[0].argc == 3);
     CHECK_STR(line.segments[0].stages[0].argv[0], "echo");
     CHECK_STR(line.segments[0].stages[0].argv[2], "world");
-    sh_line_free(&line);
 
     CHECK(sh_parse("   ", &line));
     CHECK(line.nsegments == 0);
-    sh_line_free(&line);
 
     CHECK(sh_parse("echo 'quoted string' \"double quoted\"", &line));
     CHECK(line.segments[0].stages[0].argc == 3);
     CHECK_STR(line.segments[0].stages[0].argv[1], "quoted string");
     CHECK_STR(line.segments[0].stages[0].argv[2], "double quoted");
-    sh_line_free(&line);
 
     CHECK(sh_parse("echo a\\ b", &line));
     CHECK(line.segments[0].stages[0].argc == 2);
     CHECK_STR(line.segments[0].stages[0].argv[1], "a b");
-    sh_line_free(&line);
 
     CHECK(sh_parse("cat file.txt | grep needle | wc -l", &line));
     CHECK(line.nsegments == 1);
     CHECK(line.segments[0].nstages == 3);
     CHECK_STR(line.segments[0].stages[2].argv[0], "wc");
-    sh_line_free(&line);
 
     CHECK(sh_parse("echo hi > out.txt", &line));
     CHECK(line.segments[0].stages[0].redirect == SH_REDIR_WRITE);
     CHECK_STR(line.segments[0].stages[0].redirect_path, "out.txt");
     CHECK(line.segments[0].stages[0].argc == 2);
-    sh_line_free(&line);
 
     CHECK(sh_parse("echo hi>>out.txt", &line));
     CHECK(line.segments[0].stages[0].redirect == SH_REDIR_APPEND);
     CHECK_STR(line.segments[0].stages[0].redirect_path, "out.txt");
-    sh_line_free(&line);
 
     CHECK(sh_parse("grep x < in.txt", &line));
     CHECK_STR(line.segments[0].stages[0].input_path, "in.txt");
-    sh_line_free(&line);
 
     CHECK(sh_parse("ls & pwd ; echo done", &line));
     CHECK(line.nsegments == 3);
     CHECK(line.segments[1].join == SH_JOIN_SEQ);
-    sh_line_free(&line);
 
     CHECK(sh_parse("false && echo yes || echo no", &line));
     CHECK(line.nsegments == 3);
     CHECK(line.segments[1].join == SH_JOIN_AND);
     CHECK(line.segments[2].join == SH_JOIN_OR);
-    sh_line_free(&line);
 
     CHECK(sh_parse("cd ~/documents", &line));
     CHECK_STR(line.segments[0].stages[0].argv[1], CIEL_DEFAULT_HOME "/documents");
-    sh_line_free(&line);
 
     CHECK(sh_parse("echo ~", &line));
     CHECK_STR(line.segments[0].stages[0].argv[1], CIEL_DEFAULT_HOME);
-    sh_line_free(&line);
 
     /* Syntax errors are reported, not crashed on. */
     CHECK(!sh_parse("echo 'unterminated", &line));
     CHECK(strlen(line.error) > 0);
-    sh_line_free(&line);
 
     CHECK(!sh_parse("echo hello >", &line));
-    sh_line_free(&line);
 
     CHECK(!sh_parse("| grep x", &line));
-    sh_line_free(&line);
 
     CHECK(!sh_parse("ls |", &line));
-    sh_line_free(&line);
 
     CHECK(sh_parse("ls &", &line)); /* trailing separator is fine */
-    sh_line_free(&line);
-}
-
-/* Commands */
-
-static void test_commands(void)
-{
-    SUITE("shell commands");
-    fs_init();
-    shell_t *sh = shell_create(CIEL_DEFAULT_HOME);
-    CHECK(sh != NULL);
-
-    check_output(sh, "pwd", CIEL_DEFAULT_HOME "\n");
-    check_output(sh, "echo hello", "hello\n");
-    check_output(sh, "echo -n hello", "hello");
-    check_output(sh, "echo   spaced   out", "spaced out\n");
-
-    /* Navigation. */
-    check_output(sh, "cd /", "");
-    check_output(sh, "pwd", "/\n");
-    check_output(sh, "cd users/" CIEL_DEFAULT_USER, "");
-    check_output(sh, "pwd", CIEL_DEFAULT_HOME "\n");
-    check_output(sh, "cd ../..", "");
-    check_output(sh, "pwd", "/\n");
-    check_failure(sh, "cd /nowhere");
-    check_failure(sh, "cd /system/docs/README.txt");
-    check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
-    check_output(sh, "cd -", "");
-    check_output(sh, "pwd", "/\n");
-
-    /* Redirection and file contents. */
-    check_output(sh, "cd /tmp", "");
-    check_output(sh, "echo hello > greeting.txt", "");
-    check_output(sh, "cat greeting.txt", "hello\n");
-    check_output(sh, "echo again >> greeting.txt", "");
-    check_output(sh, "cat greeting.txt", "hello\nagain\n");
-    check_output(sh, "echo replaced > greeting.txt", "");
-    check_output(sh, "cat greeting.txt", "replaced\n");
-
-    /* Pipelines. */
-    char *count = run(sh, "echo one two three | wc -w", NULL);
-    CHECK(atoi(count) == 3);
-    free(count);
-    check_output(sh, "cat greeting.txt | grep replaced", "replaced\n");
-    check_output(sh, "cat greeting.txt | grep nothing", "");
-    check_output(sh, "echo alpha | grep -c alpha", "1\n");
-
-    /* Unknown commands report an error and a non-zero status. */
-    int   status = 0;
-    char *text   = run(sh, "definitely-not-a-command", &status);
-    CHECK(status == 127);
-    CHECK(*text);
-    free(text);
-
-    /* The full example sequence from the project brief. */
-    check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
-    check_output(sh, "mkdir projects", "");
-    check_output(sh, "cd projects", "");
-    check_output(sh, "touch notes.txt", "");
-    check_output(sh, "echo kernel test > notes.txt", "");
-    check_output(sh, "cat notes.txt", "kernel test\n");
-    check_output(sh, "cp notes.txt backup.txt", "");
-    check_output(sh, "cat backup.txt", "kernel test\n");
-    check_output(sh, "mv backup.txt archive.txt", "");
-    check_output(sh, "cat archive.txt", "kernel test\n");
-    CHECK(output_contains(sh, "ls", "archive.txt"));
-    check_output(sh, "rm archive.txt", "");
-    CHECK(!output_contains(sh, "ls", "archive.txt"));
-
-    /* grep options. */
-    check_output(sh, "echo Hello > case.txt", "");
-    check_output(sh, "grep -i hello case.txt", "Hello\n");
-    check_output(sh, "grep hello case.txt", "");
-    check_output(sh, "grep -n Hello case.txt", "1:Hello\n");
-    check_output(sh, "grep -v Hello case.txt", "");
-
-    /* grep regex support: '.', '*', '+', '?', '^', '$' and [classes]. */
-    check_output(sh, "echo cat1 > animals.txt", "");
-    check_output(sh, "echo dog2 >> animals.txt", "");
-    check_output(sh, "echo bird3 >> animals.txt", "");
-    check_output(sh, "grep '^cat' animals.txt", "cat1\n");
-    check_output(sh, "grep '3$' animals.txt", "bird3\n");
-    check_output(sh, "grep 'c.t' animals.txt", "cat1\n");
-    check_output(sh, "grep 'ca+t' animals.txt", "cat1\n");
-    check_output(sh, "grep 'cats?1' animals.txt", "cat1\n");
-    check_output(sh, "grep '^[bcd]' animals.txt",
-                 "cat1\ndog2\nbird3\n");
-    check_output(sh, "grep '^[^cd]' animals.txt", "bird3\n");
-    check_output(sh, "grep '[a-c]at' animals.txt", "cat1\n");
-
+    CHECK(line.segments[0].background);
+    CHECK(sh_parse("cat a 2>>err | head >out && ls", &line));
+    CHECK(line.segments[0].stages[0].append_error);
+    CHECK_STR(line.segments[0].stages[0].error_path, "err");
+    CHECK(regex_match("^[a-c]a+t[0-9]$", "Caat2", true));
+    CHECK(!regex_match("^[^cd]", "cat", false));
     /* Parser limits grow instead of truncating: past the old hardcoded caps
      * (32 args, 8 pipeline stages, 8 ';'-separated commands), all still
      * work. */
@@ -800,7 +655,6 @@ static void test_commands(void)
         sh_line_t line;
         CHECK(sh_parse(big, &line));
         CHECK(line.segments[0].stages[0].argc == 61);
-        sh_line_free(&line);
 
         p = big;
         p += sprintf(p, "cat");
@@ -808,7 +662,6 @@ static void test_commands(void)
             p += sprintf(p, " | cat");
         CHECK(sh_parse(big, &line));
         CHECK(line.segments[0].nstages == 21);
-        sh_line_free(&line);
 
         p = big;
         p += sprintf(p, "pwd");
@@ -816,97 +669,13 @@ static void test_commands(void)
             p += sprintf(p, " ; pwd");
         CHECK(sh_parse(big, &line));
         CHECK(line.nsegments == 21);
-        sh_line_free(&line);
     }
 
-    /* Error reporting. */
-    check_failure(sh, "cat missing.txt");
-    check_failure(sh, "cat " CIEL_DEFAULT_HOME);
-    check_failure(sh, "mkdir");
-    check_failure(sh, "cp onlyone");
-    check_failure(sh, "rm " CIEL_DEFAULT_HOME);
-    check_failure(sh, "ls -Z");
-    check_failure(sh, "mkdir " CIEL_DEFAULT_HOME "/projects");
-    check_failure(sh, "mv /nope /tmp");
-
-    /* Sequencing operators. */
-    check_output(sh, "echo a & echo b", "a\nb\n");
-    check_output(sh, "echo a && echo b", "a\nb\n");
-    CHECK(output_contains(sh, "cd /nope || echo recovered", "recovered"));
-
-    /* Directory copy and recursive remove. */
-    check_output(sh, "cd /tmp", "");
-    check_output(sh, "mkdir -p deep/a/b", "");
-    check_output(sh, "echo x > deep/a/b/file.txt", "");
-    check_output(sh, "cp -r deep deep2", "");
-    check_output(sh, "cat deep2/a/b/file.txt", "x\n");
-    check_failure(sh, "rm deep2");
-    check_output(sh, "rm -r deep2", "");
-    CHECK(output_contains(sh, "ls", "deep/"));
-
-    /* Working directory survives having its directory deleted. */
-    check_output(sh, "mkdir /tmp/doomed", "");
-    check_output(sh, "cd /tmp/doomed", "");
-    CHECK(fs_remove(fs_root(), "/tmp/doomed", true) == FS_OK);
-    check_output(sh, "pwd", "/tmp\n");
-
-    /* Requests raised for the desktop. */
-    check_output(sh, "clear", "");
-    char arg[FS_PATH_MAX];
-    CHECK(shell_take_request(sh, arg, sizeof(arg)) == SH_REQ_CLEAR);
-    CHECK(shell_take_request(sh, arg, sizeof(arg)) == SH_REQ_NONE);
-    check_output(sh, "desktop", "");
-    CHECK(shell_take_request(sh, arg, sizeof(arg)) == SH_REQ_DESKTOP);
-    CHECK(shell_take_request(sh, arg, sizeof(arg)) == SH_REQ_NONE);
-
-    /* History. */
-    CHECK(output_contains(sh, "history", "pwd"));
-
-    /* Completion. */
-    char completed[FS_PATH_MAX];
-    check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
-    CHECK(shell_complete(sh, "proj", completed, sizeof(completed)));
-    CHECK_STR(completed, "projects");
-    CHECK(shell_complete(sh, "hist", completed, sizeof(completed)));
-    CHECK_STR(completed, "history");
-
-    shell_destroy(sh);
-    fs_shutdown();
 }
 
-static void test_shared_state(void)
-{
-    SUITE("shared filesystem state");
-    fs_init();
-
-    /* Two shells (as two terminal windows would be) see each other's work. */
-    shell_t *a = shell_create(CIEL_DEFAULT_HOME);
-    shell_t *b = shell_create("/");
-
-    check_output(a, "mkdir " CIEL_DEFAULT_HOME "/shared", "");
-    check_output(a, "echo from-a > " CIEL_DEFAULT_HOME "/shared/file.txt", "");
-    check_output(b, "cat " CIEL_DEFAULT_HOME "/shared/file.txt", "from-a\n");
-    check_output(b, "echo from-b >> " CIEL_DEFAULT_HOME "/shared/file.txt", "");
-    check_output(a, "cat " CIEL_DEFAULT_HOME "/shared/file.txt", "from-a\nfrom-b\n");
-
-    /* And the same nodes are what a file explorer would walk. */
-    fs_node_t *node = NULL;
-    CHECK(fs_resolve(fs_root(), CIEL_DEFAULT_HOME "/shared/file.txt", &node) == FS_OK);
-    CHECK(fs_size(node) == strlen("from-a\nfrom-b\n"));
-
-    shell_destroy(a);
-    shell_destroy(b);
-    fs_shutdown();
-}
-
-/* Feed the parser and the commands a pile of hostile input; the point is
- * simply that nothing crashes or corrupts the tree. */
 static void test_robustness(void)
 {
-    SUITE("robustness");
-    fs_init();
-    shell_t *sh = shell_create("/");
-
+    SUITE("shell syntax and bounds");
     static const char *nasty[] = {
         "", " ", "\t", "|", "||", "&&", ">", ">>", "<", "&", ";",
         "echo >", "echo <", "> file", "cat |", "| cat", "cd ../../../..",
@@ -922,45 +691,14 @@ static void test_robustness(void)
     };
 
     for (size_t i = 0; i < sizeof(nasty) / sizeof(nasty[0]); i++) {
-        char *text = run(sh, nasty[i], NULL);
-        free(text);
+        sh_line_t line;
+        sh_parse(nasty[i], &line);
     }
-
-    /* The tree must still be intact and usable. */
-    CHECK(fs_root() != NULL);
-    CHECK(fs_child(fs_root(), "users") != NULL);
-    check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
-    check_output(sh, "echo still-works > /tmp/ok.txt", "");
-    check_output(sh, "cat /tmp/ok.txt", "still-works\n");
-
-    /* A rejected redirection must not truncate the destination. The same
-     * pipeline should work when the machine has room for larger buffers. */
-    size_t length = 200 * 1024;
-    char *large = malloc(length);
-    memset(large, 'x', length);
-    large[length - 1] = '\n';
-    CHECK(fs_write_path(fs_root(), "/tmp/source", large, length, false) == FS_OK);
-    free(large);
-    memory_policy_init(5 * 1024 * 1024);
-    check_failure(sh, "cat /tmp/source > /tmp/ok.txt");
-    check_output(sh, "cat /tmp/ok.txt", "still-works\n");
-    memory_policy_init(12 * 1024 * 1024);
-    check_output(sh, "cat /tmp/source > /tmp/ok.txt", "");
-    fs_node_t *result;
-    CHECK(fs_resolve(fs_root(), "/tmp/ok.txt", &result) == FS_OK &&
-          fs_size(result) == length);
-
-    /* Deep nesting and long names. */
-    check_output(sh, "mkdir -p /tmp/deep/a/a/a/a/a/a/a/a/a/a", "");
-    char longname[300];
-    memset(longname, 'n', sizeof(longname) - 1);
-    longname[sizeof(longname) - 1] = '\0';
-    char cmd[400];
-    snprintf(cmd, sizeof(cmd), "touch /tmp/%s", longname);
-    check_failure(sh, cmd);
-
-    shell_destroy(sh);
-    fs_shutdown();
+    char longword[5000];
+    memset(longword, 'a', sizeof(longword));
+    longword[sizeof(longword)-1] = 0;
+    sh_line_t line;
+    CHECK(!sh_parse(longword, &line));
 }
 
 static uint8_t streamed_wav[70044];
@@ -1134,8 +872,6 @@ int main(void)
     test_catalog();
     test_handlers();
     test_parser();
-    test_commands();
-    test_shared_state();
     test_robustness();
     test_image_codecs();
     test_audio_codecs();

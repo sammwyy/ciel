@@ -84,6 +84,35 @@ void vga_text_putc(char c)
 {
     if (!active)
         return;
+    static unsigned escape, value;
+    if (c == 27) {
+        escape = 1;
+        value = 0;
+        return;
+    }
+    if (escape) {
+        if (escape == 1 && c == '[') {
+            escape = 2;
+            return;
+        }
+        if (escape == 2 && c >= '0' && c <= '9') {
+            value = value * 10 + c - '0';
+            return;
+        }
+        if (escape == 2 && c == 'J' && value == 2)
+            vga_text_clear();
+        if (escape == 2 && c == 'D') {
+            if (cursor_x)
+                cursor_x--;
+            else if (cursor_y) {
+                cursor_x = VGA_COLS - 1;
+                cursor_y--;
+            }
+            move_hw_cursor();
+        }
+        escape = 0;
+        return;
+    }
 
     switch (c) {
     case '\n':
@@ -99,6 +128,10 @@ void vga_text_putc(char c)
     case '\b':
         if (cursor_x > 0)
             cursor_x--;
+        else if (cursor_y) {
+            cursor_x = VGA_COLS - 1;
+            cursor_y--;
+        }
         VGA_MEM[cursor_y * VGA_COLS + cursor_x] =
             (uint16_t)(' ' | (attr << 8));
         break;

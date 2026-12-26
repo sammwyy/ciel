@@ -9,16 +9,16 @@
  * Words honour single and double quotes plus backslash escapes, and a
  * leading '~' expands to the default user's home.  Each word is copied into an arena owned by
  * the parsed line (line->storage), so argv entries stay valid until
- * sh_line_free().
+ * the next parse into the same line.
  */
 
-#include <ciel/heap.h>
-#include <ciel/printf.h>
 #include <ciel/sh.h>
 #include <ciel/string.h>
+#ifdef CIEL_HOST
+#include <ciel/fs.h>
+#endif
 
 #define MAX_TOKENS 256
-#define HOME_DIR   CIEL_DEFAULT_HOME
 
 typedef enum {
     TOK_WORD = 0,
@@ -26,6 +26,7 @@ typedef enum {
     TOK_REDIR_WRITE,
     TOK_REDIR_APPEND,
     TOK_REDIR_INPUT,
+    TOK_ERROR, TOK_ERROR_APPEND, TOK_BACKGROUND,
     TOK_SEQ,
     TOK_AND,
     TOK_OR,
@@ -42,12 +43,10 @@ typedef struct {
     size_t capacity;
 } arena_t;
 
-static void set_error(sh_line_t *line, const char *fmt, ...)
+static bool fail(sh_line_t *line, const char *message)
 {
-    va_list ap;
-    va_start(ap, fmt);
-    kvsnprintf(line->error, sizeof(line->error), fmt, ap);
-    va_end(ap);
+    memcpy(line->error, message, strlen(message) + 1);
+    return false;
 }
 
 static bool is_space(char c)
@@ -60,63 +59,11 @@ static bool is_operator(char c)
     return c == '|' || c == '&' || c == ';' || c == '>' || c == '<';
 }
 
-/* Growth helpers: argv/stages/segments all start empty and double on demand,
- * so a command line is only ever limited by available heap. */
-static bool ensure_argv_cap(sh_command_t *cmd, int needed)
-{
-    if (needed <= cmd->argv_cap)
-        return true;
-    int cap = cmd->argv_cap ? cmd->argv_cap * 2 : 8;
-    while (cap < needed)
-        cap *= 2;
-    char **grown = krealloc(cmd->argv, (size_t)cap * sizeof(char *));
-    if (!grown)
-        return false;
-    cmd->argv     = grown;
-    cmd->argv_cap = cap;
-    return true;
-}
-
-static bool ensure_stages_cap(sh_segment_t *segment, int needed)
-{
-    if (needed <= segment->stages_cap)
-        return true;
-    int cap = segment->stages_cap ? segment->stages_cap * 2 : 4;
-    while (cap < needed)
-        cap *= 2;
-    sh_command_t *grown =
-        krealloc(segment->stages, (size_t)cap * sizeof(sh_command_t));
-    if (!grown)
-        return false;
-    memset(grown + segment->stages_cap, 0,
-           (size_t)(cap - segment->stages_cap) * sizeof(sh_command_t));
-    segment->stages     = grown;
-    segment->stages_cap = cap;
-    return true;
-}
-
-static bool ensure_segments_cap(sh_line_t *line, int needed)
-{
-    if (needed <= line->segments_cap)
-        return true;
-    int cap = line->segments_cap ? line->segments_cap * 2 : 4;
-    while (cap < needed)
-        cap *= 2;
-    sh_segment_t *grown =
-        krealloc(line->segments, (size_t)cap * sizeof(sh_segment_t));
-    if (!grown)
-        return false;
-    memset(grown + line->segments_cap, 0,
-           (size_t)(cap - line->segments_cap) * sizeof(sh_segment_t));
-    line->segments     = grown;
-    line->segments_cap = cap;
-    return true;
-}
-
 static void arena_putc(arena_t *a, char c)
 {
-    if (a->used + 1 < a->capacity)
-        a->base[a->used++] = c;
+    if (a->used < a->capacity)
+        a->base[a->used] = c;
+    a->used++;
 }
 
 static void arena_puts(arena_t *a, const char *s)
@@ -127,7 +74,7 @@ static void arena_puts(arena_t *a, const char *s)
 
 /* Tokenise `input`, copying words into the arena. Returns -1 on error. */
 static int tokenize(const char *input, arena_t *arena, token_t *tokens,
-                    int max_tokens, sh_line_t *line)
+                    const char *home, sh_line_t *line)
 {
     int         count = 0;
     const char *p     = input;
@@ -137,11 +84,20 @@ static int tokenize(const char *input, arena_t *arena, token_t *tokens,
             p++;
         if (!*p)
             break;
-        if (count >= max_tokens) {
-            set_error(line, "command line too long");
+        if (count >= MAX_TOKENS) {
+            fail(line, "command line too long");
             return -1;
         }
 
+        if (arena->used >= arena->capacity) {
+            fail(line, "expanded line too long");
+            return -1;
+        }
+        if (p[0] == '2' && p[1] == '>') {
+            tokens[count++].type = p[2] == '>' ? TOK_ERROR_APPEND : TOK_ERROR;
+            p += p[2] == '>' ? 3 : 2;
+            continue;
+        }
         if (is_operator(*p)) {
             token_t *t = &tokens[count++];
             t->text    = NULL;
@@ -164,7 +120,7 @@ static int tokenize(const char *input, arena_t *arena, token_t *tokens,
                 t->type = TOK_REDIR_INPUT;
                 p++;
             } else {
-                t->type = TOK_SEQ; /* '&' or ';' */
+                t->type = *p == '&' ? TOK_BACKGROUND : TOK_SEQ;
                 p++;
             }
             continue;
@@ -174,8 +130,8 @@ static int tokenize(const char *input, arena_t *arena, token_t *tokens,
         char *start = arena->base + arena->used;
 
         /* '~' or '~/...' at the start of a word means the home directory. */
-        if (p[0] == '~' && (p[1] == '\0' || p[1] == '/' || is_space(p[1]))) {
-            arena_puts(arena, HOME_DIR);
+        if (p[0] == '~' && (p[1] == '\0' || p[1] == '/' || is_space(p[1]) || is_operator(p[1]))) {
+            arena_puts(arena, home);
             p++;
         }
 
@@ -185,10 +141,15 @@ static int tokenize(const char *input, arena_t *arena, token_t *tokens,
                 while (*p && *p != quote) {
                     if (quote == '"' && *p == '\\' && p[1])
                         p++;
+                    else if (quote == '"' && *p == '$') {
+                        arena_putc(arena, 1);
+                        p++;
+                        continue;
+                    }
                     arena_putc(arena, *p++);
                 }
                 if (*p != quote) {
-                    set_error(line, "unterminated quote");
+                    fail(line, "unterminated quote");
                     return -1;
                 }
                 p++;
@@ -199,7 +160,8 @@ static int tokenize(const char *input, arena_t *arena, token_t *tokens,
                 arena_putc(arena, *p++);
                 continue;
             }
-            arena_putc(arena, *p++);
+            arena_putc(arena, *p == '$' ? 1 : *p);
+            p++;
         }
         arena_putc(arena, '\0');
 
@@ -210,144 +172,66 @@ static int tokenize(const char *input, arena_t *arena, token_t *tokens,
     return count;
 }
 
+bool sh_parse_home(const char *input, const char *home, sh_line_t *line)
+{
+    memset(line, 0, sizeof(*line));
+    arena_t arena = { line->storage, 0, sizeof(line->storage) };
+    token_t tokens[MAX_TOKENS];
+    int n = tokenize(input ? input : "", &arena, tokens, home, line);
+    if (n <= 0)
+        return n == 0;
+    if (arena.used > arena.capacity)
+        return fail(line, "expanded line too long");
+    sh_segment_t *segment = line->segments;
+    sh_command_t *cmd = line->commands;
+    cmd->argv = line->args;
+    segment->stages = cmd;
+    segment->nstages = line->nsegments = 1;
+    for (int i = 0; i < n; i++) {
+        tok_type_t type = tokens[i].type;
+        if (type == TOK_WORD) {
+            cmd->argv[cmd->argc++] = tokens[i].text;
+            continue;
+        }
+        if (type >= TOK_REDIR_WRITE && type <= TOK_ERROR_APPEND) {
+            if (++i == n || tokens[i].type != TOK_WORD)
+                return fail(line, "missing redirection path");
+            char *path = tokens[i].text;
+            if (type == TOK_REDIR_INPUT)
+                cmd->input_path = path;
+            else if (type == TOK_ERROR || type == TOK_ERROR_APPEND) {
+                cmd->error_path = path;
+                cmd->append_error = type == TOK_ERROR_APPEND;
+            } else {
+                cmd->redirect_path = path;
+                cmd->redirect = type == TOK_REDIR_WRITE ? SH_REDIR_WRITE : SH_REDIR_APPEND;
+            }
+            continue;
+        }
+        if (!cmd->argc)
+            return fail(line, "operator without command");
+        if (type == TOK_BACKGROUND)
+            segment->background = true;
+        if (i + 1 == n)
+            return type == TOK_SEQ || type == TOK_BACKGROUND || fail(line, "missing command");
+        if (cmd == line->commands + 127)
+            return fail(line, "too many commands");
+        cmd[1].argv = cmd->argv + cmd->argc + 1;
+        cmd++;
+        if (type != TOK_PIPE) {
+            segment++;
+            line->nsegments++;
+            segment->join = type == TOK_AND ? SH_JOIN_AND : type == TOK_OR ? SH_JOIN_OR : SH_JOIN_SEQ;
+            segment->stages = cmd;
+        }
+        segment->nstages++;
+    }
+    return cmd->argc || fail(line, "empty command");
+}
+
+#ifdef CIEL_HOST
 bool sh_parse(const char *input, sh_line_t *line)
 {
-    memset(line, 0, sizeof(*line));
-    if (!input)
-        input = "";
-
-    /* Each word may expand a separate home prefix. */
-    size_t input_len = strlen(input);
-    size_t capacity = input_len * 2 + 1;
-    for (const char *p = input; *p; p++)
-        if (*p == '~')
-            capacity += sizeof(HOME_DIR) - 2;
-    line->storage    = kmalloc(capacity);
-    if (!line->storage) {
-        set_error(line, "out of memory");
-        return false;
-    }
-    arena_t arena = { line->storage, 0, capacity };
-
-    token_t tokens[MAX_TOKENS];
-    int     ntokens = tokenize(input, &arena, tokens, MAX_TOKENS, line);
-    if (ntokens < 0)
-        return false;
-    if (ntokens == 0)
-        return true; /* blank line: nothing to do, not an error */
-
-    if (!ensure_segments_cap(line, 1)) {
-        set_error(line, "out of memory");
-        return false;
-    }
-    sh_segment_t *segment = &line->segments[0];
-    line->nsegments       = 1;
-    segment->join         = SH_JOIN_FIRST;
-    if (!ensure_stages_cap(segment, 1)) {
-        set_error(line, "out of memory");
-        return false;
-    }
-    segment->nstages  = 1;
-    sh_command_t *cmd = &segment->stages[0];
-
-    for (int i = 0; i < ntokens; i++) {
-        token_t *t = &tokens[i];
-
-        switch (t->type) {
-        case TOK_WORD:
-            if (!ensure_argv_cap(cmd, cmd->argc + 2)) {
-                set_error(line, "out of memory");
-                return false;
-            }
-            cmd->argv[cmd->argc++] = t->text;
-            cmd->argv[cmd->argc]   = NULL;
-            break;
-
-        case TOK_REDIR_WRITE:
-        case TOK_REDIR_APPEND:
-        case TOK_REDIR_INPUT: {
-            const char *op = t->type == TOK_REDIR_INPUT     ? "<"
-                             : t->type == TOK_REDIR_APPEND  ? ">>"
-                                                            : ">";
-            if (i + 1 >= ntokens || tokens[i + 1].type != TOK_WORD) {
-                set_error(line, "missing file name after '%s'", op);
-                return false;
-            }
-            char *path = tokens[++i].text;
-            if (t->type == TOK_REDIR_INPUT) {
-                cmd->input_path = path;
-            } else {
-                cmd->redirect      = t->type == TOK_REDIR_APPEND
-                                         ? SH_REDIR_APPEND
-                                         : SH_REDIR_WRITE;
-                cmd->redirect_path = path;
-            }
-            break;
-        }
-
-        case TOK_PIPE:
-            if (cmd->argc == 0) {
-                set_error(line, "syntax error near '|'");
-                return false;
-            }
-            if (i + 1 >= ntokens) {
-                set_error(line, "syntax error: '|' at end of line");
-                return false;
-            }
-            if (!ensure_stages_cap(segment, segment->nstages + 1)) {
-                set_error(line, "out of memory");
-                return false;
-            }
-            cmd = &segment->stages[segment->nstages++];
-            break;
-
-        case TOK_SEQ:
-        case TOK_AND:
-        case TOK_OR:
-            if (cmd->argc == 0) {
-                set_error(line, "syntax error: operator without a command");
-                return false;
-            }
-            if (i + 1 >= ntokens)
-                return true; /* a trailing separator is harmless */
-            if (!ensure_segments_cap(line, line->nsegments + 1)) {
-                set_error(line, "out of memory");
-                return false;
-            }
-            segment       = &line->segments[line->nsegments++];
-            segment->join = t->type == TOK_AND  ? SH_JOIN_AND
-                            : t->type == TOK_OR ? SH_JOIN_OR
-                                                : SH_JOIN_SEQ;
-            if (!ensure_stages_cap(segment, 1)) {
-                set_error(line, "out of memory");
-                return false;
-            }
-            segment->nstages = 1;
-            cmd              = &segment->stages[0];
-            break;
-        }
-    }
-
-    /* A pipeline stage with no command (e.g. "ls | > f") is a syntax error. */
-    for (int s = 0; s < line->nsegments; s++)
-        for (int k = 0; k < line->segments[s].nstages; k++)
-            if (line->segments[s].stages[k].argc == 0) {
-                set_error(line, "syntax error: empty command");
-                return false;
-            }
-
-    return true;
+    return sh_parse_home(input, CIEL_DEFAULT_HOME, line);
 }
-
-void sh_line_free(sh_line_t *line)
-{
-    for (int s = 0; s < line->nsegments; s++) {
-        sh_segment_t *seg = &line->segments[s];
-        for (int k = 0; k < seg->nstages; k++)
-            kfree(seg->stages[k].argv);
-        kfree(seg->stages);
-    }
-    kfree(line->segments);
-    kfree(line->storage);
-    memset(line, 0, sizeof(*line));
-}
+#endif
