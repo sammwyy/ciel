@@ -119,6 +119,10 @@ static bool ata_identify(ata_disk_t *disk)
         return false;
     disk->sectors = ((uint32_t)disk->identify[61] << 16) |
                     disk->identify[60];
+    if ((disk->identify[106] & 0xd000) == 0x5000)
+        return false; /* LBA28 PIO here transfers exactly 256 words. */
+    if (disk->sectors > 0x10000000u)
+        disk->sectors = 0x10000000u;
     return disk->sectors != 0;
 }
 
@@ -155,6 +159,14 @@ static bool ata_read(block_device_t *device, uint64_t lba, void *buffer,
     return true;
 }
 
+static bool ata_flush(block_device_t *device)
+{
+    ata_disk_t *disk = device->private_data;
+    ata_select(disk, 0);
+    outb(disk->position.io + ATA_REG_COMMAND, ATA_CMD_CACHE_FLUSH);
+    return ata_wait(disk, false);
+}
+
 static bool ata_write(block_device_t *device, uint64_t lba, const void *buffer,
                       uint32_t sectors)
 {
@@ -177,7 +189,6 @@ static bool ata_write(block_device_t *device, uint64_t lba, const void *buffer,
             return false;
         for (size_t i = 0; i < BLOCK_SECTOR_SIZE / 2; i++)
             outw(io + ATA_REG_DATA, ((const uint16_t *)in)[i]);
-        outb((uint16_t)(io + ATA_REG_COMMAND), ATA_CMD_CACHE_FLUSH);
         if (!ata_wait(disk, false))
             return false;
         in += BLOCK_SECTOR_SIZE;
@@ -205,6 +216,7 @@ size_t ata_pio_init(void)
         device->private_data = disk;
         device->read = ata_read;
         device->write = ata_write;
+        device->flush = ata_flush;
         klog("[ata ] %s: %u sectors (%u MiB)\n", device->name,
              disk->sectors, disk->sectors / 2048);
         device_count++;

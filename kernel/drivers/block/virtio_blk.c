@@ -100,10 +100,10 @@ static bool virtio_wait_used(uint16_t expected)
 
 static bool virtio_request(bool write, uint64_t sector, void *buffer)
 {
-    if (!state.ready || !buffer)
+    if (!state.ready)
         return false;
 
-    state.request->type = write ? 1 : 0;
+    state.request->type = !buffer ? 4 : write ? 1 : 0;
     state.request->reserved = 0;
     state.request->sector = sector;
     *state.status = 0xFF;
@@ -118,7 +118,9 @@ static bool virtio_request(bool write, uint64_t sector, void *buffer)
                                       2 };
     state.descs[2] = (virtio_desc_t){ state.request_dma.phys + 576, 1,
                                       VIRTIO_DESC_F_WRITE, 0 };
-    if (write)
+    if (!buffer)
+        state.descs[0].next = 2;
+    else if (write)
         memcpy(state.data, buffer, BLOCK_SECTOR_SIZE);
 
     uint16_t next = state.avail->index;
@@ -128,10 +130,14 @@ static bool virtio_request(bool write, uint64_t sector, void *buffer)
     outw((uint16_t)(state.io + 0x10), 0);
 
     uint16_t expected = state.last_used + 1;
-    if (!virtio_wait_used(expected) || *state.status != 0)
+    if (!virtio_wait_used(expected)) {
+        block_remove(&state.block);
         return false;
+    }
     state.last_used = expected;
-    if (!write)
+    if (*state.status != 0)
+        return false;
+    if (!write && buffer)
         memcpy(buffer, state.data, BLOCK_SECTOR_SIZE);
     return true;
 }
@@ -166,6 +172,11 @@ static bool virtio_write(block_device_t *device, uint64_t lba,
     return true;
 }
 
+static bool virtio_flush(block_device_t *device)
+{
+    return virtio_request(false, 0, NULL);
+}
+
 static bool virtio_probe(kernel_device_t *device)
 {
     const pci_device_t *pci = device->bus_data;
@@ -180,8 +191,8 @@ static bool virtio_probe(kernel_device_t *device)
     virtio_status(0);
     virtio_status(VIRTIO_STATUS_ACK);
     virtio_status(VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER);
-    (void)inl((uint16_t)(state.io + 0x00)); /* feature negotiation: none */
-    outl((uint16_t)(state.io + 0x04), 0);
+    uint32_t features = inl(state.io);
+    outl((uint16_t)(state.io + 0x04), features & (1u << 9));
     outw((uint16_t)(state.io + 0x0E), 0);
     uint16_t queue_size = inw((uint16_t)(state.io + 0x0C));
     if (queue_size < 3)
@@ -211,7 +222,9 @@ static bool virtio_probe(kernel_device_t *device)
     outl((uint16_t)(state.io + 0x08), (uint32_t)(state.queue_dma.phys >> 12));
     state.block.sector_count = capacity;
     state.block.sector_size = BLOCK_SECTOR_SIZE;
-    state.block.read_only = false;
+    state.block.read_only = (features & (1u << 5)) != 0;
+    if (features & (1u << 9))
+        state.block.flush = virtio_flush;
     state.block.private_data = &state;
     state.block.read = virtio_read;
     state.block.write = virtio_write;
@@ -226,6 +239,7 @@ static bool virtio_probe(kernel_device_t *device)
 static void virtio_remove(kernel_device_t *device)
 {
     UNUSED(device);
+    block_remove(&state.block);
     state.ready = false;
     dma_free(&state.queue_dma);
     dma_free(&state.request_dma);

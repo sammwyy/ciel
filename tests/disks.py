@@ -1,0 +1,70 @@
+"""Use disposable regular files only. Never pass a host device to the adapter."""
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+
+def run(*cmd, data=None):
+    subprocess.run(cmd, input=data, check=True)
+
+
+def tables(work, width):
+    path = work / "table.img"
+    start = 2048
+    length = (32 << 20) // width
+    last = length + 4095
+    with path.open("wb") as f:
+        f.truncate((last + 1) * width)
+    run("mkfs.fat", "-F16", "-n", "SAMPLE", "-S", str(width), "-s", "1",
+        f"--offset={start}", path, "32768")
+    run("mcopy", "-i", f"{path}@@{start * width}", "-", "::VALUE.TXT", data=b"hello")
+
+    def mbr(t, first, size, second=b""):
+        e = struct.pack("<4xB3xII", t, first, size) + second
+        return bytes(446) + e.ljust(64, b"\0") + b"\x55\xaa"
+
+    def put(at, data):
+        with path.open("r+b") as f:
+            f.seek(at * width)
+            f.write(data)
+
+    def check(mode="read"):
+        run(sys.argv[1], path, str(width), mode)
+
+    put(0, mbr(6, start, length))
+    check()
+    put(0, mbr(15, 1, start + length))
+    put(1, mbr(6, start - 1, length))
+    check()
+    put(1, mbr(6, start - 1, length, struct.pack("<4xB3xII", 5, 0, length)))
+    check("reject")
+    put(0, mbr(238, 1, last))
+    entries = struct.pack("<16s16sQQ", b"type", b"unique", start, start + length - 1)
+    entries = entries.ljust(128 * 128, b"\0")
+
+    def header(at, alt, table):
+        h = bytearray(struct.pack("<8sIIIIQQQQ16sQIII", b"EFI PART", 65536, 92,
+                                  0, 0, at, alt, 64, last - 64, b"identity", table,
+                                  128, 128, zlib.crc32(entries)))
+        struct.pack_into("<I", h, 16, zlib.crc32(h))
+        return h
+
+    backup = last - len(entries) // width
+    put(2, entries)
+    put(backup, entries)
+    put(1, header(1, last, 2))
+    put(last, header(last, 1, backup))
+    check()
+    put(2, b"bad")
+    check()
+    put(last, b"bad")
+    check("reject")
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    for size in (512, 4096):
+        tables(Path(tmp), size)
+    print("MBR, EBR, GPT recovery, CRC rejection and 4K sectors: OK")

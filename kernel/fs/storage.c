@@ -3,7 +3,7 @@
 
 #include <ciel/fs.h>
 #include <ciel/heap.h>
-#include <ciel/mbr.h>
+#include <ciel/partition.h>
 #include <ciel/printf.h>
 #include <ciel/storage.h>
 #include <ciel/string.h>
@@ -85,19 +85,22 @@ fs_result_t storage_probe(block_device_t *device, bool writable, mount_t **out)
     if (result)
         goto fail;
 
-    const char *label = valid_label(v->label) ? v->label : "Storage";
+    const char *label = valid_label(v->label) ? v->label :
+        valid_label(device->partition_name) ? device->partition_name : "Storage";
     char name[FS_NAME_MAX], base[FS_NAME_MAX];
     uint32_t id = v->serial;
+    if (!id)
+        memcpy(&id, device->guid, sizeof(id));
     if (!id && device->disk_signature)
         id = device->disk_signature ^ device->start_lba;
     fs_node_t *dir = fs_child(fs_root(), "volumes");
-    if (id && (label != v->label || fs_child(dir, label)))
+    if (id && (label != v->label || fs_child(dir, label)) && strlen(label) < 43)
         ksnprintf(base, sizeof(base), "%s-%08x", label, id);
     else
         strlcpy(base, label, sizeof(base));
     strlcpy(name, base, sizeof(name));
     for (unsigned i = 2; fs_child(dir, name); i++)
-        ksnprintf(name, sizeof(name), "%s-%u", base, i);
+        ksnprintf(name, sizeof(name), "%.52s-%u", base, i);
     result = FS_ERR_EXIST;
     if (!fs_mount_publish(mount, name))
         goto fail;
@@ -110,19 +113,31 @@ fail:
     return result;
 }
 
+static bool probe_partition(block_device_t *view, void *arg)
+{
+    size_t *count = arg;
+    if (!storage_probe(view, false, NULL))
+        (*count)++;
+    return true;
+}
+
 size_t storage_mount_device(block_device_t *device)
 {
     if (!device)
         return 0;
-    if (storage_probe(device, false, NULL) == FS_OK)
-        return 1;
-
     size_t mounted = 0;
-    block_device_t partitions[MBR_MAX_PARTITIONS];
-    size_t count = mbr_partitions(device, partitions, ARRAY_SIZE(partitions));
-    for (size_t i = 0; i < count; i++) {
-        if (storage_probe(&partitions[i], false, NULL) == FS_OK)
-            mounted++;
-    }
+    /* A FAT boot sector can have a signature and boot code in the MBR
+     * slots. Recognize its BPB first, except on a protective MBR. */
+    uint8_t bpb[16], type;
+    if (!block_bytes(device, 0, bpb, sizeof(bpb)) || !block_bytes(device, 450, &type, 1))
+        return 0;
+    if (type != 0xee && (bpb[0] == 0xeb || bpb[0] == 0xe9) &&
+        (bpb[11] | (unsigned)bpb[12] << 8) == device->sector_size && bpb[13] &&
+        !storage_probe(device, false, NULL))
+        return 1;
+    if (partition_scan(device, probe_partition, &mounted) == FS_ERR_FORMAT)
+        probe_partition(device, &mounted);
+    if (!mounted)
+        block_invalidate(device);
     return mounted;
 }

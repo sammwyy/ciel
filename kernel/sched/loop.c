@@ -2,6 +2,8 @@
 #include <ciel/async.h>
 #include <ciel/audio.h>
 #include <ciel/bus.h>
+#include <ciel/block.h>
+#include <ciel/mm.h>
 #include <ciel/fs.h>
 #include <ciel/process.h>
 #include <ciel/runloop.h>
@@ -19,6 +21,8 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     process_schedule();
     fs_io_poll();
     fs_reclaim();
+    if (pmm_free_bytes() < 128 * 1024)
+        block_reclaim();
     ktimer_poll(4);
     return ui_tick && ui_tick(context);
 }

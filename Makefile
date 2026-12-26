@@ -208,6 +208,14 @@ $(HOST_BIN): $(HOST_SRCS) $(ROOTFS_HEADER) $(wildcard kernel/include/ciel/*.h sy
 test: $(HOST_BIN)
 	@$(HOST_BIN)
 
+$(BUILD)/tests/disk: tests/disk.c $(filter-out tests/host/test_main.c,$(HOST_SRCS)) $(ROOTFS_HEADER) $(wildcard kernel/include/ciel/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
+
+storage-test: $(BUILD)/tests/disk $(TEST_ISO)
+	python3 tests/disks.py $<
+	python3 tests/qemu/storage_test.py --iso $(TEST_ISO)
+
 check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --initrd $(RAMFS)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)

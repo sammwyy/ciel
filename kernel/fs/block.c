@@ -44,7 +44,21 @@ void block_invalidate(block_device_t *d)
 void block_remove(block_device_t *d)
 {
     d->removed = true;
-    block_invalidate(d);
+    if (!d->busy)
+        block_invalidate(d);
+}
+
+bool block_reclaim(void)
+{
+    bool released = false;
+    for (unsigned i = 0; i < 8; i++) {
+        if (!cache[i].disk || cache[i].disk->busy)
+            continue;
+        kfree(cache[i].bytes);
+        memset(&cache[i], 0, sizeof(cache[i]));
+        released = true;
+    }
+    return released;
 }
 
 static uint8_t *sector(block_device_t *disk, uint64_t lba)
