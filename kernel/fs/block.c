@@ -52,7 +52,7 @@ bool block_reclaim(void)
 {
     bool released = false;
     for (unsigned i = 0; i < 8; i++) {
-        if (!cache[i].disk || cache[i].disk->busy)
+        if (!cache[i].bytes || (cache[i].disk && cache[i].disk->busy))
             continue;
         kfree(cache[i].bytes);
         memset(&cache[i], 0, sizeof(cache[i]));
@@ -66,7 +66,13 @@ static uint8_t *sector(block_device_t *disk, uint64_t lba)
     for (unsigned i = 0; i < 8; i++)
         if (cache[i].disk == disk && cache[i].lba == lba)
             return cache[i].bytes;
-    unsigned i = hand++ % 8;
+    /* A different disk may be waiting for its transfer to complete. */
+    unsigned i, scanned = 0;
+    do {
+        if (scanned++ == 8)
+            return NULL;
+        i = hand++ % 8;
+    } while (cache[i].disk && cache[i].disk != disk && cache[i].disk->busy);
     cache[i].disk = NULL;
     if (cache[i].size < disk->sector_size) {
         void *p = krealloc(cache[i].bytes, disk->sector_size);
@@ -75,9 +81,11 @@ static uint8_t *sector(block_device_t *disk, uint64_t lba)
         cache[i].bytes = p;
         cache[i].size = disk->sector_size;
     }
-    if (!disk->read || !disk->read(disk, lba, cache[i].bytes, 1) || disk->removed)
-        return NULL;
     cache[i].disk = disk;
+    if (!disk->read || !disk->read(disk, lba, cache[i].bytes, 1) || disk->removed) {
+        cache[i].disk = NULL;
+        return NULL;
+    }
     cache[i].lba = lba;
     return cache[i].bytes;
 }

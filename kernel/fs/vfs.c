@@ -122,10 +122,13 @@ void fs_hold(fs_node_t *node)
 
 void fs_drop(fs_node_t *node)
 {
-    if (node->vnode.mount)
-        node->vnode.mount->refs--;
-    if (!--node->refs && node->unlinked)
+    mount_t *m = node->vnode.mount;
+    if (m)
+        m->refs--;
+    if (!--node->refs && node->unlinked && (!m || node != m->root))
         node_free(node);
+    if (m && !m->refs && m->root->unlinked)
+        node_free(m->root);
 }
 
 static void node_free_tree(fs_node_t *node)
@@ -138,7 +141,8 @@ static void node_free_tree(fs_node_t *node)
     }
     node->children = node->parent = node->next = NULL;
     node->unlinked = true;
-    if (!node->refs)
+    mount_t *m = node->vnode.mount;
+    if (!node->refs && !(m && m->root == node && m->refs))
         node_free(node);
 }
 
@@ -250,7 +254,9 @@ bool fs_writable(const fs_node_t *node)
     if (!node->vnode.multiple_links)
         return true;
     mount_t *m = node->vnode.mount;
-    return aliases(m->root == data_root ? root : m->root, node, false);
+    /* The image may contain another link under /apps that is not cached.
+     * Never allow edits through a second path into the managed tree. */
+    return m->root != data_root && aliases(m->root, node, false);
 }
 
 static void modified(fs_node_t *node)
@@ -277,11 +283,12 @@ void fs_shutdown(void)
 {
     if (root)
         node_free_tree(root);
-    if (data_root)
+    if (data_root) {
+        data_root->vnode.mount->refs--;
         node_free_tree(data_root);
+    }
     data_root = global_apps = NULL;
     root        = NULL;
-    node_count  = 0;
 }
 
 fs_node_t *fs_root(void)
@@ -643,6 +650,9 @@ fs_result_t fs_project(mount_t *m)
         dirs[i] = fs_child(m->root, roots[i]);
         if (!old[i] || !dirs[i] || dirs[i]->type != FS_DIR)
             return FS_ERR_INVAL;
+        for (unsigned j = 0; j < i; j++)
+            if (fs_same_object(dirs[i], dirs[j]))
+                return FS_ERR_CORRUPT;
     }
     if (fs_resolve(dirs[0], CIEL_DEFAULT_USER "/.apps", &home) || home->type != FS_DIR)
         return FS_ERR_INVAL;

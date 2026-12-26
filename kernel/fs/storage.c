@@ -1,4 +1,4 @@
-/* Mounted FAT backends keep references to their block device. Partition
+/* Mounted backends keep references to their block device. Partition
  * views therefore live as long as the mount, not just the probe. */
 
 #include <ciel/fs.h>
@@ -22,11 +22,10 @@ static bool valid_label(char *label)
 }
 
 static const filesystem_t *const drivers[] = { &fat_fs, &ext2_fs };
-static mount_t *profile;
-
 fs_result_t storage_sync_all(void)
 {
-    fs_result_t r = storage_sync(profile);
+    fs_node_t *users = fs_child(fs_root(), "users");
+    fs_result_t r = storage_sync(users ? users->vnode.mount : NULL);
     fs_iter_t it = {0};
     fs_node_t *volumes = fs_child(fs_root(), "volumes");
     for (fs_node_t *d; (d = fs_next(volumes, &it)); )
@@ -78,7 +77,6 @@ fs_result_t storage_activate(const char *cmd)
     if (r)
         return r;
     selected->writable = true;
-    profile = selected;
     klog("[disk] persistent profile active\n");
     return FS_OK;
 }
@@ -104,7 +102,7 @@ fs_result_t storage_sync(mount_t *m)
 
 fs_result_t storage_unmount(mount_t *m)
 {
-    if (!m || m->refs)
+    if (!m || m->refs || (m->device->parent ?: m->device)->busy)
         return FS_ERR_BUSY;
     if (storage_online(m) && storage_sync(m) != FS_OK)
         return FS_ERR_IO;
@@ -188,10 +186,14 @@ size_t storage_mount_device(block_device_t *device)
     size_t mounted = 0;
     /* A FAT boot sector can have a signature and boot code in the MBR
      * slots. Recognize its BPB first, except on a protective MBR. */
-    uint8_t bpb[16], type;
-    if (!block_bytes(device, 0, bpb, sizeof(bpb)) || !block_bytes(device, 450, &type, 1))
+    uint8_t bpb[16], entries[64];
+    if (!block_bytes(device, 0, bpb, sizeof(bpb)) ||
+        !block_bytes(device, 446, entries, sizeof(entries)))
         return 0;
-    if (type != 0xee && (bpb[0] == 0xeb || bpb[0] == 0xe9) &&
+    bool protective = false;
+    for (unsigned i = 4; i < sizeof(entries); i += 16)
+        protective |= entries[i] == 0xee;
+    if (!protective && (bpb[0] == 0xeb || bpb[0] == 0xe9) &&
         (bpb[11] | (unsigned)bpb[12] << 8) == device->sector_size && bpb[13] &&
         !storage_probe(device, false, NULL))
         return 1;

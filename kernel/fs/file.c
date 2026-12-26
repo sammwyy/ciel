@@ -14,6 +14,8 @@ fs_result_t file_open(fs_node_t *node, unsigned flags, file_t **out)
         return FS_ERR_INVAL;
     if (node->type != FS_FILE)
         return FS_ERR_ISDIR;
+    if (!storage_online(node->vnode.mount))
+        return FS_ERR_REMOVED;
     if (mode && !fs_writable(node))
         return FS_ERR_ROFS;
     file_t *file = kcalloc(1, sizeof(*file));
@@ -38,6 +40,8 @@ fs_result_t file_opendir(fs_node_t *node, file_t **out)
 {
     if (!node || node->type != FS_DIR)
         return FS_ERR_NOTDIR;
+    if (!storage_online(node->vnode.mount))
+        return FS_ERR_REMOVED;
     file_t *file = kcalloc(1, sizeof(*file));
     if (!file || !(file->directory = kcalloc(1, sizeof(fs_iter_t)))) {
         kfree(file);

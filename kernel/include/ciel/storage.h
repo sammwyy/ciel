@@ -5,7 +5,7 @@
 #include <ciel/block.h>
 #include <ciel/fs.h>
 
-/* Mount a raw volume or its primary MBR partitions. */
+/* Discover direct, MBR/EBR and GPT volumes without enabling writes. */
 size_t storage_mount_device(block_device_t *device);
 
 struct mount {
