@@ -257,4 +257,4 @@ static bool ehci_start(const pci_device_t *pci)
     return true;
 }
 
-USB_HOST(ehci, 0x20, INIT_USB);
+USB_HOST(ehci, 0x20, INIT_HOST);

@@ -396,4 +396,4 @@ static bool xhci_start(const pci_device_t *pci)
     return !h->failed;
 }
 
-USB_HOST(xhci, 0x30, INIT_USB);
+USB_HOST(xhci, 0x30, INIT_HOST);

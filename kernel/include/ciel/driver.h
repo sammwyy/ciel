@@ -42,8 +42,8 @@ struct kernel_driver {
 /* Only built-ins use linker records. Runtime modules use driver_register
  * directly so a rejected module can unregister before its image is freed. */
 typedef enum {
-    INIT_INPUT, INIT_LEGACY, INIT_DRIVERS, INIT_BUS, INIT_USB, INIT_COMPANION,
-    INIT_FALLBACK
+    INIT_EARLY, INIT_INPUT, INIT_LEGACY, INIT_DRIVERS, INIT_BUS, INIT_HOST,
+    INIT_COMPANION, INIT_FALLBACK
 } init_phase_t;
 
 typedef struct {

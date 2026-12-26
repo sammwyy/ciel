@@ -116,9 +116,9 @@ static int output(channel_t *ch, const char *s, unsigned n)
 {
     if (!ch->out) {
         for (unsigned i = 0; i < n; i++) {
-            serial_putc(s[i]);
+            console_debug_putc(s[i]);
             if (ch->console)
-                vga_text_putc(s[i]);
+                console_putc(s[i]);
         }
         return n;
     }

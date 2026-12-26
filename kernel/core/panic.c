@@ -64,7 +64,7 @@ NORETURN void panic(const char *fmt, ...)
 
     if (panicking) {
         /* A fault inside the panic path: stop immediately. */
-        serial_write("\n[panic] recursive panic, halting\n");
+        console_debug_write("\n[panic] recursive panic, halting\n");
         arch_halt();
     }
     panicking = true;
@@ -73,18 +73,18 @@ NORETURN void panic(const char *fmt, ...)
     kvsnprintf(message, sizeof(message), fmt, ap);
     va_end(ap);
 
-    serial_write("\n*** KERNEL PANIC ***\n");
-    serial_write(message);
-    serial_write("\n*** system halted ***\n");
+    console_debug_write("\n*** KERNEL PANIC ***\n");
+    console_debug_write(message);
+    console_debug_write("\n*** system halted ***\n");
 
     if (gfx_active()) {
         draw_graphical_panic(message);
-    } else if (vga_text_active()) {
-        vga_text_set_color(VGA_WHITE, VGA_RED);
-        vga_text_clear();
-        vga_text_write("*** KERNEL PANIC ***\n\n");
-        vga_text_write(message);
-        vga_text_write("\n\nThe system has been halted.");
+    } else if (console_active()) {
+        console_set_color(CONSOLE_WHITE, CONSOLE_RED);
+        console_clear();
+        console_write("*** KERNEL PANIC ***\n\n");
+        console_write(message);
+        console_write("\n\nThe system has been halted.");
     }
 
     arch_halt();

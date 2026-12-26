@@ -53,13 +53,13 @@ static const char *boot_cmdline = "";
 
 static void boot_banner(void)
 {
-    vga_text_set_color(VGA_LCYAN, VGA_BLACK);
-    vga_text_write("\n  " CIEL_NAME " " CIEL_VERSION
+    console_set_color(CONSOLE_LCYAN, CONSOLE_BLACK);
+    console_write("\n  " CIEL_NAME " " CIEL_VERSION
                    " - a small graphical operating system\n");
-    vga_text_set_color(VGA_DGRAY, VGA_BLACK);
-    vga_text_write("  ============================================="
+    console_set_color(CONSOLE_DGRAY, CONSOLE_BLACK);
+    console_write("  ============================================="
                    "==========\n\n");
-    vga_text_set_color(VGA_LGRAY, VGA_BLACK);
+    console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
 }
 
 /* Print "[ OK ] message" style progress with a short, visible pause. */
@@ -74,14 +74,12 @@ static void boot_step(const char *fmt, ...)
     kvsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
 
-    vga_text_set_color(VGA_LGREEN, VGA_BLACK);
-    vga_text_write("  [ OK ] ");
-    vga_text_set_color(VGA_LGRAY, VGA_BLACK);
-    vga_text_write(line);
-    vga_text_write("\n");
-    serial_write("[boot] ");
-    serial_write(line);
-    serial_write("\n");
+    console_set_color(CONSOLE_LGREEN, CONSOLE_BLACK);
+    console_write("  [ OK ] ");
+    console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
+    console_write(line);
+    console_write("\n");
+    klog("[boot] %s\n", line);
 }
 
 static void boot_note(const char *fmt, ...) PRINTFLIKE(1, 2);
@@ -95,14 +93,12 @@ static void boot_note(const char *fmt, ...)
     kvsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
 
-    vga_text_set_color(VGA_DGRAY, VGA_BLACK);
-    vga_text_write("         ");
-    vga_text_write(line);
-    vga_text_write("\n");
-    vga_text_set_color(VGA_LGRAY, VGA_BLACK);
-    serial_write("[boot]   ");
-    serial_write(line);
-    serial_write("\n");
+    console_set_color(CONSOLE_DGRAY, CONSOLE_BLACK);
+    console_write("         ");
+    console_write(line);
+    console_write("\n");
+    console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
+    klog("[boot]   %s\n", line);
 }
 
 static void boot_fail(const char *fmt, ...) PRINTFLIKE(1, 2);
@@ -116,14 +112,12 @@ static void boot_fail(const char *fmt, ...)
     kvsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
 
-    vga_text_set_color(VGA_LRED, VGA_BLACK);
-    vga_text_write("  [FAIL] ");
-    vga_text_set_color(VGA_LGRAY, VGA_BLACK);
-    vga_text_write(line);
-    vga_text_write("\n");
-    serial_write("[boot] FAIL ");
-    serial_write(line);
-    serial_write("\n");
+    console_set_color(CONSOLE_LRED, CONSOLE_BLACK);
+    console_write("  [FAIL] ");
+    console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
+    console_write(line);
+    console_write("\n");
+    klog("[boot] FAIL %s\n", line);
 }
 
 static void pause_ms(uint32_t ms)
@@ -133,9 +127,9 @@ static void pause_ms(uint32_t ms)
 
 static void boot_warn(const char *message)
 {
-    vga_text_set_color(VGA_YELLOW, VGA_BLACK);
-    vga_text_printf("  [WARN] %s\n", message);
-    vga_text_set_color(VGA_LGRAY, VGA_BLACK);
+    console_set_color(CONSOLE_YELLOW, CONSOLE_BLACK);
+    console_printf("  [WARN] %s\n", message);
+    console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
     klog("[boot] WARN %s\n", message);
 }
 
@@ -143,7 +137,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
 {
     const boot_info_t *info = (const boot_info_t *)(uintptr_t)info_addr;
 
-    serial_init();
+    driver_init_phase(INIT_EARLY);
 
     klog("[boot] " CIEL_NAME " " CIEL_VERSION " starting, magic=0x%08x "
          "boot_info=0x%08x\n",
@@ -154,7 +148,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
         info->version != CIEL_BOOT_VERSION ||
         info->command_line[127] || info->memory_count > BOOT_MEMORY_ENTRIES ||
         info->initrd_start || info->initrd_end) {
-        vga_text_init(NULL);
+        console_init(NULL);
         boot_fail("boot: invalid handoff 0x%08x", magic);
         panic("invalid boot information");
     }
@@ -165,7 +159,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
              display->width, display->height, display->pitch);
     else if (info->framebuffer.address)
         klog("[boot] rejected invalid firmware framebuffer\n");
-    vga_text_init(display);
+    console_init(display);
     boot_banner();
     boot_cmdline = info->command_line;
     boot_step("boot: Ciel BIOS loader, drive 0x%02x", info->bios_drive);
@@ -235,7 +229,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     driver_init_phase(INIT_DRIVERS);
     driver_init_phase(INIT_BUS);
     driver_bind_all();
-    driver_init_phase(INIT_USB);
+    driver_init_phase(INIT_HOST);
     driver_init_phase(INIT_COMPANION);
     storage_discover();
     fs_result_t root_status = storage_root(boot_cmdline, testing);
@@ -293,9 +287,9 @@ void kmain(uint32_t magic, uint32_t info_addr)
     /* Graphics is optional: preserve the text console if no adapter or
      * sufficient contiguous RAM is available for a back buffer. */
     for (;;) {
-        vga_text_set_color(VGA_YELLOW, VGA_BLACK);
-        vga_text_write("\n  Starting the graphical desktop ...\n");
-        vga_text_set_color(VGA_LGRAY, VGA_BLACK);
+        console_set_color(CONSOLE_YELLOW, CONSOLE_BLACK);
+        console_write("\n  Starting the graphical desktop ...\n");
+        console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
         pause_ms(BOOT_HOLD_MS);
 
         bool graphics = false;
@@ -320,7 +314,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
         tty_start(fallback, true);
         kernel_loop_run(tty_step, NULL);
     }
-    vga_text_disable(); /* text console memory is no longer displayed */
+    console_disable(); /* text console memory is no longer displayed */
     klog("[boot] graphics mode active, entering desktop\n");
 
     /* Desktop */

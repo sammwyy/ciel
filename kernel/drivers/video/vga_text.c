@@ -1,9 +1,9 @@
 /* Boot and recovery console. Firmware graphics mode has no VGA text plane. */
 
 #include <ciel/console.h>
+#include <ciel/driver.h>
 #include <ciel/gfx.h>
 #include <ciel/io.h>
-#include <ciel/printf.h>
 #include <ciel/string.h>
 
 #define VGA_MEM    ((volatile uint16_t *)0xB8000)
@@ -12,10 +12,9 @@
 #define CRTC_INDEX 0x3D4
 #define CRTC_DATA  0x3D5
 
-static uint8_t attr   = (VGA_BLACK << 4) | VGA_LGRAY;
+static uint8_t attr   = (CONSOLE_BLACK << 4) | CONSOLE_LGRAY;
 static int     cursor_x;
 static int     cursor_y;
-static bool    active;
 static const boot_framebuffer_t *display;
 
 static void *scanline(unsigned y)
@@ -69,11 +68,13 @@ static void move_cursor(void)
     outb(CRTC_DATA, (uint8_t)((pos >> 8) & 0xFF));
 }
 
-void vga_text_init(const boot_framebuffer_t *mode)
+static void vga_text_set_color(uint8_t fg, uint8_t bg);
+static void vga_text_clear(void);
+
+static void vga_text_init(const boot_framebuffer_t *mode)
 {
     display = mode;
-    active = true;
-    vga_text_set_color(VGA_LGRAY, VGA_BLACK);
+    vga_text_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
     vga_text_clear();
     if (display)
         return;
@@ -85,25 +86,13 @@ void vga_text_init(const boot_framebuffer_t *mode)
     outb(CRTC_DATA, 14);
 }
 
-void vga_text_disable(void)
-{
-    active = false;
-}
-
-bool vga_text_active(void)
-{
-    return active;
-}
-
-void vga_text_set_color(uint8_t fg, uint8_t bg)
+static void vga_text_set_color(uint8_t fg, uint8_t bg)
 {
     attr = (uint8_t)((bg << 4) | (fg & 0x0F));
 }
 
-void vga_text_clear(void)
+static void vga_text_clear(void)
 {
-    if (!active)
-        return;
     for (int y = 0; y < VGA_ROWS; y++)
         for (int x = 0; x < VGA_COLS; x++)
             put_cell(x, y, ' ');
@@ -126,10 +115,8 @@ static void scroll(void)
     cursor_y = VGA_ROWS - 1;
 }
 
-void vga_text_putc(char c)
+static void vga_text_putc(char c)
 {
-    if (!active)
-        return;
     static unsigned escape, value;
     if (c == 27) {
         escape = 1;
@@ -201,19 +188,12 @@ void vga_text_putc(char c)
     move_cursor();
 }
 
-void vga_text_write(const char *s)
+static void register_text_console(void)
 {
-    while (*s)
-        vga_text_putc(*s++);
+    static const console_backend_t backend = {
+        .init = vga_text_init, .clear = vga_text_clear,
+        .set_color = vga_text_set_color, .putc = vga_text_putc
+    };
+    console_register(&backend);
 }
-
-void vga_text_printf(const char *fmt, ...)
-{
-    char    buf[512];
-    va_list ap;
-
-    va_start(ap, fmt);
-    kvsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
-    vga_text_write(buf);
-}
+INITCALL(INIT_EARLY, register_text_console);

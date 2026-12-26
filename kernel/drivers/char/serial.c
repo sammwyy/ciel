@@ -5,13 +5,16 @@
  */
 
 #include <ciel/console.h>
+#include <ciel/driver.h>
 #include <ciel/io.h>
 
 #define COM1 0x3F8
 
 static bool serial_ready;
 
-void serial_init(void)
+static void serial_putc(char c);
+
+static void serial_init(void)
 {
     outb(COM1 + 1, 0x00); /* disable interrupts        */
     outb(COM1 + 3, 0x80); /* enable divisor latch      */
@@ -21,14 +24,16 @@ void serial_init(void)
     outb(COM1 + 2, 0xC7); /* enable + clear FIFOs      */
     outb(COM1 + 4, 0x0B); /* RTS/DSR set               */
     serial_ready = true;
+    console_debug_register(serial_putc);
 }
+INITCALL(INIT_EARLY, serial_init);
 
 static bool tx_empty(void)
 {
     return (inb(COM1 + 5) & 0x20) != 0;
 }
 
-void serial_putc(char c)
+static void serial_putc(char c)
 {
     if (!serial_ready)
         return;
@@ -38,10 +43,4 @@ void serial_putc(char c)
     if (c == '\n')
         serial_putc('\r');
     outb(COM1, (uint8_t)c);
-}
-
-void serial_write(const char *s)
-{
-    while (*s)
-        serial_putc(*s++);
 }

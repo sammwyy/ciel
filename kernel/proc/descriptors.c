@@ -195,7 +195,7 @@ int process_file_close(int fd)
 bool proc_inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io, bool separate)
 {
     if (!parent || separate) {
-        p->files[0] = channel_console(!parent && vga_text_active());
+        p->files[0] = channel_console(!parent && console_active());
         p->files[1] = file_share(p->files[0]);
         p->files[2] = file_share(p->files[0]);
         return p->files[0] != NULL;

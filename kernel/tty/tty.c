@@ -74,14 +74,14 @@ void tty_start(const char *warning, bool allow_desktop)
 {
     graphical = allow_desktop;
     transition = false;
-    vga_text_clear();
+    console_clear();
     if (warning)
-        vga_text_printf("[WARN] %s\n", warning);
+        console_printf("[WARN] %s\n", warning);
     const char *argv[] = { "/system/bin/shell.elf" };
     fs_node_t *file = command_resolve(fs_root(), argv[0]);
     shell = process_spawn(file, CIEL_DEFAULT_HOME, 1, argv);
     if (shell <= 0)
-        vga_text_write("Recovery: mem, retry, reboot, shutdown\nrecovery> ");
+        console_write("Recovery: mem, retry, reboot, shutdown\nrecovery> ");
     klog("[tty] text console ready\n");
 }
 
@@ -93,7 +93,7 @@ static void monitor(char c)
     if (c == '\n') {
         line[length] = 0;
         length = 0;
-        vga_text_putc(c);
+        console_putc(c);
         if (!strcmp(line, "retry")) {
             tty_start(NULL, graphical);
             return;
@@ -101,16 +101,16 @@ static void monitor(char c)
         if (!strcmp(line, "reboot") || !strcmp(line, "shutdown"))
             power(*line == 'r' ? CIEL_SYS_REBOOT : CIEL_SYS_SHUTDOWN);
         else if (!strcmp(line, "mem"))
-            vga_text_printf("%u KiB free\n", (unsigned)(pmm_free_bytes() / 1024));
+            console_printf("%u KiB free\n", (unsigned)(pmm_free_bytes() / 1024));
         else
-            vga_text_write("mem, retry, reboot, shutdown\n");
-        vga_text_write("recovery> ");
+            console_write("mem, retry, reboot, shutdown\n");
+        console_write("recovery> ");
     } else if (c == '\b' && length) {
         length--;
-        vga_text_putc(c);
+        console_putc(c);
     } else if (c >= ' ' && length + 1 < sizeof(line)) {
         line[length++] = c;
-        vga_text_putc(c);
+        console_putc(c);
     }
 }
 

@@ -17,5 +17,5 @@ void klog(const char *fmt, ...)
     kvsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
 
-    serial_write(buf);
+    console_debug_write(buf);
 }
