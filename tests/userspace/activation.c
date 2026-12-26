@@ -32,6 +32,28 @@ static int create(const char *path, const char *data)
     return fd < 0 || ciel_write(fd, data, n) != n || ciel_close(fd);
 }
 
+static int check_failures(void)
+{
+    char root[CIEL_PATH_MAX];
+    if (ciel_path(CIEL_PATH_USER_APPS, NULL, root, sizeof(root)) ||
+        ciel_chdir(root) || ciel_mkdir("missing.app") || ciel_mkdir("future.app") ||
+        ciel_copy("/tests/chainprobe.elf", "missing.app/main.elf") ||
+        ciel_copy("/tests/activation.elf", "future.app/main.elf") ||
+        create("missing.app/manifest", "[app]\nid=test.missing\nname=Missing\nversion=1\n"
+               "[desktop]\nexec=main.elf\n[files]\nextensions=md\n") ||
+        create("future.app/manifest", "[app]\nid=test.future\nname=Future\nversion=1\n"
+               "[desktop]\nexec=main.elf\n[requires]\nsystem=10.0\n") ||
+        ciel_app_refresh())
+        return 6;
+    if (ciel_app_launch("test.future", NULL) != CIEL_APP_VERSION)
+        return 7;
+    int result = ciel_open_with(first, "test.missing");
+    if (result != CIEL_APP_DEPENDENCY ||
+        strcmp(ciel_launch_message(result), "Missing: libcielchain.so"))
+        return 8;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     char path[CIEL_PATH_MAX];
@@ -58,10 +80,14 @@ int main(int argc, char **argv)
         ciel_app_launch("org.ciel.about", first) != CIEL_APP_UNSUPPORTED ||
         ciel_kill(pid) || ciel_wait(pid, NULL) != pid)
         return 4;
+    int again = ciel_app_launch("org.ciel.about", NULL);
+    if (again <= 0 || again == pid || ciel_kill(again) || ciel_wait(again, NULL) != again)
+        return 13;
     int a = ciel_launch_default("terminal", NULL);
     int b = ciel_app_launch("org.ciel.terminal", NULL);
     if (a <= 0 || b <= 0 || a == b || ciel_kill(a) || ciel_kill(b) ||
         ciel_wait(a, NULL) != a || ciel_wait(b, NULL) != b)
         return 5;
-    return 29; /* Parent only, after collecting the receiver. */
+    int error = check_failures();
+    return error ? error : 29; /* Parent only, after collecting the receiver. */
 }
