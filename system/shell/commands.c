@@ -1157,6 +1157,24 @@ static int cmd_sync(shell_t *sh, int argc, char **argv, stream_t *in,
     return r ? 1 : 0;
 }
 
+static int cmd_unmount(shell_t *sh, int argc, char **argv, stream_t *in,
+                       stream_t *out, stream_t *err)
+{
+    if (argc != 2) {
+        usage_error(err, "unmount");
+        return 1;
+    }
+    fs_node_t *dir;
+    fs_result_t r = fs_resolve(shell_cwd_node(sh), argv[1], &dir);
+    if (!r) {
+        mount_t *m = dir->vnode.mount;
+        r = m && m->root == dir ? storage_unmount(m) : FS_ERR_INVAL;
+    }
+    if (r)
+        report(err, "unmount", argv[1], r);
+    return r ? 1 : 0;
+}
+
 static int cmd_which(shell_t *sh, int argc, char **argv, stream_t *in,
                      stream_t *out, stream_t *err)
 {
@@ -1419,6 +1437,7 @@ static const sh_command_def_t commands[] = {
     { "refresh",  "refresh", "rebuild the application catalog", cmd_refresh },
     { "which",    "which <command>", "resolve a command", cmd_which },
     { "sync",     "sync", "flush writable volumes", cmd_sync },
+    { "unmount",  "unmount <mountpoint>", "detach an idle volume", cmd_unmount },
     { "wc",       "wc [-lwc] [file...]",
       "count lines, words and bytes",                cmd_wc },
 };

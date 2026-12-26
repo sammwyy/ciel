@@ -11,7 +11,11 @@ Terminal
   help             list every built-in command
   which NAME       show a built-in or resolved executable
   refresh          reload global and personal application manifests
+  sync             flush writable volumes
   ./program.elf    start a local program
+
+Text console
+  unmount PATH     detach an idle volume under /volumes
 
 File Explorer
   Enter            open the selected entry

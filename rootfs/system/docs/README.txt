@@ -1,7 +1,8 @@
 Welcome to Ciel!
 
-This is an in-memory filesystem: everything you create lives in RAM
-and disappears when the machine is reset.
+The standard ISO keeps changes in RAM for this session only.
+With a selected Ciel data image, your home, configuration and data
+survive reboot. Use sync and shut down cleanly. /tmp and /run reset.
 
 Try this in the Terminal:
   ls /
