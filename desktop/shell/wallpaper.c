@@ -1,0 +1,288 @@
+#include "internal.h"
+#include <ciel/bus.h>
+
+static desktop_wallpaper_mode_t wallpaper_mode = DESKTOP_WALLPAPER_DEFAULT;
+static color_t wallpaper_top = COLOR_DESKTOP_TOP;
+static color_t wallpaper_bottom = COLOR_DESKTOP_BOTTOM;
+
+/* Wallpaper */
+
+/* Quarter-wave sine table: index 0..64 maps 0..pi/2, values in 0..1024. */
+static const int16_t sin_quarter[65] = {
+       0,   25,   50,   75,  100,  125,  150,  175,
+     200,  224,  249,  273,  297,  321,  345,  368,
+     392,  415,  438,  460,  483,  505,  526,  548,
+     569,  590,  610,  630,  649,  669,  687,  706,
+     724,  741,  758,  775,  791,  806,  822,  836,
+     850,  864,  877,  890,  902,  913,  924,  935,
+     945,  954,  963,  971,  978,  985,  992,  998,
+    1003, 1008, 1012, 1015, 1018, 1020, 1022, 1023,
+    1024,
+};
+
+/* Smoothly interpolated sine: angle in 0..4095 (full circle), output -1024..1024. */
+static int sin_lut_fine(int angle12)
+{
+    angle12 &= 4095;
+    int quad = angle12 >> 10;
+    int pos = angle12 & 1023;
+    if (quad & 1)
+        pos = 1024 - pos;
+    int idx = pos >> 4;
+    int frac = pos & 15;
+    int v0 = sin_quarter[idx];
+    int v1 = idx < 64 ? sin_quarter[idx + 1] : v0;
+    int val = v0 + (((v1 - v0) * frac) >> 4);
+    return (quad & 2) ? -val : val;
+}
+
+static uint32_t isqrt_u32(uint32_t v)
+{
+    uint32_t res = 0, bit = 1u << 30;
+    while (bit > v)
+        bit >>= 2;
+    while (bit) {
+        if (v >= res + bit) {
+            v -= res + bit;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    return res;
+}
+
+static void blend_px(int x, int y, color_t color, uint8_t alpha)
+{
+    if (!alpha || !rect_contains(gfx_clip_current(), x, y))
+        return;
+    const fb_info_t *fb = gfx_info();
+    uint32_t *p = fb->back + (size_t)y * fb->width + x;
+    uint32_t d = *p;
+    uint32_t nr = (RGB_R(color) * alpha + RGB_R(d) * (255 - alpha)) / 255;
+    uint32_t ng = (RGB_G(color) * alpha + RGB_G(d) * (255 - alpha)) / 255;
+    uint32_t nb = (RGB_B(color) * alpha + RGB_B(d) * (255 - alpha)) / 255;
+    *p = RGB(nr, ng, nb);
+}
+
+/* Crisp anti-aliased light sans-serif "Ciel" wordmark beside the swallow. */
+static void draw_wordmark_ring(int cx, int cy, int r8, int thick8,
+                               int gap_x, int gap_y0, int gap_y1,
+                               color_t color, int opacity)
+{
+    int rad = (r8 + thick8) / 8 + 2;
+    for (int dy = -rad; dy <= rad; dy++) {
+        for (int dx = -rad; dx <= rad; dx++) {
+            if (gap_x && dx > gap_x && dy >= gap_y0 && dy <= gap_y1)
+                continue;
+            int dist8 = (int)isqrt_u32((uint32_t)((dx * 8) * (dx * 8) +
+                                                  (dy * 8) * (dy * 8)));
+            int diff = dist8 - r8;
+            if (diff < 0)
+                diff = -diff;
+            int cov = thick8 + 4 - diff;
+            if (cov > 0) {
+                if (cov > 8)
+                    cov = 8;
+                blend_px(cx + dx, cy + dy, color,
+                         (uint8_t)(cov * opacity / 8));
+            }
+        }
+    }
+}
+
+static void draw_wordmark_bar(int x0, int y0, int w, int h, color_t color,
+                              int opacity)
+{
+    for (int y = y0; y < y0 + h; y++)
+        for (int x = x0; x < x0 + w; x++)
+            blend_px(x, y, color, (uint8_t)opacity);
+}
+
+static void draw_wallpaper_logo(rect_t space)
+{
+    int bx = space.w - 154;
+    int by = space.h - 92;
+    if (bx < 120 || by < 80)
+        return;
+
+    rect_t logo_area = rect_make(bx, by, 146, 62);
+    if (rect_empty(rect_intersect(logo_area, gfx_clip_current())))
+        return;
+
+    widget_icon_name(bx, by + 4, 48, "ciel_white");
+
+    color_t ink = RGB(0xf0, 0xf6, 0xff);
+    int op = 230;
+    int ox = bx + 58;
+    int base = by + 44;
+
+    /* 'C' */
+    draw_wordmark_ring(ox + 12, base - 13, 96, 8, 5, -7, 7, ink, op);
+    /* 'i' */
+    draw_wordmark_bar(ox + 29, base - 19, 2, 19, ink, op);
+    draw_wordmark_ring(ox + 30, base - 24, 4, 8, 0, 0, 0, ink, op);
+    /* 'e' */
+    draw_wordmark_ring(ox + 45, base - 9, 64, 8, 3, 2, 7, ink, op);
+    draw_wordmark_bar(ox + 38, base - 10, 13, 2, ink, op);
+    /* 'l' */
+    draw_wordmark_bar(ox + 58, base - 27, 2, 27, ink, op);
+
+    rect_t dirty = rect_intersect(logo_area, gfx_clip_current());
+    if (!rect_empty(dirty))
+        gfx_mark_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
+}
+
+static void draw_wallpaper_art(rect_t space)
+{
+    const fb_info_t *fb = gfx_info();
+    rect_t area = rect_intersect(space, gfx_clip_current());
+    if (rect_empty(area) || space.w <= 0 || space.h <= 0)
+        return;
+
+    /* Early-2000s sapphire-to-sky gradient with sub-pixel anti-aliased silk
+     * ribbon waves and translucent satin veils, computed directly over the
+     * clipped damage rect in integer arithmetic (zero heap allocation). */
+    int w = space.w, h = space.h;
+    int16_t wave1[64], wave2[64], wave3[64], wave4[64];
+    int16_t thick1[64], thick2[64];
+
+    for (int x0 = area.x; x0 < area.x + area.w; x0 += 64) {
+        int cw = MIN(64, area.x + area.w - x0);
+        for (int i = 0; i < cw; i++) {
+            int x = x0 + i;
+            int t = (x * 4096) / w;
+            /* Sub-pixel Y positions in 1/16 px units with smooth 12-bit sine */
+            int s1 = sin_lut_fine(-608 + (t * 238) / 256);
+            int s2 = sin_lut_fine(352 + (t * 176) / 256);
+            int s3 = sin_lut_fine(-192 + (t * 212) / 256);
+            int s4 = sin_lut_fine(96 + (t * 196) / 256);
+            wave1[i] = (int16_t)(((778 * h) / 1000) * 16 +
+                                 (s1 * 116 * h * 16) / 1024000);
+            wave2[i] = (int16_t)(((822 * h) / 1000) * 16 +
+                                 (s2 * 76 * h * 16) / 1024000);
+            wave3[i] = (int16_t)(((792 * h) / 1000) * 16 +
+                                 (s3 * 98 * h * 16) / 1024000);
+            wave4[i] = (int16_t)(((892 * h) / 1000) * 16 +
+                                 (s4 * 62 * h * 16) / 1024000);
+            int b1 = 76 + (sin_lut_fine((t * 180) / 256) * 34) / 1024;
+            int b2 = 52 + (sin_lut_fine(1024 + (t * 140) / 256) * 24) / 1024;
+            thick1[i] = (int16_t)(CLAMP(b1, 36, 128) * 16);
+            thick2[i] = (int16_t)(CLAMP(b2, 26, 96) * 16);
+        }
+
+        for (int y = area.y; y < area.y + area.h; y++) {
+            uint32_t *row = fb->back + (size_t)y * fb->width + x0;
+            int y16 = y << 4;
+            int ty = (y * 256) / h;
+            /* Deep sapphire upper desktop brightening smoothly into cerulean
+             * sky across the lower half. */
+            int ty2 = (ty * ty) >> 8;
+            int v = (ty * 3 + ty2 * 5) >> 3;
+            int lr = 12 + (82 * v) / 256;
+            int lg = 38 + (108 * v) / 256;
+            int lb = 100 + (120 * v) / 256;
+            int rr = 34 + (78 * v) / 256;
+            int rg = 76 + (86 * v) / 256;
+            int rb = 156 + (74 * v) / 256;
+
+            for (int i = 0; i < cw; i++) {
+                int x = x0 + i;
+                int tx = (x * 256) / w;
+                int r = lr + ((rr - lr) * tx) / 256;
+                int g = lg + ((rg - lg) * tx) / 256;
+                int b = lb + ((rb - lb) * tx) / 256;
+
+                int glow = 0;
+
+                /* Wave 1: broad sweeping satin ribbon + smooth white filament */
+                int d1 = y16 - wave1[i];
+                int ad1 = d1 < 0 ? -d1 : d1;
+                int th1 = thick1[i];
+                if (ad1 < th1) {
+                    int f = (th1 - ad1) >> 4;
+                    int tb = th1 >> 4;
+                    glow += (f * f * (d1 >= 0 ? 112 : 42)) / (tb * tb);
+                }
+                if (ad1 < 28) {
+                    int f = 28 - ad1;
+                    glow += (f * f * 155) / (28 * 28);
+                }
+
+                /* Wave 2: crossing lower silk ribbon + crisp specular edge */
+                int d2 = y16 - wave2[i];
+                int ad2 = d2 < 0 ? -d2 : d2;
+                int th2 = thick2[i];
+                if (ad2 < th2) {
+                    int f = (th2 - ad2) >> 4;
+                    int tb = th2 >> 4;
+                    glow += (f * f * (d2 <= 0 ? 86 : 34)) / (tb * tb);
+                }
+                if (ad2 < 24) {
+                    int f = 24 - ad2;
+                    glow += (f * f * 135) / (24 * 24);
+                }
+
+                /* Wave 3: delicate secondary satin fold nested between ribbons */
+                int d3 = y16 - wave3[i];
+                int ad3 = d3 < 0 ? -d3 : d3;
+                if (ad3 < 640) {
+                    int f = (640 - ad3) >> 4;
+                    glow += (f * f * 58) / (40 * 40);
+                }
+
+                /* Wave 4: soft atmospheric ice-blue glow along lower horizon */
+                int d4 = y16 - wave4[i];
+                int ad4 = d4 < 0 ? -d4 : d4;
+                if (ad4 < 1440) {
+                    int f = (1440 - ad4) >> 4;
+                    glow += (f * f * 56) / (90 * 90);
+                }
+
+                if (glow > 0) {
+                    if (glow > 235)
+                        glow = 235;
+                    r += ((245 - r) * glow) >> 8;
+                    g += ((250 - g) * glow) >> 8;
+                    b += ((255 - b) * glow) >> 8;
+                }
+                row[i] = RGB(r, g, b);
+            }
+        }
+    }
+    gfx_mark_dirty(area.x, area.y, area.w, area.h);
+    draw_wallpaper_logo(space);
+}
+
+/* Callers set the clip: the full workspace for a full repaint, or a single
+ * exposed rect when repairing the area a moved/closed/minimised window
+ * uncovered. */
+void shell_draw_wallpaper(void)
+{
+    rect_t space = wm_workspace();
+
+    if (wallpaper_mode == DESKTOP_WALLPAPER_SOLID)
+        gfx_fill_rect(0, 0, space.w, space.h, wallpaper_top);
+    else if (wallpaper_mode == DESKTOP_WALLPAPER_GRADIENT)
+        gfx_gradient_v(0, 0, space.w, space.h, wallpaper_top,
+                       wallpaper_bottom);
+    else
+        draw_wallpaper_art(space);
+    shell_draw_desktop_icons();
+}
+
+void desktop_set_wallpaper(desktop_wallpaper_mode_t mode, color_t top,
+                           color_t bottom)
+{
+    wallpaper_mode = mode;
+    wallpaper_top = top;
+    wallpaper_bottom = bottom;
+    bus_publish(&(bus_event_t){ BUS_WALLPAPER_CHANGED, mode, top, bottom });
+    wm_invalidate_all();
+}
+
+desktop_wallpaper_mode_t desktop_wallpaper_mode(void)
+{
+    return wallpaper_mode;
+}
