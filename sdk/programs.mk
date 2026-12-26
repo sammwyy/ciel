@@ -1,4 +1,5 @@
 # Ring-3 builds use only published ABI and library headers.
+shared_inputs = $(strip $(foreach f,$^,$(if $(or $(filter %.so,$f),$(findstring .so.,$(notdir $f))),$f)))
 USER_OBJ := $(BUILD)/obj
 USER_LIB := $(BUILD)/lib
 STAGE := $(BUILD)/rootfs
@@ -7,6 +8,10 @@ TEST_STAGE := $(STAGE)/tests
 TEST_LIB := $(TEST_STAGE)/lib
 CRT := $(USER_OBJ)/sdk/crt/$(ARCH)/crt0.o
 USER_SCRIPT := sdk/linker/$(ARCH).ld
+STATIC_SCRIPT := $(BUILD)/static.ld
+$(STATIC_SCRIPT): $(USER_SCRIPT) sdk/programs.mk
+	@mkdir -p $(@D)
+	sed '/dynamic PT_DYNAMIC/d; /[.]dynamic :/d' $< > $@
 USER_CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -fno-stack-protector -fno-asynchronous-unwind-tables \
                -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
@@ -58,21 +63,25 @@ $(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libcielbmp.so
 $(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libcielwav.so
 $(APP_ELFS): HASH_STYLE := sysv
 
-$(PROGRAMS): $(USER_SCRIPT) $(USER_RULES)
+$(PROGRAMS): $(USER_SCRIPT) $(STATIC_SCRIPT) $(USER_RULES)
 	@mkdir -p $(@D)
-	$(LD) $(USER_LDFLAGS) -T $(USER_SCRIPT) -o $@ \
-		$(if $(filter %.so,$^),-z now --no-dynamic-linker --hash-style=$(HASH_STYLE) -rpath-link $(dir $(firstword $(filter %.so,$^)))) \
+	$(LD) $(USER_LDFLAGS) -T $(if $(shared_inputs),$(USER_SCRIPT),$(STATIC_SCRIPT)) -o $@ \
+		$(if $(shared_inputs),-z now --no-dynamic-linker --hash-style=$(HASH_STYLE) -rpath-link $(dir $(firstword $(shared_inputs)))) \
 		$(filter $(CRT),$^) $(filter-out $(CRT),$(filter %.o,$^)) \
-		$(filter %.a,$^) $(filter %.so,$^)
+		$(filter %.a,$^) $(shared_inputs)
 
 HASH_STYLE := gnu
 $(SHARED_LIBS): $(USER_RULES)
 	@mkdir -p $(@D)
 	$(LD) $(USER_LDFLAGS) -shared -z now --hash-style=$(HASH_STYLE) \
 		-soname $(@F) $(addprefix --version-script=,$(filter %.map,$^)) \
-		-o $@ $(filter %.o %.so,$^)
+		-o $@ $(filter %.o,$^) $(shared_inputs)
 
 .PHONY: programs
-programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS)
+programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk
+
+.PHONY: sdk
+sdk: $(CRT) $(STATIC_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a \
+     $(USER_LIB)/libmath.a $(USER_LIB)/libm.a $(USER_LIB)/libm.so $(SDK_NAMES)
 
 -include $(shell find $(USER_OBJ) -name '*.d' 2>/dev/null)

@@ -136,8 +136,11 @@ void irq_uninstall(int irq)
 regs_t *isr_dispatch(regs_t *regs)
 {
     if (regs->int_no < 32) {
-        if ((regs->cs & 3) == 3 && process_active())
+        if ((regs->cs & 3) == 3 && process_active()) {
+            if (regs->int_no == 7 && process_fpu_fault())
+                return regs;
             process_abort((int)regs->int_no);
+        }
         const char *name = exception_names[regs->int_no];
         uint32_t    cr2  = 0;
         if (regs->int_no == 14)

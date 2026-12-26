@@ -23,7 +23,7 @@ def main():
         assert "reused libcielstate.so read-only pages" in log, log
         for probe in ("chainopen", "chainclose", "tlsprobe", "gdprobe",
                       "gd_consumer_probe", "versionprobe", "versionopen",
-                      "largeprobe", "libprobe"):
+                      "largeprobe", "libprobe", "manylibs", "mathprobe", "staticmath"):
             vm.run_program(probe)
 
         vm.run_program("libtamper", status=142)

@@ -1,452 +1,14 @@
-#include <ciel/dynlink.h>
-#include <ciel/fs.h>
-#include <ciel/heap.h>
-#include <ciel/kernel.h>
-#include <ciel/mm.h>
-#include <ciel/string.h>
+#include "internal.h"
 
-#define LIB_START (USER_BASE + 0x100000u)
-#define LIB_END USER_TLS_BASE
-#define LIB_MAX_SPAN (LIB_END - LIB_START)
-#define LIB_LIMIT DYNLINK_LIBRARY_LIMIT
-#define ELF_LOAD 1u
-#define ELF_DYNAMIC 2u
-#define ELF_INTERP 3u
-#define ELF_TLS 7u
-#define ELF_EXEC 2u
-#define ELF_DYN 3u
-#define ELF_MACHINE_386 3u
-#define ELF_WRITE 2u
-#define ELF_EXECUTE 1u
-#define DT_NULL 0
-#define DT_NEEDED 1
-#define DT_PLTRELSZ 2
-#define DT_HASH 4
-#define DT_STRTAB 5
-#define DT_SYMTAB 6
-#define DT_RELA 7
-#define DT_INIT 12
-#define DT_FINI 13
-#define DT_STRSZ 10
-#define DT_SYMENT 11
-#define DT_REL 17
-#define DT_RELSZ 18
-#define DT_RELENT 19
-#define DT_PLTREL 20
-#define DT_TEXTREL 22
-#define DT_JMPREL 23
-#define DT_INIT_ARRAY 25
-#define DT_FINI_ARRAY 26
-#define DT_INIT_ARRAYSZ 27
-#define DT_FINI_ARRAYSZ 28
-#define DT_PREINIT_ARRAY 32
-#define DT_PREINIT_ARRAYSZ 33
-#define DT_GNU_HASH 0x6ffffef5
-#define DT_VERSYM 0x6ffffff0
-#define DT_VERDEF 0x6ffffffc
-#define DT_VERDEFNUM 0x6ffffffd
-#define DT_VERNEED 0x6ffffffe
-#define DT_VERNEEDNUM 0x6fffffff
-#define R_386_32 1u
-#define R_386_GLOB_DAT 6u
-#define R_386_JUMP_SLOT 7u
-#define R_386_RELATIVE 8u
-#define R_386_TLS_TPOFF 14u
-#define R_386_TLS_DTPMOD32 35u
-#define R_386_TLS_DTPOFF32 36u
-#define STT_TLS 6u
-
-typedef struct PACKED {
-    uint8_t ident[16];
-    uint16_t type, machine;
-    uint32_t version, entry, phoff, shoff, flags;
-    uint16_t ehsize, phentsize, phnum, shentsize, shnum, shstrndx;
-} elf_header_t;
-
-typedef struct PACKED {
-    uint32_t type, offset, vaddr, paddr, filesz, memsz, flags, align;
-} program_header_t;
-
-typedef struct PACKED {
-    int32_t tag;
-    uint32_t value;
-} dynamic_entry_t;
-
-typedef struct PACKED {
-    uint32_t name, value, size;
-    uint8_t info, other;
-    uint16_t section;
-} symbol_t;
-
-typedef struct PACKED {
-    uint32_t offset, info;
-} relocation_t;
-
-typedef struct PACKED {
-    uint16_t version, flags, index, count;
-    uint32_t hash, aux, next;
-} version_definition_t;
-
-typedef struct PACKED {
-    uint32_t name, next;
-} version_definition_aux_t;
-
-typedef struct PACKED {
-    uint16_t version, count;
-    uint32_t file, aux, next;
-} version_requirement_t;
-
-typedef struct PACKED {
-    uint32_t hash;
-    uint16_t flags, index;
-    uint32_t name, next;
-} version_requirement_aux_t;
-
-typedef struct {
-    const fs_node_t *file;
-    fs_image_t image;
-    unsigned users;
-    uintptr_t base;
-    uint32_t span;
-    void **frames;
-    bool ready;
-} shared_library_t;
-
-static shared_library_t libraries[LIB_LIMIT];
-
-static uint32_t library_span(uintptr_t base)
+static void clear_tls(dynlink_state_t *state, unsigned slot)
 {
-    for (unsigned i = 0; i < LIB_LIMIT; i++)
-        if (libraries[i].file && libraries[i].base == base)
-            return libraries[i].span;
-    return 0;
-}
-
-static bool valid_image(const void *image, size_t size, uint16_t type,
-                        const elf_header_t **header_out)
-{
-    if (!image || size < sizeof(elf_header_t))
-        return false;
-    const elf_header_t *header = image;
-    if (memcmp(header->ident, "\177ELF", 4) ||
-        header->ident[4] != 1 || header->ident[5] != 1 ||
-        header->ident[6] != 1 || header->version != 1 ||
-        header->ehsize != sizeof(*header) ||
-        header->type != type || header->machine != ELF_MACHINE_386 ||
-        header->phentsize != sizeof(program_header_t) ||
-        !header->phnum || header->phnum > 16 ||
-        header->phoff > size ||
-        header->phnum > (size - header->phoff) / sizeof(program_header_t))
-        return false;
-    *header_out = header;
-    return true;
-}
-
-static const program_header_t *programs(const void *image,
-                                        const elf_header_t *header)
-{
-    return (const program_header_t *)((const uint8_t *)image + header->phoff);
-}
-
-static bool mapped(const user_space_t *space, uintptr_t address,
-                   size_t size, bool writable)
-{
-    if (!size || address < USER_BASE || address >= USER_REGION_END ||
-        size > USER_REGION_END - address)
-        return false;
-    uintptr_t last = address + size - 1;
-    for (uintptr_t page = address & ~(uintptr_t)(PAGE_SIZE - 1);
-         page <= last; page += PAGE_SIZE) {
-        uint32_t pte = space->table[(page - USER_BASE) / PAGE_SIZE];
-        if ((pte & (writable ? 7u : 5u)) != (writable ? 7u : 5u))
-            return false;
+    if (state->tls_id[slot]) {
+        unsigned id = state->tls_id[slot] - 1;
+        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_BASE_WORD(id)] = 0;
+        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_SIZE_WORD(id)] = 0;
+        state->tls_id[slot] = 0;
+        state->tls_size[slot] = state->tls_end[slot] = 0;
     }
-    return true;
-}
-
-static bool shared_segments_valid(const void *image, size_t size,
-                                  const elf_header_t *header,
-                                  uint32_t *span_out)
-{
-    const program_header_t *ph = programs(image, header);
-    unsigned pages = 0;
-    unsigned tls_count = 0;
-    uint32_t end = 0;
-    for (unsigned i = 0; i < header->phnum; i++) {
-        if (ph[i].type == ELF_INTERP)
-            return false;
-        if (ph[i].type == ELF_TLS) {
-            uint32_t alignment = ph[i].align;
-            if (++tls_count > 1 || !ph[i].memsz ||
-                ph[i].memsz > PAGE_SIZE ||
-                ph[i].filesz > ph[i].memsz ||
-                ph[i].offset > size ||
-                ph[i].filesz > size - ph[i].offset ||
-                !alignment || alignment > PAGE_SIZE ||
-                (alignment & (alignment - 1)))
-                return false;
-        }
-        if (ph[i].type != ELF_LOAD || !ph[i].memsz)
-            continue;
-        if (ph[i].filesz > ph[i].memsz ||
-            ph[i].offset > size || ph[i].filesz > size - ph[i].offset ||
-            ph[i].vaddr >= LIB_MAX_SPAN ||
-            ph[i].memsz > LIB_MAX_SPAN - ph[i].vaddr ||
-            (ph[i].flags & (ELF_WRITE | ELF_EXECUTE)) ==
-                (ELF_WRITE | ELF_EXECUTE) ||
-            (ph[i].offset & (PAGE_SIZE - 1)) !=
-                (ph[i].vaddr & (PAGE_SIZE - 1)))
-            return false;
-        uintptr_t first = ph[i].vaddr / PAGE_SIZE;
-        uintptr_t last = (ph[i].vaddr + ph[i].memsz - 1) / PAGE_SIZE;
-        if (last + 1 > end)
-            end = last + 1;
-        pages += (unsigned)(last - first + 1);
-        for (unsigned j = 0; j < i; j++)
-            if (ph[j].type == ELF_LOAD && ph[j].memsz &&
-                first <= (ph[j].vaddr + ph[j].memsz - 1) / PAGE_SIZE &&
-                ph[j].vaddr / PAGE_SIZE <= last)
-                return false;
-    }
-    *span_out = end * PAGE_SIZE;
-    return pages != 0;
-}
-
-static bool load_tls(const void *image, const elf_header_t *header,
-                     const user_space_t *space, unsigned slot,
-                     dynlink_state_t *state)
-{
-    const program_header_t *ph = programs(image, header);
-    for (unsigned i = 0; i < header->phnum; i++) {
-        if (ph[i].type != ELF_TLS)
-            continue;
-        bool template_loaded = false;
-        for (unsigned j = 0; j < header->phnum; j++)
-            if (ph[j].type == ELF_LOAD && (ph[j].flags & ELF_WRITE) &&
-                ph[i].vaddr >= ph[j].vaddr &&
-                ph[i].filesz <= ph[j].filesz &&
-                ph[i].vaddr - ph[j].vaddr <=
-                    ph[j].filesz - ph[i].filesz)
-                template_loaded = true;
-        if (!template_loaded)
-            return false;
-        uint32_t alignment = ph[i].align;
-        uint32_t end = state->tls_end[slot];
-        if (end && (state->tls_size[slot] != ph[i].memsz || end % alignment))
-            end = 0; /* a different object may now occupy a recycled slot */
-        if (!end)
-            end = (state->tls_used + ph[i].memsz +
-                   alignment - 1) & ~(alignment - 1);
-        if (end > USER_TLS_LIMIT ||
-            !mapped(space, USER_TLS_TOP - end, ph[i].memsz, true))
-            return false;
-        uintptr_t block = USER_TLS_TOP - end;
-        memset((void *)block, 0, ph[i].memsz);
-        memcpy((void *)block, (const uint8_t *)image + ph[i].offset,
-               ph[i].filesz);
-        if (end > state->tls_used)
-            state->tls_used = end;
-        state->tls_end[slot] = end;
-        state->tls_size[slot] = ph[i].memsz;
-        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_BASE_WORD(slot)] = block;
-        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_SIZE_WORD(slot)] = ph[i].memsz;
-        return true;
-    }
-    return true;
-}
-
-static void discard_frames(shared_library_t *library)
-{
-    for (unsigned i = 0; library->frames &&
-                         i < library->span / PAGE_SIZE; i++) {
-        if (library->frames[i])
-            pmm_free_frame(library->frames[i]);
-    }
-    kfree(library->frames);
-    library->frames = NULL;
-}
-
-static bool cache_readonly(const void *image, size_t size,
-                           shared_library_t *library,
-                           const elf_header_t **header_out)
-{
-    const elf_header_t *header;
-    uint32_t span;
-    if (!valid_image(image, size, ELF_DYN, &header) ||
-        !shared_segments_valid(image, size, header, &span) ||
-        span != library->span)
-        return false;
-    library->frames = kcalloc(span / PAGE_SIZE, sizeof(*library->frames));
-    if (!library->frames)
-        return false;
-    const program_header_t *ph = programs(image, header);
-    for (unsigned i = 0; i < header->phnum; i++) {
-        if (ph[i].type != ELF_LOAD || !ph[i].memsz ||
-            (ph[i].flags & ELF_WRITE))
-            continue;
-        for (uint32_t page = ph[i].vaddr / PAGE_SIZE;
-             page <= (ph[i].vaddr + ph[i].memsz - 1) / PAGE_SIZE; page++) {
-            library->frames[page] = pmm_alloc_frame();
-            if (!library->frames[page]) {
-                discard_frames(library);
-                return false;
-            }
-            memset(library->frames[page], 0, PAGE_SIZE);
-        }
-        uint32_t copied = 0;
-        while (copied < ph[i].filesz) {
-            uint32_t address = ph[i].vaddr + copied;
-            uint32_t count = PAGE_SIZE - address % PAGE_SIZE;
-            if (count > ph[i].filesz - copied)
-                count = ph[i].filesz - copied;
-            memcpy((uint8_t *)library->frames[address / PAGE_SIZE] +
-                   address % PAGE_SIZE,
-                   (const uint8_t *)image + ph[i].offset + copied, count);
-            copied += count;
-        }
-    }
-    library->ready = true;
-    *header_out = header;
-    return true;
-}
-
-static bool load_library(shared_library_t *library, user_space_t *space)
-{
-    const fs_node_t *file = library->file;
-    const elf_header_t *header;
-    if (!library->ready) {
-        if (!cache_readonly(library->image.bytes, file->size, library, &header))
-            return false;
-        klog("[ld  ] cached %s read-only pages\n", file->name);
-    } else {
-        uint32_t span;
-        if (!valid_image(library->image.bytes, file->size, ELF_DYN, &header) ||
-            !shared_segments_valid(library->image.bytes, file->size, header, &span) ||
-            span != library->span)
-            return false;
-        klog("[ld  ] reused %s read-only pages\n", file->name);
-    }
-    const program_header_t *ph = programs(library->image.bytes, header);
-    for (unsigned i = 0; i < header->phnum; i++) {
-        if (ph[i].type != ELF_LOAD || !ph[i].memsz)
-            continue;
-        for (uint32_t page = ph[i].vaddr / PAGE_SIZE;
-             page <= (ph[i].vaddr + ph[i].memsz - 1) / PAGE_SIZE; page++) {
-            uintptr_t address = library->base + page * PAGE_SIZE;
-            bool ok = (ph[i].flags & ELF_WRITE) ?
-                      user_space_map(space, address) :
-                      user_space_map_shared(space, address,
-                                            library->frames[page]);
-            if (!ok)
-                return false;
-        }
-        if (ph[i].flags & ELF_WRITE)
-            memcpy((void *)(library->base + ph[i].vaddr),
-                   library->image.bytes + ph[i].offset, ph[i].filesz);
-    }
-    return true;
-}
-
-static bool valid_library_name(const char *name)
-{
-    size_t length = strlen(name);
-    if (length < 7 || length >= FS_NAME_MAX ||
-        strncmp(name, "lib", 3) ||
-        strcmp(name + length - 3, ".so"))
-        return false;
-    for (size_t i = 0; i < length; i++) {
-        char ch = name[i];
-        if (!((ch >= 'a' && ch <= 'z') ||
-              (ch >= 'A' && ch <= 'Z') ||
-              (ch >= '0' && ch <= '9') || ch == '-' ||
-              ch == '_' || ch == '.'))
-            return false;
-        if (ch == '.' && name[i + 1] == '.')
-            return false;
-    }
-    return true;
-}
-
-static void forget(shared_library_t *library)
-{
-    discard_frames(library);
-    fs_image_release(&library->image);
-    *library = (shared_library_t){0};
-}
-
-static void release_mask(uint32_t mask)
-{
-    for (unsigned i = 0; i < LIB_LIMIT; i++) {
-        shared_library_t *lib = &libraries[i];
-        if ((mask & (1u << i)) && !--lib->users &&
-            (!lib->ready || !lib->file->data_borrowed))
-            forget(lib);
-    }
-}
-
-void dynlink_release(dynlink_state_t *state)
-{
-    release_mask(state->mask);
-    state->mask = 0;
-}
-
-static int library_slot(const char *name, const dynlink_state_t *state)
-{
-    if (!valid_library_name(name))
-        return -1;
-    /* Reserve the runtime and official codecs, not every third-party SONAME. */
-    bool reserved = !strcmp(name, "libc.so") || !strcmp(name, "libciel.so") ||
-                    !strcmp(name, "libcielbmp.so") || !strcmp(name, "libcielwav.so");
-    fs_node_t *file = reserved ? NULL : fs_child(state->private_lib, name);
-    fs_node_t *system;
-    if (!file && fs_resolve(fs_root(), "/system/lib", &system) == FS_OK)
-        file = fs_child(system, name);
-    if (!file || file->type != FS_FILE)
-        return -1;
-    bool full = true;
-    for (unsigned i = 0; i < LIB_LIMIT; i++)
-        if (fs_same_object(libraries[i].file, file))
-            return (int)i;
-        else if (!libraries[i].file)
-            full = false;
-    const elf_header_t *header;
-    uint32_t span;
-    fs_image_t image;
-    if (!fs_image_acquire(file, LIB_MAX_SPAN, &image))
-        return -1;
-    if (!valid_image(image.bytes, file->size, ELF_DYN, &header) ||
-        !shared_segments_valid(image.bytes, file->size, header, &span))
-        goto fail;
-    if (full)
-        for (unsigned i = 0; i < LIB_LIMIT; i++)
-            if (!libraries[i].users)
-                forget(&libraries[i]);
-    for (unsigned i = 0; i < LIB_LIMIT; i++)
-        if (!libraries[i].file) {
-            uintptr_t base = LIB_START;
-            bool conflict;
-            do {
-                conflict = false;
-                if (span > LIB_END - base)
-                    goto fail;
-                for (unsigned j = 0; j < LIB_LIMIT; j++)
-                    if (libraries[j].file &&
-                        base < libraries[j].base + libraries[j].span &&
-                        libraries[j].base < base + span) {
-                        base = libraries[j].base + libraries[j].span;
-                        conflict = true;
-                        break;
-                    }
-            } while (conflict);
-            libraries[i].file = file;
-            libraries[i].image = image;
-            libraries[i].base = base;
-            libraries[i].span = span;
-            return (int)i;
-        }
-fail:
-    fs_image_release(&image);
-    return -1;
 }
 
 static bool link_library(unsigned slot, user_space_t *space,
@@ -460,7 +22,7 @@ static bool open_recursive(const char *name, user_space_t *space,
     if (slot < 0)
         return false;
     uint32_t bit = 1u << slot;
-    if (visiting & bit)
+    if ((visiting & bit) || __builtin_popcount(visiting) >= 8)
         return false;
     if (!(state->mask & bit)) {
         state->mask |= bit;
@@ -484,11 +46,13 @@ int dynlink_open(const char *name, user_space_t *space, dynlink_state_t *state)
     uint32_t original = state->mask;
     int slot = -1;
     bool ok = open_recursive(name, space, &transaction, 0, &slot);
-    if (!ok || transaction.opens[slot] == 255u) {
+    if (!ok || transaction.opens[slot] == 255u ||
+        transaction.generation[slot] >= (INT32_MAX / LIB_LIMIT) - 1) {
         klog("[ld  ] rejected %s\n", name);
         for (unsigned i = 0; i < LIB_LIMIT; i++) {
             if (!(transaction.mask & (1u << i)) || (original & (1u << i)))
                 continue;
+            clear_tls(&transaction, i);
             for (unsigned p = 0; p < libraries[i].span / PAGE_SIZE; p++)
                 user_space_unmap(space, libraries[i].base + p * PAGE_SIZE);
         }
@@ -497,7 +61,15 @@ int dynlink_open(const char *name, user_space_t *space, dynlink_state_t *state)
     }
     transaction.opens[slot]++;
     *state = transaction;
-    return slot + 1;
+    return state->generation[slot] * LIB_LIMIT + slot + 1;
+}
+
+static int handle_index(const dynlink_state_t *state, int handle)
+{
+    if (!state || handle < 1)
+        return -1;
+    unsigned index = (handle - 1) % LIB_LIMIT;
+    return state->generation[index] == (handle - 1) / LIB_LIMIT ? (int)index + 1 : -1;
 }
 
 static uint32_t reachable_after_close(const dynlink_state_t *state, int handle)
@@ -518,6 +90,7 @@ static uint32_t reachable_after_close(const dynlink_state_t *state, int handle)
 
 int dynlink_prepare_close(int handle, dynlink_state_t *state)
 {
+    handle = handle_index(state, handle);
     if (!state || state->close_mask || handle < 1 ||
         handle > (int)LIB_LIMIT || !state->opens[handle - 1])
         return -1;
@@ -551,6 +124,7 @@ uintptr_t dynlink_close_next_finalizer(dynlink_state_t *state)
 
 int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state)
 {
+    handle = handle_index(state, handle);
     if (!space || !state || handle < 1 || handle > (int)LIB_LIMIT ||
         !state->opens[handle - 1] ||
         (state->close_mask &&
@@ -566,7 +140,8 @@ int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state)
     }
     state->close_mask = 0;
     state->close_handle = 0;
-    state->opens[handle - 1]--;
+    if (!--state->opens[handle - 1])
+        state->generation[handle - 1]++;
     uint32_t reachable = reachable_after_close(state, 0);
     uint32_t removed = state->mask & ~reachable;
     for (unsigned i = 0; i < LIB_LIMIT; i++) {
@@ -575,8 +150,7 @@ int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state)
         for (unsigned p = 0; p < libraries[i].span / PAGE_SIZE; p++)
             user_space_unmap(space, libraries[i].base + p * PAGE_SIZE);
         state->dependencies[i] = 0;
-        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_BASE_WORD(i)] = 0;
-        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_SIZE_WORD(i)] = 0;
+        clear_tls(state, i);
     }
     state->mask &= reachable;
     unsigned remaining = state->next_initializer;
@@ -603,7 +177,7 @@ int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state)
 }
 
 typedef struct {
-    uint32_t strtab, strsz, symtab, syment, hash, gnu_hash, rel, relsz, relent;
+    uint32_t strtab, strsz, symtab, syment, hash, gnu_hash, rel, relsz, relent, soname;
     uint32_t jmprel, pltrelsz;
     uint32_t pltrel;
     uint32_t init, init_array, init_array_size;
@@ -629,6 +203,11 @@ static bool read_dynamic(uintptr_t address, size_t bytes, dynamic_info_t *info)
             info->needed[info->needed_count++] = entries[i].value;
             break;
         case DT_STRTAB: info->strtab = entries[i].value; break;
+        case DT_SONAME:
+            if (info->soname || !entries[i].value)
+                return false;
+            info->soname = entries[i].value;
+            break;
         case DT_STRSZ: info->strsz = entries[i].value; break;
         case DT_SYMTAB: info->symtab = entries[i].value; break;
         case DT_SYMENT: info->syment = entries[i].value; break;
@@ -953,10 +532,8 @@ static bool export_symbol(const shared_library_t *library,
     const fs_node_t *file = library->file;
     if (filename && strcmp(filename, file->name))
         return false;
-    const elf_header_t *header;
-    if (!valid_image(library->image.bytes, file->size, ELF_DYN, &header))
-        return false;
-    const program_header_t *ph = programs(library->image.bytes, header);
+    const elf_header_t *header = library->header;
+    const program_header_t *ph = programs(header, header);
     for (unsigned i = 0; i < header->phnum; i++) {
         if (ph[i].type != ELF_DYNAMIC || ph[i].filesz > ph[i].memsz ||
             ph[i].vaddr >= library->span ||
@@ -1163,7 +740,7 @@ static bool link_relocations(const program_header_t *ph, unsigned phnum,
                 if (type == R_386_TLS_DTPMOD32) {
                     if (*target)
                         return false;
-                    *target = module + 1;
+                    *target = state->tls_id[module];
                 } else {
                     if (*target >= state->tls_size[module] ||
                         offset > state->tls_size[module] - 1 - *target)
@@ -1300,11 +877,9 @@ static bool link_library(unsigned slot, user_space_t *space,
 {
     shared_library_t *library = &libraries[slot];
     const fs_node_t *file = library->file;
-    const elf_header_t *header;
-    if (!valid_image(library->image.bytes, file->size, ELF_DYN, &header))
-        return false;
-    const program_header_t *ph = programs(library->image.bytes, header);
-    if (!load_tls(library->image.bytes, header, space, slot, state))
+    const elf_header_t *header = library->header;
+    const program_header_t *ph = programs(header, header);
+    if (!load_tls(header, header, space, slot, state))
         return false;
     const program_header_t *dynamic = NULL;
     for (unsigned i = 0; i < header->phnum; i++)
@@ -1328,6 +903,10 @@ static bool link_library(unsigned slot, user_space_t *space,
         !mapped(space, library->base + info.strtab, info.strsz, false))
         return false;
     const char *strings = (const char *)(library->base + info.strtab);
+    const char *soname;
+    if (!info.soname || !string_at(strings, info.strsz, info.soname, &soname) ||
+        strcmp(soname, file->name))
+        return false;
     uint32_t dependencies = 0;
     for (unsigned i = 0; i < info.needed_count; i++) {
         const char *name;
@@ -1392,7 +971,7 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
         const char *name;
         if (!string_at(strings, info.strsz, info.needed[i], &name))
             return false;
-        int handle = dynlink_open(name, space, state);
+        int handle = handle_index(state, dynlink_open(name, space, state));
         if (handle < 1 || (loaded & (1u << (handle - 1))))
             return false;
         state->needed_roots |= 1u << (handle - 1);
@@ -1422,7 +1001,7 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
         uintptr_t target = 0;
         const char *filename = NULL;
         const char *version = required_version(&versions, index, &filename);
-        for (unsigned j = 0; j < ARRAY_SIZE(libraries); j++)
+        for (unsigned j = 0; j < LIB_LIMIT; j++)
             if ((loaded & (1u << j)) &&
                 export_symbol(&libraries[j], space, name, &target, NULL, 0,
                               version, filename))
@@ -1460,7 +1039,7 @@ uintptr_t dynlink_symbol(int handle, const char *name,
                          const char *version)
 {
     if (!name || !space || !state ||
-        handle < 1 || handle > (int)LIB_LIMIT ||
+        (handle = handle_index(state, handle)) < 1 ||
         !(state->mask & (1u << (handle - 1))) ||
         !state->opens[handle - 1])
         return 0;

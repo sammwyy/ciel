@@ -3,14 +3,24 @@ RAW_PROBES := fault badptr fpu io df textwrite
 PROBES := $(RAW_PROBES) fdtest spin spawn spawn_badarg multi gui_security \
           surfaceprobe actionsprobe stream libprobe libtamper chainprobe \
           chainopen chainclose tlsprobe gdprobe gd_consumer_probe versionprobe \
-          versionopen largeprobe bundleprobe profileprobe
+          versionopen largeprobe bundleprobe profileprobe manylibs
 PROBE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(PROBES)))
+SDK_PROBES := $(TEST_STAGE)/mathprobe.elf $(TEST_STAGE)/staticmath.elf
+$(SDK_PROBES): tests/userspace/mathprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libdl.a \
+               $(USER_LIB)/libmath.a $(USER_LIB)/libmath.so $(USER_LIB)/libm.so \
+               $(SHARED)/libmath.so.1 $(STATIC_SCRIPT) $(STATIC_LIBS) $(CRT)
+	@mkdir -p $(@D)
+	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -o $@ -ldl $(if $(findstring staticmath,$@),-static -lmath,-lm)
 
 # Loader fixtures cover both hash formats, transitive dependencies, TLS
 # models, symbol versions and an object larger than the page cache.
 FIXTURES := state chain tls rt gd consumer versioned versionconsumer large
 PROBE_LIBS := $(addprefix $(TEST_LIB)/libciel,$(addsuffix .so,$(FIXTURES)))
 FIXTURE_OBJ := $(USER_OBJ)/pic/tests/userspace/lib
+MANY_LIBS := $(addprefix $(TEST_LIB)/libtiny,$(addsuffix .so.1,0 1 2 3 4 5 6 7 8 9 a b c d))
+PROBE_LIBS += $(MANY_LIBS) $(TEST_LIB)/red/libprivate.so $(TEST_LIB)/blue/libprivate.so
+$(MANY_LIBS) $(TEST_LIB)/red/libprivate.so: $(FIXTURE_OBJ)/state.o
+$(TEST_LIB)/blue/libprivate.so: $(FIXTURE_OBJ)/tls.o
 
 $(FIXTURE_OBJ)/tls.o: USER_CFLAGS += -ftls-model=initial-exec
 $(TEST_LIB)/libcielstate.so: $(FIXTURE_OBJ)/state.o

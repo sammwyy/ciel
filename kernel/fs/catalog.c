@@ -62,7 +62,7 @@ static bool member(fs_node_t *dir, const char *base, const char *path, bool elf)
     return fs_relative_path(path) && strlen(base) + 1 + n < FS_PATH_MAX &&
            (!elf || (n > 4 && !strcmp(path + n - 4, ".elf"))) &&
            fs_resolve(dir, path, &file) == FS_OK && file->type == FS_FILE &&
-           file->size && (!elf || elf_executable(file));
+           file->size && (!elf || file->readonly || elf_executable(file));
 }
 
 /* 1 accepted, 0 invalid, -1 allocation failure (keep the old index). */

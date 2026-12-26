@@ -86,7 +86,7 @@ $(BUILD)/kernel/fs/vfs.c.o: CFLAGS += -I$(BUILD)/generated
 # --- host unit tests --------------------------------------------------
 HOST_CODECS := libraries/libaudio/decoders libraries/libimage/decoders
 HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) $(wildcard system/shell/*.c) \
-                      kernel/proc/elf.c kernel/mm/policy.c \
+                      kernel/proc/elf/loader.c kernel/mm/policy.c \
                       $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \
                       kernel/lib/printf.c \
                       $(wildcard tests/host/*.c))
@@ -134,6 +134,13 @@ kernel: $(KERNEL)
 # --- isolated userspace and initrd -----------------------------------
 include sdk/programs.mk
 
+$(BUILD)/generated/runtime.h: libraries/libraries.mk sdk/programs.mk
+	@mkdir -p $(@D)
+	printf '"%s",\n' libc libciel libdl libui libgfx libmath \
+		$(sort $(foreach name,$(notdir $(MEDIA_LIBS)),$(firstword $(subst .so, ,$(name))))) > $@
+$(BUILD)/kernel/proc/elf/cache.c.o: $(BUILD)/generated/runtime.h
+$(BUILD)/kernel/proc/elf/cache.c.o: CFLAGS += -I$(BUILD)/generated
+
 MEMBERS := $(BUILD)/live.list
 TEST_MEMBERS := $(BUILD)/test.list
 DOCS := $(patsubst rootfs/%,$(STAGE)/%,$(wildcard rootfs/system/docs/*.txt))
@@ -150,7 +157,7 @@ $(SAMPLES):
 
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS)
-$(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS)
+$(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
 

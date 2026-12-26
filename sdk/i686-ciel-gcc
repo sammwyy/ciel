@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# One-step Ciel executable link, using the host's i386 GCC backend.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+build=${CIEL_BUILD:-$root/build}
+includes=(-I"$root/sdk/include/uapi")
+for lib in libc libciel libgfx libui libimage libaudio; do
+    includes+=(-I"$root/libraries/$lib/include")
+done
+flags=(-m32 -std=gnu11 -ffreestanding -fno-builtin -fno-pie -fno-pic
+       -fno-stack-protector -fno-asynchronous-unwind-tables -mno-sse -mno-sse2)
+script=$root/sdk/linker/x86.ld
+for arg; do
+    case "$arg" in
+        -E|-S|-c) exec gcc "${flags[@]}" "${includes[@]}" "$@" ;;
+        -static) script=$build/static.ld ;;
+    esac
+done
+exec gcc "${flags[@]}" "${includes[@]}" -nostdlib -no-pie \
+    -Wl,-T,"$script",--build-id=none,--no-dynamic-linker,--hash-style=sysv,-z,now \
+    -L"$build/lib" -L"$build/rootfs/system/lib" -Wl,-rpath-link,"$build/rootfs/system/lib" \
+    "$build/obj/sdk/crt/x86/crt0.o" -Wl,--start-group "$@" -lciel -lc -lgcc -Wl,--end-group

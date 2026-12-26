@@ -16,12 +16,13 @@ def main():
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("[tty] text console ready"), vm.serial()
 
-        # Unmapped page, text write, privileged I/O and disabled FPU.
-        for name, trap in (("fault", 14), ("textwrite", 14), ("io", 13), ("fpu", 7)):
+        # Unmapped page, text write and privileged I/O.
+        for name, trap in (("fault", 14), ("textwrite", 14), ("io", 13)):
             log = vm.run_program(name, status=128 + trap)
             assert f"user exception {trap}" in log, log
 
-        for probe in ("badptr", "df", "fdtest", "actionsprobe", "pcm_demo"):
+        # The first process leaves XMM1 dirty; its successor must see zero.
+        for probe in ("fpu", "fpu", "badptr", "df", "fdtest", "actionsprobe", "pcm_demo"):
             vm.run_program(probe)
 
         vm.line("run /system/bin/echo.elf")

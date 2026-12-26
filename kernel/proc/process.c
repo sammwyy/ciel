@@ -32,10 +32,11 @@ typedef struct {
     file_t *files[16];
     regs_t frame;
     void *kernel_stack;
+    void *fpu;
     uintptr_t entry, user_sp;
     uint32_t pid;
     uint32_t parent_pid;
-    dynlink_state_t libraries;
+    dynlink_state_t *libraries;
     uint32_t waiting_pid;
     uintptr_t waiting_status_address;
     uint32_t waited_pid;
@@ -60,6 +61,29 @@ typedef struct {
 } process_t;
 
 static process_t *running;
+static uint8_t kernel_fx[512] __attribute__((aligned(16)));
+static bool user_fx_active;
+
+/* The BSP alone enters ring 3. TS defers both allocation and register
+ * switching until the first floating point instruction of a slice. */
+bool process_fpu_fault(void)
+{
+    if (!running || user_fx_active)
+        return false;
+    if (!running->fpu) {
+        running->fpu = kcalloc(1, 512 + 15);
+        if (!running->fpu)
+            return false;
+        uint32_t *fx = (uint32_t *)ALIGN_UP((uintptr_t)running->fpu, 16u);
+        fx[0] = 0x037f;
+        fx[6] = 0x1f80;
+    }
+    arch_user_fpu_enable();
+    __asm__ volatile("fxsave %0; fxrstor (%1)" : "=m"(kernel_fx)
+                     : "r"(ALIGN_UP((uintptr_t)running->fpu, 16u)) : "memory");
+    user_fx_active = true;
+    return true;
+}
 static process_t processes[PROCESS_MAX];
 static uint32_t next_pid = 1;
 static uint32_t retired_ms;
@@ -92,19 +116,19 @@ int process_library_open(const char *name)
 {
     if (!running)
         return -1;
-    return dynlink_open(name, &running->space, &running->libraries);
+    return dynlink_open(name, &running->space, running->libraries);
 }
 
 int process_library_close(int handle)
 {
     if (!running)
         return -1;
-    return dynlink_close(handle, &running->space, &running->libraries);
+    return dynlink_close(handle, &running->space, running->libraries);
 }
 
 int process_library_prepare_close(int handle)
 {
-    return running ? dynlink_prepare_close(handle, &running->libraries) : -1;
+    return running ? dynlink_prepare_close(handle, running->libraries) : -1;
 }
 
 uintptr_t process_library_symbol(int handle, const char *name)
@@ -112,29 +136,29 @@ uintptr_t process_library_symbol(int handle, const char *name)
     if (!running)
         return 0;
     return dynlink_symbol(handle, name, &running->space,
-                          &running->libraries, NULL);
+                          running->libraries, NULL);
 }
 
 uintptr_t process_library_versioned_symbol(int handle, const char *name,
                                            const char *version)
 {
     return running ? dynlink_symbol(handle, name, &running->space,
-                                    &running->libraries, version) : 0;
+                                    running->libraries, version) : 0;
 }
 
 uintptr_t process_library_initializer(void)
 {
-    return running ? dynlink_next_initializer(&running->libraries) : 0;
+    return running ? dynlink_next_initializer(running->libraries) : 0;
 }
 
 uintptr_t process_library_finalizer(void)
 {
-    return running ? dynlink_next_finalizer(&running->libraries) : 0;
+    return running ? dynlink_next_finalizer(running->libraries) : 0;
 }
 
 uintptr_t process_library_close_finalizer(void)
 {
-    return running ? dynlink_close_next_finalizer(&running->libraries) : 0;
+    return running ? dynlink_close_next_finalizer(running->libraries) : 0;
 }
 
 bool process_user_buffer(uintptr_t address, size_t length, bool writable)
@@ -585,10 +609,16 @@ static void release_process(process_t *p)
     for (size_t i = 3; i < ARRAY_SIZE(p->files); i++)
         file_close(p->files[i]);
     user_space_destroy(&p->space);
-    dynlink_release(&p->libraries);
     kfree(p->cwd);
-    if (p->libraries.private_lib)
-        fs_drop(p->libraries.private_lib);
+    kfree(p->fpu);
+    p->fpu = NULL;
+    if (p->libraries) {
+        dynlink_release(p->libraries);
+        if (p->libraries->private_lib)
+            fs_drop(p->libraries->private_lib);
+        kfree(p->libraries);
+        p->libraries = NULL;
+    }
     if (p->bundle) {
         p->bundle->pins--;
         fs_drop(p->bundle);
@@ -644,7 +674,8 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
     p->kernel_stack = pmm_alloc_contig(PROCESS_KERNEL_STACK_FRAMES);
     if (!p->kernel_stack)
         return -1;
-    if (!user_space_init(&p->space) ||
+    p->libraries = kcalloc(1, sizeof(*p->libraries));
+    if (!p->libraries || !user_space_init(&p->space) ||
         !user_space_map(&p->space, USER_STACK_TOP - 4096) ||
         !user_space_map(&p->space, USER_STACK_TOP - 8192) ||
         !user_space_map(&p->space, USER_TLS_BASE)) {
@@ -665,12 +696,12 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
         }
         p->bundle->pins++;
         fs_hold(p->bundle);
-        p->libraries.private_lib = fs_child(p->bundle, "lib");
+        p->libraries->private_lib = fs_child(p->bundle, "lib");
     } else if (file->parent == fs_child(fs_root(), "tests") && file->parent->readonly) {
-        p->libraries.private_lib = fs_child(file->parent, "lib");
+        p->libraries->private_lib = fs_child(file->parent, "lib");
     }
-    if (p->libraries.private_lib)
-        fs_hold(p->libraries.private_lib);
+    if (p->libraries->private_lib)
+        fs_hold(p->libraries->private_lib);
     bool tls_interrupts = irq_save();
     user_space_activate(&p->space);
     *(uint32_t *)USER_TLS_TOP = USER_TLS_TOP;
@@ -687,7 +718,7 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
     bool loaded = elf_user_load(file, &program, map_image_page, &p->space,
                                 protect_image_page, &entry);
     if (loaded)
-        loaded = dynlink_load(&program, sizeof(program), &p->space, &p->libraries);
+        loaded = dynlink_load(&program, sizeof(program), &p->space, p->libraries);
     if (loaded)
         loaded = prepare_user_stack(argc, argv, &p->user_sp);
     if (parent)
@@ -823,6 +854,11 @@ void process_schedule(void)
         status = arch_resume_user(&p->frame);
     }
     arch_user_fpu_enable();
+    if (user_fx_active) {
+        __asm__ volatile("fxsave (%0); fxrstor %1" : :
+                         "r"(ALIGN_UP((uintptr_t)p->fpu, 16u)), "m"(kernel_fx) : "memory");
+        user_fx_active = false;
+    }
     user_space_kernel();
     running = NULL;
     if (p->state == PROCESS_RUNNING) {

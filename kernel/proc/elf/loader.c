@@ -168,6 +168,8 @@ bool elf_user_load(const fs_node_t *file, elf_program_t *program,
             (ph->p_memsz == 0 && ph->p_filesz == 0))
             continue;
         if (!ph->p_memsz || ph->p_filesz > ph->p_memsz ||
+            (ph->p_align > 1 && ((ph->p_align & (ph->p_align - 1)) ||
+             ((ph->p_offset ^ ph->p_vaddr) & (ph->p_align - 1)))) ||
             ph->p_offset > image_size ||
             ph->p_filesz > image_size - ph->p_offset ||
             !region_contains(USER_BASE, 0x100000u, ph->p_vaddr, ph->p_memsz) ||

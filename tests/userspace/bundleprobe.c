@@ -30,9 +30,9 @@ int main(int argc, char **argv)
         if (argc != 1 || !strcmp(argv[0], "forged"))
             return 1;
         return install("red.app", "[app]\nid=test.first\nname=Red\nversion=1\n"
-                       "[commands]\nalpha=bin/tool.elf\n", "/tests/lib/libcielstate.so") ||
+                       "[commands]\nalpha=bin/tool.elf\n", "/tests/lib/red/libprivate.so") ||
                install("blue.app", "[app]\nid=test.second\nname=Blue\nversion=1\n"
-                       "[commands]\nbeta=bin/tool.elf\n", "/tests/lib/libcieltls.so") ||
+                       "[commands]\nbeta=bin/tool.elf\n", "/tests/lib/blue/libprivate.so") ||
                ciel_app_refresh();
     }
     int handle = ciel_dlopen("libprivate.so");

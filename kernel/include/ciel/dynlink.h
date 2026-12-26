@@ -8,7 +8,7 @@
 
 #define DYNLINK_INIT_LIMIT 32u
 #define DYNLINK_FINI_LIMIT 32u
-#define DYNLINK_LIBRARY_LIMIT CIEL_TLS_MODULES
+#define DYNLINK_LIBRARY_LIMIT 32u
 
 typedef struct {
     uintptr_t address;
@@ -21,9 +21,10 @@ typedef struct {
     uint32_t needed_roots;
     uint32_t dependencies[DYNLINK_LIBRARY_LIMIT];
     uint8_t opens[DYNLINK_LIBRARY_LIMIT];
-    uint32_t tls_used;
-    uint32_t tls_end[DYNLINK_LIBRARY_LIMIT];
-    uint32_t tls_size[DYNLINK_LIBRARY_LIMIT];
+    uint32_t generation[DYNLINK_LIBRARY_LIMIT];
+    uint8_t tls_id[DYNLINK_LIBRARY_LIMIT];
+    uint16_t tls_end[DYNLINK_LIBRARY_LIMIT];
+    uint16_t tls_size[DYNLINK_LIBRARY_LIMIT];
     uintptr_t initializers[DYNLINK_INIT_LIMIT];
     unsigned next_initializer;
     unsigned initializer_count;
@@ -40,6 +41,7 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
 int dynlink_open(const char *name, user_space_t *space, dynlink_state_t *state);
 int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state);
 void dynlink_release(dynlink_state_t *state);
+void dynlink_reclaim(void);
 int dynlink_prepare_close(int handle, dynlink_state_t *state);
 uintptr_t dynlink_close_next_finalizer(dynlink_state_t *state);
 uintptr_t dynlink_symbol(int handle, const char *name,
