@@ -5,17 +5,23 @@ int main(int argc, char **argv)
     const char *path = argc > 1 ? argv[1] : "/system/docs/README.txt";
     int first = ciel_open(path);
     int second = ciel_open(path);
+    ciel_dirent_t info;
     char a[8], b[8];
-    int ok = first >= 3 && second > first &&
-             ciel_read(first, a, sizeof(a)) == (int)sizeof(a) &&
-             ciel_read(second, b, sizeof(b)) == (int)sizeof(b);
+    if (first < 3 || second <= first || ciel_stat(path, &info) != 1 ||
+        ciel_read(first, a, sizeof(a)) != (int)sizeof(a))
+        return 1;
+    char rest[512];
+    uint64_t total = sizeof(a);
+    int n;
+    while ((n = ciel_read(first, rest, sizeof(rest))) > 0)
+        total += n;
+    if (n < 0 || total != info.size || ciel_read(second, b, sizeof(b)) != (int)sizeof(b))
+        return 2;
     for (unsigned i = 0; i < sizeof(a); i++)
         if (a[i] != b[i])
-            ok = 0;
-    char rest[512];
-    ok = ok && ciel_read(first, rest, sizeof(rest)) > 0 &&
-         ciel_read(first, rest, sizeof(rest)) == 0 &&
-         ciel_write(first, "x", 1) == -1;
+            return 3;
+    int ok = ciel_read(first, rest, sizeof(rest)) == 0 &&
+             ciel_write(first, "x", 1) == -1;
     ok = ok && ciel_close(first) == 0 &&
          ciel_read(first, rest, sizeof(rest)) == -1 &&
          ciel_close(second) == 0 &&
