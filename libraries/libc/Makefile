@@ -5,9 +5,9 @@ BUILD := $(ROOT)/build/libc
 CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
           -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables \
           -mno-sse -mno-sse2 -Wall -Wextra \
-          -I$(ROOT)/kernel/include/uapi -I$(ROOT)/libraries/libc/include
+          -I$(ROOT)/sdk/include/uapi -I$(ROOT)/libraries/libc/include
 
-UAPI_HEADERS := $(wildcard $(ROOT)/kernel/include/uapi/ciel/*.h)
+UAPI_HEADERS := $(wildcard $(ROOT)/sdk/include/uapi/ciel/*.h)
 
 .PHONY: all
 all: $(BUILD)/libciel.a $(BUILD)/crt0.o
@@ -17,13 +17,13 @@ $(BUILD)/syscall.o $(BUILD)/ui.o $(BUILD)/widgets.o $(BUILD)/widgets_icons.o \
 $(BUILD)/string.o: $(UAPI_HEADERS)
 
 $(BUILD)/syscall.o: arch/x86/syscall.c include/ciel/libc.h \
-                     $(ROOT)/kernel/include/uapi/ciel/syscall.h
+                     $(ROOT)/sdk/include/uapi/ciel/syscall.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/crt0.o: arch/x86/crt0.S $(ROOT)/kernel/include/uapi/ciel/syscall.h
+$(BUILD)/crt0.o: $(ROOT)/sdk/crt/x86/crt0.S $(ROOT)/sdk/include/uapi/ciel/syscall.h
 	@mkdir -p $(BUILD)
-	$(CC) -m32 -I$(ROOT)/kernel/include/uapi -c $< -o $@
+	$(CC) -m32 -I$(ROOT)/sdk/include/uapi -c $< -o $@
 
 $(BUILD)/ui.o: ui.c include/ciel/ui.h include/ciel/libc.h \
                include/ciel/string.h
@@ -40,7 +40,7 @@ $(BUILD)/widgets.o: widgets.c include/ciel/widgets.h include/ciel/libc.h
 
 $(BUILD)/widgets_icons.o: widgets_icons.c include/ciel/widgets.h \
                           include/ciel/libc.h \
-                          $(ROOT)/kernel/include/uapi/ciel/syscall.h
+                          $(ROOT)/sdk/include/uapi/ciel/syscall.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 

@@ -18,7 +18,7 @@ STATIC_GUI_ELFS := $(addprefix $(BUILD)/gui/,$(addsuffix .elf,$(STATIC_GUI_APPS)
 CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
           -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables \
           -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
-          -I$(ROOT)/kernel/include/uapi -I$(ROOT)/libraries/libc/include \
+          -I$(ROOT)/sdk/include/uapi -I$(ROOT)/libraries/libc/include \
           -I$(ROOT)/userland/lib/include
 
 .PHONY: all
@@ -47,54 +47,54 @@ $(BUILD)/%.o: %.c Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/%.elf: $(BUILD)/%.o link.ld
+$(BUILD)/%.elf: $(BUILD)/%.o $(ROOT)/sdk/linker/x86.ld
 	$(LD) -m elf_i386 -nostdlib -z noexecstack --build-id=none \
-		-T link.ld -o $@ $<
+		-T $(ROOT)/sdk/linker/x86.ld -o $@ $<
 
 $(LIBC_ELFS): $(BUILD)/%.elf: $(BUILD)/%.o $(LIBC_BUILD)/crt0.o \
-                              $(LIBC_BUILD)/libciel.a link.ld
+                              $(LIBC_BUILD)/libciel.a $(ROOT)/sdk/linker/x86.ld
 	$(LD) -m elf_i386 -nostdlib -z noexecstack --build-id=none \
-		-T link.ld -o $@ $(LIBC_BUILD)/crt0.o $< \
+		-T $(ROOT)/sdk/linker/x86.ld -o $@ $(LIBC_BUILD)/crt0.o $< \
 		$(LIBC_BUILD)/libciel.a
 
 $(STATIC_GUI_ELFS): $(BUILD)/gui/%.elf: $(BUILD)/%.o $(LIBC_BUILD)/crt0.o \
-                              $(LIBC_BUILD)/libciel.a link.ld
+                              $(LIBC_BUILD)/libciel.a $(ROOT)/sdk/linker/x86.ld
 	@mkdir -p $(BUILD)/gui
 	$(LD) -m elf_i386 -nostdlib -z noexecstack --build-id=none \
-		-T link.ld -o $@ $(LIBC_BUILD)/crt0.o $< \
+		-T $(ROOT)/sdk/linker/x86.ld -o $@ $(LIBC_BUILD)/crt0.o $< \
 		$(LIBC_BUILD)/libciel.a
 
 $(BUILD)/gui/image_viewer.elf: $(BUILD)/image_viewer.o \
     $(LIBC_BUILD)/crt0.o $(LIBC_BUILD)/libciel.a \
-    $(LIB_BUILD)/libcielbmp.so link.ld
+    $(LIB_BUILD)/libcielbmp.so $(ROOT)/sdk/linker/x86.ld
 	@mkdir -p $(BUILD)/gui
 	$(LD) -m elf_i386 -nostdlib -z noexecstack -z now --build-id=none \
-		--no-dynamic-linker --hash-style=sysv -T link.ld -o $@ \
+		--no-dynamic-linker --hash-style=sysv -T $(ROOT)/sdk/linker/x86.ld -o $@ \
 		$(LIBC_BUILD)/crt0.o $(BUILD)/image_viewer.o \
 		$(LIBC_BUILD)/libciel.a -L$(LIB_BUILD) -lcielbmp
 
 $(BUILD)/gui/media_player.elf: $(BUILD)/media_player.o \
     $(LIBC_BUILD)/crt0.o $(LIBC_BUILD)/libciel.a \
-    $(LIB_BUILD)/libcielwav.so link.ld
+    $(LIB_BUILD)/libcielwav.so $(ROOT)/sdk/linker/x86.ld
 	@mkdir -p $(BUILD)/gui
 	$(LD) -m elf_i386 -nostdlib -z noexecstack -z now --build-id=none \
-		--no-dynamic-linker --hash-style=sysv -T link.ld -o $@ \
+		--no-dynamic-linker --hash-style=sysv -T $(ROOT)/sdk/linker/x86.ld -o $@ \
 		$(LIBC_BUILD)/crt0.o $(BUILD)/media_player.o \
 		$(LIBC_BUILD)/libciel.a -L$(LIB_BUILD) -lcielwav
 
 $(BUILD)/chainprobe.elf: $(BUILD)/chainprobe.o $(LIBC_BUILD)/crt0.o \
-    $(LIBC_BUILD)/libciel.a $(LIB_BUILD)/libcielchain.so link.ld Makefile
+    $(LIBC_BUILD)/libciel.a $(LIB_BUILD)/libcielchain.so $(ROOT)/sdk/linker/x86.ld Makefile
 	$(LD) -m elf_i386 -nostdlib -z noexecstack -z now --build-id=none \
 		--no-dynamic-linker --hash-style=gnu -rpath-link $(LIB_BUILD) \
-		-T link.ld -o $@ \
+		-T $(ROOT)/sdk/linker/x86.ld -o $@ \
 		$(LIBC_BUILD)/crt0.o $(BUILD)/chainprobe.o \
 		$(LIBC_BUILD)/libciel.a -L$(LIB_BUILD) -lcielchain
 
 $(BUILD)/versionprobe.elf: $(BUILD)/versionprobe.o $(LIBC_BUILD)/crt0.o \
-    $(LIBC_BUILD)/libciel.a $(LIB_BUILD)/libcielversioned.so link.ld Makefile
+    $(LIBC_BUILD)/libciel.a $(LIB_BUILD)/libcielversioned.so $(ROOT)/sdk/linker/x86.ld Makefile
 	$(LD) -m elf_i386 -nostdlib -z noexecstack -z now --build-id=none \
 		--no-dynamic-linker --hash-style=gnu -rpath-link $(LIB_BUILD) \
-		-T link.ld -o $@ \
+		-T $(ROOT)/sdk/linker/x86.ld -o $@ \
 		$(LIBC_BUILD)/crt0.o $(BUILD)/versionprobe.o \
 		$(LIBC_BUILD)/libciel.a -L$(LIB_BUILD) -lcielversioned
 

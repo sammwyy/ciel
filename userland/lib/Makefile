@@ -5,7 +5,7 @@ BUILD := $(ROOT)/build/userland/lib
 CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
           -fno-stack-protector -fPIC -fno-asynchronous-unwind-tables \
           -mno-sse -mno-sse2 -Wall -Wextra -Iinclude \
-          -I$(ROOT)/kernel/include/uapi
+          -I$(ROOT)/sdk/include/uapi
 LIBS := $(BUILD)/libcielbmp.so $(BUILD)/libcielwav.so \
         $(BUILD)/libcielstate.so $(BUILD)/libcielchain.so \
         $(BUILD)/libcieltls.so $(BUILD)/libcielrt.so \

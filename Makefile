@@ -38,7 +38,7 @@ CC        := gcc
 LD        := ld
 OBJCOPY   := objcopy
 
-INCLUDES := -Ikernel/include -Iboot/common/include -Isystem/shell/include -Idesktop/include
+INCLUDES := -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include -Idesktop/include
 
 # Freestanding 32-bit code: no libc, no SSE/MMX,
 # no PIC, and no stack protector.  -mgeneral-regs-only keeps the compiler
@@ -49,7 +49,7 @@ CFLAGS := -m32 -std=gnu11 -O2 -g \
           -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mgeneral-regs-only \
           -Wall -Wextra -Wno-unused-parameter -Wno-address-of-packed-member \
           $(INCLUDES)
-ASFLAGS := -m32 -g -Ikernel/include -Iboot/common/include -Isystem/shell/include
+ASFLAGS := -m32 -g -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include
 LDFLAGS := -m elf_i386 -T kernel/arch/$(ARCH)/linker.ld -nostdlib -z noexecstack \
            --build-id=none -Map=$(MAP)
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
@@ -95,7 +95,7 @@ HOST_SAN := $(shell echo 'int main(void){return 0;}' | \
               $(CC) -fsanitize=address,undefined -x c - -o /dev/null \
               >/dev/null 2>&1 && echo -fsanitize=address,undefined)
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
-               -DCIEL_HOST=1 -Ikernel/include -Iboot/common/include -Isystem/shell/include \
+               -DCIEL_HOST=1 -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include \
                $(addprefix -I,$(addsuffix /include,$(HOST_CODECS))) \
                -Itests/host -I$(BUILD)/generated $(HOST_SAN)
 
