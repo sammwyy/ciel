@@ -144,9 +144,11 @@ alpha edges. `widget_icon()` maps the legacy `icon_t` handles to names;
 link a copy of the atlas: `ciel_canvas_icon()` fetches the pixels through
 `CIEL_SYS_ICON` and keeps a 16 KiB per-process cache.
 
-The current File Explorer opens the user's home directory, browses other
-directories, previews text and launches
-Image Viewer for BMP, PNG, JPEG and WebP and Media Player for WAV and Ogg.
+File Explorer opens the user's home directory. Right-click a document for
+**Open with...** (Ctrl+O), then choose **Open once** or **Always use**.
+To change or reset choices, open **Settings > Defaults** (Ctrl+D in Settings).
+Try `open /system/docs/README.txt` from Terminal. See the
+[matching and preference rules](docs/programs.md#documents-and-defaults).
 Image Viewer decodes uncompressed 24/32-bit BMP and, with the optional
 providers, PNG, JPEG and WebP in ring 3 (up to 320x192).
 `/apps/image_viewer.app/assets/demo.bmp` is a sample.
@@ -262,10 +264,10 @@ spends halted. Applications use `int 0x80` to open a window,
 submit bounded text-cell frames or tiled XRGB8888 surfaces, and block while
 awaiting keyboard/mouse/resize events. Terminal supports `ls`, `cd`, `pwd`,
 `cat`, `echo`, `touch`, `mkdir`,
-`rm`, `which`, `refresh`, `sync`, `run`, `clear` and `exit`. Installed manifests
+`rm`, `which`, `refresh`, `sync`, `run`, `open`, `clear` and `exit`. Installed manifests
 export `edit`, `view` and `play`. Explorer browses directories,
-previews text, opens `.bmp` in Image Viewer, `.wav` in Media Player and files
-in the editor with `E`. It now creates, renames, copies, moves and removes
+previews unassociated files and opens files in the preferred text editor
+with `E`. It creates, renames, copies, moves and removes
 writable entries through bounded userspace calls. The editor supports
 multiline selection, a shared text clipboard, bounded undo/redo and saving
 with `Ctrl+S`. These are new userspace implementations, not old

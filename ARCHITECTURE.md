@@ -197,6 +197,12 @@ can still stall this loop.
   desktop rebuilds menus and shortcuts on generation changes. Launch checks
   the manifest revision and re-resolves the target, not a cached node pointer.
   See [the manifest and resolution rules](docs/programs.md#manifest).
+- `kernel/fs/handlers.c` resolves session actions against that same catalog.
+  It reads small preferences and the system media signatures, not decoder
+  code or a second app registry. The chooser in libui pages through copied
+  results; the kernel rechecks the selected ID at use. Explicit app icons
+  target IDs; generic Files and Terminal actions target roles. Personal
+  handlers are never used to resolve kernel services, drivers or libraries.
 - `process_spawn()` receives a resolved file, a working directory and
   arguments. The bundle ancestor determines identity and library search;
   `argv[0]` cannot select either. A running process pins its bundle against
@@ -204,6 +210,13 @@ can still stall this loop.
   Non-root working directories are copied on demand. Explicit paths also
   run standalone ELF files from ramfs or a read-only volume. All entry
   points use the same ring-3 loader.
+- Single-instance lookup scans live graphical entries in the current
+  single-user process table by pinned bundle and app ID, before a window
+  need exist. No persistent PID index survives death or slot reuse.
+  `wm_focus` restores existing windows. One copied path per pending
+  activation is allocated on demand and delivered ahead of the ordinary
+  GUI ring so input overflow cannot evict it. Reactivation returns zero,
+  never a waitable PID. See [activation](docs/programs.md#activation).
 - The `legacy-native-apps` tag preserves the former fixed-slot apps and
   their function-pointer ABI. The current kernel reserves no app arena.
 - The trusted compositor offers one window handle per process, text-cell

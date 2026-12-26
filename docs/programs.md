@@ -34,7 +34,7 @@ For the global image, create `apps/<dir>/main.c` and `apps/<dir>/manifest`.
 in `/apps/<dir>.app`. Start with [About](../apps/about/main.c) for widgets
 or [Terminal](../apps/terminal/main.c) for text cells. For additional files,
 add build rules for their paths under `$(STAGE)/apps/<dir>.app/` and include
-the outputs in `RAMFS_FILES`, as for the media samples. Installing globally
+the outputs in `LIVE_FILES`, as for the media samples. Installing globally
 requires building the ISO or provisioning a distinct bundle under `apps/`
 on the offline data image. Ordinary clients cannot write `/apps`.
 
@@ -47,25 +47,34 @@ the standard ISO keeps them in RAM for this session.
 
 ## Manifest
 
-Example `notes.app/manifest` with a graphical entry and two names for a tool:
+The installed [Text Editor](../apps/editor/manifest) exports both an entry
+for the desktop and the command `edit`:
 
 ```ini
 [app]
-id=org.example.notes
-name=Notes
+id=org.ciel.editor
+name=Text Editor
 version=1.0.0
-summary=Write a short note
+summary=Edit plain text files
 
 [desktop]
 exec=main.elf
-category=Accessories
 icon=system:editor
+category=Accessories
 shortcut=1
+roles=text_editor
+single_instance=false
+
+[files]
+extensions=txt,md,log,conf,c,h
+mime=text/plain
 
 [commands]
-notes=main.elf
-format-notes=bin/format.elf
-fmt-notes=bin/format.elf
+edit=main.elf
+
+[requires]
+system=1.0
+architecture=x86
 ```
 
 Use exact `key=value` lines (LF or CRLF, at most 4096 bytes per manifest).
@@ -82,6 +91,13 @@ exclude the whole bundle.
   `category` defaults to Programs; `shortcut=1` requests a desktop icon.
   Use `system:<name>` from [the atlas](../desktop/icons.h) or a relative
   path to a square, uncompressed, bottom-up 24/32-bit BMP up to 64x64.
+  `roles` lists actions, not defaults. `single_instance` is `true` or
+  `false` (default). Neither key belongs on a CLI-only bundle.
+- `[files]` requires a desktop entry and at least one of `extensions` or
+  `mime`. The lists are independent. Use commas without whitespace, no
+  duplicates, empty items or wildcards. Each key is at most 63 bytes.
+  Roles, extensions and MIME types fold ASCII case. Extensions accept one
+  optional leading dot. MIME types use `type/subtype`.
 - `[commands]` maps names to executables. Names are case-sensitive, start
   with a letter or digit and may include `-`, `_`, `+` and dotted components.
   Every bundle must have a desktop entry, commands, or both.
@@ -89,6 +105,129 @@ exclude the whole bundle.
   backslashes or colons. Declared executables must be `.elf` files with
   supported ELF32 headers. Immutable targets defer the header probe until
   launch. The full loader checks segments at execution.
+- `[requires]` is optional. Omit `system` for no minimum, `architecture`
+  for any target. Supply at least one if the section is present. Compare
+  one to three unsigned decimal components numerically, padding with zero:
+  `1.10` is newer than `1.2`. The target must equal the build's `ARCH`
+  (`x86` today). Malformed declarations reject the manifest. Well-formed
+  incompatible entries retain their identity for diagnostics but are not
+  candidates or runnable commands. Selecting one reports the version or
+  architecture mismatch. The ELF loader still checks the actual binary.
+  Do not list shared objects here: `DT_NEEDED` resolution at launch reports
+  missing names, including transitive dependencies. Optional `dlopen`
+  providers are not startup dependencies.
+
+## Documents and defaults
+
+In Files, right-click a document and choose **Open with...**, or press
+Ctrl+O. Pick an app by name and ID. Enter opens once; Ctrl+Enter remembers
+the displayed extension or MIME type after a successful launch. Arrow keys
+navigate pages. Settings > Defaults (Ctrl+D in Settings) shows the effective
+app for five roles and lets you change or reset individual personal file
+associations, including stale ones. Reset removes the override, not the app.
+
+In Terminal, `open my notes.md` passes a single path, not shell source.
+`open --with org.ciel.editor my notes.md` selects a compatible app once.
+Quote paths with spaces in the VGA shell. It can resolve a request but
+cannot start a window: use `desktop` first. `open` does not run an ELF
+because of its suffix. Use `run ./tool.elf` or Files' **Run program**
+action for explicit execution. Opening a directory requests `file_manager`;
+Files itself navigates in place. Opening an installed graphical bundle
+targets its own ID. Inspect it in Files with Ctrl+Enter.
+
+The resolver uses up to 64 prefix bytes and the system's bounded
+`libraries.idx` signature records, without loading decoders. It checks
+`WAVE` as well as `RIFF`. A signature beats a conflicting known extension.
+Fallback maps txt/md/log/conf/c/h to `text/plain`, bmp/png/jpg/jpeg/webp
+to their image types, and wav/ogg to audio. Only the last suffix counts:
+`a.b.MD` and `.a.md` match `md`; `.profile`, `note.` and `README` have no
+suffix and require a recognized signature. Unknown suffixes can still
+match an explicit extension declaration. No MIME guessing from arbitrary
+bytes. An unassociated file can still be previewed in Files.
+
+The two optional configuration files, `~/.config/defaults.conf` and
+`/config/defaults.conf`, use stable IDs. Example:
+
+```ini
+[roles]
+text_editor=org.ciel.editor
+image_viewer=org.ciel.image_viewer
+media_player=org.ciel.media_player
+terminal=org.ciel.terminal
+file_manager=org.ciel.explorer
+
+[extensions]
+md=org.ciel.editor
+
+[mime]
+text/plain=org.ciel.editor
+```
+
+1. Check personal settings before global ones. In each scope try extension,
+   MIME, then a compatible role (text editor, image viewer or media player).
+   Look up role-only actions directly. A document requires a matching
+   extension **or** MIME declaration; a role alone is insufficient.
+   Global defaults select global installations only.
+2. Ignore unavailable, incompatible or no-longer-matching IDs. Try the
+   compatible factory role choices shown above, then a sole candidate.
+   With several unresolved choices, Files asks and Terminal lists IDs.
+   Enumeration is personal first, then global; category, name and ID order
+   each group. The first item is not an implicit default.
+3. After selection, report launch errors instead of trying another app.
+   These are user actions, not a mechanism for privileged service discovery.
+   Settings writes only personal keys, preserving unrelated lines. Each
+   file is limited to 8192 bytes. Changes apply immediately, persist with a
+   writable EXT2 profile, and last one session on ordinary Live boots.
+   Writes are not crash-atomic; use `sync` before removing storage.
+
+### libciel API
+
+- `ciel_open_file(path)`, `ciel_open_with(path, id)` and
+  `ciel_launch_default(role, argument)` use the same policy. Document paths
+  are normalized against the caller's CWD and passed as one absolute
+  `argv[1]`. `ciel_app_launch(id, argument)` remains explicit by identity.
+- `ciel_handler(kind, key, index, &item)` accepts `CIEL_DOCUMENT` (path),
+  `CIEL_ROLE`, `CIEL_EXTENSION` or `CIEL_MIME`. Enumerate from zero: 1
+  copies a `ciel_handler_t`, 0 ends enumeration. Use `CIEL_DEFAULT_HANDLER`
+  for the effective selection. `item.app` includes ID, name, scope and icon;
+  `item.kind` and `item.key` identify what to remember.
+- `ciel_preference(index, &item)` enumerates raw personal kind/key/ID
+  triples, including stale choices. `ciel_set_default(kind, key, id)` sets
+  a compatible choice or resets it with `NULL`; pass a role, extension or
+  MIME key, not a path. Returns zero on success. Results are copies, not
+  catalog references. Refresh choices on `CIEL_GUI_HANDLERS_CHANGED`;
+  the kernel revalidates even if the notification was missed.
+- Negative results include `CIEL_APP_UNSUPPORTED` (no association),
+  `CIEL_APP_AMBIGUOUS`, `CIEL_APP_NO_GUI`, `CIEL_APP_VERSION`,
+  `CIEL_APP_ARCH`, `CIEL_APP_ELF`, `CIEL_APP_DEPENDENCY` and
+  `CIEL_APP_FAILED`. Use `ciel_launch_message(result)` before another
+  launch to include the missing library name.
+
+### Activation
+
+Launch returns **a positive child PID**, **zero for reactivation**, or a
+negative error. Only wait for a positive PID. The entry's `single_instance`
+policy applies even to an executable path targeting that entry, not to
+different helper binaries. Settings, Task Manager, About and System
+Information opt in. Terminal and Text Editor allow multiple processes.
+
+With `single_instance=true`, declaring `[files]` commits the application
+to handling `CIEL_GUI_ACTIVATE`. The first document arrives via `argv`;
+later requests focus the window and leave one copied path with its owning
+process, even before the first window exists. Receive it once:
+
+```c
+if (event.type == CIEL_GUI_ACTIVATE) {
+    char path[CIEL_PATH_MAX];
+    if (!ciel_activation(path, sizeof(path)))
+        offer_document(path); /* prompt before replacing unsaved work */
+}
+```
+
+An occupied slot or closing window returns `CIEL_APP_BUSY`. A single-instance
+tool without a file contract refuses document arguments (`CIEL_APP_REFUSED`).
+Acceptance means queued, not confirmation that decoding or editing succeeded.
+An app that cannot protect unsaved work should remain multi-instance.
 
 ## Resolution and process context
 
@@ -137,8 +276,8 @@ if (ciel_path(CIEL_APP_BUNDLE, "assets/start.txt", path, sizeof(path)) == 0) {
   installation scope, GUI availability and an icon key for `ciel_canvas_icon`.
   `ciel_app_launch(id, optional_argument)` starts the graphical entry.
 - `ciel_command_resolve(name, out, capacity)` queries external commands.
-  `ciel_spawn(name_or_path, argc, argv)` resolves and starts one; both
-  launch calls return a PID or `-1`. Use `ciel_wait` to collect a child.
+  `ciel_spawn(name_or_path, argc, argv)` resolves and starts one. See
+  [activation](#activation) before calling `ciel_wait`.
 
 ## Adapting to available memory
 

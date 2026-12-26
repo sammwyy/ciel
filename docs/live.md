@@ -103,6 +103,10 @@ policy. `make run` passes the chosen ISO to `tools/run.sh`.
 still builds the test variant alongside release. Inspect kernel symbols
 in the corresponding `ciel.elf` or `ciel-test.elf`, not the boot image.
 See [programs](programs.md#sdk-wrapper) for static and dynamic SDK usage.
+The minimal profile stages only BMP and WAV in the consumer manifests.
+[Application defaults](programs.md#documents-and-defaults) live on the
+same profile as user settings. They are volatile without persistent data;
+neither choice changes the factory manifests on the CD.
 
 ## Memory
 
@@ -141,7 +145,8 @@ dirty state. Without `CIEL_DEMAND_TEXT` the segment path remains usable.
 
 ## Measurements
 
-Single runs on QEMU i386 `pc`, 1 vCPU, 8 MiB, std VGA, IDE CD, e1000,
+Historical measurements before the file-association changes. Single runs
+on QEMU i386 `pc`, 1 vCPU, 8 MiB, std VGA, IDE CD, e1000,
 AC97 with no host audio output, no USB disk. The earlier tree was
 `909e501`; desktop and peak counters were backported only to an isolated
 measurement copy. The desktop sample is immediately after initialization,
