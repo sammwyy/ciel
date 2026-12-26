@@ -1,13 +1,6 @@
 #include <ciel/api.h>
 #include <ciel/syscall.h>
-
-static int invoke(unsigned number, unsigned a, unsigned b, unsigned c)
-{
-    int result;
-    __asm__ volatile("int $0x80" : "=a"(result)
-                     : "a"(number), "b"(a), "c"(b), "d"(c) : "memory");
-    return result;
-}
+#include "invoke.h"
 
 static int invoke4(unsigned number, unsigned a, unsigned b, unsigned c,
                    unsigned d)

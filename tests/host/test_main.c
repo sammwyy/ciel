@@ -507,6 +507,58 @@ static fs_node_t *bundle(const char *path, const char *id, const char *exports)
     return file;
 }
 
+static void test_handlers(void)
+{
+    SUITE("document handlers, requirements and preference fallback");
+    fs_init();
+    const char *text = "[desktop]\nexec=main.elf\nroles=terminal,text_editor\n"
+                       "[files]\nextensions=.TXT,md\nmime=text/plain\n";
+    bundle("/apps/one.app", "test.one", text);
+    bundle(CIEL_DEFAULT_HOME "/.apps/two.app", "test.two", text);
+    bundle("/apps/new.app", "test.future", "[desktop]\nexec=main.elf\n"
+           "[files]\nextensions=txt\n[commands]\nfuture=main.elf\n[requires]\nsystem=1.10\n");
+    bundle("/apps/arch.app", "test.arch", "[commands]\nother=main.elf\n[requires]\narchitecture=arm");
+    bundle("/apps/bad.app", "test.bad", "[commands]\nbad=main.elf\n[files]\nextensions=txt");
+    CHECK(catalog_refresh());
+    CHECK(!catalog_find("test.bad"));
+    CHECK(catalog_find("test.future")->compatibility == CIEL_APP_VERSION &&
+          !catalog_desktop(catalog_find("test.future")) && !command_resolve(fs_root(), "future"));
+    CHECK(!command_resolve(fs_root(), "other") &&
+          !command_resolve(fs_root(), "/apps/arch.app/main.elf"));
+    const char *doc = "/tmp/one two.v2.TxT";
+    CHECK(fs_touch(fs_root(), doc, NULL) == FS_OK);
+    ciel_handler_t h;
+    CHECK(handler_query(CIEL_DOCUMENT, doc, CIEL_DEFAULT_HANDLER, NULL, &h) == CIEL_APP_AMBIGUOUS);
+    CHECK(handler_query(CIEL_DOCUMENT, doc, 0, "test.two", &h) == 1 &&
+          !strcmp(h.key, "txt") && h.kind == CIEL_EXTENSION);
+    CHECK(handler_query(CIEL_DOCUMENT, doc, CIEL_DEFAULT_HANDLER, NULL, &h) == CIEL_APP_AMBIGUOUS);
+    const char *defaults = "[extensions]\ntxt=test.one\n";
+    CHECK(fs_write_path(fs_root(), "/config/defaults.conf", defaults, strlen(defaults), false) == FS_OK);
+    const char *user = CIEL_DEFAULT_HOME "/.config/defaults.conf";
+    const char *other = "[custom]\nkeep=1\n";
+    CHECK(fs_write_path(fs_root(), user, other, strlen(other), false) == FS_OK);
+    CHECK(handler_set(CIEL_ROLE, "text_editor", "test.two") == 0);
+    CHECK(handler_query(CIEL_DOCUMENT, doc, CIEL_DEFAULT_HANDLER, NULL, &h) == 1 &&
+          !strcmp(h.app.id, "test.two"));
+    CHECK(handler_set(CIEL_MIME, "text/plain", "test.one") == 0);
+    CHECK(handler_query(CIEL_DOCUMENT, doc, CIEL_DEFAULT_HANDLER, NULL, &h) == 1 &&
+          !strcmp(h.app.id, "test.one"));
+    CHECK(handler_set(CIEL_EXTENSION, ".Txt", "test.two") == 0);
+    CHECK(handler_query(CIEL_DOCUMENT, doc, CIEL_DEFAULT_HANDLER, NULL, &h) == 1 &&
+          !strcmp(h.app.id, "test.two"));
+    CHECK(handler_set(CIEL_MIME, "text/plain", NULL) == 0);
+    CHECK(fs_remove(fs_root(), CIEL_DEFAULT_HOME "/.apps/two.app", true) == FS_OK);
+    CHECK(catalog_refresh());
+    CHECK(handler_query(CIEL_DOCUMENT, doc, CIEL_DEFAULT_HANDLER, NULL, &h) == 1 &&
+          !strcmp(h.app.id, "test.one"));
+    fs_node_t *file;
+    CHECK(!fs_resolve(fs_root(), user, &file) && !memcmp(fs_data(file), other, strlen(other)));
+    CHECK(!fs_resolve(fs_root(), "/config/defaults.conf", &file) &&
+          file->size == strlen(defaults) && !memcmp(fs_data(file), defaults, file->size));
+    fs_shutdown();
+    CHECK(catalog_refresh());
+}
+
 static void test_catalog(void)
 {
     SUITE("bundle validation, identity and command resolution");
@@ -1074,6 +1126,7 @@ int main(void)
     test_lazy_io();
     test_tar_memory();
     test_catalog();
+    test_handlers();
     test_parser();
     test_commands();
     test_shared_state();

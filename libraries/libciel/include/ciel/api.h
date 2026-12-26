@@ -28,7 +28,17 @@ int ciel_path(unsigned kind, const char *relative, char *out, unsigned capacity)
 int ciel_path_join(const char *base, const char *path, char *out, unsigned capacity);
 int ciel_app_info(const char *id_or_bundle, ciel_app_info_t *info);
 int ciel_app_refresh(void);
+/* Launch: child PID > 0, reactivated = 0 (do not wait), error < 0. */
 int ciel_app_launch(const char *id, const char *argument);
+int ciel_open_file(const char *path);
+int ciel_open_with(const char *path, const char *id);
+int ciel_launch_default(const char *role, const char *argument);
+int ciel_activation(char *path, unsigned capacity);
+const char *ciel_launch_message(int result);
+/* Enumerate from zero or query CIEL_DEFAULT_HANDLER. 1 = item, 0 = end. */
+int ciel_handler(unsigned kind, const char *key, unsigned index, ciel_handler_t *out);
+int ciel_preference(unsigned index, ciel_handler_t *out);
+int ciel_set_default(unsigned kind, const char *key, const char *id_or_null);
 int ciel_command_resolve(const char *command, char *out, unsigned capacity);
 /* Accepts a command name or an explicit executable path. */
 int ciel_spawn(const char *path, unsigned argc, const char *const argv[]);

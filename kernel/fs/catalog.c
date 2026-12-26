@@ -479,12 +479,23 @@ static fs_node_t *standalone(fs_node_t *dir, const char *name)
 
 fs_node_t *command_resolve(fs_node_t *cwd, const char *name)
 {
+    int error;
+    return command_lookup(cwd, name, &error);
+}
+
+fs_node_t *command_lookup(fs_node_t *cwd, const char *name, int *error)
+{
+    *error = CIEL_APP_INVALID;
     if (!name || !*name || strlen(name) >= FS_PATH_MAX)
         return NULL;
     if (strchr(name, '/')) {
         fs_node_t *file = standalone(cwd, name);
         const app_entry_t *owner = file ? catalog_owner(file) : NULL;
-        return owner && owner->compatibility ? NULL : file;
+        if (owner && owner->compatibility) {
+            *error = owner->compatibility;
+            return NULL;
+        }
+        return file;
     }
     if (!token(name, false))
         return NULL;
@@ -501,15 +512,19 @@ fs_node_t *command_resolve(fs_node_t *cwd, const char *name)
     const char *path = NULL;
     for (size_t i = 0; i < count; i++) {
         const app_entry_t *app = &entries[i];
-        if (app->compatibility)
-            continue;
-        for (app_command_t *c = app->commands; c; c = c->next)
-            if (!strcmp(c->name, name) &&
-                (!best || app->personal > best->personal ||
-                 (app->personal == best->personal && strcmp(app->id, best->id) < 0))) {
+        for (app_command_t *c = app->commands; c; c = c->next) {
+            if (strcmp(c->name, name))
+                continue;
+            if (app->compatibility) {
+                *error = app->compatibility;
+                continue;
+            }
+            if (!best || app->personal > best->personal ||
+                (app->personal == best->personal && strcmp(app->id, best->id) < 0)) {
                 best = app;
                 path = c->exec;
             }
+        }
     }
     return executable(installed(best), path);
 }

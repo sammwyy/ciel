@@ -58,6 +58,8 @@ typedef struct {
     uint32_t cpu_ticks;
     char executable[FS_NAME_MAX], app_id[FS_NAME_MAX];
     fs_node_t *bundle;
+    bool graphical_entry, activation_notified;
+    char *activation;
     char *cwd;
 } process_t;
 
@@ -399,19 +401,22 @@ int process_chdir(const char *path)
     return 0;
 }
 
-fs_node_t *process_command(const char *name)
+fs_node_t *process_command(const char *name, int *error)
 {
+    *error = CIEL_APP_INVALID;
     fs_node_t *cwd = NULL;
     if (fs_resolve(fs_root(), process_cwd(), &cwd) != FS_OK && name &&
         *name != '/' && strchr(name, '/'))
         return NULL;
-    return command_resolve(cwd ? cwd : fs_root(), name);
+    return command_lookup(cwd ? cwd : fs_root(), name, error);
 }
 
 bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX])
 {
-    if (kind == CIEL_COMMAND_PATH)
-        return fs_path(process_command(relative), out, FS_PATH_MAX) != 0;
+    if (kind == CIEL_COMMAND_PATH) {
+        int error;
+        return fs_path(process_command(relative, &error), out, FS_PATH_MAX) != 0;
+    }
     if (kind == CIEL_PATH_CWD) {
         path_join(process_cwd(), relative, out, FS_PATH_MAX);
         return *out != 0;
@@ -628,6 +633,8 @@ static void release_process(process_t *p)
         p->code.file = NULL;
     }
     kfree(p->cwd);
+    kfree(p->activation);
+    p->activation = NULL;
     kfree(p->fpu);
     p->fpu = NULL;
     if (p->libraries) {
@@ -668,8 +675,15 @@ static void complete_process(process_t *p)
     desktop_user_window_child_exit(p->parent_pid, p->pid, p->status);
 }
 
+static char shell_missing[FS_NAME_MAX];
+
+const char *process_missing(void)
+{
+    return running ? running->libraries->child_missing : shell_missing;
+}
+
 static int spawn_image(fs_node_t *file, const char *cwd, int argc,
-                       const char *const argv[])
+                       const char *const argv[], const app_entry_t *app, bool graphical)
 {
     process_t *parent = running;
     process_t *p = NULL;
@@ -705,7 +719,7 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
         return -1;
     }
     strlcpy(p->executable, file->name, sizeof(p->executable));
-    const app_entry_t *app = catalog_owner(file);
+    p->graphical_entry = graphical;
     if (app) {
         strlcpy(p->app_id, app->id, sizeof(p->app_id));
         if (fs_resolve(fs_root(), app->bundle, &p->bundle)) {
@@ -732,11 +746,15 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
     bool interrupts = irq_save();
     user_space_activate(&p->space);
     void *entry = NULL;
+    char *missing = parent ? parent->libraries->child_missing : shell_missing;
+    *missing = 0;
+    p->libraries->missing_out = missing;
     elf_program_t program;
     bool loaded = elf_user_load(file, &program, &p->code, map_image_page, &p->space,
                                 protect_image_page, &entry);
     if (loaded)
         loaded = dynlink_load(&program, sizeof(program), &p->space, p->libraries);
+    p->libraries->missing_out = NULL;
     if (loaded)
         loaded = prepare_user_stack(argc, argv, &p->user_sp);
     if (parent)
@@ -746,7 +764,7 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
     irq_restore(interrupts);
     if (!loaded) {
         release_process(p);
-        return -1;
+        return *missing ? CIEL_APP_DEPENDENCY : -1;
     }
     p->entry = (uintptr_t)entry;
     p->parent_pid = parent ? parent->pid : 0;
@@ -759,18 +777,124 @@ static int spawn_image(fs_node_t *file, const char *cwd, int argc,
     return (int)p->pid;
 }
 
+/* A single pending document belongs to the process, not the lossy mouse
+ * queue. A second sender gets BUSY until the owner consumes the first. */
+bool process_activation_event(uint32_t pid)
+{
+    if (!running || running->pid != pid || !running->activation || running->activation_notified)
+        return false;
+    running->activation_notified = true;
+    return true;
+}
+
+int process_activation(char *out, unsigned capacity)
+{
+    if (!running->activation || !running->activation_notified ||
+        strlen(running->activation) >= capacity)
+        return -1;
+    strcpy(out, running->activation);
+    kfree(running->activation);
+    running->activation = NULL;
+    return 0;
+}
+
+static int reactivate(process_t *p, const app_entry_t *app, const char *cwd,
+                      int argc, const char *const argv[])
+{
+    char *pending = NULL;
+    if (argc > 1) {
+        if (argc != 2 || (!app->extensions && !app->mime) || !argv[1] || !*argv[1])
+            return CIEL_APP_UNSUPPORTED;
+        if (p->activation)
+            return CIEL_APP_BUSY;
+        char path[FS_PATH_MAX];
+        path_join(cwd, argv[1], path, sizeof(path));
+        if (!*path || !(pending = kstrdup(path)))
+            return CIEL_APP_FAILED;
+    }
+    if (!desktop_activate(p->pid)) {
+        kfree(pending);
+        return CIEL_APP_BUSY;
+    }
+    if (pending) {
+        p->activation = pending;
+        p->activation_notified = false;
+        process_gui_wake(p->pid);
+    }
+    return CIEL_APP_ACTIVATED;
+}
+
 int process_spawn(fs_node_t *file, const char *cwd, int argc, const char *const argv[])
 {
     if (!file || file->type != FS_FILE || !fs_size(file) ||
         argc < 1 || argc > 16 || !argv || thread_current() ||
         lapic_id() != smp_bsp_apic_id())
         return -1;
+    const app_entry_t *app = catalog_owner(file);
+    if (app && app->compatibility)
+        return app->compatibility;
+    bool graphical = app && app->single_instance && catalog_desktop(app) == file;
+    if (graphical) {
+        if (argc > 1 && (argc != 2 || (!app->extensions && !app->mime)))
+            return CIEL_APP_UNSUPPORTED;
+        fs_node_t *bundle;
+        if (fs_resolve(fs_root(), app->bundle, &bundle))
+            return CIEL_APP_FAILED;
+        /* The BSP owns the only login session and publishes READY before
+         * returning a PID. Never use a remembered PID or a CLI helper. */
+        for (unsigned i = 0; i < PROCESS_MAX; i++) {
+            process_t *p = &processes[i];
+            if (p->state != PROCESS_UNUSED && p->state != PROCESS_EXITED &&
+                p->graphical_entry && p->bundle == bundle && !strcmp(p->app_id, app->id))
+                return reactivate(p, app, cwd, argc, argv);
+        }
+    }
     fs_hold(file);
     file->pins++;
-    int pid = spawn_image(file, cwd, argc, argv);
+    int pid = spawn_image(file, cwd, argc, argv, app, graphical);
     file->pins--;
     fs_drop(file);
     return pid;
+}
+
+int process_launch(const char *id, const char *cwd, const char *argument)
+{
+    const app_entry_t *app = catalog_find(id);
+    if (!app || !app->exec)
+        return CIEL_APP_INVALID;
+    if (app->compatibility)
+        return app->compatibility;
+    if (!desktop_available())
+        return CIEL_APP_NO_GUI;
+    const char *argv[] = { app->id, argument };
+    int result = process_spawn(catalog_desktop(app), cwd, argument ? 2 : 1, argv);
+    return result == -1 ? CIEL_APP_FAILED : result;
+}
+
+int process_open(const char *cwd, unsigned kind, const char *key,
+                 const char *id, const char *argument)
+{
+    char path[FS_PATH_MAX];
+    if (kind == CIEL_DOCUMENT) {
+        if (!key || !*key || argument)
+            return CIEL_APP_INVALID;
+        path_join(cwd, key, path, sizeof(path));
+        if (!*path)
+            return CIEL_APP_INVALID;
+        argument = key = path;
+        fs_node_t *dir;
+        if (!id && !fs_resolve(fs_root(), path, &dir) && dir->type == FS_DIR) {
+            const app_entry_t *app = catalog_owner(dir);
+            if (app && app->exec && !strcmp(app->bundle, path))
+                return process_launch(app->id, cwd, NULL);
+        }
+    } else if (kind != CIEL_ROLE)
+        return CIEL_APP_INVALID;
+    ciel_handler_t handler;
+    int result = handler_query(kind, key, CIEL_DEFAULT_HANDLER, id, &handler);
+    if (result != 1)
+        return result;
+    return process_launch(handler.app.id, cwd, argument);
 }
 
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)

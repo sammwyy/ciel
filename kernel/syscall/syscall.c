@@ -95,13 +95,46 @@ static int app_info(const regs_t *frame)
     } else if (!(app = catalog_find(key))) {
         return -1;
     }
-    ciel_app_info_t info = { .personal = app->personal, .graphical = app->exec != NULL };
-    strlcpy(info.id, app->id, sizeof(info.id));
-    strlcpy(info.name, app->name, sizeof(info.name));
-    strlcpy(info.version, app->version, sizeof(info.version));
-    strlcpy(info.icon, app->icon_name, sizeof(info.icon));
+    ciel_app_info_t info;
+    catalog_info(app, &info);
     memcpy((void *)frame->edx, &info, sizeof(info));
     return 0;
+}
+
+static int handler_request(const regs_t *frame)
+{
+    ciel_handler_request_t r;
+    if (!process_user_buffer(frame->ecx, sizeof(r), false))
+        return CIEL_APP_INVALID;
+    memcpy(&r, (const void *)frame->ecx, sizeof(r));
+    char key[FS_PATH_MAX], id[FS_NAME_MAX], argument[FS_PATH_MAX];
+    if ((r.key && !copy_string((uintptr_t)r.key, key, sizeof(key))) ||
+        (r.id && !copy_user_symbol((uintptr_t)r.id, id)) ||
+        (r.argument && !copy_string((uintptr_t)r.argument, argument, sizeof(argument))))
+        return CIEL_APP_INVALID;
+    if (frame->ebx != CIEL_HANDLER_LIST && (!r.key || !*key))
+        return CIEL_APP_INVALID;
+    if (frame->ebx == CIEL_HANDLER_OPEN)
+        return process_open(process_cwd(), r.kind, key, r.id ? id : NULL,
+                            r.argument ? argument : NULL);
+    if (frame->ebx == CIEL_HANDLER_SET)
+        return handler_set(r.kind, key, r.id ? id : NULL);
+    ciel_handler_t out;
+    if (!process_user_buffer(frame->edx, sizeof(out), true))
+        return CIEL_APP_INVALID;
+    int result;
+    if (frame->ebx == CIEL_HANDLER_LIST)
+        result = handler_list(r.index, &out);
+    else if (frame->ebx == CIEL_HANDLER_QUERY) {
+        if (r.kind == CIEL_DOCUMENT && !process_location(CIEL_PATH_CWD, key, argument))
+            return CIEL_APP_INVALID;
+        result = handler_query(r.kind, r.kind == CIEL_DOCUMENT ? argument : key,
+                               r.index, NULL, &out);
+    } else
+        return CIEL_APP_INVALID;
+    if (result == 1)
+        memcpy((void *)frame->edx, &out, sizeof(out));
+    return result;
 }
 
 static int spawn_user_process(const regs_t *frame)
@@ -128,9 +161,12 @@ static int spawn_user_process(const regs_t *frame)
         used += strlen(argv[i]) + 1;
     }
 
-    fs_node_t *file = frame->eax == CIEL_SYS_APP_LAUNCH ?
-        catalog_desktop(catalog_find(path)) : process_command(path);
-    return process_spawn(file, process_cwd(), frame->edx, argv);
+    if (frame->eax == CIEL_SYS_APP_LAUNCH)
+        return frame->edx > 2 ? -1 : process_launch(path, process_cwd(),
+                                                     frame->edx == 2 ? argv[1] : NULL);
+    int error;
+    fs_node_t *file = process_command(path, &error);
+    return file ? process_spawn(file, process_cwd(), frame->edx, argv) : error;
 }
 
 static int stat_user_path(const regs_t *frame)
@@ -160,6 +196,21 @@ void syscall_dispatch(regs_t *frame)
     }
 
     switch (frame->eax) {
+    case CIEL_SYS_HANDLER:
+        frame->eax = handler_request(frame);
+        return;
+    case CIEL_SYS_MISSING_LIBRARY:
+        if (!*process_missing() || !process_user_buffer(frame->ebx, FS_NAME_MAX, true)) {
+            frame->eax = -1;
+            return;
+        }
+        strcpy((char *)frame->ebx, process_missing());
+        frame->eax = 0;
+        return;
+    case CIEL_SYS_ACTIVATION:
+        frame->eax = frame->ecx <= FS_PATH_MAX && process_user_buffer(frame->ebx, frame->ecx, true) ?
+                     process_activation((char *)frame->ebx, frame->ecx) : -1;
+        return;
     case CIEL_SYS_CHDIR: {
         char path[FS_PATH_MAX];
         frame->eax = copy_user_name(frame->ebx, frame->ecx, path) ?

@@ -27,6 +27,7 @@
 #define CIEL_GUI_OUTPUT 5u
 #define CIEL_GUI_CHILD_EXIT 6u
 #define CIEL_GUI_TIMER  7u
+#define CIEL_GUI_ACTIVATE 8u
 
 #define CIEL_KEY_BACKSPACE 8u
 #define CIEL_KEY_TAB 9u
@@ -49,6 +50,7 @@
 /* MOUSE: code=pressed, mods low byte=held, next byte=released;
  * ch is the signed wheel delta. Movement is sent only during a drag. */
 #define CIEL_GUI_MOUSE_LEFT 1u
+#define CIEL_GUI_MOUSE_RIGHT 2u
 
 typedef struct {
     uint32_t type;

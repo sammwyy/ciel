@@ -228,6 +228,9 @@ def main():
         if args.probes:
             for probe in ("gui_security", "surfaceprobe", "stream"):
                 vm.run_program(probe)
+            start = len(vm.serial())
+            vm.line("run /tests/activation.elf")
+            assert vm.wait_for_serial("ring 3 exit status 29\n", start=start), vm.serial()[start:]
 
         start = len(vm.serial())
         vm.line("play")

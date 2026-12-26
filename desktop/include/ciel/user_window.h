@@ -6,6 +6,8 @@
 
 /* Trusted compositor service. Handles are scoped to the caller's PID. */
 void desktop_user_window_init(void);
+bool desktop_available(void);
+bool desktop_activate(uint32_t pid);
 struct window;
 /* PID owning a userspace window, or 0 for a kernel-side window. */
 uint32_t desktop_user_window_pid(const struct window *window);

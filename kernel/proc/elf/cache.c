@@ -335,6 +335,8 @@ int library_slot(const char *name, const dynlink_state_t *state)
     if (!file || file->type != FS_FILE || strcmp(file->name, name) ||
         !storage_online(file->vnode.mount)) {
         klog("[ld  ] missing %s\n", name);
+        if (state->missing_out)
+            strlcpy(state->missing_out, name, FS_NAME_MAX);
         return -1;
     }
     bool full = true;

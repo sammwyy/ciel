@@ -184,6 +184,23 @@ void desktop_user_window_init(void)
     available = true;
 }
 
+bool desktop_available(void)
+{
+    return available;
+}
+
+bool desktop_activate(uint32_t pid)
+{
+    gui_client_t *client = client_for(pid);
+    if (!client)
+        return true; /* Spawned but still creating the first window. */
+    if (!client->window)
+        return false;
+    client->window->desktop_hidden = false;
+    wm_focus(client->window);
+    return true;
+}
+
 int desktop_user_window_open(uint32_t pid, const char *title, int width, int height)
 {
     if (!available || !pid || client_for(pid) ||
@@ -237,6 +254,10 @@ int desktop_user_window_next(uint32_t pid, int handle, ciel_gui_event_t *event)
     gui_client_t *client = client_for(pid);
     if (handle != 1 || !client)
         return -1;
+    if (process_activation_event(pid)) {
+        *event = (ciel_gui_event_t){ .type = CIEL_GUI_ACTIVATE };
+        return 1;
+    }
     if (client->head == client->tail)
         return 0;
     *event = client->events[client->head];

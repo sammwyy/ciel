@@ -1,14 +1,9 @@
 #ifndef CIEL_MEDIA_H
 #define CIEL_MEDIA_H
-#include <stdint.h>
+#include <ciel/formats.h>
 
 enum { CIEL_IMAGE = 1, CIEL_AUDIO = 2, CIEL_DECODE = 1, CIEL_ENCODE = 2 };
 typedef int (*media_read_fn)(void *, void *, unsigned);
-typedef struct {
-    uint8_t version, family, abi, capabilities, offset, length;
-    char format[12], mime[24], soname[64];
-    uint8_t signature[8];
-} ciel_format_t;
 typedef struct {
     media_read_fn read;
     void *context;

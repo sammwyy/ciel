@@ -31,9 +31,15 @@ typedef struct {
 
 int process_spawn(fs_node_t *file, const char *cwd, int argc,
                   const char *const argv[]);
+int process_launch(const char *id, const char *cwd, const char *argument);
+int process_open(const char *cwd, unsigned kind, const char *key,
+                 const char *id, const char *argument);
+bool process_activation_event(uint32_t pid);
+int process_activation(char *out, unsigned capacity);
+const char *process_missing(void);
 const char *process_cwd(void);
 int process_chdir(const char *path);
-fs_node_t *process_command(const char *name);
+fs_node_t *process_command(const char *name, int *error);
 uint32_t process_current_pid(void);
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame);
 void process_schedule(void);

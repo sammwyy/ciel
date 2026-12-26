@@ -17,6 +17,8 @@ typedef struct {
 
 typedef struct {
     fs_node_t *private_lib;
+    char *missing_out; /* Optional launch diagnostic, never set for dlopen. */
+    char child_missing[FS_NAME_MAX];
     unsigned required_origin;
     uint32_t mask;
     uint32_t needed_roots;

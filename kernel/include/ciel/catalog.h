@@ -30,8 +30,14 @@ fs_node_t *catalog_desktop(const app_entry_t *app);
 bool catalog_available(const app_entry_t *app);
 bool association_key(unsigned kind, char *key);
 bool association_contains(const char *list, const char *key);
+int handler_query(unsigned kind, const char *key, unsigned index,
+                  const char *explicit_id, ciel_handler_t *out);
+int handler_set(unsigned kind, const char *key, const char *id);
+int handler_list(unsigned index, ciel_handler_t *out);
+void catalog_info(const app_entry_t *app, ciel_app_info_t *info);
 const fs_node_t *catalog_icon(const char *id);
 fs_node_t *command_resolve(fs_node_t *cwd, const char *command);
+fs_node_t *command_lookup(fs_node_t *cwd, const char *command, int *error);
 const char *known_path(unsigned kind);
 
 #endif

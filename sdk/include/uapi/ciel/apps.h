@@ -9,10 +9,28 @@ enum {
     CIEL_APP_INVALID = -1, CIEL_APP_UNSUPPORTED = -2, CIEL_APP_AMBIGUOUS = -3,
     CIEL_APP_ARCH = -4, CIEL_APP_VERSION = -5, CIEL_APP_NO_GUI = -6,
     CIEL_APP_FAILED = -7, CIEL_APP_BUSY = -8, CIEL_APP_IO = -9,
-    CIEL_APP_ACTIVATED = 0
+    CIEL_APP_DEPENDENCY = -10, CIEL_APP_ACTIVATED = 0
 };
 
 enum { CIEL_ROLE = 1, CIEL_EXTENSION, CIEL_MIME, CIEL_DOCUMENT };
+#define CIEL_DEFAULT_HANDLER (~0u)
+enum { CIEL_HANDLER_QUERY, CIEL_HANDLER_SET, CIEL_HANDLER_LIST, CIEL_HANDLER_OPEN };
+
+static inline const char *ciel_launch_error(int status)
+{
+    switch (status) {
+    case CIEL_APP_ARCH: return "Unsupported CPU architecture";
+    case CIEL_APP_VERSION: return "Requires a newer version of Ciel";
+    case CIEL_APP_NO_GUI: return "Requires the graphical desktop";
+    case CIEL_APP_AMBIGUOUS: return "Choose an application";
+    case CIEL_APP_UNSUPPORTED: return "No compatible application";
+    case CIEL_APP_IO: return "Cannot access file or preferences";
+    case CIEL_APP_DEPENDENCY: return "Missing shared library";
+    case CIEL_APP_BUSY: return "Application is busy or closing";
+    case CIEL_APP_FAILED: return "Cannot launch: check memory, access and libraries";
+    default: return "Invalid request or application not installed";
+    }
+}
 
 enum {
     CIEL_PATH_HOME, CIEL_PATH_DESKTOP, CIEL_PATH_DOCUMENTS,
@@ -31,5 +49,17 @@ typedef struct {
     char version[32];
     unsigned graphical, personal;
 } ciel_app_info_t;
+
+typedef struct {
+    ciel_app_info_t app;
+    unsigned kind;
+    char key[CIEL_NAME_MAX];
+} ciel_handler_t;
+
+/* Only the request contains caller addresses, copied before dispatch. */
+typedef struct {
+    unsigned kind, index;
+    const char *key, *id, *argument;
+} ciel_handler_request_t;
 
 #endif
