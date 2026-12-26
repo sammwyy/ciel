@@ -364,11 +364,6 @@ bool fat16_import(block_device_t *device, fs_node_t *mountpoint)
         return false;
 
     fat16_volume_t volume = { .info = mountpoint->backend };
-    if (volume.info && (boot[38] == 0x28 || boot[38] == 0x29)) {
-        volume.info->serial = le32(boot + 39);
-        if (boot[38] == 0x29)
-            memcpy(volume.info->label, boot + 43, 11);
-    }
     volume.bytes_per_sector      = le16(boot + 11);
     volume.sectors_per_cluster   = boot[13];
     volume.reserved_sectors      = le16(boot + 14);
@@ -392,6 +387,8 @@ bool fat16_import(block_device_t *device, fs_node_t *mountpoint)
     volume.root_lba = volume.fat_lba +
                       (uint32_t)volume.fat_count * volume.sectors_per_fat;
     volume.data_lba = volume.root_lba + volume.root_sectors;
+    if (volume.data_lba >= volume.total_sectors)
+        return false;
     uint32_t data_sectors = volume.total_sectors - volume.data_lba;
     volume.cluster_count = data_sectors / volume.sectors_per_cluster;
 
@@ -399,5 +396,10 @@ bool fat16_import(block_device_t *device, fs_node_t *mountpoint)
     if (volume.cluster_count < 4085 || volume.cluster_count >= 65525)
         return false;
 
+    if (volume.info && (boot[38] == 0x28 || boot[38] == 0x29)) {
+        volume.info->serial = le32(boot + 39);
+        if (boot[38] == 0x29)
+            memcpy(volume.info->label, boot + 43, 11);
+    }
     return fat16_import_directory(device, &volume, mountpoint, 0, true, 0);
 }

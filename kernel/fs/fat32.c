@@ -321,11 +321,6 @@ bool fat32_import(block_device_t *device, fs_node_t *mountpoint)
         return false;
 
     fat32_volume_t volume = { .info = mountpoint->backend };
-    if (volume.info && (boot[66] == 0x28 || boot[66] == 0x29)) {
-        volume.info->serial = le32(boot + 67);
-        if (boot[66] == 0x29)
-            memcpy(volume.info->label, boot + 71, 11);
-    }
     uint16_t bytes_per_sector = le16(boot + 11);
     volume.sectors_per_cluster = boot[13];
     volume.reserved_sectors = le16(boot + 14);
@@ -351,6 +346,11 @@ bool fat32_import(block_device_t *device, fs_node_t *mountpoint)
                            volume.sectors_per_cluster;
     if (volume.cluster_count < 65525)
         return false;
+    if (volume.info && (boot[66] == 0x28 || boot[66] == 0x29)) {
+        volume.info->serial = le32(boot + 67);
+        if (boot[66] == 0x29)
+            memcpy(volume.info->label, boot + 71, 11);
+    }
     bool imported = import_directory(device, &volume, mountpoint,
                                      volume.root_cluster, 0);
     if (!imported)

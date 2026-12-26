@@ -28,6 +28,7 @@ extern NORETURN void arch_leave_user(int status);
 
 typedef struct {
     const uint8_t *data;
+    fs_node_t *mounted;
     uint8_t *owned;
     char *path;
     uint32_t flags;
@@ -413,11 +414,16 @@ int process_file_open(const char *path, uint32_t flags)
     fs_result_t result = fs_resolve(fs_root(), path, &node);
     if (result == FS_ERR_NOENT && (flags & CIEL_O_CREAT))
         result = fs_create(fs_root(), path, &node);
-    if (result != FS_OK || node->type != FS_FILE || node->backend ||
-        (!node->data && node->size))
+    if (result != FS_OK || node->type != FS_FILE ||
+        (!node->data && !node->read_at && node->size))
         return -1;
     process_file_t *file = &running->files[available];
-    if (writable) {
+    if (node->backend) {
+        /* Published volumes are immutable and live until shutdown. */
+        if (writable || !node->read_at || fs_writable(node))
+            return -1;
+        *file = (process_file_t){ .mounted = node, .size = node->size, .open = true };
+    } else if (writable) {
         if (!fs_writable(node))
             return -1;
         char *copy = kstrdup(path);
@@ -455,7 +461,7 @@ int process_file_read(int fd, void *buffer, size_t length)
         !running->files[fd].open)
         return -1;
     process_file_t *file = &running->files[fd];
-    fs_node_t *node = NULL;
+    fs_node_t *node = file->mounted;
     size_t size = file->size;
     if (file->path) {
         if ((file->flags & 3u) == CIEL_O_WRONLY ||

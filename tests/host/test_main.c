@@ -18,6 +18,7 @@
 #include <ciel/elf.h>
 #include <ciel/path.h>
 #include <ciel/sh.h>
+#include <ciel/storage.h>
 #include <ciel/tar.h>
 
 static int checks;
@@ -279,6 +280,65 @@ static void test_fs_mutation(void)
     CHECK_STR(dir->children->next->next->name, "zebra");
     CHECK(fs_child_count(dir) == 3);
 
+    fs_shutdown();
+}
+
+/* Each mock disk has one FAT16 partition. Read both *after* probing the
+ * second disk to catch dangling or reused partition contexts. */
+static bool read_disk(block_device_t *disk, uint64_t sector, void *out, uint32_t n)
+{
+    uint8_t *b = out;
+    if (n != 1)
+        return false;
+    memset(b, 0, BLOCK_SECTOR_SIZE);
+    if (sector == 0) {
+        b[446 + 4] = 6;
+        b[446 + 8] = 1;
+        b[446 + 13] = 32;
+    } else if (sector == 1) {
+        b[12] = 2; /* 512 bytes/sector, one sector/cluster */
+        b[13] = b[14] = b[16] = 1;
+        b[17] = 16;
+        b[20] = b[22] = 32;
+        b[38] = 0x29;
+        b[39] = disk->name[0];
+    } else if (sector == 34) {
+        memcpy(b, "Backup     ", 11);
+        b[11] = 8;
+        memcpy(b + 32, "VALUE   TXT", 11);
+        b[32 + 26] = 2;
+        b[32 + 28] = 1;
+        return true;
+    } else if (sector == 35) {
+        b[0] = disk->name[0];
+        return true;
+    } else {
+        return false;
+    }
+    b[510] = 0x55;
+    b[511] = 0xaa;
+    return true;
+}
+
+static void test_volumes(void)
+{
+    SUITE("distinct read-only volumes with identical FAT labels");
+    fs_init();
+    fs_seal();
+    block_device_t a = { .name = "a", .sector_size = BLOCK_SECTOR_SIZE,
+                         .sector_count = 8193, .read = read_disk };
+    block_device_t b = a;
+    b.name[0] = 'b';
+    CHECK(storage_mount_device(&a) == 1);
+    CHECK(storage_mount_device(&b) == 1);
+    fs_node_t *dir = fs_child(fs_root(), "volumes");
+    CHECK(fs_child_count(dir) == 2);
+    fs_node_t *first = fs_child(fs_child(dir, "Backup"), "VALUE.TXT");
+    fs_node_t *second = fs_child(fs_child(dir, "Backup-00000062"), "VALUE.TXT");
+    char value;
+    CHECK(fs_read_at(first, 0, &value, 1) && value == 'a');
+    CHECK(fs_read_at(second, 0, &value, 1) && value == 'b');
+    CHECK(fs_remove_node(dir, true) == FS_ERR_ROFS);
     fs_shutdown();
 }
 
@@ -885,6 +945,7 @@ int main(void)
     test_paths();
     test_fs_basics();
     test_fs_mutation();
+    test_volumes();
     test_tar_memory();
     test_catalog();
     test_parser();
