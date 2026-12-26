@@ -38,7 +38,7 @@ kernel_thread_t *thread_spawn(const char *name, thread_entry_fn entry,
  * Use this for anything that touches the filesystem tree, storage/network
  * drivers, or the desktop/gfx state - none of that is safe against a
  * second core touching it concurrently yet. Plain thread_spawn() is for
- * self-contained, in-memory compute (the audio/image decoders) that any
+ * self-contained, in-memory work that any
  * SMP application processor can run in parallel. */
 kernel_thread_t *thread_spawn_pinned(const char *name, thread_entry_fn entry,
                                      void *arg);

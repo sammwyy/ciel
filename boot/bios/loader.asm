@@ -96,8 +96,7 @@ entry:
     call load_sectors
 
     mov eax, [usable_limit]
-    ; The bundled application slots begin at 6 MiB. On a 4 MiB machine
-    ; the initrd cannot supply executable apps, so retain RAM for the TTY.
+    ; On 4 MiB machines, retain RAM for the TTY and skip the initrd.
     cmp eax, 0x780000
     jb .skip_initrd
     mov eax, INITRD_ADDR

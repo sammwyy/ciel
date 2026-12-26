@@ -17,7 +17,7 @@ Ciel also has a small, independently linked ELF32 userspace.
    |            gdt -> idt/pic -> pit/rtc -> pmm/heap ->        |
    |            keyboard/mouse -> ramfs -> pci -> vbe           |
    |                              |                             |
-   |                     desktop/desktop.c                      |
+   |                  desktop/shell/desktop.c                   |
    |          window manager, taskbar, start menu, cursor       |
    |            /            |             |          \         |
    |      terminal      explorer        editor      sysinfo     |
@@ -92,6 +92,7 @@ possibly `libgcc.i686` and `nasm`.
 | Command | Effect |
 |---------|--------|
 | `make` | build `build/ciel.elf` and `build/ciel.iso` |
+| `make programs` | build ring-3 executables, libraries and manifests |
 | `make run` | build and launch QEMU in a window (serial log to `build/ciel-serial.log`) |
 | `make run-serial` | launch with the kernel log on your terminal |
 | `make run-headless` | launch with no display (for the test driver) |
@@ -128,9 +129,8 @@ directories, previews text and launches
 Image Viewer for `.bmp` files and Media Player for `.wav` files.
 Image Viewer decodes uncompressed 24/32-bit
 BMPs (up to 320x192) in ring 3 and submits copied pixels to its own window;
-`/apps/media/demo.bmp` is a sample. The former multi-format Image Viewer
-remains under `apps/` as a porting reference; PNG/JPEG/WebP decoders have
-not been migrated to userspace.
+`/apps/media/demo.bmp` is a sample. The PNG, JPEG and WebP decoders
+are currently built only by the host tests.
 
 Media Player decodes standard 16-bit mono/stereo PCM WAV in ring 3 and
 submits bounded stereo frames through an audio handle. The ISO includes
@@ -141,7 +141,7 @@ restart, timeline seeking and system volume changes. Ogg/Vorbis decoding
 and richer playlist formats are not yet ported.
 
 Other ring-3 applications can play raw PCM through
-`libraries/libc/include/ciel/libc.h`:
+`libraries/libciel/include/ciel/api.h`:
 `ciel_pcm_open()` accepts a fixed-width `ciel_pcm_format_t` with a sample
 rate of 8-48 kHz, one or two channels, and 8 or 16 bits per sample.
 Samples are interleaved unsigned U8 or signed little-endian S16. Call
@@ -227,7 +227,7 @@ The Ciel boot menu has three selections (Down/Up, then Enter):
 | `Win+Up` / `Win+Down` | maximise / restore or minimise |
 
 Each `/apps/gui/<app>.elf` may ship a `<app>.app` manifest
-(`userland/manifests/`) with `name=`, `category=`, `icon=`, `summary=` and
+(`apps/<app>/manifest.app`) with `name=`, `category=`, `icon=`, `summary=` and
 `desktop=1` lines. The start menu groups programs by category
 (Accessories, Multimedia, System, then any other), shows the manifest's name
 and icon, and launches each through the process loader; executables without
@@ -273,7 +273,7 @@ It also reads/configures network addresses, tests connectivity on request,
 controls AC'97 volume/mute and switches wallpaper or supported display
 modes. Configuration requests accept fixed-size values, not app callbacks.
 
-`libraries/libc/include/ciel/widgets.h` provides a ring-3 UI toolkit:
+`libraries/libui/include/ciel/widgets.h` provides a ring-3 UI toolkit:
 column/row layouts, banners, panels, labels, editable fields, selectable
 lists and buttons. Row layouts stack vertically when their minimum widths
 do not fit. Widget actions and
@@ -305,64 +305,8 @@ resize them by dragging the grip in the bottom-right corner, press the
 minimise, maximise and close buttons in the title bar, and click taskbar
 buttons to raise or minimise a window.
 
-### Historical Graphical App Features
-
-The sections below describe the former ring-0 GUI implementations, kept as
-porting references under `apps/`. Their visual structure has userspace
-counterparts; the new programs do not yet implement every historical action.
-
-### Calculator
-
-The historical Calculator appeared under Start > Accessories. It supported
-integer arithmetic with `+`, `-`, `*`, `/`, `%` and parentheses. Type expressions on
-the keyboard, press `Enter` or `=`, use `Backspace` to edit and `C` to clear.
-
-### Terminal
-
-| Key | Action |
-|-----|--------|
-| `Enter` | run the command |
-| `Up` / `Down` | command history |
-| `Tab` | complete a command name or file name |
-| `Left` `Right` `Home` `End` `Backspace` `Delete` | line editing |
-| `PageUp` / `PageDown` | scroll the output |
-| `Ctrl+L` | clear the screen |
-| `Ctrl+U` | clear the input line |
-| `Ctrl+C` | abandon the current line |
-
-The mouse wheel scrolls the scrollback (3 lines per notch).
-
-### File Explorer
-
-| Key | Action |
-|-----|--------|
-| `Up` / `Down` / `Home` / `End` / `PageUp` / `PageDown` | move the selection |
-| `Enter` | open (directory: enter it, file: open in the editor) |
-| `Backspace` | go to the parent directory |
-| `F5` | refresh, `F2` rename |
-| `Delete` | delete (asks for confirmation) |
-| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste |
-| `Ctrl+N` / `Ctrl+T` | new folder / new file |
-
-The toolbar covers navigation, creation, rename, delete, copy/paste and
-refresh. `E` opens a selected file in the editor; Enter previews a text
-file or opens a matching image/audio viewer. Double-click opens a row,
-and dragging an item onto a folder row moves it within the same window.
-Click the location bar to enter an absolute directory. The mouse wheel
-scrolls the list. Prompts accept `Ctrl+A` to replace an existing name;
-`Esc` cancels. Deletion asks for confirmation. Paste and rename refuse
-to overwrite an existing path; same-directory copy appends `-copy`.
-
-### Text editor
-
-Ordinary typing, arrow keys, `Home`/`End`, `PageUp`/`PageDown`, `Tab`,
-`Enter`, `Backspace`, `Delete`, `Ctrl+S` to save, `Ctrl+N` for a new file
-and `Ctrl+Z`/`Ctrl+Y` for undo/redo. The status line shows `*` for unsaved
-changes. Shift+arrows or a mouse drag selects text (shown highlighted);
-`Ctrl+A` selects all, `Ctrl+C`/`Ctrl+X`/`Ctrl+V` copy, cut and paste, and
-typing over a selection replaces it. The clipboard works between editor
-windows; `New` requires a second activation before discarding unsaved
-changes. Undo keeps the last eight document snapshots.
+The `legacy-native-apps` tag preserves the older ring-0 applications
+and their historical controls.
 
 ## Shell
 
@@ -601,28 +545,25 @@ to the nearest surviving ancestor.
 
 | Area | Files | What it does |
 |------|-------|--------------|
-| Boot | `boot/x86/`, `boot/linker.ld`, `kernel/arch/x86/boot.S` | El Torito BIOS loader, shared boot information, protected-mode entry; kernel linked at 1 MiB |
+| Boot | `boot/bios/`, `boot/common/`, `kernel/arch/x86/{boot.S,linker.ld}` | El Torito BIOS loader, shared boot information, protected-mode entry; kernel linked at 1 MiB |
 | Arch | `kernel/arch/x86/` | GDT, IDT + 48 interrupt stubs, 8259A PIC, PIT, CMOS RTC, CPUID, reboot/power-off, page tables - everything specific to the target picked by `make ARCH=...` (only `x86` exists today) |
 | SMP | `kernel/arch/x86/{acpi,lapic,smp,trampoline.S}` | ACPI MADT parsing, local APIC, AP bring-up (see below) |
 | Memory | `kernel/mm/`, `kernel/arch/x86/{pmm,paging}.c` | bitmap page frame allocator over the boot information memory map and the x86 page tables (arch-specific, under `kernel/arch/x86/`); first-fit heap with coalescing that grows by taking new arenas from the frame allocator (portable, under `kernel/mm/`) |
 | Devices | `kernel/drivers/<class>/` | drivers grouped by device class (`bus`, `block`, `net`, `usb`, `input`, `video`, `audio`, `char`): COM1 serial log, VGA text console, PCI enumeration, Bochs DISPI mode setting, PS/2 keyboard, PS/2 mouse with IntelliMouse wheel support |
 | Graphics | `kernel/gfx/` | double-buffered framebuffer with multi-region dirty upload, rectangles, lines, gradients, alpha blending, clipping stack, 8x16 bitmap font |
 | Filesystem | `kernel/fs/` | node tree, path resolution, textual path helpers |
-| Shell | `kernel/sh/` | byte streams, tokeniser/parser, execution engine, 32 built-ins |
+| Shell | `system/shell/` | byte streams, tokeniser/parser, execution engine, 32 built-ins |
 | Networking | `kernel/net/` | Ethernet, ARP, IPv4, ICMP, UDP, DHCP, DNS, TCP/HTTP and async jobs |
-| Libraries | `libraries/image/` | PNG, JPEG and WebP decoding on top of stb_image/simplewebp; own kernel thread, real SSE2 |
-| Libraries | `libraries/audio/` | WAV and Ogg Vorbis decoding, codec dispatch; own kernel thread, real SSE2 |
-| Desktop | `desktop/` | window manager, widgets, icons, application registry, taskbar/start menu/event loop |
-| Applications | `userland/bin/`, `kernel/proc/`, `kernel/fs/tar.c` | ELF32 programs packed into the initrd and started in ring 3; `apps/` is an unbuilt porting reference |
+| Libraries | `libraries/libc/`, `libraries/libciel/` | Freestanding C routines and Ciel syscall wrappers |
+| Graphics libraries | `libraries/libgfx/`, `libraries/libui/` | Tile drawing, icons, text UI and widgets for ring 3 |
+| Media libraries | `libraries/libimage/`, `libraries/libaudio/` | Shared BMP and WAV decoders for ring 3 |
+| Desktop | `desktop/` | Window manager, decorations, launcher, taskbar, menus and event loop |
+| Applications | `apps/<id>/` | One ELF32 program and menu manifest per directory |
+| SDK | `sdk/` | Shared ABI, startup code, linker scripts and examples |
 
-Each self-contained unit owns its own public headers under its own
-`include/ciel/` tree - `kernel/include/ciel/` for the kernel core (shared
-by everything, since `dev`/`fs`/`net`/`core` are tightly coupled),
-`desktop/include/ciel/` for the window manager API, and
-`libraries/image/include/ciel/` / `libraries/audio/include/ciel/` for the
-format codecs. `#include <ciel/...>` never changes when a file moves within
-a unit; only that unit's `-I` flag would need to go if it were ever pulled
-out.
+User programs include headers from `sdk/include/uapi/` and the libraries'
+`include/` trees. The desktop and text shell still use private kernel
+interfaces. See [Building Ciel programs](docs/programs.md) for examples.
 
 ### Decisions worth knowing
 
@@ -679,17 +620,10 @@ instead of spinning; an unlock or signal wakes it. Interrupt handlers should
 only publish data and wake a worker, never acquire a mutex or execute a
 blocking operation.
 
-**FPU/SSE is opt-in per translation unit.** Interrupt handlers and most of
-the kernel are compiled `-mgeneral-regs-only -mno-sse -mno-sse2`, and their
-FPU/SSE register contents are never saved - a wild use would silently
-corrupt whatever another thread left there. `libraries/image/` and
-`libraries/audio/` are the one exception: they run only on their own kernel
-thread (never inside an interrupt handler), get real `-msse2` codegen and
-auto-vectorization, and `kernel/sched/thread.c` FXSAVEs/FXRSTORs a 512-byte
-area per thread on every context switch (cooperative or PIT-preempted) so
-two such threads - say a WAV decode and a JPEG decode - can freely
-interleave. `arch_fpu_init()` (`kernel/arch/x86/cpu.c`) enables CR0/CR4 and
-resets the FPU once at boot, before any thread runs.
+**FPU and SSE.** Kernel code uses `-mgeneral-regs-only -mno-sse -mno-sse2`.
+The x86 boot path enables FXSAVE and SSE2. The thread scheduler saves and
+restores floating-point state across switches. Ring-3 code uses integer
+arithmetic and floating-point instructions trap.
 
 **SMP: real cores, sharing the thread pool.** `kernel/arch/x86/acpi.c` reads
 the RSDP found by the BIOS loader and walks RSDT/XSDT to
@@ -711,17 +645,9 @@ core's own interrupts.
 
 Not everything is safe to hand to another core yet, since the filesystem
 tree and the network stack still have no locking beyond `irq_save()`.
-`thread_spawn_pinned()` keeps threads that touch either of those (file
-reads, storage/network workers, and audio *loading*/*decoding*, which
-streams from the filesystem a chunk at a time) on the boot processor;
-plain `thread_spawn()` is for self-contained, in-memory compute that any
-core can run - today, image decode and audio *playback*. The AC'97 driver
-(`kernel/drivers/audio/audio.c`) and each media player's decode->playback ring
-buffer got their own spinlocks specifically so playback, which only reads
-already-decoded samples and pushes them at the device, could move off the
-boot processor safely. Verified with `tests/qemu/qemu_test.py` and a stress
-scenario that opens several images and an audio track at once under
-`-smp 4`.
+`thread_spawn_pinned()` keeps workers that touch these systems on the boot
+processor. Self-contained kernel work can use `thread_spawn()` on any core.
+Image Viewer and Media Player decode their files in their own processes.
 
 Getting here surfaced a real, pre-existing bug: `thread_run()` published
 `current` before setting `scheduler_switching`, leaving a window where a
@@ -741,17 +667,14 @@ an API that can later absorb virtual-to-physical mappings. The e1000 driver
 backs the current Ethernet stack; networking is intentionally a small
 polling-oriented kernel service rather than a userspace socket subsystem.
 
-**Application isolation.** Only ELF32 programs from `userland/bin/`,
-shared objects from `userland/lib/` and explicit media resources are packed
-into the initrd. `kernel/proc/process.c`
-checks each executable,
-allocates a private address space and enters ring 3; the desktop start menu
-stores paths, not function pointers, and starts programs through that same
-process loader. The old fixed-address loader and function-pointer ABI are
-not linked into the kernel, and the fixed-slot arena is no longer reserved.
-The former GUI app sources remain under `apps/` for porting, but are
-neither installed nor executable in this build. `make native-apps` fails
-intentionally. The current GUI extension uses process-scoped integer
+**Application isolation.** The build packages the ELF programs, manifests,
+shared libraries and sample media listed in the build rules. The kernel
+exposes the archive under `/apps`. Both the desktop and the text shell use
+`kernel/proc/process.c` to validate each ELF, allocate a private address
+space and enter ring 3. The old fixed-slot loader and its ABI are archived
+under the `legacy-native-apps` tag.
+
+The current GUI extension uses process-scoped integer
 window handles, copied text cells and blocking event delivery. Apps can
 also submit a bounded RGBA image or update a bounded XRGB window surface
 through copied pixel tiles; no pointer to app code enters the compositor.
@@ -908,47 +831,13 @@ filesystem, shell and parser, window manager, widgets and userspace
 programs), the build system, the test harnesses and this documentation.
 
 Reused: `libgcc` for 64-bit division helpers; the glyph shapes in
-`kernel/gfx/font8x16.c`, which `tools/mkfont.py` rasterised once from
+`resources/font8x16.c`, which `tools/mkfont.py` rasterised once from
 Liberation Mono on the host - the font *renderer* is ours, only the bitmaps
 are derived. No operating system code was copied from another project.
 
 ## Repository layout
 
-```
-boot/            kernel linker script and BIOS El Torito loader under x86/
-kernel/
-  arch/x86/      GDT, IDT, interrupt stubs, PIC, PIT, RTC, CPU, reset,
-                 page tables, physical memory allocator, boot.S - every
-                 target's own arch/<ARCH> tree looks like this one
-  core/          logging, panic, clock glue, system info, locks, timers
-  sched/         kernel threads, mutexes and events
-  proc/          the ELF loader
-  drivers/       drivers by device class: bus (PCI), block (ATA,
-                 virtio-blk), net (e1000), usb (UHCI, mass storage),
-                 input (PS/2 keyboard, mouse), video (VGA text, DISPI),
-                 audio (AC'97, PC speaker), char (serial)
-  gfx/           framebuffer engine and the generated font
-  fs/            in-memory filesystem, path helpers, the ustar reader
-  net/           Ethernet and layered IPv4 networking protocols
-  sh/            streams, parser, execution engine, built-in commands
-  lib/           freestanding string and printf routines
-  mm/            portable kernel heap (arch-specific page allocation and
-                 paging live under arch/<ARCH>/)
-  include/ciel/  public headers for all of the above
-desktop/         window manager, widgets, icons, application registry,
-                 taskbar/start menu/event loop
-userland/bin/    programs built against libc for ring 3
-apps/            retired ring-0 GUI sources; not built or installed
-libraries/       image (PNG/JPEG/WebP) and audio (WAV/Vorbis) codecs
-tests/host/      native unit tests and the kernel-service shims
-tests/kernel/    in-kernel self-test (linked into the kernel image)
-tests/qemu/      QEMU test driver and screen OCR
-tools/           run script, USB image helper, icon and font generators
-```
-
-Empty placeholder directories (`userland/{init,sh}`, `libraries/{gfx,ui}`,
-`kernel/ipc`, `ports/`, `toolchain/`, `docs/`) belong to the
-target layout described in [ARCHITECTURE.md](ARCHITECTURE.md).
-```
-
-`REPORT.md` records what was verified, how, and what remains incomplete.
+[Architecture](ARCHITECTURE.md#3-repository-layout) maps each source
+directory to its responsibilities and describes the remaining work to
+run the shell and desktop as processes. [Building Ciel programs](docs/programs.md)
+covers adding an application, linking libraries and testing in QEMU.

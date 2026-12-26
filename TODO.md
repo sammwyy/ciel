@@ -11,40 +11,26 @@ before the dependent work starts.
 
 ---
 
-## Deferred file moves
+## Remaining boundaries
 
-The mechanical moves are done: drivers are in `kernel/drivers/<class>/`,
-threads and sync primitives in `kernel/sched/`, the ELF loader in
-`kernel/proc/`, the self-test in `tests/kernel/`, the QEMU test scripts in
-`tests/qemu/`.
+See [the source tree](ARCHITECTURE.md#3-repository-layout) for current
+locations. The text shell and desktop still execute in ring 0. Their
+remaining migrations require runtime changes.
 
-The moves below are **not** done because the code cannot work at its
-destination yet. Each one is unblocked by the listed prerequisite; moving it
-earlier would only rename a directory while the code stays linked into the
-kernel.
-
-| Move | To | Do it after |
-|------|----|-------------|
-| `kernel/sh/{shell,parse,stream,regex}.c` | `userland/sh/` | Phase 2: processes, syscalls, libc, pipes |
-| `kernel/sh/commands.c` (split per command) | `userland/bin/` | Same as above, plus `spawn`/`wait` |
-| `kernel/include/ciel/{sh,regex}.h` | `userland/sh/` | With `kernel/sh` |
-| `apps/lib/shim.[ch]` (retired, not moved) | `libraries/libc/` | Port each app against the userspace libc, without the old shim |
-| `kernel/lib/{string,printf}.c` (userspace copy) | `libraries/libc/` | Phase 2: libc build and sysroot exist; kernel keeps its own copy |
-| `kernel/fs/path.c` (userspace copy) | `libraries/libc/` | Same as above |
-| `kernel/gfx/gfx.c`, `font8x16.c` | `libraries/gfx/` | Phase 2 console done (kernel has its own text renderer) and Phase 3 framebuffer device exists |
-| `kernel/include/ciel/gfx.h` | `libraries/gfx/include/ciel/` | With `kernel/gfx` |
-| `desktop/widgets.c`, widget and `text_input_*` part of `desktop/include/ciel/ui.h` | `libraries/ui/` | A new userspace widget toolkit exists in `libraries/libc/widgets.c`; extracting the desktop's trusted controls and sharing more widgets remains pending |
-| Retired `kernel/core/abi.c`, `kernel/include/ciel/{abi,native_app}.h` | remove after preserving porting references | The kernel no longer links the ABI or reserves the arena |
-| `libraries/image`, `libraries/audio` (leave the kernel link; no path change) | - | Phase 3: apps link them directly |
+| Component | Goal | Prerequisite |
+|-----------|------|--------------|
+| `system/shell/` | Run as a process | TTY, pipes and public APIs for built-ins |
+| `system/shell/commands.c` | Extract standalone commands into `system/coreutils/` and `system/netutils/` | File, network and process interfaces |
+| `kernel/lib/printf.c` and `kernel/fs/path.c` | Provide userspace equivalents in `libraries/libc/` | Public C interfaces |
+| `kernel/gfx/` | Retain a minimal console renderer | Framebuffer device and desktop process |
+| `desktop/` | Run as a compositor process | Display handoff, input devices and IPC |
+| `libraries/libimage/decoders/` and `libraries/libaudio/decoders/` | Port more formats to ring 3 | Userspace allocation and file interfaces |
 | `resources/icons/atlas.bin` | image files in the root filesystem | Phase 3: desktop loads icons at runtime |
 | `kernel/drivers/video/vga_text.c` console logic | `kernel/tty/` | Phase 2: TTY core and console driver interface exist |
 | Bitmap allocator part of `kernel/arch/x86/pmm.c` | `kernel/mm/` | Phase 1: PMM split (needs code change, not a plain move) |
 | Driver-private headers (`e1000.h`, `ata.h`, `uhci.h`, `virtio_blk.h`, `usb_msc.h`, `vbe.h`) | next to each driver in `kernel/drivers/<class>/` | Phase 1: initcall table (so `kernel/main.c` stops including them) |
-| Public error codes and shared structs (new files) | `kernel/include/uapi/ciel/` | Once the existing syscall numbers need structured results |
+| Public error codes and shared structs (new files) | `sdk/include/uapi/ciel/` | Once the existing syscall numbers need structured results |
 | README sections (build, shell, filesystem, testing) | `docs/` | Any time; pure documentation |
-
-Placeholder directories that stay empty until their phase: `kernel/ipc`,
-`userland/{init,sh}`, `libraries/{gfx,ui}`, `ports`, `toolchain`, `docs`.
 
 ---
 
@@ -54,10 +40,8 @@ Placeholder directories that stay empty until their phase: `kernel/ipc`,
 
 - [x] Remove the fixed-address app loader, `app_main()` call, and the
       `parse_manifest()` optimization exception from the kernel boot path.
-- [x] Exclude `kernel/core/abi.c` from the kernel link and prevent the
-      default build from compiling or packing `apps/` native ELFs.
-- [x] Stop reserving the fixed-slot physical arena. `apps/` remains only
-      as source material for safe userspace ports.
+- [x] Archive the native applications and ABI under `legacy-native-apps`,
+      remove their sources and build rules, and release the fixed-slot arena.
 - [x] Replace `app_entry_t.launch` callbacks in the desktop registry with
       executable paths. Start menu selections use `process_spawn()` and
       share the ring-3 ELF validation and address-space setup with `run`.
@@ -172,12 +156,9 @@ Placeholder directories that stay empty until their phase: `kernel/ipc`,
 
 ### Application loader and ABI
 
-- [x] Package only `userland/bin/` ELF32 programs; verify the boot image
-      contains no native app directories or linked ABI symbols.
-- [x] Keep the legacy `native-apps` make target disabled, even when stale
-      native artifacts remain in the build directory.
-- [ ] Move file and network codecs out of ring 0 as their graphical clients
-      migrate; retaining a parser in the kernel is not a userspace boundary.
+- [x] Package explicitly listed ELF32 programs, manifests, libraries and
+      sample media. Exclude old build artifacts from the initrd and ISO.
+- [x] Verify that the kernel contains no native app ABI or media decoders.
 
 ### Low-memory i386 boot
 
@@ -224,10 +205,10 @@ graphics; this is not yet a claim of support for arbitrary PCs.
 - [ ] Continue reducing the compositor and per-window surface memory
       footprint: every opened window currently allocates a cached
       32-bit surface in addition to the desktop back buffer.
-- [ ] Remove the SSE2 boot requirement or provide a scalar codec build for
+- [ ] Review the SSE2 boot requirement for
       older i386 processors. Test on representative pre-SSE2 hardware.
 - [ ] Ensure FAT/ramfs and the app loader degrade gracefully under OOM;
-      track kernel, ramfs, app slots, heap and framebuffer usage separately.
+      track kernel, ramfs, processes, heap and framebuffer usage separately.
 - [x] Add QEMU tests for 8 and 16 MiB, and for a non-DISPI VGA adapter.
 - [x] Add an 8 MiB graphical boot/window-layout acceptance test.
 - [x] Add a 4 MiB text console boot test under QEMU.
@@ -236,8 +217,8 @@ graphics; this is not yet a claim of support for arbitrary PCs.
 
 ### Build
 
-- [ ] Define a shared kernel/userland toolchain configuration, without
-      reactivating the retired `apps/Makefile` native build.
+- [x] Use one dependency graph for the kernel, SDK, libraries, programs
+      and initrd, with separate kernel and userspace compiler flags.
 - [ ] `HOST_BIN` is rebuilt as one compile of all sources; split into objects.
 - [ ] `distclean` is an alias of `clean`.
 - [ ] Generate `compile_commands.json` instead of hand-maintaining `.clangd`.
@@ -246,9 +227,6 @@ graphics; this is not yet a claim of support for arbitrary PCs.
 
 - [ ] Add a `LICENSE` file at the repository root.
 - [ ] Add CI: `make test`, `make check`, `make verify-reproducible`.
-- [ ] `README.md` contradicts the code:
-  - "all five applications"; nine exist.
-  - References `REPORT.md`, which is git-ignored.
 - [ ] Split `README.md` (40 KB) into `docs/`: build, shell reference,
       filesystem, testing. Keep README to overview and quick start.
 - [ ] `CIEL_DEFAULT_USER "sammy"` is hard-coded in
@@ -318,7 +296,7 @@ deferred. This section is the arch-neutral groundwork the DSi port needs;
 the target-specific work is in "Port: Nintendo DSi" below.
 
 State today: only `kernel/arch/x86` exists. `kernel/fs`, `kernel/net`
-protocols, `kernel/mm/heap.c`, `kernel/sh` and `kernel/lib` are portable C.
+protocols, `kernel/mm/heap.c`, `system/shell` and `kernel/lib` are portable C.
 The items below are what any second architecture trips over.
 
 - [x] Replace `sti; hlt` in the desktop, TTY, network waits and timer sleep
@@ -327,7 +305,7 @@ The items below are what any second architecture trips over.
       one: it exposes `regs_t` with x86 registers, `pic_*`, `irq_install()`
       with 8259 IRQ numbers and CPUID helpers, and is included by generic
       code (`kernel/core`, `kernel/sched/thread.c`, `kernel/net`,
-      `kernel/gfx/gfx.c`, `desktop/desktop.c`). Define a neutral contract
+      `kernel/gfx/gfx.c`, `desktop/shell/desktop.c`). Define a neutral contract
       (`arch_irq_save/restore`, `arch_idle`, `arch_context_switch`,
       `arch_irq_register`, `arch_cpu_count`, `arch_reboot`) and move the x86
       details to `kernel/arch/x86/include/`.
@@ -364,11 +342,10 @@ The items below are what any second architecture trips over.
       and `serial_write` directly.
 - [ ] Word-size and endianness audit: `uint32_t` used for addresses and
       sizes (`pmm`, `elf.c` is ELF32/EM_386 only, DMA, framebuffer BARs).
-- [ ] Per-arch pieces outside the kernel: `boot/linker.ld`, `boot/x86/`,
-      `apps/link.ld`, `-m32`/`elf_i386` flags in both Makefiles, the SSE
-      `CODEC_CFLAGS`, `tools/run.sh` (QEMU binary and machine).
-- [ ] Userspace later: per-arch syscall entry, `crt0` and syscall stubs in
-      `libraries/libc/arch/<ARCH>/`.
+- [ ] Generalize the BIOS image builder, `-m32` and `elf_i386` flags,
+      and the QEMU binary and machine in `tools/run.sh` for new targets.
+- [x] Separate the architecture-specific kernel and SDK linker scripts,
+      startup in `sdk/crt/<ARCH>/` and stubs in `libraries/libciel/arch/<ARCH>/`.
 
 ### Port: x86_64 (deferred)
 
@@ -399,7 +376,7 @@ types) so a 64-bit port stays possible.
 - [ ] `uint32_t` addresses and sizes: `pmm.c`, `dma.c`, PCI BARs (64-bit
       BARs), framebuffer address, `mb_tag_module_t` handling, memory above
       4 GiB in the PMM.
-- [ ] `apps/link.ld`, `apps/Makefile`: 64-bit link and flags.
+- [ ] `sdk/linker/`, `sdk/programs.mk`: 64-bit link and flags.
 - [ ] `tools/run.sh` and `tests/qemu/qemu_test.py`: `qemu-system-x86_64`.
 - [ ] Syscall entry via `syscall`/`sysret` (Phase 2).
 
@@ -482,8 +459,8 @@ Arch and platform bring-up:
 - [ ] No SMP on this target: the ARM7 is a peripheral processor, not a
       second scheduler CPU. `smp_init()` and spinlocks must compile out.
 - [ ] No hardware divide and no FPU: libgcc/soft-float routines; audit
-      `float`/`double` use in `libraries/audio` (stb_vorbis) and
-      `libraries/image` for performance.
+      `float`/`double` use in `libraries/libaudio/decoders` (stb_vorbis) and
+      `libraries/libimage/decoders` for performance.
 
 Drivers (`kernel/drivers/`):
 
@@ -516,7 +493,7 @@ Console, desktop and apps on a 256x192 dual-screen device:
       (console or desktop); the **bottom touch screen is an input panel**
       and never shows OS content. See "DSi input panel" below.
 - [ ] Apps: window sizes and widget metrics are pixel constants
-      (`apps/*`, `desktop/widgets.c`); replace with layout relative to the
+      (`apps/*`, `desktop/compositor/chrome.c`); replace with layout relative to the
       client rect and font metrics.
 - [ ] Add a small-resolution QEMU test run (e.g. 320x240) on i386 so layout
       regressions show up without DSi hardware.
@@ -601,8 +578,8 @@ Testing:
 - [ ] Add one TSS per CPU before allowing APs to execute user processes.
 - [x] `run <ELF32 file>` allocates a separate page directory with supervisor
       kernel mappings, 4 KiB user pages and a user stack; it validates the ELF,
-      enters ring 3 and frees the address space on return. Initial programs
-      live in `userland/bin/`; the retired GUI sources in `apps/` do not run.
+      enters ring 3 and frees the address space on return. GUI programs
+      live in `apps/` and share the same process loader.
 - [x] Preempt i386 user execution with the PIT and resume its saved register
       frame in a later slice. Up to four processes have separate address
       spaces and kernel stacks on the BSP; `run` returns a PID immediately.
@@ -661,8 +638,8 @@ Testing:
       read-only after loading. A userspace write to text now faults.
 - [ ] Add an NX-capable backend where supported; page tables without PAE
       cannot mark writable stack/data pages non-executable.
-- [ ] Reserve a low-memory base userspace program separately from the native
-      app archive: on 4 MiB the loader intentionally omits the entire initrd.
+- [ ] Reserve a low-memory base userspace program separately from the
+      application archive. On 4 MiB the loader intentionally omits the entire initrd.
 - [ ] Signals or an equivalent asynchronous notification mechanism **(decision)**.
 
 ### Syscall interface
@@ -671,15 +648,15 @@ Testing:
       console `write`, read-only `open`/`read`/`close` for memory-backed VFS
       files, `getpid`, `spawn` and `wait`.
 - [ ] Add a fast syscall entry if useful after the ABI stabilizes.
-- [x] Place the current syscall numbers under `kernel/include/uapi/ciel/`;
+- [x] Place the current syscall numbers under `sdk/include/uapi/ciel/`;
       the sample userspace binaries include only this public header.
-- [x] Build a separate `libraries/libc/` with i386 syscall stubs and `crt0`;
-      `userland/bin/cat.c` uses no kernel-private headers.
+- [x] Build `system/coreutils/cat.c` against `libciel`, `libc` and the SDK
+      without kernel-private headers.
 - [ ] Define complete public error codes and versioned structs before adding
       richer filesystem or graphical APIs; `-1` is currently the only public
       error return.
 - [x] Expose only integer descriptors, PID values and validated user buffers
-      in the active syscall ABI. The old kernel-pointer ABI source is unlinked.
+      in the active syscall ABI.
 - [x] Remove app callbacks from the active desktop registry: an executable
       pathname is the only menu launch target. Keep kernel-internal callbacks
       limited to trusted UI code until the compositor moves to userspace.
@@ -688,8 +665,6 @@ Testing:
 - [ ] Initial set: `open close read write lseek stat fstat readdir mkdir
       unlink rename`, `mmap munmap`, `spawn/exec exit wait getpid`,
       `pipe dup2`, `poll`, `clock_gettime nanosleep`, `ioctl`.
-- [ ] Remove retired ABI/arena headers and sources after porting the `apps/`
-      examples; they are no longer linked, built or reserved by the boot path.
 
 ### VFS
 
@@ -736,25 +711,20 @@ Testing:
 
 ### libc and SDK
 
-- [ ] `libraries/libc/`: `crt0`, syscall stubs, `errno`, string, stdio,
-      `malloc`, `stdlib`, time, a POSIX subset.
-      **(decision)** write it, or port newlib / musl.
-- [ ] Replace `apps/lib/shim.c` (678 lines of forwarding stubs).
-- [ ] Apps stop compiling kernel sources into themselves
-      (`kernel/lib/string.c`, `printf.c`, `kernel/fs/path.c`,
-      `kernel/core/spinlock.c`, `kernel/sh/stream.c` in `apps/Makefile`).
-- [ ] Apps stop including `kernel/include`; they build against an installed
-      sysroot (`build/sysroot/usr/include`, `usr/lib`).
+- [x] Separate the C runtime, syscall wrappers, graphics, widgets and
+      startup code. Applications build without kernel sources or private headers.
+- [ ] Extend `libraries/libc/` with `errno`, stdio, `malloc`, `stdlib`, time
+      and a POSIX subset. Decide whether to port newlib or musl.
+- [ ] Install an SDK sysroot (`build/sysroot/usr/include`, `usr/lib`).
 - [ ] OS-specific toolchain target (`*-ciel`) so `configure` scripts work.
-- [ ] Dynamic linking: later, after static binaries work.
+- [x] Support the initial ELF32 dynamic linking subset and loader probes.
 
 ### Base system
 
-- [ ] `userland/init/`: PID 1, mounts filesystems, reads boot mode, spawns
+- [ ] `system/init/`: PID 1, mounts filesystems, reads boot mode, spawns
       getty or the desktop, reaps children.
-- [ ] `userland/sh/`: move `kernel/sh/{shell,parse,stream,regex}.c` out of
-      the kernel. Run commands as child processes with real pipes.
-- [ ] `userland/bin/`: split `kernel/sh/commands.c` (1320 lines, 32
+- [ ] Run `system/shell/` in ring 3 with child processes and real pipes.
+- [ ] `system/coreutils/`: split `system/shell/commands.c` (1320 lines, 32
       built-ins) into individual programs; keep only true built-ins (`cd`,
       `exit`, `export`) in the shell.
 - [ ] Commands that reach into kernel internals (`crash`, network
@@ -775,18 +745,15 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 ### Decouple the kernel from the desktop
 
-- [ ] Remove `#include <ciel/desktop.h>`, `<ciel/ui.h>`, `<ciel/image.h>`
-      and `<ciel/codec.h>` from `kernel/main.c` as the desktop migrates.
-- [x] Remove `parse_manifest()`, `load_icon()` and `load_native_apps()` from
-      kernel boot. The desktop currently discovers plain `/apps/*.elf` paths;
-      a userspace desktop will parse versioned manifests once VFS syscalls exist.
-- [ ] `audio_codecs_init()` and `image_codecs_init()` leave `kmain()`.
+- [ ] Remove the desktop entry points from `kernel/main.c` once the
+      desktop runs as a process.
+- [x] Discover manifest and executable pairs under `/apps/gui/` through
+      `desktop/launcher/registry.c`.
+- [x] Remove media decoder initialization, sources and SSE overrides from
+      the kernel build.
 - [ ] `desktop_shutdown()` becomes a `reboot`/`poweroff` syscall.
-- [ ] Remove `desktop` and `libraries` from the kernel's `SRCS_C` and
-      `INCLUDES` in the `Makefile`. Acceptance test: the kernel links with
-      `desktop/`, `apps/` and `libraries/` absent.
-- [ ] Drop the per-directory `CODEC_CFLAGS` override; SSE use in userspace
-      needs no special handling.
+- [ ] Allow the kernel to link with `desktop/`, `apps/` and `libraries/`
+      absent by replacing desktop dependencies with device interfaces.
 - [ ] `resources/icons/atlas.bin` is linked into the kernel; ship
       icons as files in the image instead.
 
@@ -814,13 +781,10 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
       desktop never executes client code.
 - [ ] Each client renders into its own shared buffer; the compositor only
       composites. A hung client no longer freezes the desktop.
-- [ ] `libraries/gfx/`: move drawing primitives, clipping and font rendering
-      from `kernel/gfx/` to a library that draws into any buffer (today it
-      draws into one global back buffer).
-- [ ] `libraries/ui/`: move `desktop/widgets.c` and the text-input widget
-      here; add an event loop and window wrapper over the protocol.
-- [x] `desktop/registry.c`: app entries are executable paths, not `launch`
-      callbacks; all menu launches use the ring-3 `process_spawn` path.
+- [x] Provide tile drawing in `libraries/libgfx/` and reusable widgets and
+      text cells in `libraries/libui/`.
+- [ ] Adapt `libui` to the future compositor protocol.
+- [x] Launch programs by executable path through `process_spawn`.
 - [ ] Add safe, versioned userspace manifest metadata and GUI application
       communication once the compositor client protocol exists.
 - [ ] Notifications, wallpaper and other `desktop_*` calls become protocol
@@ -830,16 +794,13 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 ### Applications
 
-- [ ] Port each app in `apps/` to a process with `main()`, linked against
-      libc, `libraries/ui` and `libraries/gfx`.
-- [ ] Remove the `apps/<name>/main.c` registration stubs and `apps/link.ld`.
-- [ ] Terminal app: use a pseudo-terminal and run `userland/sh` as a child
-      instead of calling `shell_execute()` through the ABI.
-- [ ] Image viewer and media player link `libraries/image` and
-      `libraries/audio` directly.
-- [ ] Extend `app.conf`: executable path, file associations, version.
-- [ ] Untrusted file parsing (stb_image, simplewebp, stb_vorbis) leaves ring 0
-      as a result of this phase.
+- [x] Build each GUI program in `apps/` as a process with `main()` and a
+      sibling `manifest.app`.
+- [ ] Run `system/shell` as a child of Terminal through a pseudo-terminal.
+- [x] Link Image Viewer and Media Player with the shared ring-3 BMP and
+      WAV libraries.
+- [ ] Extend manifests with file associations and version metadata.
+- [ ] Port the remaining host-only media decoders to ring 3.
 
 ---
 
@@ -866,13 +827,11 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 ### Testing
 
 - [x] Move `kernel/core/selftest.c` to `tests/kernel/`.
-- [x] Move `tools/qemu_test.py`, `tools/screen_ocr.py` and
-      `tools/test_image_viewer.py` to `tests/qemu/`.
+- [x] Keep VM helpers and active scenarios under `tests/qemu/` and
+      programs that run inside Ciel under `tests/userspace/`.
 - [ ] `tests/kernel/selftest.c` is always linked into the kernel image; make
       it a build option.
-- [ ] Host tests cover `kernel/fs`, `kernel/sh` and audio only; add
-      `kernel/proc/elf.c`, `kernel/fs/tar.c`, FAT parsers and `kernel/net`
-      packet parsing.
+- [ ] Expand host coverage to FAT and `kernel/net` packet parsing.
 - [ ] Fuzz the parsers that take untrusted bytes: ELF, tar, FAT, MBR, DHCP,
       DNS, TCP.
 - [ ] Syscall-level test suite run inside QEMU once userspace exists.

@@ -16,12 +16,10 @@ code.
 
 ### 1.1 Summary
 
-The kernel, text shell, desktop and codecs still share ring 0. No application
-ELF executes there: the former native GUI apps are disabled, their ABI is
-not linked and the initrd contains only `userland/bin/` executables.
-They run in ring 3 through `run <path>` or the desktop menu. Up to eight jobs can be
-resident on the boot processor; PIT preemption lets the console run even
-when a user program loops. They have console I/O and filesystem access
+The text shell and desktop still run in ring 0 with the kernel. Programs
+from the initrd run in ring 3 through `run <path>` or the desktop menu.
+The boot processor can run up to eight jobs. PIT preemption keeps the
+console responsive when a user program loops. They have console I/O and filesystem access
 through private integer descriptors; writable files are limited to ramfs.
 User programs can create child processes with `spawn` and wait for their
 exit without blocking the boot processor.
@@ -45,7 +43,7 @@ exit without blocking the boot processor.
 ### 1.2 Boot flow
 
 ```
-Ciel BIOS loader (boot/x86/loader.asm, El Torito boot image)
+Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
   -> BIOS E820 memory map, optional initrd, ACPI RSDP -> boot_info_t v1
   -> load kernel at 1 MiB, enter 32-bit protected mode
   -> kernel/arch/x86/boot.S     _start, 64 KiB boot stack
@@ -90,17 +88,17 @@ Floating-point instructions trap until per-process FPU state exists.
 | Area        | Location                              | Notes |
 |-------------|---------------------------------------|-------|
 | Arch        | `kernel/arch/x86/`                    | boot stub, GDT, IDT, ISR stubs, PIC, PIT, RTC, CPUID, paging, PMM, ACPI, LAPIC, SMP trampoline, context switch |
-| Core        | `kernel/core/`                        | spinlocks, async state machines, timers, event bus, driver model, logging, panic, app ABI table |
+| Core        | `kernel/core/`                        | spinlocks, async state machines, timers, event bus, driver model, logging, panic |
 | Scheduling  | `kernel/sched/`                       | kernel loop, threads, mutexes/events |
-| Loader      | `kernel/proc/`                        | native and ring-3 ELF loaders, asynchronous process lifecycle |
-| Syscalls    | `kernel/syscall/`, `kernel/include/uapi/ciel/` | `int 0x80` ABI, user pointer validation |
-| Userspace   | `libraries/libc/`, `userland/bin/`   | freestanding crt0, syscall stubs and ELF32 command-line programs |
+| Loader      | `kernel/proc/`                        | ELF32 loader and dynamic linker, asynchronous process lifecycle |
+| Syscalls    | `kernel/syscall/`, `sdk/include/uapi/ciel/` | `int 0x80` ABI, user pointer validation |
+| TTY         | `kernel/tty/`                         | text console and keyboard input |
 | Memory      | `kernel/mm/`                          | first-fit coalescing heap, DMA buffers |
 | Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, PS/2 keyboard/mouse, ATA PIO, virtio-blk, e1000, UHCI, USB mass storage, AC'97, PC speaker |
 | Filesystem  | `kernel/fs/`                          | ramfs node tree, path helpers, block layer, MBR, FAT16, FAT32, ustar reader, async whole-file reads |
 | Network     | `kernel/net/`                         | Ethernet through TCP, DHCP, DNS, async jobs |
 | Graphics    | `kernel/gfx/`                         | back buffer, dirty-region present, primitives, clipping, 8x16 font |
-| Shell       | `kernel/sh/`                          | streams, parser, execution engine, built-in commands, regex |
+| Shell       | `system/shell/`                          | streams, parser, execution engine, built-in commands, regex |
 | Lib         | `kernel/lib/`                         | freestanding `string` and `printf` |
 
 ### 1.4 Scheduling
@@ -133,15 +131,16 @@ can still stall this loop.
 
 ### 1.5 Desktop, libraries and applications
 
-- `desktop/` (window manager, widgets, app registry, taskbar, start menu,
-  event loop) is compiled and linked **into the kernel image**.
-- `libraries/image` and `libraries/audio` (stb_image, simplewebp, stb_vorbis
-  wrappers) are also linked into the kernel, with per-directory SSE2 flags.
-- `userland/bin/` produces freestanding ELF32 programs against
-  `libraries/libc/`; `userland/lib/` produces freestanding ELF32 shared
-  objects with the reusable BMP/WAV decoders. The boot image packages
-  these binaries and sample BMP/WAV resources. The older ring-0 native
-  app ABI is never packed.
+- `desktop/` supplies window management, the application registry, the taskbar,
+  the start menu and the event loop. Its code links into the kernel.
+- `apps/`, `system/coreutils/`, `sdk/examples/` and `tests/userspace/` supply
+  separate ELF32 programs. The linker uses the SDK startup object for
+  programs that define `main`. Low-level examples and probes can supply
+  their own `_start`.
+- `libraries/libimage/bmp.c` and `libraries/libaudio/wav.c` build the shared
+  libraries used by the viewer and player. The additional format decoders
+  under each library's `decoders/` still depend on kernel services. Only
+  the host tests build them, with adapters from `tests/host/shim.c`.
 - `kernel/proc/dynlink.c` follows bounded ELF32 `DT_NEEDED` chains,
   applies `R_386_RELATIVE`, `R_386_32`, `R_386_GLOB_DAT` and
   `R_386_JUMP_SLOT` only to private writable pages, and offers
@@ -157,13 +156,13 @@ can still stall this loop.
   cache frames remain pinned until reboot; user processes cannot modify
   `/apps/lib` or write to the shared code pages. The loader validates
   `DT_INIT`/`DT_INIT_ARRAY` and queues at most 32 user entry points per
-  process. `crt0` and the libc `dlopen` wrapper consume that queue in ring 3
+  process. `crt0` and the `libciel` loader wrapper consume that queue in ring 3
   after relocation and dependency initialization. `dlclose` counts direct
   opens and retains the dependency closure of all active handles and
   executable `DT_NEEDED` roots. Once unreachable, a library's private pages
   are unmapped and freed; global read-only frames remain cached.
-  `DT_FINI` and `DT_FINI_ARRAY` callbacks are validated and invoked by the
-  libc in ring 3, in reverse dependency order on clean exit or before
+  `DT_FINI` and `DT_FINI_ARRAY` callbacks are validated and invoked by
+  `libciel` in ring 3, in reverse dependency order on clean exit or before
   `dlclose` unmaps a library. Faults and kills skip destructors.
   ELF32 i386 TLS uses a private process page, a `%gs` segment with
   per-module bounds in its thread control block, and bounded `PT_TLS`
@@ -183,9 +182,8 @@ can still stall this loop.
   callbacks from application code. Menu selections call `process_spawn()`
   after resolving the file; ELF validation and page mappings are shared with
   the text console's `run` command.
-- Former fixed-slot `apps/` sources and the function-pointer ABI remain in
-  the repository as porting references, but are excluded from the boot
-  image and kernel link. No fixed-slot physical arena is reserved.
+- The `legacy-native-apps` tag preserves the former fixed-slot apps and
+  their function-pointer ABI. The current kernel reserves no app arena.
 - The trusted compositor offers one window handle per process, text-cell
   frame submission (bounded copy-in) and blocking keyboard/mouse/resize/close
   events. The process table wakes only the blocked owner of a window.
@@ -197,17 +195,12 @@ can still stall this loop.
   retries initial window creation at smaller sizes if a first surface cannot
   be allocated. The compositor
   supplies a size-negotiated semantic palette (old 40-byte callers only
-  receive that many bytes). `libraries/libc/widgets.c` handles layout,
-  reusable controls, signals and a ring-3 canvas painter. It fetches icons
-  from the shared `resources/icons/atlas.bin` via `CIEL_SYS_ICON` instead of
-  linking the kernel atlas into every app. Explorer, Calculator,
-  Editor, About, System Information, Control Panel, Image Viewer and Media
-  Player paint old-style views through it; Terminal keeps the text-cell
-  console. No app-supplied callbacks cross into the compositor.
-  Terminal, Explorer, Editor, Image Viewer, Media Player, Calculator,
-  System Information, Control Panel and About are ring-3 programs using
-  this ABI. Image Viewer
-  decodes BMP in its own address space and submits a validated, copied pixel
+  receive that many bytes). `libraries/libui/widgets.c` handles layout,
+  controls, signals and paint callbacks. `libraries/libgfx/` draws into
+  the current tile and fetches icons from `resources/icons/atlas.bin`
+  through `CIEL_SYS_ICON`. Terminal uses the text-cell UI in `libui`.
+  All application callbacks run inside their owning process.
+  Image Viewer decodes BMP in its own address space and submits a validated, copied pixel
   surface (at most 320x192); the compositor owns the resulting buffer.
   Media Player decodes standard PCM WAV in userspace and sends at most 256
   stereo frames per syscall to a single-owner PCM audio stream. GUI timer
@@ -248,21 +241,24 @@ can still stall this loop.
 ### 1.6 Dependency direction today
 
 ```
-userland/bin       ->  libraries/libc + userland/lib/include + kernel/include/uapi/ciel
-kernel/main.c      ->  desktop_start()/kernel_loop_run(), codec registration
-desktop/registry.c ->  filesystem executable paths (not app code)
-desktop            ->  kernel internals (gfx, fs, net, threads, input, shell)
+apps/                  -> libui -> libgfx -> libciel + libc
+system/coreutils/      -> libciel or raw syscalls
+libciel                -> sdk/include/uapi/ciel
+kernel/main.c          -> desktop + kernel loop
+kernel/tty/            -> system/shell
+desktop/launcher/      -> manifests and executable paths under /apps/gui
+desktop/               -> kernel graphics, filesystem, input and processes
 ```
 
-The kernel depends on the desktop and the codecs, so none of them can be
-removed or replaced independently.
+The shell and desktop have separate source trees but still use private
+kernel APIs. Running them as processes requires the interfaces in section 2.
 
 ### 1.7 Build and test
 
 - GNU Make, host `gcc -m32`, host `ld`; NASM and `xorriso` for the ISO.
 - Byte-reproducible kernel and ISO (`make verify-reproducible`).
-- Host unit tests with ASan/UBSan for `kernel/fs`, `kernel/sh`, audio codecs
-  (`make test`).
+- Host unit tests for the filesystem, shell, ELF loader and media decoders
+  (`make test`). ASan and UBSan are enabled when available.
 - In-kernel self-test (`tests/kernel/`) selected by the `selftest` kernel command-line flag.
 - Scripted QEMU session with screenshot OCR (`make check`, `tests/qemu/qemu_test.py`).
 - Current memory acceptance in QEMU: 4 MiB boots the text console without
@@ -336,13 +332,13 @@ driver list.
 +---------------------------------------------------------------+
 | apps/            GUI applications (clients of the desktop)    |
 +------------------------------+--------------------------------+
-| desktop/                     | userland/sh, userland/bin      |
+| desktop/                     | system/shell, system/coreutils |
 | compositor + shell UI        | text shell, core utilities     |
 | (optional process)           |                                |
 +------------------------------+--------------------------------+
-| libraries/  libc, gfx, ui, image, audio                       |
+| libraries/  libc, libciel, libgfx, libui, libimage, libaudio  |
 +---------------------------------------------------------------+
-| userland/init   PID 1: mounts, services, getty / desktop      |
+| system/init     PID 1: mounts, services, getty / desktop      |
 +======================= syscall boundary ======================+
 | kernel/  syscall, proc, sched, mm, fs (VFS), net, ipc, tty    |
 |          drivers/, arch/                                      |
@@ -363,10 +359,9 @@ Dependency rule: arrows only point down. The kernel must build and boot with
   `exec` into a fresh address space; no fixed link slots.
 - **Scheduler** (`kernel/sched/`): per-CPU run queues and an idle thread, with
   no dependency on any UI loop.
-- **Syscalls** (`kernel/syscall/`, `kernel/include/uapi/`): numbered entry
+- **Syscalls** (`kernel/syscall/`, `sdk/include/uapi/`): numbered entry
   points, integer handles/file descriptors only, no kernel pointers or kernel
-  struct layouts exposed. `uapi/` is the only kernel header tree userspace
-  may include.
+  struct layouts exposed. Userspace includes ABI headers from the SDK.
 - **VFS** (`kernel/fs/`): vnode/inode operations, mount table, open file
   objects with offsets, page-granular reads instead of whole-file buffers,
   writable on-disk filesystem, `devfs` for device nodes.
@@ -385,15 +380,11 @@ Dependency rule: arrows only point down. The kernel must build and boot with
 
 ### 2.5 Userspace base system
 
-- `libraries/libc/`: syscall wrappers, `crt0`, stdio, malloc, string, POSIX
-  subset. This replaces `apps/lib/shim.c` and the kernel sources currently
-  compiled into each app.
-- `userland/init/`: PID 1. Reads the boot mode and starts either a getty on
-  the console or the desktop.
-- `userland/sh/`: the current `kernel/sh` parser and execution engine, moved
-  out of the kernel.
-- `userland/bin/`: the current shell built-ins that are really programs
-  (`ls`, `cat`, `cp`, `ping`, ...), one binary each.
+- Expand `libraries/libc/` with stdio, allocation and a POSIX subset. Keep
+  system calls in `libraries/libciel/` and process startup in `sdk/crt/`.
+- Add PID 1 in `system/init/` to choose between a getty and the desktop.
+- Run the existing `system/shell/` parser and execution engine in a process.
+- Split external commands into `system/coreutils/` and `system/netutils/`.
 
 ### 2.6 Desktop as an optional process
 
@@ -406,8 +397,8 @@ Dependency rule: arrows only point down. The kernel must build and boot with
             | compositor|   (create window, damage, input events) | (client)|
             +-----+-----+                                         +----+----+
                   |                                                    |
-   /dev/fb0 (mmap)|  /dev/input/*  VT switch                 libraries/ui
-                  v                                          libraries/gfx
+   /dev/fb0 (mmap)|  /dev/input/*  VT switch                 libraries/libui
+                  v                                          libraries/libgfx
             +-------------------- kernel --------------------+
 ```
 
@@ -421,18 +412,13 @@ What the kernel provides to it:
 | Taking and releasing display | virtual terminal switch                        |
 | Audio                        | audio device node                              |
 
-What moves where:
-
-| Today                                   | Target                                   |
-|-----------------------------------------|------------------------------------------|
-| `desktop/window.c`, `desktop/desktop.c` | `desktop/` (compositor process)          |
-| `desktop/widgets.c`, text input widget  | `libraries/ui/` (linked into each app)   |
-| `kernel/gfx/` drawing primitives, font  | `libraries/gfx/` (kernel keeps a minimal console renderer) |
-| `desktop/registry.c` scans `/apps/*.elf` | userspace desktop scans versioned manifests itself |
-| retired `apps/*` sources | ported userspace clients of the desktop protocol |
-
-Widgets belong in a library rather than in `desktop/` because apps link
-against them; the compositor only needs windows, buffers and input routing.
+| Current responsibility | Target |
+|------------------------|--------|
+| `desktop/window_manager/` and `desktop/shell/` | Standalone desktop process |
+| `desktop/compositor/` | Trusted decoration and compositing in the desktop process |
+| `kernel/gfx/` | Minimal console renderer and framebuffer device |
+| `desktop/launcher/` | Discover versioned manifests through filesystem calls |
+| `apps/` and `libraries/libui/` | Clients of the desktop IPC protocol |
 
 Boot modes:
 
@@ -454,56 +440,61 @@ Boot modes:
 
 ## 3. Repository layout
 
-Directories marked `(placeholder)` are empty today. The "<-" column names the
-code that will move there; the prerequisite for each move is listed in the
-"Deferred file moves" table in [TODO.md](TODO.md).
+Only implemented components have directories. Future ports and services
+appear in the target design above. The source tree and the installed
+filesystem have different layouts.
 
 ```
-boot/                      BIOS El Torito loader and kernel linker script
+boot/
+  common/             boot information shared with the kernel
+  bios/               El Torito loader and image builder
 kernel/
-  arch/x86/                CPU and platform bring-up
-  core/                    logging, panic, locks, timers, driver model
-  mm/                      heap, DMA                         <- allocator part of arch/x86/pmm.c
-  sched/                   threads, mutexes, events
-  proc/                    ELF loader; later processes and exec
-  syscall/   (placeholder) syscall table and entry
-  ipc/       (placeholder) pipes, channels, shared memory
-  tty/       (placeholder) console, line discipline, VTs     <- console part of drivers/video/vga_text.c
-  fs/                      filesystem tree, FAT, tar, block layer
-  net/                     network stack
-  gfx/                     framebuffer engine, font          -> libraries/gfx/
-  sh/                      shell and built-ins               -> userland/sh/, userland/bin/
-  lib/                     freestanding string, printf
-  drivers/
-    bus/                   PCI
-    block/                 ATA PIO, virtio-blk
-    net/                   e1000
-    usb/                   UHCI, mass storage
-    input/                 PS/2 keyboard, mouse
-    video/                 VGA text, Bochs DISPI
-    audio/                 AC'97, PC speaker
-    char/                  serial
-  include/ciel/           kernel-internal headers
-  include/uapi/ciel/ (placeholder) headers shared with userspace
-userland/
-  init/      (placeholder) PID 1
-  sh/        (placeholder) <- kernel/sh/
-  bin/       (placeholder) <- kernel/sh/commands.c, one program per command
+  arch/x86/           entry, linker script, CPU, paging, interrupts and SMP
+  core/               boot services, logging, locks and timers
+  drivers/            hardware by device class
+  fs/                 VFS, ramfs, FAT, block storage and archive reader
+  gfx/                framebuffer and kernel drawing primitives
+  include/            kernel-private interfaces
+  lib/                kernel string and formatting routines
+  mm/                 heap and DMA
+  net/                network stack
+  proc/               ELF loading, dynamic linking and process lifecycle
+  sched/              kernel threads, synchronization and event loop
+  syscall/            syscall dispatch and user buffer validation
+  tty/                text console
+system/
+  shell/              text shell, commands, parser and streams
+  coreutils/          standalone cat and echo programs
+desktop/
+  compositor/         framebuffer decorations and icon rendering
+  launcher/           application registry and manifest parsing
+  shell/              desktop loop, composition, menus and taskbar
+  window_manager/     windows and process-owned surfaces
+  include/            trusted desktop interfaces
+apps/<id>/            main.c and manifest.app for one graphical program
 libraries/
-  libc/      (placeholder) <- apps/lib/shim.c, kernel/lib/
-  gfx/       (placeholder) <- kernel/gfx/
-  ui/        (placeholder) <- desktop/widgets.c
-  image/, audio/           codecs (still linked into the kernel)
-desktop/                   window manager, widgets, taskbar (still linked into the kernel)
-apps/                      retired GUI sources, awaiting userspace ports
-ports/       (placeholder) third-party package recipes
-toolchain/   (placeholder) cross-compiler and sysroot scripts
-third_party/               vendored libraries
-resources/                 icons, wallpaper
+  libc/               freestanding string and memory functions
+  libciel/            Ciel API and architecture-specific syscall wrappers
+  libgfx/             tile drawing, font rendering and icon cache
+  libui/              text-cell UI, widget layout, events and signals
+  libimage/           shared BMP library and host-only image decoders
+  libaudio/           shared WAV library and host-only audio decoders
+sdk/
+  include/uapi/       public headers shared with the kernel
+  crt/                process entry, constructors and destructors
+  linker/             per-architecture program layout
+  examples/           hello and PCM examples
+rootfs/               initial text files available without the initrd
+resources/            shared font, icon atlas, BMPs and wallpaper
+third_party/          upstream software, artwork and notices
 tests/
-  host/                    host unit tests
-  kernel/                  in-kernel self-test
-  qemu/                    scripted QEMU session, screen OCR
-tools/                     build and run helpers
-docs/        (placeholder) long-form documentation split out of README.md
+  host/               native unit tests and adapters
+  kernel/             boot-time self-test
+  userspace/          ring-3 probes and loader fixture libraries
+  qemu/               VM scenarios, input helpers and screen OCR
+tools/                development and image-building helpers
+docs/                 development guides
 ```
+
+See [Building Ciel programs](docs/programs.md) for the source-to-image
+mapping and incremental build targets.
