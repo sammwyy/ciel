@@ -38,7 +38,7 @@ CC        := gcc
 LD        := ld
 OBJCOPY   := objcopy
 
-INCLUDES := -Ikernel/include -Iboot/common/include -Idesktop/include
+INCLUDES := -Ikernel/include -Iboot/common/include -Isystem/shell/include -Idesktop/include
 
 # Freestanding 32-bit code: no libc, no SSE/MMX,
 # no PIC, and no stack protector.  -mgeneral-regs-only keeps the compiler
@@ -49,13 +49,13 @@ CFLAGS := -m32 -std=gnu11 -O2 -g \
           -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mgeneral-regs-only \
           -Wall -Wextra -Wno-unused-parameter -Wno-address-of-packed-member \
           $(INCLUDES)
-ASFLAGS := -m32 -g -Ikernel/include -Iboot/common/include
+ASFLAGS := -m32 -g -Ikernel/include -Iboot/common/include -Isystem/shell/include
 LDFLAGS := -m elf_i386 -T kernel/arch/$(ARCH)/linker.ld -nostdlib -z noexecstack \
            --build-id=none -Map=$(MAP)
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 
 # --- sources ----------------------------------------------------------
-# kernel/core, sched, proc, fs, gfx, lib, mm, net and sh hold no
+# kernel/core, sched, proc, fs, gfx, lib, mm, net and the shell hold no
 # arch-specific code - they build for every target. ARCH_DRIVERS (from
 # kernel/arch/$(ARCH)/drivers.mk) selects files under kernel/drivers/.
 # tests/kernel holds the in-kernel self-test.
@@ -64,7 +64,7 @@ LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 SRCS_C := $(sort kernel/main.c \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
-                          kernel/net kernel/sh kernel/tty tests/kernel \
+                          kernel/net system/shell kernel/tty tests/kernel \
                           desktop -name '*.c') \
                   $(addprefix kernel/drivers/,$(ARCH_DRIVERS)) \
                   $(shell find kernel/arch/$(ARCH) -name '*.c'))
@@ -76,7 +76,7 @@ FORCE:
 
 # --- host unit tests --------------------------------------------------
 HOST_CODECS := libraries/libaudio/decoders libraries/libimage/decoders
-HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) $(wildcard kernel/sh/*.c) \
+HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) $(wildcard system/shell/*.c) \
                       kernel/proc/elf.c \
                       $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \
                       kernel/lib/printf.c \
@@ -88,7 +88,7 @@ HOST_SAN := $(shell echo 'int main(void){return 0;}' | \
               $(CC) -fsanitize=address,undefined -x c - -o /dev/null \
               >/dev/null 2>&1 && echo -fsanitize=address,undefined)
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
-               -DCIEL_HOST=1 -Ikernel/include -Iboot/common/include \
+               -DCIEL_HOST=1 -Ikernel/include -Iboot/common/include -Isystem/shell/include \
                $(addprefix -I,$(addsuffix /include,$(HOST_CODECS))) \
                -Itests/host $(HOST_SAN)
 
@@ -208,7 +208,7 @@ usb-image:
 	tools/make_usb_image.sh
 
 # --- tests ------------------------------------------------------------
-$(HOST_BIN): $(HOST_SRCS) $(wildcard kernel/include/ciel/*.h) \
+$(HOST_BIN): $(HOST_SRCS) $(wildcard kernel/include/ciel/*.h system/shell/include/ciel/*.h) \
              $(wildcard $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) $(wildcard tests/host/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) -o $@

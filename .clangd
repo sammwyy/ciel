@@ -3,6 +3,7 @@ CompileFlags:
   Add:
     - -Ikernel/include
     - -Iboot/common/include
+    - -Isystem/shell/include
     - -Idesktop/include
     - -ffreestanding
     - -nostdinc
