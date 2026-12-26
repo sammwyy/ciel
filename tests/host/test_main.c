@@ -154,7 +154,6 @@ static void test_fs_basics(void)
     CHECK(fs_child(root, "users") != NULL);
     CHECK(fs_child(root, "system") != NULL);
     CHECK(fs_child(root, "tmp") != NULL);
-    CHECK(fs_child(root, "README.txt") != NULL);
     CHECK(fs_child(root, "nope") == NULL);
 
     char buf[FS_PATH_MAX];
@@ -180,7 +179,7 @@ static void test_fs_basics(void)
           node == fs_child(root, "users"));
     CHECK(fs_resolve(root, "..", &node) == FS_OK && node == root);
     CHECK(fs_resolve(root, "/missing", &node) == FS_ERR_NOENT);
-    CHECK(fs_resolve(root, "/README.txt/x", &node) == FS_ERR_NOTDIR);
+    CHECK(fs_resolve(root, "/system/docs/README.txt/x", &node) == FS_ERR_NOTDIR);
 
     fs_shutdown();
 }
@@ -282,18 +281,36 @@ static void test_fs_mutation(void)
     fs_shutdown();
 }
 
+static void archive_path(uint8_t *archive, const char *path)
+{
+    memset(archive, 0, 100);
+    strcpy((char *)archive, path);
+    memcpy(archive + 257, "ustar", 5);
+    memset(archive + 148, ' ', 8);
+    unsigned sum = 0;
+    for (unsigned i = 0; i < 512; i++)
+        sum += archive[i];
+    snprintf((char *)archive + 148, 8, "%06o", sum);
+}
+
 static void test_tar_memory(void)
 {
     SUITE("archive-backed files");
     fs_init();
     uint8_t archive[1536] = { 0 };
-    memcpy(archive, "file.txt", 8);
     memcpy(archive + 124, "00000000005", 11);
     archive[156] = '0';
     memcpy(archive + 512, "hello", 5);
 
     size_t heap_bytes = fs_total_bytes();
-    CHECK(tar_extract(archive, sizeof(archive), "/apps") == 1);
+    archive_path(archive, "apps/../users/escaped");
+    CHECK(tar_extract(archive, sizeof(archive)) == 0);
+    archive_path(archive, "system/docs/README.txt");
+    CHECK(tar_extract(archive, sizeof(archive)) == 0);
+    archive_path(archive, "apps/file.txt");
+    CHECK(tar_extract(archive, sizeof(archive)) == 1);
+    CHECK(tar_extract(archive, sizeof(archive)) == 0);
+    fs_seal();
     fs_node_t *file = NULL;
     CHECK(fs_resolve(fs_root(), "/apps/file.txt", &file) == FS_OK);
     CHECK(file != NULL);
@@ -301,17 +318,16 @@ static void test_tar_memory(void)
         CHECK(fs_size(file) == 5);
         CHECK(fs_data(file) == archive + 512);
         CHECK(fs_total_bytes() == heap_bytes);
-        CHECK(fs_append(file, "!", 1) == FS_OK);
-        CHECK(fs_size(file) == 6);
-        CHECK(memcmp(fs_data(file), "hello!", 6) == 0);
+        CHECK(fs_append(file, "!", 1) == FS_ERR_ROFS);
+        CHECK(fs_write(file, "new", 3) == FS_ERR_ROFS);
+        CHECK(fs_remove(fs_root(), "/apps", true) == FS_ERR_ROFS);
+        CHECK(fs_move(fs_root(), "/tmp", "/apps/dir") == FS_ERR_ROFS);
+        CHECK(fs_copy(fs_root(), "/apps/file.txt", "/tmp/../system/x", false) == FS_ERR_ROFS);
+        CHECK(fs_mkdir_p(fs_root(), "/volumes/fake/dir", NULL) == FS_ERR_ROFS);
         CHECK(memcmp(archive + 512, "hello", 5) == 0);
-        CHECK(fs_data(file) != archive + 512);
-        CHECK(fs_write(file, "new", 3) == FS_OK);
-        CHECK(memcmp(fs_data(file), "new", 3) == 0);
-        CHECK(fs_remove(fs_root(), "/apps/file.txt", false) == FS_OK);
     }
 
-    CHECK(tar_extract(archive, 512, "/apps") == 0);
+    CHECK(tar_extract(archive, 512) == 0);
     fs_shutdown();
 }
 
@@ -425,7 +441,7 @@ static void test_commands(void)
     check_output(sh, "cd ../..", "");
     check_output(sh, "pwd", "/\n");
     check_failure(sh, "cd /nowhere");
-    check_failure(sh, "cd /README.txt");
+    check_failure(sh, "cd /system/docs/README.txt");
     check_output(sh, "cd " CIEL_DEFAULT_HOME, "");
     check_output(sh, "cd -", "");
     check_output(sh, "pwd", "/\n");

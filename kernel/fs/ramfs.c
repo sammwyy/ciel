@@ -45,6 +45,7 @@ const char *fs_strerror(fs_result_t err)
     case FS_ERR_NAMETOOLONG: return "name too long";
     case FS_ERR_LOOP:        return "cannot move a directory into itself";
     case FS_ERR_ROOT:        return "operation not permitted on the root";
+    case FS_ERR_ROFS:        return "read-only filesystem";
     default:                 return "unknown error";
     }
 }
@@ -122,6 +123,8 @@ static void node_free_tree(fs_node_t *node)
 
 static void seed_file(fs_node_t *dir, const char *name, const char *text)
 {
+    if (!dir)
+        return;
     fs_node_t *file = node_alloc(name, FS_FILE);
     if (!file)
         return;
@@ -131,6 +134,8 @@ static void seed_file(fs_node_t *dir, const char *name, const char *text)
 
 static fs_node_t *seed_dir(fs_node_t *parent, const char *name)
 {
+    if (!parent)
+        return NULL;
     fs_node_t *dir = node_alloc(name, FS_DIR);
     if (!dir)
         return NULL;
@@ -144,44 +149,53 @@ void fs_init(void)
     if (!root)
         return;
 
-    fs_node_t *apps    = seed_dir(root, "apps");
-    fs_node_t *config  = seed_dir(root, "config");
-    fs_node_t *dev     = seed_dir(root, "dev");
-    fs_node_t *drive   = seed_dir(root, "drive");
-    fs_node_t *run     = seed_dir(root, "run");
-    fs_node_t *system  = seed_dir(root, "system");
-    fs_node_t *tmp     = seed_dir(root, "tmp");
-    fs_node_t *var     = seed_dir(root, "var");
-    fs_node_t *users   = seed_dir(root, "users");
-    fs_node_t *shared  = seed_dir(root, "shared");
+    seed_dir(root, "apps");
+    seed_dir(root, "config");
+    seed_dir(root, "data");
+    seed_dir(root, "volumes");
+    seed_dir(root, "run");
+    seed_dir(root, "tmp");
+    seed_dir(root, "shared");
+    fs_node_t *user = seed_dir(seed_dir(root, "users"), CIEL_DEFAULT_USER);
+    static const char *const profile[] = {
+        "desktop", "documents", "downloads", "pictures", "music", "videos",
+        ".apps", ".bin", ".config", ".data", ".cache"
+    };
+    for (size_t i = 0; i < sizeof(profile) / sizeof(*profile); i++)
+        seed_dir(user, profile[i]);
 
-    (void)apps;
-    (void)config;
-    (void)dev;
-    (void)drive;
-    (void)run;
-    (void)tmp;
-    (void)shared;
+    fs_node_t *docs = seed_dir(seed_dir(root, "system"), "docs");
+    seed_file(docs, "README.txt", readme_txt);
+    seed_file(docs, "motd.txt", motd_txt);
+    seed_file(docs, "help.txt", help_txt);
+}
 
-    seed_dir(system, "bin");
-    seed_dir(system, "drivers");
-    seed_dir(system, "lib");
-    seed_dir(var, "cache");
-    seed_dir(var, "lib");
-    seed_dir(var, "log");
+void fs_seal(void)
+{
+    const char *names[] = { "system", "apps", "volumes", "tests" };
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+        fs_node_t *dir = fs_child(root, names[i]);
+        if (dir)
+            dir->readonly = true;
+    }
+}
 
-    fs_node_t *user = seed_dir(users, CIEL_DEFAULT_USER);
-    fs_node_t *apps_user = seed_dir(user, ".apps");
-    fs_node_t *data_user = seed_dir(user, ".data");
-    seed_dir(user, "documents");
-    seed_dir(user, "downloads");
+bool fs_writable(const fs_node_t *node)
+{
+    for (; node; node = node->parent)
+        if (node->readonly || node->pins)
+            return false;
+    return true;
+}
 
-    (void)apps_user;
-    (void)data_user;
-
-    seed_file(root, "README.txt", readme_txt);
-    seed_file(system, "motd.txt", motd_txt);
-    seed_file(system, "help.txt", help_txt);
+static bool pinned_tree(const fs_node_t *node)
+{
+    if (node->pins)
+        return true;
+    for (fs_node_t *child = node->children; child; child = child->next)
+        if (pinned_tree(child))
+            return true;
+    return false;
 }
 
 void fs_shutdown(void)
@@ -353,25 +367,41 @@ size_t fs_path(const fs_node_t *node, char *buf, size_t size)
     if (!node || size == 0)
         return 0;
 
-    /* Walk up to the root collecting names, then emit them in order. */
-    const fs_node_t *stack[64];
-    int              depth = 0;
-    for (const fs_node_t *n = node; n && n->parent && depth < 64; n = n->parent)
-        stack[depth++] = n;
-
-    size_t pos = 0;
-    buf[pos++] = '/';
-    for (int i = depth - 1; i >= 0; i--) {
-        size_t nlen = strlen(stack[i]->name);
-        if (pos + nlen + 2 >= size)
-            break;
-        memcpy(buf + pos, stack[i]->name, nlen);
-        pos += nlen;
-        if (i > 0)
-            buf[pos++] = '/';
-    }
+    size_t pos = size - 1;
     buf[pos] = '\0';
-    return pos;
+    do {
+        size_t len = node->parent ? strlen(node->name) : 0;
+        if (pos <= len) {
+            buf[0] = '\0';
+            return 0;
+        }
+        pos -= len;
+        memcpy(buf + pos, node->name, len);
+        buf[--pos] = '/';
+        node = node->parent;
+    } while (node && node->parent);
+    memmove(buf, buf + pos, size - pos);
+    return size - pos - 1;
+}
+
+bool fs_relative_path(const char *path)
+{
+    if (!path || !*path || strlen(path) >= FS_PATH_MAX)
+        return false;
+    for (const char *start = path; ; path++) {
+        if (*path && *path != '/') {
+            if ((unsigned char)*path < 32 || *path == '\\' || *path == ':')
+                return false;
+            continue;
+        }
+        size_t n = path - start;
+        if (!n || n >= FS_NAME_MAX || (n == 1 && *start == '.') ||
+            (n == 2 && !memcmp(start, "..", 2)))
+            return false;
+        if (!*path)
+            return true;
+        start = path + 1;
+    }
 }
 
 /* Creation and removal */
@@ -389,6 +419,22 @@ static fs_result_t validate_name(const char *name)
     return FS_OK;
 }
 
+/* Populate off-tree so a yielding disk import never exposes writable nodes. */
+fs_node_t *fs_mount_new(void)
+{
+    return node_alloc("", FS_DIR);
+}
+
+bool fs_mount_publish(fs_node_t *mount, const char *name)
+{
+    fs_node_t *dir = fs_child(root, "volumes");
+    if (!dir || validate_name(name) != FS_OK || fs_child(dir, name))
+        return false;
+    strlcpy(mount->name, name, sizeof(mount->name));
+    node_link(dir, mount);
+    return true;
+}
+
 static fs_result_t create_at(fs_node_t *cwd, const char *path, fs_type_t type,
                              fs_node_t **out)
 {
@@ -401,6 +447,8 @@ static fs_result_t create_at(fs_node_t *cwd, const char *path, fs_type_t type,
     r = validate_name(name);
     if (r != FS_OK)
         return r;
+    if (!fs_writable(dir))
+        return FS_ERR_ROFS;
     if (fs_child(dir, name))
         return FS_ERR_EXIST;
 
@@ -450,6 +498,8 @@ fs_result_t fs_mkdir_p(fs_node_t *cwd, const char *path, fs_node_t **out)
 
         fs_node_t *child = fs_child(node, component);
         if (!child) {
+            if (!fs_writable(node))
+                return FS_ERR_ROFS;
             child = node_alloc(component, FS_DIR);
             if (!child)
                 return FS_ERR_NOMEM;
@@ -467,6 +517,8 @@ fs_result_t fs_touch(fs_node_t *cwd, const char *path, fs_node_t **out)
     fs_node_t  *node;
     fs_result_t r = fs_resolve(cwd, path, &node);
     if (r == FS_OK) {
+        if (!fs_writable(node))
+            return FS_ERR_ROFS;
         node->modified = fs_clock_ms();
         if (out)
             *out = node;
@@ -483,6 +535,8 @@ fs_result_t fs_remove_node(fs_node_t *node, bool recursive)
         return FS_ERR_NOENT;
     if (node == root)
         return FS_ERR_ROOT;
+    if (!fs_writable(node) || pinned_tree(node))
+        return FS_ERR_ROFS;
     if (node->type == FS_DIR && node->children && !recursive)
         return FS_ERR_NOTEMPTY;
 
@@ -506,6 +560,8 @@ fs_result_t fs_rename(fs_node_t *node, const char *new_name)
         return FS_ERR_NOENT;
     if (node == root)
         return FS_ERR_ROOT;
+    if (!fs_writable(node) || pinned_tree(node))
+        return FS_ERR_ROFS;
     fs_result_t r = validate_name(new_name);
     if (r != FS_OK)
         return r;
@@ -553,6 +609,8 @@ fs_result_t fs_move(fs_node_t *cwd, const char *src, const char *dst)
             return r;
     }
 
+    if (!fs_writable(node) || pinned_tree(node) || !fs_writable(target_dir))
+        return FS_ERR_ROFS;
     if (fs_is_ancestor(node, target_dir))
         return FS_ERR_LOOP;
 
@@ -578,6 +636,8 @@ fs_result_t fs_copy_node(fs_node_t *src, fs_node_t *dst_dir,
 {
     if (!src || !dst_dir || dst_dir->type != FS_DIR)
         return FS_ERR_INVAL;
+    if (!fs_writable(dst_dir))
+        return FS_ERR_ROFS;
     fs_result_t r = validate_name(new_name);
     if (r != FS_OK)
         return r;
@@ -671,6 +731,8 @@ fs_result_t fs_copy(fs_node_t *cwd, const char *src, const char *dst,
 
 fs_result_t fs_bind_external(fs_node_t *file, const void *data, size_t len)
 {
+    if (!fs_writable(file))
+        return FS_ERR_ROFS;
     if (!file)
         return FS_ERR_NOENT;
     if (file->type != FS_FILE)
@@ -719,6 +781,8 @@ static fs_result_t ensure_capacity(fs_node_t *file, size_t needed)
 
 fs_result_t fs_write(fs_node_t *file, const void *data, size_t len)
 {
+    if (!fs_writable(file))
+        return FS_ERR_ROFS;
     if (!file)
         return FS_ERR_NOENT;
     if (file->type != FS_FILE)
@@ -744,6 +808,8 @@ fs_result_t fs_write(fs_node_t *file, const void *data, size_t len)
 
 fs_result_t fs_append(fs_node_t *file, const void *data, size_t len)
 {
+    if (!fs_writable(file))
+        return FS_ERR_ROFS;
     if (!file)
         return FS_ERR_NOENT;
     if (file->type != FS_FILE)
@@ -768,6 +834,8 @@ fs_result_t fs_append(fs_node_t *file, const void *data, size_t len)
 fs_result_t fs_write_at(fs_node_t *file, size_t offset,
                         const void *data, size_t len)
 {
+    if (!fs_writable(file))
+        return FS_ERR_ROFS;
     if (!file || file->type != FS_FILE || file->backend ||
         len > (size_t)-1 - offset)
         return FS_ERR_INVAL;

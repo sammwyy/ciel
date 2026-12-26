@@ -73,7 +73,7 @@ OBJS   := $(patsubst %.c,$(BUILD)/%.c.o,$(SRCS_C)) \
 DEPS   := $(OBJS:.o=.d)
 # Seed text stays available even when booting without an initrd.
 ROOTFS_HEADER := $(BUILD)/generated/rootfs.h
-$(ROOTFS_HEADER): tools/embed_rootfs.py rootfs/README.txt rootfs/system/help.txt rootfs/system/motd.txt
+$(ROOTFS_HEADER): tools/embed_rootfs.py rootfs/system/docs/README.txt rootfs/system/docs/help.txt rootfs/system/docs/motd.txt
 	@mkdir -p $(dir $@)
 	python3 $^ > $@
 

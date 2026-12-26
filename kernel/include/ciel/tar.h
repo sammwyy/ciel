@@ -4,9 +4,7 @@
 
 #include <ciel/types.h>
 
-/* Mounts regular files from the ustar archive at [image, image+size)
- * under dest_dir (created if it does not exist yet). The archive memory
- * must remain valid while the files exist. Returns the number of files. */
-size_t tar_extract(const void *image, size_t size, const char *dest_dir);
+/* Install new root-relative files. The archive backs their data until reboot. */
+size_t tar_extract(const void *image, size_t size);
 
 #endif /* CIEL_TAR_H */

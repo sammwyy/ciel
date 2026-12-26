@@ -9,6 +9,7 @@
 #include <ciel/fat16.h>
 #include <ciel/heap.h>
 #include <ciel/kernel.h>
+#include <ciel/storage.h>
 #include <ciel/string.h>
 #ifndef CIEL_HOST
 #include <ciel/thread.h>
@@ -26,6 +27,7 @@
 #endif
 
 typedef struct {
+    storage_volume_t *info;
     uint16_t bytes_per_sector;
     uint8_t  sectors_per_cluster;
     uint16_t reserved_sectors;
@@ -264,12 +266,16 @@ static bool fat16_import_entry(block_device_t *device,
                                fat16_volume_t *volume, fs_node_t *parent,
                                const uint8_t *entry, unsigned depth)
 {
+    if (!depth && entry[11] == 8 && entry[0] && entry[0] != 0xe5 && volume->info)
+        memcpy(volume->info->label, entry, 11);
     if (entry[0] == 0x00 || entry[0] == 0xE5 || entry[11] == 0x0F ||
         (entry[11] & 0x08))
         return true;
 
     char name[FS_NAME_MAX];
     fat16_name(entry, name, sizeof(name));
+    if (strchr(name, '/') || strchr(name, '\\'))
+        return false;
     if (!name[0] || strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
         return true;
 
@@ -357,7 +363,12 @@ bool fat16_import(block_device_t *device, fs_node_t *mountpoint)
     if (!fat16_sector(device, 0, boot) || le16(boot + 510) != 0xAA55)
         return false;
 
-    fat16_volume_t volume;
+    fat16_volume_t volume = { .info = mountpoint->backend };
+    if (volume.info && (boot[38] == 0x28 || boot[38] == 0x29)) {
+        volume.info->serial = le32(boot + 39);
+        if (boot[38] == 0x29)
+            memcpy(volume.info->label, boot + 43, 11);
+    }
     volume.bytes_per_sector      = le16(boot + 11);
     volume.sectors_per_cluster   = boot[13];
     volume.reserved_sectors      = le16(boot + 14);

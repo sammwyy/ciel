@@ -56,15 +56,9 @@ static const screen_mode_t screen_modes[] = {
 
 static const char *boot_cmdline = "";
 
-typedef struct {
-    block_device_t *device;
-    size_t mount_index;
-} storage_mount_job_t;
-
 static void storage_mount_worker(void *arg)
 {
-    storage_mount_job_t *job = arg;
-    storage_mount_device(job->device, &job->mount_index);
+    storage_mount_device(arg);
     thread_exit();
 }
 
@@ -164,7 +158,7 @@ static size_t import_userland(const boot_info_t *info)
     if (info->initrd_end <= info->initrd_start)
         return 0;
     return tar_extract((const void *)(uintptr_t)info->initrd_start,
-                       info->initrd_end - info->initrd_start, "/apps");
+                       info->initrd_end - info->initrd_start);
 }
 
 void kmain(uint32_t magic, uint32_t info_addr)
@@ -258,14 +252,14 @@ void kmain(uint32_t magic, uint32_t info_addr)
     /* Filesystem */
     fs_init();
     boot_step("vfs: tmpfs mounted on /");
-    size_t mounted = 0;
     for (size_t i = 0; i < ata_pio_count(); i++)
-        storage_mount_device(ata_pio_device(i), &mounted);
+        storage_mount_device(ata_pio_device(i));
     boot_note("vfs: %u nodes in tree", (uint32_t)fs_node_count());
     pause_ms(BOOT_STEP_DELAY_MS);
 
     /* Executables remain data until launched through the ring-3 loader. */
     size_t files = import_userland(info);
+    fs_seal();
     if (files)
         boot_step("userland: imported %u file(s)", (uint32_t)files);
     else
@@ -287,18 +281,16 @@ void kmain(uint32_t magic, uint32_t info_addr)
     size_t devices = pci_scan();
     size_t bound = driver_bind_all();
     for (size_t i = 0; i < virtio_blk_count(); i++)
-        storage_mount_device(virtio_blk_device(i), &mounted);
+        storage_mount_device(virtio_blk_device(i));
     size_t usb_disks = uhci_usb_init();
-    static storage_mount_job_t usb_mount;
     if (usb_disks) {
-        usb_mount.device = uhci_usb_device(0);
-        usb_mount.mount_index = mounted;
+        block_device_t *usb = uhci_usb_device(0);
         kernel_thread_t *worker = thread_spawn_pinned("usb-mount", storage_mount_worker,
-                                               &usb_mount);
+                                               usb);
         if (worker)
             thread_detach(worker);
         else
-            storage_mount_device(usb_mount.device, &usb_mount.mount_index);
+            storage_mount_device(usb);
     }
     bool network = net_init();
     if (network)

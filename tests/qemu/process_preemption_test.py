@@ -30,7 +30,7 @@ def main():
         reader, = vm.start_jobs("run /apps/echo.elf", "ring3: type a line>")
         vm.key("ctrl", "c")
         assert vm.wait_for_serial(f"killed pid {reader}"), vm.serial()
-        vm.run_program("cat", args="/README.txt")
+        vm.run_program("cat", args="/system/docs/README.txt")
         print(f"{args.mem} MiB, {args.cpus} CPU preemptive processes and TTY: OK")
     finally:
         vm.stop()

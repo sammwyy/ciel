@@ -27,35 +27,43 @@ typedef struct PACKED {
 
 #define TAR_REGTYPE  '0'
 #define TAR_AREGTYPE '\0'
-#define TAR_DIRTYPE  '5'
-
-static size_t octal_to_size(const char *field, size_t width)
+static bool octal(const char *field, size_t width, size_t *result)
 {
     size_t value = 0;
-    for (size_t i = 0; i < width && field[i] >= '0' && field[i] <= '7'; i++)
+    size_t i = 0;
+    for (; i < width && field[i] >= '0' && field[i] <= '7'; i++) {
+        if (value > SIZE_MAX / 8)
+            return false;
         value = value * 8 + (size_t)(field[i] - '0');
-    return value;
-}
-
-static void split_dirname(const char *path, char *out, size_t out_size)
-{
-    const char *slash = strrchr(path, '/');
-    if (!slash) {
-        out[0] = '\0';
-        return;
     }
-    size_t len = (size_t)(slash - path);
-    if (len >= out_size)
-        len = out_size - 1;
-    memcpy(out, path, len);
-    out[len] = '\0';
+    if (!i)
+        return false;
+    for (; i < width; i++)
+        if (field[i] && field[i] != ' ')
+            return false;
+    *result = value;
+    return true;
 }
 
-size_t tar_extract(const void *image, size_t size, const char *dest_dir)
+static bool install(const tar_header_t *hdr, const void *data, size_t size)
 {
-    fs_node_t *root = fs_root();
-    fs_mkdir_p(root, dest_dir, NULL);
+    char path[FS_PATH_MAX];
+    ksnprintf(path, sizeof(path), "%.155s%s%.100s", hdr->prefix,
+              hdr->prefix[0] ? "/" : "", hdr->name);
+    if (!fs_relative_path(path) ||
+        (strncmp(path, "apps/", 5) && strncmp(path, "system/", 7) &&
+         strncmp(path, "tests/", 6)))
+        return false;
+    char *leaf = strrchr(path, '/');
+    *leaf++ = '\0';
+    fs_node_t *dir, *file;
+    return fs_mkdir_p(fs_root(), path, &dir) == FS_OK &&
+           fs_create(dir, leaf, &file) == FS_OK &&
+           fs_bind_external(file, data, size) == FS_OK;
+}
 
+size_t tar_extract(const void *image, size_t size)
+{
     size_t files    = 0;
     size_t offset   = 0;
     while (offset <= size && size - offset >= TAR_BLOCK_SIZE) {
@@ -64,33 +72,20 @@ size_t tar_extract(const void *image, size_t size, const char *dest_dir)
         if (hdr->name[0] == '\0')
             break; /* end-of-archive marker */
 
-        size_t entry_size = octal_to_size(hdr->size, sizeof(hdr->size));
-        char   path[FS_PATH_MAX];
-        ksnprintf(path, sizeof(path), "%s/%.100s", dest_dir, hdr->name);
-
-        if (hdr->typeflag == TAR_DIRTYPE) {
-            fs_mkdir_p(root, path, NULL);
-        } else if (hdr->typeflag == TAR_REGTYPE || hdr->typeflag == TAR_AREGTYPE) {
-            if (entry_size > size - offset)
-                break;
-            char parent[FS_PATH_MAX];
-            split_dirname(path, parent, sizeof(parent));
-            if (parent[0])
-                fs_mkdir_p(root, parent, NULL);
-            fs_node_t *file = NULL;
-            fs_result_t result = fs_resolve(root, path, &file);
-            if (result == FS_ERR_NOENT)
-                result = fs_create(root, path, &file);
-            if (result == FS_OK &&
-                fs_bind_external(file, (const uint8_t *)image + offset,
-                                 entry_size) == FS_OK)
-                files++;
-        }
-
+        size_t entry_size, checksum, sum = 0;
+        for (unsigned i = 0; i < TAR_BLOCK_SIZE; i++)
+            sum += i >= 148 && i < 156 ? ' ' : ((const uint8_t *)hdr)[i];
+        if (memcmp(hdr->magic, "ustar", 5) ||
+            !octal(hdr->chksum, sizeof(hdr->chksum), &checksum) || checksum != sum ||
+            !octal(hdr->size, sizeof(hdr->size), &entry_size))
+            break;
         size_t blocks = entry_size / TAR_BLOCK_SIZE +
                         (entry_size % TAR_BLOCK_SIZE != 0);
         if (blocks > (size - offset) / TAR_BLOCK_SIZE)
             break;
+        if ((hdr->typeflag == TAR_REGTYPE || hdr->typeflag == TAR_AREGTYPE) &&
+            install(hdr, (const uint8_t *)image + offset, entry_size))
+            files++;
         offset += blocks * TAR_BLOCK_SIZE;
     }
     return files;

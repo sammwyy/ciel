@@ -32,6 +32,7 @@ typedef enum {
     FS_ERR_NAMETOOLONG,
     FS_ERR_LOOP,
     FS_ERR_ROOT,
+    FS_ERR_ROFS,
 } fs_result_t;
 
 typedef struct fs_node fs_node_t;
@@ -52,6 +53,8 @@ struct fs_node {
     size_t   size;
     size_t   capacity; /* owned heap bytes, zero for external contents */
     bool     data_borrowed;
+    bool     readonly;
+    uint8_t  pins; /* running bundles */
     uint32_t modified; /* fs_clock_ms() at the last modification       */
     void    *backend;
     fs_read_at_fn read_at;
@@ -64,6 +67,11 @@ uint32_t fs_clock_ms(void);
 
 /* Lifecycle */
 void       fs_init(void);
+void       fs_seal(void);
+bool       fs_writable(const fs_node_t *node);
+fs_node_t *fs_mount_new(void);
+bool       fs_mount_publish(fs_node_t *mount, const char *name);
+bool       fs_relative_path(const char *path);
 void       fs_shutdown(void); /* frees the whole tree (host tests)      */
 fs_node_t *fs_root(void);
 size_t     fs_node_count(void);

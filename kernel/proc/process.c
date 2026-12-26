@@ -346,29 +346,6 @@ const char *process_path(uint32_t pid)
     return NULL;
 }
 
-static bool writable_path(const char *path)
-{
-    if (!path || path[0] != '/')
-        return false;
-    fs_node_t *apps, *system, *drive, *node;
-    if (fs_resolve(fs_root(), "/apps", &apps) != FS_OK)
-        return false;
-    if (fs_resolve(fs_root(), "/system", &system) != FS_OK ||
-        fs_resolve(fs_root(), "/drive", &drive) != FS_OK)
-        return false;
-    fs_result_t result = fs_resolve(fs_root(), path, &node);
-    if (result == FS_ERR_NOENT) {
-        char name[FS_NAME_MAX];
-        if (fs_resolve_parent(fs_root(), path, &node, name, sizeof(name)) != FS_OK)
-            return false;
-    } else if (result != FS_OK) {
-        return false;
-    }
-    return !fs_is_ancestor(apps, node) &&
-           !fs_is_ancestor(system, node) &&
-           !fs_is_ancestor(drive, node);
-}
-
 int process_file_open(const char *path, uint32_t flags)
 {
     bool writable = (flags & 3u) != CIEL_O_RDONLY;
@@ -377,8 +354,7 @@ int process_file_open(const char *path, uint32_t flags)
                    CIEL_O_TRUNC | CIEL_O_APPEND)) ||
         (flags & 3u) == 3u ||
         (!writable && (flags & (CIEL_O_CREAT | CIEL_O_TRUNC |
-                                CIEL_O_APPEND))) ||
-        (writable && !writable_path(path)))
+                                CIEL_O_APPEND))))
         return -1;
     int available = -1;
     for (int fd = 3; fd < (int)ARRAY_SIZE(running->files); fd++) {
@@ -398,6 +374,8 @@ int process_file_open(const char *path, uint32_t flags)
         return -1;
     process_file_t *file = &running->files[available];
     if (writable) {
+        if (!fs_writable(node))
+            return -1;
         char *copy = kstrdup(path);
         if (!copy)
             return -1;
@@ -487,14 +465,14 @@ int process_file_write(int fd, const void *buffer, size_t length)
 
 int process_file_mkdir(const char *path)
 {
-    if (!running || !writable_path(path))
+    if (!running || path[0] != '/')
         return -1;
     return fs_mkdir(fs_root(), path, NULL) == FS_OK ? 0 : -1;
 }
 
 int process_file_unlink(const char *path)
 {
-    if (!running || !writable_path(path))
+    if (!running || path[0] != '/')
         return -1;
     return fs_remove(fs_root(), path, false) == FS_OK ? 0 : -1;
 }
@@ -521,7 +499,7 @@ int process_file_transfer(const char *source, const char *destination,
                           bool copy)
 {
     if (!running || !source || source[0] != '/' ||
-        !writable_path(destination) || (!copy && !writable_path(source)))
+        !destination || destination[0] != '/')
         return -1;
     fs_node_t *node, *existing;
     if (fs_resolve(fs_root(), source, &node) != FS_OK ||

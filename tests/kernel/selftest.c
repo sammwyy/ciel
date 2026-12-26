@@ -256,8 +256,8 @@ static void test_filesystem(void)
 
     check(fs_resolve(fs_root(), CIEL_DEFAULT_HOME, &node) == FS_OK,
           CIEL_DEFAULT_HOME " exists");
-    check(fs_resolve(fs_root(), "/system/motd.txt", &node) == FS_OK,
-          "/system/motd.txt exists");
+    check(fs_resolve(fs_root(), "/system/docs/motd.txt", &node) == FS_OK,
+          "/system/docs/motd.txt exists");
     check(fs_resolve(fs_root(), "/nope", &node) == FS_ERR_NOENT,
           "missing paths report FS_ERR_NOENT");
 

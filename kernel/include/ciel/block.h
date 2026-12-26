@@ -22,6 +22,9 @@ struct block_device {
     void          *private_data;
     block_read_fn  read;
     block_write_fn write;
+    block_device_t *parent;
+    uint32_t        start_lba;
+    uint32_t        disk_signature;
 };
 
 bool block_read(block_device_t *device, uint64_t lba, void *buffer,

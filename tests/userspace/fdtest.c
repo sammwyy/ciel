@@ -2,7 +2,7 @@
 
 int main(int argc, char **argv)
 {
-    const char *path = argc > 1 ? argv[1] : "/README.txt";
+    const char *path = argc > 1 ? argv[1] : "/system/docs/README.txt";
     int first = ciel_open(path);
     int second = ciel_open(path);
     char a[8], b[8];
