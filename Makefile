@@ -20,7 +20,6 @@ KERNEL    := $(BUILD)/$(NAME).elf
 ISO       := $(BUILD)/$(NAME).iso
 MAP       := $(BUILD)/$(NAME).map
 BOOT_IMAGE := $(BUILD)/ciel-boot.img
-ISODIR    := $(BUILD)/iso-native
 
 # Selects which kernel/arch/<ARCH> subtree gets built, e.g. `make ARCH=arm`.
 # Only x86 exists today; CPU bring-up, page tables and the boot stub live
@@ -143,15 +142,13 @@ $(RAMFS): $(RAMFS_FILES) Makefile $(USER_RULES)
 $(BOOT_IMAGE): $(KERNEL) $(RAMFS) boot/bios/loader.asm boot/bios/build_image.py
 	python3 boot/bios/build_image.py $(KERNEL) $(RAMFS) boot/bios/loader.asm $@
 
-$(ISO): $(BOOT_IMAGE)
-	@mkdir -p $(ISODIR)/boot
-	@cp $(BOOT_IMAGE) $(ISODIR)/boot/ciel-boot.img
-	@find $(ISODIR) -exec touch -t 200001010000.00 {} +
+# Map only this build's payload, even if an older staging tree still exists.
+$(ISO): $(BOOT_IMAGE) Makefile
 	xorriso -as mkisofs -o $@ -volid CIEL \
 		--modification-date=2000010100000000 \
 		--set_all_file_dates 2000010100000000 \
 		-b boot/ciel-boot.img -no-emul-boot -boot-load-size 4 \
-		-boot-info-table $(ISODIR) >/dev/null 2>&1
+		-boot-info-table -graft-points /boot/ciel-boot.img=$(BOOT_IMAGE) >/dev/null 2>&1
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 
 iso: $(ISO)
