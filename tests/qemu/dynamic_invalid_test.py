@@ -146,13 +146,18 @@ def boot_variant(source, kernel, loader, modes, temp):
             path.write_bytes(transform(bytearray(path.read_bytes())))
     image = temp / "ciel-boot.img"
     iso = temp / "invalid.iso"
-    subprocess.run(["python3", "boot/bios/build_image.py", kernel, members, loader,
+    # A stale optional-provider record must not disable the remaining codecs.
+    missing = "system/lib/libcielwebp.so.1"
+    variant = temp / "variant.list"
+    variant.write_text("".join(f"{n}\n" for n in names if n != missing))
+    subprocess.run(["python3", "boot/bios/build_image.py", kernel, variant, loader,
                     image, "--iso", iso, "--tree", tree], check=True)
     vm = Ciel(str(iso), mem=16, verbose=False)
     try:
         vm.start()
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
+        vm.run_program("mediaprobe", args="bmp")
         for _, name in modes.values():
             if name in ("chainprobe", "versionprobe"):
                 # An invalid load-time dependency must prevent the process from

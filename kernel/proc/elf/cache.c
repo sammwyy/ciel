@@ -15,7 +15,7 @@ uint32_t library_span(uintptr_t base)
 }
 
 bool valid_image(const void *image, size_t size, uint16_t type,
-                        const elf_header_t **header_out)
+                 const elf_header_t **header_out)
 {
     if (!image || size < sizeof(elf_header_t))
         return false;
@@ -34,14 +34,12 @@ bool valid_image(const void *image, size_t size, uint16_t type,
     return true;
 }
 
-const program_header_t *programs(const void *image,
-                                        const elf_header_t *header)
+const program_header_t *programs(const void *image, const elf_header_t *header)
 {
     return (const program_header_t *)((const uint8_t *)image + header->phoff);
 }
 
-bool mapped(const user_space_t *space, uintptr_t address,
-                   size_t size, bool writable)
+bool mapped(const user_space_t *space, uintptr_t address, size_t size, bool writable)
 {
     if (!size || address < USER_BASE || address >= USER_REGION_END ||
         size > USER_REGION_END - address)
@@ -86,8 +84,7 @@ static bool shared_segments_valid(const void *image, uint64_t size,
             return false;
         if (!ph[i].memsz)
             continue;
-        if (ph[i].filesz > ph[i].memsz ||
-            ph[i].offset > size || ph[i].filesz > size - ph[i].offset ||
+        if (ph[i].offset > size || ph[i].filesz > size - ph[i].offset ||
             ph[i].vaddr >= LIB_MAX_SPAN ||
             ph[i].memsz > LIB_MAX_SPAN - ph[i].vaddr ||
             (ph[i].flags & (ELF_WRITE | ELF_EXECUTE)) ==
@@ -111,8 +108,7 @@ static bool shared_segments_valid(const void *image, uint64_t size,
 }
 
 bool load_tls(const void *image, const elf_header_t *header,
-                     const user_space_t *space, unsigned slot,
-                     dynlink_state_t *state)
+              const user_space_t *space, unsigned slot, dynlink_state_t *state)
 {
     const program_header_t *ph = programs(image, header);
     for (unsigned i = 0; i < header->phnum; i++) {
@@ -282,6 +278,18 @@ static void forget(shared_library_t *library)
     *library = (shared_library_t){0};
 }
 
+unsigned dynlink_pages(bool active)
+{
+    unsigned pages = 0;
+    for (unsigned i = 0; libraries && i < LIB_LIMIT; i++) {
+        const shared_library_t *lib = &libraries[i];
+        if (lib->frames && (lib->users != 0) == active)
+            for (unsigned j = 0; j < lib->span / PAGE_SIZE; j++)
+                pages += lib->frames[j] != NULL;
+    }
+    return pages;
+}
+
 void dynlink_reclaim(void)
 {
     for (unsigned i = 0; libraries && i < LIB_LIMIT; i++)
@@ -297,6 +305,8 @@ void release_mask(uint32_t mask)
             (!lib->ready || !lib->file->readonly || pmm_free_bytes() < 512 * 1024))
             forget(lib);
     }
+    if (mask && dynlink_pages(false) > (pmm_free_bytes() < 8 * 1024 * 1024 ? 64u : 256u))
+        dynlink_reclaim();
 }
 
 void dynlink_release(dynlink_state_t *state)
@@ -322,8 +332,11 @@ int library_slot(const char *name, const dynlink_state_t *state)
     fs_node_t *system;
     if (!file && fs_resolve(fs_root(), "/system/lib", &system) == FS_OK)
         file = fs_child(system, name);
-    if (!file || file->type != FS_FILE || !storage_online(file->vnode.mount))
+    if (!file || file->type != FS_FILE || strcmp(file->name, name) ||
+        !storage_online(file->vnode.mount)) {
+        klog("[ld  ] missing %s\n", name);
         return -1;
+    }
     bool full = true;
     for (unsigned i = 0; i < LIB_LIMIT; i++)
         if (fs_same_object(libraries[i].file, file) &&

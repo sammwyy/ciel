@@ -120,14 +120,11 @@ typedef struct {
 extern shared_library_t *libraries;
 bool valid_library_name(const char *name);
 bool valid_image(const void *image, size_t size, uint16_t type,
-                        const elf_header_t **header_out);
-const program_header_t *programs(const void *image,
-                                        const elf_header_t *header);
-bool mapped(const user_space_t *space, uintptr_t address,
-                   size_t size, bool writable);
+                 const elf_header_t **header_out);
+const program_header_t *programs(const void *image, const elf_header_t *header);
+bool mapped(const user_space_t *space, uintptr_t address, size_t size, bool writable);
 bool load_tls(const void *image, const elf_header_t *header,
-                     const user_space_t *space, unsigned slot,
-                     dynlink_state_t *state);
+              const user_space_t *space, unsigned slot, dynlink_state_t *state);
 bool load_library(shared_library_t *library, user_space_t *space);
 int library_slot(const char *name, const dynlink_state_t *state);
 uint32_t library_span(uintptr_t base);

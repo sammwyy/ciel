@@ -30,8 +30,10 @@ static bool open_recursive(const char *name, user_space_t *space,
         libraries[slot].users++;
         if (!load_library(&libraries[slot], space))
             return false;
-        if (!link_library((unsigned)slot, space, state, visiting | bit))
+        if (!link_library((unsigned)slot, space, state, visiting | bit)) {
+            klog("[ld  ] incompatible %s\n", name);
             return false;
+        }
     }
     *slot_out = slot;
     return true;
@@ -58,6 +60,7 @@ int dynlink_open(const char *name, user_space_t *space, dynlink_state_t *state)
                 user_space_unmap(space, libraries[i].base + p * PAGE_SIZE);
         }
         release_mask(transaction.mask & ~original);
+        dynlink_reclaim();
         return -1;
     }
     transaction.opens[slot]++;
@@ -889,7 +892,8 @@ static bool link_library(unsigned slot, user_space_t *space,
                 return false;
             dynamic = &ph[i];
         }
-    if (!dynamic || !library_range(library->base, dynamic->vaddr,
+    if (!dynamic || dynamic->filesz > dynamic->memsz ||
+        !library_range(library->base, dynamic->vaddr,
                                    dynamic->filesz) ||
         !mapped(space, library->base + dynamic->vaddr,
                 dynamic->filesz, false))

@@ -43,6 +43,7 @@ int dynlink_open(const char *name, user_space_t *space, dynlink_state_t *state);
 int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state);
 void dynlink_release(dynlink_state_t *state);
 void dynlink_reclaim(void);
+unsigned dynlink_pages(bool active);
 int dynlink_prepare_close(int handle, dynlink_state_t *state);
 uintptr_t dynlink_close_next_finalizer(dynlink_state_t *state);
 uintptr_t dynlink_symbol(int handle, const char *name,
