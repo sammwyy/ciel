@@ -43,7 +43,7 @@ SHIFTED = {
 
 
 # Start-menu placement of each GUI program: (category, display name), as
-# declared by userland/manifests/<program>.app.
+# declared by apps/<program>/manifest.app.
 MENU_APPS = {
     "about": ("System", "About Ciel"),
     "calculator": ("Accessories", "Calculator"),

@@ -124,57 +124,20 @@ $(KERNEL): $(OBJS) kernel/arch/$(ARCH)/linker.ld
 kernel: $(KERNEL)
 
 # --- isolated userspace and initrd -----------------------------------
-# Only ring-3 ELF32 programs are included. Generated native-app artifacts
-# from older builds are never read, even if they remain under build/native.
+include sdk/programs.mk
+
 RAMFS := $(BUILD)/ramfs.tar
-USERLAND_APPS := hello fault badptr echo fpu io df textwrite cat fdtest \
-                 spin spawn spawn_badarg multi gui_security surfaceprobe actionsprobe stream \
-                 libprobe libtamper pcm_demo chainprobe chainopen chainclose \
-                 tlsprobe gdprobe gd_consumer_probe versionprobe versionopen \
-                 largeprobe
-GUI_APPS := about terminal explorer editor calculator sysinfo control_panel \
-            image_viewer media_player taskmgr
-USERLAND_LIBS := libcielbmp.so libcielwav.so \
-                 libcielstate.so libcielchain.so libcieltls.so \
-                 libcielrt.so libcielgd.so libcielconsumer.so \
-                 libcielversioned.so libcielversionconsumer.so \
-                 libciellarge.so
-SAMPLE_BMP := $(BUILD)/userland/media/demo.bmp
-SAMPLE_WAV := $(BUILD)/userland/media/demo.wav
+SAMPLES := $(STAGE)/media/demo.bmp $(STAGE)/media/demo.wav
+$(STAGE)/media/demo.%: tools/gen_sample_%.py
+	@mkdir -p $(@D)
+	python3 $< $@
 
-$(SAMPLE_BMP): tools/gen_sample_bmp.py
-	@mkdir -p $(dir $@)
-	python3 tools/gen_sample_bmp.py $@
-
-$(SAMPLE_WAV): tools/gen_sample_wav.py
-	@mkdir -p $(dir $@)
-	python3 tools/gen_sample_wav.py $@
-
-.PHONY: userland-apps
-userland-apps:
-	$(MAKE) -C libraries/libc
-	$(MAKE) -C userland/lib
-	$(MAKE) -C userland/bin
-
-# Start-menu metadata (display name, category, icon) shipped beside each
-# GUI executable as /apps/gui/<app>.app.
-GUI_MANIFESTS := $(addprefix $(BUILD)/userland/gui/,$(addsuffix .app,$(GUI_APPS)))
-$(BUILD)/userland/gui/%.app: userland/manifests/%.app
-	@mkdir -p $(dir $@)
-	cp $< $@
-
-# --mtime/--owner/--group/--sort keep the archive's bytes independent of
-# build-machine clock and user IDs, matching the ISO's own reproducibility
-# guarantees below.
-$(RAMFS): userland-apps $(SAMPLE_BMP) $(SAMPLE_WAV) $(GUI_MANIFESTS)
-	@mkdir -p $(dir $@)
-	@cd $(BUILD)/userland && tar --format=ustar --sort=name --mtime=@0 \
-		--owner=0 --group=0 --numeric-owner -cf $(abspath $@) \
-		$(addsuffix .elf,$(USERLAND_APPS)) \
-		$(addprefix gui/,$(addsuffix .elf,$(GUI_APPS))) \
-		$(addprefix gui/,$(addsuffix .app,$(GUI_APPS))) \
-		$(addprefix lib/,$(USERLAND_LIBS)) \
-		media/demo.bmp media/demo.wav
+# Explicit members keep stale build products out of the boot image.
+RAMFS_FILES := $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) $(SAMPLES)
+$(RAMFS): $(RAMFS_FILES) Makefile $(USER_RULES)
+	tar -C $(STAGE) --format=ustar --sort=name --mtime=@0 \
+		--owner=0 --group=0 --numeric-owner -cf $@ \
+		$(patsubst $(STAGE)/%,%,$(RAMFS_FILES))
 
 # --- BIOS El Torito ISO ------------------------------------------------
 $(BOOT_IMAGE): $(KERNEL) $(RAMFS) boot/bios/loader.asm boot/bios/build_image.py

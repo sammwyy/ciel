@@ -19,11 +19,12 @@
   linked copy.
 
 ## Apps
-- GUI programs are `userland/bin/<app>.c`, listed in `GUI_APPS` in both
-  `Makefile` and `userland/bin/Makefile`, with a start-menu manifest in
-  `userland/manifests/<app>.app` (name, category, icon, summary, desktop).
-- libc objects depend on the uapi headers; if a uapi constant changes and an
-  app still behaves the old way, rebuild libc.
+- GUI programs live in `apps/<id>/main.c` with `manifest.app` beside them
+  (name, category, icon, summary, desktop). List the ID once in `GUI_APPS`
+  in `sdk/programs.mk`. Ciel sees the pair as `/apps/gui/<id>.elf` and
+  `/apps/gui/<id>.app`.
+- Use `make programs` for ring-3 code. The public ABI is in
+  `sdk/include/uapi/ciel/`. Generated dependency files track header changes.
 
 ## QEMU test helpers
 - `tests/qemu/qemu_test.py`: `menu_launch(vm, "<app>")` opens an app via the
