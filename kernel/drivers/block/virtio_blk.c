@@ -4,6 +4,8 @@
  * reuse the filesystem stack without introducing a scheduler dependency.
  */
 
+#include "virtio_blk.h"
+#include <ciel/block.h>
 #include <ciel/dma.h>
 #include <ciel/driver.h>
 #include <ciel/kernel.h>
@@ -11,19 +13,6 @@
 #include <ciel/pci.h>
 #include <ciel/printf.h>
 #include <ciel/string.h>
-#include <ciel/virtio_blk.h>
-
-#define VIRTIO_VENDOR             0x1AF4
-#define VIRTIO_BLK_LEGACY         0x1001
-#define VIRTIO_REQUEST_BYTES      1024
-#define VIRTIO_TIMEOUT             1000000u
-
-#define VIRTIO_STATUS_ACK          1
-#define VIRTIO_STATUS_DRIVER       2
-#define VIRTIO_STATUS_DRIVER_OK    4
-
-#define VIRTIO_DESC_F_NEXT         1
-#define VIRTIO_DESC_F_WRITE        2
 
 typedef struct PACKED {
     uint64_t address;
@@ -256,7 +245,7 @@ static bool virtio_probe(kernel_device_t *device)
                   VIRTIO_STATUS_DRIVER_OK);
     klog("[virt] %s ready: queue=%u sectors=%llu\n", state.block.name,
          (unsigned)queue_size, (unsigned long long)capacity);
-    return true;
+    return block_device_register(&state.block);
 }
 
 static void virtio_remove(kernel_device_t *device)
@@ -269,7 +258,7 @@ static void virtio_remove(kernel_device_t *device)
     dma_free(&state.request_dma);
 }
 
-static kernel_driver_t driver = {
+static kernel_driver_t virtio_blk_driver = {
     .name = "virtio-blk",
     .bus = DEVICE_BUS_PCI,
     .match = virtio_match,
@@ -277,17 +266,4 @@ static kernel_driver_t driver = {
     .remove = virtio_remove,
 };
 
-bool virtio_blk_driver_register(void)
-{
-    return driver_register(&driver);
-}
-
-size_t virtio_blk_count(void)
-{
-    return state.ready ? 1 : 0;
-}
-
-block_device_t *virtio_blk_device(size_t index)
-{
-    return index == 0 && state.ready ? &state.block : NULL;
-}
+REGISTER_DRIVER(virtio_blk_driver);

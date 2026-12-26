@@ -2,6 +2,7 @@
 #ifndef CIEL_DRIVER_H
 #define CIEL_DRIVER_H
 
+#include <ciel/kernel.h>
 #include <ciel/pci.h>
 #include <ciel/types.h>
 
@@ -38,7 +39,34 @@ struct kernel_driver {
     bool registered;
 };
 
+/* Only built-ins use linker records. Runtime modules use driver_register
+ * directly so a rejected module can unregister before its image is freed. */
+typedef enum {
+    INIT_INPUT, INIT_LEGACY, INIT_DRIVERS, INIT_BUS, INIT_USB, INIT_COMPANION,
+    INIT_FALLBACK
+} init_phase_t;
+
+typedef struct {
+    init_phase_t phase;
+    void (*run)(void);
+} initcall_t;
+
+#define INITCALL(stage, fn)                                                 \
+    static const initcall_t init_##fn                                       \
+    __attribute__((used, aligned(4), section(".ciel.init." #fn))) = {stage, fn}
+
+#define REGISTER_DRIVER_AT(stage, drv)                                      \
+    static void register_##drv(void)                                        \
+    {                                                                       \
+        if (!driver_register(&(drv)))                                       \
+            klog("[drv ] cannot register %s\n", (drv).name);                \
+    }                                                                       \
+    INITCALL(stage, register_##drv)
+
+#define REGISTER_DRIVER(drv) REGISTER_DRIVER_AT(INIT_DRIVERS, drv)
+
 void driver_model_init(void);
+void driver_init_phase(init_phase_t phase);
 bool driver_register(kernel_driver_t *driver);
 bool driver_unregister(kernel_driver_t *driver);
 size_t driver_count(void);

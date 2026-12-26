@@ -5,6 +5,8 @@
 #include <ciel/kernel.h>
 #include <ciel/types.h>
 
+void arch_early_init(void);
+
 /* Register frame pushed by the interrupt stubs (see arch/x86/isr.S). */
 typedef struct {
     uint32_t ds, gs;

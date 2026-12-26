@@ -1,19 +1,12 @@
 /* Poll one non-NCQ command per port. No caller-owned memory is exposed to DMA. */
-#include <ciel/ahci.h>
+#include "ahci.h"
 #include <ciel/arch.h>
+#include <ciel/block.h>
 #include <ciel/dma.h>
 #include <ciel/driver.h>
 #include <ciel/heap.h>
 #include <ciel/printf.h>
-#include <ciel/storage.h>
 #include <ciel/string.h>
-
-enum {
-    CLB, CLBU, FB, FBU, IS, IE, CMD, RESERVED, TFD, SIG, SSTS, SCTL, SERR, SACT, CI,
-    START = 1, FIS_ENABLE = 16, FIS_RUNNING = 1 << 14, RUNNING = 1 << 15,
-    BUSY_DRQ = 0x88, TASK_ERROR = 1u << 30,
-    FIS_OFFSET = 1024, TABLE_OFFSET = 1280, DATA_OFFSET = 4096
-};
 
 typedef struct {
     volatile uint32_t *regs;
@@ -205,7 +198,7 @@ static void probe_port(volatile uint32_t *p)
     ksnprintf(dev->name, sizeof(dev->name), "ahci%u", next++);
     klog("[ahci] %s %s: %llu x %u\n", dev->name, disk->packet ? "ATAPI" : "SATA",
          dev->sector_count, dev->sector_size);
-    storage_mount_device(dev);
+    block_device_register(dev);
 }
 
 static bool match(const kernel_device_t *dev)
@@ -234,10 +227,7 @@ static bool probe(kernel_device_t *dev)
     return true;
 }
 
-void ahci_register(void)
-{
-    static kernel_driver_t driver = {
-        .name = "ahci", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
-    };
-    driver_register(&driver);
-}
+static kernel_driver_t ahci_driver = {
+    .name = "ahci", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
+};
+REGISTER_DRIVER(ahci_driver);

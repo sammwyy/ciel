@@ -232,6 +232,13 @@ static bool probe_partition(block_device_t *view, void *arg)
     return true;
 }
 
+/* Once at boot, after all root-capable transports have published disks. */
+void storage_discover(void)
+{
+    for (block_device_t *d = block_device_first(); d; d = d->next_disk)
+        storage_mount_device(d);
+}
+
 size_t storage_mount_device(block_device_t *device)
 {
     if (!device)

@@ -7,41 +7,13 @@
  * FAT and future filesystems independent from the transport.
  */
 
-#include <ciel/ata.h>
+#include "ata.h"
+#include <ciel/block.h>
+#include <ciel/driver.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/printf.h>
 #include <ciel/string.h>
-
-#define ATA_PRIMARY_IO       0x1F0
-#define ATA_PRIMARY_CONTROL  0x3F6
-#define ATA_SECONDARY_IO     0x170
-#define ATA_SECONDARY_CONTROL 0x376
-
-#define ATA_REG_DATA         0
-#define ATA_REG_ERROR        1
-#define ATA_REG_FEATURES     1
-#define ATA_REG_SECTOR_COUNT 2
-#define ATA_REG_LBA0         3
-#define ATA_REG_LBA1         4
-#define ATA_REG_LBA2         5
-#define ATA_REG_DRIVE        6
-#define ATA_REG_STATUS       7
-#define ATA_REG_COMMAND      7
-
-#define ATA_CMD_READ_PIO     0x20
-#define ATA_CMD_WRITE_PIO    0x30
-#define ATA_CMD_CACHE_FLUSH  0xE7
-#define ATA_CMD_IDENTIFY     0xEC
-
-#define ATA_STATUS_ERR       0x01
-#define ATA_STATUS_DRQ       0x08
-#define ATA_STATUS_SRV       0x10
-#define ATA_STATUS_DF        0x20
-#define ATA_STATUS_RDY       0x40
-#define ATA_STATUS_BSY       0x80
-
-#define ATA_TIMEOUT          1000000u
 
 typedef struct {
     uint16_t io;
@@ -64,7 +36,6 @@ static const ata_position_t positions[ATA_MAX_DEVICES] = {
 
 static ata_disk_t      disks[ATA_MAX_DEVICES];
 static block_device_t  devices[ATA_MAX_DEVICES];
-static size_t           device_count;
 
 static uint8_t ata_status(const ata_disk_t *disk)
 {
@@ -270,19 +241,19 @@ static bool ata_write(block_device_t *device, uint64_t lba, const void *buffer,
     return true;
 }
 
-size_t ata_pio_init(void)
+static void ata_pio_init(void)
 {
-    device_count = 0;
+    size_t count = 0;
     memset(disks, 0, sizeof(disks));
     memset(devices, 0, sizeof(devices));
 
     for (size_t i = 0; i < ARRAY_SIZE(positions); i++) {
         ata_disk_t *disk = &disks[i];
         disk->position = positions[i];
-        block_device_t *device = &devices[device_count];
+        block_device_t *device = &devices[i];
         if (!ata_identify(disk)) {
-            if (optical_probe(disk, device, i))
-                device_count++;
+            if (optical_probe(disk, device, i) && block_device_register(device))
+                count++;
             continue;
         }
         ksnprintf(device->name, sizeof(device->name), "ata%u", (uint32_t)i);
@@ -295,17 +266,10 @@ size_t ata_pio_init(void)
         device->flush = ata_flush;
         klog("[ata ] %s: %u sectors (%u MiB)\n", device->name,
              disk->sectors, disk->sectors / 2048);
-        device_count++;
+        if (block_device_register(device))
+            count++;
     }
-    return device_count;
+    klog("[ata ] %u disk(s) detected (PIO)\n", (unsigned)count);
 }
 
-size_t ata_pio_count(void)
-{
-    return device_count;
-}
-
-block_device_t *ata_pio_device(size_t index)
-{
-    return index < device_count ? &devices[index] : NULL;
-}
+INITCALL(INIT_LEGACY, ata_pio_init);

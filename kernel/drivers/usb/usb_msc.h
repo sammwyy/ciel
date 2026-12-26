@@ -1,4 +1,4 @@
-/* USB Mass Storage Bulk-Only Transport over an external USB transport. */
+/* Private Bulk-Only Transport interface shared with the USB enumerator. */
 #ifndef CIEL_USB_MSC_H
 #define CIEL_USB_MSC_H
 

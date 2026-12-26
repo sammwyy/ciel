@@ -10,6 +10,17 @@ static kernel_device_t devices[DEVICE_MAX];
 static pci_device_t pci_records[DEVICE_MAX];
 static size_t device_total;
 static size_t pci_total;
+static bool enumerated;
+
+void driver_init_phase(init_phase_t phase)
+{
+    extern const initcall_t __initcalls_start[], __initcalls_end[];
+    for (const initcall_t *call = __initcalls_start; call < __initcalls_end; call++)
+        if (call->phase == phase)
+            call->run();
+}
+
+static size_t bind_devices(kernel_driver_t *only);
 
 void driver_model_init(void)
 {
@@ -18,6 +29,7 @@ void driver_model_init(void)
     memset(pci_records, 0, sizeof(pci_records));
     device_total = 0;
     pci_total = 0;
+    enumerated = false;
 }
 
 bool driver_register(kernel_driver_t *driver)
@@ -30,7 +42,8 @@ bool driver_register(kernel_driver_t *driver)
             continue;
         drivers[i] = driver;
         driver->registered = true;
-        driver_bind_all();
+        if (enumerated)
+            bind_devices(driver);
         klog("[drv ] registered %s\n", driver->name);
         return true;
     }
@@ -103,6 +116,12 @@ kernel_device_t *device_at(size_t index)
 
 size_t driver_bind_all(void)
 {
+    enumerated = true;
+    return bind_devices(NULL);
+}
+
+static size_t bind_devices(kernel_driver_t *only)
+{
     size_t bound = 0;
     for (size_t d = 0; d < device_total; d++) {
         kernel_device_t *device = &devices[d];
@@ -110,7 +129,7 @@ size_t driver_bind_all(void)
             continue;
         for (size_t i = 0; i < ARRAY_SIZE(drivers); i++) {
             kernel_driver_t *driver = drivers[i];
-            if (!driver || driver->bus != device->bus ||
+            if (!driver || (only && driver != only) || driver->bus != device->bus ||
                 !driver->match(device))
                 continue;
             if (!driver->probe(device))

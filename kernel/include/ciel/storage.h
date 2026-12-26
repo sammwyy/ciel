@@ -7,6 +7,7 @@
 
 /* Discover direct, MBR/EBR and GPT volumes without enabling writes. */
 size_t storage_mount_device(block_device_t *device);
+void storage_discover(void);
 
 struct mount {
     block_device_t partition;

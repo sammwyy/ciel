@@ -157,9 +157,8 @@ bool pci_find_class(uint8_t class_code, uint8_t subclass, int index,
     return false;
 }
 
-size_t pci_scan(void)
+static void pci_scan(void)
 {
-    size_t count = 0;
     for (int bus = 0; bus < 256; bus++) {
         for (int slot = 0; slot < 32; slot++) {
             for (int func = 0; func < 8; func++) {
@@ -167,8 +166,8 @@ size_t pci_scan(void)
                 if (!read_device((uint8_t)bus, (uint8_t)slot, (uint8_t)func,
                                  &dev))
                     continue;
-                count++;
-                driver_model_add_pci(&dev);
+                if (!driver_model_add_pci(&dev))
+                    klog("[pci ] device registry full\n");
                 klog("[pci ] %02x:%02x.%u %04x:%04x class %02x.%02x\n", bus,
                      slot, func, dev.vendor_id, dev.device_id, dev.class_code,
                      dev.subclass);
@@ -181,5 +180,6 @@ size_t pci_scan(void)
             }
         }
     }
-    return count;
 }
+
+INITCALL(INIT_BUS, pci_scan);

@@ -15,6 +15,5 @@ bool ethernet_available(void);
 const uint8_t *ethernet_mac(void);
 bool ethernet_send(const void *data, size_t length);
 size_t ethernet_receive(void *data, size_t capacity);
-void realtek_register(void);
 
 #endif

@@ -63,7 +63,6 @@ typedef struct {
     bool    moved;
 } mouse_event_t;
 
-void keyboard_init(void);
 void keyboard_hid_key(uint8_t usage, uint8_t modifiers);
 typedef enum { KEYBOARD_LAYOUT_US, KEYBOARD_LAYOUT_ES } keyboard_layout_t;
 void keyboard_set_layout(keyboard_layout_t layout);
@@ -71,7 +70,6 @@ keyboard_layout_t keyboard_get_layout(void);
 bool keyboard_poll(key_event_t *out);
 uint8_t keyboard_mods(void);
 
-bool mouse_init(void);
 bool mouse_present(void);
 void mouse_hid_report(int dx, int dy, int wheel, uint8_t buttons);
 bool mouse_poll(mouse_event_t *out);

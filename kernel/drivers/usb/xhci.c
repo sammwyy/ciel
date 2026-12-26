@@ -337,7 +337,7 @@ static bool ownership(volatile uint32_t *cap)
     return true;
 }
 
-bool xhci_start(const pci_device_t *pci)
+static bool xhci_start(const pci_device_t *pci)
 {
     volatile uint32_t *cap = pci_mmio(pci, 0, 65536);
     if (!cap || !ownership(cap) || !pci_enable_bus_master(pci))
@@ -395,3 +395,5 @@ bool xhci_start(const pci_device_t *pci)
         port_start(h, i);
     return !h->failed;
 }
+
+USB_HOST(xhci, 0x30, INIT_USB);

@@ -179,10 +179,7 @@ fail:
     return false;
 }
 
-void realtek_register(void)
-{
-    static kernel_driver_t driver = {
-        .name = "realtek", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
-    };
-    driver_register(&driver);
-}
+static kernel_driver_t realtek_driver = {
+    .name = "realtek", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
+};
+REGISTER_DRIVER_AT(INIT_FALLBACK, realtek_driver);

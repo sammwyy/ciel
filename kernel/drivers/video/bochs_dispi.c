@@ -10,35 +10,12 @@
  * device, so we do not have to hardcode QEMU's 0xFD000000.
  */
 
+#include "bochs_dispi.h"
+#include <ciel/driver.h>
 #include <ciel/gfx.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/pci.h>
-#include <ciel/bochs_dispi.h>
-
-#define VBE_DISPI_IOPORT_INDEX 0x01CE
-#define VBE_DISPI_IOPORT_DATA  0x01CF
-
-enum {
-    VBE_DISPI_INDEX_ID = 0,
-    VBE_DISPI_INDEX_XRES,
-    VBE_DISPI_INDEX_YRES,
-    VBE_DISPI_INDEX_BPP,
-    VBE_DISPI_INDEX_ENABLE,
-    VBE_DISPI_INDEX_BANK,
-    VBE_DISPI_INDEX_VIRT_WIDTH,
-    VBE_DISPI_INDEX_VIRT_HEIGHT,
-    VBE_DISPI_INDEX_X_OFFSET,
-    VBE_DISPI_INDEX_Y_OFFSET,
-};
-
-#define VBE_DISPI_DISABLED  0x00
-#define VBE_DISPI_ENABLED   0x01
-#define VBE_DISPI_LFB       0x40
-#define VBE_DISPI_NOCLEAR   0x80
-
-#define VBE_DISPI_ID0 0xB0C0
-#define VBE_DISPI_ID5 0xB0C5
 
 static void dispi_write(uint16_t index, uint16_t value)
 {
@@ -52,7 +29,7 @@ static uint16_t dispi_read(uint16_t index)
     return inw(VBE_DISPI_IOPORT_DATA);
 }
 
-bool bochs_dispi_probe(bochs_dispi_mode_t *out)
+static bool bochs_dispi_probe(uintptr_t *address)
 {
     uint16_t id = dispi_read(VBE_DISPI_INDEX_ID);
     if (id < VBE_DISPI_ID0 || id > VBE_DISPI_ID5) {
@@ -75,16 +52,13 @@ bool bochs_dispi_probe(bochs_dispi_mode_t *out)
     if (!pci_enable_memory(&dev))
         return false;
 
-    out->dispi_id  = id;
-    out->lfb_phys  = lfb;
-    out->vendor_id = dev.vendor_id;
-    out->device_id = dev.device_id;
+    *address = lfb;
     klog("[dispi] DISPI 0x%04x on %04x:%04x, framebuffer at 0x%08x\n", id,
          dev.vendor_id, dev.device_id, lfb);
     return true;
 }
 
-bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp)
+static bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp)
 {
     dispi_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_DISABLED);
     dispi_write(VBE_DISPI_INDEX_XRES, width);
@@ -113,7 +87,17 @@ bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp)
     return true;
 }
 
-void bochs_dispi_disable(void)
+static void bochs_dispi_disable(void)
 {
     dispi_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_DISABLED);
 }
+
+static void register_dispi(void)
+{
+    static const display_driver_t driver = {
+        .probe = bochs_dispi_probe, .set_mode = bochs_dispi_set_mode,
+        .disable = bochs_dispi_disable
+    };
+    gfx_register_display(&driver);
+}
+INITCALL(INIT_DRIVERS, register_dispi);

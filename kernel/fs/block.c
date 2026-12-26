@@ -3,6 +3,29 @@
 #include <ciel/kernel.h>
 #include <ciel/string.h>
 
+static block_device_t *disks;
+
+bool block_device_register(block_device_t *device)
+{
+    if (!device || device->parent || device->removed || !device->read ||
+        !device->sector_count || !device->sector_size)
+        return false;
+    block_device_t **tail = &disks;
+    while (*tail) {
+        if (*tail == device)
+            return false;
+        tail = &(*tail)->next_disk;
+    }
+    device->next_disk = NULL;
+    *tail = device;
+    return true;
+}
+
+block_device_t *block_device_first(void)
+{
+    return disks;
+}
+
 /* The BSP serializes cache mutations. Only clean sectors are cached, keyed
  * by physical device and absolute LBA (including access via partitions). */
 typedef struct {
@@ -63,6 +86,11 @@ void block_invalidate(block_device_t *d)
 
 void block_remove(block_device_t *d)
 {
+    block_device_t **link = &disks;
+    while (*link && *link != d)
+        link = &(*link)->next_disk;
+    if (*link)
+        *link = d->next_disk;
     d->removed = true;
     if (!d->busy)
         block_invalidate(d);

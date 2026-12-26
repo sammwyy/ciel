@@ -9,7 +9,6 @@
  */
 
 #include <ciel/gfx.h>
-#include <ciel/bochs_dispi.h>
 #include <ciel/bus.h>
 #include <ciel/heap.h>
 #include <ciel/io.h>
@@ -21,6 +20,7 @@
 
 static fb_info_t fb;
 static bool fixed_mode;
+static const display_driver_t *adapter;
 static rect_t    clip_stack[CLIP_STACK_DEPTH];
 static int       clip_depth;
 static rect_t    clip;
@@ -45,6 +45,11 @@ rect_t rect_intersect(rect_t a, rect_t b)
 }
 
 /* Mode setting */
+
+void gfx_register_display(const display_driver_t *driver)
+{
+    adapter = driver;
+}
 
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info)
 {
@@ -74,12 +79,12 @@ const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info)
 
 bool gfx_init(int width, int height, const boot_framebuffer_t *display)
 {
-    bochs_dispi_mode_t mode;
+    uintptr_t address;
 
     if (display) {
         if (width != (int)display->width || height != (int)display->height)
             return false;
-    } else if (!bochs_dispi_probe(&mode)) {
+    } else if (!adapter || !adapter->probe(&address)) {
         return false;
     }
 
@@ -89,13 +94,13 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
         klog("[gfx ] out of memory for the %dx%d back buffer\n", width, height);
         return false;
     }
-    if (!display && !bochs_dispi_set_mode((uint16_t)width, (uint16_t)height, 32)) {
-        bochs_dispi_disable();
+    if (!display && !adapter->set_mode((uint16_t)width, (uint16_t)height, 32)) {
+        adapter->disable();
         kfree(back);
         return false;
     }
     fixed_mode = display != NULL;
-    fb.phys   = display ? (uintptr_t)display->address : mode.lfb_phys;
+    fb.phys   = display ? (uintptr_t)display->address : address;
     fb.width  = width;
     fb.height = height;
     fb.bpp    = display ? display->bpp : 32;
@@ -121,7 +126,7 @@ bool gfx_resize(int width, int height)
     uint32_t *back = kmalloc((size_t)width * (size_t)height * 4);
     if (!back)
         return false;
-    if (!bochs_dispi_set_mode((uint16_t)width, (uint16_t)height, 32)) {
+    if (!adapter || !adapter->set_mode((uint16_t)width, (uint16_t)height, 32)) {
         kfree(back);
         return false;
     }

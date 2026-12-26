@@ -54,7 +54,10 @@ def main():
         assert "[mod ] invalid ELF header" in log and "dhcp configured" not in log, log
         subprocess.run(command + ["--root", "1" * 32], check=True)
         assert "System root unavailable" in boot(bad, second, recovery=True)
-    log = boot(iso)
+    # A built-in fallback earlier in PCI order must not preempt the module.
+    log = boot(iso, ("-device", "rtl8139", "-netdev", "user,id=primary",
+                     "-device", "e1000,netdev=primary"))
+    assert "realtek bound" not in log, log
     assert "[mod ] loaded network/e1000.ko" in log and "dhcp configured" in log, log
     print("Live root identity, recovery and PCI module integrity: OK")
 

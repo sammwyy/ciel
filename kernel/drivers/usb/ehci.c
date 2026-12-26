@@ -204,7 +204,7 @@ static bool ownership(const pci_device_t *p, unsigned offset)
     return true;
 }
 
-bool ehci_start(const pci_device_t *pci)
+static bool ehci_start(const pci_device_t *pci)
 {
     static const usb_ops_t ops = {"ehci", connected, control, configure, bulk, poll};
     volatile uint32_t *cap = pci_mmio(pci, 0, 4096);
@@ -256,3 +256,5 @@ bool ehci_start(const pci_device_t *pci)
     }
     return true;
 }
+
+USB_HOST(ehci, 0x20, INIT_USB);

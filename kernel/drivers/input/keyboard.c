@@ -9,6 +9,7 @@
 #include <ciel/input.h>
 #include <ciel/arch.h>
 #include <ciel/bus.h>
+#include <ciel/driver.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
 
@@ -280,7 +281,7 @@ void keyboard_hid_key(uint8_t usage, uint8_t modifiers)
     irq_restore(saved);
 }
 
-void keyboard_init(void)
+static void keyboard_init(void)
 {
     q_head = q_tail = 0;
     mods            = 0;
@@ -292,6 +293,7 @@ void keyboard_init(void)
 
     irq_install(1, keyboard_isr);
 }
+INITCALL(INIT_INPUT, keyboard_init);
 
 bool keyboard_poll(key_event_t *out)
 {

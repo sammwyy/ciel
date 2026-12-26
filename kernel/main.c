@@ -8,39 +8,28 @@
  */
 
 #include <ciel/arch.h>
-#include <ciel/ahci.h>
 #include <ciel/async.h>
-#include <ciel/audio.h>
 #include <ciel/block.h>
 #include <ciel/bus.h>
 #include <ciel/catalog.h>
-#include <ciel/ata.h>
 #include <ciel/storage.h>
-#include <ciel/usb.h>
-#include <ciel/virtio_blk.h>
 #include <ciel/console.h>
 #include <ciel/desktop.h>
 #include <ciel/driver.h>
-#include <ciel/e1000.h>
-#include <ciel/ethernet.h>
 #include <ciel/fs.h>
 #include <ciel/gfx.h>
 #include <ciel/heap.h>
-#include <ciel/input.h>
-#include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/memory_policy.h>
 #include <ciel/module.h>
 #include <ciel/mm.h>
 #include <ciel/net.h>
 #include <ciel/boot_info.h>
-#include <ciel/pci.h>
 #include <ciel/printf.h>
 #include <ciel/runloop.h>
 #include <ciel/selftest.h>
 #include <ciel/smp.h>
 #include <ciel/string.h>
-#include <ciel/tar.h>
 #include <ciel/thread.h>
 #include <ciel/timer.h>
 #include <ciel/tty.h>
@@ -182,22 +171,9 @@ void kmain(uint32_t magic, uint32_t info_addr)
     boot_step("boot: Ciel BIOS loader, drive 0x%02x", info->bios_drive);
 
     /* Platform */
-    gdt_init();
-    boot_step("gdt: flat 32-bit segments loaded");
-    idt_init();
-    boot_step("idt: vectors installed, i8259 PIC remapped");
-
-    if (!arch_cpu_init(true))
-        panic("Ciel requires CPUID, x87 and 4 MiB pages (PSE)");
+    arch_early_init();
     boot_step("fpu: %s", arch_fpu_name());
-
-    paging_init();
     boot_step("mm: paging enabled, identity-mapped");
-
-    timer_init(TIMER_HZ);
-    rtc_init();
-    sti();
-    boot_step("timer: PIT %u Hz, rtc online", TIMER_HZ);
     pause_ms(BOOT_STEP_DELAY_MS);
 
     char cpu[64];
@@ -212,12 +188,6 @@ void kmain(uint32_t magic, uint32_t info_addr)
     thread_init();
     ktimer_init();
     driver_model_init();
-#ifdef CIEL_BUILTIN_NIC
-    e1000_driver_register();
-#endif
-    virtio_blk_driver_register();
-    ahci_register();
-    audio_driver_register();
     boot_step("mm: heap and physical allocator online");
     boot_note("async: worker pool online");
     boot_note("sched: kernel threads online (private stacks, PIT preemption)");
@@ -234,25 +204,13 @@ void kmain(uint32_t magic, uint32_t info_addr)
     else
         boot_note("smp: single-core");
 
-    /* Input */
-    keyboard_init();
-    boot_step("i8042: keyboard on irq1");
-    bool mouse = mouse_init();
-    if (mouse)
-        boot_step("i8042: mouse on irq12");
-    else
-        boot_note("i8042: no mouse detected, keyboard only");
+    driver_init_phase(INIT_INPUT);
+    driver_init_phase(INIT_LEGACY);
     pause_ms(BOOT_STEP_DELAY_MS);
-
-    /* Storage */
-    size_t ata_disks = ata_pio_init();
-    boot_note("ata: %u disk(s) detected (PIO)", (uint32_t)ata_disks);
 
     /* Filesystem */
     fs_init();
     boot_step("vfs: ramfs mounted on /");
-    for (size_t i = 0; i < ata_pio_count(); i++)
-        storage_mount_device(ata_pio_device(i));
     boot_note("vfs: %u nodes in tree", (uint32_t)fs_node_count());
     pause_ms(BOOT_STEP_DELAY_MS);
 
@@ -274,17 +232,18 @@ void kmain(uint32_t magic, uint32_t info_addr)
 #endif
 
     /* Devices */
-    size_t devices = pci_scan();
+    driver_init_phase(INIT_DRIVERS);
+    driver_init_phase(INIT_BUS);
     driver_bind_all();
-    for (size_t i = 0; i < virtio_blk_count(); i++)
-        storage_mount_device(virtio_blk_device(i));
-    usb_init();
+    driver_init_phase(INIT_USB);
+    driver_init_phase(INIT_COMPANION);
+    storage_discover();
     fs_result_t root_status = storage_root(boot_cmdline, testing);
     if (root_status)
         boot_fail("root: %s (%s)", fs_strerror(root_status), boot_cmdline);
     boot_note("initrd: 0 bytes reserved, 0 retained files, 0 pages released");
     fs_seal();
-#ifndef CIEL_BUILTIN_NIC
+#ifndef CIEL_NO_MODULES
     if (!root_status)
         module_discover(info->driver_index_hash);
 #endif
@@ -293,12 +252,10 @@ void kmain(uint32_t magic, uint32_t info_addr)
         boot_note("using ramfs profile: %s", fs_strerror(profile));
     if (!root_status && !catalog_refresh())
         boot_note("software catalog: insufficient memory");
-    if (!ethernet_available())
-        realtek_register();
+    driver_init_phase(INIT_FALLBACK);
     bool network = net_init();
     if (network)
         net_async_init();
-    boot_step("pci: %u device(s) found", (uint32_t)devices);
     size_t bound = 0;
     for (size_t i = 0; i < device_count(); i++)
         bound += device_at(i)->bound;

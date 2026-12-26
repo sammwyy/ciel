@@ -10,7 +10,7 @@
 #include <ciel/printf.h>
 #include <ciel/string.h>
 #include <ciel/sync.h>
-#include <ciel/usb_msc.h>
+#include "usb_msc.h"
 
 #define MSC_CBW_SIGNATURE 0x43425355u
 #define MSC_CSW_SIGNATURE 0x53425355u

@@ -196,7 +196,7 @@ static int poll(usb_device_t *d, uint8_t *report)
     return n;
 }
 
-bool uhci_start(const pci_device_t *pci)
+static bool uhci_start(const pci_device_t *pci)
 {
     static const usb_ops_t ops = {"uhci", connected, control, configure, bulk, poll};
     uint32_t io = pci_bar(pci, 4);
@@ -246,3 +246,5 @@ bool uhci_start(const pci_device_t *pci)
     }
     return active != 0;
 }
+
+USB_HOST(uhci, 0x00, INIT_COMPANION);

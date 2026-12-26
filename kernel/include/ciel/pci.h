@@ -32,7 +32,4 @@ bool     pci_enable_bus_master(const pci_device_t *dev);
 bool pci_find_class(uint8_t class_code, uint8_t subclass, int index,
                     pci_device_t *out);
 
-/* Enumerate every device, logging what was found (called during boot). */
-size_t pci_scan(void);
-
 #endif /* CIEL_PCI_H */

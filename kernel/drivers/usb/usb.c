@@ -1,8 +1,6 @@
 #include "host.h"
 #include <ciel/arch.h>
-#include <ciel/driver.h>
 #include <ciel/input.h>
-#include <ciel/storage.h>
 #include <ciel/string.h>
 #include <ciel/usb.h>
 
@@ -108,7 +106,7 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
         }
         storage = d;
         klog("[%s] USB mass storage ready\n", ops->name);
-        storage_mount_device(&disk);
+        block_device_register(&disk);
     }
     d->next = devices;
     devices = d;
@@ -162,24 +160,5 @@ void usb_poll(void)
         else
             report(d, data, 8);
         klog("[%s] %s device removed\n", d->ops->name, d->hid ? "HID" : "storage");
-    }
-}
-
-void usb_init(void)
-{
-    /* Route full/low-speed ports to companions before scanning UHCI. */
-    for (int pass = 0; pass < 2; pass++) {
-        for (size_t i = 0; i < device_count(); i++) {
-            kernel_device_t *dev = device_at(i);
-            const pci_device_t *p = dev->bus_data;
-            if (dev->bus != DEVICE_BUS_PCI || p->class_code != 12 || p->subclass != 3)
-                continue;
-            if (!pass && p->prog_if == 0x20)
-                ehci_start(p);
-            if (!pass && p->prog_if == 0x30)
-                xhci_start(p);
-            if (pass && p->prog_if == 0)
-                uhci_start(p);
-        }
     }
 }

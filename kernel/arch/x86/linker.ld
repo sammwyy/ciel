@@ -34,6 +34,10 @@ SECTIONS
     .rodata BLOCK(4K) : ALIGN(4K)
     {
         *(.rodata .rodata.*)
+        . = ALIGN(4);
+        __initcalls_start = .;
+        KEEP(*(SORT_BY_NAME(.ciel.init.*)))
+        __initcalls_end = .;
     }
 
     .data BLOCK(4K) : ALIGN(4K)

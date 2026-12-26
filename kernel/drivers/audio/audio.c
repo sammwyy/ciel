@@ -168,14 +168,11 @@ static bool hda_probe(kernel_device_t *dev)
     return true;
 }
 
-void audio_driver_register(void)
-{
-    static kernel_driver_t hda = {
-        .name = "intel-hda", .bus = DEVICE_BUS_PCI, .match = hda_match, .probe = hda_probe
-    };
-    driver_register(&ac97_driver);
-    driver_register(&hda);
-}
+static kernel_driver_t hda_driver = {
+    .name = "intel-hda", .bus = DEVICE_BUS_PCI, .match = hda_match, .probe = hda_probe
+};
+REGISTER_DRIVER(ac97_driver);
+REGISTER_DRIVER(hda_driver);
 
 bool audio_available(void)
 {

@@ -43,6 +43,12 @@ typedef struct {
 extern const uint8_t font8x16[256][16];
 
 /* Mode setting */
+typedef struct {
+    bool (*probe)(uintptr_t *address);
+    bool (*set_mode)(uint16_t width, uint16_t height, uint16_t bpp);
+    void (*disable)(void);
+} display_driver_t;
+void gfx_register_display(const display_driver_t *driver);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
 bool             gfx_init(int width, int height, const boot_framebuffer_t *display);
 bool             gfx_resize(int width, int height);

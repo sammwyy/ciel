@@ -1,8 +1,8 @@
 #ifndef CIEL_USB_HOST_H
 #define CIEL_USB_HOST_H
 
-#include <ciel/pci.h>
-#include <ciel/usb_msc.h>
+#include "usb_msc.h"
+#include <ciel/driver.h>
 
 typedef struct {
     uint8_t type, request;
@@ -36,8 +36,23 @@ struct usb_device {
 };
 
 bool usb_enumerate(usb_device_t *d, unsigned address);
-bool uhci_start(const pci_device_t *pci);
-bool ehci_start(const pci_device_t *pci);
-bool xhci_start(const pci_device_t *pci);
+
+/* EHCI must route low/full-speed ports before the companion is probed. */
+#define USB_HOST(controller, interface_id, stage)                              \
+    static bool controller##_match(const kernel_device_t *dev)                \
+    {                                                                         \
+        const pci_device_t *p = dev->bus_data;                                \
+        return p->class_code == 12 && p->subclass == 3 &&                     \
+               p->prog_if == (interface_id);                                  \
+    }                                                                         \
+    static bool controller##_probe(kernel_device_t *dev)                      \
+    {                                                                         \
+        return controller##_start(dev->bus_data);                             \
+    }                                                                         \
+    static kernel_driver_t controller##_driver = {                            \
+        .name = #controller, .bus = DEVICE_BUS_PCI,                           \
+        .match = controller##_match, .probe = controller##_probe              \
+    };                                                                        \
+    REGISTER_DRIVER_AT(stage, controller##_driver)
 
 #endif

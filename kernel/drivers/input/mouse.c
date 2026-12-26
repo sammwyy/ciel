@@ -7,6 +7,7 @@
  */
 
 #include <ciel/arch.h>
+#include <ciel/driver.h>
 #include <ciel/input.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
@@ -212,7 +213,7 @@ static bool mouse_setup(void)
     return true;
 }
 
-bool mouse_init(void)
+static void mouse_init(void)
 {
     q_head = q_tail = 0;
     packet_index    = 0;
@@ -234,12 +235,12 @@ bool mouse_init(void)
     pic_unmask_irq(1);
 
     if (!ok)
-        return false;
+        return;
 
     present = true;
     irq_install(12, mouse_isr);
-    return true;
 }
+INITCALL(INIT_LEGACY, mouse_init);
 
 bool mouse_present(void)
 {

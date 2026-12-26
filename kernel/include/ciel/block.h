@@ -30,8 +30,12 @@ struct block_device {
     bool (*flush)(block_device_t *);
     uint8_t guid[16];
     char partition_name[64];
+    block_device_t *next_disk;
 };
 
+/* Physical devices stay owned by their driver for the lifetime of the boot. */
+bool block_device_register(block_device_t *device);
+block_device_t *block_device_first(void);
 bool block_read(block_device_t *device, uint64_t lba, void *buffer,
                 uint32_t sectors);
 bool block_write(block_device_t *device, uint64_t lba, const void *buffer,

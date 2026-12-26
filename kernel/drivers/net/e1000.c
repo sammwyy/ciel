@@ -3,55 +3,13 @@
 #include <ciel/arch.h>
 #include <ciel/dma.h>
 #include <ciel/driver.h>
-#include <ciel/e1000.h>
+#include "e1000.h"
 #include <ciel/heap.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/module.h>
 #include <ciel/pci.h>
 #include <ciel/string.h>
-
-#define E1000_VENDOR 0x8086
-#define E1000_DEVICE 0x100e
-#define RX_COUNT 32
-#define TX_COUNT 32
-#define BUFFER_SIZE 2048
-
-#define REG_CTRL  0x0000
-#define REG_STATUS 0x0008
-#define REG_EERD  0x0014
-#define REG_IMC   0x00D8
-#define REG_RCTL  0x0100
-#define REG_TCTL  0x0400
-#define REG_TIPG  0x0410
-#define REG_RAL   0x540
-#define REG_RAH   0x544
-#define REG_RDBAL 0x2800
-#define REG_RDBAH 0x2804
-#define REG_RDLEN 0x2808
-#define REG_RDH   0x2810
-#define REG_RDT   0x2818
-#define REG_TDBAL 0x3800
-#define REG_TDBAH 0x3804
-#define REG_TDLEN 0x3808
-#define REG_TDH   0x3810
-#define REG_TDT   0x3818
-
-#define CTRL_RST  0x04000000u
-#define CTRL_SLU  0x00000040u
-#define RCTL_EN   0x00000002u
-#define RCTL_SBP  0x00000004u
-#define RCTL_UPE  0x00000008u
-#define RCTL_MPE  0x00000010u
-#define RCTL_BAM  0x00008000u
-#define RCTL_BSIZE_2048 0
-#define RCTL_SECRC 0x04000000u
-#define TCTL_EN   0x00000002u
-#define TCTL_PSP  0x00000008u
-#define TX_CMD_EOP 0x01
-#define TX_CMD_IFCS 0x02
-#define TX_CMD_RS 0x08
-#define TX_STATUS_DD 0x01
 
 typedef struct PACKED {
     uint64_t addr;
@@ -262,22 +220,11 @@ static kernel_driver_t e1000_driver = {
     .remove = e1000_remove,
 };
 
-bool e1000_driver_register(void)
-{
-#ifndef CIEL_MODULE
-    static const ethernet_backend_t backend = {
-        e1000_available, e1000_mac, e1000_send, e1000_receive
-    };
-    ethernet_attach(&backend);
-#endif
-    return driver_register(&e1000_driver);
-}
+static bool e1000_available(void) { return adapter && nic.ready; }
 
-bool e1000_available(void) { return adapter && nic.ready; }
+static const uint8_t *e1000_mac(void) { return nic.mac; }
 
-const uint8_t *e1000_mac(void) { return nic.mac; }
-
-bool e1000_send(const void *data, size_t length)
+static bool e1000_send(const void *data, size_t length)
 {
     if (!e1000_available() || !data || length == 0 || length > BUFFER_SIZE)
         return false;
@@ -294,7 +241,7 @@ bool e1000_send(const void *data, size_t length)
     return true;
 }
 
-size_t e1000_receive(void *data, size_t capacity)
+static size_t e1000_receive(void *data, size_t capacity)
 {
     if (!e1000_available() || !data || capacity == 0)
         return 0;
@@ -311,19 +258,14 @@ size_t e1000_receive(void *data, size_t capacity)
     return length;
 }
 
-void e1000_poll(void)
-{
-    if (e1000_available())
-        (void)reg_read(0x00C0);
-}
+static const ethernet_backend_t backend = {
+    e1000_available, e1000_mac, e1000_send, e1000_receive
+};
 
 #ifdef CIEL_MODULE
 static bool start(void)
 {
-    static const ethernet_backend_t backend = {
-        e1000_available, e1000_mac, e1000_send, e1000_receive
-    };
-    if (!e1000_driver_register() || !e1000_available())
+    if (!driver_register(&e1000_driver) || !e1000_available())
         return false;
     ethernet_attach(&backend);
     return true;
@@ -335,4 +277,11 @@ static void rollback(void)
 }
 
 const module_entry_t ciel_module = {MODULE_ABI, MODULE_BUILD, start, rollback};
+#else
+static void register_e1000(void)
+{
+    if (driver_register(&e1000_driver))
+        ethernet_attach(&backend);
+}
+INITCALL(INIT_DRIVERS, register_e1000);
 #endif

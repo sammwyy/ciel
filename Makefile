@@ -73,7 +73,7 @@ ifeq ($(PROFILE),debug)
 CFLAGS += -Og -DCIEL_DEBUG
 endif
 ifeq ($(E1000),builtin)
-CFLAGS += -DCIEL_BUILTIN_NIC
+CFLAGS += -DCIEL_NO_MODULES
 endif
 LDFLAGS := -m elf_i386 -T kernel/arch/$(ARCH)/linker.ld -nostdlib -z noexecstack \
            --build-id=none --gc-sections
