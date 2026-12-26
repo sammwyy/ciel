@@ -8,7 +8,7 @@ from qemu_test import Ciel
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/ciel.iso")
+    parser.add_argument("--iso", default="build/ciel-test.iso")
     args = parser.parse_args()
     vm = Ciel(args.iso, mem=8, verbose=False)
     try:
@@ -24,7 +24,7 @@ def main():
         for probe in ("badptr", "df", "fdtest", "actionsprobe", "pcm_demo"):
             vm.run_program(probe)
 
-        vm.line("run /apps/echo.elf")
+        vm.line("run /system/bin/echo.elf")
         assert vm.wait_for_serial("ring3: type a line>"), vm.serial()
         vm.line("hello process")
         assert vm.wait_for_serial("ring3 echo: hello process"), vm.serial()

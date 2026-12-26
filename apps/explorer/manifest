@@ -1,0 +1,11 @@
+[app]
+id=org.ciel.explorer
+name=Files
+version=1.0.0
+summary=Browse and manage files
+
+[desktop]
+exec=main.elf
+icon=system:folder
+category=System
+shortcut=1

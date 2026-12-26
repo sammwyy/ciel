@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.image_viewer
+name=Image Viewer
+version=1.0.0
+summary=View BMP images
+
+[desktop]
+exec=main.elf
+icon=system:image
+category=Multimedia
+
+[commands]
+view=main.elf

@@ -1,0 +1,10 @@
+[app]
+id=org.ciel.sysinfo
+name=System Information
+version=1.0.0
+summary=Hardware and memory overview
+
+[desktop]
+exec=main.elf
+icon=system:chip
+category=System

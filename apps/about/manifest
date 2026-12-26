@@ -1,0 +1,10 @@
+[app]
+id=org.ciel.about
+name=About Ciel
+version=1.0.0
+summary=Version and credits
+
+[desktop]
+exec=main.elf
+icon=system:info
+category=System

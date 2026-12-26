@@ -8,7 +8,7 @@ from qemu_test import Ciel
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/ciel.iso")
+    parser.add_argument("--iso", default="build/ciel-test.iso")
     parser.add_argument("--mem", type=int, default=16)
     parser.add_argument("--cpus", type=int, default=1)
     args = parser.parse_args()
@@ -21,13 +21,13 @@ def main():
         if args.cpus > 1:
             assert "[smp ] cpu apic=" in vm.serial(), vm.serial()
 
-        first, = vm.start_jobs("run /apps/spin.elf", "spinner started")
-        second, = vm.start_jobs("run /apps/spin.elf", "spinner started")
+        first, = vm.start_jobs("run /tests/spin.elf", "spinner started")
+        second, = vm.start_jobs("run /tests/spin.elf", "spinner started")
         vm.run_program("hello", status=17)
         vm.kill_job(first)
         vm.kill_job(second)
 
-        reader, = vm.start_jobs("run /apps/echo.elf", "ring3: type a line>")
+        reader, = vm.start_jobs("run /system/bin/echo.elf", "ring3: type a line>")
         vm.key("ctrl", "c")
         assert vm.wait_for_serial(f"killed pid {reader}"), vm.serial()
         vm.run_program("cat", args="/system/docs/README.txt")

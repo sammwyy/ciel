@@ -1,0 +1,11 @@
+[app]
+id=org.ciel.control_panel
+name=Settings
+version=1.0.0
+summary=Network, display, sound and keyboard
+
+[desktop]
+exec=main.elf
+icon=system:settings
+category=System
+shortcut=1

@@ -1,0 +1,10 @@
+[app]
+id=org.ciel.calculator
+name=Calculator
+version=1.0.0
+summary=Arithmetic calculator
+
+[desktop]
+exec=main.elf
+icon=system:calculator
+category=Accessories

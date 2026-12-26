@@ -188,7 +188,8 @@ class Ciel:
     def run_program(self, name, status=0, args=""):
         """Run one foreground probe and check its own exit, ignoring earlier jobs."""
         start = len(self.serial())
-        self.line(f"run /apps/{name}.elf" + (" " + args if args else ""))
+        base = "/system/bin" if name == "cat" else "/tests"
+        self.line(f"run {base}/{name}.elf" + (" " + args if args else ""))
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             log = self.serial()[start:]
@@ -203,7 +204,7 @@ class Ciel:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/ciel.iso")
+    parser.add_argument("--iso", default="build/ciel-test.iso")
     parser.add_argument("--mem", type=int, default=8)
     args = parser.parse_args()
     vm = Ciel(args.iso, mem=args.mem, verbose=False)
@@ -219,7 +220,7 @@ def main():
             vm.run_program(probe)
 
         start = len(vm.serial())
-        vm.line("play /apps/media/demo.wav")
+        vm.line("play")
         assert vm.wait_for_serial("opened stereo PCM", start=start), vm.serial()
         vm.key("alt", "f4")
         assert vm.wait_for_serial("closed window", start=start), vm.serial()

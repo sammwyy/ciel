@@ -28,7 +28,7 @@ int main(void)
     ok &= ciel_copy(source, moved) == -1;
     ok &= ciel_rename(source, "/apps/forbidden") == -1;
     ok &= ciel_rename(source, "/system/forbidden") == -1;
-    ok &= ciel_rename(source, "/drive/forbidden") == -1;
+    ok &= ciel_rename(source, "/volumes/forbidden") == -1;
     int invalid;
     __asm__ volatile("int $0x80" : "=a"(invalid)
                      : "a"(CIEL_SYS_COPY), "b"(source),
@@ -47,9 +47,9 @@ int main(void)
           memcmp(text, "hello", 5) == 0;
     const char *sample = "/users/sammy/actions-probe/demo.wav";
     ciel_dirent_t original, copied;
-    ok &= ciel_stat("/apps/media/demo.wav", &original) == 1 &&
+    ok &= ciel_stat("/apps/media_player.app/assets/demo.wav", &original) == 1 &&
           original.size > 64 * 1024;
-    ok &= ciel_copy("/apps/media/demo.wav", sample) == 0;
+    ok &= ciel_copy("/apps/media_player.app/assets/demo.wav", sample) == 0;
     ok &= ciel_stat(sample, &copied) == 1 &&
           copied.size == original.size;
     fd = ciel_open(sample);

@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.media_player
+name=Media Player
+version=1.0.0
+summary=Play WAV audio
+
+[desktop]
+exec=main.elf
+icon=system:music
+category=Multimedia
+
+[commands]
+play=main.elf

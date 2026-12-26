@@ -8,7 +8,7 @@ from qemu_test import Ciel
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/ciel.iso")
+    parser.add_argument("--iso", default="build/ciel-test.iso")
     parser.add_argument("--mem", type=int, default=16)
     args = parser.parse_args()
 
@@ -19,10 +19,10 @@ def main():
         assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
 
         vm.run_program("spawn_badarg")
-        vm.line("run /apps/multi.elf")
+        vm.line("run /tests/multi.elf")
         assert vm.wait_for_serial("both children collected"), vm.serial()
 
-        command = "run /apps/spawn.elf /apps/spin.elf 130"
+        command = "run /tests/spawn.elf /tests/spin.elf 130"
         _, child = vm.start_jobs(command, "spinner started")
         vm.kill_job(child)
         assert vm.wait_for_serial("parent collected child"), vm.serial()

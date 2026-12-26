@@ -19,7 +19,7 @@ int main(void)
         ciel_dlsym(0, "ciel_bmp_decode") ||
         ciel_dlopen("../libcielbmp.so") != -1 ||
         ciel_dlopen("libmissing.so") != -1 ||
-        ciel_open_flags("/apps/lib/libcielbmp.so", CIEL_O_WRONLY) != -1)
+        ciel_open_flags("/system/lib/libcielbmp.so", CIEL_O_WRONLY) != -1)
         return 1;
     const char message[] = "ring3: dlopen, dlsym and library isolation OK\n";
     ciel_write(1, message, sizeof(message) - 1);

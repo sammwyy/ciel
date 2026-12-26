@@ -10,10 +10,10 @@ int main(void)
              ciel_gui_event(1, &event) == -1 &&
              ciel_gui_present(1, (const char *)0x00100000u, 1, 1) == -1 &&
              ciel_gui_event(1, (ciel_gui_event_t *)0x00100000u) == -1 &&
-             ciel_open_flags("/apps/gui/terminal.elf",
+             ciel_open_flags("/apps/terminal.app/main.elf",
                               CIEL_O_WRONLY | CIEL_O_TRUNC) == -1 &&
-             ciel_unlink("/apps/gui/terminal.elf") == -1 &&
-             ciel_stat("/apps/gui/terminal.elf", &entry) == 1 &&
+             ciel_unlink("/apps/terminal.app/main.elf") == -1 &&
+             ciel_stat("/apps/terminal.app/main.elf", &entry) == 1 &&
              ciel_sysinfo((ciel_system_info_t *)0x00100000u) == -1 &&
              ciel_sysinfo(&info) == 0 && info.memory_total_kib > 0 &&
              ciel_ioctl(3, CIEL_IOCTL_KBD_SET_LAYOUT, CIEL_KBD_ES) == -1 &&

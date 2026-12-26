@@ -1,0 +1,11 @@
+[app]
+id=org.ciel.terminal
+name=Terminal
+version=1.0.0
+summary=Command shell
+
+[desktop]
+exec=main.elf
+icon=system:terminal
+category=System
+shortcut=1

@@ -18,6 +18,7 @@ NAME      := ciel
 BUILD     := build
 KERNEL    := $(BUILD)/$(NAME).elf
 ISO       := $(BUILD)/$(NAME).iso
+TEST_ISO  := $(BUILD)/$(NAME)-test.iso
 MAP       := $(BUILD)/$(NAME).map
 BOOT_IMAGE := $(BUILD)/ciel-boot.img
 
@@ -126,29 +127,38 @@ kernel: $(KERNEL)
 include sdk/programs.mk
 
 RAMFS := $(BUILD)/ramfs.tar
-SAMPLES := $(STAGE)/media/demo.bmp $(STAGE)/media/demo.wav
-$(STAGE)/media/demo.%: tools/gen_sample_%.py
+TEST_RAMFS := $(BUILD)/ramfs-test.tar
+SAMPLES := $(STAGE)/apps/image_viewer.app/assets/demo.bmp \
+           $(STAGE)/apps/media_player.app/assets/demo.wav
+$(STAGE)/apps/image_viewer.app/assets/demo.bmp: tools/gen_sample_bmp.py
+$(STAGE)/apps/media_player.app/assets/demo.wav: tools/gen_sample_wav.py
+$(SAMPLES):
 	@mkdir -p $(@D)
 	python3 $< $@
 
 # Explicit members keep stale build products out of the boot image.
-RAMFS_FILES := $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) $(SAMPLES)
-$(RAMFS): $(RAMFS_FILES) Makefile $(USER_RULES)
+RAMFS_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES)
+$(TEST_RAMFS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS)
+$(RAMFS) $(TEST_RAMFS): $(RAMFS_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	tar -C $(STAGE) --format=ustar --sort=name --mtime=@0 \
 		--owner=0 --group=0 --numeric-owner -cf $@ \
-		$(patsubst $(STAGE)/%,%,$(RAMFS_FILES))
+		$(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^)))
 
 # --- BIOS El Torito ISO ------------------------------------------------
-$(BOOT_IMAGE): $(KERNEL) $(RAMFS) boot/bios/loader.asm boot/bios/build_image.py
-	python3 boot/bios/build_image.py $(KERNEL) $(RAMFS) boot/bios/loader.asm $@
+$(BOOT_IMAGE): $(RAMFS)
+$(BUILD)/ciel-test-boot.img: $(TEST_RAMFS)
+$(BOOT_IMAGE) $(BUILD)/ciel-test-boot.img: $(KERNEL) boot/bios/loader.asm boot/bios/build_image.py
+	python3 boot/bios/build_image.py $(KERNEL) $< boot/bios/loader.asm $@
 
 # Map only this build's payload, even if an older staging tree still exists.
-$(ISO): $(BOOT_IMAGE) Makefile
+$(ISO): $(BOOT_IMAGE)
+$(TEST_ISO): $(BUILD)/ciel-test-boot.img
+$(ISO) $(TEST_ISO): Makefile
 	xorriso -as mkisofs -o $@ -volid CIEL \
 		--modification-date=2000010100000000 \
 		--set_all_file_dates 2000010100000000 \
 		-b boot/ciel-boot.img -no-emul-boot -boot-load-size 4 \
-		-boot-info-table -graft-points /boot/ciel-boot.img=$(BOOT_IMAGE) >/dev/null 2>&1
+		-boot-info-table -graft-points /boot/ciel-boot.img=$< >/dev/null 2>&1
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 
 iso: $(ISO)
@@ -190,16 +200,16 @@ $(HOST_BIN): $(HOST_SRCS) $(ROOTFS_HEADER) $(wildcard kernel/include/ciel/*.h sy
 test: $(HOST_BIN)
 	@$(HOST_BIN)
 
-check: test $(ISO)
+check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --initrd $(RAMFS)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO)
-	python3 tests/qemu/qemu_test.py --iso $(ISO) --mem 8
-	python3 tests/qemu/user_process_test.py --iso $(ISO)
-	python3 tests/qemu/process_preemption_test.py --iso $(ISO) --mem 64 --cpus 2
-	python3 tests/qemu/user_spawn_test.py --iso $(ISO) --mem 8
-	python3 tests/qemu/dynamic_link_test.py --iso $(ISO) --mem 8
+	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8
+	python3 tests/qemu/user_process_test.py --iso $(TEST_ISO)
+	python3 tests/qemu/process_preemption_test.py --iso $(TEST_ISO) --mem 64 --cpus 2
+	python3 tests/qemu/user_spawn_test.py --iso $(TEST_ISO) --mem 8
+	python3 tests/qemu/dynamic_link_test.py --iso $(TEST_ISO) --mem 8
 	python3 tests/qemu/dynamic_invalid_test.py --kernel $(KERNEL) \
-		--initrd $(RAMFS) --loader boot/bios/loader.asm
+		--initrd $(TEST_RAMFS) --loader boot/bios/loader.asm
 
 # Build the kernel and ISO twice from a clean tree and compare the results.
 verify-reproducible:

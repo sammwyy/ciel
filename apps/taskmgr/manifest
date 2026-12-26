@@ -1,0 +1,11 @@
+[app]
+id=org.ciel.taskmgr
+name=Task Manager
+version=1.0.0
+summary=Processes, CPU and memory
+
+[desktop]
+exec=main.elf
+icon=system:taskmgr
+category=System
+shortcut=1

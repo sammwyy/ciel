@@ -1,0 +1,14 @@
+[app]
+id=org.ciel.editor
+name=Text Editor
+version=1.0.0
+summary=Edit plain text files
+
+[desktop]
+exec=main.elf
+icon=system:editor
+category=Accessories
+shortcut=1
+
+[commands]
+edit=main.elf

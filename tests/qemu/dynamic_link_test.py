@@ -8,7 +8,7 @@ from qemu_test import Ciel
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", default="build/ciel.iso")
+    parser.add_argument("--iso", default="build/ciel-test.iso")
     parser.add_argument("--mem", type=int, default=8)
     args = parser.parse_args()
     vm = Ciel(args.iso, mem=args.mem, verbose=False)

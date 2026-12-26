@@ -2,7 +2,9 @@
 USER_OBJ := $(BUILD)/obj
 USER_LIB := $(BUILD)/lib
 STAGE := $(BUILD)/ramfs
-SHARED := $(STAGE)/lib
+SHARED := $(STAGE)/system/lib
+TEST_STAGE := $(STAGE)/tests
+TEST_LIB := $(TEST_STAGE)/lib
 CRT := $(USER_OBJ)/sdk/crt/$(ARCH)/crt0.o
 USER_SCRIPT := sdk/linker/$(ARCH).ld
 USER_CFLAGS := -m32 -std=gnu11 -O2 -ffreestanding -fno-builtin \
@@ -29,39 +31,37 @@ $(USER_OBJ)/pic/%.o: %.c $(USER_RULES)
 include libraries/libraries.mk
 include tests/userspace/probes.mk
 
-# One directory per application. The directory name is its installed ID.
-GUI_APPS := about terminal explorer editor calculator sysinfo control_panel \
-            image_viewer media_player taskmgr
+# Source directories determine physical names, never application identities.
+MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,$(wildcard apps/*/manifest))
+APP_ELFS := $(patsubst %/manifest,%/main.elf,$(MANIFESTS))
 COREUTILS := cat echo
 EXAMPLES := hello pcm_demo
-GUI_ELFS := $(addprefix $(STAGE)/gui/,$(addsuffix .elf,$(GUI_APPS)))
-MANIFESTS := $(GUI_ELFS:.elf=.app)
-UTIL_ELFS := $(addprefix $(STAGE)/,$(addsuffix .elf,$(COREUTILS)))
-EXAMPLE_ELFS := $(addprefix $(STAGE)/,$(addsuffix .elf,$(EXAMPLES)))
-PROGRAMS := $(UTIL_ELFS) $(EXAMPLE_ELFS) $(PROBE_ELFS) $(GUI_ELFS)
+UTIL_ELFS := $(addprefix $(STAGE)/system/bin/,$(addsuffix .elf,$(COREUTILS)))
+EXAMPLE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(EXAMPLES)))
+PROGRAMS := $(UTIL_ELFS) $(EXAMPLE_ELFS) $(PROBE_ELFS) $(APP_ELFS)
 SHARED_LIBS := $(MEDIA_LIBS) $(PROBE_LIBS)
 
-$(MANIFESTS): $(STAGE)/gui/%.app: apps/%/manifest.app
+$(MANIFESTS): $(STAGE)/apps/%.app/manifest: apps/%/manifest
 	@mkdir -p $(@D)
 	cp $< $@
 
-$(GUI_ELFS): $(STAGE)/gui/%.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
-$(UTIL_ELFS): $(STAGE)/%.elf: $(USER_OBJ)/system/coreutils/%.o
-$(EXAMPLE_ELFS): $(STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
-$(PROBE_ELFS): $(STAGE)/%.elf: $(USER_OBJ)/tests/userspace/%.o
+$(APP_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
+$(UTIL_ELFS): $(STAGE)/system/bin/%.elf: $(USER_OBJ)/system/coreutils/%.o
+$(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
+$(PROBE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/tests/userspace/%.o
 
-# Raw syscall examples and isolation probes provide their own _start.
-RAW_ELFS := $(addprefix $(STAGE)/,$(addsuffix .elf,hello echo $(RAW_PROBES)))
+RAW_ELFS := $(STAGE)/system/bin/echo.elf $(TEST_STAGE)/hello.elf \
+            $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(RAW_PROBES)))
 $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS)
 
-$(STAGE)/gui/image_viewer.elf: $(SHARED)/libcielbmp.so
-$(STAGE)/gui/media_player.elf: $(SHARED)/libcielwav.so
-$(STAGE)/gui/%.elf: HASH_STYLE := sysv
+$(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libcielbmp.so
+$(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libcielwav.so
+$(APP_ELFS): HASH_STYLE := sysv
 
 $(PROGRAMS): $(USER_SCRIPT) $(USER_RULES)
 	@mkdir -p $(@D)
 	$(LD) $(USER_LDFLAGS) -T $(USER_SCRIPT) -o $@ \
-		$(if $(filter %.so,$^),-z now --no-dynamic-linker --hash-style=$(HASH_STYLE) -rpath-link $(SHARED)) \
+		$(if $(filter %.so,$^),-z now --no-dynamic-linker --hash-style=$(HASH_STYLE) -rpath-link $(dir $(firstword $(filter %.so,$^)))) \
 		$(filter $(CRT),$^) $(filter-out $(CRT),$(filter %.o,$^)) \
 		$(filter %.a,$^) $(filter %.so,$^)
 

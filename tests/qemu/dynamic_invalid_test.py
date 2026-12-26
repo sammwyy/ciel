@@ -166,7 +166,7 @@ def boot_variant(source, kernel, loader, modes, temp):
                 # An invalid load-time dependency must prevent the process from
                 # starting. The next valid command proves the TTY recovered.
                 start = len(vm.serial())
-                vm.line(f"run /apps/{name}.elf")
+                vm.line(f"run /tests/{name}.elf")
                 vm.run_program("hello", status=17)
                 log = vm.serial()[start:]
                 assert log.count("[proc] spawned pid") == 1, (name, log)
@@ -182,24 +182,24 @@ def boot_variant(source, kernel, loader, modes, temp):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--kernel", default="build/ciel.elf")
-    parser.add_argument("--initrd", default="build/ramfs.tar")
+    parser.add_argument("--initrd", default="build/ramfs-test.tar")
     parser.add_argument("--loader", default="boot/bios/loader.asm")
     args = parser.parse_args()
     # Independent programs can share one boot. Variants of the same
     # dependency need separate images because loaded objects are cached.
-    chain = "lib/libcielchain.so"
-    version = "lib/libcielversioned.so"
+    chain = "tests/lib/libcielchain.so"
+    version = "tests/lib/libcielversioned.so"
     variants = [
         {chain: (invalid_relocation, "chainprobe"),
          version: (lambda data: version_definition(data, False), "versionprobe"),
-         "lib/libcieltls.so": (invalid_tls, "tlsprobe")},
+         "tests/lib/libcieltls.so": (invalid_tls, "tlsprobe")},
         {chain: (missing_dependency, "chainprobe"),
          version: (lambda data: version_definition(data, True), "versionprobe"),
-         "lib/libcielconsumer.so": (invalid_tls_import, "gd_consumer_probe")},
+         "tests/lib/libcielconsumer.so": (invalid_tls_import, "gd_consumer_probe")},
         {chain: (invalid_initializer, "chainprobe"),
-         "versionprobe.elf": (invalid_version_requirement, "versionprobe"),
-         "lib/libciellarge.so": (invalid_large_segment, "largeprobe")},
-        {"lib/libcielstate.so": (invalid_gnu_hash, "chainprobe")},
+         "tests/versionprobe.elf": (invalid_version_requirement, "versionprobe"),
+         "tests/lib/libciellarge.so": (invalid_large_segment, "largeprobe")},
+        {"tests/lib/libcielstate.so": (invalid_gnu_hash, "chainprobe")},
     ]
     for modes in variants:
         with tempfile.TemporaryDirectory(prefix="ciel-invalid-so-") as path:

@@ -2,7 +2,7 @@
 
 int main(void)
 {
-    static const char path[] = "/apps/hello.elf";
+    static const char path[] = "/tests/hello.elf";
     const char *args[] = { path };
     int first = ciel_spawn(path, 1, args);
     int second = ciel_spawn(path, 1, args);

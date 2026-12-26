@@ -2,7 +2,7 @@
 
 int main(void)
 {
-    static const char path[] = "/apps/hello.elf";
+    static const char path[] = "/tests/hello.elf";
     const char *args[] = { path };
     const char *invalid[] = { (const char *)0x100000 };
     if (ciel_spawn("/system/docs/README.txt", 1, args) != -1 ||

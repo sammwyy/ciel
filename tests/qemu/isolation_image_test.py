@@ -17,24 +17,25 @@ def main():
     with tarfile.open(args.initrd) as archive:
         names = set(archive.getnames())
         apps = Path(__file__).resolve().parents[2] / "apps"
-        expected = {path.parent.name for path in apps.glob("*/main.c")}
-        assert expected, "no GUI sources"
-        assert {n for n in names if n.startswith("gui/")} == {
-            f"gui/{app}.{ext}" for app in expected for ext in ("app", "elf")
-        }
+        expected = {path.parent.name for path in apps.glob("*/manifest")}
+        assert expected, "no app sources"
+        assert {f"apps/{app}.app/{file}" for app in expected
+                for file in ("manifest", "main.elf")} <= names
+        assert {n for n in names if not n.startswith("apps/")} == {
+            "system/bin/cat.elf", "system/bin/echo.elf",
+            "system/lib/libcielwav.so", "system/lib/libcielbmp.so"}
         for member in archive:
             path = Path(member.name)
             assert member.isfile(), path
-            if path.parent == Path("gui") and path.suffix == ".app":
-                assert b"name=" in archive.extractfile(member).read(), path
-                continue
-            if path.parent == Path("media") and path.suffix in (".bmp", ".wav"):
-                continue
-            if path.parent == Path("lib"):
+            if path.parts[0] == "apps":
+                assert path.parts[1] in {f"{app}.app" for app in expected}, path
+                if path.name == "manifest" or path.parent.name == "assets":
+                    continue
+            if path.parent.name == "lib":
                 assert path.suffix == ".so", path
                 elf_type = 3  # ET_DYN
             else:
-                assert path.parent in (Path("."), Path("gui")) and path.suffix == ".elf", path
+                assert path.suffix == ".elf", path
                 elf_type = 2  # ET_EXEC
             header = archive.extractfile(member).read(20)
             assert header[:4] == b"\x7fELF", path
