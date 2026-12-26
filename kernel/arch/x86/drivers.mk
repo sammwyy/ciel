@@ -16,5 +16,5 @@ ARCH_DRIVERS := \
     net/e1000.c \
     usb/uhci.c \
     usb/usb_msc.c \
-    video/vbe.c \
+    video/bochs_dispi.c \
     video/vga_text.c

@@ -14,7 +14,7 @@
 #include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/pci.h>
-#include <ciel/vbe.h>
+#include <ciel/bochs_dispi.h>
 
 #define VBE_DISPI_IOPORT_INDEX 0x01CE
 #define VBE_DISPI_IOPORT_DATA  0x01CF
@@ -52,40 +52,39 @@ static uint16_t dispi_read(uint16_t index)
     return inw(VBE_DISPI_IOPORT_DATA);
 }
 
-bool vbe_probe(vbe_mode_t *out)
+bool bochs_dispi_probe(bochs_dispi_mode_t *out)
 {
     uint16_t id = dispi_read(VBE_DISPI_INDEX_ID);
     if (id < VBE_DISPI_ID0 || id > VBE_DISPI_ID5) {
-        klog("[vbe ] no Bochs/QEMU DISPI interface (id=0x%04x)\n", id);
+        klog("[dispi] no Bochs/QEMU DISPI interface (id=0x%04x)\n", id);
         return false;
     }
 
     pci_device_t dev;
     if (!pci_find_class(0x03, 0x00, 0, &dev)) { /* VGA compatible controller */
-        klog("[vbe ] no PCI display adapter found\n");
+        klog("[dispi] no PCI display adapter found\n");
         return false;
     }
 
     uint32_t lfb = pci_bar(&dev, 0);
     if (lfb == 0) {
-        klog("[vbe ] display adapter has no framebuffer BAR\n");
+        klog("[dispi] display adapter has no framebuffer BAR\n");
         return false;
     }
 
-    /* Make sure memory space decoding and bus mastering are enabled. */
-    uint32_t command = pci_config_read32(dev.bus, dev.slot, dev.func, 0x04);
-    pci_config_write32(dev.bus, dev.slot, dev.func, 0x04, command | 0x07);
+    if (!pci_enable_memory(&dev))
+        return false;
 
     out->dispi_id  = id;
     out->lfb_phys  = lfb;
     out->vendor_id = dev.vendor_id;
     out->device_id = dev.device_id;
-    klog("[vbe ] DISPI 0x%04x on %04x:%04x, framebuffer at 0x%08x\n", id,
+    klog("[dispi] DISPI 0x%04x on %04x:%04x, framebuffer at 0x%08x\n", id,
          dev.vendor_id, dev.device_id, lfb);
     return true;
 }
 
-bool vbe_set_mode(uint16_t width, uint16_t height, uint16_t bpp)
+bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp)
 {
     dispi_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_DISABLED);
     dispi_write(VBE_DISPI_INDEX_XRES, width);
@@ -106,15 +105,15 @@ bool vbe_set_mode(uint16_t width, uint16_t height, uint16_t bpp)
 
     if (got_w != width || got_h != height || got_b != bpp ||
         !(enable & VBE_DISPI_ENABLED)) {
-        klog("[vbe ] mode %ux%ux%u rejected (got %ux%ux%u enable=0x%04x)\n",
+        klog("[dispi] mode %ux%ux%u rejected (got %ux%ux%u enable=0x%04x)\n",
              width, height, bpp, got_w, got_h, got_b, enable);
         return false;
     }
-    klog("[vbe ] mode set to %ux%ux%u linear\n", width, height, bpp);
+    klog("[dispi] mode set to %ux%ux%u linear\n", width, height, bpp);
     return true;
 }
 
-void vbe_disable(void)
+void bochs_dispi_disable(void)
 {
     dispi_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_DISABLED);
 }

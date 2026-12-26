@@ -9,12 +9,12 @@
  */
 
 #include <ciel/gfx.h>
+#include <ciel/bochs_dispi.h>
 #include <ciel/bus.h>
 #include <ciel/heap.h>
 #include <ciel/io.h>
 #include <ciel/kernel.h>
 #include <ciel/string.h>
-#include <ciel/vbe.h>
 
 #define CLIP_STACK_DEPTH 16
 
@@ -46,9 +46,9 @@ rect_t rect_intersect(rect_t a, rect_t b)
 
 bool gfx_init(int width, int height)
 {
-    vbe_mode_t mode;
+    bochs_dispi_mode_t mode;
 
-    if (!vbe_probe(&mode))
+    if (!bochs_dispi_probe(&mode))
         return false;
 
     size_t bytes = (size_t)width * (size_t)height * 4;
@@ -57,8 +57,8 @@ bool gfx_init(int width, int height)
         klog("[gfx ] out of memory for the %dx%d back buffer\n", width, height);
         return false;
     }
-    if (!vbe_set_mode((uint16_t)width, (uint16_t)height, 32)) {
-        vbe_disable();
+    if (!bochs_dispi_set_mode((uint16_t)width, (uint16_t)height, 32)) {
+        bochs_dispi_disable();
         kfree(back);
         return false;
     }
@@ -86,7 +86,7 @@ bool gfx_resize(int width, int height)
     uint32_t *back = kmalloc((size_t)width * (size_t)height * 4);
     if (!back)
         return false;
-    if (!vbe_set_mode((uint16_t)width, (uint16_t)height, 32)) {
+    if (!bochs_dispi_set_mode((uint16_t)width, (uint16_t)height, 32)) {
         kfree(back);
         return false;
     }
