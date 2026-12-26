@@ -16,6 +16,8 @@
 #include <ciel/string.h>
 
 static fs_node_t *root;
+static fs_node_t *data_root;
+static fs_node_t *global_apps;
 static size_t     node_count;
 static size_t     total_bytes;
 static uint32_t   generation;
@@ -241,6 +243,9 @@ void fs_shutdown(void)
 {
     if (root)
         node_free_tree(root);
+    if (data_root)
+        node_free_tree(data_root);
+    data_root = global_apps = NULL;
     root        = NULL;
     node_count  = 0;
     total_bytes = 0;
@@ -268,28 +273,39 @@ fs_node_t *fs_next(const fs_node_t *dir, fs_iter_t *it)
     if (!dir || dir->type != FS_DIR || it->error)
         return NULL;
     mount_t *m = dir->vnode.mount;
-    if (!m) {
-        if (it->pos && it->generation != generation) {
+    if (!m || (dir == global_apps && !it->factory_done)) {
+        if (it->previous && it->generation != generation) {
             it->error = FS_ERR_BUSY;
             return NULL;
         }
         it->generation = generation;
-        fs_node_t *entry = it->pos ? it->previous->next : dir->children;
-        if (!entry) {
+        fs_node_t *entry = it->previous ? it->previous->next : dir->children;
+        while (entry && entry->vnode.mount && !entry->mountpoint)
+            entry = entry->next;
+        if (entry)
+            return it->previous = entry;
+        if (!m) {
             it->error = FS_ERR_NOENT;
             return NULL;
         }
-        it->pos++;
-        return it->previous = entry;
+        it->factory_done = true;
     }
     if (!storage_online(m)) {
         it->error = FS_ERR_REMOVED;
         return NULL;
     }
-    memset(&it->entry, 0, sizeof(it->entry));
-    it->entry.vnode.mount = m;
-    it->entry.parent = (fs_node_t *)dir;
-    it->error = m->fs->next(dir, it);
+    bool shadow;
+    do {
+        memset(&it->entry, 0, sizeof(it->entry));
+        it->entry.vnode.mount = m;
+        it->entry.parent = (fs_node_t *)dir;
+        it->error = m->fs->next(dir, it);
+        shadow = false;
+        if (!it->error && dir == global_apps)
+            for (fs_node_t *c = dir->children; c; c = c->next)
+                if (!c->vnode.mount && !strcmp(c->name, it->entry.name))
+                    shadow = true;
+    } while (shadow);
     return it->error ? NULL : &it->entry;
 }
 
@@ -542,7 +558,7 @@ static void trim(fs_node_t *dir)
         if (c->children)
             trim(c);
         mount_t *m = c->vnode.mount;
-        if (m && c != m->root && !c->refs && !c->pins && !c->children) {
+        if (m && !c->mountpoint && c != m->root && !c->refs && !c->pins && !c->children) {
             *p = c->next;
             node_free(c);
         } else {
@@ -563,8 +579,47 @@ bool fs_mount_publish(fs_node_t *mount, const char *name)
     if (!dir || validate_name(name) != FS_OK || fs_child(dir, name))
         return false;
     strlcpy(mount->name, name, sizeof(mount->name));
+    mount->mountpoint = true;
     node_link(dir, mount);
     return true;
+}
+
+/* Switch all four roots together before the first process starts. The
+ * underlying volume is hidden: no second path can bypass /apps policy. */
+fs_result_t fs_project(mount_t *m)
+{
+    const char *const roots[] = { "users", "config", "data", "apps" };
+    fs_node_t *old[4], *dirs[4], *home;
+    if (data_root || m->refs)
+        return FS_ERR_BUSY;
+    for (unsigned i = 0; i < 4; i++) {
+        old[i] = fs_child(root, roots[i]);
+        dirs[i] = fs_child(m->root, roots[i]);
+        if (!old[i] || !dirs[i] || dirs[i]->type != FS_DIR)
+            return FS_ERR_INVAL;
+    }
+    if (fs_resolve(dirs[0], CIEL_DEFAULT_USER "/.apps", &home) || home->type != FS_DIR)
+        return FS_ERR_INVAL;
+    data_root = m->root;
+    node_unlink(data_root);
+    m->refs++;
+    global_apps = dirs[3];
+    for (unsigned i = 0; i < 4; i++) {
+        node_unlink(dirs[i]);
+        dirs[i]->mountpoint = true;
+        if (dirs[i] == global_apps) {
+            global_apps->readonly = true;
+            while (old[i]->children) {
+                fs_node_t *factory = old[i]->children;
+                node_unlink(factory);
+                factory->readonly = true;
+                node_link(global_apps, factory);
+            }
+        }
+        fs_detach(old[i]);
+        node_link(root, dirs[i]);
+    }
+    return FS_OK;
 }
 
 static fs_result_t create_at(fs_node_t *cwd, const char *path, fs_type_t type,
@@ -677,7 +732,7 @@ fs_result_t fs_remove_node(fs_node_t *node, bool recursive)
         return FS_ERR_NOENT;
     if (node == root)
         return FS_ERR_ROOT;
-    if (!fs_writable(node) || pinned_tree(node))
+    if (node->mountpoint || !fs_writable(node) || pinned_tree(node))
         return FS_ERR_ROFS;
     mount_t *m = node->vnode.mount;
     if (m) {
@@ -737,7 +792,7 @@ fs_result_t fs_rename(fs_node_t *node, const char *new_name)
         return FS_ERR_NOENT;
     if (node == root)
         return FS_ERR_ROOT;
-    if (!fs_writable(node) || pinned_tree(node))
+    if (node->mountpoint || !fs_writable(node) || pinned_tree(node))
         return FS_ERR_ROFS;
     fs_result_t r = validate_name(new_name);
     if (r != FS_OK)
@@ -794,6 +849,8 @@ fs_result_t fs_move(fs_node_t *cwd, const char *src, const char *dst)
             return r;
     }
 
+    if (node->mountpoint)
+        return FS_ERR_ROFS;
     if (node->vnode.mount != target_dir->vnode.mount)
         return FS_ERR_CROSSDEV;
     if (!fs_writable(node) || pinned_tree(node) || !fs_writable(target_dir))

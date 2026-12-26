@@ -255,8 +255,6 @@ void kmain(uint32_t magic, uint32_t info_addr)
     /* Executables remain data until launched through the ring-3 loader. */
     size_t files = import_userland(info);
     fs_seal();
-    if (!catalog_refresh())
-        boot_note("software catalog: insufficient memory");
     if (files)
         boot_step("userland: imported %u file(s)", (uint32_t)files);
     else
@@ -284,6 +282,11 @@ void kmain(uint32_t magic, uint32_t info_addr)
     size_t usb_disks = uhci_usb_init();
     if (usb_disks)
         storage_mount_device(uhci_usb_device(0));
+    fs_result_t profile = storage_activate(boot_cmdline);
+    if (profile)
+        boot_note("using ramfs profile: %s", fs_strerror(profile));
+    if (!catalog_refresh())
+        boot_note("software catalog: insufficient memory");
     bool network = net_init();
     if (network)
         net_async_init();

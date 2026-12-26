@@ -10,6 +10,7 @@
 #include <ciel/heap.h>
 #include <ciel/mm.h>
 #include <ciel/process.h>
+#include <ciel/storage.h>
 #include <ciel/runloop.h>
 #include <ciel/sh.h>
 #include <ciel/syscall.h>
@@ -701,6 +702,9 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = (uint32_t)process_file_open(path, frame->edx);
         return;
     }
+    case CIEL_SYS_SYNC:
+        frame->eax = storage_sync_all() ? (uint32_t)-1 : 0;
+        return;
     case CIEL_SYS_CLOSE:
         frame->eax = (uint32_t)process_file_close((int)frame->ebx);
         return;

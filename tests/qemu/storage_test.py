@@ -32,9 +32,43 @@ def check_reads(iso, work):
     print("8 MiB ring-3 FAT16 and FAT32 reads: OK")
 
 
+def check_profile(work):
+    disk = work / "data.img"
+    identity = subprocess.check_output(["python3", "tools/create_data.py", disk],
+                                       text=True).strip()
+    image, iso = work / "data-boot.img", work / "data.iso"
+    subprocess.run(["python3", "boot/bios/build_image.py", "build/ciel-test.elf",
+                    "build/ramfs-test.tar", "boot/bios/loader.asm", image,
+                    "--data-uuid", identity], check=True)
+    subprocess.run(["xorriso", "-as", "mkisofs", "-o", iso, "-volid", "CIEL",
+                    "-b", "boot/ciel-boot.img", "-no-emul-boot", "-boot-load-size", "4",
+                    "-boot-info-table", "-graft-points", f"/boot/ciel-boot.img={image}"],
+                   stderr=subprocess.DEVNULL, check=True)
+    for first in (True, False):
+        vm = Ciel(str(iso), mem=8, verbose=False)
+        try:
+            vm.start([disk])
+            vm.select_boot_mode("text")
+            assert vm.wait_for_serial("[tty] text console ready"), vm.serial()
+            assert "persistent profile active" in vm.serial(), vm.serial()
+            if first:
+                vm.run_program("bundleprobe")
+            vm.run_program("profileprobe", args="init" if first else "")
+            pids = vm.start_jobs("alpha", "ring 3 exit status 27\n")
+            assert len(pids) == 2, vm.serial()
+            vm.line("shutdown")
+            assert vm.proc.wait(timeout=10) == 0
+        finally:
+            vm.stop()
+            vm.cleanup()
+        subprocess.run(["e2fsck", "-fn", disk], check=True)
+    print("8 MiB: clean shutdown, persistent profile, catalog and private libraries: OK")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--iso", default="build/ciel-test.iso")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         check_reads(args.iso, Path(tmp))
+        check_profile(Path(tmp))

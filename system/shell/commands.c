@@ -15,6 +15,7 @@
 #include <ciel/net.h>
 #include <ciel/regex.h>
 #include <ciel/sh.h>
+#include <ciel/storage.h>
 #include <ciel/string.h>
 #ifndef CIEL_HOST
 #include <ciel/console.h>
@@ -1147,6 +1148,15 @@ static int cmd_desktop(shell_t *sh, int argc, char **argv, stream_t *in,
     return 0;
 }
 
+static int cmd_sync(shell_t *sh, int argc, char **argv, stream_t *in,
+                    stream_t *out, stream_t *err)
+{
+    fs_result_t r = storage_sync_all();
+    if (r)
+        report(err, "sync", "/", r);
+    return r ? 1 : 0;
+}
+
 static int cmd_which(shell_t *sh, int argc, char **argv, stream_t *in,
                      stream_t *out, stream_t *err)
 {
@@ -1408,6 +1418,7 @@ static const sh_command_def_t commands[] = {
       "show how long the system has been running",   cmd_uptime },
     { "refresh",  "refresh", "rebuild the application catalog", cmd_refresh },
     { "which",    "which <command>", "resolve a command", cmd_which },
+    { "sync",     "sync", "flush writable volumes", cmd_sync },
     { "wc",       "wc [-lwc] [file...]",
       "count lines, words and bytes",                cmd_wc },
 };

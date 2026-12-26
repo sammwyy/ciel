@@ -4,6 +4,7 @@
 import argparse
 import pathlib
 import subprocess
+import uuid
 
 SECTOR = 2048
 
@@ -24,6 +25,7 @@ def main():
     parser.add_argument("initrd", type=pathlib.Path)
     parser.add_argument("loader", type=pathlib.Path)
     parser.add_argument("image", type=pathlib.Path)
+    parser.add_argument("--data-uuid", type=uuid.UUID)
     args = parser.parse_args()
 
     addresses = symbols(args.kernel)
@@ -57,6 +59,8 @@ def main():
         "KERNEL_ENTRY": addresses["_start"],
     }
     command = ["nasm", "-f", "bin"]
+    if args.data_uuid:
+        command.append(f'-DDATA_UUID="{args.data_uuid.hex}"')
     command += ["-D%s=%d" % (key, value) for key, value in defines.items()]
     command += [str(args.loader), "-o", str(args.image.with_suffix(".stage.bin"))]
     subprocess.run(command, check=True)

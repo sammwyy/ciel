@@ -18,6 +18,7 @@ int ciel_copy(const char *source, const char *destination);
 int ciel_clipboard_set(const void *data, unsigned length, unsigned kind);
 int ciel_clipboard_get(void *data, unsigned capacity, unsigned *kind);
 int ciel_close(int fd);
+int ciel_sync(void);
 int ciel_read(int fd, void *buffer, unsigned length);
 /* Absolute offset, or -1 on error. */
 int64_t ciel_seek(int fd, uint64_t offset);

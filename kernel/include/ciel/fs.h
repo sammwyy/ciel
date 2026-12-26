@@ -71,6 +71,7 @@ struct fs_node {
     uint64_t size;
     unsigned refs;
     bool unlinked;
+    bool mountpoint;
     size_t   capacity; /* owned heap bytes, zero for external contents */
     bool     data_borrowed;
     bool     readonly;
@@ -87,6 +88,7 @@ typedef struct {
     fs_cursor_t cursor;
     fs_node_t entry;
     fs_node_t *previous;
+    bool factory_done;
     uint32_t generation;
     fs_result_t error;
 } fs_iter_t;

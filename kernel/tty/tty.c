@@ -5,6 +5,7 @@
 #include <ciel/kernel.h>
 #include <ciel/process.h>
 #include <ciel/sh.h>
+#include <ciel/storage.h>
 #include <ciel/tty.h>
 
 #define TTY_LINE_MAX 512
@@ -28,16 +29,21 @@ static bool tty_execute(shell_t *sh, const char *line)
     stream_free(&out);
 
     char arg[FS_PATH_MAX];
-    switch (shell_take_request(sh, arg, sizeof(arg))) {
+    sh_request_t sh_request = shell_take_request(sh, arg, sizeof(arg));
+    switch (sh_request) {
     case SH_REQ_DESKTOP:
         return true;
     case SH_REQ_CLEAR:
         vga_text_clear();
         break;
     case SH_REQ_REBOOT:
-        arch_reboot();
-        break;
     case SH_REQ_SHUTDOWN:
+        if (storage_sync_all()) {
+            vga_text_write("Disk sync failed; shutdown cancelled.\n");
+            break;
+        }
+        if (sh_request == SH_REQ_REBOOT)
+            arch_reboot();
         arch_shutdown();
         break;
     case SH_REQ_EXIT:

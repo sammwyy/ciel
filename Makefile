@@ -155,6 +155,13 @@ $(RAMFS) $(TEST_RAMFS): $(RAMFS_FILES) Makefile $(USER_RULES) apps $(wildcard ap
 # --- BIOS El Torito ISO ------------------------------------------------
 $(BOOT_IMAGE): $(KERNEL) $(RAMFS)
 $(BUILD)/ciel-test-boot.img: $(TEST_KERNEL) $(TEST_RAMFS)
+.PHONY: data-iso storage-test
+data-iso: $(KERNEL) $(RAMFS)
+	python3 boot/bios/build_image.py $^ boot/bios/loader.asm $(BUILD)/data-boot.img --data-uuid "$(DATA_UUID)"
+	xorriso -as mkisofs -o $(BUILD)/ciel-data.iso -volid CIEL \
+		--modification-date=2000010100000000 --set_all_file_dates 2000010100000000 \
+		-b boot/ciel-boot.img -no-emul-boot -boot-load-size 4 \
+		-boot-info-table -graft-points /boot/ciel-boot.img=$(BUILD)/data-boot.img
 $(BOOT_IMAGE) $(BUILD)/ciel-test-boot.img: boot/bios/loader.asm boot/bios/build_image.py
 	python3 boot/bios/build_image.py $(filter %.elf %.tar,$^) boot/bios/loader.asm $@
 

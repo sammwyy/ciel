@@ -4,6 +4,7 @@
 #include <ciel/desktop.h>
 #include <ciel/desktop_shell.h>
 #include <ciel/input.h>
+#include <ciel/storage.h>
 #include <ciel/user_window.h>
 #include <ciel/window_manager.h>
 
@@ -42,7 +43,9 @@ bool desktop_step(void *context)
 
 NORETURN void desktop_shutdown(bool reboot)
 {
-    const char *message = reboot ? "Restarting Ciel ..."
+    bool failed = storage_sync_all() != FS_OK;
+    const char *message = failed ? "Disk sync failed. Check the volume before reuse." :
+                          reboot ? "Restarting Ciel ..."
                                  : "Ciel has been shut down.";
     gfx_clip_reset();
     gfx_clear(RGB(0x14, 0x35, 0x7c));
@@ -50,7 +53,7 @@ NORETURN void desktop_shutdown(bool reboot)
                      "ciel_white");
     gfx_text(gfx_width() / 2 - gfx_text_width(message) / 2, gfx_height() / 2,
              message, RGB(0xf2, 0xf6, 0xff));
-    if (!reboot) {
+    if (!reboot && !failed) {
         const char *hint = "It is now safe to close the QEMU window.";
         gfx_text(gfx_width() / 2 - gfx_text_width(hint) / 2,
                  gfx_height() / 2 + 24, hint, RGB(0xb8, 0xd0, 0xf0));
@@ -59,6 +62,8 @@ NORETURN void desktop_shutdown(bool reboot)
     gfx_present();
 
     klog("[boot] %s\n", message);
+    if (failed)
+        arch_halt();
     timer_sleep(900);
 
     if (reboot)

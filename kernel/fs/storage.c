@@ -22,6 +22,66 @@ static bool valid_label(char *label)
 }
 
 static const filesystem_t *const drivers[] = { &fat_fs, &ext2_fs };
+static mount_t *profile;
+
+fs_result_t storage_sync_all(void)
+{
+    fs_result_t r = storage_sync(profile);
+    fs_iter_t it = {0};
+    fs_node_t *volumes = fs_child(fs_root(), "volumes");
+    for (fs_node_t *d; (d = fs_next(volumes, &it)); )
+        if (d->vnode.mount && d->vnode.mount->writable && storage_sync(d->vnode.mount))
+            r = FS_ERR_IO;
+    return r;
+}
+
+fs_result_t storage_activate(const char *cmd)
+{
+    const char *hex = strstr(cmd, "ciel.data=");
+    if (!hex)
+        return FS_OK;
+    hex += strlen("ciel.data=");
+    uint8_t uuid[16] = {0};
+    unsigned nonzero = 0;
+    const char digits[] = "0123456789abcdef";
+    for (unsigned i = 0; i < 32; i++) {
+        const char *digit = strchr(digits, hex[i]);
+        if (!hex[i] || !digit)
+            return FS_ERR_INVAL;
+        uuid[i / 2] = 16 * uuid[i / 2] + (digit - digits);
+        nonzero |= uuid[i / 2];
+    }
+    if (!nonzero || (hex[32] && hex[32] != ' '))
+        return FS_ERR_INVAL;
+    fs_node_t *volumes = fs_child(fs_root(), "volumes");
+    mount_t *selected = NULL;
+    fs_iter_t it = {0};
+    for (fs_node_t *d; (d = fs_next(volumes, &it)); ) {
+        mount_t *m = d->vnode.mount;
+        if (!m || m->fs != &ext2_fs || memcmp(m->uuid, uuid, 16))
+            continue;
+        if (selected)
+            return FS_ERR_EXIST;
+        selected = m;
+    }
+    if (!selected)
+        return FS_ERR_NOENT;
+    block_device_t *dev = selected->device;
+    if (selected->needs_recovery || dev->read_only || !dev->flush || !dev->write)
+        return FS_ERR_ROFS;
+    fs_node_t *marker = fs_child(selected->root, ".ciel-data");
+    char magic[12];
+    if (!marker || marker->size != sizeof(magic) ||
+        !fs_read_at(marker, 0, magic, sizeof(magic)) || memcmp(magic, "CIEL-DATA-1\n", sizeof(magic)))
+        return FS_ERR_INVAL;
+    fs_result_t r = fs_project(selected);
+    if (r)
+        return r;
+    selected->writable = true;
+    profile = selected;
+    klog("[disk] persistent profile active\n");
+    return FS_OK;
+}
 
 bool storage_online(const mount_t *m)
 {

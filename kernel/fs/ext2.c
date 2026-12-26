@@ -150,7 +150,8 @@ static fs_result_t mount_ext(mount_t *m)
         (s.compat & ~0x38u) || s.incompat != 2 || (s.ro & ~3u) ||
         (s.inode_size != 128 && s.inode_size != 256))
         return FS_ERR_UNSUPPORTED;
-    if (s.state != 1 && m->writable)
+    m->needs_recovery = s.state != 1;
+    if (m->needs_recovery && m->writable)
         return FS_ERR_CORRUPT;
     unsigned size = 1024u << s.log_block;
     if (s.first != (size == 1024) || !s.ipg || !s.bpg || s.ipg > size * 8 ||
@@ -336,6 +337,7 @@ static int ext_transfer(fs_node_t *n, fs_cursor_t *c, uint64_t off, void *buf,
     if (write) {
         if (done && off > n->size)
             set_size(&i, off);
+        i.generation = fs_generation() + 1;
         if (save(m, n->vnode.id, &i))
             return -FS_ERR_IO;
         n->size = i.low | (uint64_t)i.high << 32;
@@ -404,6 +406,7 @@ static fs_result_t resize(fs_node_t *node, uint64_t size)
         }
     }
     set_size(&i, size);
+    i.generation = fs_generation() + 1;
     TRY(save(m, node->vnode.id, &i));
     node->size = size;
     return FS_OK;

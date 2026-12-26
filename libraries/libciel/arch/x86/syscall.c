@@ -115,6 +115,11 @@ int ciel_clipboard_get(void *data, unsigned capacity, unsigned *kind)
                   (unsigned)kind);
 }
 
+int ciel_sync(void)
+{
+    return invoke(CIEL_SYS_SYNC, 0, 0, 0);
+}
+
 int ciel_close(int fd)
 {
     return invoke(CIEL_SYS_CLOSE, (unsigned)fd, 0, 0);

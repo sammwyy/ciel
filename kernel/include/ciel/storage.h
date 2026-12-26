@@ -17,7 +17,7 @@ struct mount {
     uint32_t serial, refs;
     uint8_t uuid[16];
     char label[FS_NAME_MAX];
-    bool writable, failed;
+    bool writable, failed, needs_recovery;
 };
 
 struct filesystem {
@@ -41,5 +41,8 @@ fs_result_t storage_probe(block_device_t *dev, bool writable, mount_t **out);
 fs_result_t storage_unmount(mount_t *mount);
 fs_result_t storage_sync(mount_t *mount);
 bool storage_online(const mount_t *mount);
+fs_result_t storage_activate(const char *command_line);
+fs_result_t storage_sync_all(void);
+fs_result_t fs_project(mount_t *m);
 
 #endif /* CIEL_STORAGE_H */

@@ -273,7 +273,12 @@ choose_mode:
 .not_selftest:
 %endif
     cmp byte [selection], TEXT_SELECTION
+%ifdef DATA_UUID
+    mov si, desktop_command
+    jne .copy_command
+%else
     jne .done
+%endif
     mov si, text_command
 .copy_command:
     mov di, BOOT_CMDLINE
@@ -393,7 +398,12 @@ selftest_command: db 'selftest', 0
 %endif
 mode_text: db '  > Text console', 13, 10, 0
 error_message: db 13, 10, 'Ciel boot: BIOS disk/memory error', 13, 10, 0
+%ifdef DATA_UUID
+text_command: db 'ciel.mode=text '
+desktop_command: db 'ciel.data=', DATA_UUID, 0
+%else
 text_command: db 'ciel.mode=text', 0
+%endif
 
 bits 32
 protected_entry:

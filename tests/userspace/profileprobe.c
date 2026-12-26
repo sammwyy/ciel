@@ -1,0 +1,35 @@
+#include <ciel/api.h>
+#include <ciel/string.h>
+
+static int check(const char *path, int init)
+{
+    int fd = ciel_open_flags(path, init ? CIEL_O_RDWR | CIEL_O_CREAT : CIEL_O_RDONLY);
+    if (fd < 0)
+        return 1;
+    if (init && (ciel_write(fd, "first", 5) != 5 || ciel_seek(fd, 0) ||
+                 ciel_write(fd, "saved", 5) != 5))
+        return 2;
+    char data[5];
+    int ok = !ciel_seek(fd, 0) && ciel_read(fd, data, sizeof(data)) == 5 &&
+             !memcmp(data, "saved", 5);
+    return ciel_close(fd) || !ok;
+}
+
+int main(int argc, char **argv)
+{
+    int init = argc == 2 && !strcmp(argv[1], "init");
+    char path[CIEL_PATH_MAX];
+    if (ciel_path(CIEL_PATH_DOCUMENTS, "profile", path, sizeof(path)) ||
+        check(path, init) || check("/data/profile", init) || check("/config/profile", init))
+        return 1;
+    if (init) {
+        if (check("/tmp/volatile", 1) || check("/run/session", 1))
+            return 2;
+    } else if (ciel_open("/tmp/volatile") >= 0 || ciel_open("/run/session") >= 0)
+        return 3;
+    if (ciel_command_resolve("alpha", path, sizeof(path)) ||
+        ciel_command_resolve("edit", path, sizeof(path)) ||
+        ciel_open_flags("/apps/write", CIEL_O_CREAT | CIEL_O_WRONLY) >= 0)
+        return 4;
+    return ciel_sync() ? 5 : 0;
+}
