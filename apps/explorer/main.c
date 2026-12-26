@@ -1,7 +1,7 @@
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
-#define PATH_CAP 256
+#define PATH_CAP CIEL_PATH_MAX
 #define MAX_ENTRIES 64
 #define MAX_PREVIEW_LINES 20
 #define TOOLBAR_H 28
@@ -19,7 +19,8 @@ enum { MODE_BROWSE, MODE_NEW_DIR, MODE_NEW_FILE, MODE_RENAME,
        MODE_DELETE, MODE_LOCATION };
 
 static ciel_widget_view_t ui;
-static char cwd[PATH_CAP] = "/users/sammy";
+static char cwd[PATH_CAP], home[PATH_CAP], volumes[PATH_CAP];
+static bool show_hidden;
 static ciel_dirent_t entries[MAX_ENTRIES];
 static char preview_lines[MAX_PREVIEW_LINES][64];
 static unsigned count, selected, scroll, preview_count;
@@ -27,6 +28,8 @@ static int preview;
 static char preview_path[PATH_CAP];
 static ciel_dirent_t home_dirs[8];
 static unsigned home_count;
+static char mounts[8][CIEL_NAME_MAX];
+static unsigned mount_count;
 static char history[10][PATH_CAP];
 static unsigned history_count, history_at;
 static int mode, dragging, drag_moved;
@@ -61,7 +64,6 @@ static const char *file_icon(const char *name)
         { ".jpg", "image_file" }, { ".jpeg", "image_file" },
         { ".webp", "image_file" }, { ".wav", "audio_file" },
         { ".ogg", "audio_file" }, { ".elf", "app" }, { ".so", "chip" },
-        { ".app", "settings" },
     };
     for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++)
         if (has_suffix(name, types[i].suffix))
@@ -76,11 +78,25 @@ static const char *const toolbar_icons[] = {
 
 static void join_path(const char *name, char path[PATH_CAP])
 {
-    ciel_strlcpy(path, cwd, PATH_CAP);
-    unsigned length = strlen(path);
-    if (length > 1 && length + 1 < PATH_CAP)
-        path[length++] = '/';
-    ciel_strlcpy(path + length, name, PATH_CAP - length);
+    if (ciel_path_join(cwd, name, path, PATH_CAP) < 0)
+        path[0] = 0;
+}
+
+static bool bundle_info(unsigned index, ciel_app_info_t *app)
+{
+    if (index >= count || entries[index].type != CIEL_DIRENT_DIR ||
+        !has_suffix(entries[index].name, ".app"))
+        return false;
+    char path[PATH_CAP];
+    join_path(entries[index].name, path);
+    return ciel_app_info(path, app) == 0;
+}
+
+static unsigned sidebar_rows(void)
+{
+    int available = (int)ui.height - TOOLBAR_H - PATHBAR_H - STATUS_H - 94;
+    unsigned rows = available > 0 ? (unsigned)available / ROW_H : 0;
+    return rows < home_count ? rows : home_count;
 }
 
 static void parent(char path[PATH_CAP])
@@ -124,18 +140,24 @@ static void refresh(void)
         ciel_dirent_t entry;
         if (ciel_readdir(cwd, index, &entry) != 1)
             break;
-        if (entry.name[0] != '.')
+        if (show_hidden || entry.name[0] != '.')
             entries[count++] = entry;
     }
     if (selected >= count)
         selected = count ? count - 1 : 0;
     home_count = 0;
-    for (unsigned i = 0; i < 8; i++) {
+    for (unsigned i = 0; home_count < 8; i++) {
         ciel_dirent_t entry;
-        if (ciel_readdir("/users/sammy", i, &entry) != 1)
+        if (ciel_readdir(home, i, &entry) != 1)
             break;
         if (entry.type == CIEL_DIRENT_DIR && entry.name[0] != '.')
             home_dirs[home_count++] = entry;
+    }
+    mount_count = 0;
+    ciel_dirent_t volume;
+    while (mount_count < 8 && ciel_readdir(volumes, mount_count, &volume) == 1) {
+        ciel_strlcpy(mounts[mount_count], volume.name, sizeof(mounts[0]));
+        mount_count++;
     }
     ui.dirty = true;
 }
@@ -183,17 +205,28 @@ static void enter_selected(void)
     char path[PATH_CAP];
     join_path(entries[selected].name, path);
     if (entries[selected].type == CIEL_DIRENT_DIR) {
+        ciel_app_info_t app;
+        if (bundle_info(selected, &app) && app.graphical) {
+            if (ciel_app_launch(app.id, NULL) < 0) {
+                ciel_strlcpy(notice, "Cannot launch application", sizeof(notice));
+                ui.dirty = true;
+            }
+            return;
+        }
         navigate(path, true);
     } else {
         size_t length = strlen(path);
         if (length >= 4 && strcmp(path + length - 4, ".bmp") == 0) {
-            const char *args[] = { "/apps/gui/image_viewer.elf", path };
-            ciel_spawn(args[0], 2, args);
+            ciel_app_launch("org.ciel.image_viewer", path);
             return;
         }
         if (length >= 4 && strcmp(path + length - 4, ".wav") == 0) {
-            const char *args[] = { "/apps/gui/media_player.elf", path };
-            ciel_spawn(args[0], 2, args);
+            ciel_app_launch("org.ciel.media_player", path);
+            return;
+        }
+        if (has_suffix(path, ".elf")) {
+            const char *args[] = { path };
+            ciel_spawn(path, 1, args);
             return;
         }
         ciel_strlcpy(preview_path, path, sizeof(preview_path));
@@ -266,7 +299,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_canvas_fill(canvas, sidebar, list_y, 1, list_h, 0xb0c0d8u);
     ciel_canvas_fill(canvas, sidebar + 1, list_y, 1, list_h, 0xf2f6fcu);
 
-    bool at_home = strcmp(cwd, "/users/sammy") == 0;
+    bool at_home = strcmp(cwd, home) == 0;
     draw_tree_box(canvas, 11, list_y + 14);
     if (at_home) {
         ciel_canvas_gradient(canvas, 20, list_y + 5, sidebar - 24, 18,
@@ -277,7 +310,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_canvas_text(canvas, 42, list_y + 7, sidebar - 46,
                       "Home Folder", at_home ? 0xffffffu : theme->foreground);
     int tree_y = list_y + 28;
-    for (unsigned i = 0; i < home_count && tree_y + ROW_H < h - STATUS_H - 50;
+    for (unsigned i = 0; i < sidebar_rows();
          i++, tree_y += ROW_H) {
         int cy = tree_y + 8;
         int line_top = i == 0 ? list_y + 19 : tree_y - ROW_H + 8;
@@ -286,8 +319,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         for (int dx = 12; dx <= 25; dx += 2)
             ciel_canvas_fill(canvas, dx, cy, 1, 1, 0x9eb0c8u);
         char sub[PATH_CAP];
-        ciel_strlcpy(sub, "/users/sammy/", sizeof(sub));
-        ciel_strlcpy(sub + 13, home_dirs[i].name, sizeof(sub) - 13);
+        ciel_path_join(home, home_dirs[i].name, sub, sizeof(sub));
         bool cur = strcmp(cwd, sub) == 0;
         if (cur) {
             ciel_canvas_gradient(canvas, 26, tree_y - 1, sidebar - 30, 18,
@@ -304,21 +336,14 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     draw_tree_box(canvas, 11, drive_y + 14);
     ciel_canvas_icon(canvas, "drive", 22, drive_y + 6, 16);
     ciel_canvas_text(canvas, 42, drive_y + 8, sidebar - 46,
-                      "Drives", theme->foreground);
-    for (int dy = drive_y + 19; dy <= drive_y + 38; dy += 2)
-        ciel_canvas_fill(canvas, 11, dy, 1, 1, 0x9eb0c8u);
-    for (int dx = 12; dx <= 25; dx += 2)
-        ciel_canvas_fill(canvas, dx, drive_y + 38, 1, 1, 0x9eb0c8u);
-    bool at_root = strcmp(cwd, "/") == 0;
-    if (at_root) {
-        ciel_canvas_gradient(canvas, 26, drive_y + 29, sidebar - 30, 18,
-                             0x5586deu, 0x3b6ac2u);
-        ciel_canvas_frame(canvas, 26, drive_y + 29, sidebar - 30, 18,
-                          0x2f57a2u);
+                      "Volumes", theme->foreground);
+    for (unsigned i = 0; i < mount_count; i++) {
+        int y = drive_y + 30 + (int)i * ROW_H;
+        if (y + 16 > h - STATUS_H)
+            break;
+        ciel_canvas_icon(canvas, "drive", 28, y, 16);
+        ciel_canvas_text(canvas, 48, y + 1, sidebar - 52, mounts[i], theme->foreground);
     }
-    ciel_canvas_icon(canvas, "drive", 28, drive_y + 30, 16);
-    ciel_canvas_text(canvas, 48, drive_y + 31, sidebar - 52,
-                      "Disk 0", at_root ? 0xffffffu : theme->foreground);
 
     unsigned rows = visible_rows();
     unsigned total = preview ? preview_count : count;
@@ -348,15 +373,17 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
             continue;
         }
         bool dir = entries[index].type == CIEL_DIRENT_DIR;
-        ciel_canvas_icon(canvas, dir ? "folder" : file_icon(entries[index].name),
+        ciel_app_info_t app;
+        bool bundle = bundle_info(index, &app);
+        ciel_canvas_icon(canvas, bundle ? app.icon : dir ? "folder" : file_icon(entries[index].name),
                           sidebar + 5, y + 2, 16);
         ciel_canvas_text(canvas, sidebar + 26, y + 2, list_w - 142,
-                          entries[index].name,
+                          bundle ? app.name : entries[index].name,
                           index == selected ? 0xffffffu :
                           (dir ? 0x1b3c72u : theme->foreground));
         char detail[24];
         if (dir)
-            ciel_strlcpy(detail, "folder", sizeof(detail));
+            ciel_strlcpy(detail, bundle ? "application" : "folder", sizeof(detail));
         else {
             ciel_u32(detail, entries[index].size);
             ciel_strlcpy(detail + strlen(detail), " B",
@@ -389,7 +416,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         ciel_canvas_text(canvas, 8, h - STATUS_H + 4, w - 16,
                           notice[0] ? notice :
                           preview ? "Esc or Up: return to directory" :
-                          "Enter open  Bksp up  Ctrl+N new  F2 rename",
+                          "Enter open  Ctrl+Enter inspect  Ctrl+H hidden",
                           notice[0] ? theme->accent : theme->muted);
     }
 }
@@ -413,7 +440,8 @@ static void finish_prompt(void)
     int action = mode;
     mode = MODE_BROWSE;
     if (action == MODE_LOCATION) {
-        navigate(form, true);
+        join_path(form, path);
+        navigate(path, true);
         return;
     }
     if (action == MODE_DELETE) {
@@ -541,7 +569,7 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
             return;
         navigate(history[history_at], false);
     } else if (id == ACTION_HOME) {
-        navigate("/users/sammy", true);
+        navigate(home, true);
     } else if (id == ACTION_UP) {
         if (preview)
             preview = 0;
@@ -577,8 +605,7 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
             begin_prompt(MODE_RENAME, entries[selected].name);
         } else if (id == ACTION_EDIT &&
                    entries[selected].type == CIEL_DIRENT_FILE) {
-            const char *args[] = { "/apps/gui/editor.elf", path };
-            if (ciel_spawn(args[0], 2, args) < 0)
+            if (ciel_app_launch("org.ciel.editor", path) < 0)
                 set_notice("Unable to launch editor (low memory)");
         }
     }
@@ -586,6 +613,10 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
 
 int main(int argc, char **argv)
 {
+    if (ciel_path(CIEL_PATH_HOME, NULL, home, sizeof(home)) < 0 ||
+        ciel_path(CIEL_PATH_VOLUMES, NULL, volumes, sizeof(volumes)) < 0)
+        return 1;
+    ciel_strlcpy(cwd, home, sizeof(cwd));
     ciel_dirent_t directory;
     if (argc > 1 && argv[1][0] == '/' &&
         ciel_stat(argv[1], &directory) == 1 &&
@@ -650,17 +681,21 @@ int main(int argc, char **argv)
                        event.y < (int)ui.height - STATUS_H) {
                 if (event.x < sidebar) {
                     int tree_y = TOOLBAR_H + PATHBAR_H + 28;
+                    int drive_y = tree_y + (int)sidebar_rows() * ROW_H + 10;
+                    char destination[PATH_CAP];
                     if (event.y < tree_y) {
-                        navigate("/users/sammy", true);
-                    } else if (event.y < tree_y + (int)home_count * ROW_H) {
+                        navigate(home, true);
+                    } else if (event.y < drive_y - 10) {
                         unsigned folder = (event.y - tree_y) / ROW_H;
-                        char destination[PATH_CAP] = "/users/sammy/";
-                        ciel_strlcpy(destination + strlen(destination),
-                                      home_dirs[folder].name,
-                                      sizeof(destination) - strlen(destination));
+                        ciel_path_join(home, home_dirs[folder].name, destination, sizeof(destination));
                         navigate(destination, true);
-                    } else if (event.y >= tree_y + (int)home_count * ROW_H + 40) {
-                        navigate("/drive/disk0", true);
+                    } else if (event.y < drive_y + 30) {
+                        navigate(volumes, true);
+                    } else {
+                        unsigned i = (event.y - drive_y - 30) / ROW_H;
+                        if (i < mount_count &&
+                            !ciel_path_join(volumes, mounts[i], destination, sizeof(destination)))
+                            navigate(destination, true);
                     }
                 } else {
                     unsigned row = (event.y - TOOLBAR_H - PATHBAR_H) / ROW_H;
@@ -706,7 +741,7 @@ int main(int argc, char **argv)
                     join_path(entries[drag_source].name, source);
                     join_path(entries[target].name, destination);
                     size_t len = strlen(destination);
-                    if (len + 1 + strlen(entries[drag_source].name) <
+                    if (len && len + 1 + strlen(entries[drag_source].name) <
                         sizeof(destination)) {
                         destination[len++] = '/';
                         ciel_strlcpy(destination + len,
@@ -747,7 +782,15 @@ int main(int argc, char **argv)
                 continue;
             }
             if (event.mods & CIEL_MOD_CTRL) {
-                if (event.ch == 'c' || event.ch == 'C')
+                if (!preview && event.code == CIEL_KEY_ENTER && selected < count &&
+                    entries[selected].type == CIEL_DIRENT_DIR) {
+                    char path[PATH_CAP];
+                    join_path(entries[selected].name, path);
+                    navigate(path, true);
+                } else if (event.ch == 'h' || event.ch == 'H') {
+                    show_hidden = !show_hidden;
+                    refresh();
+                } else if (event.ch == 'c' || event.ch == 'C')
                     on_action(&ui, ACTION_COPY, NULL);
                 else if (event.ch == 'x' || event.ch == 'X')
                     on_action(&ui, ACTION_CUT, NULL);

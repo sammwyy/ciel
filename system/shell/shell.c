@@ -154,9 +154,13 @@ static int run_stage(shell_t *sh, sh_command_t *cmd, stream_t *in,
 {
     const sh_command_def_t *def = sh_find_command(cmd->argv[0]);
     if (!def) {
+#ifndef CIEL_HOST
+        return sh_spawn(sh, cmd->argc, cmd->argv, out, err);
+#else
         stream_printf(err, "ciel: %s: command not found\n", cmd->argv[0]);
         stream_puts(err, "      type 'help' to list the built-in commands\n");
         return 127;
+#endif
     }
 
     /* "< file" replaces this stage's input. */

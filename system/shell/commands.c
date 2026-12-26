@@ -7,6 +7,7 @@
  */
 
 #include <ciel/audio.h>
+#include <ciel/catalog.h>
 #include <ciel/heap.h>
 #include <ciel/speaker.h>
 #include <ciel/path.h>
@@ -151,7 +152,6 @@ static int cmd_cd(shell_t *sh, int argc, char **argv, stream_t *in,
                   stream_t *out, stream_t *err)
 {
     const char *target = argc > 1 ? argv[1] : CIEL_DEFAULT_HOME;
-    char        resolved[FS_PATH_MAX];
 
     if (argc > 2) {
         stream_printf(err, "cd: too many arguments\n");
@@ -159,8 +159,6 @@ static int cmd_cd(shell_t *sh, int argc, char **argv, stream_t *in,
     }
     if (strcmp(target, "-") == 0)
         target = shell_previous_cwd(sh);
-
-    path_join(shell_cwd(sh), target, resolved, sizeof(resolved));
 
     fs_node_t  *node = NULL;
     fs_result_t r    = fs_resolve(shell_cwd_node(sh), target, &node);
@@ -173,7 +171,10 @@ static int cmd_cd(shell_t *sh, int argc, char **argv, stream_t *in,
         return 1;
     }
     char actual[FS_PATH_MAX];
-    fs_path(node, actual, sizeof(actual));
+    if (!fs_path(node, actual, sizeof(actual))) {
+        report(err, "cd", target, FS_ERR_NAMETOOLONG);
+        return 1;
+    }
     shell_set_cwd(sh, actual);
     return 0;
 }
@@ -1024,57 +1025,6 @@ static int cmd_exit(shell_t *sh, int argc, char **argv, stream_t *in,
     return 0;
 }
 
-static int cmd_explorer(shell_t *sh, int argc, char **argv, stream_t *in,
-                        stream_t *out, stream_t *err)
-{
-    char path[FS_PATH_MAX];
-    path_join(shell_cwd(sh), argc > 1 ? argv[1] : ".", path, sizeof(path));
-
-    fs_node_t  *node = NULL;
-    fs_result_t r    = fs_resolve(fs_root(), path, &node);
-    if (r != FS_OK) {
-        report(err, "explorer", path, r);
-        return 1;
-    }
-    if (node->type != FS_DIR) {
-        report(err, "explorer", path, FS_ERR_NOTDIR);
-        return 1;
-    }
-    shell_request(sh, SH_REQ_EXPLORER, path);
-    return 0;
-}
-
-static int cmd_edit(shell_t *sh, int argc, char **argv, stream_t *in,
-                    stream_t *out, stream_t *err)
-{
-    if (argc < 2) {
-        stream_puts(err, "edit: missing file name\n");
-        usage_error(err, "edit");
-        return 1;
-    }
-    char path[FS_PATH_MAX];
-    path_join(shell_cwd(sh), argv[1], path, sizeof(path));
-
-    fs_node_t  *node = NULL;
-    fs_result_t r    = fs_resolve(fs_root(), path, &node);
-    if (r == FS_ERR_NOENT) {
-        r = fs_create(fs_root(), path, &node);
-        if (r != FS_OK) {
-            report(err, "edit", path, r);
-            return 1;
-        }
-    } else if (r != FS_OK) {
-        report(err, "edit", path, r);
-        return 1;
-    }
-    if (node->type != FS_FILE) {
-        report(err, "edit", path, FS_ERR_ISDIR);
-        return 1;
-    }
-    shell_request(sh, SH_REQ_EDITOR, path);
-    return 0;
-}
-
 static int cmd_sysinfo(shell_t *sh, int argc, char **argv, stream_t *in,
                        stream_t *out, stream_t *err)
 {
@@ -1180,7 +1130,52 @@ static int cmd_desktop(shell_t *sh, int argc, char **argv, stream_t *in,
     return 0;
 }
 
+static int cmd_which(shell_t *sh, int argc, char **argv, stream_t *in,
+                     stream_t *out, stream_t *err)
+{
+    if (argc != 2) {
+        usage_error(err, "which");
+        return 1;
+    }
+    if (sh_find_command(argv[1])) {
+        stream_printf(out, "%s: built-in\n", argv[1]);
+        return 0;
+    }
+    char path[FS_PATH_MAX];
+    if (!fs_path(command_resolve(shell_cwd_node(sh), argv[1]), path, sizeof(path))) {
+        stream_printf(err, "%s: not found\n", argv[1]);
+        return 1;
+    }
+    stream_printf(out, "%s\n", path);
+    return 0;
+}
+
+static int cmd_refresh(shell_t *sh, int argc, char **argv, stream_t *in,
+                       stream_t *out, stream_t *err)
+{
+    if (catalog_refresh())
+        return 0;
+    stream_puts(err, "refresh: insufficient memory\n");
+    return 1;
+}
+
 #ifndef CIEL_HOST
+int sh_spawn(shell_t *sh, int argc, char **argv, stream_t *out, stream_t *err)
+{
+    fs_node_t *file = command_resolve(shell_cwd_node(sh), argv[0]);
+    if (!file) {
+        stream_printf(err, "%s: command not found\n", argv[0]);
+        return 127;
+    }
+    int pid = process_spawn(file, argc, (const char *const *)argv);
+    if (pid < 0) {
+        stream_puts(err, "run: invalid ELF or insufficient memory\n");
+        return 1;
+    }
+    stream_printf(out, "run: started process %d\n", pid);
+    return 0;
+}
+
 static int cmd_run(shell_t *sh, int argc, char **argv, stream_t *in,
                    stream_t *out, stream_t *err)
 {
@@ -1188,29 +1183,7 @@ static int cmd_run(shell_t *sh, int argc, char **argv, stream_t *in,
         usage_error(err, "run");
         return 1;
     }
-    if (!vga_text_active()) {
-        stream_puts(err, "run: available from the text console only\n");
-        return 1;
-    }
-    fs_node_t *file = NULL;
-    fs_result_t result = fs_resolve(shell_cwd_node(sh), argv[1], &file);
-    if (result != FS_OK) {
-        report(err, "run", argv[1], result);
-        return 1;
-    }
-    if (file->type != FS_FILE || fs_size(file) > 256 * 1024 ||
-        !fs_data(file)) {
-        stream_puts(err, "run: executable must be a memory-backed file\n");
-        return 1;
-    }
-    int pid = process_spawn(fs_data(file), fs_size(file), argc - 1,
-                            (const char *const *)&argv[1]);
-    if (pid < 0) {
-        stream_puts(err, "run: invalid ELF or insufficient memory\n");
-        return 1;
-    }
-    stream_printf(out, "run: started process %d\n", pid);
-    return 0;
+    return sh_spawn(sh, argc - 1, argv + 1, out, err);
 }
 
 static bool parse_process_id(const char *text, uint32_t *id)
@@ -1359,12 +1332,8 @@ static const sh_command_def_t commands[] = {
       "run the AC'97 audio hardware test",           cmd_doremi },
     { "echo",     "echo [-n] text...",
       "write text to the output",                    cmd_echo },
-    { "edit",     "edit <file>",
-      "open a file in the text editor",              cmd_edit },
     { "exit",     "exit",
       "close this terminal window",                  cmd_exit },
-    { "explorer", "explorer [directory]",
-      "open a File Explorer window",                 cmd_explorer },
     { "free",     "free",
       "show memory and filesystem usage",            cmd_free },
     { "grep",     "grep [-invc] pattern [file...]",
@@ -1420,6 +1389,8 @@ static const sh_command_def_t commands[] = {
       "show the system name",                        cmd_uname },
     { "uptime",   "uptime",
       "show how long the system has been running",   cmd_uptime },
+    { "refresh",  "refresh", "rebuild the application catalog", cmd_refresh },
+    { "which",    "which <command>", "resolve a command", cmd_which },
     { "wc",       "wc [-lwc] [file...]",
       "count lines, words and bytes",                cmd_wc },
 };

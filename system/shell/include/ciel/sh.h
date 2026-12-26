@@ -81,8 +81,6 @@ typedef enum {
     SH_REQ_NONE = 0,
     SH_REQ_CLEAR,
     SH_REQ_EXIT,
-    SH_REQ_EXPLORER,
-    SH_REQ_EDITOR,
     SH_REQ_ABOUT,
     SH_REQ_SYSINFO,
     SH_REQ_REBOOT,
@@ -128,6 +126,9 @@ typedef struct {
 } sh_command_def_t;
 
 const sh_command_def_t *sh_commands(size_t *count);
+#ifndef CIEL_HOST
+int sh_spawn(shell_t *sh, int argc, char **argv, stream_t *out, stream_t *err);
+#endif
 const sh_command_def_t *sh_find_command(const char *name);
 
 /* System information provider (kernel and host test shim) */

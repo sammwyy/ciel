@@ -23,6 +23,7 @@ int ciel_seek(int fd, unsigned offset);
 int ciel_write(int fd, const void *buffer, unsigned length);
 /* Optional relative member; app state directories are created on demand. */
 int ciel_path(unsigned kind, const char *relative, char *out, unsigned capacity);
+int ciel_path_join(const char *base, const char *path, char *out, unsigned capacity);
 int ciel_app_info(const char *id_or_bundle, ciel_app_info_t *info);
 int ciel_app_refresh(void);
 int ciel_app_launch(const char *id, const char *argument);

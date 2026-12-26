@@ -1,8 +1,8 @@
 #include <ciel/string.h>
 #include <ciel/ui.h>
 
-#define PATH_CAP 256
-#define INPUT_CAP 128
+#define PATH_CAP CIEL_PATH_MAX
+#define INPUT_CAP CIEL_PATH_MAX
 
 static ciel_ui_t ui;
 static char cwd[PATH_CAP] = "/";
@@ -17,21 +17,35 @@ static void print(const char *text)
 
 static void path_join(const char *name, char *path)
 {
-    if (name[0] == '/') {
-        ciel_strlcpy(path, name, PATH_CAP);
-    } else if (strcmp(name, "..") == 0) {
-        ciel_strlcpy(path, cwd, PATH_CAP);
-        unsigned length = strlen(path);
-        while (length > 1 && path[length - 1] != '/')
-            length--;
-        path[length > 1 ? length - 1 : 1] = '\0';
-    } else {
-        ciel_strlcpy(path, cwd, PATH_CAP);
-        unsigned length = strlen(path);
-        if (length > 1 && length + 1 < PATH_CAP)
-            path[length++] = '/';
-        ciel_strlcpy(path + length, name, PATH_CAP - length);
-    }
+    if (*name == '~' && (!name[1] || name[1] == '/')) {
+        char home[PATH_CAP];
+        if (ciel_path(CIEL_PATH_HOME, 0, home, sizeof(home)) < 0 ||
+            ciel_path_join(home, name[1] ? name + 2 : "", path, PATH_CAP) < 0)
+            path[0] = 0;
+    } else if (ciel_path_join(cwd, name, path, PATH_CAP) < 0)
+        path[0] = 0;
+}
+
+static const char *command_name(const char *name, char *path)
+{
+    for (const char *at = name; *at; at++)
+        if (*at == '/') {
+            path_join(name, path);
+            return path;
+        }
+    return name;
+}
+
+static int builtin(const char *name)
+{
+    static const char *const names[] = {
+        "help", "ls", "cd", "pwd", "cat", "echo", "touch", "mkdir", "rm",
+        "run", "clear", "exit", "which", "refresh"
+    };
+    for (unsigned i = 0; i < sizeof(names) / sizeof(*names); i++)
+        if (!strcmp(name, names[i]))
+            return 1;
+    return 0;
 }
 
 static void prompt(void)
@@ -83,13 +97,17 @@ static void read_file(const char *path)
 
 static int execute(char *command)
 {
-    char *args[8];
+    char *args[16];
     unsigned argc = 0;
-    while (*command && argc < 8) {
+    while (*command) {
         while (*command == ' ')
             command++;
         if (!*command)
             break;
+        if (argc == 16) {
+            print("too many arguments\n");
+            return 0;
+        }
         args[argc++] = command;
         while (*command && *command != ' ')
             command++;
@@ -99,8 +117,20 @@ static int execute(char *command)
     if (!argc)
         return 0;
     char path[PATH_CAP];
-    if (strcmp(args[0], "help") == 0)
-        print("help ls cd pwd cat echo touch mkdir rm edit view play run clear exit\n");
+    if (strcmp(args[0], "which") == 0 && argc == 2) {
+        char result[PATH_CAP];
+        if (builtin(args[1]))
+            print("built-in");
+        else if (!ciel_command_resolve(command_name(args[1], path), result, sizeof(result)))
+            print(result);
+        else
+            print("not found");
+        print("\n");
+    } else if (strcmp(args[0], "refresh") == 0) {
+        if (ciel_app_refresh() < 0)
+            print("refresh: insufficient memory\n");
+    } else if (strcmp(args[0], "help") == 0)
+        print("help ls cd pwd cat echo touch mkdir rm which refresh run clear exit\n");
     else if (strcmp(args[0], "pwd") == 0) {
         print(cwd);
         print("\n");
@@ -108,7 +138,7 @@ static int execute(char *command)
         path_join(argc > 1 ? args[1] : ".", path);
         list_dir(path);
     } else if (strcmp(args[0], "cd") == 0) {
-        path_join(argc > 1 ? args[1] : "/", path);
+        path_join(argc > 1 ? args[1] : "~", path);
         ciel_dirent_t entry;
         if (ciel_stat(path, &entry) == 1 && entry.type == CIEL_DIRENT_DIR)
             ciel_strlcpy(cwd, path, sizeof(cwd));
@@ -164,37 +194,32 @@ static int execute(char *command)
         path_join(args[1], path);
         if (ciel_unlink(path) < 0)
             print("rm: cannot remove path\n");
-    } else if (strcmp(args[0], "edit") == 0 && argc > 1) {
-        path_join(args[1], path);
-        const char *argv[] = { "/apps/gui/editor.elf", path };
-        if (ciel_spawn(argv[0], 2, argv) < 0)
-            print("edit: cannot start editor\n");
-    } else if (strcmp(args[0], "view") == 0 && argc > 1) {
-        path_join(args[1], path);
-        const char *argv[] = { "/apps/gui/image_viewer.elf", path };
-        if (ciel_spawn(argv[0], 2, argv) < 0)
-            print("view: cannot start image viewer\n");
-    } else if (strcmp(args[0], "play") == 0 && argc > 1) {
-        path_join(args[1], path);
-        const char *argv[] = { "/apps/gui/media_player.elf", path };
-        if (ciel_spawn(argv[0], 2, argv) < 0)
-            print("play: cannot start media player\n");
     } else if (strcmp(args[0], "clear") == 0) {
         ciel_ui_clear(&ui);
-    } else if (strcmp(args[0], "run") == 0 && argc > 1) {
-        path_join(args[1], path);
-        for (unsigned i = 1; i + 1 < argc; i++)
-            args[i] = args[i + 1];
-        args[0] = path;
-        int pid = ciel_spawn(path, argc - 1, (const char *const *)args);
-        if (pid < 0)
-            print("run: failed to start\n");
-        else
-            foreground = pid;
     } else if (strcmp(args[0], "exit") == 0) {
         return 1;
     } else {
-        print("unknown command (try help)\n");
+        unsigned first = !strcmp(args[0], "run");
+        if (argc <= first || (!first && builtin(args[0]))) {
+            print("invalid arguments\n");
+            return 0;
+        }
+        const char *name = command_name(args[first], path);
+        char argument[PATH_CAP];
+        if (argc > first + 1 && (!strcmp(name, "edit") || !strcmp(name, "view") ||
+                                 !strcmp(name, "play"))) {
+            path_join(args[first + 1], argument);
+            if (!argument[0]) {
+                print("path too long\n");
+                return 0;
+            }
+            args[first + 1] = argument;
+        }
+        int pid = ciel_spawn(name, argc - first, (const char *const *)(args + first));
+        if (pid < 0)
+            print("cannot start command\n");
+        else
+            foreground = pid;
     }
     return 0;
 }

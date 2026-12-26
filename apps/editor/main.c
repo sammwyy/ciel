@@ -5,7 +5,7 @@
 
 static ciel_widget_view_t ui;
 static char document[DOCUMENT_CAP];
-static char path[256] = "/users/sammy/note.txt";
+static char path[CIEL_PATH_MAX];
 static unsigned length, cursor;
 static unsigned anchor, top_line;
 static int modified, dragging, confirm_new;
@@ -110,11 +110,11 @@ static void new_document(void)
         return;
     }
     char name[11];
-    char candidate[256];
+    char candidate[CIEL_PATH_MAX];
     bool available = false;
     for (unsigned number = 1; number < 99; number++) {
-        ciel_strlcpy(candidate, "/users/sammy/untitled",
-                      sizeof(candidate));
+        if (ciel_path(CIEL_PATH_DOCUMENTS, "untitled", candidate, sizeof(candidate)) < 0)
+            return;
         if (number > 1) {
             ciel_u32(name, number);
             ciel_strlcpy(candidate + strlen(candidate), name,
@@ -376,6 +376,8 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && argv[1][0] == '/')
         ciel_strlcpy(path, argv[1], sizeof(path));
+    else if (ciel_path(CIEL_PATH_DOCUMENTS, "note.txt", path, sizeof(path)) < 0)
+        return 1;
     int fd = ciel_open(path);
     if (fd >= 0) {
         int bytes;

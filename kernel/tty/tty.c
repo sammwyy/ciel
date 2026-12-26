@@ -42,8 +42,6 @@ static bool tty_execute(shell_t *sh, const char *line)
     case SH_REQ_EXIT:
         vga_text_write("Use 'desktop' to start the graphical session.\n");
         break;
-    case SH_REQ_EXPLORER:
-    case SH_REQ_EDITOR:
     case SH_REQ_ABOUT:
     case SH_REQ_SYSINFO:
         vga_text_write("This command requires the desktop. Run 'desktop'.\n");

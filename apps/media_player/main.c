@@ -4,7 +4,8 @@
 
 static ciel_widget_view_t ui;
 static const char *track;
-static char tracks[12][256];
+static char directory[CIEL_PATH_MAX], current[CIEL_PATH_MAX];
+static char tracks[12][CIEL_NAME_MAX];
 static unsigned track_count, track_at, playlist_scroll;
 static int playlist_open = 1, seeking, volume_drag;
 static int audio = -1;
@@ -34,47 +35,27 @@ static const char *filename(const char *path)
     return last;
 }
 
-static void add_track(const char *path)
-{
-    size_t len = strlen(path);
-    if (track_count == 12 || len < 4 ||
-        strcmp(path + len - 4, ".wav") != 0)
-        return;
-    ciel_strlcpy(tracks[track_count++], path, sizeof(tracks[0]));
-}
-
 static void collect_tracks(const char *requested)
 {
-    char directory[256];
     ciel_strlcpy(directory, requested, sizeof(directory));
     ciel_dirent_t entry;
-    if (ciel_stat(requested, &entry) != 1 ||
-        entry.type != CIEL_DIRENT_DIR) {
-        size_t len = strlen(directory);
-        while (len > 1 && directory[len - 1] != '/')
-            len--;
+    if (ciel_stat(requested, &entry) != 1 || entry.type != CIEL_DIRENT_DIR) {
+        size_t len = filename(requested) - requested;
         directory[len > 1 ? len - 1 : 1] = '\0';
     }
-    for (unsigned i = 0; i < 128 && track_count < 12; i++) {
-        if (ciel_readdir(directory, i, &entry) != 1)
-            break;
-        if (entry.type != CIEL_DIRENT_FILE)
+    for (unsigned i = 0; track_count < 12 && ciel_readdir(directory, i, &entry) == 1; i++) {
+        size_t len = strlen(entry.name);
+        if (entry.type != CIEL_DIRENT_FILE || len < 4 ||
+            strcmp(entry.name + len - 4, ".wav") ||
+            ciel_path_join(directory, entry.name, current, sizeof(current)) < 0)
             continue;
-        char path[256];
-        ciel_strlcpy(path, directory, sizeof(path));
-        size_t len = strlen(path);
-        if (len > 1 && len + 1 < sizeof(path))
-            path[len++] = '/';
-        if (len + strlen(entry.name) >= sizeof(path))
-            continue;
-        ciel_strlcpy(path + len, entry.name, sizeof(path) - len);
-        add_track(path);
-        if (strcmp(path, requested) == 0)
-            track_at = track_count - 1;
+        if (!strcmp(current, requested))
+            track_at = track_count;
+        ciel_strlcpy(tracks[track_count++], entry.name, sizeof(tracks[0]));
     }
-    if (!track_count)
-        add_track(requested);
-    track = track_count ? tracks[track_at] : requested;
+    track = requested;
+    if (track_count && !ciel_path_join(directory, tracks[track_at], current, sizeof(current)))
+        track = current;
 }
 
 static int read_file(void *context, void *buffer, unsigned length)
@@ -123,7 +104,9 @@ static void choose_track(unsigned index)
     if (index >= track_count)
         return;
     track_at = index;
-    track = tracks[index];
+    if (ciel_path_join(directory, tracks[index], current, sizeof(current)) < 0)
+        return;
+    track = current;
     unsigned rows = playlist_rows(ui.height);
     if (index < playlist_scroll)
         playlist_scroll = index;
@@ -350,8 +333,10 @@ static void render(void)
 
 int main(int argc, char **argv)
 {
-    collect_tracks(argc > 1 && argv[1][0] == '/' ?
-                   argv[1] : "/apps/media/demo.wav");
+    char sample[CIEL_PATH_MAX];
+    if (argc < 2 && ciel_path(CIEL_APP_BUNDLE, "assets/demo.wav", sample, sizeof(sample)) < 0)
+        return 1;
+    collect_tracks(argc > 1 ? argv[1] : sample);
     ciel_system_info_t system;
     bool roomy = ciel_sysinfo(&system) == 0 &&
                  system.memory_total_kib >= 12288;

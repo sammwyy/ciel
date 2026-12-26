@@ -72,8 +72,11 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
 
 int main(int argc, char **argv)
 {
-    const char *path = argc > 1 && argv[1][0] == '/' ?
-                       argv[1] : "/apps/media/demo.bmp";
+    char sample[CIEL_PATH_MAX];
+    const char *path = argc > 1 ? argv[1] : sample;
+    if (path == sample && ciel_path(CIEL_APP_BUNDLE, "assets/demo.bmp",
+                                    sample, sizeof(sample)) < 0)
+        return 1;
     ciel_system_info_t system;
     bool roomy = ciel_sysinfo(&system) == 0 &&
                  system.memory_total_kib >= 12288;
