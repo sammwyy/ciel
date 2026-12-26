@@ -35,6 +35,8 @@ struct filesystem {
     bool fold_case;
 };
 
+extern const filesystem_t ramfs_fs;
+void ramfs_release(fs_node_t *node);
 extern const filesystem_t fat_fs;
 extern const filesystem_t ext2_fs;
 fs_result_t storage_probe(block_device_t *dev, bool writable, mount_t **out);

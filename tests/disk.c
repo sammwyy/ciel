@@ -51,6 +51,11 @@ static void exercise(block_device_t *d)
     if (m->fs == &ext2_fs) {
         assert(!fs_resolve(dir, "Long shared name.txt", &node));
         assert(!fs_link(dir, "second", node));
+        fs_node_t *alias = fs_child(dir, "second");
+        assert(!file_open(alias, CIEL_O_RDWR | CIEL_O_APPEND, &f));
+        assert(file_write(f, "!", 1) == 1 && node->size == 270 * 1024 + 124);
+        assert(!fs_truncate(node, 270 * 1024 + 123) && alias->size == node->size);
+        file_close(f);
         assert(!fs_remove(dir, "second", false));
         assert(!fs_create(dir, "sparse", &node));
         assert(!file_open(node, CIEL_O_RDWR, &f));

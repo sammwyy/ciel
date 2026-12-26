@@ -20,6 +20,7 @@
 #include <ciel/sh.h>
 #include <ciel/storage.h>
 #include <ciel/tar.h>
+#include <uapi/ciel/syscall.h>
 
 static int checks;
 static int failures;
@@ -393,6 +394,12 @@ static bool generated_read(block_device_t *d, uint64_t lba, void *out, uint32_t 
     return true;
 }
 
+static void complete_cancel(fs_io_request_t *r, void *arg)
+{
+    *(bool *)arg = !fs_io_ok(r) && fs_io_size(r) == 1024;
+    fs_io_release(r);
+}
+
 static void test_lazy_io(void)
 {
     SUITE("stream a 16 MiB FAT32 file with two independent cursors");
@@ -414,9 +421,16 @@ static void test_lazy_io(void)
             ok = false;
     CHECK(ok && file_read(a, bytes, 1) == 0 && file_read(b, bytes, 1) == 1 && !bytes[0]);
     CHECK(fs_node_count() == nodes + 2 && !fs_data(n));
+    bool cancelled = false;
+    fs_io_request_t *r = fs_read_async(n, 64, 3000, complete_cancel, &cancelled);
+    fs_io_poll();
+    fs_io_cancel(r);
+    fs_io_poll();
+    CHECK(cancelled && mount->refs == 2);
     file_close(shared);
     file_close(a);
     file_close(b);
+    CHECK(storage_unmount(mount) == FS_OK);
     fs_shutdown();
 }
 

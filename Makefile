@@ -80,8 +80,8 @@ $(ROOTFS_HEADER): tools/embed_rootfs.py rootfs/system/docs/README.txt rootfs/sys
 	@mkdir -p $(dir $@)
 	python3 $^ > $@
 
-$(BUILD)/kernel/fs/ramfs.c.o: $(ROOTFS_HEADER)
-$(BUILD)/kernel/fs/ramfs.c.o: CFLAGS += -I$(BUILD)/generated
+$(BUILD)/kernel/fs/vfs.c.o: $(ROOTFS_HEADER)
+$(BUILD)/kernel/fs/vfs.c.o: CFLAGS += -I$(BUILD)/generated
 
 # --- host unit tests --------------------------------------------------
 HOST_CODECS := libraries/libaudio/decoders libraries/libimage/decoders

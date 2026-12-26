@@ -1,10 +1,5 @@
-/* Hierarchical VFS tree with in-memory and block-backed files.
- *
- * A single tree of nodes lives for the duration of the boot session and is
- * shared by every application. Mounted filesystems attach lightweight
- * backends to nodes, so metadata is available immediately while file content
- * can be fetched with fs_read_at() on demand.
- */
+/* RAM names are resident. Disk names and borrowed directory entries are
+ * transient; file_t retains a lookup result for the lifetime of an open. */
 #ifndef CIEL_FS_H
 #define CIEL_FS_H
 
@@ -45,13 +40,13 @@ typedef struct filesystem filesystem_t;
 typedef struct {
     mount_t *mount;
     uint64_t id;
+    bool multiple_links;
 } vnode_t;
 typedef struct {
     uint32_t index, cluster, checkpoint, span;
 } fs_cursor_t;
 typedef bool (*fs_read_at_fn)(const fs_node_t *node, uint64_t offset,
                               void *buffer, size_t length);
-typedef void (*fs_backend_release_fn)(void *backend);
 typedef struct fs_io_request fs_io_request_t;
 typedef void (*fs_io_complete_fn)(fs_io_request_t *request, void *arg);
 
@@ -78,10 +73,11 @@ struct fs_node {
     uint8_t  pins; /* running bundles */
     uint32_t modified; /* fs_clock_ms() at the last modification       */
     uint32_t revision; /* unique across replacements, even within one tick */
-    void    *backend;
     fs_read_at_fn read_at;
-    fs_backend_release_fn backend_release;
 };
+
+/* A file under a pinned bundle cannot be changed through another hard link. */
+bool fs_same_object(const fs_node_t *a, const fs_node_t *b);
 
 typedef struct {
     uint64_t pos;

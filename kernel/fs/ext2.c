@@ -454,6 +454,7 @@ static fs_result_t next_ext(const fs_node_t *dir, fs_iter_t *it)
             return FS_ERR_UNSUPPORTED;
         n->vnode.id = h.ino;
         n->type = type == 0x4000 ? FS_DIR : FS_FILE;
+        n->vnode.multiple_links = n->type == FS_FILE && child.links > 1;
         n->size = child.low | ((uint64_t)child.high << 32);
         n->revision = child.generation;
         n->readonly = child.flags & 0x30;
@@ -591,6 +592,7 @@ static fs_result_t link_ext(fs_node_t *dir, fs_node_t *node, fs_node_t *source)
     TRY(read_inode(m, source->vnode.id, &i));
     if (i.links >= 32000)
         return FS_ERR_NOSPACE;
+    source->vnode.multiple_links = true;
     node->vnode = source->vnode;
     node->size = source->size;
     i.links++;

@@ -405,7 +405,7 @@ static int library_slot(const char *name, const dynlink_state_t *state)
         return -1;
     bool full = true;
     for (unsigned i = 0; i < LIB_LIMIT; i++)
-        if (libraries[i].file == file)
+        if (fs_same_object(libraries[i].file, file))
             return (int)i;
         else if (!libraries[i].file)
             full = false;

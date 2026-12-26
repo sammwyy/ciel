@@ -709,6 +709,8 @@ void syscall_dispatch(regs_t *frame)
         frame->eax = (uint32_t)process_file_close((int)frame->ebx);
         return;
     case CIEL_SYS_READ: {
+        if (frame->ebx >= 3 && frame->edx > 1024)
+            frame->edx = 1024;
         if (frame->edx > 1024 ||
             !process_user_buffer(frame->ecx, frame->edx, true)) {
             frame->eax = (uint32_t)-1;
@@ -733,6 +735,8 @@ void syscall_dispatch(regs_t *frame)
         return;
     }
     case CIEL_SYS_WRITE:
+        if (frame->ebx >= 3 && frame->edx > 1024)
+            frame->edx = 1024;
         if (frame->edx > 1024 ||
             !process_user_buffer(frame->ecx, frame->edx, false)) {
             frame->eax = (uint32_t)-1;
