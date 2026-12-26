@@ -20,9 +20,7 @@
 #define CIEL_SYS_UNLINK 16u
 #define CIEL_SYS_SYSINFO 17u
 #define CIEL_SYS_IOCTL  18u
-#define CIEL_SYS_GUI_CONSOLE_ATTACH 19u
-#define CIEL_SYS_GUI_CONSOLE_READ 20u
-#define CIEL_SYS_TTY_SEND 21u
+/* 19-21 reserved: superseded by PTY descriptors. */
 #define CIEL_SYS_KILL 22u
 #define CIEL_SYS_GUI_BLIT 23u
 #define CIEL_SYS_GUI_TIMER 24u

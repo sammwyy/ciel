@@ -26,9 +26,13 @@ int ciel_network(unsigned action, const char *host, const char *path, char respo
 {
     return invoke4(CIEL_SYS_NETWORK, action, (unsigned)host, (unsigned)path, (unsigned)response);
 }
-int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors, unsigned columns)
+int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
+                   unsigned columns, unsigned rows)
 {
-    return invoke4(CIEL_SYS_GUI_CELLS, handle, (unsigned)cells, (unsigned)colors, columns);
+    if (columns > CIEL_GUI_COLS || rows > CIEL_GUI_ROWS)
+        return -1;
+    return invoke4(CIEL_SYS_GUI_CELLS, handle, (unsigned)cells, (unsigned)colors,
+                   columns | (rows << 16));
 }
 int ciel_spawn_io(const char *path, unsigned argc, const char *const argv[],
                   const ciel_spawn_io_t *io)

@@ -9,7 +9,6 @@
 #include <ciel/user_window.h>
 
 #define GUI_QUEUE 64
-#define GUI_CONSOLE_BUFFER 4096
 #define SURFACE_RESERVE (2u * 1024u * 1024u)
 
 typedef struct {
@@ -17,6 +16,7 @@ typedef struct {
     window_t *window;
     char icon[CIEL_ICON_KEY_MAX];
     char cells[CIEL_GUI_TEXT_SIZE];
+    uint8_t *colors;
     size_t columns, rows;
     ciel_gui_event_t events[GUI_QUEUE];
     unsigned head, tail;
@@ -31,7 +31,7 @@ typedef struct {
 } gui_client_t;
 
 /* Allocated when a process opens its window: idle processes and text-mode
- * boots pay nothing for the ~8 KiB of cells, events and console buffer. */
+ * boots pay nothing for cells, events or optional terminal attributes. */
 static gui_client_t *clients[PROCESS_MAX];
 static bool available;
 
@@ -53,7 +53,8 @@ uint32_t desktop_user_window_pid(const struct window *window)
 
 static void enqueue(gui_client_t *client, ciel_gui_event_t event)
 {
-    if (event.type == CIEL_GUI_TIMER || event.type == CIEL_GUI_HANDLERS_CHANGED) {
+    if (event.type == CIEL_GUI_TIMER || event.type == CIEL_GUI_HANDLERS_CHANGED ||
+        event.type == CIEL_GUI_OUTPUT) {
         for (unsigned i = client->head; i != client->tail;
              i = (i + 1) % GUI_QUEUE)
             if (client->events[i].type == event.type)
@@ -119,7 +120,25 @@ static void user_draw(window_t *window, rect_t area)
             line[col] = c >= 32 && c < 127 ? c : ' ';
         }
         line[columns] = '\0';
-        gfx_text(area.x, area.y + (int)row * FONT_H, line, COLOR_TERMINAL_TEXT);
+        static const color_t palette[] = {
+            0x162131, 0xd25959, 0x56ae83, 0xd89f46, 0x548ad4, 0xb076cc, 0x43b5bb, 0xcad7e4,
+            0x778799, 0xff8585, 0x85e6aa, 0xffdd85, 0x91baff, 0xe8acff, 0x83deff, 0xffffff
+        };
+        const uint8_t *attr = client->colors ? client->colors + row * client->columns : NULL;
+        for (unsigned col = 0; col < columns;) {
+            unsigned end = col + 1;
+            while (end < columns && (!attr || attr[end] == attr[col]))
+                end++;
+            char saved = line[end];
+            line[end] = 0;
+            unsigned a = attr ? attr[col] : 7;
+            int x = area.x + col * FONT_W, y = area.y + row * FONT_H;
+            if (a >> 4)
+                gfx_fill_rect(x, y, (end - col) * FONT_W, FONT_H, palette[a >> 4]);
+            gfx_text(x, y, line + col, a == 7 ? COLOR_TERMINAL_TEXT : palette[a & 15]);
+            line[end] = saved;
+            col = end;
+        }
     }
 }
 
@@ -168,6 +187,8 @@ static void user_close(window_t *window)
 {
     gui_client_t *client = window->priv;
     client->window = NULL;
+    kfree(client->colors);
+    client->colors = NULL;
     kfree(client->pixels);
     client->pixels = NULL;
     kfree(client->surface);
@@ -237,7 +258,7 @@ int desktop_user_window_open(uint32_t pid, const char *title, int width, int hei
 }
 
 int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
-                                size_t length, size_t columns)
+                                size_t length, size_t columns, const uint8_t *colors)
 {
     gui_client_t *client = client_for(pid);
     if (handle != 1 || !client || !client->window ||
@@ -245,6 +266,12 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
         !length || length > CIEL_GUI_TEXT_SIZE ||
         length % columns || length / columns > CIEL_GUI_ROWS)
         return -1;
+    if (colors && !client->colors && !(client->colors = kmalloc(CIEL_GUI_TEXT_SIZE)))
+        return -1;
+    if (colors)
+        memcpy(client->colors, colors, length);
+    else if (client->colors)
+        memset(client->colors, 7, length);
     memcpy(client->cells, cells, length);
     client->columns = columns;
     client->rows = length / columns;

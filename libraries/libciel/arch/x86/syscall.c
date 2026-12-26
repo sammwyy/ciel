@@ -354,23 +354,6 @@ void *ciel_dlvsym(int handle, const char *symbol, const char *version)
                           (unsigned)symbol, (unsigned)version);
 }
 
-int ciel_gui_console_attach(int handle)
-{
-    return invoke(CIEL_SYS_GUI_CONSOLE_ATTACH, (unsigned)handle, 0, 0);
-}
-
-int ciel_gui_console_read(int handle, char *buffer, unsigned length)
-{
-    return invoke(CIEL_SYS_GUI_CONSOLE_READ, (unsigned)handle,
-                  (unsigned)buffer, length);
-}
-
-int ciel_tty_send(int child_pid, char ch)
-{
-    return invoke(CIEL_SYS_TTY_SEND, (unsigned)child_pid,
-                  (unsigned)(unsigned char)ch, 0);
-}
-
 int ciel_kill(int child_pid)
 {
     return invoke(CIEL_SYS_KILL, (unsigned)child_pid, 0, 0);

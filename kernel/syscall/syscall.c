@@ -522,6 +522,15 @@ void syscall_dispatch(regs_t *frame)
                          title, (int)frame->edx, (int)frame->esi);
         return;
     }
+    case CIEL_SYS_GUI_CELLS: {
+        unsigned columns = frame->esi & 65535, rows = frame->esi >> 16;
+        unsigned n = columns * rows;
+        frame->eax = n <= CIEL_GUI_TEXT_SIZE && process_user_buffer(frame->ecx, n, false) &&
+                     process_user_buffer(frame->edx, n, false) ?
+                     desktop_user_window_present(process_current_pid(), frame->ebx,
+                         (char *)frame->ecx, n, columns, (uint8_t *)frame->edx) : -1;
+        return;
+    }
     case CIEL_SYS_GUI_PRESENT:
         if (!frame->edx || frame->edx > CIEL_GUI_TEXT_SIZE ||
             !process_user_buffer(frame->ecx, frame->edx, false)) {
@@ -530,7 +539,7 @@ void syscall_dispatch(regs_t *frame)
         }
         frame->eax = (uint32_t)desktop_user_window_present(process_current_pid(),
                             frame->ebx, (const char *)(uintptr_t)frame->ecx,
-                            frame->edx, frame->esi);
+                            frame->edx, frame->esi, NULL);
         return;
     case CIEL_SYS_GUI_EVENT: {
         if (!process_user_buffer(frame->ecx, sizeof(ciel_gui_event_t), true)) {

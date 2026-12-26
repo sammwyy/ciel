@@ -18,11 +18,11 @@ int main(void)
              ciel_sysinfo(&info) == 0 && info.memory_total_kib > 0 &&
              ciel_ioctl(3, CIEL_IOCTL_KBD_SET_LAYOUT, CIEL_KBD_ES) == -1 &&
              ciel_ioctl(0, CIEL_IOCTL_KBD_SET_LAYOUT, 99) == -1 &&
-             ciel_gui_console_attach(1) == -1 &&
-             ciel_gui_console_read(1, (char *)0x00100000u, 1) == -1 &&
+             ciel_pty((int *)0x00100000u) == -1 &&
+             ciel_gui_cells(1, "x", (const unsigned char *)0x00100000u, 1, 1) == -1 &&
              ciel_gui_blit(1, (const uint32_t *)0x00100000u, 32, 16) == -1 &&
              ciel_gui_timer(1, 20) == -1 &&
-             ciel_tty_send(1, 'x') == -1 &&
+             ciel_job(CIEL_JOB_KILL, 1) == -1 &&
              ciel_kill(1) == -1 &&
              ciel_audio_open(1) == -1 &&
              ciel_audio_write(1, (const int16_t *)0x00100000u, 1) == -1 &&

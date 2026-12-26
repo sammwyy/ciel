@@ -56,7 +56,8 @@ int ciel_environment(char *block, unsigned length, int set);
 int ciel_session(unsigned action, unsigned value);
 int ciel_fs_action(unsigned action, const char *path, const char *other);
 int ciel_network(unsigned action, const char *host, const char *path, char response[2048]);
-int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors, unsigned columns);
+int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
+                   unsigned columns, unsigned rows);
 int ciel_wait(int pid, int *status);
 int ciel_getpid(void);
 int ciel_opendir(const char *path);
@@ -97,9 +98,6 @@ int ciel_dlopen_from(const char *name, unsigned origin);
 int ciel_dlclose(int handle);
 void *ciel_dlsym(int handle, const char *symbol);
 void *ciel_dlvsym(int handle, const char *symbol, const char *version);
-int ciel_gui_console_attach(int handle);
-int ciel_gui_console_read(int handle, char *buffer, unsigned length);
-int ciel_tty_send(int child_pid, char ch);
 int ciel_kill(int child_pid);
 __attribute__((noreturn)) void ciel_exit(int status);
 

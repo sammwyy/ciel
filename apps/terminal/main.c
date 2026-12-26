@@ -1,361 +1,326 @@
+#include <ciel/api.h>
 #include <ciel/string.h>
-#include <ciel/ui.h>
+#include <stdbool.h>
 
-#define PATH_CAP CIEL_PATH_MAX
-#define INPUT_CAP CIEL_PATH_MAX
+/* Row numbers are relative to the oldest retained row. Resizing clips the
+ * right edge rather than reinterpreting output that has already arrived. */
+#define ROWS 96u
+static struct row {
+    char ch[CIEL_GUI_COLS];
+    uint8_t color[CIEL_GUI_COLS];
+} screen[ROWS];
+static unsigned first, top, scrollback, x, y, cols, rows, color = 7;
+static int window, master, anchor = -1, selection;
+static char pending[CIEL_CLIPBOARD_MAX + 64];
+static unsigned queued;
 
-static ciel_ui_t ui;
-static char cwd[PATH_CAP] = "/";
-static char input[INPUT_CAP];
-static unsigned input_len;
-static int foreground;
-
-static void print(const char *text)
+static struct row *row(unsigned n)
 {
-    ciel_ui_puts(&ui, text);
+    return &screen[(first + n) % ROWS];
 }
 
-static void path_join(const char *name, char *path)
+static void erase(unsigned n, unsigned from)
 {
-    if (*name == '~' && (!name[1] || name[1] == '/')) {
-        char home[PATH_CAP];
-        if (ciel_path(CIEL_PATH_HOME, 0, home, sizeof(home)) < 0 ||
-            ciel_path_join(home, name[1] ? name + 2 : "", path, PATH_CAP) < 0)
-            path[0] = 0;
-    } else if (ciel_path_join(cwd, name, path, PATH_CAP) < 0)
-        path[0] = 0;
+    memset(row(n)->ch + from, ' ', CIEL_GUI_COLS - from);
+    memset(row(n)->color + from, 7, CIEL_GUI_COLS - from);
 }
 
-static const char *command_name(const char *name, char *path)
+static void clear(void)
 {
-    for (const char *at = name; *at; at++)
-        if (*at == '/') {
-            path_join(name, path);
-            return path;
-        }
-    return name;
+    first = top = scrollback = x = y = 0;
+    anchor = -1;
+    for (unsigned i = 0; i < ROWS; i++)
+        erase(i, 0);
 }
 
-static int builtin(const char *name)
+static void resize(unsigned w, unsigned h)
 {
-    static const char *const names[] = {
-        "help", "ls", "cd", "pwd", "cat", "echo", "touch", "mkdir", "rm",
-        "run", "open", "clear", "exit", "which", "refresh", "sync"
-    };
-    for (unsigned i = 0; i < sizeof(names) / sizeof(*names); i++)
-        if (!strcmp(name, names[i]))
-            return 1;
-    return 0;
+    if (!w || !h)
+        return;
+    cols = w > CIEL_GUI_COLS ? CIEL_GUI_COLS : w;
+    rows = h > CIEL_GUI_ROWS ? CIEL_GUI_ROWS : h;
+    if (y >= top + rows)
+        top = y + 1 - rows;
+    if (top + rows > ROWS)
+        top = ROWS - rows;
+    if (x >= cols)
+        x = cols - 1;
+    scrollback = 0;
+    anchor = -1;
+    ciel_tty(master, CIEL_TTY_RESIZE, (rows << 16) | cols);
 }
 
-static void prompt(void)
+static void newline(void)
 {
-    print("ciel:");
-    print(cwd);
-    print("$ ");
-    print(input);
-    ciel_ui_present(&ui);
+    x = 0;
+    if (++y < top + rows)
+        return;
+    if (y == ROWS) {
+        first = (first + 1) % ROWS;
+        y--;
+    } else
+        top++;
+    erase(y, 0);
 }
 
-static void list_dir(const char *path)
+static void sgr(unsigned v)
 {
-    ciel_dirent_t entry;
-    int fd = ciel_opendir(path), result = -1;
-    while (fd >= 0 && (result = ciel_readdir(fd, &entry)) == 1) {
-        print(entry.name);
-        if (entry.type == CIEL_DIRENT_DIR)
-            print("/");
-        print("\n");
-    }
-    if (fd >= 0)
-        ciel_close(fd);
-    if (result < 0)
-        print("ls: cannot read directory\n");
+    if (!v)
+        color = 7;
+    else if (v == 1)
+        color |= 8;
+    else if (v == 39)
+        color = (color & 240) | 7;
+    else if (v == 49)
+        color &= 15;
+    else if (v >= 30 && v <= 37)
+        color = (color & 248) | (v - 30);
+    else if (v >= 90 && v <= 97)
+        color = (color & 240) | (v - 90 + 8);
+    else if (v >= 40 && v <= 47)
+        color = (color & 15) | ((v - 40) << 4);
 }
 
-static void read_file(const char *path)
+static void display(unsigned char c)
 {
-    int fd = ciel_open(path);
-    if (fd < 0) {
-        print("cat: cannot open file\n");
+    static unsigned esc, value, param;
+    if (c == 27) {
+        esc = 1;
+        value = param = 0;
         return;
     }
-    char buffer[256];
-    int count;
-    while ((count = ciel_read(fd, buffer, sizeof(buffer) - 1)) > 0) {
-        for (int i = 0; i < count; i++)
-            if (buffer[i] < 32 && buffer[i] != '\n')
-                buffer[i] = ' ';
-        buffer[count] = '\0';
-        print(buffer);
-    }
-    ciel_close(fd);
-    print("\n");
-}
-
-/* open consumes the rest as a single path. Never feed it back to execute. */
-static void open_document(char *arg)
-{
-    while (*arg == ' ')
-        arg++;
-    const char *id = NULL;
-    if (!strncmp(arg, "--with ", 7)) {
-        arg += 7;
-        id = arg;
-        while (*arg && *arg != ' ')
-            arg++;
-        if (*arg)
-            *arg++ = 0;
-        while (*arg == ' ')
-            arg++;
-    }
-    size_t len = strlen(arg);
-    if (len >= 2 && (*arg == '"' || *arg == '\'') && arg[len - 1] == *arg) {
-        arg[len - 1] = 0;
-        arg++;
-    }
-    if (!*arg) {
-        print("open [--with ID] path\n");
+    if (esc == 1) {
+        esc = c == '[' ? 2 : 0;
         return;
     }
-    char path[PATH_CAP];
-    path_join(arg, path);
-    int result = id ? ciel_open_with(path, id) : ciel_open_file(path);
-    if (result == CIEL_APP_AMBIGUOUS) {
-        print("Choose with open --with ID path:\n");
-        ciel_handler_t item;
-        for (unsigned i = 0; ciel_handler(CIEL_DOCUMENT, path, i, &item) == 1; i++) {
-            print(item.app.id);
-            print("  ");
-            print(item.app.name);
-            print("\n");
+    if (esc == 2) {
+        if (c >= '0' && c <= '9') {
+            if (value < 1000)
+                value = value * 10 + c - '0';
+            return;
         }
-    } else if (result < 0) {
-        print("open: ");
-        print(ciel_launch_message(result));
-        print("\n");
+        if (c == ';') {
+            param = value;
+            value = 0;
+            return;
+        }
+        esc = 0;
+        unsigned n = value ? value : 1;
+        if (c == 'm') {
+            if (param)
+                sgr(param);
+            sgr(value);
+        }
+        if (c == 'J' && value == 2)
+            clear();
+        if (c == 'K')
+            erase(y, value == 2 ? 0 : x);
+        if (c == 'H' || c == 'f') {
+            y = top + (param && param <= rows ? param - 1 : 0);
+            x = param && n <= cols ? n - 1 : 0;
+        }
+        if (c == 'D')
+            while (n--) {
+                if (x)
+                    x--;
+                else if (y > top) {
+                    y--;
+                    x = cols - 1;
+                }
+            }
+        if (c == 'C')
+            x = x + n >= cols ? cols - 1 : x + n;
+        if (c == 'A')
+            y = y - top < n ? top : y - n;
+        if (c == 'B')
+            y = y + n >= top + rows ? top + rows - 1 : y + n;
+        return;
     }
+    if (c == '\n') {
+        newline();
+        return;
+    }
+    if (c == '\r') {
+        x = 0;
+        return;
+    }
+    if (c == '\b') {
+        if (x)
+            x--;
+        else if (y > top) {
+            y--;
+            x = cols - 1;
+        }
+        row(y)->ch[x] = ' ';
+        return;
+    }
+    if (c == '\t') {
+        unsigned count = 8 - x % 8;
+        while (count--)
+            display(' ');
+        return;
+    }
+    if (c < 32)
+        return;
+    if (x == cols)
+        newline();
+    row(y)->ch[x] = c;
+    row(y)->color[x++] = color;
 }
 
-static int execute(char *command)
+static bool selected(int at)
 {
-    while (*command == ' ')
-        command++;
-    if (!strncmp(command, "open", 4) && (!command[4] || command[4] == ' ')) {
-        open_document(command + 4);
-        return 0;
-    }
-    char *args[16];
-    unsigned argc = 0;
-    while (*command) {
-        while (*command == ' ')
-            command++;
-        if (!*command)
-            break;
-        if (argc == 16) {
-            print("too many arguments\n");
-            return 0;
+    return anchor >= 0 && ((at >= anchor && at <= selection) || (at >= selection && at <= anchor));
+}
+
+static void present(void)
+{
+    char cells[CIEL_GUI_TEXT_SIZE];
+    uint8_t colors[CIEL_GUI_TEXT_SIZE];
+    for (unsigned r = 0; r < rows; r++) {
+        unsigned line = top - scrollback + r;
+        for (unsigned i = 0; i < cols; i++) {
+            unsigned at = r * cols + i;
+            cells[at] = row(line)->ch[i];
+            bool cursor = !scrollback && line == y && i == (x == cols ? x - 1 : x);
+            colors[at] = selected(at) ? 0x4f : cursor ? 0xe0 : row(line)->color[i];
         }
-        args[argc++] = command;
-        while (*command && *command != ' ')
-            command++;
-        if (*command)
-            *command++ = '\0';
     }
-    if (!argc)
-        return 0;
-    char path[PATH_CAP];
-    if (strcmp(args[0], "which") == 0 && argc == 2) {
-        char result[PATH_CAP];
-        if (builtin(args[1]))
-            print("built-in");
-        else if (!ciel_command_resolve(command_name(args[1], path), result, sizeof(result)))
-            print(result);
-        else
-            print("not found");
-        print("\n");
-    } else if (strcmp(args[0], "refresh") == 0) {
-        if (ciel_app_refresh() < 0)
-            print("refresh: insufficient memory\n");
-    } else if (strcmp(args[0], "sync") == 0) {
-        if (ciel_sync() < 0)
-            print("sync: disk flush failed\n");
-    } else if (strcmp(args[0], "help") == 0)
-        print("help ls cd pwd cat echo touch mkdir rm which refresh sync run open clear exit\n");
-    else if (strcmp(args[0], "pwd") == 0) {
-        print(cwd);
-        print("\n");
-    } else if (strcmp(args[0], "ls") == 0) {
-        path_join(argc > 1 ? args[1] : ".", path);
-        list_dir(path);
-    } else if (strcmp(args[0], "cd") == 0) {
-        path_join(argc > 1 ? args[1] : "~", path);
-        if (ciel_chdir(path) == 0)
-            ciel_strlcpy(cwd, path, sizeof(cwd));
-        else
-            print("cd: not a directory\n");
-    } else if (strcmp(args[0], "cat") == 0 && argc > 1) {
-        path_join(args[1], path);
-        read_file(path);
-    } else if (strcmp(args[0], "echo") == 0) {
-        unsigned end = argc;
-        int fd = -1;
-        for (unsigned i = 1; i + 1 < argc; i++) {
-            if (strcmp(args[i], ">") != 0)
-                continue;
-            path_join(args[i + 1], path);
-            fd = ciel_open_flags(path, CIEL_O_WRONLY |
-                                        CIEL_O_CREAT | CIEL_O_TRUNC);
-            end = i;
-            break;
+    ciel_gui_cells(window, cells, colors, cols, rows);
+}
+
+static void copy(void)
+{
+    char buf[CIEL_CLIPBOARD_MAX];
+    unsigned n = 0;
+    for (unsigned i = 0; i < rows * cols && n < sizeof(buf); i++) {
+        if (!selected(i))
+            continue;
+        if (n && !(i % cols)) {
+            while (n && buf[n - 1] == ' ')
+                n--;
+            buf[n++] = '\n';
         }
-        if (end != argc && fd < 0)
-            print("echo: cannot create file\n");
-        int failed = 0;
-        for (unsigned i = 1; i < end; i++) {
-            if (i != 1) {
-                if (fd >= 0)
-                    failed |= ciel_write(fd, " ", 1) != 1;
-                else if (end == argc)
-                    print(" ");
+        if (n < sizeof(buf))
+            buf[n++] = row(top - scrollback + i / cols)->ch[i % cols];
+    }
+    if (n)
+        ciel_clipboard_set(buf, n, CIEL_CLIPBOARD_TEXT);
+}
+
+static void page(int delta)
+{
+    int pos = (int)scrollback + delta;
+    scrollback = pos < 0 ? 0 : (unsigned)pos > top ? top : (unsigned)pos;
+    anchor = -1;
+}
+
+static void key(ciel_gui_event_t e)
+{
+    char c = e.ch;
+    if (e.code == CIEL_KEY_PAGEUP || e.code == CIEL_KEY_PAGEDOWN) {
+        page(e.code == CIEL_KEY_PAGEUP ? (int)rows : -(int)rows);
+        return;
+    }
+    if ((e.mods & CIEL_MOD_CTRL) && (c | 32) >= 'a' && (c | 32) <= 'z') {
+        c &= 31;
+        if (c == 3 && (e.mods & CIEL_MOD_SHIFT)) {
+            copy();
+            anchor = -1;
+            return;
+        }
+        if (c == 22) {
+            unsigned kind;
+            int n = ciel_clipboard_get(pending + queued, sizeof(pending) - queued, &kind);
+            if (n > 0 && kind == CIEL_CLIPBOARD_TEXT) {
+                if (!pending[queued + n - 1])
+                    n--;
+                queued += n;
             }
-            if (fd >= 0)
-                failed |= ciel_write(fd, args[i], strlen(args[i])) != (int)strlen(args[i]);
-            else if (end == argc)
-                print(args[i]);
+            return;
         }
-        if (fd >= 0) {
-            if (failed || ciel_write(fd, "\n", 1) != 1)
-                print("echo: incomplete write\n");
-            ciel_close(fd);
-        } else if (end == argc) {
-            print("\n");
-        }
-    } else if (strcmp(args[0], "touch") == 0 && argc > 1) {
-        path_join(args[1], path);
-        int fd = ciel_open_flags(path, CIEL_O_WRONLY | CIEL_O_CREAT);
-        if (fd < 0)
-            print("touch: cannot create file\n");
-        else
-            ciel_close(fd);
-    } else if (strcmp(args[0], "mkdir") == 0 && argc > 1) {
-        path_join(args[1], path);
-        if (ciel_mkdir(path) < 0)
-            print("mkdir: cannot create directory\n");
-    } else if (strcmp(args[0], "rm") == 0 && argc > 1) {
-        path_join(args[1], path);
-        if (ciel_unlink(path) < 0)
-            print("rm: cannot remove path\n");
-    } else if (strcmp(args[0], "clear") == 0) {
-        ciel_ui_clear(&ui);
-    } else if (strcmp(args[0], "exit") == 0) {
-        return 1;
-    } else {
-        unsigned first = !strcmp(args[0], "run");
-        if (argc <= first || (!first && builtin(args[0]))) {
-            print("invalid arguments\n");
-            return 0;
-        }
-        const char *name = command_name(args[first], path);
-        char argument[PATH_CAP];
-        if (argc > first + 1 && args[first + 1][0] == '~' &&
-            (args[first + 1][1] == '/' || !args[first + 1][1])) {
-            path_join(args[first + 1], argument);
-            if (!argument[0]) {
-                print("path too long\n");
-                return 0;
-            }
-            args[first + 1] = argument;
-        }
-        int pid = ciel_spawn(name, argc - first, (const char *const *)(args + first));
-        if (pid < 0) {
-            print(pid == -1 ? "cannot start command" : ciel_launch_message(pid));
-            print("\n");
-        } else if (pid > 0)
-            foreground = pid;
+    } else if (e.code == CIEL_KEY_DELETE)
+        c = 4;
+    else if (e.code && e.code < 32)
+        c = e.code;
+    scrollback = 0;
+    anchor = -1;
+    if (queued + 3 > sizeof(pending))
+        return;
+    if (e.code >= CIEL_KEY_UP && e.code <= CIEL_KEY_END) {
+        pending[queued++] = 27;
+        pending[queued++] = '[';
+        c = "ABDCHF"[e.code - CIEL_KEY_UP];
     }
-    return 0;
+    if (c)
+        pending[queued++] = c;
 }
 
 int main(void)
 {
-    if (ciel_path(CIEL_PATH_CWD, 0, cwd, sizeof(cwd)) < 0)
+    int pair[2];
+    if (ciel_pty(pair))
         return 1;
-    if (ciel_ui_open(&ui, "Terminal", 500, 320) < 0)
+    master = pair[0];
+    window = ciel_gui_open("Terminal", 500, 320);
+    if (window < 0)
         return 1;
-    if (ciel_gui_console_attach(ui.handle) < 0)
+    ciel_gui_size_t area;
+    if (ciel_gui_surface_size(window, &area))
         return 1;
-    print("Ciel terminal - type help for commands\n");
-    prompt();
-    ciel_gui_event_t event;
-    while (ciel_gui_event(ui.handle, &event) == 1) {
-        if (event.type == CIEL_GUI_CLOSE)
+    clear();
+    resize(area.width / 8, area.height / 16);
+    const char *args[] = {"/system/bin/shell.elf"};
+    ciel_spawn_io_t io = {{pair[1], pair[1], pair[1]}, -1};
+    char cwd[CIEL_PATH_MAX];
+    if (!ciel_path(CIEL_PATH_CWD, NULL, cwd, sizeof(cwd)) && !strcmp(cwd, "/") &&
+        !ciel_path(CIEL_PATH_HOME, NULL, cwd, sizeof(cwd)))
+        ciel_chdir(cwd);
+    int pid = ciel_spawn_io(args[0], 1, args, &io);
+    ciel_close(pair[1]);
+    if (pid < 1)
+        return 1;
+    ciel_gui_event_t e;
+    while (ciel_gui_event(window, &e) == 1) {
+        if (e.type == CIEL_GUI_CLOSE)
             break;
-        if (event.type == CIEL_GUI_OUTPUT) {
-            char buffer[1025];
-            int count;
-            while ((count = ciel_gui_console_read(ui.handle, buffer, 1024)) > 0) {
-                for (int i = 0; i < count; i++)
-                    if (buffer[i] < 32 && buffer[i] != '\n')
-                        buffer[i] = ' ';
-                buffer[count] = '\0';
-                print(buffer);
+        if (e.type == CIEL_GUI_CHILD_EXIT && (int)e.code == pid)
+            break;
+        if (e.type == CIEL_GUI_KEY)
+            key(e);
+        if (e.type == CIEL_GUI_RESIZE)
+            resize(e.x, e.y);
+        if (e.type == CIEL_GUI_MOUSE) {
+            if (e.ch)
+                page((int)e.ch * 3);
+            else if (e.x >= 0 && e.y >= 0 && (unsigned)e.x / 8 < cols &&
+                     (unsigned)e.y / 16 < rows) {
+                int at = (e.y / 16) * cols + e.x / 8;
+                if (e.code & 1)
+                    selection = anchor = at;
+                if (e.mods & 1)
+                    selection = at;
+                if (e.code & 2)
+                    key((ciel_gui_event_t){.ch = 'v', .mods = CIEL_MOD_CTRL});
             }
-            ciel_ui_present(&ui);
-            continue;
         }
-        if (event.type == CIEL_GUI_CHILD_EXIT) {
-            int pid = (int)event.code;
-            ciel_wait(pid, 0);
-            if (pid == foreground) {
-                foreground = 0;
-                print("\n");
-                prompt();
-            }
-            continue;
-        }
-        if (event.type != CIEL_GUI_KEY)
-            continue;
-        if (foreground) {
-            if ((event.mods & CIEL_MOD_CTRL) &&
-                (event.ch == 'c' || event.ch == 'C'))
-                ciel_kill(foreground);
-            else if (event.code == CIEL_KEY_ENTER)
-                ciel_tty_send(foreground, '\n');
-            else if (event.code == CIEL_KEY_BACKSPACE)
-                ciel_tty_send(foreground, '\b');
-            else if (event.ch >= 32 && event.ch < 127)
-                ciel_tty_send(foreground, event.ch);
-            continue;
-        }
-        if (event.code == CIEL_KEY_ENTER) {
-            print("\n");
-            int exit_requested = execute(input);
-            if (exit_requested)
+        while (queued) {
+            int n = ciel_write(master, pending, queued);
+            if (n <= 0)
                 break;
-            input_len = 0;
-            input[0] = '\0';
-            if (foreground)
-                ciel_ui_present(&ui);
-            else
-                prompt();
-        } else if (event.code == CIEL_KEY_BACKSPACE && input_len) {
-            input[--input_len] = '\0';
-            if (ui.x) {
-                ui.cells[ui.y * ui.columns + --ui.x] = ' ';
-                ciel_ui_present(&ui);
-            }
-        } else if (event.ch >= 32 && event.ch < 127 &&
-                   input_len + 1 < INPUT_CAP) {
-            input[input_len++] = event.ch;
-            input[input_len] = '\0';
-            char one[] = { (char)event.ch, '\0' };
-            print(one);
-            ciel_ui_present(&ui);
+            queued -= n;
+            memmove(pending, pending + n, queued);
         }
+        char buf[1024];
+        int n;
+        while ((n = ciel_read(master, buf, sizeof(buf))) > 0)
+            for (int i = 0; i < n; i++)
+                display(buf[i]);
+        if (!n)
+            break;
+        present();
     }
-    if (foreground)
-        ciel_kill(foreground);
-    ciel_gui_close(ui.handle);
+    ciel_close(master);
+    ciel_wait(pid, NULL);
     return 0;
 }
