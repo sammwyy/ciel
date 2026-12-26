@@ -54,7 +54,7 @@ CC        := gcc
 LD        := ld
 OBJCOPY   := objcopy
 
-INCLUDES := -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include -Idesktop/include
+INCLUDES := -Ikernel/include -Isdk/include -Iboot/common/include -Idesktop/include
 
 # Freestanding 32-bit code: no libc, no SSE/MMX,
 # no PIC, and no stack protector.  -mgeneral-regs-only keeps the compiler
@@ -65,7 +65,7 @@ CFLAGS := -m32 -std=gnu11 -Os -g -ffunction-sections -fdata-sections \
           -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mgeneral-regs-only \
           -Wall -Wextra -Wno-unused-parameter -Wno-address-of-packed-member \
           $(INCLUDES)
-ASFLAGS := -m32 -g -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include
+ASFLAGS := -m32 -g -Ikernel/include -Isdk/include -Iboot/common/include
 ifeq ($(ARCH),x86)
 CFLAGS += -DCIEL_DEMAND_TEXT
 endif
@@ -80,7 +80,7 @@ LDFLAGS := -m elf_i386 -T kernel/arch/$(ARCH)/linker.ld -nostdlib -z noexecstack
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 
 # --- sources ----------------------------------------------------------
-# kernel/core, sched, proc, fs, gfx, lib, mm, net and the shell hold no
+# kernel/core, sched, proc, fs, gfx, lib, mm and net hold no
 # arch-specific code - they build for every target. ARCH_DRIVERS (from
 # kernel/arch/$(ARCH)/drivers.mk) selects files under kernel/drivers/.
 # tests/kernel holds the in-kernel self-test.
@@ -270,6 +270,7 @@ check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
 	python3 tests/qemu/live_test.py $(BUILD)
 	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
+	python3 tests/qemu/session_test.py $(BUILD)
 	python3 tests/qemu/user_process_test.py --iso $(TEST_ISO)
 	python3 tests/qemu/process_preemption_test.py --iso $(TEST_ISO) --mem 64 --cpus 2
 	python3 tests/qemu/user_spawn_test.py --iso $(TEST_ISO) --mem 8

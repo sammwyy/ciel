@@ -21,8 +21,8 @@ def main():
         if args.cpus > 1:
             assert "[smp ] cpu apic=" in vm.serial(), vm.serial()
 
-        first, = vm.start_jobs("run /tests/spin.elf", "spinner started")
-        second, = vm.start_jobs("run /tests/spin.elf", "spinner started")
+        first, = vm.start_jobs("run /tests/spin.elf &", "spinner started")
+        second, = vm.start_jobs("run /tests/spin.elf &", "spinner started")
         vm.run_program("hello", status=17)
         vm.kill_job(first)
         vm.kill_job(second)

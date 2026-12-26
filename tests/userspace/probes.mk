@@ -3,7 +3,7 @@ RAW_PROBES := fault badptr fpu io df textwrite
 PROBES := $(RAW_PROBES) fdtest spin spawn spawn_badarg multi gui_security \
           surfaceprobe actionsprobe stream libprobe libtamper chainprobe \
           chainopen chainclose tlsprobe gdprobe gd_consumer_probe versionprobe \
-          versionopen largeprobe bundleprobe profileprobe manylibs mediaprobe formats livebytes activation
+          versionopen largeprobe bundleprobe profileprobe manylibs mediaprobe formats livebytes activation sessionprobe
 $(TEST_STAGE)/formats.elf: $(SHARED)/libmedia.so.1
 $(TEST_STAGE)/mediaprobe.elf: $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1 \
                              $(SHARED)/libmedia.so.1 $(SHARED)/libcielbmp.so.1

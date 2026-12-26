@@ -22,7 +22,7 @@ def main():
         vm.line("run /tests/multi.elf")
         assert vm.wait_for_serial("both children collected"), vm.serial()
 
-        command = "run /tests/spawn.elf /tests/spin.elf 130"
+        command = "run /tests/spawn.elf /tests/spin.elf 130 &"
         _, child = vm.start_jobs(command, "spinner started")
         vm.kill_job(child)
         assert vm.wait_for_serial("parent collected child"), vm.serial()
