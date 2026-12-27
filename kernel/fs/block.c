@@ -6,6 +6,7 @@
 #include <ciel/lib/string.h>
 
 static block_device_t *disks;
+static uint32_t next_registration;
 
 bool block_device_register(block_device_t *device)
 {
@@ -19,6 +20,7 @@ bool block_device_register(block_device_t *device)
         tail = &(*tail)->next_disk;
     }
     device->next_disk = NULL;
+    device->registration = ++next_registration;
     *tail = device;
     return true;
 }

@@ -82,9 +82,11 @@ fs_result_t storage_root(const char *cmd, bool tests)
     if (chosen->needs_recovery)
         return FS_ERR_CORRUPT;
     fs_result_t r = fs_system_root(chosen, tests);
-    if (!r)
+    if (!r) {
+        (chosen->device->parent ?: chosen->device)->protected_disk = true;
         klog("[root] root=%s%.32s via %s (%s, read-only)\n", live ? "live:" : "UUID=", key,
              chosen->device->name, chosen->fs->name);
+    }
     return r;
 }
 
@@ -150,6 +152,7 @@ fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *))
     if (r)
         return r;
     selected->writable = true;
+    (dev->parent ?: dev)->protected_disk = true;
     klog("[disk] persistent profile active\n");
     return FS_OK;
 }
@@ -227,6 +230,8 @@ fs_result_t storage_probe(block_device_t *device, bool writable, mount_t **out)
             goto fail;
         }
         v->private_profile = status == FS_OK;
+        if (v->private_profile || fs_child(mount, ".ciel-data"))
+            (device->parent ?: device)->protected_disk = true;
     }
 
     const char *label = valid_label(v->label) ? v->label :
@@ -292,7 +297,9 @@ size_t storage_mount_device(block_device_t *device)
         (bpb[11] | (unsigned)bpb[12] << 8) == device->sector_size && bpb[13] &&
         !storage_probe(device, false, NULL))
         return 1;
-    if (partition_scan(device, probe_partition, &mounted) == FS_ERR_FORMAT)
+    fs_result_t table = partition_scan(device, probe_partition, &mounted);
+    device->partitioned = table != FS_ERR_FORMAT;
+    if (!device->partitioned)
         probe_partition(device, &mounted);
     if (!mounted)
         block_invalidate(device);

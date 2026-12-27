@@ -5,6 +5,14 @@
 #include <ciel/fs/storage.h>
 #include <ciel/lib/string.h>
 #include <uapi/ciel/watch.h>
+#include <uapi/ciel/disk.h>
+
+fs_node_t *vfs_system_config(void);
+fs_result_t vfs_replace_at(fs_node_t *dir, const char *path, file_t *expected,
+                           const void *data, size_t size);
+void disk_identity(mount_t *m, ciel_disk_info_t *info);
+fs_result_t disk_rule(mount_t *m, const char *name);
+void disk_restore_one(mount_t *m);
 
 uint32_t vfs_touch_generation(void);
 fs_node_t *vfs_node_alloc(const char *name, fs_type_t type);

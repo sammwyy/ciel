@@ -3,12 +3,12 @@
 
 /* One BSP operation: no userspace window between validation and publication.
  * Never overwrite an unrelated file, including a pre-existing staging name. */
-static fs_result_t replace(const char *path, file_t *expected, const void *data, size_t size,
-                           fs_node_t *stage)
+static fs_result_t replace(fs_node_t *cwd, const char *path, file_t *expected,
+                           const void *data, size_t size, fs_node_t *stage)
 {
     fs_node_t *dir, *dest = NULL;
     char name[FS_NAME_MAX];
-    fs_result_t r = fs_resolve_parent(fs_root(), path, &dir, name, sizeof(name));
+    fs_result_t r = fs_resolve_parent(cwd, path, &dir, name, sizeof(name));
     if (r || (r = vfs_validate_name(name)))
         return r;
     r = fs_lookup(dir, name, &dest);
@@ -86,10 +86,16 @@ static fs_result_t replace(const char *path, file_t *expected, const void *data,
 
 fs_result_t fs_replace(const char *path, file_t *expected, const void *data, size_t size)
 {
-    return replace(path, expected, data, size, NULL);
+    return replace(fs_root(), path, expected, data, size, NULL);
+}
+
+fs_result_t vfs_replace_at(fs_node_t *dir, const char *path, file_t *expected,
+                           const void *data, size_t size)
+{
+    return replace(dir, path, expected, data, size, NULL);
 }
 
 fs_result_t fs_publish(const char *path, file_t *expected, fs_node_t *stage)
 {
-    return stage ? replace(path, expected, NULL, 0, stage) : FS_ERR_INVAL;
+    return stage ? replace(fs_root(), path, expected, NULL, 0, stage) : FS_ERR_INVAL;
 }

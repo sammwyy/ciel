@@ -8,9 +8,25 @@
 static fs_node_t *data_root;
 static fs_node_t *system_root;
 static fs_node_t *global_apps;
+static fs_node_t *live_config;
+
+/* Machine policies are not writable via an ordinary admin app's file
+ * descriptors. Use the unprojected volume root or a private RAM directory. */
+fs_node_t *vfs_system_config(void)
+{
+    if (data_root)
+        return data_root;
+    if (!live_config)
+        live_config = fs_mount_new();
+    return live_config;
+}
 
 void vfs_release_mounts(void)
 {
+    if (live_config) {
+        fs_detach(live_config);
+        live_config = NULL;
+    }
     if (data_root) {
         data_root->vnode.mount->refs--;
         vfs_node_free_tree(data_root);

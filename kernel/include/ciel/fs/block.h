@@ -27,6 +27,8 @@ struct block_device {
     uint32_t        disk_signature;
     unsigned refs;
     bool removed, busy, write_error;
+    bool protected_disk, partitioned;
+    uint32_t registration;
     bool (*flush)(block_device_t *);
     uint8_t guid[16];
     char partition_name[64];

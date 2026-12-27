@@ -16,6 +16,7 @@
 #include <ciel/fs/block.h>
 #include <ciel/core/bus.h>
 #include <ciel/fs/catalog.h>
+#include <ciel/fs/disk.h>
 #include <ciel/fs/storage.h>
 #include <ciel/tty/console.h>
 #include <ciel/desktop.h>
@@ -172,6 +173,8 @@ static void start_session(bool relogin)
         storage_hide_profiles();
     if (!profile && !relogin && !account_installed() && login(NULL) != 0)
         profile = FS_ERR_ACCESS;
+    if (!profile && !relogin)
+        disk_restore_mounts();
     /* A failed refresh keeps the previous index. Never reuse it across users. */
     if (!profile && !catalog_refresh())
         profile = FS_ERR_NOMEM;
@@ -422,6 +425,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
              (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
         kernel_loop_run(desktop_step, NULL);
         process_end_session();
+        disk_end_session();
         preferences_logout();
         klog("[desk] session ended\n");
         start_session(true);
