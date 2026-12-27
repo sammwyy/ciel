@@ -26,7 +26,6 @@ in ring 0 and its migration requires runtime changes.
 | `resources/icons/atlas.bin` | image files in the root filesystem | Phase 3: desktop loads icons at runtime |
 | `kernel/drivers/video/vga_text.c` console logic | `kernel/tty/` | Phase 2: TTY core and console driver interface exist |
 | Bitmap allocator part of `kernel/arch/x86/pmm.c` | `kernel/mm/` | Phase 1: PMM split (needs code change, not a plain move) |
-| Driver-private headers (`e1000.h`, `ata.h`, `ahci.h`, `virtio_blk.h`, `usb_msc.h`, `bochs_dispi.h`) | next to each driver in `kernel/drivers/<class>/` | Phase 1: initcall table (so `kernel/main.c` stops including them) |
 | Public error codes and shared structs (new files) | `sdk/include/uapi/ciel/` | Once the existing syscall numbers need structured results |
 | README sections (build, shell, filesystem, testing) | `docs/` | Any time; pure documentation |
 
@@ -227,7 +226,7 @@ x87. The QEMU matrix does not imply support for arbitrary physical PCs.
 - [ ] Split `README.md` (40 KB) into `docs/`: build, shell reference,
       filesystem, testing. Keep README to overview and quick start.
 - [ ] `CIEL_DEFAULT_USER "sammy"` is hard-coded in
-      `kernel/include/ciel/fs.h`.
+      `kernel/include/ciel/fs/vfs.h`.
 - [ ] `.gitignore` is missing a trailing newline; `tools/__pycache__` exists
       in the tree on disk.
 
@@ -292,17 +291,11 @@ Keep CPU, firmware and device details out of higher layers.
 
 - [x] Replace `sti; hlt` in the desktop, TTY, network waits and timer sleep
       with `arch_idle()`, implemented by `kernel/arch/x86/cpu.c`.
-- [ ] `kernel/include/ciel/arch.h` is the x86 interface, not an arch-neutral
-      one: it exposes `regs_t` with x86 registers, `pic_*`, `irq_install()`
-      with 8259 IRQ numbers and CPUID helpers, and is included by generic
-      code (`kernel/core`, `kernel/sched/thread.c`, `kernel/net`,
-      `kernel/gfx/gfx.c`, `desktop/shell/desktop.c`). Define a neutral contract
-      (`arch_irq_save/restore`, `arch_idle`, `arch_context_switch`,
-      `arch_irq_register`, `arch_cpu_count`, `arch_reboot`) and move the x86
-      details to `kernel/arch/x86/include/`.
-- [ ] `kernel/include/ciel/io.h` (x86 port I/O) is in the shared include
-      tree. Move it under `kernel/arch/x86/include/` and add an MMIO accessor
-      API (`mmio_read32` etc.) for portable drivers.
+- [x] Move x86 platform, port I/O, ACPI and LAPIC headers to
+      `kernel/arch/x86/include/arch/`.
+- [ ] Keep x86-specific `regs_t`, PIC IRQ numbers and CPUID details out
+      of generic code. Moving headers did not abstract those contracts.
+- [ ] Add an MMIO accessor API (`mmio_read32` etc.) for portable drivers.
 - [ ] Separate drivers that call `inb`/`outb` directly from MMIO drivers.
   - PC-only by nature, stay x86-only: `char/serial.c` (COM1 ports),
     `video/vga_text.c`, `input/keyboard.c`, `input/mouse.c` (i8042),
@@ -312,7 +305,7 @@ Keep CPU, firmware and device details out of higher layers.
     (legacy I/O-port transport; add virtio-mmio / modern PCI),
     `usb/uhci.c` and `audio/audio.c` (I/O BARs; go through a BAR accessor
     that handles both I/O and memory BARs).
-- [ ] `kernel/sched/thread.c` includes `arch.h` and manipulates `regs_t`
+- [ ] `kernel/sched/thread.c` includes `<arch/platform.h>` and manipulates `regs_t`
       frames; isolate behind `arch_thread_init_frame()`. FPU save/restore
       already goes through the x86 CPU implementation.
 - [ ] Interrupt controller abstraction (8259/IOAPIC) and timer selection
@@ -321,12 +314,9 @@ Keep CPU, firmware and device details out of higher layers.
       (memory map, command line, initrd and ACPI RSDP) instead of
       Multiboot2 tags.
 - [x] Add a validated optional firmware framebuffer to the versioned handoff.
-- [ ] `kernel/main.c` calls x86 functions by name (`gdt_init`, `idt_init`,
-      `paging_init`, `rtc_init`, `vga_text_*`, `keyboard_init`, `mouse_init`,
-      `ata_pio_init`). Replace with `arch_early_init()` plus the initcall
-      table.
-- [ ] Early console abstraction so boot logging does not call `vga_text_*`
-      and `serial_write` directly.
+- [x] Move platform setup into `arch_early_init()` and run hardware setup
+      through explicit boot phases.
+- [x] Register early console and diagnostic output before heap setup.
 - [ ] Word-size and endianness audit: `uint32_t` used for addresses and
       sizes (`pmm`, `elf.c` is ELF32/EM_386 only, DMA, framebuffer BARs).
 - [ ] Generalize the BIOS image builder, `-m32` and `elf_i386` flags,
@@ -380,14 +370,13 @@ types) so a 64-bit port stays possible.
 - [x] Move drivers from `kernel/dev/x86/` to `kernel/drivers/<class>/`.
 - [x] Per-architecture driver selection: `kernel/arch/<ARCH>/drivers.mk`
       lists the files under `kernel/drivers/` that the target builds.
-- [ ] `kmain()` calls each driver's register and init function by name
-      (`e1000_driver_register()`, `ata_pio_init()`, `usb_init()`, ...).
-      Replace with a linker-section initcall table.
+- [x] Register built-ins through linker initcalls instead of naming drivers
+      in `kmain()`. Keep module registration and late fallback binding.
+- [x] Publish physical disks through `block_device_register()` and perform
+      discovery once in the storage layer before selecting the root.
 - [ ] Remove `DRIVER_MAX` = 32 and `DEVICE_MAX` = 64 static limits.
 - [ ] `device_bus_t` only knows PCI; add USB and platform buses.
-- [ ] Driver-private headers (`e1000.h`, `ata.h`, `ahci.h`, `virtio_blk.h`,
-      `usb_msc.h`, `bochs_dispi.h`) sit in the shared `kernel/include/ciel/`; move
-      them next to their drivers.
+- [x] Keep private register maps and transport headers next to their drivers.
 - [x] Graphics: DISPI and BIOS VBE at three sizes in XRGB8888 and RGB565.
 - [x] Storage: AHCI SATA disks and ATAPI optical boot, with legacy ATA PIO.
 - [x] USB: boot HID and BOT on UHCI, high-speed EHCI and xHCI root ports.
@@ -541,9 +530,8 @@ types) so a 64-bit port stays possible.
 
 - [x] `kernel/tty/`: TTY core with a line discipline (canonical and raw
       modes, echo, control characters).
-- [ ] Console driver with two backends: VGA text and framebuffer text
-      rendering. The framebuffer backend keeps a minimal font renderer in the
-      kernel; the rest of `kernel/gfx` leaves.
+- [x] Use one console interface for VGA text and firmware framebuffer text.
+- [ ] Move non-console graphics out of the kernel with the compositor.
 - [ ] Virtual terminals and switching; the display is handed to and reclaimed
       from a graphical process.
 - [x] Pseudo-terminals for the graphical terminal emulator.
@@ -676,7 +664,13 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 ### Kernel hygiene
 
-- [ ] Split `kernel/include/ciel/` (50 flat headers) by subsystem.
+- [x] Group shared kernel headers by subsystem and keep the SDK UAPI separate.
+- [x] Dispatch syscalls through `handlers.def` and share checked user copies.
+- [x] Separate process lifetime, execution, waits, paging, image loading,
+      activation, descriptors, sessions, paths and dynamic library handles.
+- [x] Split desktop widgets, input, window drawing and surface caching.
+- [x] Separate VFS node lifetime, namespace, lookup, write policy and mutations.
+- [x] Split ELF metadata, symbols, versioning, relocations and callbacks.
 - [ ] Kernel configuration mechanism to enable or disable drivers and
       subsystems at build time.
 - [ ] Stack traces with symbol names in the panic output.

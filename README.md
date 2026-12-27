@@ -624,9 +624,11 @@ once a genuinely long-running, non-yielding thread - image decode - gave
 the timer something to land on mid-instruction.
 
 **Devices and drivers.** PCI enumeration publishes immutable bus records into
-the small driver model (`kernel/core/driver.c`). Drivers register a match and
-probe callback, and the model binds each device to at most one matching
-driver. PCI helpers expose command/status, IRQ routing, BARs and bus-master
+the small driver model (`kernel/core/driver.c`). Built-ins register through
+[phased linker records](ARCHITECTURE.md#13-kernel-subsystems); verified modules
+register at runtime. Each device binds to at most one matching driver.
+Storage drivers publish disks without mounting them.
+PCI helpers expose command/status, IRQ routing, BARs and bus-master
 enablement. `kernel/mm/dma.c` exposes physically contiguous DMA buffers behind
 an API that can later absorb virtual-to-physical mappings. The Ethernet stack
 prefers e1000, then tries Realtek. RTL8139 runs in QEMU; RTL8168/8169 are
@@ -636,9 +638,9 @@ polling-oriented kernel service rather than a userspace socket subsystem.
 **Application isolation.** The build packages the ELF programs, manifests,
 shared libraries and sample media listed in the build rules. The kernel
 projects the selected volume's `/system` and `/apps` into the RAM namespace.
-Both the desktop and the text shell use
-`kernel/proc/process.c` to validate each ELF, allocate a private address
-space and enter ring 3. The old fixed-slot loader and its ABI are archived
+Both the desktop and the text shell use the same launch path in `kernel/proc/`:
+`activation.c` selects an instance, `spawn.c` loads the ELF into a private
+address space and `execution.c` enters ring 3. The old fixed-slot loader and its ABI are archived
 under the `legacy-native-apps` tag.
 
 The current GUI extension uses process-scoped integer

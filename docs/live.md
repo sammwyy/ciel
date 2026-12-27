@@ -149,7 +149,7 @@ file and 128 KiB page-rounded allocation per module. Imports are limited to
 `exports` in `kernel/core/module.c`, relocations to `R_386_32` and
 `R_386_PC32` on bounded allocated sections. `ciel_module` supplies ABI,
 compatible build string and init/rollback callbacks as defined in
-`kernel/include/ciel/module.h`. Text and constants become supervisor
+`kernel/include/ciel/core/module.h`. Text and constants become supervisor
 read-only before init; writable executable sections are rejected. The
 non-PAE i386 MMU does not enforce NX. A failed probe frees partial DMA
 allocations and driver registration is rolled back. A rejected module

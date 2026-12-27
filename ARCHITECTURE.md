@@ -49,16 +49,18 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
   -> load kernel at 1 MiB, enter 32-bit protected mode
   -> kernel/arch/x86/boot.S     _start, 64 KiB boot stack
   -> kernel/main.c kmain()
-       serial, text console on VGA or firmware framebuffer
-       GDT, IDT, PIC, FPU/SSE, identity paging, PIT, RTC
+       INIT_EARLY: diagnostic output and text console on VGA or firmware framebuffer
+       arch_early_init(): GDT, IDT, PIC, FPU/SSE, identity paging, PIT, RTC
        PMM (low memory + kernel), heap
        async pool, event bus, threads, timers, driver model
        SMP bring-up
-       PS/2 keyboard + mouse, ATA PIO, ramfs root, read-only disk discovery
-       PCI scan, integrated drivers (AHCI, virtio-blk, AC'97 or HDA), USB discovery
+       INIT_INPUT, INIT_LEGACY: PS/2 input and ATA PIO; create RAM root
+       INIT_DRIVERS, INIT_BUS: register built-ins, enumerate PCI, bind devices
+       INIT_HOST, INIT_COMPANION: EHCI/xHCI before UHCI
+       storage_discover(): probe all published disks and mount read-only volumes
        storage_root(): project system trees, seal, load matching verified PCI modules
        storage_activate(): select profile or retain RAM; catalog_refresh()
-       network + DHCP
+       INIT_FALLBACK: Realtek if no working NIC; network + DHCP
        select memory profile and report disabled features
        if ciel.mode=text, root error or low RAM: tty_start(); kernel_loop_run(tty_step)
        desktop command resumes kmain
@@ -127,6 +129,37 @@ restored on every return to the BSP loop, including faults and waits.
 | Shell       | `system/shell/`                       | line editor, parser, jobs, built-ins and regex used by grep |
 | Lib         | `kernel/lib/`                         | freestanding `string` and `printf` |
 
+**Internal boundaries.** Shared kernel contracts live in
+`kernel/include/ciel/<subsystem>/`. The architecture supplies `<arch/...>`
+from `kernel/arch/$(ARCH)/include/`. Local headers such as `proc/internal.h`
+and `drivers/usb/host.h` are private to their implementations. No kernel
+include path is needed to build applications.
+
+- `kernel/syscall/handlers.def` maps SDK numbers to handlers. `dispatch.c`
+  checks the caller and rejects holes and out-of-range numbers. Handlers
+  receive the register frame so they can suspend or return a 64-bit offset.
+  `usercopy.c` checks addresses before copying; direct transfers still
+  validate the entire borrowed range with `process_user_buffer`.
+- `kernel/proc/process.c` owns the process table and cleanup. `activation.c`
+  selects an existing instance or starts an image through `spawn.c`.
+  Descriptors, sessions, paths, library handles and text faults have separate
+  implementations. `execution.c` restores the address space before `wait.c`
+  delivers deferred results.
+- `desktop/shell/desktop.c` coordinates polling and damage. Menu, tray,
+  icon, calendar, tooltip and notification state stays with the widgets.
+  The window manager separates stacking and lifetime from input, geometry,
+  decoration drawing and optional cached surfaces. These still run in ring 0.
+
+**Adding a built-in driver.** Add the source to the target's `drivers.mk`.
+Use `REGISTER_DRIVER(descriptor)` for a normal PCI driver, or
+`REGISTER_DRIVER_AT(phase, descriptor)` if probing must wait for another
+phase. `INITCALL(phase, function)` covers setup without a matching bus
+device. The linker retains `.ciel.init.*` records even with `--gc-sections`.
+Use phases, not link order, for dependencies. Early callbacks cannot use
+the heap. The first binding pass follows bus enumeration; later registrations
+probe only the new driver against unbound devices. Verified `.ko` modules
+still use `driver_register` and `driver_unregister` at runtime.
+
 ### 1.4 Scheduling
 
 Kernel threads have private stacks and are preemptible from the PIT. On the
@@ -167,10 +200,12 @@ can still stall this loop.
   BMP and WAV expose direct functions and provider tables in the same file.
   The other providers wrap stb_image, simplewebp and stb_vorbis with bounded
   user memory. The old kernel-facing adapter code remains host-test only.
-- `kernel/proc/elf/dynamic.c` follows bounded ELF32 `DT_NEEDED` chains,
-  applies `R_386_RELATIVE`, `R_386_32`, `R_386_GLOB_DAT` and
-  `R_386_JUMP_SLOT` only to private writable pages, and offers
-  `dlopen`/`dlsym`/`dlvsym`. SysV `DT_HASH` and bounded GNU `DT_GNU_HASH` tables
+- `kernel/proc/elf/dynamic.c` follows bounded ELF32 `DT_NEEDED` chains
+  and manages handles. `metadata.c`, `symbols.c` and `versions.c` parse
+  the dynamic section and resolve versioned symbols. `callbacks.c` tracks
+  initializers and finalizers. `relocation.c` applies library relocations
+  (`R_386_RELATIVE`, `R_386_32`, `R_386_GLOB_DAT` and `R_386_JUMP_SLOT`)
+  only to private writable pages. SysV `DT_HASH` and bounded GNU `DT_GNU_HASH` tables
   support eager symbol lookup. Cyclic dependencies, invalid hash tables
   and invalid relocation targets fail
   loading. At most 32 resident ET_DYN objects occupy distinct page-aligned
@@ -208,7 +243,7 @@ can still stall this loop.
   The ustar reader remains independently testable, not part of Live startup.
 - `kernel/fs/vfs.c` seals `/system`, `/apps`, `/volumes` and the test tree.
   Mutations check the resolved ancestry, including both ends of moves.
-  Disk drivers publish a detached root only after probing succeeds. No
+  The storage layer publishes a detached root only after probing succeeds. No
   recursive directory import is needed. See [storage](#storage-contract).
 - `kernel/fs/catalog.c` indexes direct `.app` children of `/apps` and
   `~/.apps` in text and graphical sessions. Each record owns one tokenized
@@ -351,8 +386,11 @@ utility images avoids loading the parser into every stage.
 
 ### Storage contract
 
-**Objects and memory.** `kernel/fs/vfs.c` owns names, mount crossings,
-ancestry checks and deferred reclamation. A `dentry_t` is an `fs_node_t`
+**Objects and memory.** `kernel/fs/vfs.c` seeds and seals the RAM root.
+`namespace.c` projects mounts, `lookup.c` resolves names, `permissions.c`
+checks ancestry and aliases, and `node.c` owns lifetime and reclamation.
+`mutation.c`, `copy.c` and `content.c` implement changes to the tree and
+file contents. A `dentry_t` is an `fs_node_t`
 with an embedded `vnode_t` (mount and driver identity). RAM names are
 resident. On disk `fs_next` fills one borrowed entry per iterator;
 `fs_lookup` caches only requested names. A disk entry returned by `fs_next`
@@ -383,7 +421,12 @@ Pipeline memory depends on the live stages and rings, not file size.
 CoreBox limits retained text for `sort`, `tail` and `grep` explicitly.
 Explorer pages through 64 entries at a time.
 
-**Devices.** `block.c` bounds each 64-bit partition view before translation.
+**Devices.** ATA, AHCI, VirtIO and USB publish driver-owned physical disks
+with `block_device_register`. Registration does not perform filesystem I/O.
+The BSP calls `storage_discover` once before root selection. Partition views
+belong to mounts, not the disk list. Removal unlinks a disk without freeing
+the backing object while a mount can still reference it.
+`block.c` bounds each 64-bit partition view before translation.
 The clean, round-robin cache starts with eight slots. After device discovery
 it can grow to 32 or 128 slots, retaining the existing entries. Sector data
 is allocated on demand (4 to 64 KiB total at 512 bytes per sector).
