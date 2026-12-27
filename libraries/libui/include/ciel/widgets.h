@@ -68,6 +68,9 @@ void ciel_widget_list_items(ciel_widget_view_t *view, unsigned index,
                              const char *const *items, unsigned count,
                              unsigned selected);
 int ciel_widget_flush(ciel_widget_view_t *view);
+/* 1 = window event, 0 = descriptor only, negative = error. Check ready
+ * in either successful case. Pass a negative descriptor for GUI only. */
+int ciel_widget_next(ciel_widget_view_t *view, int fd, unsigned *ready, ciel_gui_event_t *event);
 int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event);
 void ciel_widget_theme(ciel_widget_view_t *view,
                         const ciel_gui_theme_t *theme);

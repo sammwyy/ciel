@@ -72,6 +72,7 @@ struct fs_node {
     uint8_t  pins; /* running bundles */
     uint32_t modified; /* fs_clock_ms() at the last modification       */
     uint32_t revision; /* unique across replacements, even within one tick */
+    struct file_watch *watches;
     fs_read_at_fn read_at;
 };
 
@@ -117,7 +118,12 @@ void file_close(file_t *file);
 int file_read(file_t *file, void *data, size_t size);
 int file_write(file_t *file, const void *data, size_t size);
 int64_t file_seek(file_t *file, uint64_t offset);
+bool file_matches(const file_t *file, const fs_node_t *node);
 fs_result_t file_opendir(fs_node_t *node, file_t **out);
+fs_result_t file_watch_open(fs_node_t *dir, void (*wake)(file_t *), file_t **out);
+bool file_is_watch(const file_t *file);
+int file_watch_ready(file_t *file);
+int file_watch_read(file_t *file, void *buffer, size_t size);
 fs_result_t fs_replace(const char *path, file_t *expected, const void *data, size_t size);
 
 /* Millisecond clock used for modification times; supplied by the kernel

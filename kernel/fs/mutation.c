@@ -120,6 +120,7 @@ fs_result_t fs_touch(fs_node_t *cwd, const char *path, fs_node_t **out)
         if (!fs_writable(node))
             return FS_ERR_ROFS;
         node->modified = fs_clock_ms();
+        vfs_notify(node, CIEL_WATCH_MODIFY);
         if (out)
             *out = node;
         return FS_OK;
@@ -204,6 +205,15 @@ fs_result_t fs_link(fs_node_t *dir, const char *name, fs_node_t *source)
     return r;
 }
 
+static void relocate(fs_node_t *node, fs_node_t *dir, const char *name)
+{
+    vfs_invalidate_path(node);
+    vfs_node_unlink(node);
+    strlcpy(node->name, name, sizeof(node->name));
+    vfs_node_link(dir, node);
+    node->modified = fs_clock_ms();
+}
+
 fs_result_t fs_rename(fs_node_t *node, const char *new_name)
 {
     if (!node)
@@ -231,10 +241,7 @@ fs_result_t fs_rename(fs_node_t *node, const char *new_name)
         if (r != FS_OK)
             return r;
     }
-    vfs_node_unlink(node);
-    strlcpy(node->name, new_name, sizeof(node->name));
-    vfs_node_link(dir, node);
-    node->modified = fs_clock_ms();
+    relocate(node, dir, new_name);
     return FS_OK;
 }
 
@@ -302,9 +309,6 @@ fs_result_t fs_move(fs_node_t *cwd, const char *src, const char *dst)
             return r;
     }
 
-    vfs_node_unlink(node);
-    strlcpy(node->name, new_name, sizeof(node->name));
-    vfs_node_link(target_dir, node);
-    node->modified = fs_clock_ms();
+    relocate(node, target_dir, new_name);
     return FS_OK;
 }

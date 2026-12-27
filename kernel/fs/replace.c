@@ -14,9 +14,7 @@ fs_result_t fs_replace(const char *path, file_t *expected, const void *data, siz
     if (r && r != FS_ERR_NOENT)
         return r;
     if (expected) {
-        /* Reads can refresh a cursor after a concurrent write. They must
-         * not silently authorize saving a mix of old and new bytes. */
-        if (r || expected->node != dest || expected->opened_revision != dest->revision)
+        if (r || !file_matches(expected, dest))
             return FS_ERR_BUSY;
         if (dest->type != FS_FILE)
             return FS_ERR_ISDIR;

@@ -272,9 +272,39 @@ def documents(iso, mem):
             assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
         vm.run_program("documents")
         print(f"{mem} MiB editor undo/redo, full save and large read-only file: OK")
+        external_edit(vm)
     finally:
         vm.stop()
         vm.cleanup()
+
+
+def external_edit(vm):
+    def shortcut(*keys, marker):
+        start = len(vm.serial())
+        vm.key(*keys)
+        assert vm.wait_for_serial(marker, start=start), vm.serial()[start:]
+
+    def write_from_terminal(value):
+        shortcut("ctrl", "alt", "t", marker="[page] shell.elf")
+        vm.start_jobs(f"echo {value} > 0-change.txt", "ring 3 exit status 0\n")
+        shortcut("alt", "f4", marker="closed window")
+
+    shortcut("ctrl", "alt", "f", marker="File Explorer")
+    write_from_terminal("original")
+    # Without a live directory refresh the first row is a folder, not this file.
+    vm.key("home")
+    shortcut("ret", marker="Text Editor")
+    vm.key("x")
+    write_from_terminal("external")
+    vm.key("ctrl", "s")
+    vm.key("ctrl", "shift", "s")
+    time.sleep(.5)
+    for _ in range(2):
+        shortcut("alt", "f4", marker="closed window")
+    start = len(vm.serial())
+    vm.line("/tests/documents.elf conflict")
+    assert vm.wait_for_serial("ring 3 exit status 69\n", start=start), vm.serial()[start:]
+    print("Files live refresh and editor conflict recovery: OK")
 
 
 if __name__ == "__main__":

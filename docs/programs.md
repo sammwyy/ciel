@@ -348,7 +348,7 @@ neither bytes, child exit status nor window events.
 
 | Kind | Handle | Requested events |
 |---|---|---|
-| `CIEL_WAIT_FD` | Open file, pipe or PTY | `CIEL_READABLE`, `CIEL_WRITABLE` or both |
+| `CIEL_WAIT_FD` | File, pipe, PTY, message endpoint or directory watch | `CIEL_READABLE`, `CIEL_WRITABLE` or both, subject to access mode |
 | `CIEL_WAIT_PROCESS` | Child PID | `CIEL_EXITED` |
 | `CIEL_WAIT_WINDOW` | Owned window | `CIEL_EVENT` |
 | `CIEL_WAIT_TIMER` | Milliseconds from call entry | `CIEL_EXPIRED` |
@@ -466,6 +466,12 @@ save returns 0; a negative result must not be treated as a completed save.
 Replacement is supported on RAMFS and writable EXT2, not FAT. No filesystem
 guarantees recovery from a power failure during metadata changes.
 
+`ciel_file_current(path, expected)` returns 1 if the path still refers to
+the opened version, 0 if it changed or disappeared, or a negative error.
+For `expected == -1` it returns 1 if the path is absent. This check is
+advisory: use `ciel_replace_file` with the same descriptor to check again
+at save time, not a separate truncate and write.
+
 `ciel_resize_arena(bytes)` grows or shrinks a single application-owned
 region in pages up to `CIEL_ARENA_MAX`. Growth returns a stable address,
 or NULL without losing the existing mapping. Size zero releases it. It
@@ -493,6 +499,27 @@ including after errors. Exit releases outstanding descriptors.
   move, copy, verify the destination and only then remove the source.
 - `ciel_sync()` requests a global flush. Check its result; `ciel_close` is
   not a durability barrier. A successful sync does not make RAM persistent.
+
+### Directory changes
+
+Call `ciel_watch(path)` **before** reading the initial listing. The returned
+descriptor observes direct children, not the entire subtree. Wait for
+`CIEL_READABLE` with `ciel_wait_many` and read one `ciel_file_event_t` at a
+time using `ciel_read(fd, &event, sizeof(event))`. In a window, use
+`ciel_widget_next` to wait for both sources. Check the descriptor mask
+even when the function also returns a window event.
+
+- `CIEL_WATCH_CREATE`, `CIEL_WATCH_REMOVE` and `CIEL_WATCH_MODIFY` carry
+  the affected name. A rename removes the old name and adds the new one.
+- Each watch buffers four events. Consecutive modifications to the same
+  name can merge. Overflow replaces the queue with `CIEL_WATCH_RESCAN`:
+  discard cached pages and enumerate again. Events describe VFS changes,
+  not a transaction log; a save may also generate temporary names.
+- `CIEL_AGAIN` means the queue is empty. EOF and `CIEL_HANGUP` mean
+  the path is no longer watched: close the descriptor and resolve the
+  directory again. Watches do not prevent deletion or unmount.
+- `ciel_dup` and descriptor passing share a queue. Open separate watches
+  for independent consumers.
 
 ## Link libraries
 

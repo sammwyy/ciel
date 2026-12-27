@@ -11,6 +11,8 @@ static int fd_ready(process_t *p, int fd, unsigned events)
     file_t *f = p->files[fd];
     if (f->channel)
         return channel_ready(f, events, p->group);
+    if (file_is_watch(f))
+        return events == CIEL_READABLE ? file_watch_ready(f) : CIEL_ERR_ACCESS;
     if (!f->node)
         return proc_message_ready(f, events);
     if (f->directory)

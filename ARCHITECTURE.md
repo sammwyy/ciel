@@ -436,9 +436,18 @@ Pipeline memory depends on the live stages and rings, not file size.
 CoreBox limits retained text for `sort`, `tail` and `grep` explicitly.
 Explorer retains an open directory and one lookahead entry across
 64-entry pages. Forward traversal is linear. It allocates one adjacent
-page on demand; older backward jumps reopen and skip. Namespace generation
-changes discard stale pages on navigation. A global generation can also
-invalidate the listing after an unrelated write.
+page on demand; older backward jumps reopen and skip. Directory iterators
+check the parent's revision before following a saved cursor. Changes in
+unrelated directories do not invalidate it. Files uses a directory watch
+to refresh the current page and invalidate adjacent cached pages. If a
+watch cannot be allocated, navigation falls back to the global generation.
+
+**Directory watches.** The VFS links a bounded queue to the watched
+directory, not to a process. An open watch keeps the cached name resident
+but does not pin the volume. A moved ancestor, removal or device detach
+ends the watch before the cached node can disappear. Notifications wake
+descriptor waiters on the BSP. The editor checks the open file's identity
+and revision after a notification, including events from its own saves.
 
 **Conditional saves.** `fs_replace` verifies the destination and revision
 in one BSP dispatch. RAMFS reserves growth before mutation. EXT2 stages

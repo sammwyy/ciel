@@ -5,6 +5,8 @@
 #include <string.h>
 #include <ciel/fs/storage.h>
 #include <uapi/ciel/syscall.h>
+#include <uapi/ciel/watch.h>
+#include <uapi/ciel/session.h>
 
 static bool read_image(block_device_t *d, uint64_t lba, void *buf, uint32_t count)
 {
@@ -36,7 +38,14 @@ static void exercise(block_device_t *d)
     assert(!storage_probe(d, true, &m));
     fs_node_t *dir, *node;
     assert(!fs_mkdir(m->root, "Demo Folder", &dir));
+    file_t *watch;
+    ciel_file_event_t event;
+    assert(!file_watch_open(dir, NULL, &watch));
+    fs_reclaim();
+    assert(!fs_resolve(m->root, "Demo Folder", &dir));
     assert(!fs_create(dir, "Original long file.txt", &node));
+    assert(file_watch_read(watch, &event, sizeof(event)) == sizeof(event));
+    assert(event.type == CIEL_WATCH_CREATE && !strcmp(event.name, node->name));
     file_t *f;
     assert(!file_open(node, CIEL_O_RDWR, &f));
     uint8_t data[1024];
@@ -78,6 +87,8 @@ static void exercise(block_device_t *d)
     assert(storage_unmount(m) == FS_ERR_IO && d->refs);
     d->flush = flush;
     assert(!storage_unmount(m));
+    assert(file_watch_ready(watch) & CIEL_HANGUP);
+    file_close(watch);
     assert(!storage_probe(d, false, &m));
     assert(!fs_resolve(m->root, "Demo Folder/Long shared name.txt", &node));
     assert(fs_read_at(node, 1021, data, 7) && !memcmp(data, "changed", 7));

@@ -57,7 +57,8 @@ void vfs_node_link(fs_node_t *dir, fs_node_t *node)
     node->next = *pp;
     *pp        = node;
     dir->modified = fs_clock_ms();
-    vfs_touch_generation();
+    dir->revision = vfs_touch_generation();
+    vfs_notify(node, CIEL_WATCH_CREATE);
 }
 
 void vfs_node_unlink(fs_node_t *node)
@@ -65,6 +66,7 @@ void vfs_node_unlink(fs_node_t *node)
     fs_node_t *dir = node->parent;
     if (!dir)
         return;
+    vfs_notify(node, CIEL_WATCH_REMOVE);
     for (fs_node_t **pp = &dir->children; *pp; pp = &(*pp)->next) {
         if (*pp == node) {
             *pp = node->next;
@@ -74,7 +76,7 @@ void vfs_node_unlink(fs_node_t *node)
     node->next    = NULL;
     node->parent  = NULL;
     dir->modified = fs_clock_ms();
-    vfs_touch_generation();
+    dir->revision = vfs_touch_generation();
 }
 
 void fs_hold(fs_node_t *node)
@@ -97,6 +99,7 @@ void fs_drop(fs_node_t *node)
 
 void vfs_node_free_tree(fs_node_t *node)
 {
+    vfs_end_watches(node);
     fs_node_t *child = node->children;
     while (child) {
         fs_node_t *next = child->next;
@@ -129,7 +132,8 @@ static void trim(fs_node_t *dir)
         if (c->children && c->vnode.mount)
             trim(c);
         mount_t *m = c->vnode.mount;
-        if (m && !c->mountpoint && c != m->root && !c->refs && !c->pins && !c->children) {
+        if (m && !c->mountpoint && c != m->root && !c->refs && !c->pins &&
+            !c->children && !c->watches) {
             *p = c->next;
             vfs_node_free(c);
         } else {
@@ -146,8 +150,14 @@ void fs_reclaim(void)
             for (fs_node_t *d = dir->children; d; ) {
                 fs_node_t *next = d->next;
                 mount_t *m = d->vnode.mount;
-                if (m && !storage_online(m) && !m->refs)
-                    storage_unmount(m);
+                if (m && !storage_online(m)) {
+                    /* Wake a paged directory browser even if its iterator
+                     * still holds the reference that prevents unmount. */
+                    if (m->refs)
+                        vfs_invalidate_path(d);
+                    else
+                        storage_unmount(m);
+                }
                 d = next;
             }
             trim(dir);

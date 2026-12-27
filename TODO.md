@@ -519,7 +519,9 @@ types) so a 64-bit port stays possible.
 - [ ] Per-inode ownership, supplementary groups and finer access checks.
 - [ ] Remove `FS_NAME_MAX` = 64 from the in-memory node (fixed-size name per node).
 - [x] Select a read-only ISO or EXT2 system root without importing an initrd.
-- [ ] Notify subscribers of directory changes, including overflow/rescan.
+- [x] Notify subscribers of directory changes, including overflow/rescan.
+- [x] Refresh the active Files directory and warn about external document
+      changes in Text Editor, with a separate-copy recovery action.
 - [ ] Discover newly attached USB devices and support safe remount.
 - [ ] Resolve symbolic links with bounded traversal and namespace checks.
 

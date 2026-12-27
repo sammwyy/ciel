@@ -62,7 +62,6 @@ static fs_result_t copy_node(fs_node_t *src, fs_node_t *dst_dir,
         fs_iter_t it = {0};
         for (fs_node_t *child; (child = fs_next(src, &it)); ) {
             r = copy_node(child, copy, child->name, true, NULL, depth + 1);
-            it.generation = fs_generation();
             if (r != FS_OK) {
                 fs_remove_node(copy, true);
                 return r;

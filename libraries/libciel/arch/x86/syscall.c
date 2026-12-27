@@ -51,6 +51,11 @@ int ciel_replace_file(const char *path, int expected, const void *data, unsigned
     return invoke4(CIEL_SYS_REPLACE, (unsigned)path, expected, (unsigned)data, size);
 }
 
+int ciel_file_current(const char *path, int expected)
+{
+    return invoke(CIEL_SYS_FILE_CURRENT, (unsigned)path, path_length(path), expected);
+}
+
 int ciel_open(const char *path)
 {
     return ciel_open_flags(path, CIEL_O_RDONLY);
@@ -160,6 +165,11 @@ int ciel_getpid(void)
 int ciel_opendir(const char *path)
 {
     return invoke(CIEL_SYS_OPENDIR, (unsigned)path, path_length(path), 0);
+}
+
+int ciel_watch(const char *path)
+{
+    return invoke(CIEL_SYS_WATCH, (unsigned)path, path_length(path), 0);
 }
 
 int ciel_readdir(int fd, ciel_dirent_t *entry)

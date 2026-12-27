@@ -75,6 +75,13 @@ void file_close(file_t *file)
     kfree(file);
 }
 
+/* Reads may advance the cursor revision, but only a successful conditional
+ * save can update the version against which the next save is checked. */
+bool file_matches(const file_t *file, const fs_node_t *node)
+{
+    return file && node && file->node == node && file->opened_revision == node->revision;
+}
+
 int64_t file_seek(file_t *file, uint64_t offset)
 {
     if (!file || !file->node || file->directory || offset > 0x7fffffffffffffffULL)

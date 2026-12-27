@@ -58,8 +58,10 @@ the memory gauge for Task Manager or the speaker to mute audio.
 
 ### Files and documents
 
-Files opens in your home directory. Press **Ctrl+H** to show hidden
-entries, **F2** to rename a file and **F5** to refresh. Use the arrow
+Files opens in your home directory and updates the current folder when
+another application changes it. If the folder moves or disappears, Files
+returns to an available parent. Press **Ctrl+H** to show hidden entries,
+**F2** to rename a file and **F5** to refresh manually. Use the arrow
 keys, mouse wheel or Page Up/Down to move between pages of 64 entries.
 A `+` after the page number means more entries are available.
 
@@ -67,9 +69,12 @@ Press **Ctrl+O** to choose an application for a document. Select
 **Open once** or **Always use**. To change a saved choice, open
 **Settings > Defaults**. See [document associations](programs.md#documents-and-defaults).
 
-Text Editor saves with **Ctrl+S**. It checks whether the file changed
-since it was opened. Files larger than 256 KiB, or too large for available
-memory, open read-only. Page Up/Down moves through 4 KiB sections.
+Text Editor saves with **Ctrl+S**. If another program changes the file,
+the editor warns you and keeps your edits in memory. **Ctrl+Shift+S**
+saves a separate `copy.txt` in your documents folder and switches to it.
+If that name is taken, the editor tries `copy2.txt`, `copy3.txt`, and so
+on. Files larger than 256 KiB, or too large for available memory, open
+read-only. Page Up/Down moves through 4 KiB sections.
 
 ### Images and audio
 

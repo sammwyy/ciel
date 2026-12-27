@@ -80,7 +80,8 @@ void sys_fs_action(regs_t *frame)
 void sys_opendir(regs_t *frame)
 {
     char path[FS_PATH_MAX];
-    frame->eax = copy_user_path(frame->ebx, frame->ecx, path) ? process_opendir(path) : -1;
+    frame->eax = copy_user_path(frame->ebx, frame->ecx, path) ?
+                 process_opendir(path, frame->eax == CIEL_SYS_WATCH) : CIEL_ERR_INVALID;
 }
 
 void sys_readdir(regs_t *frame)
@@ -92,6 +93,13 @@ void sys_readdir(regs_t *frame)
 void sys_stat(regs_t *frame)
 {
     frame->eax = (uint32_t)stat_user_path(frame);
+}
+
+void sys_file_current(regs_t *frame)
+{
+    char path[FS_PATH_MAX];
+    frame->eax = copy_user_path(frame->ebx, frame->ecx, path) ?
+                 process_file_current(path, frame->edx) : CIEL_ERR_INVALID;
 }
 
 void sys_replace(regs_t *frame)

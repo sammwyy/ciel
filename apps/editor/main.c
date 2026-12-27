@@ -9,8 +9,23 @@ static unsigned top_line;
 static int modified, dragging, confirm_new;
 static char message[64];
 static int source = -1;
-static bool readonly;
+static int watch = -1;
+static bool readonly, stale;
 static uint64_t offset, file_size;
+
+static void watch_document(const char *name)
+{
+    if (watch >= 0)
+        ciel_close(watch);
+    char dir[CIEL_PATH_MAX];
+    ciel_strlcpy(dir, name, sizeof(dir));
+    unsigned end = strlen(dir);
+    while (end > 1 && dir[end - 1] != '/')
+        end--;
+    dir[end > 1 ? end - 1 : 1] = 0;
+    watch = ciel_watch(dir);
+    stale = false;
+}
 
 static void changed(void)
 {
@@ -53,6 +68,28 @@ static bool copy_selection(void)
     return true;
 }
 
+static bool unused_path(const char *stem, char candidate[CIEL_PATH_MAX])
+{
+    char name[11];
+    for (unsigned number = 1; number < 99; number++) {
+        if (ciel_path(CIEL_PATH_DOCUMENTS, stem, candidate, CIEL_PATH_MAX) < 0 ||
+            strlen(candidate) + 7 > CIEL_PATH_MAX)
+            break;
+        if (number > 1) {
+            ciel_u32(name, number);
+            ciel_strlcpy(candidate + strlen(candidate), name,
+                          CIEL_PATH_MAX - strlen(candidate));
+        }
+        ciel_strlcpy(candidate + strlen(candidate), ".txt",
+                      CIEL_PATH_MAX - strlen(candidate));
+        ciel_dirent_t entry;
+        if (strcmp(candidate, path) && ciel_stat(candidate, &entry) == CIEL_ERR_NOT_FOUND)
+            return true;
+    }
+    ciel_strlcpy(message, "No available new filename", sizeof(message));
+    return false;
+}
+
 static void new_document(void)
 {
     if (modified && !confirm_new) {
@@ -61,29 +98,10 @@ static void new_document(void)
                       sizeof(message));
         return;
     }
-    char name[11];
     char candidate[CIEL_PATH_MAX];
-    bool available = false;
-    for (unsigned number = 1; number < 99; number++) {
-        if (ciel_path(CIEL_PATH_DOCUMENTS, "untitled", candidate, sizeof(candidate)) < 0)
-            return;
-        if (number > 1) {
-            ciel_u32(name, number);
-            ciel_strlcpy(candidate + strlen(candidate), name,
-                          sizeof(candidate) - strlen(candidate));
-        }
-        ciel_strlcpy(candidate + strlen(candidate), ".txt",
-                      sizeof(candidate) - strlen(candidate));
-        ciel_dirent_t entry;
-        if (ciel_stat(candidate, &entry) == CIEL_ERR_NOT_FOUND) {
-            available = true;
-            break;
-        }
-    }
-    if (!available) {
-        ciel_strlcpy(message, "No available new filename", sizeof(message));
+    if (!unused_path("untitled", candidate))
         return;
-    }
+    watch_document(candidate);
     ciel_strlcpy(path, candidate, sizeof(path));
     length = cursor = anchor = top_line = 0;
     if (source >= 0)
@@ -136,6 +154,11 @@ static const char *const toolbar_labels[] = {
     "Save", "New", "Undo", "Redo", "Cut", "Copy", "Paste",
 };
 
+static int button_width(unsigned index, int width)
+{
+    return width < 424 ? 25 : 26 + (int)strlen(toolbar_labels[index]) * 8;
+}
+
 static void append(char *target, size_t cap, const char *part)
 {
     size_t used = strlen(target);
@@ -154,13 +177,14 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_canvas_fill(canvas, 0, 27, w, 1, theme->border);
     int button_x = 4;
     for (unsigned i = 0; i < 7; i++) {
-        int button_w = i ? 52 : 56;
+        int button_w = button_width(i, w);
         if (button_x + button_w > w - 4)
             break;
         ciel_canvas_button(canvas, button_x, 3, button_w, 22, NULL, false);
         ciel_canvas_icon(canvas, toolbar_icons[i], button_x + 3, 6, 16);
-        ciel_canvas_text(canvas, button_x + 22, 6, button_w - 24,
-                          toolbar_labels[i], theme->foreground);
+        if (button_w > 25)
+            ciel_canvas_text(canvas, button_x + 22, 6, button_w - 24,
+                              toolbar_labels[i], theme->foreground);
         button_x += button_w + 3;
     }
     unsigned cursor_line = 0;
@@ -244,6 +268,9 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                          "Read only: large file. PgUp/PgDn: previous/next", theme->danger);
     else if (message[0])
         ciel_canvas_text(canvas, 6, h - 19, w - 12, message, theme->danger);
+    else if (stale)
+        ciel_canvas_text(canvas, 6, h - 19, w - 12,
+                         "File changed on disk. Ctrl+Shift+S: save a copy", theme->danger);
     else {
         ciel_canvas_text(canvas, 6, h - 19, w - 116, status, theme->muted);
         ciel_canvas_text(canvas, w - 104, h - 19, 100,
@@ -272,18 +299,33 @@ static void render(void)
     ciel_widget_flush(&ui);
 }
 
-static void save(void)
+static void save(bool copy)
 {
-    if (readonly || (!modified && source >= 0))
+    if (readonly || (!copy && !modified && source >= 0))
+        return;
+    char candidate[CIEL_PATH_MAX];
+    if (copy && !unused_path("copy", candidate))
         return;
     move_gap(length);
-    int result = ciel_replace_file(path, source, document, length);
+    int result = ciel_replace_file(copy ? candidate : path, copy ? -1 : source, document, length);
     if (result) {
-        ciel_strlcpy(message, ciel_strerror(result), sizeof(message));
+        if (!copy && (result == CIEL_ERR_BUSY || result == CIEL_ERR_EXISTS)) {
+            stale = true;
+            message[0] = 0;
+        } else
+            ciel_strlcpy(message, ciel_strerror(result), sizeof(message));
         return;
+    }
+    if (copy) {
+        if (source >= 0)
+            ciel_close(source);
+        source = -1;
+        ciel_strlcpy(path, candidate, sizeof(path));
+        watch_document(path);
     }
     if (source < 0)
         source = ciel_open(path);
+    stale = false;
     modified = confirm_new = 0;
     message[0] = 0;
     if (source < 0) {
@@ -297,7 +339,7 @@ static void toolbar_action(unsigned action)
     if (readonly && action != 1 && action != 5)
         return;
     if (action == 0)
-        save();
+        save(false);
     else if (action == 1)
         new_document();
     else if (action == 2 || action == 3) {
@@ -363,6 +405,7 @@ int main(int argc, char **argv)
     if (ciel_path(argc > 1 ? CIEL_PATH_CWD : CIEL_PATH_DOCUMENTS,
                   argc > 1 ? argv[1] : "note.txt", path, sizeof(path)) < 0)
         return 1;
+    watch_document(path);
     source = ciel_open(path);
     if (source == CIEL_ERR_NOT_FOUND)
         source = -1;
@@ -386,7 +429,27 @@ int main(int argc, char **argv)
     ui.on_paint = paint;
     render();
     ciel_gui_event_t event;
-    while (ciel_gui_event(ui.handle, &event) == 1) {
+    for (;;) {
+        unsigned ready;
+        int next = ciel_widget_next(&ui, watch, &ready, &event);
+        if (next < 0)
+            break;
+        if (ready) {
+            ciel_file_event_t change;
+            if (ciel_read(watch, &change, sizeof(change)) <= 0) {
+                ciel_close(watch);
+                watch = -1;
+            }
+            /* A save also queues events. Compare the open version instead
+             * of guessing from the filename or discarding queued writes. */
+            bool conflict = watch < 0 || ciel_file_current(path, source) != 1;
+            if (stale != conflict) {
+                stale = conflict;
+                render();
+            }
+        }
+        if (!next)
+            continue;
         if (event.type == CIEL_GUI_CLOSE)
             break;
         if (event.type == CIEL_GUI_RESIZE) {
@@ -397,7 +460,9 @@ int main(int argc, char **argv)
             event.y >= 3 && event.y < 25 && event.x >= 4) {
             int x = 4;
             for (unsigned i = 0; i < 7; i++) {
-                int width = i ? 52 : 56;
+                int width = button_width(i, ui.width);
+                if (x + width > (int)ui.width - 4)
+                    break;
                 if (event.x >= x && event.x < x + width) {
                     toolbar_action(i);
                     break;
@@ -446,7 +511,7 @@ int main(int argc, char **argv)
                 anchor = 0;
                 cursor = length;
             } else if (key == 's') {
-                save();
+                save(event.mods & CIEL_MOD_SHIFT);
             } else if (key == 'n') {
                 new_document();
             } else if (key == 'z') {

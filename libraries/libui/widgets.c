@@ -314,6 +314,24 @@ int ciel_widget_flush(ciel_widget_view_t *view)
     return 0;
 }
 
+int ciel_widget_next(ciel_widget_view_t *view, int fd, unsigned *ready, ciel_gui_event_t *event)
+{
+    *ready = 0;
+    if (fd >= 0) {
+        ciel_wait_item_t items[] = {
+            { CIEL_WAIT_WINDOW, view->handle, CIEL_EVENT, 0 },
+            { CIEL_WAIT_FD, fd, CIEL_READABLE, 0 },
+        };
+        int result = ciel_wait_many(items, 2, CIEL_WAIT_FOREVER);
+        if (result < 0)
+            return result;
+        *ready = items[1].ready;
+        if (!items[0].ready)
+            return 0;
+    }
+    return ciel_gui_event(view->handle, event);
+}
+
 int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
 {
     if (!view || !event)

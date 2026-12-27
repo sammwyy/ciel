@@ -32,6 +32,8 @@ static bool aliases(fs_node_t *dir, const fs_node_t *file, bool update)
             if (update) {
                 c->size = file->size;
                 c->revision = file->revision;
+                if (c != file)
+                    vfs_notify(c, CIEL_WATCH_MODIFY);
             }
         }
         if (c->children && !aliases(c, file, update))
@@ -56,6 +58,7 @@ void vfs_modified(fs_node_t *node)
 {
     node->revision = vfs_touch_generation();
     node->modified = fs_clock_ms();
+    vfs_notify(node, CIEL_WATCH_MODIFY);
     if (node->vnode.multiple_links) {
         mount_t *m = node->vnode.mount;
         aliases(vfs_is_data_root(m->root) ? fs_root() : m->root, node, true);

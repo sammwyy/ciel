@@ -5,13 +5,13 @@ fs_node_t *fs_next(const fs_node_t *dir, fs_iter_t *it)
 {
     if (!dir || dir->type != FS_DIR || it->error)
         return NULL;
+    if (dir->unlinked || ((it->previous || it->pos) && it->generation != dir->revision)) {
+        it->error = FS_ERR_BUSY;
+        return NULL;
+    }
+    it->generation = dir->revision;
     mount_t *m = dir->vnode.mount;
     if (!m || (vfs_is_app_overlay(dir) && !it->factory_done)) {
-        if (it->previous && it->generation != fs_generation()) {
-            it->error = FS_ERR_BUSY;
-            return NULL;
-        }
-        it->generation = fs_generation();
         fs_node_t *entry = it->previous ? it->previous->next : dir->children;
         while (entry && entry->vnode.mount && !entry->mountpoint)
             entry = entry->next;

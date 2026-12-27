@@ -24,6 +24,8 @@
 #include <ciel/fs/storage.h>
 #include <ciel/fs/tar.h>
 #include <uapi/ciel/syscall.h>
+#include <uapi/ciel/session.h>
+#include <uapi/ciel/watch.h>
 #include "../../kernel/drivers/net/rtl_ring.h"
 
 #define CIEL_DEFAULT_HOME "/users/sammy" /* Live fixture */
@@ -315,7 +317,12 @@ static void test_volumes(void)
     fs_reclaim();
     CHECK(storage_unmount(mount) == FS_ERR_BUSY);
     CHECK(file_read(open, &value, 1) == 1 && value == 'a');
+    file_t *watch;
+    CHECK(!file_watch_open(mount->root, NULL, &watch));
     block_remove(&a);
+    fs_reclaim();
+    CHECK(file_watch_ready(watch) & CIEL_HANGUP);
+    file_close(watch);
     CHECK(block_device_first() == &b);
     CHECK(file_seek(open, 0) == 0 && file_read(open, &value, 1) < 0);
     file_close(open);
@@ -974,12 +981,56 @@ static void test_pages(void)
     CHECK(ordered && !fs_next(dir, &it) && it.error == FS_ERR_NOENT);
     it = (fs_iter_t){0};
     CHECK(fs_next(dir, &it) != NULL);
+    CHECK(!fs_create(root, "/shared/unrelated", NULL));
+    CHECK(fs_next(dir, &it) != NULL);
     CHECK(!fs_remove(dir, "entry000", false));
     CHECK(!fs_next(dir, &it) && fs_public_error(it.error) == CIEL_ERR_BUSY);
     CHECK(fs_public_error(FS_ERR_NOENT) == CIEL_ERR_NOT_FOUND);
     CHECK(fs_public_error(FS_ERR_NOSPACE) == CIEL_ERR_NO_SPACE);
     CHECK(fs_public_error(FS_ERR_NOMEM) == CIEL_ERR_NO_MEMORY);
     CHECK(fs_public_error(FS_ERR_REMOVED) == CIEL_ERR_DEVICE_REMOVED);
+    fs_shutdown();
+}
+
+static void test_watches(void)
+{
+    SUITE("directory notifications, rescan and detached paths");
+    fs_init();
+    fs_node_t *root = fs_root(), *dir, *item;
+    CHECK(!fs_mkdir_p(root, "/tmp/sub/list", &dir));
+    file_t *a, *b;
+    CHECK(!file_watch_open(dir, NULL, &a));
+    CHECK(!file_watch_open(dir, NULL, &b));
+    CHECK(!fs_create(root, "/tmp/sub/not-in-list", NULL));
+    CHECK(!file_watch_ready(a));
+    CHECK(!fs_create(dir, "note", &item));
+    CHECK(!fs_write(item, "a", 1) && !fs_append(item, "b", 1));
+    CHECK(!fs_rename(item, "done"));
+    ciel_file_event_t event;
+    CHECK(file_watch_read(a, &event, 1) == CIEL_ERR_INVALID);
+    CHECK(file_watch_read(a, &event, sizeof(event)) == sizeof(event) &&
+          event.type == CIEL_WATCH_CREATE && !strcmp(event.name, "note"));
+    CHECK(file_watch_read(a, &event, sizeof(event)) == sizeof(event) &&
+          event.type == CIEL_WATCH_MODIFY);
+    CHECK(file_watch_read(a, &event, sizeof(event)) == sizeof(event) &&
+          event.type == CIEL_WATCH_REMOVE && !strcmp(event.name, "note"));
+    CHECK(file_watch_read(a, &event, sizeof(event)) == sizeof(event) &&
+          event.type == CIEL_WATCH_CREATE && !strcmp(event.name, "done"));
+    CHECK(file_watch_read(a, &event, sizeof(event)) == CIEL_AGAIN);
+    CHECK(!fs_remove_node(item, false));
+    CHECK(file_watch_read(b, &event, sizeof(event)) == sizeof(event) &&
+          event.type == CIEL_WATCH_RESCAN && !event.name[0]);
+    CHECK(!file_watch_ready(b));
+    file_close(a);
+    CHECK(!fs_rename(dir->parent, "moved"));
+    CHECK(file_watch_ready(b) == (CIEL_HANGUP | CIEL_READABLE));
+    CHECK(!file_watch_read(b, &event, sizeof(event)));
+    file_close(b);
+    CHECK(!file_watch_open(dir, NULL, &a));
+    CHECK(!fs_remove(root, "/tmp/moved", true));
+    CHECK(!fs_mkdir_p(root, "/tmp/moved/list", NULL));
+    CHECK(!file_watch_read(a, &event, sizeof(event)));
+    file_close(a);
     fs_shutdown();
 }
 
@@ -1018,6 +1069,7 @@ int main(void)
     test_fs_mutation();
     test_replace();
     test_pages();
+    test_watches();
     test_accounts();
     test_volumes();
     test_lazy_io();

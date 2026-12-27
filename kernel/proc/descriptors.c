@@ -14,13 +14,7 @@ int process_file_open(const char *path, uint32_t flags)
         (!writable && (flags & (CIEL_O_CREAT | CIEL_O_TRUNC |
                                 CIEL_O_APPEND))))
         return -1;
-    int available = -1;
-    for (int fd = 3; fd < (int)ARRAY_SIZE(proc_current->files); fd++) {
-        if (!proc_current->files[fd]) {
-            available = fd;
-            break;
-        }
-    }
+    int available = proc_free_fd();
     if (available < 0)
         return CIEL_ERR_NO_DESCRIPTORS;
     fs_node_t *node;
@@ -121,6 +115,8 @@ int process_transfer(regs_t *frame)
         return -1;
     void *buf = (void *)frame->ecx;
     if (!f->channel) {
+        if (file_is_watch(f))
+            return write ? CIEL_ERR_ACCESS : file_watch_read(f, buf, n);
         if (!f->node)
             return CIEL_ERR_UNSUPPORTED;
         if (f->directory)
@@ -160,18 +156,23 @@ int process_tty(int fd, unsigned op, unsigned value)
     return channel_control(proc_descriptor(fd), op, value);
 }
 
-int process_opendir(const char *path)
+static void watch_wake(file_t *file)
+{
+    proc_file_changed(file, NULL);
+}
+
+int process_opendir(const char *path, bool watch)
 {
     fs_node_t *dir;
     fs_result_t r = fs_resolve(fs_root(), path, &dir);
     if (r)
         return fs_public_error(r);
-    for (int i = 3; i < (int)ARRAY_SIZE(proc_current->files); i++)
-        if (!proc_current->files[i]) {
-            r = file_opendir(dir, &proc_current->files[i]);
-            return r ? fs_public_error(r) : i;
-        }
-    return CIEL_ERR_NO_DESCRIPTORS;
+    int fd = proc_free_fd();
+    if (fd < 0)
+        return fd;
+    file_t **slot = &proc_current->files[fd];
+    r = watch ? file_watch_open(dir, watch_wake, slot) : file_opendir(dir, slot);
+    return r ? fs_public_error(r) : fd;
 }
 
 int process_readdir(int fd, ciel_dirent_t *entry)
@@ -223,6 +224,18 @@ int process_file_transfer(const char *source, const char *destination,
         fs_copy(fs_root(), source, destination, true) :
         fs_move(fs_root(), source, destination);
     return fs_public_error(result);
+}
+
+int process_file_current(const char *path, int expected)
+{
+    file_t *file = proc_descriptor(expected);
+    if (expected != -1 && (!file || !file->node || file->directory))
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    fs_node_t *node;
+    fs_result_t r = fs_resolve(fs_root(), path, &node);
+    if (r == FS_ERR_NOENT)
+        return expected == -1;
+    return r ? fs_public_error(r) : file_matches(file, node);
 }
 
 int process_replace(const char *path, int expected, const void *data, unsigned size)

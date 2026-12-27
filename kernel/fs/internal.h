@@ -4,6 +4,7 @@
 #include <ciel/fs/vfs.h>
 #include <ciel/fs/storage.h>
 #include <ciel/lib/string.h>
+#include <uapi/ciel/watch.h>
 
 uint32_t vfs_touch_generation(void);
 fs_node_t *vfs_node_alloc(const char *name, fs_type_t type);
@@ -15,6 +16,9 @@ void vfs_release_mounts(void);
 bool vfs_is_data_root(const fs_node_t *node);
 bool vfs_is_app_overlay(const fs_node_t *node);
 void vfs_modified(fs_node_t *node);
+void vfs_notify(fs_node_t *node, unsigned type);
+void vfs_end_watches(fs_node_t *dir);
+void vfs_invalidate_path(fs_node_t *node);
 const char *vfs_next_component(const char *p, char *out, size_t out_size,
                                bool *too_long);
 fs_result_t vfs_validate_name(const char *name);

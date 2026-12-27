@@ -1,9 +1,22 @@
 #include <ciel/api.h>
 #include <ciel/string.h>
 
+static int matches(unsigned kind, const char *name, const char *expected)
+{
+    char path[CIEL_PATH_MAX], data[32];
+    if (ciel_path(kind, name, path, sizeof(path)))
+        return 0;
+    int fd = ciel_open(path);
+    int n = ciel_read(fd, data, sizeof(data));
+    return !ciel_close(fd) && n == (int)strlen(expected) && !memcmp(data, expected, n);
+}
+
 /* Exercise both sides of the editor's editable size boundary. */
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "conflict"))
+        return matches(CIEL_PATH_HOME, "0-change.txt", "external\n") &&
+               matches(CIEL_PATH_DOCUMENTS, "copy.txt", "xoriginal\n") ? 69 : 7;
     int create = argc > 1 && !strcmp(argv[1], "create");
     char block[1024];
     for (int large = 0; large < 2; large++) {

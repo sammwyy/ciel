@@ -7,12 +7,15 @@
 #include <ciel/settings.h>
 #include <ciel/session.h>
 #include <ciel/syscall.h>
+#include <ciel/watch.h>
 
 const char *ciel_strerror(int error);
 /* One page-backed arena per process. Failed growth keeps the old contents. */
 void *ciel_resize_arena(unsigned bytes);
 /* expected = open descriptor for the loaded version, or -1 for create only. */
 int ciel_replace_file(const char *path, int expected, const void *data, unsigned size);
+/* 1 = same name and version (or still absent for -1), 0 = changed. */
+int ciel_file_current(const char *path, int expected);
 int ciel_open(const char *path);
 int ciel_open_flags(const char *path, unsigned flags);
 int ciel_mkdir(const char *path);
@@ -83,6 +86,8 @@ int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
 int ciel_wait(int pid, int *status);
 int ciel_getpid(void);
 int ciel_opendir(const char *path);
+/* Read one ciel_file_event_t at a time. EOF means the path was detached. */
+int ciel_watch(const char *path);
 int ciel_readdir(int fd, ciel_dirent_t *entry);
 int ciel_stat(const char *path, ciel_dirent_t *entry);
 int ciel_sysinfo(ciel_system_info_t *info);

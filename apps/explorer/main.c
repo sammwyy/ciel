@@ -24,7 +24,7 @@ static char cwd[PATH_CAP], home[PATH_CAP], volumes[PATH_CAP];
 static bool show_hidden;
 static ciel_dirent_t first_page[MAX_ENTRIES], pending;
 static ciel_dirent_t *entries = first_page, *cached;
-static int directory = -1, generation, cached_page = -1;
+static int directory = -1, watch = -1, generation, cached_page = -1;
 static unsigned cached_count;
 static bool cached_more;
 static char preview_lines[MAX_PREVIEW_LINES][64];
@@ -189,7 +189,12 @@ static void refresh(void)
 {
     close_directory();
     cached_page = -1;
-    generation = ciel_fs_action(CIEL_FS_GENERATION, NULL, NULL);
+    /* Register before listing: changes during a paged read must wake us. */
+    if (watch >= 0)
+        ciel_close(watch);
+    watch = ciel_watch(cwd);
+    if (watch < 0)
+        generation = ciel_fs_action(CIEL_FS_GENERATION, NULL, NULL);
     directory = ciel_opendir(cwd);
     read_page(page * MAX_ENTRIES, false);
     if (!count && page) {
@@ -226,7 +231,7 @@ static void turn_page(bool forward)
     selected = forward ? 0 : MAX_ENTRIES - 1;
     scroll = 0;
     last_click = MAX_ENTRIES;
-    if (generation != ciel_fs_action(CIEL_FS_GENERATION, NULL, NULL)) {
+    if (watch < 0 && generation != ciel_fs_action(CIEL_FS_GENERATION, NULL, NULL)) {
         page = 0;
         selected = 0;
         refresh();
@@ -353,6 +358,46 @@ static unsigned visible_rows(void)
     return (unsigned)(usable > ROW_H ? usable / ROW_H : 1);
 }
 
+static void directory_changed(unsigned events)
+{
+    dragging = 0;
+    if (events & CIEL_HANGUP) {
+        char path[PATH_CAP];
+        ciel_dirent_t dir;
+        ciel_strlcpy(path, cwd, sizeof(path));
+        do {
+            parent(path);
+        } while (strcmp(path, "/") &&
+                 (ciel_stat(path, &dir) != 1 || dir.type != CIEL_DIRENT_DIR));
+        mode = MODE_BROWSE;
+        navigate(path, true);
+        set_notice("Folder moved or removed.");
+        return;
+    }
+
+    char name[CIEL_NAME_MAX] = "";
+    if (selected < count)
+        ciel_strlcpy(name, entries[selected].name, sizeof(name));
+    refresh();
+    for (unsigned i = 0; i < count; i++)
+        if (!strcmp(entries[i].name, name)) {
+            selected = i;
+            break;
+        }
+    /* A pending confirmation must never apply to a different row. */
+    if (mode == MODE_DELETE || mode == MODE_RENAME || mode == MODE_CONTEXT ||
+        mode == MODE_CHOOSER) {
+        mode = MODE_BROWSE;
+        set_notice("Folder changed. Select the item again.");
+    }
+    if (preview)
+        render_preview();
+    else if (selected < scroll)
+        scroll = selected;
+    else if (selected >= scroll + visible_rows())
+        scroll = selected - visible_rows() + 1;
+}
+
 static void draw_tree_box(ciel_canvas_t *canvas, int cx, int cy)
 {
     ciel_canvas_fill(canvas, cx - 4, cy - 4, 9, 9, 0xffffffu);
@@ -391,7 +436,9 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_canvas_fill(canvas, 0, list_y - 1, w, 1, 0x9eb2ccu);
     ciel_canvas_text(canvas, 8, TOOLBAR_H + 4, 76, "Location:",
                       theme->foreground);
-    int path_w = w > 490 ? 290 : w - 168;
+    int path_w = w > 490 ? 290 : w - 188;
+    if (path_w < 36)
+        path_w = 36;
     ciel_canvas_fill(canvas, 84, TOOLBAR_H + 3, path_w, 18, 0xffffffu);
     ciel_canvas_frame(canvas, 84, TOOLBAR_H + 3, path_w, 18, 0x8ea4c2u);
     ciel_canvas_fill(canvas, 85, TOOLBAR_H + 4, path_w - 2, 1, 0xdce6f4u);
@@ -406,8 +453,11 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         if (more)
             ciel_strlcpy(summary + strlen(summary), " +", sizeof(summary) - strlen(summary));
     } else {
-        ciel_u32(summary, preview ? preview_count : count);
-        ciel_strlcpy(summary + strlen(summary), " entries", sizeof(summary) - strlen(summary));
+        unsigned total = preview ? preview_count : count;
+        ciel_u32(summary, total);
+        const char *unit = preview ? (total == 1 ? " line" : " lines") :
+                                    (total == 1 ? " entry" : " entries");
+        ciel_strlcpy(summary + strlen(summary), unit, sizeof(summary) - strlen(summary));
     }
     ciel_canvas_text(canvas, 96 + path_w, TOOLBAR_H + 4,
                       w - path_w - 100, summary, theme->muted);
@@ -810,7 +860,18 @@ int main(int argc, char **argv)
         return 1;
     }
     ciel_gui_event_t event;
-    while (ciel_gui_event(ui.handle, &event) == 1) {
+    for (;;) {
+        unsigned ready;
+        int next = ciel_widget_next(&ui, watch, &ready, &event);
+        if (next < 0)
+            break;
+        if (ready) {
+            directory_changed(ready);
+            if (ciel_widget_flush(&ui) < 0)
+                break;
+        }
+        if (!next)
+            continue;
         if (event.type == CIEL_GUI_CLOSE)
             break;
         if (event.type == CIEL_GUI_HANDLERS_CHANGED && mode == MODE_CHOOSER) {
@@ -819,7 +880,7 @@ int main(int argc, char **argv)
         }
         if (event.type == CIEL_GUI_CHILD_EXIT) {
             ciel_wait(event.code, 0);
-            if (!preview)
+            if (watch < 0 && !preview)
                 refresh();
         }
         if (mode == MODE_CHOOSER || mode == MODE_CONTEXT) {
@@ -1063,6 +1124,8 @@ int main(int argc, char **argv)
             break;
     }
     close_directory();
+    if (watch >= 0)
+        ciel_close(watch);
     ciel_widget_close(&ui);
     return 0;
 }
