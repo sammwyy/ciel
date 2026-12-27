@@ -19,18 +19,12 @@ typedef struct {
 } entry_t;
 
 typedef struct {
-    const char *label, *icon;
-    unsigned indent;
-    bool current, divider;
-} place_t;
-
-typedef struct {
     const char *path, *filter;
     const entry_t *entries;
     unsigned count, selected, scroll, page;
     bool more, tree, simple, editing, descending;
     int sort;
-    place_t places[MAX_PLACES];
+    ciel_tree_item_t places[MAX_PLACES];
     int place_count, place_scroll;
     const char (*lines)[64];
     const uint32_t *pixels;
@@ -53,7 +47,7 @@ void thumbnail(browser_t *b, const char *path, unsigned cache_bytes);
 int sidebar_width(int width);
 ciel_scrollbar_t list_scrollbar(const browser_t *b, int w, int h);
 int column_x(int width, int column, bool simple);
-int place_y(const browser_t *b, int index);
+ciel_tree_t sidebar_tree(const browser_t *b, int width, int height);
 int sidebar_limit(const browser_t *b, int width, int height);
 int address_end(int width);
 void paint_browser(ciel_canvas_t *c, const browser_t *b);

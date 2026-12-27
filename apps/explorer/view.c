@@ -85,13 +85,11 @@ static void toolbar(ciel_canvas_t *c, const browser_t *b, int w)
     }
 }
 
-int place_y(const browser_t *b, int index)
+ciel_tree_t sidebar_tree(const browser_t *b, int width, int height)
 {
-    int y = LIST_Y + 8 + (index - b->place_scroll) * ROW_H;
-    for (int i = b->place_scroll; i < b->place_count && i <= index; i++)
-        if (b->places[i].divider)
-            y += 16;
-    return y;
+    return (ciel_tree_t){b->places, b->place_count, b->place_scroll,
+                         7, LIST_Y + 8, sidebar_width(width) - 15,
+                         sidebar_limit(b, width, height), ROW_H, !b->tree};
 }
 
 int sidebar_limit(const browser_t *b, int width, int height)
@@ -160,31 +158,7 @@ static void sidebar(ciel_canvas_t *c, const browser_t *b, int w, int h)
         ciel_canvas_text(c, x + (tw - (i ? 32 : 48)) / 2, y + 5, tw, i ? "Tree" : "Places", INK);
     }
     int limit = sidebar_limit(b, w, h);
-    for (int i = b->place_scroll; i < b->place_count; i++) {
-        const place_t *p = &b->places[i];
-        int py = place_y(b, i);
-        if (py + ROW_H > limit)
-            break;
-        if (p->divider) {
-            ciel_canvas_fill(c, 10, py - 9, side - 20, 1, EDGE);
-            ciel_canvas_fill(c, 10, py - 8, side - 20, 1, PAPER);
-        }
-        if (p->current) {
-            ciel_canvas_gradient(c, 7, py, side - 15, ROW_H, 0xe8edf6, 0xc4d1e5);
-            ciel_canvas_frame(c, 7, py, side - 15, ROW_H, EDGE);
-        }
-        int x = 13 + p->indent * 12;
-        if (p->indent) {
-            ciel_canvas_fill(c, x - 9, py, 1, 12, EDGE);
-            ciel_canvas_fill(c, x - 9, py + 11, 7, 1, EDGE);
-        }
-        ciel_canvas_icon(c, p->icon, x, py + 3, 16);
-        char name[CIEL_NAME_MAX];
-        ciel_strlcpy(name, p->label, sizeof(name));
-        if (!b->tree && name[0] >= 'a' && name[0] <= 'z')
-            name[0] -= 'a' - 'A';
-        ciel_canvas_text(c, x + 22, py + 3, side - x - 29, name, INK);
-    }
+    ciel_canvas_tree(c, sidebar_tree(b, w, h));
     if (limit < bottom && c->ty + c->height > limit)
         preview_card(c, b, side - 1, limit, bottom);
 }
@@ -302,9 +276,10 @@ void paint_browser(ciel_canvas_t *c, const browser_t *b)
         ciel_canvas_fill(c, col[0], LIST_Y, w - col[0], h - LIST_Y - STATUS_H, PAPER);
         if (c->ty < LIST_Y)
             draw_header(c, b, col);
-        int y = LIST_Y;
-        for (unsigned i = b->scroll; i < b->count && y + ROW_H <= h - STATUS_H; i++, y += ROW_H)
-            draw_row(c, b, i, y, col);
+        ciel_rows_t rows = {LIST_Y, ROW_H, b->scroll, (h - STATUS_H - LIST_Y) / ROW_H, b->count};
+        ciel_range_t range = ciel_canvas_rows(c, rows);
+        for (int i = range.begin; i < range.end; i++)
+            draw_row(c, b, i, LIST_Y + (i - rows.first) * ROW_H, col);
         if (!b->count)
             ciel_canvas_text(c, col[0] + 12, LIST_Y + 12, w - col[0] - 36,
                              *b->filter ? "No matching items" : "This folder is empty", c->theme->muted);

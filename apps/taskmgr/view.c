@@ -134,6 +134,28 @@ static void header(ciel_canvas_t *c, int x, int w, const char *label, bool sorte
         triangle(c, x + w - 12, TABLE + 10, tm.descending);
 }
 
+static void process_cell(ciel_canvas_t *c, ciel_cell_t cell, const void *context)
+{
+    const row_t *row = &((const row_t *)context)[cell.row];
+    uint32_t ink = cell.selected ? 0xffffff : 0x101620;
+    int x = cell.x, y = cell.y + 4, w = cell.width;
+    char text[32];
+    switch (cell.column) {
+    case NAME:
+        ciel_canvas_icon(c, row->icon, x + 8, y - 1, 16);
+        ciel_canvas_text(c, x + 32, y, w - 35, row->name, ink);
+        return;
+    case USER:
+        ciel_canvas_text(c, x + 6, y, w - 8, row->task.username, ink);
+        return;
+    case CPU: number(text, row->cpu_percent, "%"); break;
+    case RAM: number(text, usage(row), " KiB"); break;
+    case THREADS: ciel_u32(text, row->task.threads); break;
+    default: ciel_u32(text, row->info.pid); break;
+    }
+    right(c, x, y, w - 8, text, ink);
+}
+
 static void process_table(ciel_canvas_t *c, int w, int visible)
 {
     int col[COLUMNS + 1];
@@ -148,29 +170,8 @@ static void process_table(ciel_canvas_t *c, int w, int visible)
             header(c, col[j], width, label, tm.sort == j);
         }
     }
-    for (int r = 0; r < visible && r + tm.scroll < tm.count; r++) {
-        int y = TABLE + HEADER + 2 + r * ROW;
-        if (y >= c->ty + c->height || y + ROW <= c->ty)
-            continue;
-        int i = tm.scroll + r;
-        const row_t *row = &tm.rows[i];
-        bool selected = i == tm.selected;
-        uint32_t ink = selected ? 0xffffff : 0x101620;
-        if (selected)
-            ciel_canvas_gradient(c, 8, y, col[COLUMNS] - 9, ROW, 0x305fb6, 0x1f4f9e);
-        ciel_canvas_icon(c, row->icon, 15, y + 3, 16);
-        ciel_canvas_text(c, 39, y + 4, col[PID] - 42, row->name, ink);
-        char text[32];
-        ciel_u32(text, row->info.pid);
-        right(c, col[PID], y + 4, col[USER] - col[PID] - 9, text, ink);
-        ciel_canvas_text(c, col[USER] + 6, y + 4, col[CPU] - col[USER] - 8, row->task.username, ink);
-        number(text, row->cpu_percent, "%");
-        right(c, col[CPU], y + 4, col[RAM] - col[CPU] - 8, text, ink);
-        number(text, usage(row), " KiB");
-        right(c, col[RAM], y + 4, col[THREADS] - col[RAM] - 7, text, ink);
-        ciel_u32(text, row->task.threads);
-        right(c, col[THREADS], y + 4, col[COLUMNS] - col[THREADS] - 10, text, ink);
-    }
+    ciel_rows_t rows = {TABLE + HEADER + 2, ROW, tm.scroll, visible, tm.count};
+    ciel_canvas_grid(c, (ciel_grid_t){rows, col, COLUMNS, tm.selected}, process_cell, tm.rows);
 }
 
 static const char *device_name(const ciel_pci_info_t *d)
@@ -194,11 +195,11 @@ static void device_table(ciel_canvas_t *c, int w, int visible)
     header(c, address, id - address, "Address", false);
     header(c, id, driver - id, "PCI ID", false);
     header(c, driver, end - driver, "Driver", false);
-    for (int i = 0; i < visible && tm.scroll + i < tm.device_count; i++) {
-        const ciel_pci_info_t *d = &tm.devices[tm.scroll + i];
-        int y = TABLE + HEADER + 6 + i * ROW;
-        if (y >= c->ty + c->height || y + 16 <= c->ty)
-            continue;
+    ciel_rows_t rows = {TABLE + HEADER + 6, ROW, tm.scroll, visible, tm.device_count};
+    ciel_range_t range = ciel_canvas_rows(c, rows);
+    for (int i = range.begin; i < range.end; i++) {
+        const ciel_pci_info_t *d = &tm.devices[i];
+        int y = rows.top + (i - rows.first) * ROW;
         const char *icon = d->class_code == 1 ? "drive" : d->class_code == 2 ? "network" :
                            d->class_code == 3 ? "display" : d->class_code == 4 ? "volume" : "chip";
         char code[] = "0000:0000";

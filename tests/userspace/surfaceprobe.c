@@ -4,6 +4,15 @@
 
 static ciel_widget_view_t ui;
 static unsigned paints, prepares, action;
+static unsigned model_calls, last_row;
+
+static const char *item(unsigned index, void *context)
+{
+    (void)context;
+    model_calls++;
+    last_row = index;
+    return "Virtual row";
+}
 
 static void prepare(ciel_widget_view_t *view, void *context)
 {
@@ -74,6 +83,16 @@ static int widgets(void)
     while (ciel_gui_event(ui.handle, &event) == 1 && event.type != CIEL_GUI_TIMER)
         frames += event.type == CIEL_GUI_FRAME;
     ok &= frames == 1;
+    int list = ciel_widget_list(&ui, 0, 13, 70, 1);
+    ciel_widget_list_model(&ui, list, item, 1000000, 0);
+    ui.focused = list;
+    if (list < 0 || !ciel_widget_event(&ui, &end) || ciel_widget_flush(&ui) ||
+        last_row != 999999 || model_calls > 40)
+        return 0;
+    const ciel_tree_item_t items[] = {{.label = "Root"}, {.label = "Child", .indent = 1,
+                                                           .divider = true}};
+    ciel_tree_t tree = {items, 2, 0, 0, 0, 120, 64, 20, false};
+    ok &= ciel_tree_at(tree, 10, 24) == -1 && ciel_tree_at(tree, 10, 38) == 1;
     ciel_widget_close(&ui);
     return ok;
 }

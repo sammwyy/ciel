@@ -487,7 +487,7 @@ static void place(const char *label, const char *icon, const char *base,
     char path[PATH_CAP];
     bool current = prefix ? prefix == strlen(cwd) :
                    !ciel_path_join(base, name, path, sizeof(path)) && !strcmp(path, cwd);
-    browser.places[i] = (place_t){label, icon, depth, current, divider};
+    browser.places[i] = (ciel_tree_item_t){label, icon, depth, current, divider};
 }
 
 static void build_sidebar(void)
@@ -1018,7 +1018,7 @@ static void mouse(const ciel_gui_event_t *e)
             if ((int32_t)e->ch > 0 && browser.place_scroll)
                 browser.place_scroll--;
             else if ((int32_t)e->ch < 0 && browser.place_scroll + 1 < browser.place_count &&
-                     place_y(&browser, browser.place_count) > limit)
+                     ciel_tree_end(sidebar_tree(&browser, w, h)) > limit)
                 browser.place_scroll++;
             ui.dirty = true;
             return;
@@ -1042,14 +1042,9 @@ static void mouse(const ciel_gui_event_t *e)
         if (y < LIST_Y)
             on_action(&ui, x < sidebar_width(w) / 2 ? ACTION_PLACES : ACTION_TREE, NULL);
         else {
-            int limit = sidebar_limit(&browser, w, h);
-            for (int i = browser.place_scroll; i < browser.place_count; i++) {
-                int top = place_y(&browser, i);
-                if (top + ROW_H <= limit && y >= top && y < top + ROW_H) {
-                    open_place(i);
-                    break;
-                }
-            }
+            int i = ciel_tree_at(sidebar_tree(&browser, w, h), x, y);
+            if (i >= 0)
+                open_place(i);
         }
         return;
     }

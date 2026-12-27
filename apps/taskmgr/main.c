@@ -173,9 +173,10 @@ static void click(int x, int y)
             break;
         }
     } else if (tm.tab == PROCESSES) {
-        int row = (y - TABLE - HEADER - 2) / ROW;
-        if (row < visible_rows(ui.height) && row + tm.scroll < tm.count)
-            tm.selected = row + tm.scroll;
+        ciel_rows_t rows = {TABLE + HEADER + 2, ROW, tm.scroll, visible_rows(ui.height), tm.count};
+        int row = ciel_row_at(rows, y);
+        if (row >= 0)
+            tm.selected = row;
     }
 }
 

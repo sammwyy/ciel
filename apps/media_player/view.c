@@ -134,11 +134,11 @@ static void table(ciel_canvas_t *c, int w, int bottom)
             ciel_canvas_text(c, left + (i ? 9 : 31), LIST_Y - 20, end - left - 10, labels[i], INK);
         }
     }
-    for (int j = 0; j < visible_rows(bottom + FOOT) && player.scroll + j < player.shown; j++) {
-        int y = LIST_Y + j * ROW;
-        if (y >= c->ty + c->height || y + ROW <= c->ty)
-            continue;
-        int id = player.rows[player.scroll + j];
+    ciel_rows_t view = {LIST_Y, ROW, player.scroll, visible_rows(bottom + FOOT), player.shown};
+    ciel_range_t range = ciel_canvas_rows(c, view);
+    for (int j = range.begin; j < range.end; j++) {
+        int y = LIST_Y + (j - view.first) * ROW;
+        int id = player.rows[j];
         track_t *t = &player.tracks[id];
         bool selected = id == player.selected;
         if (selected)

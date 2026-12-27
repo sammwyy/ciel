@@ -33,6 +33,36 @@ int ciel_toolbar_layout(ciel_display_list_t *list, const ciel_tool_t *tools,
                         unsigned count, int width, bool compact);
 int ciel_toolbar_at(const ciel_display_list_t *list, int x, int y);
 
+/* A viewport points into a model. Row ranges are absolute and half-open. */
+typedef struct { int top, step, first, visible, count; } ciel_rows_t;
+typedef struct { int begin, end; } ciel_range_t;
+ciel_range_t ciel_canvas_rows(const ciel_canvas_t *c, ciel_rows_t rows);
+int ciel_row_at(ciel_rows_t rows, int y);
+typedef struct {
+    ciel_rows_t rows;
+    const int *edges;
+    int columns, selected;
+} ciel_grid_t;
+typedef struct { int row, column, x, y, width, height; bool selected; } ciel_cell_t;
+typedef void (*ciel_cell_paint_t)(ciel_canvas_t *, ciel_cell_t, const void *);
+void ciel_canvas_grid(ciel_canvas_t *c, ciel_grid_t grid, ciel_cell_paint_t paint,
+                      const void *context);
+
+/* Flattened visible branches: the model owns expansion and child loading. */
+typedef struct {
+    const char *label, *icon;
+    unsigned indent;
+    bool current, divider;
+} ciel_tree_item_t;
+typedef struct {
+    const ciel_tree_item_t *items;
+    int count, first, x, y, width, bottom, step;
+    bool capitalize;
+} ciel_tree_t;
+int ciel_tree_end(ciel_tree_t tree);
+int ciel_tree_at(ciel_tree_t tree, int x, int y);
+void ciel_canvas_tree(ciel_canvas_t *c, ciel_tree_t tree);
+
 #define CIEL_MENU_HEIGHT 24
 typedef struct {
     const char *label;
@@ -82,6 +112,7 @@ typedef struct {
     char *input;
     uint16_t input_capacity;
     const char *const *items;
+    const char *(*item_text)(unsigned index, void *context);
     unsigned item_count, selected, scroll;
     unsigned value, maximum;
     int x, y, width, height;
@@ -127,6 +158,9 @@ int ciel_widget_list(ciel_widget_view_t *view, unsigned parent, unsigned id,
 void ciel_widget_list_items(ciel_widget_view_t *view, unsigned index,
                              const char *const *items, unsigned count,
                              unsigned selected);
+void ciel_widget_list_model(ciel_widget_view_t *view, unsigned index,
+                            const char *(*text)(unsigned, void *), unsigned count,
+                            unsigned selected);
 int ciel_widget_flush(ciel_widget_view_t *view);
 /* Request one CIEL_GUI_FRAME event without replacing the window timer. */
 int ciel_widget_request_frame(ciel_widget_view_t *view);
