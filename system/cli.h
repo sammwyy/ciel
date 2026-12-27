@@ -54,3 +54,28 @@ static inline const char *leaf(const char *path)
             base = path + 1;
     return base;
 }
+
+typedef struct {
+    const char *name, *args, *description;
+} command_help_t;
+
+static inline bool help_flag(const char *arg)
+{
+    return eq(arg, "--help") || eq(arg, "-h");
+}
+
+static inline int command_help(const command_help_t *cmd, int fd)
+{
+    bool color = ciel_tty(fd, CIEL_TTY_COLOR, 0) == 1;
+    if (!text(fd, color ? "\033[96mUsage:\033[0m " : "Usage: ") ||
+        !text(fd, cmd->name) || (*cmd->args && (!text(fd, " ") || !text(fd, cmd->args))) ||
+        !text(fd, "\n"))
+        return 1;
+    if (fd == 2) {
+        text(fd, "Try 'help ");
+        text(fd, cmd->name);
+        text(fd, "'.\n");
+        return 2;
+    }
+    return !out(cmd->description) || !out("\n");
+}

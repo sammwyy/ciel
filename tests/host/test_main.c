@@ -611,6 +611,11 @@ static void test_parser(void)
     CHECK_STR(line.segments[0].stages[0].argv[0], "echo");
     CHECK_STR(line.segments[0].stages[0].argv[2], "world");
 
+    CHECK(sh_parse("echo '#quoted' path#fragment # skip ; echo ignored", &line));
+    CHECK(line.nsegments == 1 && line.commands[0].argc == 3);
+    CHECK_STR(line.commands[0].argv[1], "#quoted");
+    CHECK_STR(line.commands[0].argv[2], "path#fragment");
+
     CHECK(sh_parse("   ", &line));
     CHECK(line.nsegments == 0);
 

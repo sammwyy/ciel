@@ -1,10 +1,10 @@
 #include "box.h"
 
 static const struct {
-    const char *name, *usage;
+    command_help_t help;
     int (*run)(int, char **);
 } commands[] = {
-#define LOCAL(name, entry, usage) { #name, usage, cmd_##entry },
+#define LOCAL(name, entry, group, usage, desc) {{ #name, usage, desc }, cmd_##entry },
 #define NET(...)
 #include "../commands.def"
 };
@@ -13,11 +13,12 @@ int main(int argc, char **argv)
 {
     const char *name = leaf(argv[0]);
     if (eq(name, "corebox") || eq(name, "corebox.elf")) {
-        if (argc == 1 || eq(argv[1], "--help")) {
+        if (argc == 1 || help_flag(argv[1])) {
+            out("Usage: corebox COMMAND [ARG]...\n\n");
             for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
-                out(commands[i].name);
+                out(commands[i].help.name);
                 out(" ");
-                out(commands[i].usage);
+                out(commands[i].help.args);
                 out("\n");
             }
             return 0;
@@ -26,18 +27,15 @@ int main(int argc, char **argv)
         name = *++argv;
     }
     for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
-        unsigned n = strlen(commands[i].name);
-        if (strncmp(name, commands[i].name, n) || (name[n] && !eq(name + n, ".elf")))
+        const command_help_t *help = &commands[i].help;
+        unsigned n = strlen(help->name);
+        if (strncmp(name, help->name, n) || (name[n] && !eq(name + n, ".elf")))
             continue;
+        if (argc == 2 && (eq(argv[1], "--help") ||
+                          (eq(argv[1], "-h") && !eq(help->name, "ls") && !eq(help->name, "echo"))))
+            return command_help(help, 1);
         int status = commands[i].run(argc, argv);
-        if (status == 2) {
-            text(2, "usage: ");
-            text(2, name);
-            text(2, " ");
-            text(2, commands[i].usage);
-            text(2, "\n");
-        }
-        return status;
+        return status == 2 ? command_help(help, 2) : status;
     }
     return error("corebox: unknown command", name);
 }

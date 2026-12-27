@@ -10,7 +10,7 @@ int cmd_uname(int argc, char **argv)
 {
     if (argc == 1)
         return !out("Ciel\n");
-    if (argc != 2 || !eq(argv[1], "-a"))
+    if (argc != 2 || (!eq(argv[1], "-a") && !eq(argv[1], "--all")))
         return 2;
     ciel_system_info_t s;
     return ciel_sysinfo(&s) || !out("Ciel " CIEL_VERSION " ") ||

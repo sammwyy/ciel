@@ -82,7 +82,7 @@ static int tokenize(const char *input, arena_t *arena, token_t *tokens,
     while (*p) {
         while (is_space(*p))
             p++;
-        if (!*p)
+        if (!*p || *p == '#')
             break;
         if (count >= MAX_TOKENS) {
             fail(line, "command line too long");

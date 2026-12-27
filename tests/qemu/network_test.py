@@ -1,0 +1,114 @@
+"""HTTP body streaming and desktop progress during stalled network requests."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import re
+import sys
+import threading
+
+from qemu_test import Ciel
+
+
+class Handler(BaseHTTPRequestHandler):
+    stalled = threading.Event()
+    release = threading.Event()
+    ended = threading.Event()
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == "/slow":
+            self.send_response(200)
+            self.send_header("Content-Length", "12000")
+            self.end_headers()
+            self.wfile.write(b"first block")
+            self.stalled.set()
+            self.release.wait(12)
+            self.ended.set()
+            return
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/data")
+            self.end_headers()
+            return
+        if self.path == "/data":
+            data = bytes(range(256)) * 1281
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if self.path == "/chunks":
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"4\r\nOne\n\r\n4\r\nTwo\n\r\n0\r\n\r\n")
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", "100")
+        self.end_headers()
+        self.wfile.write(b"short")
+
+
+def run(iso):
+    vm = Ciel(iso, mem=8, verbose=False)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://10.0.2.2:{server.server_port}"
+
+    def wait(marker, start=0, timeout=8):
+        assert vm.wait_for_serial(marker, timeout, start=start), vm.serial()[-1600:]
+
+    def command(line, status=0):
+        start = len(vm.serial())
+        vm.line(line)
+        wait(f"ring 3 exit status {status}\n", start)
+
+    try:
+        vm.start(extra=["-netdev", "user,id=lan", "-device", "e1000,netdev=lan,id=nic"])
+        vm.select_boot_mode("text")
+        wait("text console ready", timeout=15)
+        command(f"wget -O /tmp/data {url}/redirect")
+        command(f"curl -fsS {url}/chunks > /tmp/chunks")
+        command(f"wget -qO /tmp/short {url}/short", 1)
+        vm.run_program("sessionprobe", args="http", status=65)
+        start = len(vm.serial())
+        vm.line(f"wget -qO /tmp/cancelled {url}/slow &")
+        assert Handler.stalled.wait(4), vm.serial()[-1000:]
+        pid = re.search(r"spawned pid (\d+)", vm.serial()[start:])[1]
+        command("/tests/hello.elf", 17)
+        assert not Handler.ended.is_set()
+        vm.kill_job(pid)
+        command("stat /tmp/cancelled", 1)
+        command(f"stat /tmp/.download-{pid}", 1)
+        start = len(vm.serial())
+        vm.line("ping -c1 10.0.2.2")
+        wait("reply from 10.0.2.2", start, 2)
+        vm.line("desktop")
+        wait("[mem ] desktop:")
+        vm.key("ctrl", "alt", "t")
+        wait("[page] shell.elf", start)
+        vm.cmd("set_link", name="nic", up=False)
+        start = len(vm.serial())
+        vm.line("dhcp")
+        wait("spawned pid", start)
+        pid = re.search(r"spawned pid (\d+)", vm.serial()[start:])[1]
+        vm.key("ctrl", "alt", "t")
+        wait("opened window 2 'Terminal'", start, 1)
+        vm.key("alt", "f4")
+        wait("closed window 2 'Terminal'", start, 1)
+        vm.key("ctrl", "c")
+        wait(f"killed pid {pid}", start, 1)
+        vm.cmd("set_link", name="nic", up=True)
+        command("ifconfig")
+        command("dhcp")
+        print("8 MiB HTTP binary, redirects, chunks, cancellation and DHCP responsiveness: OK")
+    finally:
+        Handler.release.set()
+        vm.stop()
+        vm.cleanup()
+        server.shutdown()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    run(sys.argv[1])

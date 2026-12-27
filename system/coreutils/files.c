@@ -9,7 +9,9 @@ int cmd_pwd(int argc, char **argv)
     return ciel_path(CIEL_PATH_CWD, NULL, path, sizeof(path)) || !out(path) || !out("\n");
 }
 
-static bool details(const char *path, ciel_dirent_t *e)
+enum { LONG = 1, ALL = 2, SINGLE = 4, HUMAN = 8, STAT = 16 };
+
+static bool details(const char *path, ciel_dirent_t *e, bool human)
 {
     unsigned time = ciel_fs_action(CIEL_FS_MODIFIED, path, NULL);
     char bytes[21];
@@ -17,6 +19,12 @@ static bool details(const char *path, ciel_dirent_t *e)
     bytes[--n] = 0;
     /* Avoid a compiler-specific 64-bit division runtime on i386. */
     uint64_t size = e->size;
+    unsigned unit = 0;
+    const char *units[] = {" B", " KiB", " MiB", " GiB", " TiB", " PiB", " EiB"};
+    while (human && size >= 1024) {
+        size = (size >> 10) + ((size & 1023) >= 512);
+        unit++;
+    }
     do {
         unsigned rem = 0;
         uint64_t q = 0;
@@ -30,7 +38,7 @@ static bool details(const char *path, ciel_dirent_t *e)
         size = q;
     } while (size);
     return out(e->type == CIEL_DIRENT_DIR ? "dir   " : "file  ") &&
-           out(bytes + n) && out(" B  ") && number(time) && out(" ms  ");
+           out(bytes + n) && out(units[unit]) && out("  ") && number(time) && out(" ms  ");
 }
 
 static int list(const char *path, unsigned flags, unsigned depth, bool tree)
@@ -38,15 +46,15 @@ static int list(const char *path, unsigned flags, unsigned depth, bool tree)
     ciel_dirent_t e = {0};
     if (ciel_stat(path, &e) != 1)
         return error("cannot stat", path);
-    if (e.type != CIEL_DIRENT_DIR || (flags & 8))
-        return ((flags & 9) && !details(path, &e)) || !out(path) || !out("\n");
+    if (e.type != CIEL_DIRENT_DIR || (flags & STAT))
+        return ((flags & (LONG | STAT)) && !details(path, &e, flags & HUMAN)) || !out(path) || !out("\n");
     int fd = ciel_opendir(path);
     if (fd < 0)
         return error("cannot list directory", path);
     int r, failed = 0;
     unsigned col = 0;
     while ((r = ciel_readdir(fd, &e)) == 1) {
-        if (!(flags & 2) && e.name[0] == '.')
+        if (!(flags & ALL) && e.name[0] == '.')
             continue;
         char child[CIEL_PATH_MAX];
         char base[CIEL_PATH_MAX];
@@ -58,9 +66,9 @@ static int list(const char *path, unsigned flags, unsigned depth, bool tree)
         bool dir = e.type == CIEL_DIRENT_DIR;
         if (tree && !write_all(1, "                          ", depth * 2))
             break;
-        if (((flags & 1) && !details(child, &e)) || !out(e.name) || (dir && !out("/")))
+        if (((flags & LONG) && !details(child, &e, flags & HUMAN)) || !out(e.name) || (dir && !out("/")))
             break;
-        if (flags & 5 || tree || ++col == 4) {
+        if (flags & (LONG | SINGLE) || tree || ++col == 4) {
             if (!out("\n"))
                 break;
             col = 0;
@@ -78,7 +86,7 @@ static int list(const char *path, unsigned flags, unsigned depth, bool tree)
 int cmd_ls(int argc, char **argv)
 {
     unsigned flags;
-    int i = options(argc, argv, "la1", &flags);
+    int i = options(argc, argv, "la1h", &flags);
     if (i < 0)
         return 2;
     if (i == argc)
@@ -99,13 +107,13 @@ int cmd_stat(int argc, char **argv)
         return 2;
     int failed = 0;
     for (int i = 1; i < argc; i++)
-        failed |= list(argv[i], 8, 0, false);
+        failed |= list(argv[i], STAT, 0, false);
     return failed;
 }
 
 int cmd_tree(int argc, char **argv)
 {
-    return argc > 2 ? 2 : list(argc == 2 ? argv[1] : ".", 2, 0, true);
+    return argc > 2 ? 2 : list(argc == 2 ? argv[1] : ".", ALL, 0, true);
 }
 
 static int transfer(int argc, char **argv, bool copy)
@@ -188,7 +196,7 @@ int cmd_touch(int argc, char **argv)
 int cmd_mount(int argc, char **argv)
 {
     (void)argv;
-    return argc != 1 ? 2 : list("/volumes", 6, 0, false);
+    return argc != 1 ? 2 : list("/volumes", ALL | SINGLE, 0, false);
 }
 
 int cmd_umount(int argc, char **argv)

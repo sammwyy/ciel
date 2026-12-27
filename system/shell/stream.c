@@ -77,18 +77,12 @@ static void complete(char line[LINE])
     char match[CIEL_NAME_MAX], path[LINE];
     unsigned hits = 0, len = strlen(part);
     if (part == line) {
-        static const char *const names[] = {
-#define LOCAL(name, entry, args) #name,
-#define NET LOCAL
-#include "../commands.def"
-            "corebox", "shell", NULL};
-        for (unsigned set = 0; set < 2; set++) {
-            const char *const *items = set ? names : builtins;
-            for (int i = 0; items[i]; i++)
-                if (!strncmp(items[i], part, len)) {
-                    hits++;
-                    ciel_strlcpy(match, items[i], sizeof(match));
-                }
+        const char *name;
+        for (unsigned i = 0; (name = command_name(i)); i++) {
+            if (!strncmp(name, part, len)) {
+                hits++;
+                ciel_strlcpy(match, name, sizeof(match));
+            }
         }
     }
     if (!hits) {

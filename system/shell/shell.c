@@ -126,6 +126,9 @@ static bool expand(char **arg, char **next, char *end)
             continue;
         }
         s++;
+        bool braced = *s == '{';
+        if (braced)
+            s++;
         char key[64], status[11];
         const char *value;
         if (*s == '?') {
@@ -141,8 +144,12 @@ static bool expand(char **arg, char **next, char *end)
                 key[n++] = *s++;
             }
             key[n] = 0;
+            if (braced && !n)
+                return false;
             value = n ? lookup(key, false) : "$";
         }
+        if (braced && *s++ != '}')
+            return false;
         if (value) {
             unsigned length = strlen(value);
             if (length >= (unsigned)(end - *next))
@@ -203,14 +210,14 @@ static int pipeline(sh_segment_t *segment)
         sh_command_t *c = segment->stages + i;
         for (int k = 0; k < c->argc; k++)
             if (!expand(c->argv + k, &at, end))
-                return error("shell", "argument expansion too long");
+                return error("shell", "invalid or overlong argument expansion");
         if (!expand(&c->input_path, &at, end) || !expand(&c->redirect_path, &at, end) ||
             !expand(&c->error_path, &at, end))
             return error("shell", "path expansion too long");
         const char *alias = lookup(c->argv[0], true);
         if (alias)
             c->argv[0] = (char *)alias;
-        if (eq(c->argv[0], "run")) {
+        if (eq(c->argv[0], "run") && !(c->argc == 2 && help_flag(c->argv[1]))) {
             c->argv++;
             if (!--c->argc)
                 return error("usage", "run program [arguments]");
@@ -317,13 +324,18 @@ int execute(const char *line)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && help_flag(argv[1]))
+        return help("shell");
     if (ciel_path(CIEL_PATH_HOME, NULL, home, sizeof(home)))
         return 1;
-    if (argc != 1 && !(argc == 3 && eq(argv[1], "-c")))
-        return error("usage", "shell [-c line]");
-    interactive = argc == 1 && ciel_job(CIEL_JOB_SESSION, 0) == 0;
+    bool initial = argc == 3 && eq(argv[1], "-i");
+    if (argc != 1 && !initial && !(argc == 3 && eq(argv[1], "-c")))
+        return error("usage", "shell [-c line | -i initial-line]");
+    interactive = (argc == 1 || initial) && ciel_job(CIEL_JOB_SESSION, 0) == 0;
     variables();
-    if (argc == 3)
+    if (initial)
+        execute(argv[2]);
+    else if (argc == 3)
         return execute(argv[2]);
     char line[LINE];
     while (!leaving) {

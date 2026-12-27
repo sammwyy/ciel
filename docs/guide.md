@@ -162,7 +162,8 @@ to paste. Page Up/Down and the mouse wheel scroll through recent output.
 
 ### Commands
 
-`help` lists commands; `help grep` shows usage. `corebox --help` lists
+`help` groups commands by task. `help syntax` explains shell operators;
+`help grep` and `grep --help` show usage and options. `corebox --help` lists
 the local tools in `/system/bin/corebox.elf`. `ls /` and `corebox ls /`
 run the same code. Network commands use `/system/bin/netutils.elf`.
 The shell owns `cd`, `exit`, `history`, `source`, `export`, `unset`,
@@ -182,13 +183,40 @@ to read the file or start the desktop first.
 
 | Task | Commands |
 |---|---|
-| Navigate | `pwd`, `cd`, `ls -la`, `tree` |
+| Navigate | `pwd`, `cd`, `ls -lah`, `tree` |
 | Manage files | `mkdir -p`, `touch`, `cp -r`, `mv`, `rm`, `stat` |
 | Process text | `cat`, `grep`, `head`, `tail`, `sort`, `wc` |
 | Check the system | `uname -a`, `sysinfo`, `free`, `date`, `uptime` |
-| Check the network | `ifconfig`, `ping`, `nslookup`, `httpget` |
+| Check the network | `ifconfig`, `dhcp`, `ping`, `nslookup` |
+| Transfer HTTP data | `curl`, `wget`, `httpget` |
 | Manage volumes | `mount`, `sync`, `unmount` |
 | End the session | `shutdown`, `reboot` |
+
+### Network tools
+
+Run `netutils --help` to list the tools, or call them directly:
+
+```sh
+ifconfig -a
+dhcp eth0
+ping -c 3 10.0.2.2
+nslookup example.com
+curl -I http://example.com/
+curl -fsSL http://example.com/ | head -n5
+wget -O ~/downloads/song.wav http://10.0.2.2:8000/song.wav
+```
+
+Replace the example address with your server. `curl` writes the body to
+stdout, `httpget HOST /PATH` also prints headers, and `wget` defaults to a
+new file. Use `wget -qO- URL` to pipe the body instead. `curl -o FILE` and
+`wget -O FILE` refuse to replace existing files. Downloads stream in blocks
+without a body-size cap. The destination still needs free space; Live
+folders use RAM, so use a writable volume for large files. HTTP only, no
+TLS. Redirects to HTTPS report an error. One HTTP stream can run at once.
+
+Foreground commands wait for completion. Press Ctrl+C to cancel or append
+`&` to use the prompt while a command runs. `dhcp` keeps the previous
+configuration if renewal fails.
 
 ### Operators
 
@@ -212,8 +240,9 @@ Words honour `'single'` and `"double"` quotes and `\` escapes, and a leading
 `whoami`, `id` and `users` show the login name, current identity and
 account list. `$USER`, `$HOME`, `$DISPLAY_NAME`, `$UID`, `$GROUP` and
 `$GID` are initialized by Ciel. Changing these variables does not change
-identity, permissions or the meaning of `~`. `$NAME` and `$?` expand outside
-single quotes without reparsing or word splitting. `alias show=echo` defines
+identity, permissions or the meaning of `~`. `$NAME`, `${NAME}` and `$?`
+expand outside single quotes without reparsing or word splitting. An
+unquoted `#` at the start of a word starts a comment. `alias show=echo` defines
 a single-word alias; `alias show=` removes it. `source FILE` runs one
 line at a time in this shell; nested source is not supported. `shell -c`
 does not print a prompt or accept background jobs.

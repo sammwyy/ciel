@@ -9,7 +9,8 @@ Desktop
 
 Console and Terminal
   help             list session commands, local tools and network tools
-  help grep        print usage for a command
+  help grep        print usage, like grep --help
+  help syntax      pipes, redirects, variables and job control
   whoami           print the current username
   id               show the current account and group
   users            list accounts
@@ -31,6 +32,17 @@ Console and Terminal
   sync             flush writable volumes
   unmount PATH     detach an idle volume under /volumes
   ./program.elf    start a local program
+
+Network
+  netutils --help  list network tools
+  ifconfig -a      show the network configuration
+  dhcp             request an IPv4 lease
+  ping -c 3 HOST   send three echo requests
+  nslookup HOST    look up an IPv4 address
+  curl -I URL      show HTTP headers
+  curl -fsSL URL   follow redirects, print the HTTP body
+  wget -O FILE URL download to a new file (- for stdout)
+  HTTP only, no TLS. Use Ctrl+C to cancel or append & for background.
 
 Terminal window
   PageUp/PageDown  scroll through recent output

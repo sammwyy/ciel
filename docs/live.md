@@ -142,8 +142,10 @@ powered-off VM's configuration). Its codec routing still needs confirmation
 on Workstation. Do not change a running or suspended VM's configuration.
 
 `No active driver` means the device was enumerated but did not bind.
-`No DHCP lease` means the driver is active but has no address. If the
-virtual switch came up late, request DHCP again from Settings > Network.
+`DHCP pending` means the desktop or text console can start while the
+network worker retries. `No DHCP lease` means the driver is active but
+has no address. If the virtual switch came up late, run `dhcp` in Terminal
+or retry from Settings > Network.
 
 In Terminal, `ifconfig` shows the assigned address and gateway. Use `ping`
 with that gateway address to test the local link without relying on DNS.

@@ -21,6 +21,11 @@ cat missing 2>errors || corebox echo yes >out
 export SAMPLE=inherited; shell -c 'echo "$SAMPLE"' > env
 alias show=echo; show 2 > numbers; show 1 >> numbers; sort numbers > ordered
 which grep > which
+help grep > usage
+grep --help | head -n1 > synopsis
+grep --ignore-case --line-number cat pets | tail --lines=1 > longflags
+echo "${SAMPLE}_value" > braced # ignore this > bad
+exit --help > safe
 /tests/stream.elf | tail -n 1 > foreign
 cat | missing-stage
 /tests/sessionprobe.elf

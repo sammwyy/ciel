@@ -265,7 +265,22 @@ The first word selects a function, not an identity or privilege. There is
 only one installed copy of CoreBox. `/system/bin/cat.elf` and
 `/system/bin/echo.elf` remain executable via lookup, not readable files.
 Only the latter spelling with no arguments runs the old line-reader demo.
-`ping`, `nslookup`, `httpget` and `ifconfig` resolve to `netutils.elf`.
+`ping`, `nslookup`, `httpget`, `ifconfig`, `dhcp`, `curl` and `wget`
+resolve to `netutils.elf`. The same tools run as `netutils COMMAND ...`.
+
+For a raw HTTP response, call `ciel_network(CIEL_NET_GET, host, path, block)`
+or use `CIEL_NET_HEAD`. Supply a `CIEL_NET_BLOCK` byte buffer. The return
+value is a byte count, not a string length. Repeat with `CIEL_NET_READ`
+until zero (EOF) or a negative error; `CIEL_NET_CLOSE` ends a response
+early. The IPv4 client handles one live HTTP stream, bound to its process.
+The worker sleeps during network waits and returns to the scheduler;
+closing the owning process cancels its requests. The text-only legacy
+`CIEL_NET_HTTP` operation is not used by the download tools.
+
+To publish a new file only on success, open a fresh temporary name in the
+destination directory with `CIEL_O_WRONLY | CIEL_O_STAGED`. Write in blocks,
+then call `ciel_rename` while the descriptor is still open. Closing the last
+reference without renaming discards the staging file, including on exit.
 
 Use `<ciel/api.h>` with the constants in [apps.h](../sdk/include/uapi/ciel/apps.h).
 Paths hold up to 511 bytes plus NUL, individual names 63 plus NUL. Path

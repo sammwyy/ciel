@@ -486,8 +486,8 @@ fs_node_t *command_lookup(fs_node_t *cwd, const char *name, int *error)
     if (!token(name, false))
         return NULL;
     static const struct { const char *name, *image; } aliases[] = {
-#define LOCAL(cmd, entry, usage) { #cmd, "corebox.elf" },
-#define NET(cmd, entry, usage) { #cmd, "netutils.elf" },
+#define LOCAL(cmd, ...) { #cmd, "corebox.elf" },
+#define NET(cmd, ...) { #cmd, "netutils.elf" },
 #include "../../system/commands.def"
 #undef LOCAL
 #undef NET

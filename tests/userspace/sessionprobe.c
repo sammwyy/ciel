@@ -110,6 +110,18 @@ static int descriptors(void)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "http")) {
+        char block[1024];
+        int fd = ciel_open("/tmp/data"), n;
+        unsigned total = 0;
+        if (fd < 0 || exact("/tmp/chunks", "One\nTwo\n") || ciel_open("/tmp/short") >= 0)
+            return 11;
+        while ((n = ciel_read(fd, block, sizeof(block))) > 0)
+            for (int i = 0; i < n; i++)
+                if ((unsigned char)block[i] != (total++ & 255))
+                    return 12;
+        return !n && total == 1281 * 256 && !ciel_close(fd) ? 65 : 13;
+    }
     if (argc == 2 && !strcmp(argv[1], "read")) {
         char buf[5];
         return ciel_read(0, buf, sizeof(buf)) != 5 || memcmp(buf, "hello", 5) ||
@@ -128,8 +140,17 @@ int main(int argc, char **argv)
         exact("/tmp/empty", "") || exact("/tmp/status", "1\n"))
         return 51;
     char path[CIEL_PATH_MAX];
-    const char *network[] = {"ping", "ifconfig", "nslookup", "httpget"};
-    for (unsigned i = 0; i < 4; i++)
+    if (exact("/tmp/longflags", "2:CAT3\n") || exact("/tmp/braced", "inherited_value\n"))
+        return 54;
+    char usage[64], synopsis[64];
+    int a = ciel_open("/tmp/usage"), b = ciel_open("/tmp/synopsis");
+    int len = ciel_read(b, synopsis, sizeof(synopsis));
+    if (len < 12 || ciel_read(a, usage, len) != len ||
+        memcmp(usage, synopsis, len) || memcmp(usage, "Usage: grep ", 12) ||
+        ciel_close(a) || ciel_close(b))
+        return 55;
+    const char *network[] = {"ping", "ifconfig", "nslookup", "httpget", "dhcp", "curl", "wget"};
+    for (unsigned i = 0; i < sizeof(network) / sizeof(*network); i++)
         if (ciel_command_resolve(network[i], path, sizeof(path)) ||
             strcmp(path, "/system/bin/netutils.elf"))
             return 52;

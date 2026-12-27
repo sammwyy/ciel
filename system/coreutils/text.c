@@ -79,11 +79,23 @@ int cmd_wc(int argc, char **argv)
 static int lines(int argc, char **argv, int *count)
 {
     *count = 10;
-    if (argc == 1 || !eq(argv[1], "-n"))
+    if (argc == 1 || *argv[1] != '-' || !argv[1][1])
         return 1;
-    if (argc < 3 || (*count = decimal(argv[2])) < 0)
+    const char *s = argv[1];
+    if (eq(s, "--"))
+        return 2;
+    int next = 2;
+    if (eq(s, "-n") || eq(s, "--lines"))
+        s = argc > 2 ? argv[next++] : NULL;
+    else if (!strncmp(s, "-n", 2))
+        s += 2;
+    else if (!strncmp(s, "--lines=", 8))
+        s += 8;
+    else
+        s++;
+    if ((*count = decimal(s)) < 0)
         return -1;
-    return 3;
+    return next < argc && eq(argv[next], "--") ? next + 1 : next;
 }
 
 int cmd_head(int argc, char **argv)

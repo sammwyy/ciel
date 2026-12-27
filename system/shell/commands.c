@@ -4,18 +4,67 @@ static char env[CIEL_ENV_MAX], aliases[512], previous[CIEL_PATH_MAX];
 static unsigned used, alias_used;
 static bool sourcing, diagnostics;
 
-const char *const builtins[] = {
-    "cd",      "exit",    "export",   "unset",  "alias",   "history", "source", "jobs", "fg",
-    "bg",      "help",    "which",    "run",    "refresh", "kill",    "reap",   "open", "about",
-    "whoami", "users", "id",
-    "sysinfo", "desktop", "shutdown", "reboot", "beep",    "doremi",  NULL};
+/* Lookup, completion and help share the same names, including the tools
+ * exported by the two multicall executables. */
+enum section { Paths, Files, Text, Shell, Variables, Jobs, Users, System,
+               Volumes, Network, HTTP, Desktop, Power, SectionCount };
+static const struct {
+    enum section section;
+    bool builtin;
+    command_help_t help;
+} commands[] = {
+#define BUILTIN(group, name, args, desc) {group, true, {#name, args, desc}}
+    BUILTIN(Paths, cd, "[DIR|-]", "Change directory. No argument goes home; - goes back."),
+    BUILTIN(Shell, help, "[COMMAND|syntax]", "List commands, show usage or explain shell operators."),
+    BUILTIN(Shell, history, "", "List recent commands. Up and Down recall them."),
+    BUILTIN(Shell, which, "COMMAND", "Show the alias, shell builtin or executable path."),
+    BUILTIN(Shell, run, "PROGRAM [ARG]...", "Launch an executable directly, bypassing builtins."),
+    BUILTIN(Shell, exit, "[STATUS]", "Leave this shell, returning the last status by default."),
+    BUILTIN(Variables, export, "[NAME=VALUE]", "List variables or set one for this shell and children."),
+    BUILTIN(Variables, unset, "NAME", "Remove an environment variable."),
+    BUILTIN(Variables, alias, "[NAME=COMMAND]", "Use a short name for a command. NAME= clears it."),
+    BUILTIN(Variables, source, "FILE", "Run a script in the current shell."),
+    BUILTIN(Jobs, jobs, "", "List background and stopped jobs."),
+    BUILTIN(Jobs, fg, "[JOB]", "Resume a job in the foreground."),
+    BUILTIN(Jobs, bg, "[JOB]", "Resume a stopped job in the background."),
+    BUILTIN(Jobs, kill, "PID", "Terminate a process in this session."),
+    BUILTIN(Jobs, reap, "PID", "Collect the exit status of an orphan process."),
+    BUILTIN(Users, whoami, "", "Print the current username."),
+    BUILTIN(Users, users, "", "List user accounts."),
+    BUILTIN(Users, id, "", "Print your user and group IDs."),
+    BUILTIN(System, sysinfo, "[-w]", "Print system information. -w also opens a window."),
+    BUILTIN(System, beep, "[HZ] [MS]", "Play a tone (default 880 Hz for 120 ms)."),
+    BUILTIN(System, doremi, "", "Play a short scale through the sound card."),
+    BUILTIN(Desktop, desktop, "", "Switch from the text console to the desktop."),
+    BUILTIN(Desktop, open, "[--with ID] PATH", "Open a document with its default app or a chosen app."),
+    BUILTIN(Desktop, refresh, "", "Reload system and personal application manifests."),
+    BUILTIN(Desktop, about, "", "Show the Ciel version and open About."),
+    BUILTIN(Power, shutdown, "", "Sync writable volumes and turn off the computer."),
+    BUILTIN(Power, reboot, "", "Sync writable volumes and restart the computer."),
+#undef BUILTIN
+#define LOCAL(cmd, entry, group, args, desc) {group, false, {#cmd, args, desc}},
+#define NET LOCAL
+#include "../commands.def"
+#undef NET
+#undef LOCAL
+    {Shell, false, {"shell", "[-c LINE]", "Start a shell or execute one command line."}},
+    {Shell, false, {"corebox", "COMMAND [ARG]...", "Use corebox --help to list local tools."}},
+    {Network, false, {"netutils", "COMMAND [ARG]...", "Use netutils --help to list network tools."}},
+    {Power, true, {"crash", "divide|opcode|gpf|panic", "Trigger a kernel diagnostic fault."}},
+};
+
+const char *command_name(unsigned i)
+{
+    unsigned count = sizeof(commands) / sizeof(*commands) - !diagnostics;
+    return i < count ? commands[i].help.name : NULL;
+}
 
 bool internal(const char *name)
 {
-    for (unsigned i = 0; builtins[i]; i++)
-        if (eq(builtins[i], name))
-            return true;
-    return diagnostics && eq(name, "crash");
+    for (unsigned i = 0; command_name(i); i++)
+        if (eq(commands[i].help.name, name))
+            return commands[i].builtin;
+    return false;
 }
 
 const char *lookup(const char *name, bool alias)
@@ -143,59 +192,66 @@ static int source(const char *path)
     return !leaving && r < 0 ? error("source", "read failed") : result;
 }
 
-static int help(const char *name)
+int help(const char *name)
 {
-    static const struct {
-        const char *name, *args;
-    } tools[] = {
-#define LOCAL(cmd, entry, usage) {#cmd, usage},
-#define NET LOCAL
-#include "../commands.def"
-    };
-    if (!name) {
-        out("Session: ");
-        for (unsigned i = 0; builtins[i]; i++) {
-            out(builtins[i]);
-            out(" ");
+    if (name) {
+        if (eq(name, "syntax"))
+            return !out("  a | b       pipe output from a to b\n"
+                        "  a && b      run b on success    a || b  on failure\n"
+                        "  a ; b       run in sequence     a &     background\n"
+                        "  < FILE      read input          > FILE  write output\n"
+                        "  >> FILE     append output       2> FILE write errors\n"
+                        "  $NAME       variable            $?      last status\n"
+                        "  Ctrl+C      cancel              Ctrl+Z  suspend\n\n"
+                        "  grep -in shell /system/docs/help.txt | head -n5\n"
+                        "  echo \"${HOME}/music\" > /tmp/path\n");
+        for (unsigned i = 0; command_name(i); i++)
+            if (eq(name, commands[i].help.name))
+                return command_help(&commands[i].help, 1);
+        return error("help: unknown command", name);
+    }
+    static const char *const labels[] = {"Paths", "Files", "Text", "Shell", "Variables",
+        "Jobs", "Users", "System", "Volumes", "Network", "HTTP", "Desktop", "Power"};
+    int size = ciel_tty(1, CIEL_TTY_SIZE, 0);
+    unsigned width = size > 0 ? size & 65535 : 80;
+    bool color = ciel_tty(1, CIEL_TTY_COLOR, 0) == 1;
+    if (color) out("\033[92m");
+    out("Ciel shell");
+    if (color) out("\033[0m");
+    out(width < 47 ? "\n" : "   ");
+    out("help COMMAND   |   COMMAND --help\n\n");
+    for (unsigned group = 0; group < SectionCount; group++) {
+        const char *label = labels[group];
+        if (color) out("\033[96m");
+        out(label);
+        if (color) out("\033[0m");
+        unsigned indent = width < 28 ? 2 : 11;
+        if (indent == 2)
+            out("\n  ");
+        else
+            write_all(1, "           ", indent - strlen(label));
+        unsigned col = indent;
+        for (unsigned i = 0; command_name(i); i++) {
+            if (commands[i].section != group)
+                continue;
+            const char *word = commands[i].help.name;
+            unsigned n = strlen(word);
+            if (col != indent && col + 1 + n >= width) {
+                out("\n");
+                write_all(1, "           ", indent);
+                col = indent;
+            }
+            if (col != indent) {
+                out(" ");
+                col++;
+            }
+            if (!out(word))
+                return 1;
+            col += n;
         }
-        if (diagnostics)
-            out("crash ");
-        out("\nTools: ");
+        out("\n");
     }
-    for (unsigned i = 0; i < sizeof(tools) / sizeof(*tools); i++) {
-        if (!name) {
-            out(tools[i].name);
-            out(" ");
-        } else if (eq(name, tools[i].name)) {
-            out(name);
-            out(" ");
-            out(tools[i].args);
-            out("\n");
-            return 0;
-        }
-    }
-    if (!name) {
-        out("\nPipes: |   Files: < > >> 2>   Jobs: &  Ctrl+Z  fg  bg  Ctrl+C\n");
-        return 0;
-    }
-    if (!internal(name))
-        return error("help", "unknown command");
-    out(name);
-    out(eq(name, "cd")                            ? " [directory|-]"
-        : eq(name, "open")                        ? " [--with id] path"
-        : eq(name, "alias") || eq(name, "export") ? " [NAME=value]"
-        : eq(name, "run")                         ? " program [arguments]"
-        : eq(name, "source")                      ? " file"
-        : eq(name, "fg") || eq(name, "bg")        ? " [job]"
-        : eq(name, "which")                       ? " command"
-        : eq(name, "kill") || eq(name, "reap")    ? " pid"
-        : eq(name, "unset")                       ? " NAME"
-        : eq(name, "exit")                        ? " [status]"
-        : eq(name, "sysinfo")                     ? " [-w]"
-        : eq(name, "beep")                        ? " [Hz] [ms]"
-        : eq(name, "crash")                       ? " divide|opcode|gpf|panic"
-                                                  : "");
-    return !out("\n");
+    return !out("\nhelp syntax   |   pipes, redirects, jobs and variables\n");
 }
 
 static int open_document(int argc, char **argv)
@@ -230,6 +286,8 @@ static int open_document(int argc, char **argv)
 int builtin(int argc, char **argv)
 {
     char *name = argv[0], *a = argc > 1 ? argv[1] : NULL;
+    if (argc == 2 && help_flag(a))
+        return help(name);
     if (eq(name, "whoami") || eq(name, "users") || eq(name, "id")) {
         if (argc != 1)
             return error(name, "no arguments expected");
@@ -265,7 +323,7 @@ int builtin(int argc, char **argv)
     if (eq(name, "alias") || eq(name, "unset") || eq(name, "export"))
         return settings(argc, argv);
     if (eq(name, "help"))
-        return help(a);
+        return argc <= 2 ? help(a) : error("usage", "help [COMMAND|syntax]");
     if (eq(name, "history")) {
         history();
         return 0;
