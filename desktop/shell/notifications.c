@@ -44,6 +44,7 @@ void shell_draw_notification(void)
 {
     if (!notification[0])
         return;
+    shell_damage.overlay_visible = true;
     rect_t r = notification_rect;
     gfx_clip_reset();
     widget_panel(r, COLOR_PANEL_LIGHT, COLOR_ACCENT);

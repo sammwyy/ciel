@@ -28,6 +28,7 @@ static rect_t    clip;
 #define MAX_DIRTY_RECTS 32
 static rect_t dirty_rects[MAX_DIRTY_RECTS];
 static size_t dirty_count;
+static rect_t solid;
 static bool wc;
 
 void gfx_enable_wc(void)
@@ -101,6 +102,8 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     }
     if (display && (!native || address != display->address))
         adapter = NULL;
+    if (display && adapter && adapter->adopt && adapter->adopt(display))
+        klog("[gfx ] native scanout at firmware geometry\n");
     back_pages = pages;
     fb.phys   = display ? (uintptr_t)display->address : address;
     fb.width  = width;
@@ -240,6 +243,70 @@ int gfx_height(void)
 
 /* Presentation */
 
+bool gfx_can_accel(void)
+{
+    return fb.active && fb.bpp == 32 && adapter && adapter->accel;
+}
+
+static void copy_row(volatile uint32_t *dst, const uint32_t *src, int width)
+{
+    int x = 0;
+    for (; x + 8 <= width; x += 8) {
+        dst[x] = src[x];
+        dst[x+1] = src[x+1];
+        dst[x+2] = src[x+2];
+        dst[x+3] = src[x+3];
+        dst[x+4] = src[x+4];
+        dst[x+5] = src[x+5];
+        dst[x+6] = src[x+6];
+        dst[x+7] = src[x+7];
+    }
+    for (; x < width; x++)
+        dst[x] = src[x];
+}
+
+/* Move only clean pixels. Mirror the device copy in ordinary RAM so later
+ * partial repaints and cursor restoration still see the canonical frame. */
+bool gfx_move_rect(rect_t src, int x, int y)
+{
+    rect_t dst = rect_make(x, y, src.w, src.h);
+    if (!gfx_can_accel() || dirty_count || rect_empty(src) ||
+        MIN(src.x, x) < 0 || MIN(src.y, y) < 0 ||
+        MAX(src.x, x) > fb.width - src.w || MAX(src.y, y) > fb.height - src.h ||
+        !adapter->accel(dst, &src, 0))
+        return false;
+    for (int i = 0; i < src.h; i++) {
+        int row = y > src.y ? src.h - 1 - i : i;
+        uint32_t *from = fb.back + (src.y + row) * fb.width + src.x;
+        uint32_t *to = fb.back + (y + row) * fb.width + x;
+        if (y == src.y && x > src.x) {
+            int j = src.w;
+            for (; j >= 8; j -= 8) {
+                to[j-1] = from[j-1]; to[j-2] = from[j-2];
+                to[j-3] = from[j-3]; to[j-4] = from[j-4];
+                to[j-5] = from[j-5]; to[j-6] = from[j-6];
+                to[j-7] = from[j-7]; to[j-8] = from[j-8];
+            }
+            while (j) {
+                j--;
+                to[j] = from[j];
+            }
+        } else {
+            copy_row(to, from, src.w);
+        }
+    }
+    return true;
+}
+
+/* A retained surface can identify uniform spans without scanning pixels.
+ * Later damage (including cursor and overlays) invalidates the hint. */
+void gfx_solid_hint(rect_t area)
+{
+    area = rect_intersect(area, clip);
+    if (area.w * area.h > MAX(16384, solid.w * solid.h))
+        solid = area;
+}
+
 void gfx_mark_dirty(int x, int y, int w, int h)
 {
     if (w <= 0 || h <= 0)
@@ -248,6 +315,8 @@ void gfx_mark_dirty(int x, int y, int w, int h)
                               rect_make(0, 0, fb.width, fb.height));
     if (rect_empty(r))
         return;
+    if (solid.w && !rect_empty(rect_intersect(solid, r)))
+        solid = (rect_t){0};
 
     for (size_t i = 0; i < dirty_count;) {
         rect_t old = dirty_rects[i];
@@ -291,8 +360,25 @@ void gfx_mark_dirty(int x, int y, int w, int h)
 
 void gfx_mark_all_dirty(void)
 {
+    solid = (rect_t){0};
     dirty_rects[0] = rect_make(0, 0, fb.width, fb.height);
     dirty_count = 1;
+}
+
+static void upload(rect_t r)
+{
+    volatile uint8_t *lfb = (volatile uint8_t *)fb.phys;
+    for (int y = r.y; y < r.y + r.h; y++) {
+        volatile uint8_t *row = lfb + (size_t)y * fb.pitch;
+        const uint32_t *src = fb.back + (size_t)y * fb.width + r.x;
+        if (fb.bpp == 16) {
+            volatile uint16_t *dst = (volatile uint16_t *)row + r.x;
+            for (int x = 0; x < r.w; x++)
+                dst[x] = rgb565(src[x]);
+        } else {
+            copy_row((volatile uint32_t *)row + r.x, src, r.w);
+        }
+    }
 }
 
 uint32_t gfx_present(void)
@@ -301,33 +387,22 @@ uint32_t gfx_present(void)
         return 0;
 
     uint32_t pixels = 0;
-    volatile uint8_t *lfb = (volatile uint8_t *)fb.phys;
+    rect_t skip = {0};
+    if (solid.w && gfx_can_accel() &&
+        adapter->accel(solid, NULL, fb.back[solid.y * fb.width + solid.x]))
+        skip = solid;
+    solid = (rect_t){0};
     for (size_t i = 0; i < dirty_count; i++) {
-        rect_t r = dirty_rects[i];
-        pixels += r.w * r.h;
-        for (int y = r.y; y < r.y + r.h; y++) {
-            volatile uint8_t *row = lfb + (size_t)y * fb.pitch;
-            const uint32_t *src = fb.back + (size_t)y * fb.width + r.x;
-            if (fb.bpp == 16) {
-                volatile uint16_t *dst = (volatile uint16_t *)row + r.x;
-                for (int x = 0; x < r.w; x++)
-                    dst[x] = rgb565(src[x]);
-            } else {
-                volatile uint32_t *dst = (volatile uint32_t *)row + r.x;
-                int x = 0;
-                for (; x + 8 <= r.w; x += 8) {
-                    dst[x] = src[x];
-                    dst[x+1] = src[x+1];
-                    dst[x+2] = src[x+2];
-                    dst[x+3] = src[x+3];
-                    dst[x+4] = src[x+4];
-                    dst[x+5] = src[x+5];
-                    dst[x+6] = src[x+6];
-                    dst[x+7] = src[x+7];
-                }
-                for (; x < r.w; x++)
-                    dst[x] = src[x];
-            }
+        if (!skip.w) {
+            pixels += dirty_rects[i].w * dirty_rects[i].h;
+            upload(dirty_rects[i]);
+            continue;
+        }
+        rect_t parts[4];
+        unsigned n = rect_subtract(dirty_rects[i], skip, parts);
+        for (unsigned j = 0; j < n; j++) {
+            pixels += parts[j].w * parts[j].h;
+            upload(parts[j]);
         }
     }
     if (wc)

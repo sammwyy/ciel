@@ -80,7 +80,14 @@ depth does not resize the 32-bit back buffer. The compositor redraws the workspa
 and the window manager brings off-screen windows back into view.
 
 Workstation can track framebuffer writes directly. QEMU's SVGA II model
-uses FIFO update commands and only accepts 32-bit runtime modes. One
+uses FIFO commands and only accepts 32-bit runtime modes. Ciel takes
+over matching 32-bit firmware geometry on legacy FIFO devices advertising
+2D operations. Clean top-window moves use `RECT_COPY` (excluding the old
+cursor, taskbar and overlays); large uniform tile interiors use `RECT_FILL`.
+The CPU keeps the system-memory back buffer coherent. The driver waits
+for completion before overlapping CPU writes. Missing capabilities or a
+full FIFO fall back to CPU uploads; a timeout disables blits for the boot.
+DISPI (including VBoxVGA), traces-only and plain VBE use CPU uploads. One
 batch describes all dirty regions in a frame. If there is insufficient
 room, the driver requests one full refresh instead, retrying on the next
 presentation when even a single command cannot fit. Both

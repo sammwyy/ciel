@@ -39,6 +39,26 @@ static uint32_t cursor_backup[CURSOR_W * CURSOR_H];
 static rect_t   cursor_rect;
 static bool     cursor_drawn;
 
+rect_t compositor_move_client(rect_t src, int dx, int dy)
+{
+    if (!gfx_can_accel() || !shell_workspace_clear())
+        return (rect_t){0};
+    /* The old cursor is in VRAM but not in the restored back buffer. */
+    if (!rect_empty(rect_intersect(src, cursor_rect))) {
+        int skip = cursor_rect.y + cursor_rect.h - src.y;
+        src.y += skip;
+        src.h -= skip;
+    }
+    rect_t space = wm_workspace();
+    src = rect_intersect(src, space);
+    space.x -= dx;
+    space.y -= dy;
+    src = rect_intersect(src, space);
+    if (src.w * src.h < 16384 || !gfx_move_rect(src, src.x + dx, src.y + dy))
+        return (rect_t){0};
+    return rect_make(src.x + dx, src.y + dy, src.w, src.h);
+}
+
 static void cursor_save_and_draw(int cx, int cy)
 {
     const fb_info_t *fb = gfx_info();

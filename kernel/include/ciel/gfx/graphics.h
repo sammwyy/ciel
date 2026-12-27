@@ -50,6 +50,9 @@ typedef struct {
     bool (*set_mode)(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pitch);
     void (*disable)(void);
     void (*update)(const rect_t *areas, size_t count);
+    /* Optional synchronous scanout operations. NULL source means fill. */
+    bool (*accel)(rect_t dst, const rect_t *src, color_t color);
+    bool (*adopt)(const boot_framebuffer_t *mode);
 } display_driver_t;
 void gfx_register_display(const display_driver_t *driver);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
@@ -67,6 +70,9 @@ void gfx_enable_wc(void);
 bool gfx_uses_wc(void);
 void gfx_mark_dirty(int x, int y, int w, int h);
 void gfx_mark_all_dirty(void);
+bool gfx_move_rect(rect_t src, int x, int y);
+bool gfx_can_accel(void);
+void gfx_solid_hint(rect_t area);
 
 /* Clipping */
 void   gfx_clip_push(rect_t r); /* intersected with the current clip */

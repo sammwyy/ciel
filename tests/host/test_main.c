@@ -1174,6 +1174,15 @@ static void test_svga_fifo(void)
     CHECK(ring[FIFO_NEXT] == 20 && ring[4] == 30);
     ring[FIFO_STOP] = 13;
     CHECK(!svga_fifo_updates(ring, sizeof(ring), changes, 1));
+    ring[FIFO_NEXT] = ring[FIFO_STOP] = 60;
+    CHECK(svga_fifo_rect(ring, sizeof(ring), changes[0], changes + 1, 0));
+    CHECK(ring[15] == 3 && ring[4] == 50 && ring[5] == 70 && ring[6] == 5 &&
+          ring[7] == 7 && ring[8] == 20 && ring[9] == 30 && ring[FIFO_NEXT] == 40);
+    CHECK(!svga_fifo_rect(ring, sizeof(ring), changes[0], NULL, 0xff7733));
+    ring[FIFO_STOP] = 40;
+    CHECK(svga_fifo_rect(ring, sizeof(ring), changes[0], NULL, 0xff7733));
+    CHECK(ring[10] == 2 && ring[11] == 0xff7733 && ring[12] == 5 && ring[13] == 7 &&
+          ring[14] == 20 && ring[15] == 30 && ring[FIFO_NEXT] == 16);
 }
 
 static unsigned damaged;

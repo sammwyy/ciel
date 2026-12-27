@@ -781,6 +781,7 @@ Pillow and `nm`. Run each app separately for cold memory measurements:
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --app Settings
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --app "Task Manager"
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --drag
+python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --drag --svga
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 64 --drag --full-hd
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --playback
 ```

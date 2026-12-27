@@ -84,6 +84,7 @@ void shell_draw_power(void)
 {
     if (!active)
         return;
+    shell_damage.overlay_visible = true;
     gfx_clip_reset();
     rect_t r = dialog();
     widget_panel(r, 0xdce5f4, 0x27406d);

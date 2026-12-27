@@ -23,8 +23,14 @@ void shell_damage_overlays(rect_t area)
         shell_damage.popup = true;
 }
 
+bool shell_workspace_clear(void)
+{
+    return !shell_damage.overlay_visible;
+}
+
 void shell_draw_overlays(bool full)
 {
+    shell_damage.overlay_visible = shell_menu_visible() || shell_popup_current() != POPUP_NONE;
     if (full) {
         shell_damage.taskbar = shell_damage.menu = true;
         shell_damage.popup = shell_popup_current() != POPUP_NONE;

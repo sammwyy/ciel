@@ -120,6 +120,13 @@ def drag(vm, symbols, repeats, full_hd):
     assert vm.wait_for_serial("closed window"), vm.serial()
     assert desktop() == original, "drag or close left stale pixels in the workspace"
     print("Workspace restored after drag and close: OK")
+    if vm.vga == "vmware":
+        for name in ("svga_copies", "svga_fills"):
+            address = re.search(rf"^(\w+) b {name}$", symbols, re.M)[1]
+            result = vm.cmd("human-monitor-command", **{"command-line": f"xp /1wx 0x{address}"})
+            count = int(result.split()[-1], 16)
+            assert count and "blit timeout" not in vm.serial(), vm.serial()
+            print(f"{name}: {count}")
 
 
 def measure(vm, kernel, repeats, app, dragging, full_hd, playback):
@@ -218,10 +225,14 @@ if __name__ == "__main__":
     scenario.add_argument("--playback", action="store_true", help="sample demo track redraws")
     scenario.add_argument("--app", choices=APPS, help="measure one application after fresh boot")
     parser.add_argument("--full-hd", action="store_true", help="drag a 1600x900 client at 1920x1080")
+    parser.add_argument("--svga", action="store_true", help="exercise QEMU's VMware SVGA II FIFO")
     args = parser.parse_args()
     if args.full_hd and (not args.drag or args.mem < 64):
         parser.error("--full-hd requires --drag and --mem 64 or more")
-    machine = Ciel(str(args.iso), mem=args.mem, verbose=False, vga="none" if args.full_hd else "std")
+    if args.svga and args.full_hd:
+        parser.error("--full-hd uses a standard VGA monitor profile")
+    machine = Ciel(str(args.iso), mem=args.mem, verbose=False,
+                   vga="none" if args.full_hd else "vmware" if args.svga else "std")
     try:
         measure(machine, args.iso.with_suffix(".elf"), args.repeats,
                 "Music Player" if args.playback else args.app, args.drag, args.full_hd, args.playback)

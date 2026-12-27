@@ -168,6 +168,8 @@ static void user_draw(window_t *window, rect_t area)
             gfx_fill_rect(area.x, area.y, area.w, area.h, COLOR_WINDOW_BG);
         tiles_draw(client->previous ? client->previous : client->surface, area, clip, gfx_info());
         gfx_mark_dirty(clip.x, clip.y, clip.w, clip.h);
+        if (clip.w * clip.h > 16384 && gfx_can_accel() && window == wm_top())
+            gfx_solid_hint(wm_solid_content(window));
         return;
     }
     gfx_fill_rect(area.x, area.y, area.w, area.h, COLOR_TERMINAL_BG);

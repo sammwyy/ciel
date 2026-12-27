@@ -148,6 +148,7 @@ void shell_draw_tooltip(void)
 {
     if (!tooltip_visible)
         return;
+    shell_damage.overlay_visible = true;
     gfx_clip_reset();
     rect_t r = tooltip_rect;
     gfx_fill_rect(r.x, r.y, r.w, r.h, RGB(0xff, 0xf8, 0xd8));

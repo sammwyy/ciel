@@ -1,5 +1,4 @@
-/* SVGA II register-mode scanout. Leave the firmware mode alone until
- * Apply; use hardware write tracking or a legacy FIFO for damage reports. */
+/* SVGA II register-mode scanout with write tracking or a legacy FIFO. */
 #include <arch/io.h>
 #include <ciel/device/driver.h>
 #include <ciel/gfx/graphics.h>
@@ -9,7 +8,8 @@
 enum {
     ID = 0, ENABLE = 1, WIDTH = 2, HEIGHT = 3, MAX_WIDTH = 4, MAX_HEIGHT = 5,
     BPP = 7, PITCH = 12, OFFSET = 14, VRAM = 15, CAPS = 17, FIFO_BYTES = 19,
-    CONFIG_DONE = 20, SYNC = 21, TRACES = 45,
+    CONFIG_DONE = 20, SYNC = 21, BUSY = 22, TRACES = 45,
+    CAP_FILL = 1, CAP_COPY = 2,
     CAP_TRACES = 0x00200000, CAP_EXTENDED_FIFO = 0x8000,
     FIFO_SIZE = 65536
 };
@@ -19,6 +19,11 @@ static uintptr_t base;
 static unsigned max_width, max_height, memory;
 static volatile uint32_t *fifo;
 static bool online, retry_full;
+static unsigned accel_caps;
+static uint32_t svga_copies, svga_fills;
+static display_driver_t driver;
+
+static bool accel(rect_t dst, const rect_t *src, color_t color);
 
 static void write_reg(unsigned reg, unsigned value)
 {
@@ -52,6 +57,7 @@ static void disable(void)
         write_reg(CONFIG_DONE, 0);
     write_reg(ENABLE, 0);
     online = false;
+    driver.accel = NULL;
 }
 
 static bool set_mode(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pitch)
@@ -79,6 +85,8 @@ static bool set_mode(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pi
         write_reg(TRACES, 1);
     }
     online = true;
+    if (accel_caps)
+        driver.accel = accel;
     return true;
 }
 
@@ -95,6 +103,47 @@ static void update(const rect_t *areas, size_t count)
     write_reg(SYNC, 1);
 }
 
+static bool adopt(const boot_framebuffer_t *mode)
+{
+    /* Only take over matching linear 32-bit legacy modes. Disabling SVGA
+     * returns the device to the underlying firmware VGA mode. */
+    if (!accel_caps || mode->bpp != 32 || mode->pitch != mode->width * 4 ||
+        !supports(mode->width, mode->height, 32))
+        return false;
+    unsigned pitch;
+    if (set_mode(mode->width, mode->height, 32, &pitch) && pitch == mode->pitch)
+        return true;
+    disable();
+    return false;
+}
+
+static bool accel(rect_t dst, const rect_t *src, color_t color)
+{
+    if (!online || !(accel_caps & (src ? CAP_COPY : CAP_FILL)) ||
+        !svga_fifo_rect(fifo, FIFO_SIZE, dst, src, color))
+        return false;
+    /* Never let an asynchronous blit race subsequent CPU writes. */
+    write_reg(SYNC, 1);
+    for (unsigned i = 0; i < 10000; i++) {
+        if (!read_reg(BUSY) && fifo[FIFO_STOP] == fifo[FIFO_NEXT]) {
+            if (src)
+                svga_copies++;
+            else
+                svga_fills++;
+            return true;
+        }
+    }
+    write_reg(CONFIG_DONE, 0);
+    fifo[FIFO_NEXT] = fifo[FIFO_STOP] = FIFO_HEADER_BYTES;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    write_reg(CONFIG_DONE, 1);
+    accel_caps = 0;
+    driver.accel = NULL;
+    retry_full = true;
+    klog("[svga] blit timeout, reverting to CPU uploads\n");
+    return false;
+}
+
 static bool match(const kernel_device_t *dev)
 {
     const pci_device_t *pci = dev->bus_data;
@@ -104,9 +153,9 @@ static bool match(const kernel_device_t *dev)
 
 static bool bind(kernel_device_t *dev)
 {
-    static const display_driver_t driver = {
+    driver = (display_driver_t){
         .probe = probe, .supports = supports, .set_mode = set_mode,
-        .disable = disable, .update = update
+        .disable = disable, .update = update, .adopt = adopt
     };
     const pci_device_t *pci = dev->bus_data;
     if (base || !(io = pci_io_bar(pci, 0, 16)))
@@ -129,12 +178,16 @@ static bool bind(kernel_device_t *dev)
         fifo = pci_mmio(pci, 2, FIFO_SIZE);
         if (!fifo)
             return false;
+        accel_caps = caps & (CAP_COPY | CAP_FILL);
     }
     base = (uintptr_t)pci_mmio(pci, 1, memory);
     if (!base)
         return false;
     klog("[svga] SVGA II %ux%u maximum, %u KiB VRAM, %s\n",
          max_width, max_height, vram / 1024, fifo ? "FIFO" : "traces");
+    if (accel_caps)
+        klog("[svga] legacy 2D:%s%s\n", accel_caps & CAP_COPY ? " copy" : "",
+             accel_caps & CAP_FILL ? " fill" : "");
     gfx_register_display(&driver);
     return true;
 }

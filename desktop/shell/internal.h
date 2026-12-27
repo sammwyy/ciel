@@ -31,7 +31,7 @@ typedef enum {
 
 /* The frame coordinator and event handlers share only invalidation flags. */
 typedef struct {
-    bool taskbar, menu, popup;
+    bool taskbar, menu, popup, overlay_visible;
 } shell_damage_t;
 extern shell_damage_t shell_damage;
 

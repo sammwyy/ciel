@@ -40,6 +40,7 @@ bool desktop_step(void *context)
     if (pending_move && wm_pointer_captured()) {
         wm_flush_drag();
         pending_paint |= wm_any_dirty();
+        frame_stats.compose_ms += (uint32_t)(timer_ticks() - now);
     }
     bool full = wm_take_full_redraw();
     bool present = pending_paint || pending_move || full;
