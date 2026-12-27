@@ -55,14 +55,19 @@ def text_console(build, disk):
         vm.start_jobs("diskman list", "ring 3 exit status 0")
         assert "access prompt" not in vm.serial()
         start = start_manager(vm, "diskman shell")
-        for cmd, marker in [("list", "ata0p1"), ("unmount ata0p1", "Done: ata0p1"),
-                            ("mount ata0p1", "Done: ata0p1"), ("exit", "ring 3 exit status 0")]:
+        for cmd, marker in [("list", "ata0p1"), ("unmount atapi2", "Access denied"),
+                            ("remember ata0p1 Session", "Done: ata0p1"),
+                            ("unmount ata0p1", "Done: ata0p1"),
+                            ("mount ata0p1", "Done: ata0p1"), ("list", "/volumes/Session"),
+                            ("exit", "ring 3 exit status 0")]:
             pos = len(vm.serial())
             vm.line(cmd)
             assert vm.wait_for_serial(marker, 5, pos), vm.serial()[start:]
         assert vm.serial()[start:].count("access prompt") == 1
         start = start_manager(vm, "diskman unmount ata0p1", False)
         assert vm.wait_for_serial("ring 3 exit status 1", 5, start), vm.serial()[start:]
+        start = start_manager(vm, "umount /volumes/Session")
+        assert vm.wait_for_serial("Done: ata0p1", 5, start), vm.serial()[start:]
     finally:
         vm.stop()
         vm.cleanup()
@@ -83,11 +88,14 @@ def run(build):
             close(vm)
             assert not any(disk.read_bytes())
             start = start_manager(vm)
-            vm.key("1")
+            vm.key("f10")
+            vm.key("ret")  # Disk > New volume
             vm.key("ret")
             time.sleep(1)
             vm.key("down")
-            vm.key("1")
+            vm.key("shift", "f10")
+            vm.key("down")
+            vm.key("ret")  # Mount via the context menu
             assert vm.wait_for_serial("/volumes/DATA", 15, start), vm.serial()[start:]
             vm.key("4")
             vm.line("Work")
@@ -108,6 +116,22 @@ def run(build):
         volume.write_bytes(disk.read_bytes()[1 << 20:])
         subprocess.run(["fsck.fat", "-n", volume], check=True)
         text_console(build, disk)
+        # No matching device, then a cloned FAT serial: neither boot may
+        # assign the configured alias to a different or ambiguous volume.
+        for devices in ([profile], [disk, profile]):
+            vm = Ciel(str(iso), mem=8, verbose=False)
+            try:
+                clone = home / "clone.img"
+                if len(devices) == 2:
+                    clone.write_bytes(disk.read_bytes())
+                vm.start(devices, virtio=clone if clone.exists() else None)
+                login(vm)
+                assert "/volumes/Work" not in vm.serial(), vm.serial()
+                vm.line("shutdown")
+                assert vm.proc.wait(timeout=15) == 0
+            finally:
+                vm.stop()
+                vm.cleanup()
         with boot(iso, disk, profile) as vm:
             vm.run_program("diskprobe", args="read")
             start = start_manager(vm)

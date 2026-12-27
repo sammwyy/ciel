@@ -551,10 +551,12 @@ to `make data-iso DATA_UUID=...`. This produces `build/ciel-data.iso`.
 
 Open **Settings > Disks** or run `diskman`. The list and disk map share
 the selection. Click a partition, its parent disk or an unallocated region;
-right-click for its commands. The legend distinguishes read-only, writable,
+right-click or press **Shift+F10** for its commands and properties.
+**F10** opens the Disk, Volume and View menus. View can hide the map.
+The legend distinguishes read-only, writable,
 offline, unallocated, reserved and repair states. **F5** refreshes the list.
-Use the arrow keys or wheel to move through disks, and number keys to invoke
-the corresponding toolbar actions from left to right.
+Use the arrow keys or wheel to move through disks. Number keys 1-4
+invoke the available actions in context menu order, excluding Properties.
 
 Only members of `admins` can approve disk access. The system asks once per
 instance, not once per command. **Ctrl+Enter** grants disk management until

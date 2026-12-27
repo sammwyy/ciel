@@ -1,11 +1,13 @@
 #include "diskman.h"
-#include <ciel/widgets.h>
+#include "view.h"
 
-enum { ROWS = 5, TOP = 78, ROW = 25, OPEN = 100 };
+enum { OPEN = 100, PARENT, PROPERTIES, CLOSE, RESCAN, MAP };
 static ciel_widget_view_t ui;
-static disk_t rows[ROWS];
+static disk_t rows[DISK_PAGE];
+static disk_view_t view = {.show_map = true};
 static int first, selected, count;
-static bool more, admin, persistent;
+static unsigned gap_length;
+static bool more, admin, persistent, closing;
 static const char *message;
 static unsigned form, field;
 static char name[32], size[11];
@@ -18,9 +20,10 @@ static ciel_disk_info_t *current(void)
 
 static void refresh(void)
 {
+    gap_length = 0;
     count = 0;
     more = false;
-    while (count <= ROWS) {
+    while (count <= DISK_PAGE) {
         disk_t item;
         int r = disk_list(first + count, &item, admin);
         if (r < 1) {
@@ -28,7 +31,7 @@ static void refresh(void)
                 message = ciel_strerror(r);
             break;
         }
-        if (count == ROWS) {
+        if (count == DISK_PAGE) {
             more = true;
             break;
         }
@@ -46,6 +49,7 @@ static void refresh(void)
 
 static void move(int delta)
 {
+    rows[selected].gap_start = gap_length = 0;
     if (selected + delta >= 0 && selected + delta < count)
         selected += delta;
     else if ((delta > 0 && more) || (delta < 0 && first)) {
@@ -64,42 +68,90 @@ const char *disk_state(const disk_t *disk)
     if (*d->mount) return "Read-only";
     if (disk->blank) return "Check empty";
     if (!d->start && disk->managed) return "Ciel MBR";
-    if (d->flags & CIEL_DISK_PARTITIONED) return "Partition table";
+    if (d->flags & CIEL_DISK_PARTITIONED) return "Partitioned";
     return "Not mounted";
 }
 
-static const char *const labels[] = {
-    [CIEL_DISK_MOUNT] = "Mount", [CIEL_DISK_UNMOUNT] = "Unmount",
-    [CIEL_DISK_WRITE] = "Enable write", [CIEL_DISK_READONLY] = "Read-only",
-    [CIEL_DISK_REMEMBER] = "Remember...", [CIEL_DISK_FORGET] = "Forget",
-    [CREATE] = "New volume...", [DELETE_VOLUME] = "Delete..."
+static ciel_menu_item_t disk_menu[] = {
+    {.label = "Select parent disk", .action = PARENT},
+    {.label = "New volume...", .action = CREATE},
+    {.label = "Properties...", .action = PROPERTIES},
+    {.label = "Close", .action = CLOSE}
+};
+static ciel_menu_item_t volume_menu[] = {
+    {.label = "Open in Files", .action = OPEN},
+    {.label = "Mount", .action = CIEL_DISK_MOUNT},
+    {.label = "Unmount", .action = CIEL_DISK_UNMOUNT},
+    {.label = "Enable writes", .action = CIEL_DISK_WRITE},
+    {.label = "Make read-only", .action = CIEL_DISK_READONLY},
+    {.label = "Remember mount...", .action = CIEL_DISK_REMEMBER},
+    {.label = "Forget mount", .action = CIEL_DISK_FORGET},
+    {.label = "Delete volume...", .action = DELETE_VOLUME}
+};
+static ciel_menu_item_t view_menu[] = {
+    {.label = "Disk map", .action = MAP, .checked = true},
+    {.label = "Refresh       F5", .action = RESCAN}
+};
+static const ciel_menu_t menus[] = {
+    CIEL_MENU("Disk", disk_menu), CIEL_MENU("Volume", volume_menu), CIEL_MENU("View", view_menu)
 };
 
-static unsigned actions[4], buttons;
+static unsigned actions[4], available;
 
-static void options(void)
+static void collect_actions(void)
 {
     ciel_disk_info_t *d = current();
-    buttons = 0;
+    available = 0;
     if (!d || (d->flags & CIEL_DISK_PROTECTED))
         return;
     if (*d->mount)
-        actions[buttons++] = OPEN;
+        actions[available++] = OPEN;
     if (!admin)
         return;
     if (*d->mount) {
-        actions[buttons++] = CIEL_DISK_UNMOUNT;
+        actions[available++] = CIEL_DISK_UNMOUNT;
         if (d->flags & CIEL_DISK_CAN_WRITE)
-            actions[buttons++] = d->flags & CIEL_DISK_WRITABLE ? CIEL_DISK_READONLY : CIEL_DISK_WRITE;
+            actions[available++] = d->flags & CIEL_DISK_WRITABLE ? CIEL_DISK_READONLY : CIEL_DISK_WRITE;
         if (*d->identity)
-            actions[buttons++] = d->flags & CIEL_DISK_SAVED ? CIEL_DISK_FORGET : CIEL_DISK_REMEMBER;
-    } else if (rows[selected].free_mib)
-        actions[buttons++] = CREATE;
-    else if (!(d->flags & CIEL_DISK_PARTITIONED)) {
-        actions[buttons++] = CIEL_DISK_MOUNT;
-        if (d->start && rows[selected].managed)
-            actions[buttons++] = DELETE_VOLUME;
+            actions[available++] = d->flags & CIEL_DISK_SAVED ? CIEL_DISK_FORGET : CIEL_DISK_REMEMBER;
+    } else if (rows[selected].free_mib && (!gap_length || gap_length >= 4))
+        actions[available++] = CREATE;
+    else if (!gap_length && !(d->flags & CIEL_DISK_PARTITIONED) &&
+             (!rows[selected].managed || d->start)) {
+        actions[available++] = CIEL_DISK_MOUNT;
+        if (d->start && rows[selected].managed && (d->flags & CIEL_DISK_IDLE))
+            actions[available++] = DELETE_VOLUME;
     }
+}
+
+static void options(void)
+{
+    collect_actions();
+    disk_menu[0].disabled = !selected || !rows[selected].info.start;
+    disk_menu[1].disabled = !available || actions[0] != CREATE;
+    disk_menu[2].disabled = !count;
+    for (unsigned i = 0; i < menus[1].count; i++) {
+        volume_menu[i].disabled = true;
+        for (unsigned j = 0; j < available; j++)
+            if (actions[j] == volume_menu[i].action)
+                volume_menu[i].disabled = false;
+    }
+}
+
+static void context_menu(int x, int y)
+{
+    static ciel_popup_item_t items[6];
+    static const char *const icons[] = {
+        "folder_open", "drive", "drive", "editor", "lock", "save", "undo", "delete"
+    };
+    unsigned n = 0;
+    if (!disk_menu[1].disabled)
+        items[n++] = (ciel_popup_item_t){disk_menu[1].label, "new", CREATE};
+    for (unsigned i = 0; i < menus[1].count; i++)
+        if (!volume_menu[i].disabled)
+            items[n++] = (ciel_popup_item_t){volume_menu[i].label, icons[i], volume_menu[i].action};
+    items[n++] = (ciel_popup_item_t){disk_menu[2].label, "info", PROPERTIES};
+    ciel_widget_popup(&ui, x, y, items, n);
 }
 
 static ciel_box_t input(unsigned index)
@@ -144,68 +196,22 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     int w = v->width, h = v->height;
     const ciel_gui_theme_t *t = c->theme;
     ciel_canvas_fill(c, 0, 0, w, h, t->panel);
-    if (w < 508 || h < 358) {
-        ciel_canvas_text(c, 12, 16, w - 24, "Enlarge the window to manage disks.", t->foreground);
+    if (w < MIN_WIDTH || h < MIN_HEIGHT) {
+        ciel_canvas_text(c, 12, 40, w - 24, "Enlarge the window to manage disks.", t->foreground);
         return;
     }
-    ciel_canvas_gradient(c, 0, 0, w, 48, t->surface, t->background);
-    ciel_canvas_icon(c, "drive", 13, 8, 32);
-    ciel_canvas_text(c, 56, 8, w - 178, "Devices and partitions", t->foreground);
-    ciel_canvas_text(c, 56, 26, w - 178, admin ? "Disk access granted until exit" :
-                     "View only  /  No disk permission", t->muted);
-    ciel_canvas_button(c, w - 104, 9, 92, 29, "Refresh", false);
-    ciel_canvas_fill(c, 12, 52, w - 24, TOP + ROW * ROWS - 52, t->surface);
-    ciel_canvas_frame(c, 11, 51, w - 22, TOP + ROW * ROWS - 50, t->border);
-    ciel_canvas_fill(c, 12, 52, w - 24, 25, t->background);
-    int x[] = {20, 135, 223, w - 165};
-    const char *titles[] = {"Device", "MiB", "Volume", "Access"};
-    for (int j = 0; j < 4; j++)
-        ciel_canvas_text(c, x[j], 57, 80, titles[j], t->muted);
-    for (int i = 0; i < count; i++) {
-        ciel_disk_info_t *d = &rows[i].info;
-        int y = TOP + i * ROW;
-        if (i == selected)
-            ciel_canvas_selection(c, (ciel_box_t){12, y, w - 24, ROW});
-        char mib[11];
-        uint64_t capacity = (d->sectors * d->sector_size) >> 20;
-        ciel_u32(mib, capacity > UINT32_MAX ? UINT32_MAX : (unsigned)capacity);
-        uint32_t fg = i == selected ? t->accent_text : t->foreground;
-        ciel_canvas_text(c, x[0] + (d->start ? 14 : 0), y + 5, 98, d->name, fg);
-        ciel_canvas_text(c, x[1], y + 5, 82, mib, fg);
-        ciel_canvas_text(c, x[2], y + 5, x[3] - x[2] - 8, *d->mount ? d->mount : "-", fg);
-        ciel_canvas_text(c, x[3], y + 5, 148, disk_state(&rows[i]), fg);
-    }
+    if (!c->tx && !c->ty)
+        disk_layout(&view, w, h, rows, count, selected, more);
     ciel_disk_info_t *d = current();
-    const char *hint = "F5 refresh  /  Up and Down to select";
-    if (d) {
-        ciel_canvas_icon(c, "disk", 18, 219, 48);
-        ciel_canvas_text(c, 80, 218, 114, d->start ? "Partition" : "Device", t->muted);
-        ciel_canvas_text(c, 188, 218, w - 208, d->name, t->foreground);
-        if (*d->mount) {
-            ciel_canvas_text(c, 80, 239, 100, d->filesystem, t->muted);
-            ciel_canvas_text(c, 188, 239, w - 208, d->identity, t->foreground);
-            ciel_canvas_text(c, 80, 260, w - 98, d->flags & CIEL_DISK_SAVED ?
-                             "Remembered for all users  /  Read-only on boot" : "Detected automatically", t->muted);
-        } else if (rows[selected].free_mib) {
-            char available[11];
-            ciel_u32(available, rows[selected].free_mib);
-            ciel_canvas_text(c, 80, 240, 308, "Largest free span (MiB)", t->muted);
-            ciel_canvas_text(c, 290, 240, 110, available, t->foreground);
-            hint = rows[selected].blank ? "Creation first verifies the entire disk is empty." :
-                   "New volumes use the largest free span.";
-        } else
-            ciel_canvas_text(c, 80, 241, w - 98, d->flags & CIEL_DISK_PROTECTED ?
-                             "Reserved by the system. No changes allowed." :
-                             d->flags & CIEL_DISK_PARTITIONED ? "Select a partition to manage its volume." :
-                             "Mount to inspect a supported filesystem.", t->muted);
-    }
-    int cell = (w - 20) / 4;
-    for (unsigned i = 0; i < buttons; i++)
-        ciel_canvas_button(c, 12 + cell * i, h - 70, cell - 5, 30,
-                           actions[i] == OPEN ? "Open in Files" : labels[actions[i]], false);
-    ciel_canvas_fill(c, 0, h - 30, w, 30, t->background);
-    ciel_canvas_text(c, 12, h - 23, w - 22, message ? message : hint, t->foreground);
-    if (form == DELETE_VOLUME) {
+    const char *hint = message;
+    if (!hint && admin && gap_length && !available)
+        hint = gap_length < 4 ? "A new volume requires at least 4 MiB" :
+               !(d->flags & CIEL_DISK_IDLE) ? "Unmount all partitions on this disk to edit it" :
+               "The four primary partition slots are in use";
+    disk_paint(&view, c, rows, count, selected, admin, hint);
+    if (form == PROPERTIES)
+        disk_properties(c, rows + selected, gap_length);
+    else if (form == DELETE_VOLUME) {
         ciel_dialog_t dialog = deletion();
         ciel_canvas_dialog(c, dialog);
         int x = dialog.box.x + 14, y = dialog.box.y + 36;
@@ -243,7 +249,7 @@ static void request(unsigned action)
                 }
                 mib = mib * 10 + size[i] - '0';
             }
-            if (mib < 4 || mib > rows[selected].free_mib) {
+            if (mib < 4 || mib > (gap_length ?: rows[selected].free_mib)) {
                 message = "Use 4 MiB up to the available space.";
                 return;
             }
@@ -280,16 +286,45 @@ static void activate(unsigned action)
     else if (action == CREATE || action == CIEL_DISK_REMEMBER) {
         form = action;
         ciel_strlcpy(name, form == CREATE ? "DATA" : current()->mount, sizeof(name));
-        ciel_u32(size, rows[selected].free_mib);
+        ciel_u32(size, gap_length ?: rows[selected].free_mib);
         focus(0);
     } else
         request(action);
+}
+
+static void on_action(ciel_widget_view_t *v, unsigned id, void *context)
+{
+    (void)v;
+    (void)context;
+    if (id == CLOSE)
+        closing = true;
+    else if (id == MAP) {
+        if (gap_length)
+            rows[selected].gap_start = gap_length = 0;
+        view_menu[0].checked = view.show_map = !view.show_map;
+    } else if (id == RESCAN) {
+        message = NULL;
+        refresh();
+    } else if (id == PARENT) {
+        while (selected && rows[selected].info.start)
+            move(-1);
+    } else if (id == PROPERTIES)
+        form = PROPERTIES;
+    else
+        activate(id);
 }
 
 static bool handle(ciel_gui_event_t e)
 {
     if (e.type == CIEL_GUI_CLOSE)
         return false;
+    if (!form && count && !ui.popup.count && ui.menu.open < 0 &&
+        e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_F10 && (e.mods & CIEL_MOD_SHIFT)) {
+        context_menu(60, 56 + (selected - view.first) * 22);
+        return true;
+    }
+    if (!form && ciel_widget_event(&ui, &e))
+        return !closing;
     bool key = e.type == CIEL_GUI_KEY;
     bool click = e.type == CIEL_GUI_MOUSE && e.code == CIEL_GUI_MOUSE_LEFT;
     int w = ui.width, h = ui.height;
@@ -298,7 +333,10 @@ static bool handle(ciel_gui_event_t e)
             return false;
         form = 0;
         message = NULL;
-    } else if (w < 508 || h < 358)
+    } else if (form == PROPERTIES) {
+        if (ciel_dialog_event(properties_dialog(w, h), &e) == CIEL_DIALOG_CANCEL)
+            form = 0;
+    } else if (w < MIN_WIDTH || h < MIN_HEIGHT)
         return true;
     else if (form == DELETE_VOLUME) {
         int response = ciel_dialog_event(deletion(), &e);
@@ -322,22 +360,30 @@ static bool handle(ciel_gui_event_t e)
                                  field ? 4 : form == CREATE ? 12 : sizeof(name), &e))
                 message = NULL;
         }
-    } else if ((click && e.x >= w - 104 && e.y < 40) || (key && e.code == CIEL_KEY_F5)) {
+    } else if (key && e.code == CIEL_KEY_F5) {
         message = NULL;
         refresh();
-    } else if (click && e.y >= TOP && e.y < TOP + count * ROW) {
-        selected = (e.y - TOP) / ROW;
-        message = NULL;
+    } else if (e.type == CIEL_GUI_MOUSE && e.y >= CIEL_MENU_HEIGHT &&
+               (click || (e.code & CIEL_GUI_MOUSE_RIGHT))) {
+        unsigned gap = 0, length = 0;
+        int hit = disk_hit(&view, e.x, e.y, &gap, &length);
+        if (hit >= 0 && hit < count) {
+            rows[selected].gap_start = 0;
+            selected = hit;
+            rows[selected].gap_start = gap;
+            gap_length = length;
+            message = NULL;
+            options();
+            if (e.code & CIEL_GUI_MOUSE_RIGHT)
+                context_menu(e.x, e.y);
+        }
     } else if (e.type == CIEL_GUI_MOUSE && e.ch)
         move((int)e.ch > 0 ? -1 : 1);
     else if (key && (e.code == CIEL_KEY_UP || e.code == CIEL_KEY_DOWN))
         move(e.code == CIEL_KEY_UP ? -1 : 1);
-    else {
-        int cell = (w - 20) / 4;
-        for (unsigned i = 0; i < buttons; i++) {
-            int x = e.x - 12 - cell * (int)i;
-            if ((click && x >= 0 && x < cell - 5 && e.y >= h - 70 && e.y < h - 40) ||
-                (key && (e.ch == '1' + i || (!i && e.code == CIEL_KEY_ENTER)))) {
+    else if (key) {
+        for (unsigned i = 0; i < available; i++) {
+            if (e.ch == '1' + i || (!i && e.code == CIEL_KEY_ENTER)) {
                 activate(actions[i]);
                 break;
             }
@@ -351,9 +397,15 @@ int main(int argc, char **argv)
     if (argc > 1)
         return disk_cli(argc, argv);
     persistent = ciel_ioctl(0, CIEL_IOCTL_PROFILE_PERSISTENT, 0) == 1;
-    if (ciel_widget_open(&ui, "Disk Manager", 564, 404) < 0)
+    if (ciel_widget_open(&ui, "Disk Manager", ciel_widget_roomy() ? 708 : 618,
+                         ciel_widget_roomy() ? 492 : 408) < 0)
         return disk_cli(argc, argv);
     ui.on_paint = paint;
+    ui.on_action = on_action;
+    if (ciel_widget_menus(&ui, menus, sizeof(menus) / sizeof(*menus)) < 0)
+        return 1;
+    ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
+    refresh();
     ui.dirty = true;
     ciel_widget_flush(&ui);
     admin = !disk_authorize();
@@ -361,6 +413,8 @@ int main(int argc, char **argv)
     options();
     ciel_gui_event_t e;
     while (ciel_widget_pump(&ui, &e) == 1 && handle(e)) {
+        if (e.type == CIEL_GUI_HOVER)
+            continue;
         options();
         ui.dirty = true;
     }

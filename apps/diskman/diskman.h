@@ -10,7 +10,7 @@ enum { CREATE = CIEL_DISK_FORGET + 1, DELETE_VOLUME };
 
 typedef struct {
     ciel_disk_info_t info;
-    unsigned free_mib, signature;
+    unsigned free_mib, signature, gap_start;
     bool managed, blank;
 } disk_t;
 

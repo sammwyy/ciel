@@ -48,9 +48,9 @@ typedef struct {
     bool blank;
 } layout_t;
 
-static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan)
+static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan, unsigned gap)
 {
-    if (!(disk->flags & CIEL_DISK_IDLE) || disk->sector_size != 512 ||
+    if ((disk->flags & CIEL_DISK_PROTECTED) || disk->sector_size != 512 ||
         disk->disk_sectors < 5 * MIB_SECTORS || disk->disk_sectors > MAX_MIB * MIB_SECTORS ||
         !transfer(disk, 0, mbr, 1, false))
         return false;
@@ -82,7 +82,7 @@ static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan)
     unsigned run = 0;
     for (unsigned i = 1; i < end && plan->count < 4; i++) {
         run = used[i] ? 0 : run + 1;
-        if (run >= 4 && run > plan->length) {
+        if (run >= 4 && run > plan->length && (!gap || i + 1 - run == gap)) {
             plan->length = run;
             plan->start = i + 1 - run;
         }
@@ -96,11 +96,11 @@ int disk_list(unsigned index, disk_t *disk, bool authorized)
     int r = ciel_ioctl(0, CIEL_IOCTL_DISK_LIST, (uintptr_t)&disk->info);
     uint8_t mbr[512];
     layout_t plan = {0};
-    if (r == 1 && authorized && inspect(&disk->info, mbr, &plan)) {
+    if (r == 1 && authorized && inspect(&disk->info, mbr, &plan, 0)) {
         disk->signature = checksum(mbr);
-        disk->blank = plan.blank;
+        disk->blank = plan.blank && (disk->info.flags & CIEL_DISK_IDLE);
         disk->managed = !plan.blank;
-        if (!disk->info.start)
+        if (!disk->info.start && (disk->info.flags & CIEL_DISK_IDLE))
             disk->free_mib = plan.length;
     }
     return r;
@@ -177,7 +177,8 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, unsign
     }
     uint8_t mbr[512];
     layout_t plan = {0};
-    if (!inspect(disk, mbr, &plan) || checksum(mbr) != target->signature)
+    if (!(disk->flags & CIEL_DISK_IDLE) || !inspect(disk, mbr, &plan, target->gap_start) ||
+        checksum(mbr) != target->signature)
         return CIEL_ERR_BUSY;
     if (action == CREATE) {
         if (disk->start || size < 4 || size > plan.length || !name || !*name ||
