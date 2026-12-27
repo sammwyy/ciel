@@ -178,6 +178,26 @@ void *pmm_alloc_contig(size_t frames)
     return result; /* NULL: out of physical memory */
 }
 
+bool pmm_extend_contig(void *base, size_t current, size_t additional)
+{
+    uintptr_t addr = (uintptr_t)base;
+    size_t first = addr / PAGE_SIZE;
+    if (!addr || addr % PAGE_SIZE || !current || current > MAX_FRAMES - first ||
+        additional > MAX_FRAMES - first - current)
+        return false;
+    size_t start = first + current;
+    bool saved = spin_lock_irqsave(&pmm_lock);
+    for (size_t i = start; i < start + additional; i++)
+        if (frame_used(i)) {
+            spin_unlock_irqrestore(&pmm_lock, saved);
+            return false;
+        }
+    for (size_t i = start; i < start + additional; i++)
+        frame_mark_used(i);
+    spin_unlock_irqrestore(&pmm_lock, saved);
+    return true;
+}
+
 void pmm_free_frame(void *frame)
 {
     pmm_free_contig(frame, 1);

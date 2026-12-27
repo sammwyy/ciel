@@ -35,8 +35,14 @@ int main(void)
             target[count++] = modes.modes[i];
     if (!count || original.width == 640)
         return 3;
+    ciel_system_info_t before, after;
+    if (ciel_sysinfo(&before))
+        return 6;
     for (unsigned i = 0; i < count; i++)
         if (apply(target[i]) || !current(target[i]))
             return 4;
+    unsigned released = (original.width * original.height - 640 * 480) / 256;
+    if (ciel_sysinfo(&after) || after.memory_free_kib + 64 < before.memory_free_kib + released)
+        return 7;
     return apply(original) || !current(original) ? 5 : 0;
 }

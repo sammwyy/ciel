@@ -10,7 +10,6 @@
 
 #include <ciel/gfx/graphics.h>
 #include <ciel/core/bus.h>
-#include <ciel/mm/heap.h>
 #include <ciel/mm/memory.h>
 #include <arch/io.h>
 #include <ciel/kernel.h>
@@ -21,7 +20,7 @@
 
 static fb_info_t fb;
 static const boot_info_t *firmware;
-static size_t back_capacity;
+static size_t back_pages;
 static const display_driver_t *adapter;
 static rect_t    clip_stack[CLIP_STACK_DEPTH];
 static int       clip_depth;
@@ -88,7 +87,8 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     }
 
     size_t bytes = (size_t)width * (size_t)height * 4;
-    uint32_t *back = kmalloc(bytes);
+    size_t pages = ALIGN_UP(bytes, PAGE_SIZE) / PAGE_SIZE;
+    uint32_t *back = pmm_alloc_contig(pages);
     if (!back) {
         klog("[gfx ] out of memory for the %dx%d back buffer\n", width, height);
         return false;
@@ -96,12 +96,12 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     unsigned pitch = display ? display->pitch : 0;
     if (!display && !adapter->set_mode(width, height, 32, &pitch)) {
         adapter->disable();
-        kfree(back);
+        pmm_free_contig(back, pages);
         return false;
     }
     if (display && (!native || address != display->address))
         adapter = NULL;
-    back_capacity = bytes;
+    back_pages = pages;
     fb.phys   = display ? (uintptr_t)display->address : address;
     fb.width  = width;
     fb.height = height;
@@ -128,7 +128,8 @@ static bool usable(ciel_display_mode_t m)
         (m.width > firmware->preferred_width || m.height > firmware->preferred_height))
         return false;
     size_t bytes = (size_t)m.width * m.height * 4;
-    return (bytes <= back_capacity || pmm_free_bytes() >= bytes + 2 * 1024 * 1024) &&
+    return (bytes <= back_pages * PAGE_SIZE ||
+            pmm_free_bytes() >= bytes - back_pages * PAGE_SIZE + 2 * 1024 * 1024) &&
            adapter->supports(m.width, m.height, m.bpp);
 }
 
@@ -172,15 +173,23 @@ bool gfx_resize(ciel_display_mode_t mode)
         return false;
     int width = mode.width, height = mode.height;
     size_t bytes = (size_t)width * height * 4;
-    /* Keep the working framebuffer until the device confirms its new
-     * pitch. Smaller modes and color changes need no second allocation. */
-    uint32_t *back = bytes <= back_capacity ? fb.back : kmalloc(bytes);
-    if (!back)
-        return false;
+    /* Retain the active buffer through mode validation. Prefer growing
+     * into the pages returned by a previous switch to a smaller mode. */
+    size_t pages = ALIGN_UP(bytes, PAGE_SIZE) / PAGE_SIZE;
+    uint32_t *back = fb.back;
+    if (pages > back_pages && !pmm_extend_contig(back, back_pages, pages - back_pages)) {
+        if (pmm_free_bytes() < bytes + 2 * 1024 * 1024)
+            return false;
+        back = pmm_alloc_contig(pages);
+        if (!back)
+            return false;
+    }
     unsigned pitch;
     if (!adapter->set_mode(width, height, mode.bpp, &pitch)) {
         if (back != fb.back)
-            kfree(back);
+            pmm_free_contig(back, pages);
+        else if (pages > back_pages)
+            pmm_free_contig((uint8_t *)back + back_pages * PAGE_SIZE, pages - back_pages);
         if (adapter->set_mode(fb.width, fb.height, fb.bpp, &pitch)) {
             fb.pitch = pitch;
             gfx_mark_all_dirty();
@@ -189,10 +198,11 @@ bool gfx_resize(ciel_display_mode_t mode)
             klog("[gfx ] failed to restore prior mode\n");
         return false;
     }
-    if (back != fb.back) {
-        kfree(fb.back);
-        back_capacity = bytes;
-    }
+    if (back != fb.back)
+        pmm_free_contig(fb.back, back_pages);
+    else if (pages < back_pages)
+        pmm_free_contig((uint8_t *)back + pages * PAGE_SIZE, back_pages - pages);
+    back_pages = pages;
     fb.width = width;
     fb.height = height;
     fb.pitch = pitch;

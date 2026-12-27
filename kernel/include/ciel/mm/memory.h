@@ -10,6 +10,8 @@
 void  pmm_init(const boot_info_t *info);
 void *pmm_alloc_frame(void);
 void *pmm_alloc_contig(size_t frames);
+/* Grow an owned run only if all adjacent frames are free. */
+bool  pmm_extend_contig(void *base, size_t current, size_t additional);
 void  pmm_free_frame(void *frame);
 void  pmm_free_contig(void *base, size_t frames);
 void  pmm_reserve_range(uintptr_t base, size_t length);

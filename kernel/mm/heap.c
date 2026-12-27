@@ -16,7 +16,8 @@
 
 #define HEAP_MAGIC      0x4E4F5641u /* "CIEL" */
 #define HEAP_ALIGN      8u
-#define ARENA_MIN_PAGES 64u         /* 256 KiB minimum growth increment */
+#define BOOT_PAGES      64u
+#define GROWTH_PAGES    16u
 
 typedef struct block {
     uint32_t      magic;
@@ -47,21 +48,16 @@ static arena_t *arena_create(size_t min_payload)
 {
     size_t need  = min_payload + block_overhead + ALIGN_UP(sizeof(arena_t), HEAP_ALIGN);
     size_t pages = ALIGN_UP(need, PAGE_SIZE) / PAGE_SIZE;
-    if (pages < ARENA_MIN_PAGES)
-        pages = ARENA_MIN_PAGES;
-
-    void *mem = pmm_alloc_contig(pages);
-    if (!mem && pages > ARENA_MIN_PAGES) {
-        return NULL; /* a huge request that physical memory cannot satisfy */
-    }
-    while (!mem && pages > 16) {
-        pages /= 2;
-        if (pages * PAGE_SIZE < need)
+    /* Keep boot metadata together. Later, a few cached sectors should not
+     * pin a quarter MiB after a transient client releases its tiles. */
+    size_t minimum = pages;
+    pages = MAX(pages, arenas ? GROWTH_PAGES : BOOT_PAGES);
+    void *mem;
+    while (!(mem = pmm_alloc_contig(pages))) {
+        if (pages == minimum)
             return NULL;
-        mem = pmm_alloc_contig(pages);
+        pages = MAX(pages / 2, minimum);
     }
-    if (!mem)
-        return NULL;
 
     arena_t *arena = (arena_t *)mem;
     arena->pages   = pages;
@@ -89,7 +85,7 @@ void heap_init(void)
         panic("heap: unable to reserve the initial arena");
 }
 
-static void *carve(block_t *b, size_t size)
+static void split_tail(block_t *b, size_t size)
 {
     /* Split the tail off when the remainder can hold a usable block. */
     if (b->size >= size + block_overhead + HEAP_ALIGN * 4) {
@@ -105,6 +101,11 @@ static void *carve(block_t *b, size_t size)
         b->size = size;
         stat_total -= block_overhead;
     }
+}
+
+static void *carve(block_t *b, size_t size)
+{
+    split_tail(b, size);
     b->free = false;
     stat_used += b->size;
     stat_allocs++;
@@ -116,6 +117,9 @@ static void *carve(block_t *b, size_t size)
 
 static void *kmalloc_locked(size_t size)
 {
+    /* Leave room for both headers and the final page rounding. */
+    if (size > SIZE_MAX - 2 * PAGE_SIZE)
+        return NULL;
     if (size == 0)
         size = 1;
     size = ALIGN_UP(size, HEAP_ALIGN);
@@ -215,6 +219,8 @@ void *krealloc(void *ptr, size_t size)
         kfree(ptr);
         return NULL;
     }
+    if (size > SIZE_MAX - 2 * PAGE_SIZE)
+        return NULL;
 
     bool saved = spin_lock_irqsave(&heap_lock);
 
@@ -239,6 +245,7 @@ void *krealloc(void *ptr, size_t size)
             n->next->prev = b;
         n->magic = 0;
         stat_total += block_overhead;
+        split_tail(b, want);
         stat_used += b->size;
         spin_unlock_irqrestore(&heap_lock, saved);
         return ptr;

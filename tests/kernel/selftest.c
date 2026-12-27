@@ -53,6 +53,18 @@ static void check_str(const char *actual, const char *expected,
 
 static void test_heap(void)
 {
+    uint8_t *run = pmm_alloc_contig(4);
+    check(run != NULL, "reserve a contiguous run");
+    if (run) {
+        pmm_free_contig(run + PAGE_SIZE, 2);
+        uint64_t free_before = pmm_free_bytes();
+        check(!pmm_extend_contig(run, 1, 3) && pmm_free_bytes() == free_before,
+              "blocked extension leaves free pages untouched");
+        check(pmm_extend_contig(run, 1, 2) && pmm_free_bytes() + 2 * PAGE_SIZE == free_before,
+              "reclaim a contiguous suffix in place");
+        pmm_free_contig(run, 4);
+    }
+
     /* Allocate, write and free a range of sizes; the pattern check catches
      * blocks that overlap. */
     void  *blocks[64];
@@ -89,10 +101,18 @@ static void test_heap(void)
     }
 
     /* krealloc must preserve contents. */
+    heap_stats_t before, after;
+    heap_get_stats(&before);
     char *s = kmalloc(16);
     strcpy(s, "preserved");
     s = krealloc(s, 4096);
     check(s && strcmp(s, "preserved") == 0, "krealloc keeps the contents");
+    heap_get_stats(&after);
+    check(after.heap_used - before.heap_used < 2 * PAGE_SIZE,
+          "in-place growth returns the unused tail to the heap");
+    check(!krealloc(s, SIZE_MAX) && s && strcmp(s, "preserved") == 0,
+          "overflowing growth leaves the original allocation intact");
+    check(!kmalloc(SIZE_MAX - PAGE_SIZE / 2), "arena rounding cannot wrap");
     kfree(s);
 }
 
