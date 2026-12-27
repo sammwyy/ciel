@@ -38,6 +38,13 @@ void idt_init(void);
 void idt_load_shared(void); /* lidt the existing table - for an AP core */
 void irq_install(int irq, irq_handler_t handler);
 void irq_uninstall(int irq);
+/* Boot-lifetime PCI listeners must check and acknowledge their own device. */
+typedef struct irq_listener {
+    void (*ack)(void *context);
+    void *context;
+    struct irq_listener *next;
+} irq_listener_t;
+bool irq_listen(unsigned irq, irq_listener_t *listener);
 
 /* Programmable interrupt controller */
 void pic_remap(int master_offset, int slave_offset);

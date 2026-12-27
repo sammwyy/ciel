@@ -467,6 +467,11 @@ static void fallback(void)
     gfx_mark_all_dirty();
 }
 
+bool gfx_uploading(void)
+{
+    return scanout && scanout->uploading && scanout->uploading();
+}
+
 void gfx_poll(void)
 {
     if (scanout && scanout->poll && !scanout->poll()) {

@@ -27,6 +27,7 @@ typedef struct PACKED {
 static idt_entry_t   idt[IDT_ENTRIES];
 static idt_ptr_t     idt_ptr;
 static irq_handler_t irq_handlers[16];
+static irq_listener_t *listeners[16];
 
 /* Stubs from isr.S */
 extern void isr0(void);  extern void isr1(void);  extern void isr2(void);
@@ -132,8 +133,27 @@ void irq_uninstall(int irq)
         return;
     bool saved = irq_save();
     irq_handlers[irq] = NULL;
-    pic_mask_irq(irq);
+    if (!listeners[irq])
+        pic_mask_irq(irq);
     irq_restore(saved);
+}
+
+bool irq_listen(unsigned irq, irq_listener_t *listener)
+{
+    if (irq < 3 || irq >= 16 || !listener || !listener->ack)
+        return false;
+    bool saved = irq_save();
+    for (unsigned i = 0; i < ARRAY_SIZE(listeners); i++)
+        for (irq_listener_t *it = listeners[i]; it; it = it->next)
+            if (it == listener) {
+                irq_restore(saved);
+                return i == irq;
+            }
+    listener->next = listeners[irq];
+    listeners[irq] = listener;
+    pic_unmask_irq(irq);
+    irq_restore(saved);
+    return true;
 }
 
 /* Called from isr_common with a pointer to the saved register frame. */
@@ -193,6 +213,8 @@ regs_t *isr_dispatch(regs_t *regs)
         }
         if (irq_handlers[irq])
             irq_handlers[irq](regs);
+        for (irq_listener_t *it = listeners[irq]; it; it = it->next)
+            it->ack(it->context);
         pic_send_eoi(irq);
         if (irq == 0) {
             process_on_tick(regs);

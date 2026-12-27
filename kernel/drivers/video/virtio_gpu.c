@@ -1,19 +1,19 @@
 /* Modern PCI VirtIO GPU on virtio-vga. The VGA BAR remains usable after
- * reset; only the compositor's contiguous back buffer is shared with DMA. */
+ * reset. Small 2D updates can use a separate, bounded DMA staging area. */
 #include "virtio_gpu.h"
 #include <arch/platform.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/dma.h>
 
 enum {
-    CAP_COMMON = 1, CAP_NOTIFY = 2, ACK = 1, DRIVER = 2, DRIVER_OK = 4, FEATURES_OK = 8,
+    CAP_COMMON = 1, CAP_NOTIFY = 2, CAP_ISR = 3, ACK = 1, DRIVER = 2, DRIVER_OK = 4, FEATURES_OK = 8,
     CREATE_2D = 0x101, SET_SCANOUT = 0x103, FLUSH = 0x104, TRANSFER = 0x105,
     ATTACH = 0x106, UPDATE_CURSOR = 0x300, MOVE_CURSOR = 0x301, OK_NODATA = 0x1100,
     CTX_CREATE = 0x200, CTX_ATTACH = 0x202, CREATE_3D = 0x204, SUBMIT_3D = 0x207,
     VIRGL = 1, CONTEXT = 1, SCRATCH = 3, COPY_REGION = (13 << 16) | 17,
     BLIT = (21 << 16) | 16, MASK_RGBA = 15,
     BGRA = 1, BGRX = 2, SCREEN = 1, CURSOR = 2, SIDE = 64,
-    NEXT = 1, WRITE = 2, QUEUE_SIZE = 16, SPINS = 2000000
+    NEXT = 1, WRITE = 2, QUEUE_SIZE = 16, SPINS = 2000000, FENCE = 1
 };
 
 typedef struct {
@@ -35,6 +35,8 @@ typedef struct {
     uint64_t fence;
     uint32_t context, padding;
 } header_t;
+
+typedef struct { header_t header; rect_t r; uint32_t id, padding; } flush_t;
 
 /* Eight independent descriptor pairs per queue, all in one DMA page. */
 typedef struct {
@@ -64,7 +66,12 @@ _Static_assert(sizeof(ring_t) % 16 == 0 && 2 * sizeof(ring_t) <= PAGE_SIZE, "que
 static volatile common_t *common;
 static volatile uint8_t *notifications;
 static uint32_t notify_length, multiplier;
-static dma_buffer_t rings, sprite;
+static dma_buffer_t rings, sprite, staging;
+static flush_t deferred;
+static uint32_t gpu_staged, fence_id;
+static volatile uint32_t gpu_irqs;
+static volatile uint8_t *isr;
+static bool interruptible;
 static queue_t control, pointer;
 static uint32_t gpu_frames, gpu_pixels, gpu_cursor_moves;
 static uint32_t virgl_copies, virgl_scales;
@@ -74,29 +81,40 @@ static bool queue_failed;
 static int cursor_x, cursor_y;
 static bool cursor_ready, cursor_moved;
 
+static void gpu_irq(void *context)
+{
+    UNUSED(context);
+    /* Reading the ISR deasserts INTx. Only the BSP loop owns the rings. */
+    if (isr && (*isr & 1))
+        gpu_irqs++;
+}
+
 static bool capabilities(const pci_device_t *p)
 {
     uint8_t bus = p->bus, slot = p->slot, fn = p->func;
     unsigned cap = pci_config_read8(bus, slot, fn, 0x34);
     common = NULL;
     notifications = NULL;
+    isr = NULL;
     for (unsigned n = 0; n < 48 && cap >= 0x40 && !(cap & 3); n++) {
         uint32_t head = pci_config_read32(bus, slot, fn, cap);
         unsigned type = head >> 24, size = (head >> 16) & 255;
-        if ((head & 255) == 9 && (type == CAP_COMMON || type == CAP_NOTIFY)) {
-            if (size < (type == CAP_COMMON ? 16u : 20u) || size > 256 - cap)
+        if ((head & 255) == 9 && (type == CAP_COMMON || type == CAP_NOTIFY || type == CAP_ISR)) {
+            if (size < (type == CAP_NOTIFY ? 20u : 16u) || size > 256 - cap)
                 return false;
             unsigned bar = pci_config_read8(bus, slot, fn, cap + 4);
             uint32_t off = pci_config_read32(bus, slot, fn, cap + 8);
             uint32_t len = pci_config_read32(bus, slot, fn, cap + 12);
             if (bar == 0 || (off & 3) || off > 65536 || len > 65536 - off ||
-                len < (type == CAP_COMMON ? sizeof(common_t) : 2u))
+                len < (type == CAP_COMMON ? sizeof(common_t) : type == CAP_ISR ? 1u : 2u))
                 return false;
             volatile uint8_t *base = pci_mmio(p, bar, off + len);
             if (!base)
                 return false;
             if (type == CAP_COMMON)
                 common = (volatile common_t *)(base + off);
+            else if (type == CAP_ISR)
+                isr = base + off;
             else {
                 notifications = base + off;
                 notify_length = len;
@@ -130,6 +148,8 @@ static void stop(void)
     gpu.snapshot = NULL;
     gpu.scale = NULL;
     copied = scaled = (rect_t){0};
+    deferred.id = 0;
+    dma_free(&staging);
     dma_free(&sprite);
     dma_free(&rings);
 }
@@ -178,6 +198,11 @@ static bool reap(queue_t *q, bool wait)
             if (q == &control ? len != sizeof(header_t) ||
                 r->slot[id / 2].response.type != OK_NODATA : len != 0)
                 goto failed;
+            if (q == &control && (r->slot[id / 2].request[1] & FENCE)) {
+                const header_t *reply = &r->slot[id / 2].response;
+                if (!(reply->flags & FENCE) || reply->fence != r->slot[id / 2].request[2])
+                    goto failed;
+            }
             continue;
         }
         if (!wait && (uint32_t)timer_ticks() - q->started < 250)
@@ -228,9 +253,27 @@ static bool submit(queue_t *q, const void *request, size_t bytes)
     return stage(q, request, bytes) && kick(q, true);
 }
 
+static bool finish_upload(bool wait)
+{
+    if (!reap(&control, wait))
+        return false;
+    if (!deferred.id || control.pending)
+        return true;
+    control.ring->avail.flags = 1;
+    if (!stage(&control, &deferred, sizeof(deferred)) || !kick(&control, false))
+        return false;
+    deferred.id = 0;
+    return true;
+}
+
 static bool poll(void)
 {
-    return !rings.virt || (reap(&control, false) && reap(&pointer, false));
+    return !rings.virt || (finish_upload(false) && reap(&pointer, false));
+}
+
+static bool uploading(void)
+{
+    return deferred.id != 0;
 }
 
 /* Use native texture coordinates for both resources. Y_0_TOP would flip
@@ -253,11 +296,16 @@ static bool resource(unsigned id, unsigned format, unsigned w, unsigned h,
     struct {
         header_t header;
         uint32_t id, count;
-        uint64_t address;
-        uint32_t length, padding;
-    } attach = { {.type = ATTACH}, id, 1, (uintptr_t)pixels, w * h * 4, 0 };
+        struct { uint64_t address; uint32_t length, padding; } entry[2];
+    } attach = { {.type = ATTACH}, id, 1, {{(uintptr_t)pixels, w * h * 4, 0}} };
+    if (id == SCREEN && staging.virt) {
+        attach.count++;
+        attach.entry[1].address = staging.phys;
+        attach.entry[1].length = staging.size;
+    }
     bool created = virgl ? texture(id, w, h) : submit(&control, &create, sizeof(create));
-    return created && submit(&control, &attach, sizeof(attach));
+    return created && submit(&control, &attach, sizeof(attach) -
+                             (2 - attach.count) * sizeof(attach.entry[0]));
 }
 
 static bool transfer(unsigned id, rect_t area, unsigned width)
@@ -368,6 +416,11 @@ static bool start(const fb_info_t *fb)
         return false;
     cursor_ready = setup_queue(&pointer, 1);
     common->status = ACK | DRIVER | FEATURES_OK | DRIVER_OK;
+    if (!(features & VIRGL) && interruptible && pmm_free_bytes() >= 6 * 1024 * 1024 &&
+        dma_alloc(&staging, 256 * 1024)) {
+        dma_zero(&staging);
+        klog("[vgpu] fenced 2D staging enabled (256 KiB)\n");
+    }
     rect_t full = rect_make(0, 0, fb->width, fb->height);
     struct { header_t header; rect_t r; uint32_t output, id; } set =
         { {.type = SET_SCANOUT}, full, 0, SCREEN };
@@ -390,6 +443,8 @@ static bool cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
         return false;
     bool first = !sprite.virt;
     if (first) {
+        if (!finish_upload(true))
+            goto failed;
         if (!dma_alloc(&sprite, SIDE * SIDE * 4))
             goto failed;
         dma_zero(&sprite);
@@ -421,9 +476,29 @@ failed:
     return false;
 }
 
+/* The host advances by the full resource stride even on a narrow update.
+ * Use the second scatter/gather entry only for short, dense damage. */
+static bool upload_async(const fb_info_t *fb, flush_t flush)
+{
+    rect_t r = flush.r;
+    unsigned stride = fb->width * sizeof(uint32_t);
+    unsigned offset = fb->height * stride;
+    for (int y = 0; y < r.h; y++)
+        memcpy((uint8_t *)staging.virt + y * stride,
+               fb->back + (r.y + y) * fb->width + r.x, r.w * sizeof(uint32_t));
+    struct { header_t header; rect_t r; uint64_t offset; uint32_t id, padding; } cmd =
+        { {.type = TRANSFER, .flags = FENCE, .fence = ++fence_id}, r, offset, SCREEN, 0 };
+    if (!stage(&control, &cmd, sizeof(cmd)))
+        return false;
+    control.ring->avail.flags = 0;
+    deferred = flush;
+    gpu_staged++;
+    return kick(&control, false);
+}
+
 static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
 {
-    if (!rings.virt && !start(fb))
+    if ((!rings.virt && !start(fb)) || !finish_upload(true))
         return false;
     /* Expose the finished frame once, not a succession of partial strips. */
     rect_t r = areas[0];
@@ -433,11 +508,17 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
         pixels += b.w * b.h;
         r = cover(r, b);
     }
-    struct { header_t header; rect_t r; uint32_t id, padding; } flush =
+    flush_t flush =
         { {.type = FLUSH}, copied.w ? cover(r, copied) : r, SCREEN, 0 };
     copied = (rect_t){0};
     /* Do not upload the space between an isolated clock and a window. */
-    if (scaled.w) {
+    bool async = staging.virt && r.h * fb->width * sizeof(uint32_t) <= staging.size &&
+                 (unsigned)(r.w * r.h) <= pixels + pixels / 4;
+    if (async) {
+        if (!upload_async(fb, flush))
+            return false;
+        pixels = r.w * r.h;
+    } else if (scaled.w) {
         pixels = 0;
         for (size_t i = 0; i < count; i++) {
             rect_t parts[4];
@@ -458,10 +539,9 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
             return false;
         pixels = r.w * r.h;
     }
-    /* Retire every DMA read before recycling fb->back. Only the host
-     * resource notification can overlap composition of the next frame. */
-    if (!kick(&control, true) || !stage(&control, &flush, sizeof(flush)) ||
-        !kick(&control, false))
+    /* Direct DMA still owns the compositor buffer until the queue retires. */
+    if (!async && (!kick(&control, true) || !stage(&control, &flush, sizeof(flush)) ||
+                   !kick(&control, false)))
         return false;
     gpu_frames++;
     gpu_pixels += pixels;
@@ -471,6 +551,12 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
 
 const display_scanout_t *virtio_gpu_probe(const pci_device_t *pci)
 {
-    gpu = (display_scanout_t){.present = present, .cursor = cursor, .stop = stop, .poll = poll};
-    return capabilities(pci) && pci_enable_bus_master(pci) ? &gpu : NULL;
+    static irq_listener_t listener = {.ack = gpu_irq};
+    gpu = (display_scanout_t){.present = present, .cursor = cursor, .stop = stop,
+                              .poll = poll, .uploading = uploading};
+    if (!capabilities(pci) || !pci_enable_bus_master(pci))
+        return NULL;
+    interruptible = isr && pci->irq_pin && !(pci->command & (1u << 10)) &&
+                    irq_listen(pci->irq_line, &listener);
+    return &gpu;
 }

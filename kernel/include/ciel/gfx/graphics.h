@@ -53,6 +53,7 @@ typedef bool (*display_cursor_fn)(int x, int y, cursor_pixel_fn pixel, unsigned 
 typedef struct {
     bool (*present)(const fb_info_t *fb, const rect_t *areas, size_t count);
     bool (*poll)(void);
+    bool (*uploading)(void);
     bool (*copy)(rect_t dst, rect_t src);
     bool (*snapshot)(rect_t src);
     bool (*scale)(rect_t dst, rect_t src, rect_t keep);
@@ -89,6 +90,7 @@ int              gfx_height(void);
 /* Presentation */
 uint32_t gfx_present(void);
 void gfx_poll(void);
+bool gfx_uploading(void);
 void gfx_stop_scanout(void);
 bool gfx_cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h);
 void gfx_enable_wc(void);

@@ -41,7 +41,7 @@ static uint32_t idle_ticks;
 
 static uint64_t idle_deadline(uint64_t now, kernel_ui_tick_t tick)
 {
-    if (audio_needs_poll() || fs_io_pending() || async_active())
+    if (audio_needs_poll() || fs_io_pending() || async_active() || gfx_uploading())
         return 0;
     /* USB HID uses polled interrupt endpoints, unlike IRQ-driven PS/2. */
     uint64_t next = now + (usb_has_input() ? 4 : 16);
@@ -68,7 +68,7 @@ void kernel_loop_run(kernel_ui_tick_t ui_tick, void *context)
     for (;;) {
         if (kernel_loop_step(ui_tick, context))
             return;
-        if (!audio_needs_poll() && !fs_io_pending() &&
+        if (!gfx_uploading() && !audio_needs_poll() && !fs_io_pending() &&
             (ui_tick != desktop_step || desktop_next_wakeup() > timer_ticks() + 4))
             process_prefetch_text();
         uint64_t now = timer_ticks();
