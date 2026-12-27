@@ -337,6 +337,11 @@ void ciel_widget_value(ciel_widget_view_t *v, unsigned index, unsigned value, un
     invalidate_node(v, index);
 }
 
+int ciel_widget_request_frame(ciel_widget_view_t *view)
+{
+    return view ? ciel_ioctl(0, CIEL_IOCTL_REQUEST_FRAME, view->handle) : -1;
+}
+
 int ciel_widget_flush(ciel_widget_view_t *view)
 {
     if (!view || view->handle < 1)

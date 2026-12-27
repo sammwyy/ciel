@@ -86,6 +86,9 @@ void sys_ioctl(regs_t *frame)
                                   COLOR_DESKTOP_TOP, COLOR_DESKTOP_BOTTOM);
         frame->eax = 0;
         return;
+    case CIEL_IOCTL_REQUEST_FRAME:
+        frame->eax = desktop_request_frame(process_current_pid(), frame->edx);
+        return;
     case CIEL_IOCTL_FRAME_STATS:
         frame->eax = copy_to_user(frame->edx, &frame_stats, sizeof(frame_stats)) ? 0 : -1;
         return;

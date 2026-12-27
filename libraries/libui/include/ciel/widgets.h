@@ -105,6 +105,8 @@ void ciel_widget_list_items(ciel_widget_view_t *view, unsigned index,
                              const char *const *items, unsigned count,
                              unsigned selected);
 int ciel_widget_flush(ciel_widget_view_t *view);
+/* Request one CIEL_GUI_FRAME event without replacing the window timer. */
+int ciel_widget_request_frame(ciel_widget_view_t *view);
 /* Coordinates are relative to the client. Invalidations coalesce until flush. */
 void ciel_widget_invalidate(ciel_widget_view_t *view, int x, int y, int width, int height);
 void ciel_widget_value(ciel_widget_view_t *view, unsigned index, unsigned value, unsigned maximum);

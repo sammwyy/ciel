@@ -24,7 +24,7 @@ typedef struct {
     uint32_t pixel_width, pixel_height;
     tile_surface_t *surface, *previous;
     uint32_t surface_width, surface_height;
-    bool surface_updating;
+    bool surface_updating, frame_requested;
     uint32_t paint_start;
     uint32_t timer_interval;
     unsigned hover_height;
@@ -93,6 +93,33 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
     client->events[client->tail] = event;
     client->tail = next;
     process_gui_wake(client->pid);
+}
+
+int desktop_request_frame(uint32_t pid, int handle)
+{
+    gui_client_t *client = client_for(pid);
+    if (handle != 1 || !client || !client->window)
+        return -1;
+    client->frame_requested = true;
+    return 0;
+}
+
+void desktop_frame_tick(uint32_t now)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(clients); i++) {
+        gui_client_t *c = clients[i];
+        if (!c || !c->frame_requested || !c->window || c->window->minimized ||
+            (c->tail + 1) % GUI_QUEUE == c->head)
+            continue;
+        c->frame_requested = false;
+        unsigned j = c->head;
+        while (j != c->tail && c->events[j].type != CIEL_GUI_FRAME)
+            j = (j + 1) % GUI_QUEUE;
+        if (j != c->tail)
+            c->events[j].code = now;
+        else
+            enqueue(c, (ciel_gui_event_t){.type = CIEL_GUI_FRAME, .code = now});
+    }
 }
 
 int desktop_user_window_hover(uint32_t pid, int handle, unsigned height)

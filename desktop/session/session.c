@@ -8,8 +8,8 @@
 #include <ciel/user_window.h>
 #include <ciel/window_manager.h>
 
-static uint64_t next_frame;
-static bool pending_full, pending_paint, pending_move;
+static uint64_t next_frame, next_tick;
+static bool pending_paint, pending_move;
 
 void desktop_start(void)
 {
@@ -19,8 +19,8 @@ void desktop_start(void)
     shell_build_desktop();
     mouse_set_bounds(gfx_width(), gfx_height());
     compositor_present(true, true);
-    next_frame = timer_ticks();
-    pending_full = pending_paint = pending_move = false;
+    next_tick = next_frame = timer_ticks();
+    pending_paint = pending_move = false;
 }
 
 bool desktop_step(void *context)
@@ -41,11 +41,18 @@ bool desktop_step(void *context)
         wm_flush_drag();
         pending_paint |= wm_any_dirty();
     }
-    pending_full |= wm_take_full_redraw();
-    if (pending_paint || pending_move || pending_full) {
-        next_frame = now + FRAME_MS;
-        compositor_present(pending_paint, pending_full);
-        pending_full = pending_paint = pending_move = false;
+    bool full = wm_take_full_redraw();
+    bool present = pending_paint || pending_move || full;
+    /* A tick requests work for the next frame. Idle ticks do not throttle
+     * the first input after an idle period or trigger framebuffer writes. */
+    if (present || now >= next_tick) {
+        next_tick = now + FRAME_MS;
+        desktop_frame_tick(now);
+    }
+    if (present) {
+        next_frame = next_tick;
+        compositor_present(pending_paint, full);
+        pending_paint = pending_move = false;
     }
     return false;
 }

@@ -6,6 +6,8 @@
 
 /* Trusted compositor service. Handles are scoped to the caller's PID. */
 void desktop_user_window_init(void);
+int desktop_request_frame(uint32_t pid, int handle);
+void desktop_frame_tick(uint32_t now);
 bool desktop_available(void);
 bool desktop_activate(uint32_t pid);
 void desktop_handlers_changed(void);

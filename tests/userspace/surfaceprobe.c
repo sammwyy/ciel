@@ -59,6 +59,14 @@ static int widgets(void)
     ciel_widget_value(&ui, progress, 101, 100);
     int ok = ciel_widget_event(&ui, &tab) && ui.focused == check &&
              ui.nodes[progress].value == 100 && !ciel_widget_flush(&ui);
+    if (ciel_gui_timer(ui.handle, 80) || ciel_widget_request_frame(&ui) ||
+        ciel_widget_request_frame(&ui))
+        return 0;
+    unsigned frames = 0;
+    ciel_gui_event_t event;
+    while (ciel_gui_event(ui.handle, &event) == 1 && event.type != CIEL_GUI_TIMER)
+        frames += event.type == CIEL_GUI_FRAME;
+    ok &= frames == 1;
     ciel_widget_close(&ui);
     return ok;
 }
