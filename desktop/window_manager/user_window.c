@@ -182,6 +182,9 @@ static void user_draw(window_t *window, rect_t area)
             tiles_preview(client->previous ? client->previous : client->surface,
                           area, clip, gfx_info());
             gfx_mark_dirty(clip.x, clip.y, clip.w, clip.h);
+            if (wm_resize_preview(window) && window == wm_top() &&
+                !client->previous && !client->preview)
+                gfx_preview_hint(area, RESIZE_GRIP);
             return;
         }
         if (client->previous || area.w > (int)client->surface_width ||
@@ -609,6 +612,8 @@ int desktop_user_window_resize(uint32_t pid, int handle, unsigned width, unsigne
 static void publish(gui_client_t *client)
 {
     window_t *w = client->window;
+    if (wm_resize_preview(w))
+        gfx_end_preview();
     rect_t area = wm_client_rect(w);
     bool full = w->awaiting_frame || client->previous || client->preview;
     if (client->surface_width == (unsigned)area.w && client->surface_height == (unsigned)area.h)

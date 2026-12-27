@@ -177,13 +177,18 @@ void wm_expose_rect(rect_t r)
     wm_expose(r);
 }
 
+bool wm_clean_top(const window_t *win)
+{
+    return win == top_window && !win->needs_redraw && !win->minimized &&
+           !win->awaiting_frame && !full_redraw && !exposed_count;
+}
+
 void wm_move(window_t *win, int x, int y)
 {
     rect_t old = win->frame, keep = {0};
     /* Only a clean top window is guaranteed to match the back buffer.
      * Pending client damage is still expressed in the old coordinates. */
-    if (win == top_window && !win->needs_redraw && !win->minimized &&
-        !win->awaiting_frame && !full_redraw && !exposed_count) {
+    if (wm_clean_top(win)) {
         keep = compositor_move_window(old, x - old.x, y - old.y);
         if (rect_empty(keep)) {
             rect_t solid = wm_solid_content(win);

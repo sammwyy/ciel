@@ -54,6 +54,8 @@ typedef struct {
     bool (*present)(const fb_info_t *fb, const rect_t *areas, size_t count);
     bool (*poll)(void);
     bool (*copy)(rect_t dst, rect_t src);
+    bool (*snapshot)(rect_t src);
+    bool (*scale)(rect_t dst, rect_t src, rect_t keep);
     display_cursor_fn cursor;
     void (*stop)(void);
 } display_scanout_t;
@@ -95,6 +97,9 @@ void gfx_mark_dirty(int x, int y, int w, int h);
 void gfx_mark_all_dirty(void);
 bool gfx_move_rect(rect_t src, int x, int y);
 bool gfx_can_accel(void);
+void gfx_begin_preview(rect_t src);
+void gfx_end_preview(void);
+void gfx_preview_hint(rect_t dst, int grip);
 void gfx_solid_hint(rect_t area);
 
 /* Clipping */

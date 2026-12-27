@@ -9,6 +9,7 @@ import statistics
 import subprocess
 import time
 
+from PIL import Image, ImageChops
 from Xlib import X, display
 
 from qemu_test import Ciel
@@ -108,6 +109,42 @@ def measure(vm, screen):
         copies, = counters_at(vm, symbols, "virgl_copies", 1)
         assert copies and "scanout failed" not in vm.serial(), vm.serial()
         print(f"VirGL texture moves: {copies}")
+        vm.key("alt", "f4")
+        assert vm.wait_for_serial("closed window 1"), vm.serial()
+        vm.key("meta_l", "i")
+        assert vm.wait_for_serial("opened window 2 'Settings'"), vm.serial()
+        w, h = map(int, re.search(r"'Settings' \((\d+)x(\d+)", vm.serial()).groups())
+        time.sleep(3)  # Wait for the launch notification to uncover the workspace.
+        workspace = grab(0, offset // 4, width, height)
+        rgb = Image.frombytes("RGB", (width, height), workspace, "raw", "BGRX").tobytes()
+        top, left = divmod(rgb.index(border[::-1] * (w - 4)) // 3, width)
+        left -= 2
+        travel(left + w - 6 - mx, top + h - 6 - my)
+        time.sleep(.1)
+
+        def content(cw, ch):
+            data = grab(left + 2, top + offset // 4 + 22, cw, ch)
+            return Image.frombytes("RGB", (cw, ch), data, "raw", "BGRX")
+
+        original = content(w - 4, h - 24)
+        button(True)
+        before = counters_at(vm, symbols, "scanout_stats", 3)
+        for dx, dy in ((-61, -53), (32, 20)):
+            move(dx, dy)
+            w, h = w + dx, h + dy
+            time.sleep(.2)
+            actual = content(w - 4, h - 24)
+            expected = original.resize(actual.size, Image.Resampling.NEAREST)
+            # Ignore the grip strip and nearest-neighbor tie breaking.
+            diff = ImageChops.difference(actual, expected).crop((0, 0, w - 4, h - 55))
+            errors = sum(diff.convert("L").histogram()[2:])
+            assert errors < diff.width * diff.height // 100, (errors, actual.size)
+        pixels = changes(counters_at(vm, symbols, "scanout_stats", 3), before)[2]
+        assert 0 < pixels < w * h, pixels
+        button(False)
+        scales, = counters_at(vm, symbols, "virgl_scales", 1)
+        assert scales >= 2 and "scanout failed" not in vm.serial(), vm.serial()
+        print(f"VirGL resize blits: {scales}, DMA pixels: {pixels}")
 
 
 if __name__ == "__main__":

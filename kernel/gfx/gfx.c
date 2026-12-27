@@ -40,6 +40,7 @@ static rect_t    clip;
 static rect_t dirty_rects[MAX_DIRTY_RECTS];
 static size_t dirty_count;
 static rect_t solid;
+static rect_t preview_src, preview_dst, preview_keep;
 static bool wc;
 
 void gfx_enable_wc(void)
@@ -288,6 +289,7 @@ static void copy_row(volatile uint32_t *dst, const uint32_t *src, int width)
  * partial repaints and cursor restoration still see the canonical frame. */
 bool gfx_move_rect(rect_t src, int x, int y)
 {
+    gfx_end_preview(); /* Overlapping moves borrow the same host texture. */
     rect_t dst = rect_make(x, y, src.w, src.h);
     if (!gfx_can_accel() || dirty_count || rect_empty(src) ||
         MIN(src.x, x) < 0 || MIN(src.y, y) < 0 ||
@@ -321,6 +323,33 @@ bool gfx_move_rect(rect_t src, int x, int y)
     return true;
 }
 
+void gfx_end_preview(void)
+{
+    preview_src = preview_keep = (rect_t){0};
+}
+
+void gfx_begin_preview(rect_t src)
+{
+    gfx_end_preview();
+    if (scanout && scanout->snapshot && scanout_stats.hardware_cursor &&
+        !dirty_count && !rect_empty(src) && src.x >= 0 && src.y >= 0 &&
+        src.x + src.w <= fb.width && src.y + src.h <= fb.height &&
+        scanout->snapshot(src))
+        preview_src = src;
+}
+
+void gfx_preview_hint(rect_t dst, int grip)
+{
+    if (!preview_src.w || dst.w != clip.w || dst.h != clip.h)
+        return;
+    /* Repaint both the scaled old grip and the new grip from RAM. */
+    int bottom = MAX(grip, (grip * dst.h + preview_src.h - 1) / preview_src.h);
+    if (bottom < dst.h) {
+        preview_dst = preview_keep = dst;
+        preview_keep.h -= bottom;
+    }
+}
+
 /* A retained surface can identify uniform spans without scanning pixels.
  * Later damage (including cursor and overlays) invalidates the hint. */
 void gfx_solid_hint(rect_t area)
@@ -340,6 +369,8 @@ void gfx_mark_dirty(int x, int y, int w, int h)
         return;
     if (solid.w && !rect_empty(rect_intersect(solid, r)))
         solid = (rect_t){0};
+    if (preview_keep.w && !rect_empty(rect_intersect(preview_keep, r)))
+        preview_keep = (rect_t){0};
 
     for (size_t i = 0; i < dirty_count;) {
         rect_t old = dirty_rects[i];
@@ -383,6 +414,7 @@ void gfx_mark_dirty(int x, int y, int w, int h)
 
 void gfx_mark_all_dirty(void)
 {
+    preview_keep = (rect_t){0};
     solid = (rect_t){0};
     dirty_rects[0] = rect_make(0, 0, fb.width, fb.height);
     dirty_count = 1;
@@ -409,6 +441,7 @@ static void upload(rect_t r)
 
 void gfx_stop_scanout(void)
 {
+    gfx_end_preview();
     if (adapter && adapter->stop_updates)
         adapter->stop_updates();
     if (scanout)
@@ -449,6 +482,11 @@ uint32_t gfx_present(void)
 
     if (scanout) {
         solid = (rect_t){0};
+        if (preview_keep.w) {
+            if (scanout->scale(preview_dst, preview_src, preview_keep))
+                scanout_stats.copies++;
+            preview_keep = (rect_t){0};
+        }
         if (scanout->present(&fb, dirty_rects, dirty_count)) {
             dirty_count = 0;
             return 0; /* No CPU upload to the linear framebuffer. */

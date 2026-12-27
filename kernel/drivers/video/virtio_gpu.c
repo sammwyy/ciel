@@ -11,6 +11,7 @@ enum {
     ATTACH = 0x106, UPDATE_CURSOR = 0x300, MOVE_CURSOR = 0x301, OK_NODATA = 0x1100,
     CTX_CREATE = 0x200, CTX_ATTACH = 0x202, CREATE_3D = 0x204, SUBMIT_3D = 0x207,
     VIRGL = 1, CONTEXT = 1, SCRATCH = 3, COPY_REGION = (13 << 16) | 17,
+    BLIT = (21 << 16) | 16, MASK_RGBA = 15,
     BGRA = 1, BGRX = 2, SCREEN = 1, CURSOR = 2, SIDE = 64,
     NEXT = 1, WRITE = 2, QUEUE_SIZE = 16, SPINS = 2000000
 };
@@ -66,8 +67,8 @@ static uint32_t notify_length, multiplier;
 static dma_buffer_t rings, sprite;
 static queue_t control, pointer;
 static uint32_t gpu_frames, gpu_pixels, gpu_cursor_moves;
-static uint32_t virgl_copies;
-static rect_t copied;
+static uint32_t virgl_copies, virgl_scales;
+static rect_t copied, scaled;
 static display_scanout_t gpu;
 static bool queue_failed;
 static int cursor_x, cursor_y;
@@ -126,7 +127,9 @@ static void stop(void)
         panic("VirtIO GPU reset failed with live DMA");
     cursor_ready = cursor_moved = false;
     gpu.copy = NULL;
-    copied = (rect_t){0};
+    gpu.snapshot = NULL;
+    gpu.scale = NULL;
+    copied = scaled = (rect_t){0};
     dma_free(&sprite);
     dma_free(&rings);
 }
@@ -298,6 +301,38 @@ static bool copy_region(rect_t dst, rect_t src)
     return true;
 }
 
+/* The grip owns SCRATCH for the duration of a clean, topmost resize.
+ * Always resample the original, never the previous scaled result. */
+static bool snapshot(rect_t src)
+{
+    struct {
+        header_t header;
+        uint32_t bytes, padding, save[14];
+    } cmd = {
+        {.type = SUBMIT_3D, .context = CONTEXT}, 14 * sizeof(uint32_t), 0,
+        {COPY_REGION, SCRATCH, 0, 0, 0, 0, SCREEN, 0, src.x, src.y, 0, src.w, src.h, 1}
+    };
+    return submit(&control, &cmd, sizeof(cmd));
+}
+
+static bool scale(rect_t dst, rect_t src, rect_t keep)
+{
+    struct {
+        header_t header;
+        uint32_t bytes, padding, blit[22];
+    } cmd = {
+        {.type = SUBMIT_3D, .context = CONTEXT}, 22 * sizeof(uint32_t), 0,
+        {BLIT, MASK_RGBA, 0, 0,
+         SCREEN, 0, BGRX, dst.x, dst.y, 0, dst.w, dst.h, 1,
+         SCRATCH, 0, BGRX, 0, 0, 0, src.w, src.h, 1}
+    };
+    if (!stage(&control, &cmd, sizeof(cmd)))
+        return false;
+    scaled = keep;
+    virgl_scales++;
+    return true;
+}
+
 static bool virgl_init(rect_t full)
 {
     struct { header_t header; uint32_t length, init; char name[64]; } ctx =
@@ -342,6 +377,8 @@ static bool start(const fb_info_t *fb)
     klog("[vgpu] 2D scanout %dx%d, shared back buffer\n", full.w, full.h);
     if ((features & VIRGL) && virgl_init(full)) {
         gpu.copy = copy_region;
+        gpu.snapshot = snapshot;
+        gpu.scale = scale;
         klog("[vgpu] VirGL 3D context ready for texture copies\n");
     }
     return true;
@@ -400,7 +437,19 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
         { {.type = FLUSH}, copied.w ? cover(r, copied) : r, SCREEN, 0 };
     copied = (rect_t){0};
     /* Do not upload the space between an isolated clock and a window. */
-    if ((gpu.copy || count <= 8) && (unsigned)(r.w * r.h) > pixels + pixels / 4) {
+    if (scaled.w) {
+        pixels = 0;
+        for (size_t i = 0; i < count; i++) {
+            rect_t parts[4];
+            unsigned n = rect_subtract(areas[i], scaled, parts);
+            for (unsigned j = 0; j < n; j++) {
+                if (!transfer(SCREEN, parts[j], fb->width))
+                    return false;
+                pixels += parts[j].w * parts[j].h;
+            }
+        }
+        scaled = (rect_t){0};
+    } else if ((gpu.copy || count <= 8) && (unsigned)(r.w * r.h) > pixels + pixels / 4) {
         for (size_t i = 0; i < count; i++)
             if (!transfer(SCREEN, areas[i], fb->width))
                 return false;

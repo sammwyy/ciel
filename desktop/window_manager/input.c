@@ -1,6 +1,7 @@
 #include "internal.h"
 #include <arch/platform.h>
 #include <ciel/compositor.h>
+#include <ciel/desktop_shell.h>
 #include <ciel/user_window.h>
 
 /* Last titlebar press, for double-click maximise. */
@@ -98,6 +99,8 @@ bool wm_handle_mouse(const mouse_event_t *ev)
         if (ev->released & MOUSE_LEFT) {
             wm_flush_drag();
             window_t *finish = resizing;
+            if (finish)
+                gfx_end_preview();
             dragging = resizing = NULL;
             if (finish && wm_tiled_client(finish) && finish->cls->on_resize &&
                 (finish->frame.w != resize_start_w || finish->frame.h != resize_start_h)) {
@@ -133,6 +136,10 @@ bool wm_handle_mouse(const mouse_event_t *ev)
             return true;
         }
         if (rect_contains(wm_resize_grip_rect(win), ev->x, ev->y)) {
+            rect_t workspace = wm_workspace();
+            if (wm_tiled_client(win) && wm_clean_top(win) && shell_workspace_clear() &&
+                client.y + client.h <= workspace.y + workspace.h)
+                gfx_begin_preview(client);
             resizing       = win;
             resize_start_w = win->frame.w;
             resize_start_h = win->frame.h;
@@ -179,6 +186,8 @@ bool wm_handle_mouse(const mouse_event_t *ev)
 
 void wm_forget_window(window_t *win)
 {
+    if (resizing == win)
+        gfx_end_preview();
     if (dragging == win || resizing == win) {
         dragging = resizing = NULL;
         pending_drag = false;
