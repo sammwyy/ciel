@@ -58,11 +58,8 @@ size_t process_list(process_info_t *out, size_t capacity)
 
 const char *process_app_id(uint32_t pid)
 {
-    for (size_t i = 0; pid && i < PROCESS_MAX; i++)
-        if (proc_table[i].pid == pid && proc_table[i].state != PROCESS_UNUSED &&
-            proc_table[i].state != PROCESS_EXITED)
-            return proc_table[i].app_id;
-    return NULL;
+    process_t *p = proc_live(pid);
+    return p ? p->app_id : NULL;
 }
 
 process_t *proc_live(unsigned pid)

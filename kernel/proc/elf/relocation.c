@@ -1,8 +1,8 @@
 #include "dynamic.h"
 
 bool elf_write_target(const program_header_t *ph, unsigned count,
-                         const user_space_t *space, uintptr_t base,
-                         uintptr_t address)
+                      const user_space_t *space, uintptr_t base,
+                      uintptr_t address)
 {
     if (address < base)
         return false;
@@ -57,9 +57,9 @@ static bool resolve_tls_symbol(const symbol_t *table, uint32_t index,
 }
 
 bool elf_link_relocations(const program_header_t *ph, unsigned phnum,
-                             const user_space_t *space, uintptr_t base,
-                             const dynamic_info_t *info,
-                             const dynlink_state_t *state, unsigned slot)
+                          const user_space_t *space, uintptr_t base,
+                          const dynamic_info_t *info,
+                          const dynlink_state_t *state, unsigned slot)
 {
     if (info->relsz > 128 * sizeof(relocation_t) ||
         info->pltrelsz > 128 * sizeof(relocation_t) ||

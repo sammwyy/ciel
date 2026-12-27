@@ -56,7 +56,7 @@ bool elf_read_dynamic(uintptr_t address, size_t bytes, dynamic_info_t *info)
 }
 
 bool elf_string_at(const char *strings, uint32_t size, uint32_t offset,
-                      const char **value)
+                   const char **value)
 {
     if (offset >= size)
         return false;

@@ -47,7 +47,7 @@ rect_t shell_start_button_rect(void);
 rect_t shell_quick_button_rect(size_t index);
 rect_t shell_task_button_rect(size_t index);
 void shell_draw_glossy_pill(rect_t r, color_t top, color_t bot,
-                             color_t shine, color_t border);
+                            color_t shine, color_t border);
 void shell_draw_bevel_divider(int x, int y, int h);
 void shell_draw_taskbar(void);
 bool shell_handle_taskbar_click(const mouse_event_t *ev);

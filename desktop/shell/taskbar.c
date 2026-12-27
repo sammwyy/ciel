@@ -60,7 +60,7 @@ static bool task_button_visible(rect_t r)
 
 /* Rounded 2px early-2000s glossy pill button. */
 void shell_draw_glossy_pill(rect_t r, color_t top, color_t bot,
-                             color_t shine, color_t border)
+                            color_t shine, color_t border)
 {
     if (r.w < 4 || r.h < 4)
         return;

@@ -58,8 +58,8 @@ process_t *proc_live(unsigned pid);
 void proc_release(process_t *p);
 void proc_complete(process_t *p);
 int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
-                       const char *const argv[], const app_entry_t *app, bool graphical,
-                       const ciel_spawn_io_t *io, bool separate);
+                     const char *const argv[], const app_entry_t *app, bool graphical,
+                     const ciel_spawn_io_t *io, bool separate);
 file_t *proc_descriptor(int fd);
 bool proc_inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io, bool separate);
 void proc_network_wake(void);

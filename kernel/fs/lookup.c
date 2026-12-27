@@ -114,7 +114,7 @@ bool fs_is_ancestor(const fs_node_t *ancestor, const fs_node_t *node)
 
 /* Copy the next path component into `out`, returning the position after it. */
 const char *vfs_next_component(const char *p, char *out, size_t out_size,
-                                  bool *too_long)
+                               bool *too_long)
 {
     size_t n = 0;
     *too_long = false;

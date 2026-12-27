@@ -62,8 +62,8 @@ const char *process_missing(void)
 }
 
 int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
-                       const char *const argv[], const app_entry_t *app, bool graphical,
-                       const ciel_spawn_io_t *io, bool separate)
+                     const char *const argv[], const app_entry_t *app, bool graphical,
+                     const ciel_spawn_io_t *io, bool separate)
 {
     process_t *parent = proc_current;
     process_t *p = NULL;

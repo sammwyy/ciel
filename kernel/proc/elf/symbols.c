@@ -1,7 +1,7 @@
 #include "dynamic.h"
 
 bool elf_dynamic_symbol_count(const user_space_t *space, uintptr_t base,
-                                 const dynamic_info_t *info, uint32_t *count)
+                              const dynamic_info_t *info, uint32_t *count)
 {
     if (info->hash) {
         if (!elf_dynamic_range(base, info->hash, 8) ||
@@ -65,10 +65,10 @@ bool elf_dynamic_symbol_count(const user_space_t *space, uintptr_t base,
 }
 
 bool elf_export_symbol(const shared_library_t *library,
-                          const user_space_t *space, const char *name,
-                          uintptr_t *address,
-                          const dynlink_state_t *state, unsigned slot,
-                          const char *requested, const char *filename)
+                       const user_space_t *space, const char *name,
+                       uintptr_t *address,
+                       const dynlink_state_t *state, unsigned slot,
+                       const char *requested, const char *filename)
 {
     const fs_node_t *file = library->file;
     if (filename && strcmp(filename, file->name))

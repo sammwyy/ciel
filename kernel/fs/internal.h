@@ -16,9 +16,9 @@ bool vfs_is_data_root(const fs_node_t *node);
 bool vfs_is_app_overlay(const fs_node_t *node);
 void vfs_modified(fs_node_t *node);
 const char *vfs_next_component(const char *p, char *out, size_t out_size,
-                                  bool *too_long);
+                               bool *too_long);
 fs_result_t vfs_validate_name(const char *name);
 fs_result_t vfs_create_at(fs_node_t *cwd, const char *path, fs_type_t type,
-                             fs_node_t **out);
+                          fs_node_t **out);
 
 #endif

@@ -18,9 +18,9 @@ static bool executable_library_address(const program_header_t *ph,
 }
 
 bool elf_append_initializers(const program_header_t *ph, unsigned count,
-                                const user_space_t *space, uintptr_t base,
-                                const dynamic_info_t *info,
-                                dynlink_state_t *state)
+                             const user_space_t *space, uintptr_t base,
+                             const dynamic_info_t *info,
+                             dynlink_state_t *state)
 {
     if (info->init_array_size % sizeof(uint32_t) ||
         info->init_array_size > DYNLINK_INIT_LIMIT * sizeof(uint32_t) ||
@@ -53,9 +53,9 @@ bool elf_append_initializers(const program_header_t *ph, unsigned count,
 }
 
 bool elf_append_finalizers(const program_header_t *ph, unsigned count,
-                              const user_space_t *space, uintptr_t base,
-                              const dynamic_info_t *info, unsigned slot,
-                              dynlink_state_t *state)
+                           const user_space_t *space, uintptr_t base,
+                           const dynamic_info_t *info, unsigned slot,
+                           dynlink_state_t *state)
 {
     if (info->fini_array_size % sizeof(uint32_t) ||
         info->fini_array_size > DYNLINK_FINI_LIMIT * sizeof(uint32_t) ||

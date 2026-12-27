@@ -21,9 +21,9 @@ static bool version_record(const user_space_t *space, uintptr_t base,
 }
 
 bool elf_read_versions(const dynamic_info_t *info,
-                          const user_space_t *space, uintptr_t base,
-                          const symbol_t *symbols, uint32_t count,
-                          version_info_t *versions)
+                       const user_space_t *space, uintptr_t base,
+                       const symbol_t *symbols, uint32_t count,
+                       version_info_t *versions)
 {
     memset(versions, 0, sizeof(*versions));
     if (!info->versym)
@@ -151,7 +151,7 @@ bool elf_read_versions(const dynamic_info_t *info,
 }
 
 const char *elf_required_version(const version_info_t *versions,
-                                    uint32_t index, const char **file)
+                                 uint32_t index, const char **file)
 {
     *file = NULL;
     if (!versions->symbols || (versions->symbols[index] & 0x7fffu) < 2)
@@ -166,7 +166,7 @@ const char *elf_required_version(const version_info_t *versions,
 }
 
 bool elf_version_matches(const version_info_t *versions, uint32_t index,
-                            const char *requested)
+                         const char *requested)
 {
     if (!versions->symbols)
         return !requested;

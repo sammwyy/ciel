@@ -26,7 +26,7 @@ fs_result_t vfs_validate_name(const char *name)
 }
 
 fs_result_t vfs_create_at(fs_node_t *cwd, const char *path, fs_type_t type,
-                             fs_node_t **out)
+                          fs_node_t **out)
 {
     fs_node_t *dir;
     char       name[FS_NAME_MAX];
