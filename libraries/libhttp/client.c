@@ -64,7 +64,7 @@ static int more(void)
     if (pos == end && end > 0) {
         pos = 0;
         end = tls ? ciel_tls_read(tls, block, sizeof(block)) :
-                    ciel_network(CIEL_NET_READ, host, path, block);
+                    ciel_tcp_read(0, block);
     }
     return end - pos;
 }
@@ -125,7 +125,28 @@ static bool length_value(const char *p, bool hex, uint64_t *size)
     return !*p || (hex && *p == ';');
 }
 
-static int headers(bool *chunked, bool *known, uint64_t *length)
+typedef struct {
+    bool chunked, known, persistent, partial, encoded;
+    uint64_t length, first, last, total;
+    char tag[128];
+} response_t;
+
+static bool content_range(response_t *r, char *v)
+{
+    if (r->partial || !matches(v, "bytes "))
+        return false;
+    char *dash = strchr(v+6, '-');
+    char *slash = dash ? strchr(dash+1, '/') : NULL;
+    if (!slash)
+        return false;
+    *dash = *slash = 0;
+    r->partial = length_value(v+6, false, &r->first) &&
+                 length_value(dash+1, false, &r->last) &&
+                 length_value(slash+1, false, &r->total) && r->last < r->total;
+    return r->partial;
+}
+
+static int headers(response_t *r, bool ranged)
 {
     int code = 0;
     location[0] = 0;
@@ -149,6 +170,7 @@ static int headers(bool *chunked, bool *known, uint64_t *length)
             }
             if (code < 100 || code > 599)
                 return -1;
+            r->persistent = line[7] == '1';
             continue;
         }
         char *v = line;
@@ -161,14 +183,26 @@ static int headers(bool *chunked, bool *known, uint64_t *length)
             v++;
         if (matches(line, "content-length") && strlen(line) == 14) {
             uint64_t size;
-            if (!length_value(v, false, &size) || (*known && *length != size))
+            if (!length_value(v, false, &size) || (r->known && r->length != size))
                 return -1;
-            *known = true;
-            *length = size;
+            r->known = true;
+            r->length = size;
         } else if (matches(line, "transfer-encoding") && strlen(line) == 17) {
-            if (!matches(v, "chunked") || v[7])
+            if (r->chunked || !matches(v, "chunked") || v[7])
                 return -1;
-            *chunked = true;
+            r->chunked = true;
+        } else if (ranged && code == 206 && matches(line, "content-range") && !line[13]) {
+            if (!content_range(r, v))
+                return -1;
+        } else if (ranged && matches(line, "connection") && !line[10]) {
+            if (!matches(v, "keep-alive") || v[10])
+                r->persistent = false;
+        } else if (ranged && matches(line, "content-encoding") && !line[16]) {
+            if (!matches(v, "identity") || v[8])
+                r->encoded = true;
+        } else if (ranged && code == 206 && matches(line, "etag") && !line[4]) {
+            if (*r->tag || !*v || ciel_strlcpy(r->tag, v, sizeof(r->tag)) >= sizeof(r->tag))
+                return -1;
         } else if (matches(line, "location") && strlen(line) == 8 &&
                    ciel_strlcpy(location, v, sizeof(location)) >= sizeof(location))
             return -1;
@@ -216,14 +250,14 @@ static void disconnect(void)
     connected = false;
 }
 
-static int https_request(const char *agent)
+static int connect_host(void)
 {
     char name[sizeof(host)], endpoint[sizeof(host)];
     ciel_strlcpy(name, host, sizeof(name));
     unsigned n = 0;
     while (name[n] && name[n] != ':')
         n++;
-    const char *port = name[n] ? host + n : ":443";
+    const char *port = name[n] ? host + n : secure ? ":443" : ":80";
     name[n] = 0;
     if (n + strlen(port) >= sizeof(endpoint))
         return problem("host too long");
@@ -238,11 +272,33 @@ static int https_request(const char *agent)
             return problem("invalid address override");
         ciel_strlcpy(endpoint + n, port, sizeof(endpoint) - n);
     }
+    if (!secure) {
+        int r = ciel_tcp_dial(0, endpoint);
+        if (r)
+            return problem(r == CIEL_ERR_BUSY ? "HTTP connection busy" : "connection failed");
+        connected = true;
+        return 0;
+    }
     int r = ciel_tls_open(&tls, name, endpoint, opt.ca);
     if (r)
         return problem(ciel_tls_error(r));
-    const char *parts[] = {opt.head ? "HEAD " : "GET ", path, " HTTP/1.0\r\nHost: ",
-                           host, "\r\nUser-Agent: ", agent, "\r\nConnection: close\r\n\r\n"};
+    return 0;
+}
+
+static int request(const char *agent, const ciel_http_range_t *range, bool keep, const char *tag)
+{
+    if (!tls && !connected && connect_host())
+        return -1;
+    char first[11] = "", last[11] = "";
+    if (range) {
+        ciel_u32(first, range->first);
+        ciel_u32(last, range->last);
+    }
+    const char *parts[] = {opt.head ? "HEAD " : "GET ", path, " HTTP/1.1\r\nHost: ",
+                           host, "\r\nUser-Agent: ", agent, "\r\nAccept-Encoding: identity",
+                           range ? "\r\nRange: bytes=" : "", first, range ? "-" : "", last,
+                           *tag ? "\r\nIf-Range: " : "", tag,
+                           keep ? "\r\n\r\n" : "\r\nConnection: close\r\n\r\n"};
     unsigned used = 0;
     for (unsigned i = 0; i < sizeof(parts) / sizeof(*parts); i++) {
         unsigned size = ciel_strlcpy(line + used, parts[i], sizeof(line) - used);
@@ -250,14 +306,39 @@ static int https_request(const char *agent)
             return problem("request too long");
         used += size;
     }
-    if (ciel_tls_write(tls, line, used))
-        return problem("TLS write failed");
-    end = ciel_tls_read(tls, block, sizeof(block));
+    if (tls) {
+        if (ciel_tls_write(tls, line, used))
+            return problem("TLS write failed");
+        end = ciel_tls_read(tls, block, sizeof(block));
+    } else {
+        for (unsigned sent = 0; sent < used;) {
+            int n = ciel_tcp_write(0, line + sent, used - sent);
+            if (n <= 0)
+                return problem("HTTP write failed");
+            sent += n;
+        }
+        end = ciel_tcp_read(0, block);
+    }
     return 0;
 }
 
-static int transfer(void)
+/* Only a quoted strong validator may be sent back in an If-Range header. */
+static bool strong_tag(const char *s)
 {
+    if (*s++ != '"')
+        return false;
+    while (*s && *s != '"') {
+        if ((unsigned char)*s < 33 || *s == 127)
+            return false;
+        s++;
+    }
+    return *s == '"' && !s[1];
+}
+
+static int transfer(const ciel_http_range_t *range, unsigned count)
+{
+    char tag[128] = "";
+    uint64_t total = 0;
     const char *agent = opt.agent ? opt.agent : "Ciel/" CIEL_VERSION;
     if (!*agent || strlen(agent) >= CIEL_HTTP_AGENT_MAX)
         return problem("invalid user agent");
@@ -270,22 +351,18 @@ static int transfer(void)
         if (opt.request)
             opt.request(opt.context, secure, host, path);
         pos = 0;
-        if (secure) {
-            if (https_request(agent))
-                return 1;
-        } else {
-            end = ciel_http_request(opt.head ? CIEL_NET_HEAD : CIEL_NET_GET, host, path, agent, block);
-            connected = end > 0;
-        }
+        if (request(agent, range, count > 1, tag))
+            return -1;
         if (end <= 0)
             return problem(end == CIEL_ERR_BUSY ? "HTTP connection busy" : "request failed or timed out");
-        bool chunked = false, known = false;
-        uint64_t length = 0;
-        int code = headers(&chunked, &known, &length);
-        if (code < 200 || (chunked && known))
+        response_t r = {0};
+        int code = headers(&r, range != NULL);
+        if (code < 200 || (r.chunked && r.known))
             return problem("invalid or incomplete HTTP response");
         if (opt.follow && *location && (code == 301 || code == 302 || code == 303 ||
                                         code == 307 || code == 308)) {
+            if (*tag)
+                return problem("redirect during partial transfer");
             if (!opt.redirects)
                 return problem("too many redirects");
             opt.redirects--;
@@ -297,13 +374,36 @@ static int transfer(void)
             continue;
         }
         status = code;
+        if (range) {
+            if (code != 206 || !r.partial || r.encoded || !r.known ||
+                r.first != range->first || r.last != range->last ||
+                r.length != r.last - r.first + 1)
+                return problem("incorrect HTTP byte range");
+            if (*tag && (r.total != total || strcmp(tag, r.tag)))
+                return problem("resource changed during transfer");
+            if (count > 1 && !*tag) {
+                if (!strong_tag(r.tag))
+                    return problem("missing strong ETag");
+                ciel_strlcpy(tag, r.tag, sizeof(tag));
+                total = r.total;
+            }
+            if (body(false, true, r.length))
+                return -1;
+            if (!--count)
+                return 0;
+            if (!r.persistent || pos != end)
+                disconnect();
+            range++;
+            continue;
+        }
         if (opt.head || code == 204 || code == 304 || (opt.skip_error_body && code >= 400))
             return 0;
-        return body(chunked, known, length);
+        return body(r.chunked, r.known, r.length);
     }
 }
 
-int ciel_http_fetch(const ciel_http_options_t *options, const char **error)
+static int fetch(const ciel_http_options_t *options, const ciel_http_range_t *range,
+                 unsigned count, const char **error)
 {
     if (!options || !options->url || busy) {
         if (error)
@@ -313,11 +413,29 @@ int ciel_http_fetch(const ciel_http_options_t *options, const char **error)
     busy = true;
     opt = *options;
     failure = NULL;
-    int result = transfer();
+    int result = transfer(range, count);
     disconnect();
     if (error)
         *error = failure;
     opt = (ciel_http_options_t){0};
     busy = false;
     return result ? -1 : status;
+}
+
+int ciel_http_fetch(const ciel_http_options_t *options, const char **error)
+{
+    return fetch(options, NULL, 0, error);
+}
+
+int ciel_http_ranges(const ciel_http_options_t *options, const ciel_http_range_t *ranges,
+                     unsigned count, const char **error)
+{
+    if (error)
+        *error = "invalid HTTP range";
+    if (!options || options->head || !ranges || !count)
+        return -1;
+    for (unsigned i = 0; i < count; i++)
+        if (ranges[i].first > ranges[i].last)
+            return -1;
+    return fetch(options, ranges, count, error);
 }

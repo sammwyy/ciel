@@ -7,6 +7,8 @@ static struct {
     bool wget, head, include, verbose, follow, fail, silent, show_error, remote;
     const char *name, *url, *output, *ca, *resolve;
     int redirects;
+    bool ranged;
+    ciel_http_range_t range;
 } opt;
 static char path[256];
 static bool progress_shown;
@@ -20,6 +22,28 @@ static int problem(const char *message)
     if (!opt.silent || opt.show_error)
         error(opt.name, message);
     return 1;
+}
+
+static bool parse_range(const char *s)
+{
+    unsigned ends[2] = {0};
+    for (int i = 0; i < 2; i++) {
+        if (*s < '0' || *s > '9')
+            return false;
+        do {
+            unsigned digit = *s++ - '0';
+            if (ends[i] > (UINT32_MAX - digit) / 10)
+                return false;
+            ends[i] = ends[i] * 10 + digit;
+        } while (*s >= '0' && *s <= '9');
+        if (!i && *s++ != '-')
+            return false;
+    }
+    if (*s || ends[0] > ends[1])
+        return false;
+    opt.range = (ciel_http_range_t){ends[0], ends[1]};
+    opt.ranged = true;
+    return true;
 }
 
 static bool options(int argc, char **argv)
@@ -80,6 +104,7 @@ static bool options(int argc, char **argv)
                 continue;
             }
             if (eq(p, output)) p = opt.wget ? "-O" : "-o";
+            else if (!opt.wget && eq(p, "--range")) p = "-r";
             else if (opt.wget && eq(p, "--quiet")) p = "-q";
             else if (opt.wget && eq(p, "--server-response")) p = "-S";
             else if (opt.wget) return false;
@@ -96,6 +121,12 @@ static bool options(int argc, char **argv)
         if (!*++p)
             return false;
         for (; *p; p++) {
+            if (!opt.wget && *p == 'r') {
+                const char *value = p[1] ? p + 1 : ++i < argc ? argv[i] : NULL;
+                if (!value || opt.ranged || !parse_range(value))
+                    return false;
+                break;
+            }
             if (*p == (opt.wget ? 'O' : 'o')) {
                 opt.output = p[1] ? p + 1 : ++i < argc ? argv[i] : NULL;
                 if (!opt.output)
@@ -115,7 +146,7 @@ static bool options(int argc, char **argv)
             else return false;
         }
     }
-    return opt.url && (!opt.output || *opt.output);
+    return opt.url && (!opt.output || *opt.output) && !(opt.head && opt.ranged);
 }
 
 static void request(void *ctx, bool https, const char *host, const char *target)
@@ -177,7 +208,8 @@ static int transfer(int fd, const char *url)
         .request = (opt.wget && !opt.silent) || opt.verbose ? request : NULL
     };
     const char *failure;
-    int code = ciel_http_fetch(&options, &failure);
+    int code = opt.ranged ? ciel_http_ranges(&options, &opt.range, 1, &failure) :
+                            ciel_http_fetch(&options, &failure);
     if (code < 0)
         return problem(write_error ? write_error : failure);
     if (opt.fail && code >= 400) {

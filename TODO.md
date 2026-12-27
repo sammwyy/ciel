@@ -633,6 +633,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [ ] Socket syscalls for the network stack; `net_ping`, `net_dns_lookup`,
       DHCP control become userspace programs or a service.
 - [x] Multiplex outbound TCP channels, cache DNS records and expose streaming libhttp.
+- [x] Reuse HTTP/1.1 connections for validated byte-range batches; add curl -r.
+- [ ] Add general connection pooling, resumable files, gzip/deflate and HTTP/2.
 - [ ] Add loopback, UDP and TCP file descriptors, listening sockets,
       persistent network settings, multiple interfaces, routes and IPv6.
 

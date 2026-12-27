@@ -38,6 +38,13 @@ def run(iso, root, *, cpu, rng=False):
         def do_GET(self):
             if self.path == "/ca":
                 data = (root / "ca.pem").read_bytes()
+            elif self.path == "/part" and self.headers.get("Range") == "bytes=7-10":
+                self.send_response(206)
+                self.send_header("Content-Length", "4")
+                self.send_header("Content-Range", "bytes 7-10/11")
+                self.end_headers()
+                self.wfile.write(b"part")
+                return
             elif self.path in ("/upgrade", "/downgrade"):
                 self.send_response(302)
                 location = f"https://files.test:{port}/data" if self.path == "/upgrade" else origin + "/data"
@@ -90,6 +97,7 @@ def run(iso, root, *, cpu, rng=False):
         assert not requests
         command(f"curl -L --cacert /tmp/ca {route} -o /tmp/out {url[:-4]}downgrade", 1)
         command(f"curl --cacert /tmp/ca {route} -o /tmp/out {url}")
+        command(f"curl --cacert /tmp/ca {route} -r 7-10 -o /tmp/part {url[:-4]}part")
         command(f"wget --ca-certificate /tmp/ca {route} -O /tmp/copy {origin}/upgrade")
         assert [agent.split('/')[0] for _, agent in requests] == ["curl", "wget"], requests
         vm.run_program("sessionprobe", args="https", status=66)

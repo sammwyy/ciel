@@ -284,6 +284,15 @@ The client is synchronous and uses channel zero; do not nest transfers.
 The command-line tools keep progress, path selection and staged writes
 outside this library.
 
+`ciel_http_ranges(&options, ranges, count, &error)` sends one GET per
+inclusive 32-bit interval of the same URL. The body callback receives the
+requested slices in order. Each must be an identity-encoded 206 with matching
+Content-Range and Content-Length. Multiple requests require the same strong
+ETag and total size; the client sends If-Range and reuses the HTTP/1.1
+connection when possible. It closes the connection when the batch ends.
+Discard all partial output unless the final result is 206. This is not a
+general connection pool or a multipart response parser.
+
 For a raw HTTP response, call `ciel_network(CIEL_NET_GET, host, path, block)`
 or use `CIEL_NET_HEAD`. Supply a `CIEL_NET_BLOCK` byte buffer. The return
 value is a byte count, not a string length. Repeat with `CIEL_NET_READ`

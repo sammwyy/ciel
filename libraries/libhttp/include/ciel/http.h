@@ -15,3 +15,10 @@ typedef struct {
 /* Synchronous, one transfer per process. Returns HTTP status or -1.
  * Error strings have static lifetime. Plain HTTP requires an explicit URL. */
 int ciel_http_fetch(const ciel_http_options_t *options, const char **error);
+
+/* Exact inclusive byte ranges of one resource, streamed in request order.
+ * Multiple ranges require a strong ETag. Discard partial output on failure.
+ * Returns 206 only after every response passes validation. */
+typedef struct { unsigned first, last; } ciel_http_range_t;
+int ciel_http_ranges(const ciel_http_options_t *options, const ciel_http_range_t *ranges,
+                     unsigned count, const char **error);

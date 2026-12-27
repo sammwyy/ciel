@@ -277,6 +277,7 @@ dhcp eth0
 ping -c 3 10.0.2.2
 nslookup example.com
 curl -I http://example.com/
+curl -r 0-1023 -o /tmp/header http://10.0.2.2:8000/archive.bin
 curl -fsSL https://example.com/ | head -n5
 wget -O ~/downloads/song.wav http://10.0.2.2:8000/song.wav
 ```
@@ -291,6 +292,11 @@ Interrupting a download discards the partial
 file. `wget` prints progress unless quiet. For downloads larger than RAM,
 use `make run DATA=disk` or a [persistent profile](#storage) and save under
 `~/downloads`. `/tmp` always uses RAM.
+
+`curl -r FIRST-LAST` (or `--range`) requests one inclusive byte interval.
+Both 32-bit offsets are required. The server must return exactly that
+interval with status 206, Content-Range and Content-Length. A full response
+is not a substitute. This does not append to an existing partial file.
 
 Requests use `curl/<version> (Ciel)`, `wget/<version> (Ciel)` or
 `httpget/<version> (Ciel)`, with Ciel's version, including on redirects.

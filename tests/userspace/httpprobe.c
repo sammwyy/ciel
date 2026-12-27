@@ -23,5 +23,12 @@ int main(int argc, char **argv)
     options.context = &count;
     if (ciel_http_fetch(&options, &error) != 200 || error || count != 8)
         return 3;
+    const ciel_http_range_t parts[] = {{4, 7}, {0, 3}};
+    count = 0;
+    if (ciel_http_ranges(&options, parts, 2, &error) != 206 || error || count != 8)
+        return 4;
+    count = 0;
+    if (ciel_http_ranges(&options, parts, 2, &error) != -1 || !error || count != 4)
+        return 5;
     return 76;
 }

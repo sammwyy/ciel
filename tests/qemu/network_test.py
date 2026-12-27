@@ -50,6 +50,19 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         if self.path == "/chunks":
+            if self.headers.get("Range"):
+                self.protocol_version = "HTTP/1.1"
+                part = self.headers["Range"]
+                self.server.parts.append((self.client_address, part, self.headers.get("If-Range")))
+                index = len(self.server.parts)
+                self.close_connection = self.headers.get("Connection") == "close"
+                self.send_response(206)
+                self.send_header("Content-Length", "4")
+                self.send_header("Content-Range", f"bytes {part[6:]}/8")
+                self.send_header("ETag", '"changed"' if index == 4 else '"original"')
+                self.end_headers()
+                self.wfile.write(b"One\n" if part == "bytes=4-7" else b"Two\n")
+                return
             self.send_response(200)
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
@@ -65,6 +78,7 @@ def run(iso):
     vm = Ciel(iso, mem=8, verbose=False)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.agents = []
+    server.parts = []
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://10.0.2.2:{server.server_port}"
 
@@ -92,7 +106,14 @@ def run(iso):
             ("HEAD", "/head", curl), ("HEAD", "/head", wget),
         ], server.agents
         vm.run_program("httpprobe", args=f"{url}/chunks", status=76)
-        print("libhttp callback cancellation, reuse and dechunked payload: OK")
+        first = server.parts[0][0]
+        assert server.parts[:2] == [(first, "bytes=4-7", None),
+                                   (first, "bytes=0-3", '"original"')], server.parts
+        command(f"curl -r 0-3 -o /tmp/part {url}/chunks")
+        command(f"curl --range 0-3 -o /tmp/ignored {url}/first", 1)
+        command("stat /tmp/ignored", 1)
+        command(f"curl -r 4-3 {url}/first", 2)
+        print("libhttp cancellation, chunks, persistent ranges and changed ETag rejection: OK")
         command(f"wget -qO /tmp/short {url}/short", 1)
         vm.run_program("sessionprobe", args="http", status=65)
         start = len(vm.serial())
