@@ -336,8 +336,10 @@ can still stall this loop.
   stereo frames per syscall to a single-owner PCM audio stream. GUI timer
   events pace its playback without busy-waiting in the kernel. The audio
   stream is stopped when its process exits, even on a fault or kill.
-  The userspace player indexes up to 64 WAV, Ogg, MP3 or FLAC tracks across
-  twelve folders. It controls pause, WAV/Vorbis/MP3/FLAC seek, volume and previous/next in
+  The userspace player grows its track table in groups of 16 up to 512
+  WAV, Ogg, MP3 or FLAC tracks across twelve folders. Track storage and the
+  current cover share the process arena. Local playlists and favorites
+  use the `libmedia` reader. It controls pause, WAV/Vorbis/MP3/FLAC seek, volume and previous/next in
   ring 3. The compositor now coalesces pending timer and drag-motion
   events in a bounded queue so these do not displace interactive keys.
   Explorer implements navigation history, creation, no-overwrite rename,
@@ -847,16 +849,18 @@ desktop/
   include/            trusted desktop interfaces
 apps/<dir>/           main.c and manifest for one installed bundle
 libraries/
-  libc/               freestanding string and memory functions
+  libc/               freestanding string, UTF-8 and memory functions
   libciel/            Ciel API and architecture-specific syscall wrappers
   libgfx/             tile drawing, font rendering and icon cache
   libui/              text-cell UI, widget layout, events and signals
+  libtext/            gap buffer, sparse line index, selection and undo history
   libimage/           image API and BMP, PNG/JPEG and WebP providers
   libaudio/           automatic audio selection and compatibility API
   codecs/             independent WAV, Vorbis, MP3 and FLAC providers
-  libcrypto/          kernel random API, SHA-256, HMAC, KDFs, AEAD and TPM key sealing
+  libcrypto/          kernel random API, SHA-2, HMAC, KDFs, AEAD and TPM key sealing
   libtls/             verified Mbed TLS client, CA roots and minimal BearSSL client
-  media/              provider index, direct decoders, track tags and picture readers
+  libhttp/            streaming HTTP and HTTPS with response callbacks
+  media/              provider index, direct decoders, track tags, pictures and playlists
 sdk/
   include/uapi/       public headers shared with the kernel
   crt/                process entry, constructors and destructors

@@ -986,6 +986,13 @@ in index order; `ciel_dlopen_from` requires the normal resolver's result
 to have the declared origin. Missing or stale records, invalid versions
 and rejected signatures are skipped. There is no directory scan fallback.
 
+`ciel_playlist_read(fd, directory, pls, entry, context)` streams paths from
+a local playlist of at most 1 MiB. Set `pls` for PLS `FileN=` entries,
+otherwise pass zero for M3U or M3U8. The callback receives a borrowed
+absolute path and may stop the scan by returning nonzero. The reader
+skips comments, URLs and overlong lines. It neither opens the tracks nor
+follows nested playlists.
+
 See `libraries/media/include/ciel/media.h`. `ciel_image_codec_v1` and
 `ciel_audio_codec_v1` return tables beginning with ABI, size, capabilities
 and identification. Only the selected handle supplies the symbol. The

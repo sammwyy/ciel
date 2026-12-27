@@ -146,7 +146,8 @@ in ring 0 and its migration requires runtime changes.
 - [x] Stream embedded audio tags and covers into Music Player, including large JPEG thumbnails.
 - [x] Show duration and remaining time and seek in MP3 and FLAC files.
 - [x] Seek Vorbis files by granule position and accelerate cold jumps in CBR Info MP3s.
-- [ ] Improve first seeks in unindexed VBR tracks, playlist formats and video thumbnails.
+- [x] Load local M3U, M3U8 and PLS playlists, persist favorites and scan folders in batches.
+- [ ] Improve first seeks in unindexed VBR tracks, on-disk indexing and video thumbnails.
 - [ ] Add heap canaries / redzones and a `heap_check()` callable from the
       self-test and from the panic path (`kernel/mm/heap.c`).
 - [ ] Add stack guard words to thread stacks and check them on context switch
@@ -628,7 +629,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
       userspace.
 - [ ] Socket syscalls for the network stack; `net_ping`, `net_dns_lookup`,
       DHCP control become userspace programs or a service.
-- [ ] Add loopback and UDP descriptors, then independent TCP connections,
+- [x] Multiplex outbound TCP channels, cache DNS records and expose streaming libhttp.
+- [ ] Add loopback, UDP and TCP file descriptors, listening sockets,
       persistent network settings, multiple interfaces, routes and IPv6.
 
 ### Compositor and client protocol
@@ -637,6 +639,10 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Move selection into an IPC-backed system window for Music Player, Text Editor
       and Image Viewer; keep editor conflict checks in the caller.
 - [x] Start Text Editor unnamed, browse on first save, and add menus, line numbers and search.
+- [x] Reuse a UTF-8 gap buffer, sparse line index and history in Text Editor.
+- [x] Add literal replacements, CRLF navigation and line jumps.
+- [ ] Add editor tabs, wrapping, recovery and syntax highlighting.
+- [ ] Share a bounded thumbnail cache across applications with revision and user isolation.
 - [ ] Expose notifications and support multiple windows per process.
       Resolve handles by PID and window, route events, waits, surfaces
       and timers per handle, and let dialogs close independently while
@@ -686,7 +692,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [ ] Users, groups and permission checks.
 - [ ] Network userland: sockets API in libc, DNS resolver, DHCP client as a
       service.
-- [ ] Unicode: UTF-8 in the console and UI, a font format beyond the 8x16
+- [x] Preserve UTF-8 tags and navigate by scalar in the editor and libui inputs.
+- [ ] Unicode: UTF-8 in the console, a font format beyond the 8x16
       bitmap, keyboard layouts that can produce non-ASCII input.
 - [ ] Second architecture to validate the `arch/` split.
 

@@ -72,10 +72,13 @@ Text Editor
   Ctrl+S           save, choosing a path for unnamed documents
   Ctrl+Shift+S     save as
   Ctrl+F / Ctrl+G  find / find next; Shift+Enter searches backward
+  Ctrl+H           replace; Tab switches fields, Shift+Enter replaces all
+  Ctrl+L           go to line
   Ctrl+Z / Ctrl+Y  undo / redo
 
 Music Player
-  Ctrl+O           add files or a folder
+  Ctrl+O           add tracks, a folder or a local M3U, M3U8 or PLS playlist
+  Ctrl+D           toggle a saved favorite
   Ctrl+M           switch between library and mini player
   Ctrl+I           show track details and cover art
   Space            pause or resume
