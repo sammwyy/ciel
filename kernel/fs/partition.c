@@ -74,7 +74,12 @@ static fs_result_t add(extent_t **list, unsigned number, uint64_t at,
     return FS_OK;
 }
 
-static fs_result_t gpt(block_device_t *d, uint64_t lba, extent_t **list)
+/* Exclude the header and array locations, which differ between mirrors. */
+typedef struct {
+    uint8_t geometry[32], entries[12];
+} gpt_identity_t;
+
+static fs_result_t gpt(block_device_t *d, uint64_t lba, extent_t **list, gpt_identity_t *identity)
 {
     uint8_t h[92], part[128];
     static const uint8_t zero[16];
@@ -102,7 +107,7 @@ static fs_result_t gpt(block_device_t *d, uint64_t lba, extent_t **list)
         if (!block_bytes(d, table * sector + pos, part, sizeof(part)))
             return FS_ERR_IO;
         sum = crc(sum, part, sizeof(part));
-        if (pos % width || !memcmp(part, zero, 16))
+        if (!list || pos % width || !memcmp(part, zero, 16))
             continue;
         uint64_t begin = u64(part + 32), end = u64(part + 40);
         if (begin < lo || end > hi || end < begin)
@@ -111,7 +116,11 @@ static fs_result_t gpt(block_device_t *d, uint64_t lba, extent_t **list)
         if (r)
             return r;
     }
-    return ~sum == u32(h + 88) ? FS_OK : FS_ERR_CORRUPT;
+    if (~sum != u32(h + 88))
+        return FS_ERR_CORRUPT;
+    memcpy(identity->geometry, h + 40, sizeof(identity->geometry));
+    memcpy(identity->entries, h + 80, sizeof(identity->entries));
+    return FS_OK;
 }
 
 static bool extended(unsigned type)
@@ -127,7 +136,8 @@ static fs_result_t mbr(block_device_t *d, uint8_t *table, extent_t **list)
         if (!p[4])
             continue;
         uint64_t at = u32(p + 8), n = u32(p + 12);
-        if (!at || !n || at >= d->sector_count || n > d->sector_count - at || p[4] == 0xee)
+        if ((p[0] & 0x7f) || !at || !n || at >= d->sector_count ||
+            n > d->sector_count - at || p[4] == 0xee)
             return FS_ERR_CORRUPT;
         if (extended(p[4])) {
             if (base)
@@ -177,8 +187,9 @@ fs_result_t partition_scan(block_device_t *d, partition_fn visit, void *ctx)
     uint32_t signature = u32(sector);
     extent_t *list = NULL;
     fs_result_t r;
-    unsigned protective = 0;
-    for (unsigned i = 0; i < 4; i++)
+    unsigned protective = 0, occupied = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        occupied += sector[10 + i * 16] != 0;
         if (sector[10 + i * 16] == 0xee) {
             uint64_t length = d->sector_count - 1;
             if (u32(sector + 14 + i * 16) != 1 ||
@@ -186,14 +197,18 @@ fs_result_t partition_scan(block_device_t *d, partition_fn visit, void *ctx)
                 return FS_ERR_CORRUPT;
             protective++;
         }
+    }
     if (protective) {
-        if (protective != 1 || d->sector_count < 6)
+        if (occupied != 1 || d->sector_count < 6)
             return FS_ERR_CORRUPT;
-        r = gpt(d, 1, &list);
+        gpt_identity_t primary, backup;
+        r = gpt(d, 1, &list, &primary);
         if (r == FS_ERR_CORRUPT || r == FS_ERR_IO) {
             clear(&list);
-            r = gpt(d, d->sector_count - 1, &list);
-        }
+            r = gpt(d, d->sector_count - 1, &list, &backup);
+        } else if (!r && !gpt(d, d->sector_count - 1, NULL, &backup) &&
+                   memcmp(&primary, &backup, sizeof(primary)))
+            r = FS_ERR_CORRUPT;
     } else {
         r = mbr(d, sector + 6, &list);
     }

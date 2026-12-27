@@ -581,8 +581,8 @@ default queue. Modern-only VirtIO PCI is not supported.
 `partition.c` retains occupied spans, including EBR sectors, until ranges,
 overlaps and cycles have been checked. GPT 1.0 uses the protective MBR,
 92-byte header and 128-byte chunks for the entry CRC. It falls back to
-the last-LBA copy on primary corruption or I/O failure; it never repairs or
-reconciles divergent valid copies. GUIDs and serials can be cloned. The
+the last-LBA copy on primary corruption or I/O failure. Hybrid MBRs and
+divergent valid GPT copies are rejected, never repaired. GUIDs and serials can be cloned. The
 mount owns its view, not a pointer into the scanner. The display label,
 GPT name (non-ASCII replaced for display), serial or signature-derived
 suffix and final numeric disambiguator are naming hints only.
