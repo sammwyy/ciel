@@ -54,7 +54,7 @@ CC        := gcc
 LD        := ld
 OBJCOPY   := objcopy
 
-KERNEL_INCLUDES := -Ikernel/include -Ikernel/arch/$(ARCH)/include -Isdk/include -Iboot/common/include
+KERNEL_INCLUDES := -Ikernel/include -Ikernel/arch/$(ARCH)/include -Isdk/include -Iboot/common/include -Ithird_party/fatfs
 INCLUDES := $(KERNEL_INCLUDES) -Idesktop/include
 
 # Freestanding 32-bit code: no libc, no SSE/MMX,
@@ -94,7 +94,8 @@ $(BUILD)/kernel/drivers/char/tpm_session.c.o: private CFLAGS += \
     -Ithird_party/bearssl/inc -Ithird_party/bearssl/src -Ilibraries/libc/include -Ilibraries/libtls/compat \
     -DBR_AES_X86NI=0 -DBR_SSE2=0 -DBR_RDRAND=0
 $(BUILD)/libraries/libc/text.c.o $(BUILD)/kernel/drivers/video/vga_text.c.o: private CFLAGS += -Ilibraries/libc/include
-SRCS_C := $(sort kernel/main.c resources/font8x16.c libraries/libc/text.c $(KERNEL_CRYPTO) \
+FATFS := third_party/fatfs/ff.c third_party/fatfs/ffunicode.c
+SRCS_C := $(sort kernel/main.c resources/font8x16.c libraries/libc/text.c $(KERNEL_CRYPTO) $(FATFS) \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
                           kernel/net kernel/tty \
@@ -121,7 +122,7 @@ $(BUILD)/kernel/fs/vfs.c.o: CFLAGS += -I$(BUILD)/generated
 
 # --- host unit tests --------------------------------------------------
 HOST_CODECS := tests/host/legacy_audio libraries/libimage/decoders
-HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) system/shell/parse.c system/shell/regex.c \
+HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) $(FATFS) system/shell/parse.c system/shell/regex.c \
                       kernel/proc/elf/loader.c kernel/mm/policy.c kernel/core/digest.c kernel/core/entropy.c \
                       $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \
                       kernel/lib/printf.c kernel/net/dns.c \
@@ -279,7 +280,7 @@ usb-image:
 	tools/make_usb_image.sh
 
 # --- tests ------------------------------------------------------------
-HOST_HEADERS := $(wildcard kernel/include/ciel/*.h kernel/include/ciel/*/*.h \
+HOST_HEADERS := $(wildcard third_party/fatfs/*.h kernel/include/ciel/*.h kernel/include/ciel/*/*.h \
                 kernel/arch/$(ARCH)/include/arch/*.h kernel/fs/*.h kernel/proc/elf/*.h \
                 system/shell/include/ciel/*.h tests/host/ciel/*.h tests/host/*.h \
                 sdk/include/uapi/ciel/*.h $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) \

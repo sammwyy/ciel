@@ -26,6 +26,10 @@ static void identity(mount_t *m, char id[40])
     static const uint8_t zero[16];
     const block_device_t *d = m->device;
     *id = 0;
+    if (m->fs == &exfat_fs && m->serial) {
+        ksnprintf(id, 40, "exfat-%08x", m->serial);
+        return;
+    }
     if (m->fs == &fat_fs && m->serial) {
         ksnprintf(id, 40, "fat-%08x", m->serial);
         return;
@@ -49,6 +53,10 @@ static bool valid_id(const char *id)
     if (mbr) {
         if (length != 29 || id[12] != '-')
             return false;
+    } else if (!strncmp(id, "exfat-", 6)) {
+        if (length != 14)
+            return false;
+        start = 6;
     } else if (!strncmp(id, "fat-", 4)) {
         if (length != 12)
             return false;

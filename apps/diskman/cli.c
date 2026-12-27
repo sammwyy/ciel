@@ -11,7 +11,7 @@ static void help(void)
         "  mount | unmount | rw | ro | forget | delete\n"
         "  remember DEVICE NAME\n"
         "  media ask | ro | ignore\n"
-        "  create DEVICE MIB LABEL [fat16|fat32|ext2|ext4] [full|quick] [mbr|gpt] [--no-mount]\n"
+        "  create DEVICE MIB LABEL [fat16|fat32|ext2|ext4|exfat] [full|quick] [mbr|gpt] [--no-mount]\n"
         "  Use device names from list. Unmount all partitions before edits.\n"
         "  FAT16: 4-2047 MiB. FAT32: 33+ MiB. EXT2/4: 4-16384 MiB.\n"
         "  EXT4: no journal, up to four inline extents per inode.\n"
@@ -94,7 +94,7 @@ static int command(int argc, char **argv, bool authorized)
         }
         name = argv[3];
         int i = 4;
-        static const char *const formats[] = {"fat16", "fat32", "ext2", "ext4"};
+        static const char *const formats[] = {"fat16", "fat32", "ext2", "ext4", "exfat"};
         for (unsigned f = 0; f < FORMAT_COUNT; f++)
             if (i < argc && !strcmp(argv[i], formats[f])) {
                 format.type = f;

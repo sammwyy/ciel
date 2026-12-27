@@ -102,6 +102,16 @@ with tempfile.TemporaryDirectory() as tmp:
     run("mkfs.fat", "-C", "-F16", "-s", "1", fat, "4096")
     run(sys.argv[1], fat, "512", "full")
     run("fsck.fat", "-n", fat)
+    exfat = Path(tmp) / "external.exfat"
+    with exfat.open("xb") as f:
+        f.truncate(64 << 20)
+    run("mkfs.exfat", "-L", "PORTABLE", exfat)
+    run(sys.argv[1], exfat, "512", "write")
+    run("fsck.exfat", "-n", exfat)
+    with exfat.open("r+b") as f:
+        f.seek(11 * 512)
+        f.write(b"bad!")
+    run(sys.argv[1], exfat, "512", "reject")
     for bits in ("16", "32"):
         image = Path(tmp) / f"fat{bits}.img"
         run("mkfs.fat", "-C", "-F", bits, image, "65536")

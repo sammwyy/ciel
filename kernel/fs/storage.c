@@ -22,7 +22,7 @@ static bool valid_label(char *label)
     return true;
 }
 
-static const filesystem_t *const drivers[] = { &iso9660_fs, &fat_fs, &ntfs_fs, &ext2_fs };
+static const filesystem_t *const drivers[] = { &iso9660_fs, &fat_fs, &exfat_fs, &ntfs_fs, &ext2_fs };
 fs_result_t storage_sync_all(void)
 {
     fs_node_t *config = fs_child(fs_root(), "config");
@@ -294,7 +294,8 @@ size_t storage_mount_device(block_device_t *device)
     for (unsigned i = 4; i < sizeof(entries); i += 16)
         protective |= entries[i] == 0xee;
     if (!protective && (bpb[0] == 0xeb || bpb[0] == 0xe9) &&
-        (bpb[11] | (unsigned)bpb[12] << 8) == device->sector_size && bpb[13] &&
+        (!memcmp(bpb + 3, "EXFAT   ", 8) ||
+         ((bpb[11] | (unsigned)bpb[12] << 8) == device->sector_size && bpb[13])) &&
         !storage_probe(device, false, NULL))
         return 1;
     fs_result_t table = partition_scan(device, probe_partition, &mounted);

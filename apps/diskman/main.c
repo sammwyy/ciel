@@ -15,7 +15,7 @@ static format_t format;
 static bool confirm_quick;
 static char name[32], size[11];
 static ciel_input_edit_t edit[2];
-enum { FORM_W = 444, FORM_H = 328 };
+enum { FORM_W = 574, FORM_H = 328, INPUT_W = FORM_W - 144, INPUT_X = 124 - FORM_W / 2 };
 
 static ciel_disk_info_t *current(void)
 {
@@ -172,16 +172,16 @@ static void context_menu(int x, int y)
 static ciel_box_t input(unsigned index)
 {
     if (form == CREATE)
-        return (ciel_box_t){(int)ui.width / 2 - 98, (int)ui.height / 2 - 100 + (int)index * 34, 300, 27};
+        return (ciel_box_t){(int)ui.width / 2 + INPUT_X, (int)ui.height / 2 - 100 + (int)index * 34, INPUT_W, 27};
     return (ciel_box_t){(int)ui.width / 2 - 66, (int)ui.height / 2 - 54, 226, 28};
 }
 
 static ciel_radios_t choice(unsigned index)
 {
     if (index == 3)
-        return (ciel_radios_t){{(int)ui.width / 2 - 98, (int)ui.height / 2 - 131, 140, 26}, 2, 6};
-    return (ciel_radios_t){{(int)ui.width / 2 - 98, (int)ui.height / 2 - 32 +
-                             (int)index * 32, 300, 26}, index ? 2 : FORMAT_COUNT, 6};
+        return (ciel_radios_t){{(int)ui.width / 2 + INPUT_X, (int)ui.height / 2 - 131, 140, 26}, 2, 6};
+    return (ciel_radios_t){{(int)ui.width / 2 + INPUT_X, (int)ui.height / 2 - 32 +
+                             (int)index * 32, INPUT_W, 26}, index ? 2 : FORMAT_COUNT, 6};
 }
 
 static ciel_dialog_t warning(void)
@@ -221,7 +221,7 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
         ciel_canvas_text(c, x + 272, y + 39, 158, capacity, t->muted);
         ciel_canvas_text(c, x + 16, y + 103, 94, "Size (MiB)", t->foreground);
         ciel_canvas_input(c, input(1), size, &edit[1], field == 1);
-        static const char *const names[] = {"FAT16", "FAT32", "EXT2", "EXT4"};
+        static const char *const names[] = {"FAT16", "FAT32", "EXT2", "EXT4", "exFAT"};
         static const char *const modes[] = {"Full", "Quick"};
         ciel_canvas_text(c, x + 16, y + 137, 94, "Filesystem", t->foreground);
         ciel_canvas_text(c, x + 16, y + 169, 94, "Format", t->foreground);
@@ -249,7 +249,8 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
     }
     static const char *const hints[] = {"FAT16: 4 to 2047 MiB", "FAT32: 33 MiB minimum",
                                         "EXT2: 4 MiB to 16 GiB, supports symlinks",
-                                        "EXT4: no journal, 4 extents per inode"};
+                                        "EXT4: no journal, 4 extents per inode",
+                                        "exFAT: removable media and files over 4 GiB"};
     ciel_canvas_text(c, x + 16, y + height - 74, width - 32, message ? message : create ?
                      hints[format.type] : "Use letters, digits, - or _",
                      message ? t->danger : t->muted);
@@ -333,7 +334,7 @@ static bool check_progress(unsigned done, unsigned mib)
 static unsigned max_volume(void)
 {
     unsigned n = usable_mib();
-    unsigned limit = format.type >= FORMAT_EXT2 ? MAX_EXT2_MIB :
+    unsigned limit = is_ext(format.type) ? MAX_EXT2_MIB :
                      format.type == FORMAT_FAT16 ? MAX_FAT16_MIB : n;
     return n < limit ? n : limit;
 }
@@ -373,7 +374,8 @@ static void request(unsigned action)
             }
             if (mib < (format.type == FORMAT_FAT32 ? MIN_FAT32_MIB : 4)) {
                 message = format.type == FORMAT_FAT32 ? "Need 33 MiB up to available space." :
-                          format.type >= FORMAT_EXT2 ? "Need 4-16384 MiB within free space." :
+                          is_ext(format.type) ? "Need 4-16384 MiB within free space." :
+                          format.type == FORMAT_EXFAT ? "Need at least 4 MiB." :
                           "Need 4-2047 MiB within free space.";
                 return;
             }

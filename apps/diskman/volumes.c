@@ -196,7 +196,8 @@ static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan, 
             at = e->first;
             n = e->last - e->first + 1;
         } else {
-            if (entry[0] || (entry[4] != 4 && entry[4] != 6 && entry[4] != 0x0c && entry[4] != 0x83))
+            if (entry[0] || (entry[4] != 4 && entry[4] != 6 && entry[4] != 7 &&
+                             entry[4] != 0x0c && entry[4] != 0x83))
                 return false;
             at = get32(entry + 8);
             n = get32(entry + 12);
@@ -394,7 +395,7 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
         if (disk->start || size < 4 || size > plan.length || format.type >= FORMAT_COUNT ||
             (format.type == FORMAT_FAT32 && size < MIN_FAT32_MIB) ||
             (format.type == FORMAT_FAT16 && size > MAX_FAT16_MIB) ||
-            (format.type >= FORMAT_EXT2 && size > MAX_EXT2_MIB) ||
+            (is_ext(format.type) && size > MAX_EXT2_MIB) ||
             !name || !*name || strlen(name) > 11)
             return CIEL_ERR_INVALID;
         for (const char *p = name; *p; p++)
@@ -429,8 +430,10 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
                 put32(p + 12, disk->disk_sectors - 1);
             }
         }
-        bool ext = format.type >= FORMAT_EXT2, fat32 = format.type == FORMAT_FAT32;
+        bool ext = is_ext(format.type), fat32 = format.type == FORMAT_FAT32;
+        bool exfat = format.type == FORMAT_EXFAT;
         if (ext ? !format_ext(disk, at, size, name, buf, format.type == FORMAT_EXT4) :
+            exfat ? !format_exfat(disk, at, n, serial() ^ at, name, buf) :
                    !format_fat(disk, at, n, serial() ^ at, name, fat32))
             return CIEL_ERR_IO;
         if (plan.gpt) {
@@ -443,7 +446,7 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
                 e->label[i] = name[i];
         } else {
             uint8_t *entry = mbr + TABLE + plan.slot * 16;
-            entry[4] = ext ? 0x83 : fat32 ? 0x0c : size < 32 ? 4 : 6;
+            entry[4] = ext ? 0x83 : exfat ? 7 : fat32 ? 0x0c : size < 32 ? 4 : 6;
             put32(entry + 8, at);
             put32(entry + 12, n);
         }

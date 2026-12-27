@@ -49,6 +49,7 @@ struct filesystem {
 extern const filesystem_t ramfs_fs;
 void ramfs_release(fs_node_t *node);
 extern const filesystem_t fat_fs;
+extern const filesystem_t exfat_fs;
 extern const filesystem_t ntfs_fs;
 bool fs_utf16_name(const uint16_t *units, char *out);
 extern const filesystem_t ext2_fs;

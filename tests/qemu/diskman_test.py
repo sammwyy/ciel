@@ -246,7 +246,57 @@ def gpt(build):
         print("8 MiB: GPT create, auto-mount, delete, reuse and both CRCs: OK")
 
 
+def portable(build, kind):
+    with tempfile.TemporaryDirectory() as tmp:
+        disk = Path(tmp) / "external.img"
+        with disk.open("xb") as f:
+            f.truncate(66 << 20)
+        vm = Ciel(str(build / "ciel.iso"), mem=8, verbose=False)
+        try:
+            vm.start([disk])
+            vm.select_boot_mode("text")
+            assert vm.wait_for_serial("text console ready")
+            start_manager(vm, "diskman shell")
+            start = len(vm.serial())
+            vm.line(f"create ata0 64 EXTERNAL {kind} quick gpt")
+            assert vm.wait_for_serial("confirm:", 5, start)
+            vm.line("ata0")
+            assert vm.wait_for_serial("/volumes/EXTERNAL", 18, start)
+            vm.start_jobs("rw ata0p1", "Done: ata0p1")
+            vm.line("exit")
+            path = "/volumes/EXTERNAL"
+            vm.start_jobs(f"mkdir {path}/Docs", "ring 3 exit status 0")
+            vm.start_jobs(f"echo portable > {path}/Docs/proof.txt", "ring 3 exit status 0")
+            vm.start_jobs(f"cp /apps/diskman.app/main.elf {path}/large", "ring 3 exit status 0")
+            vm.line("shutdown")
+            assert vm.proc.wait(timeout=15) == 0
+        except Exception:
+            print(vm.serial()[-1400:])
+            raise
+        finally:
+            vm.stop()
+            vm.cleanup()
+        volume = Path(tmp) / "p1.img"
+        with disk.open("rb") as src, volume.open("xb") as dest:
+            src.seek(1 << 20)
+            for _ in range(64):
+                dest.write(src.read(1 << 20))
+        if kind == "exfat":
+            subprocess.run(["fsck.exfat", "-n", volume], check=True)
+        vm = Ciel(str(build / "ciel.iso"), mem=8, verbose=False)
+        try:
+            vm.start([volume])
+            vm.select_boot_mode("text")
+            assert vm.wait_for_serial("text console ready")
+            assert "portable" in vm.run_program("cat", args="/volumes/EXTERNAL/Docs/proof.txt")
+        finally:
+            vm.stop()
+            vm.cleanup()
+        print(f"8 MiB: {kind} format, write, offline check and reboot: OK")
+
+
 def run(build):
+    portable(build, "exfat")
     gpt(build)
     formats(build)
     with tempfile.TemporaryDirectory() as tmp:
