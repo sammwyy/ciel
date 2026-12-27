@@ -256,6 +256,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     /* SMP */
     size_t cpus = smp_init(info);
     boot_note("CPUs online: %u", (uint32_t)cpus);
+    timer_try_lapic();
 
     driver_init_phase(INIT_INPUT);
     driver_init_phase(INIT_LEGACY);

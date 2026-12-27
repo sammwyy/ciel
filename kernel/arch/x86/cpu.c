@@ -130,6 +130,16 @@ bool arch_has_lapic(void)
     return (features & CPU_APIC) != 0;
 }
 
+bool arch_lapic_always_running(void)
+{
+    uint32_t a, b, c, d;
+    cpuid(0, &a, &b, &c, &d);
+    if (a < 6)
+        return false;
+    cpuid(6, &a, &b, &c, &d);
+    return (a & (1u << 2)) != 0; /* ARAT: survives idle power states. */
+}
+
 bool arch_pixel_simd(void)
 {
     if (!use_fxsave() || !(features & CPU_SSE2))

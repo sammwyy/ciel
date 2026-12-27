@@ -45,6 +45,7 @@ typedef struct irq_listener {
     struct irq_listener *next;
 } irq_listener_t;
 bool irq_listen(unsigned irq, irq_listener_t *listener);
+uint32_t device_interrupts(void);
 
 /* Programmable interrupt controller */
 void pic_remap(int master_offset, int slave_offset);
@@ -56,6 +57,9 @@ void pic_send_eoi(int irq);
 #define TIMER_HZ 1000u
 
 void     timer_init(uint32_t frequency);
+void timer_try_lapic(void);
+bool timer_lapic_interrupt(regs_t *regs);
+uint64_t timer_monotonic_us(void); /* BSP only, between idle intervals */
 uint32_t timer_interrupts(void);
 void timer_idle_until(uint64_t deadline);
 uint64_t timer_ticks(void);       /* milliseconds since timer_init()      */
@@ -81,6 +85,7 @@ enum { FPU_ALIGNMENT = 64, FPU_MAX_BYTES = 832 };
 extern bool arch_avx2;
 bool arch_cpu_init(bool bootstrap);
 bool arch_has_lapic(void);
+bool arch_lapic_always_running(void);
 uint32_t arch_cycle_sample(void);
 bool arch_wc_available(void);
 bool arch_pixel_simd(void);

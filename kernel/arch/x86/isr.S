@@ -73,6 +73,7 @@ irq\num:
     ISR_NOERR 31
     ISR_NOERR 128   /* userspace syscall */
     ISR_NOERR 240   /* scheduler wake IPI */
+    ISR_NOERR 241   /* BSP local timer */
     ISR_NOERR 255   /* local APIC spurious interrupt */
 
     IRQ 0,  32

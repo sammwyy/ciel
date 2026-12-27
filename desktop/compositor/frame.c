@@ -179,7 +179,8 @@ static void composite(bool full)
 
 void compositor_present(bool repaint, bool full)
 {
-    uint32_t begin = timer_ticks();
+    static uint32_t compose_us, present_us;
+    uint32_t begin = timer_monotonic_us();
     /* Repair the area covered by the cursor in the previous frame. */
     if (!rect_empty(cursor_rect))
         gfx_mark_dirty(cursor_rect.x, cursor_rect.y, cursor_rect.w, cursor_rect.h);
@@ -189,13 +190,18 @@ void compositor_present(bool repaint, bool full)
     int mx, my;
     mouse_get_position(&mx, &my);
     cursor_save_and_draw(mx, my);
-    uint32_t composed = timer_ticks();
+    uint32_t composed = timer_monotonic_us();
     frame_stats.pixels += gfx_present();
     cursor_restore();
-    uint32_t end = timer_ticks();
+    uint32_t end = timer_monotonic_us();
     frame_stats.frames++;
     frame_stats.full_frames += full;
-    frame_stats.slow_frames += end - begin > FRAME_MS;
-    frame_stats.compose_ms += composed - begin;
-    frame_stats.present_ms += end - composed;
+    frame_stats.slow_frames += end - begin > FRAME_MS * 1000;
+    /* Preserve sub-millisecond work across frames without changing the ABI. */
+    compose_us += composed - begin;
+    present_us += end - composed;
+    frame_stats.compose_ms += compose_us / 1000;
+    frame_stats.present_ms += present_us / 1000;
+    compose_us %= 1000;
+    present_us %= 1000;
 }

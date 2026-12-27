@@ -11,6 +11,10 @@
 #define LAPIC_REG_SVR    0x0F0
 #define LAPIC_REG_ICR_LO 0x300
 #define LAPIC_REG_ICR_HI 0x310
+#define LAPIC_LVT_TIMER  0x320
+#define LAPIC_INITIAL    0x380
+#define LAPIC_CURRENT    0x390
+#define LAPIC_DIVIDE     0x3E0
 
 #define LAPIC_SVR_ENABLE (1u << 8)
 #define ICR_DELIVERY_PENDING (1u << 12)
@@ -47,6 +51,25 @@ void lapic_eoi(void)
 {
     if (lapic)
         lapic_write(LAPIC_REG_EOI, 0);
+}
+
+void lapic_timer_setup(void)
+{
+    lapic_write(LAPIC_LVT_TIMER, (1u << 16) | LAPIC_TIMER_VECTOR);
+    lapic_write(LAPIC_DIVIDE, 3); /* Divide by 16. */
+    lapic_write(LAPIC_INITIAL, UINT32_MAX);
+}
+
+void lapic_timer_set(uint32_t count, bool periodic)
+{
+    uint32_t mode = !count ? 1u << 16 : periodic ? 1u << 17 : 0;
+    lapic_write(LAPIC_LVT_TIMER, LAPIC_TIMER_VECTOR | mode);
+    lapic_write(LAPIC_INITIAL, count);
+}
+
+uint32_t lapic_timer_remaining(void)
+{
+    return lapic_read(LAPIC_CURRENT);
 }
 
 static void icr_wait_idle(void)

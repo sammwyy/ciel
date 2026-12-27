@@ -1,4 +1,4 @@
-"""Check bounded PIT idle and wakeup on a quiet desktop, optionally with KVM."""
+"""Check bounded idle, timer selection and wakeup on a quiet desktop."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -36,10 +36,11 @@ def measure(iso, accel, tablet, mem=8):
         start = sample()
         time.sleep(2)
         elapsed, irqs, halted = [(b - a) & 0xffffffff for a, b in zip(start, sample())]
-        print(f"{accel}, {mem} MiB, {'tablet' if tablet else 'PS/2'}: {elapsed} guest ms, "
+        timer = "LAPIC" if "LAPIC timer:" in vm.serial() else "PIT"
+        print(f"{accel}, {timer}, {mem} MiB, {'tablet' if tablet else 'PS/2'}: {elapsed} guest ms, "
               f"{halted} idle ms, {irqs * 1000 / max(1, elapsed):.1f} timer IRQ/s")
         assert 1500 < elapsed < 2750 and halted > elapsed * .8
-        assert 0 < irqs < elapsed * .25
+        assert 0 < irqs < elapsed * .05
         if tablet:
             assert "HID wakeups on IRQ" in vm.serial(), vm.serial()
             initial, = counters_at(vm, symbols, "uhci_irqs", 1)

@@ -1,4 +1,5 @@
 #include <arch/platform.h>
+#include <arch/io.h>
 #include <ciel/core/async.h>
 #include <ciel/audio/audio.h>
 #include <ciel/core/bus.h>
@@ -44,7 +45,7 @@ static uint64_t idle_deadline(uint64_t now, kernel_ui_tick_t tick)
     if (audio_needs_poll() || fs_io_pending() || async_active() || gfx_uploading())
         return 0;
     /* Keep the short bound only for HID endpoints without an IRQ. */
-    uint64_t next = now + (usb_needs_poll() ? 4 : 16);
+    uint64_t next = now + (usb_needs_poll() ? 4 : 50);
     uint64_t due = process_next_wakeup();
     next = MIN(next, due);
     due = thread_next_wakeup();
@@ -66,13 +67,22 @@ uint32_t kernel_loop_idle_ticks(void)
 void kernel_loop_run(kernel_ui_tick_t ui_tick, void *context)
 {
     for (;;) {
+        uint32_t observed = device_interrupts();
         if (kernel_loop_step(ui_tick, context))
             return;
         if (!gfx_uploading() && !audio_needs_poll() && !fs_io_pending() &&
             (ui_tick != desktop_step || desktop_next_wakeup() > timer_ticks() + 4))
             process_prefetch_text();
         uint64_t now = timer_ticks();
-        timer_idle_until(idle_deadline(now, ui_tick));
+        uint64_t deadline = idle_deadline(now, ui_tick);
+        /* Don't sleep over input or a DMA completion that arrived after
+         * polling. Later interrupts stay pending until the atomic STI;HLT. */
+        cli();
+        if (device_interrupts() != observed) {
+            sti();
+            continue;
+        }
+        timer_idle_until(deadline);
         idle_ticks += (uint32_t)(timer_ticks() - now);
     }
 }

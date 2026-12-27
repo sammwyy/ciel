@@ -447,6 +447,13 @@ int selftest_run(unsigned cpus)
     klog("[test] ---- Ciel kernel self-test ----\n");
     uint64_t start = timer_ticks();
 
+    uint64_t us = timer_monotonic_us();
+    timer_sleep(4);
+    check(timer_monotonic_us() >= us + 3000, "monotonic clock spans active ticks");
+    us = timer_monotonic_us();
+    timer_idle_until(timer_ticks() + 5);
+    check(timer_monotonic_us() >= us, "monotonic clock survives an idle wakeup");
+
     test_pixels();
     test_tile_workers();
     test_heap();

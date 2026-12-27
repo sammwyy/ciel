@@ -28,6 +28,12 @@ static idt_entry_t   idt[IDT_ENTRIES];
 static idt_ptr_t     idt_ptr;
 static irq_handler_t irq_handlers[16];
 static irq_listener_t *listeners[16];
+static volatile uint32_t device_irqs;
+
+uint32_t device_interrupts(void)
+{
+    return device_irqs;
+}
 
 /* Stubs from isr.S */
 extern void isr0(void);  extern void isr1(void);  extern void isr2(void);
@@ -49,6 +55,7 @@ extern void irq12(void); extern void irq13(void); extern void irq14(void);
 extern void irq15(void);
 extern void isr128(void);
 extern void isr240(void);
+extern void isr241(void);
 extern void isr255(void);
 
 static void *const exception_stubs[32] = {
@@ -103,6 +110,7 @@ void idt_init(void)
         idt_set(32 + i, irq_stubs[i], 0x8E);
     idt_set(128, isr128, 0xEE); /* interrupt gate accessible from ring 3 */
     idt_set(LAPIC_WAKE_VECTOR, isr240, 0x8E);
+    idt_set(LAPIC_TIMER_VECTOR, isr241, 0x8E);
     idt_set(255, isr255, 0x8E);
 
     idt_ptr.limit = (uint16_t)(sizeof(idt) - 1);
@@ -193,6 +201,15 @@ regs_t *isr_dispatch(regs_t *regs)
         lapic_eoi();
         return regs;
     }
+    if (regs->int_no == LAPIC_TIMER_VECTOR) {
+        bool tick = timer_lapic_interrupt(regs);
+        lapic_eoi();
+        if (tick) {
+            process_on_tick(regs);
+            return thread_preempt(regs);
+        }
+        return regs;
+    }
     if (regs->int_no == 128) {
         syscall_dispatch(regs);
         process_maybe_preempt(regs);
@@ -211,6 +228,8 @@ regs_t *isr_dispatch(regs_t *regs)
                 return regs;
             }
         }
+        if (irq)
+            device_irqs++;
         if (irq_handlers[irq])
             irq_handlers[irq](regs);
         for (irq_listener_t *it = listeners[irq]; it; it = it->next)
