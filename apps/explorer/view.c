@@ -151,18 +151,9 @@ static void sidebar(ciel_canvas_t *c, const browser_t *b, int w, int h)
     int side = sidebar_width(w), y = BAR + TOOLBAR, bottom = h - STATUS_H;
     if (!side || c->tx >= side || c->ty + c->height <= y)
         return;
-    ciel_canvas_gradient(c, 0, y, side, bottom - y, 0xdfe6f1, 0xd3ddec);
+    ciel_canvas_gradient(c, 0, LIST_Y, side, bottom - LIST_Y, c->theme->panel, 0xd3ddec);
     ciel_canvas_fill(c, side - 1, y, 1, bottom - y, EDGE);
-    ciel_canvas_fill(c, 0, LIST_Y - 1, side, 1, EDGE);
-    for (int i = 0; i < 2; i++) {
-        int x = i ? side / 2 : 3, tw = side / 2 - 3;
-        bool active = b->tree == (i != 0);
-        ciel_canvas_gradient(c, x, y + 2, tw, HEADER - 2, 0xf9fbff, active ? 0xdfe6f1 : 0xc2d0e6);
-        ciel_canvas_frame(c, x, y + 2, tw, HEADER - 2, EDGE);
-        if (active)
-            ciel_canvas_fill(c, x + 1, LIST_Y - 2, tw - 2, 3, 0xdfe6f1);
-        ciel_canvas_text(c, x + (tw - (i ? 32 : 48)) / 2, y + 5, tw, i ? "Tree" : "Places", INK);
-    }
+    ciel_canvas_sidebar_tabs(c, (ciel_box_t){0, y, side, HEADER}, "Places", "Tree", b->tree);
     int limit = sidebar_limit(b, w, h);
     ciel_canvas_tree(c, sidebar_tree(b, w, h));
     if (limit < bottom && c->ty + c->height > limit)

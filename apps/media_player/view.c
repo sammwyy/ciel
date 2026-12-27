@@ -55,16 +55,12 @@ static void cover(ciel_canvas_t *c, int x, int y, int size)
 
 static void sidebar(ciel_canvas_t *c, int side, int bottom)
 {
-    static const char *const tabs[] = {"Library", "Folders"};
     static const char *const names[] = {"All tracks", "Artists", "Albums", "Genres", "Play queue", "Favorites"};
     static const char *const icons[] = {"music", "user", "audio_file", "menu_folder", "play", "star"};
     bool folders = player.category == FOLDERS;
-    int edges[] = {3, side / 2, side - 4};
     int top = BAR + 30;
-    ciel_canvas_fill(c, 0, BAR, side - 1, top - BAR, c->theme->panel);
-    ciel_canvas_fill(c, 0, top - 1, side - 1, 1, c->theme->border);
     ciel_canvas_gradient(c, 0, top, side - 1, bottom - top, c->theme->panel, 0xd1ddec);
-    ciel_canvas_tabs(c, edges, BAR + 5, 25, tabs, 2, folders);
+    ciel_canvas_sidebar_tabs(c, (ciel_box_t){0, BAR, side, top - BAR}, "Library", "Folders", folders);
     ciel_canvas_fill(c, side - 1, BAR, 1, bottom - BAR, EDGE);
     int y = BAR + 38, count = folders ? player.folder_count : FOLDERS;
     for (int i = 0; i < count; i++) {
@@ -105,6 +101,13 @@ ciel_box_t search_box(int w)
     int min = side_width(w) + 176;
     int x = w - 168 < min ? min : w - 168;
     return (ciel_box_t){x, BAR + 6, w - x - 9, 24};
+}
+
+ciel_scrollbar_t track_scrollbar(int w, int h)
+{
+    int top = LIST_Y - 24;
+    return (ciel_scrollbar_t){w - 17, top, 17, h - FOOT - top,
+                              player.scroll, visible_rows(h), player.shown};
 }
 
 static void table(ciel_canvas_t *c, int w, int bottom)
@@ -162,21 +165,7 @@ static void table(ciel_canvas_t *c, int w, int bottom)
     if (!player.shown)
         ciel_canvas_text(c, side + 15, LIST_Y + 12, right - side - 20,
                          *player.query ? "No matching tracks" : "No tracks in this view", c->theme->muted);
-    int rows = visible_rows(bottom + FOOT);
-    ciel_canvas_fill(c, right, top, 17, bottom - top, 0xeff4fb);
-    ciel_canvas_frame(c, right, top, 17, bottom - top, EDGE);
-    ciel_canvas_button(c, right, top, 17, 17, "", false);
-    ciel_canvas_button(c, right, bottom - 17, 17, 17, "", false);
-    ciel_canvas_icon(c, "up", right, top, 16);
-    ciel_canvas_icon(c, "down", right, bottom - 17, 16);
-    if (player.shown > rows) {
-        int length = bottom - top - 34;
-        int thumb = length * rows / player.shown;
-        if (thumb < 12)
-            thumb = 12;
-        int offset = (length - thumb) * player.scroll / (player.shown - rows);
-        ciel_canvas_button(c, right, top + 17 + offset, 17, thumb, "", false);
-    }
+    ciel_canvas_scrollbar(c, track_scrollbar(w, bottom + FOOT));
 }
 
 int control_x(int w, int action)

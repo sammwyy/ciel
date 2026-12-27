@@ -249,6 +249,9 @@ ciel_box_t ciel_slider_thumb(int x, int center, int width,
 void ciel_canvas_tabs(ciel_canvas_t *canvas, const int *edges, int y, int height,
                       const char *const *labels, int count, int selected);
 int ciel_tab_at(const int *edges, int count, int x);
+/* Two side-by-side tabs with a single baseline and an open active edge. */
+void ciel_canvas_sidebar_tabs(ciel_canvas_t *canvas, ciel_box_t box,
+                              const char *left, const char *right, bool second);
 typedef struct {
     int x, y, width, height, first, visible, count;
 } ciel_scrollbar_t;

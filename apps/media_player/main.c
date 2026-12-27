@@ -380,10 +380,7 @@ static void mouse(const ciel_gui_event_t *e)
             ciel_input_event(&player.search, search_box(w), player.query, sizeof(player.query), e);
         }
     } else if (x >= w - 17) {
-        if (y < LIST_Y - 7 || y >= h - FOOT - 17)
-            scroll_to(player.scroll + (y < LIST_Y - 7 ? -1 : 1));
-        else
-            scroll_to((y - LIST_Y + 7) * player.shown / (h - FOOT - LIST_Y - 10));
+        scroll_to(ciel_scrollbar_position(track_scrollbar(w, h), y));
         ui.dirty = true;
     } else if (y < LIST_Y) {
         int col = TITLE;

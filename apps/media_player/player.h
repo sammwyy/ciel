@@ -52,6 +52,7 @@ void toggle_pause(void);
 void skip_track(int direction, bool automatic);
 int side_width(int w);
 ciel_box_t search_box(int w);
+ciel_scrollbar_t track_scrollbar(int w, int h);
 int column(int w, int col);
 int control_x(int w, int action);
 int seek_left(void);

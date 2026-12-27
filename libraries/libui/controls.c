@@ -96,6 +96,20 @@ void ciel_canvas_tabs(ciel_canvas_t *c, const int *edges, int top, int height,
     }
 }
 
+void ciel_canvas_sidebar_tabs(ciel_canvas_t *c, ciel_box_t b,
+                              const char *left, const char *right, bool second)
+{
+    if (b.width < 24 || b.height < 22 || c->ty >= b.y + b.height + 2 ||
+        c->ty + c->height <= b.y)
+        return;
+    int edges[] = {b.x + 3, b.x + b.width / 2, b.x + b.width - 4};
+    const char *labels[] = {left, right};
+    int inset = b.height > 26 ? 5 : 2;
+    ciel_canvas_fill(c, b.x, b.y, b.width - 1, b.height, c->theme->panel);
+    ciel_canvas_fill(c, b.x, b.y + b.height - 1, b.width - 1, 1, c->theme->border);
+    ciel_canvas_tabs(c, edges, b.y + inset, b.height - inset, labels, 2, second);
+}
+
 static int thumb_size(ciel_scrollbar_t b)
 {
     int track = b.height - 2 * b.width;
