@@ -51,6 +51,7 @@ void describe_entry(entry_t *entry);
 void file_size(char out[24], uint64_t bytes);
 void thumbnail(browser_t *b, const char *path, unsigned cache_bytes);
 int sidebar_width(int width);
+ciel_scrollbar_t list_scrollbar(const browser_t *b, int w, int h);
 int column_x(int width, int column, bool simple);
 int place_y(const browser_t *b, int index);
 int sidebar_limit(const browser_t *b, int width, int height);

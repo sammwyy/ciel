@@ -59,19 +59,16 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
 
     int bar_y = h - 35;
     int bar_w = w - 36;
-    ciel_canvas_fill(canvas, 18, bar_y, bar_w, 14, 0x181d28u);
     uint32_t used = info.memory_total_kib > info.memory_free_kib ?
                     info.memory_total_kib - info.memory_free_kib : 0;
-    int filled = info.memory_total_kib ?
-        (int)(used * (uint32_t)bar_w / info.memory_total_kib) : 0;
-    ciel_canvas_fill(canvas, 18, bar_y, filled, 14, theme->accent_light);
-    ciel_canvas_frame(canvas, 18, bar_y, bar_w, 14, theme->border);
+    ciel_canvas_progress(canvas, 18, bar_y, bar_w, 14, used, info.memory_total_kib);
 }
 
 static void show_info(void)
 {
     if (ciel_sysinfo(&info) == 0) {
-        ui.dirty = true;
+        ciel_widget_invalidate(&ui, 148, 136, ui.width - 164, 152);
+        ui.dirty_footer = 35;
         ciel_widget_flush(&ui);
     }
 }

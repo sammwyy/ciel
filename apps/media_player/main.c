@@ -434,7 +434,7 @@ int main(int argc, char **argv)
             else if (e.type == CIEL_GUI_MOUSE)
                 mouse(&e);
         }
-        if (ui.dirty || ui.dirty_header || ui.dirty_footer) {
+        if (ui.dirty || ui.partial || ui.dirty_header || ui.dirty_footer) {
             update_menus();
             if (ciel_widget_flush(&ui) < 0)
                 break;

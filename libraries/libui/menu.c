@@ -75,7 +75,7 @@ int ciel_widget_menus(ciel_widget_view_t *v, const ciel_menu_t *menus, unsigned 
     if (v && !menus && !count) {
         v->menu = (ciel_menubar_t){.hot = -1, .open = -1, .item = -1};
         v->dirty = true;
-        return ciel_gui_hover(v->handle, 0);
+        return ciel_gui_hover(v->handle, v->count > 1 ? CIEL_GUI_SURFACE_MAX_HEIGHT : 0);
     }
     if (!v || !menus || !count)
         return -1;
@@ -86,7 +86,8 @@ int ciel_widget_menus(ciel_widget_view_t *v, const ciel_menu_t *menus, unsigned 
         if (menus[i].count > height)
             height = menus[i].count;
     }
-    if (ciel_gui_hover(v->handle, BAR + 2 * PAD + height * ROW))
+    if (ciel_gui_hover(v->handle, v->count > 1 ? CIEL_GUI_SURFACE_MAX_HEIGHT :
+                       BAR + 2 * PAD + height * ROW))
         return -1;
     v->menu = (ciel_menubar_t){menus, (int)count, -1, -1, -1, paint_menu};
     v->dirty = true;
@@ -126,6 +127,9 @@ bool menu_event(ciel_widget_view_t *v, const ciel_gui_event_t *e)
     ciel_menubar_t *b = &v->menu;
     int open = b->open, hot = b->hot, item = b->item;
     int height = popup_height(b);
+    int old_x = 0, old_w = 0;
+    if (open >= 0)
+        popup_bounds(v, &old_x, &old_w);
     if (e->type == CIEL_GUI_BLUR) {
         b->hot = b->open = b->item = -1;
     } else if (e->type == CIEL_GUI_KEY) {
@@ -173,10 +177,32 @@ bool menu_event(ciel_widget_view_t *v, const ciel_gui_event_t *e)
     } else
         return false;
     if (open != b->open || item != b->item || hot != b->hot) {
-        int next = popup_height(b);
-        unsigned redraw = BAR + (height > next ? height : next) + 2;
-        if (redraw > v->dirty_header)
-            v->dirty_header = redraw;
+        if (open != b->open || hot != b->hot) {
+            int indices[] = {open, hot, b->open, b->hot};
+            for (int i = 0; i < 4; i++) {
+                int id = indices[i];
+                if (id < 0)
+                    continue;
+                int x = title_x(b, id);
+                ciel_widget_invalidate(v, x, 0, title_x(b, id + 1) - x, BAR);
+            }
+        }
+        if (open != b->open) {
+            if (open >= 0)
+                ciel_widget_invalidate(v, old_x, BAR, old_w + 2, height + 2);
+            if (b->open >= 0) {
+                int x, w;
+                popup_bounds(v, &x, &w);
+                ciel_widget_invalidate(v, x, BAR, w + 2, popup_height(b) + 2);
+            }
+        } else if (open >= 0) {
+            if (item >= 0)
+                ciel_widget_invalidate(v, old_x, BAR + PAD + ROW * item, old_w, ROW);
+            if (b->item >= 0)
+                ciel_widget_invalidate(v, old_x, BAR + PAD + ROW * b->item, old_w, ROW);
+        }
     }
+    if (e->type == CIEL_GUI_HOVER && open < 0 && b->open < 0 && v->count > 1)
+        return false;
     return true;
 }

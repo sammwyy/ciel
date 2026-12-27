@@ -191,25 +191,6 @@ int control_x(int w, int action)
     return w - (player.mini || w < 500 ? 238 : 276) + (action - SHUFFLE) * 37;
 }
 
-static void slider(ciel_canvas_t *c, int x, int y, int w, unsigned at, unsigned total, int knob)
-{
-    ciel_canvas_fill(c, x, y - 3, w, 7, WHITE);
-    ciel_canvas_frame(c, x, y - 3, w, 7, EDGE);
-    ciel_canvas_gradient(c, x + 1, y - 2, w - 2, 4, 0x7187a6, 0xc5d6eb);
-    if (!total)
-        return;
-    if (at > total)
-        at = total;
-    while (total > 1000000) {
-        at >>= 1;
-        total >>= 1;
-    }
-    x += at * (w - knob) / total;
-    ciel_canvas_button(c, x, y - 7, knob, 14, NULL, false);
-    for (int i = 4; i < knob - 3; i += 3)
-        ciel_canvas_fill(c, x + i, y - 4, 1, 9, 0x69737e);
-}
-
 static void controls(ciel_canvas_t *c, int w, int h)
 {
     const track_t *t = player.current < 0 ? NULL : &player.tracks[player.current];
@@ -256,7 +237,7 @@ static void controls(ciel_canvas_t *c, int w, int h)
         int available = control_x(w, SHUFFLE) - 171;
         ciel_canvas_text(c, 165, h - 26, available, (int)strlen(info) * 8 <= available ? info : title, INK);
     }
-    slider(c, bar, h - 46, w - bar * 2, player.played_frames, player.total_frames, 18);
+    ciel_canvas_slider(c, bar, h - 46, w - bar * 2, player.played_frames, player.total_frames, 18);
     int y = h - 31;
     const char *icons[] = {NULL, "prev", !t || player.paused || player.finished || player.error ?
                            "play" : "pause", "stop", "next", NULL, "refresh", NULL,
@@ -272,7 +253,7 @@ static void controls(ciel_canvas_t *c, int w, int h)
         if (icons[a])
             ciel_canvas_icon(c, icons[a], x + (a == MUTE ? 0 : 8), y + 4, 16);
         if (a == MUTE)
-            slider(c, w - 125, y + 11, 64, player.volume.volume, 100, 10);
+            ciel_canvas_slider(c, w - 125, y + 11, 64, player.volume.volume, 100, 10);
         if (a == SWITCH) {
             ciel_canvas_frame(c, x + 8, y + 6, 16, 11, INK);
             ciel_canvas_fill(c, x + 9, y + (player.mini ? 7 : 13), 14, 3, INK);

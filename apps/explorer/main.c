@@ -1056,17 +1056,7 @@ static void mouse(const ciel_gui_event_t *e)
     if (x >= w - TRACK) {
         if (!left)
             return;
-        if (y < BAR + TOOLBAR + TRACK)
-            scroll_list(-1);
-        else if (y >= h - STATUS_H - TRACK)
-            scroll_list(1);
-        else {
-            int track = h - STATUS_H - BAR - TOOLBAR - 2 * TRACK;
-            int total = preview ? preview_count : count;
-            if (track > 0)
-                scroll_list((y - BAR - TOOLBAR - TRACK) * total / track -
-                            (int)visible_rows() / 2 - (int)scroll);
-        }
+        scroll_list(ciel_scrollbar_position(list_scrollbar(&browser, w, h), y) - (int)scroll);
         return;
     }
     if (preview)

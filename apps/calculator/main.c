@@ -8,7 +8,6 @@ typedef struct {
 } parser_t;
 
 static ciel_widget_view_t ui;
-static ciel_signal_t calculation;
 static char expression[64];
 static char result[32] = "0";
 static int evaluated;
@@ -104,7 +103,6 @@ static void calculate(void)
         }
     }
     evaluated = 1;
-    ciel_signal_set(&calculation, ciel_signal_get(&calculation) + 1);
 }
 
 static void clear(void)
@@ -112,16 +110,22 @@ static void clear(void)
     expression[0] = '\0';
     ciel_strlcpy(result, "0", sizeof(result));
     evaluated = 0;
-    ciel_signal_set(&calculation, ciel_signal_get(&calculation) + 1);
 }
 
-static void grid_metrics(int *width, int *height, int *gap)
+static void layout(ciel_widget_view_t *view, void *context)
 {
-    *gap = 6;
-    *width = ((int)ui.width - 24 - 3 * *gap) / 4;
-    *height = ((int)ui.height - 58 - 12 - 4 * 8) / 5;
-    if (*height < 24)
-        *height = 24;
+    (void)context;
+    int w = ((int)view->width - 24 - 3 * 6) / 4;
+    int h = ((int)view->height - 58 - 12 - 4 * 8) / 5;
+    if (h < 24)
+        h = 24;
+    for (unsigned i = 1; i < view->count; i++) {
+        ciel_widget_t *button = &view->nodes[i];
+        button->x = 12 + (button->id % 4) * (w + 6);
+        button->y = 58 + (button->id / 4) * (h + 8);
+        button->width = w;
+        button->height = h;
+    }
 }
 
 static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
@@ -129,10 +133,8 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
 {
     (void)context;
     const ciel_gui_theme_t *theme = &view->theme;
-    int w, h, gap;
-    grid_metrics(&w, &h, &gap);
-    ciel_canvas_fill(canvas, 0, 0, view->width, view->height,
-                      theme->background);
+    if (canvas->ty >= 48)
+        return;
     ciel_canvas_fill(canvas, 12, 12, view->width - 24, 36, 0x1c222du);
     ciel_canvas_frame(canvas, 12, 12, view->width - 24, 36,
                        theme->border);
@@ -142,20 +144,6 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_canvas_text(canvas, (int)view->width - 20 - (int)strlen(shown) * 8,
                       22, view->width - 32, shown,
                       result[0] == 'E' ? theme->danger : theme->terminal_text);
-    for (int row = 0; row < 5; row++)
-        for (int col = 0; col < 4; col++) {
-            const char *label = buttons[row * 4 + col];
-            int x = 12 + col * (w + gap);
-            int y = 58 + row * (h + 8);
-            ciel_canvas_button(canvas, x, y, w, h, NULL, false);
-            int len = strlen(label);
-            bool special = label[0] == '+' || label[0] == '-' ||
-                           label[0] == '*' || label[0] == '/' ||
-                           label[0] == '%' || label[0] == '=';
-            ciel_canvas_text(canvas, x + (w - len * 8) / 2,
-                              y + (h - 16) / 2, w, label,
-                              special ? theme->accent : theme->foreground);
-        }
 }
 
 static void press(const char *label)
@@ -179,31 +167,41 @@ static void press(const char *label)
         }
         evaluated = 0;
     }
-    ui.dirty = true;
+    ciel_widget_invalidate(&ui, 12, 12, ui.width - 24, 36);
+}
+
+static void action(ciel_widget_view_t *view, unsigned id, void *context)
+{
+    (void)view;
+    (void)context;
+    press(buttons[id]);
 }
 
 int main(void)
 {
     if (ciel_widget_open(&ui, "Calculator", 300, 300) < 0)
         return 1;
-    ciel_signal_init(&calculation, 0);
-    ciel_signal_watch(&calculation, &ui);
+    ui.on_layout = layout;
     ui.on_paint = paint;
-    if (ciel_widget_flush(&ui) < 0) {
-        ciel_widget_close(&ui);
-        return 1;
-    }
+    ui.on_action = action;
+    for (unsigned i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++)
+        if (ciel_widget_add(&ui, 0, CIEL_WIDGET_BUTTON, i, buttons[i], 24, 24, 0) < 0) {
+            ciel_widget_close(&ui);
+            return 1;
+        }
     ciel_gui_event_t event;
-    while (ciel_gui_event(ui.handle, &event) == 1) {
+    while (ciel_widget_pump(&ui, &event) == 1) {
         if (event.type == CIEL_GUI_CLOSE ||
             (event.type == CIEL_GUI_KEY &&
              event.code == CIEL_KEY_ESCAPE))
             break;
-        if (event.type == CIEL_GUI_KEY) {
+        if (event.type == CIEL_GUI_KEY && event.code == CIEL_KEY_ENTER)
+            press("=");
+        else if (ciel_widget_event(&ui, &event))
+            continue;
+        else if (event.type == CIEL_GUI_KEY) {
             char label[2] = { (char)event.ch, '\0' };
-            if (event.code == CIEL_KEY_ENTER)
-                press("=");
-            else if (event.code == CIEL_KEY_BACKSPACE)
+            if (event.code == CIEL_KEY_BACKSPACE)
                 press("BS");
             else if ((event.ch >= '0' && event.ch <= '9') ||
                      event.ch == '+' || event.ch == '-' || event.ch == '*' ||
@@ -211,23 +209,8 @@ int main(void)
                      event.ch == ')' || event.ch == '=' ||
                      event.ch == 'c' || event.ch == 'C')
                 press(event.ch == 'c' ? "C" : label);
-        } else if (event.type == CIEL_GUI_MOUSE && event.code == 1) {
-            int w, h, gap;
-            grid_metrics(&w, &h, &gap);
-            for (int row = 0; row < 5; row++)
-                for (int col = 0; col < 4; col++) {
-                    int x = 12 + col * (w + gap), y = 58 + row * (h + 8);
-                    if (event.x >= x && event.y >= y &&
-                        event.x - x < w && event.y - y < h)
-                        press(buttons[row * 4 + col]);
-                }
-        } else if (event.type == CIEL_GUI_RESIZE) {
-            ui.dirty = true;
         }
-        if (ciel_widget_flush(&ui) < 0)
-            break;
     }
-    ciel_signal_unwatch(&calculation, &ui);
     ciel_widget_close(&ui);
     return 0;
 }

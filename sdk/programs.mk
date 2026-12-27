@@ -75,6 +75,7 @@ $(STAGE)/system/bin/netutils.elf: $(USER_OBJ)/system/netutils/main.o $(USER_OBJ)
 $(STAGE)/system/bin/shell.elf: $(addprefix $(USER_OBJ)/system/shell/,shell.o parse.o commands.o stream.o)
 $(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
 $(PROBE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/tests/userspace/%.o
+$(TEST_STAGE)/surfaceprobe.elf: $(UI_LIBS)
 
 RAW_ELFS := $(TEST_STAGE)/hello.elf \
             $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(RAW_PROBES)))

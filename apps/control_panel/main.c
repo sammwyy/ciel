@@ -508,9 +508,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             ciel_u32(level, audio.volume);
             ciel_strlcpy(level + strlen(level), "%", 2);
             ciel_canvas_text(c, w - 70, 67, 48, level, t->foreground);
-            ciel_canvas_fill(c, x, 115, w - 44, 16, t->surface);
-            ciel_canvas_fill(c, x, 115, (w - 44) * audio.volume / 100, 16, t->accent_light);
-            ciel_canvas_frame(c, x, 115, w - 44, 16, t->border);
+            ciel_canvas_slider(c, x, 123, w - 44, audio.volume, 100, 16);
             ciel_canvas_button(c, x, 149, 60, 28, "-", false);
             ciel_canvas_button(c, x + 66, 149, 60, 28, "+", false);
             ciel_canvas_button(c, x + 132, 149, 100, 28, audio.muted ? "Unmute" : "Mute", audio.muted);
@@ -691,7 +689,20 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     }
     ui.on_paint = paint;
     ciel_gui_event_t e;
-    while (ciel_widget_flush(&ui) == 0 && ciel_gui_event(ui.handle, &e) == 1) {
+    bool sliding = false;
+    while (ciel_widget_pump(&ui, &e) == 1) {
+        if (e.type == CIEL_GUI_MOUSE && current == SOUNDS) {
+            if (e.code & CIEL_GUI_MOUSE_LEFT)
+                sliding = e.y >= 115 && e.y < 131 && e.x >= 22 && e.x < (int)ui.width - 22;
+            if (!(e.mods & CIEL_GUI_MOUSE_LEFT))
+                sliding = false;
+            if (sliding) {
+                volume((e.x - 30) * 100 / ((int)ui.width - 60));
+                ciel_widget_invalidate(&ui, 20, 64, ui.width - 40, 70);
+                ui.dirty_footer = 40;
+                continue;
+            }
+        }
         if (e.type == CIEL_GUI_MOUSE && !e.code && !e.ch)
             continue;
         if (!handle(e))

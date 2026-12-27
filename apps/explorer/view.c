@@ -248,26 +248,11 @@ static void draw_row(ciel_canvas_t *c, const browser_t *b, unsigned i, int y, in
     }
 }
 
-static void scrollbar(ciel_canvas_t *c, const browser_t *b, int w, int h)
+ciel_scrollbar_t list_scrollbar(const browser_t *b, int w, int h)
 {
     int x = w - TRACK, top = LIST_Y - HEADER, bottom = h - STATUS_H;
-    if (c->tx + c->width <= x)
-        return;
-    ciel_canvas_fill(c, x, top, TRACK, bottom - top, 0xf0f4fa);
-    ciel_canvas_frame(c, x, top, TRACK, bottom - top, EDGE);
-    ciel_canvas_button(c, x, top, TRACK, TRACK, "", false);
-    ciel_canvas_button(c, x, bottom - TRACK, TRACK, TRACK, "", false);
-    arrow(c, x + 8, top + 6, false);
-    arrow(c, x + 8, bottom - 11, true);
     int rows = (bottom - LIST_Y) / ROW_H;
-    if ((int)b->count > rows && rows > 0) {
-        int track = bottom - top - 2 * TRACK;
-        int thumb = track * rows / (int)b->count;
-        if (thumb < 12)
-            thumb = 12;
-        int offset = (track - thumb) * (int)b->scroll / ((int)b->count - rows);
-        ciel_canvas_button(c, x, top + TRACK + offset, TRACK, thumb, "", false);
-    }
+    return (ciel_scrollbar_t){x, top, TRACK, bottom - top, b->scroll, rows, b->count};
 }
 
 static void status(ciel_canvas_t *c, const browser_t *b, int w, int h)
@@ -323,7 +308,7 @@ void paint_browser(ciel_canvas_t *c, const browser_t *b)
         if (!b->count)
             ciel_canvas_text(c, col[0] + 12, LIST_Y + 12, w - col[0] - 36,
                              *b->filter ? "No matching items" : "This folder is empty", c->theme->muted);
-        scrollbar(c, b, w, h);
+        ciel_canvas_scrollbar(c, list_scrollbar(b, w, h));
     }
     if (c->ty + c->height > h - STATUS_H)
         status(c, b, w, h);

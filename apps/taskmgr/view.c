@@ -210,9 +210,15 @@ static void device_table(ciel_canvas_t *c, int w, int visible)
     }
 }
 
+ciel_scrollbar_t table_scrollbar(int w, int h)
+{
+    return (ciel_scrollbar_t){w - SCROLL - 6, TABLE, SCROLL, h - FOOTER - TABLE,
+                              tm.scroll, visible_rows(h), tm.tab == DEVICES ? tm.device_count : tm.count};
+}
+
 static void table(ciel_canvas_t *c, int w, int h)
 {
-    int bottom = h - FOOTER, x = w - SCROLL - 6, visible = visible_rows(h);
+    int bottom = h - FOOTER, visible = visible_rows(h);
     const ciel_gui_theme_t *t = c->theme;
     ciel_canvas_fill(c, 6, TABLE, w - 12, bottom - TABLE, 0xffffff);
     ciel_canvas_frame(c, 6, TABLE, w - 12, bottom - TABLE, t->border);
@@ -220,21 +226,7 @@ static void table(ciel_canvas_t *c, int w, int h)
         device_table(c, w, visible);
     else
         process_table(c, w, visible);
-    int count = tm.tab == DEVICES ? tm.device_count : tm.count;
-    ciel_canvas_fill(c, x, TABLE, SCROLL, bottom - TABLE, t->background);
-    ciel_canvas_frame(c, x, TABLE, SCROLL, bottom - TABLE, t->border);
-    ciel_canvas_button(c, x, TABLE, SCROLL, SCROLL, "", false);
-    ciel_canvas_button(c, x, bottom - SCROLL, SCROLL, SCROLL, "", false);
-    triangle(c, x + 9, TABLE + 7, false);
-    triangle(c, x + 9, bottom - 11, true);
-    if (count > visible) {
-        int track = bottom - TABLE - 2 * SCROLL;
-        int thumb = track * visible / count;
-        if (thumb < 12)
-            thumb = 12;
-        int offset = (track - thumb) * tm.scroll / (count - visible);
-        ciel_canvas_button(c, x, TABLE + SCROLL + offset, SCROLL, thumb, "", false);
-    }
+    ciel_canvas_scrollbar(c, table_scrollbar(w, h));
 }
 
 static void metric(ciel_canvas_t *c, int x, int y, int width, const char *label,
@@ -393,15 +385,7 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     if (c->ty <= TABLE) {
         ciel_canvas_fill(c, 0, TABLE - 6, w, 1, t->border);
         ciel_canvas_fill(c, 0, TABLE - 5, w, 1, 0xffffff);
-        for (int i = 0; i < TABS; i++) {
-            int x = tab_x[i], width = tab_x[i + 1] - x, y = tm.tab == i ? 31 : 33;
-            ciel_canvas_gradient(c, x, y, width, 57 - y, t->panel_light, i == tm.tab ? t->panel : 0xbacbe4);
-            ciel_canvas_frame(c, x, y, width, 57 - y, t->border);
-            if (i == tm.tab)
-                ciel_canvas_fill(c, x + 1, 55, width - 2, 4, t->panel);
-            ciel_canvas_text(c, x + (width - (int)strlen(tabs[i]) * 8) / 2, y + 5,
-                             width, tabs[i], 0x101620);
-        }
+        ciel_canvas_tabs(c, tab_x, 31, 26, tabs, TABS, tm.tab);
     }
     if (c->ty + c->height > TABLE && c->ty < h - FOOTER) {
         if (tm.tab == PROCESSES || tm.tab == DEVICES)

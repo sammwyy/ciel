@@ -572,6 +572,54 @@ object. GUI programs also link `libui.a` and `libgfx.a`. Only referenced
 archive members are pulled in. Use `<ciel/widgets.h>` for controls,
 `<ciel/canvas.h>` for tile drawing and `<ciel/ui.h>` for text cells.
 
+### Widget frames
+
+Open the view before installing callbacks. For a GUI-only app,
+`ciel_widget_pump` paints the initial frame, blocks for input, and drains
+up to eight queued events before the next flush. Dispatch every event;
+do not put drawing or blocking work in the action handler.
+
+```c
+static ciel_widget_view_t view;
+if (ciel_widget_open(&view, "Volume", 300, 182) < 0)
+    return 1;
+int level = ciel_widget_add(&view, 0, CIEL_WIDGET_SLIDER, 1, NULL, 100, 24, 0);
+ciel_widget_add(&view, 0, CIEL_WIDGET_CHECKBOX, 2, "Mute", 100, 24, 0);
+ciel_widget_value(&view, level, 70, 100);
+view.on_action = handle_action;
+ciel_gui_event_t event;
+while (ciel_widget_pump(&view, &event) == 1 && event.type != CIEL_GUI_CLOSE)
+    ciel_widget_event(&view, &event);
+ciel_widget_close(&view);
+```
+
+`ciel_widget_add` returns a node index; `on_action` receives the action ID.
+Checkboxes and sliders update `view.nodes[index].value` before dispatch.
+`ciel_widget_value` also sets a progress bar; programmatic changes do not
+emit actions. Tab and Shift+Tab visit interactive nodes. Space toggles a
+checkbox or activates a button. Arrows, Home and End adjust sliders.
+
+For custom drawing, invalidate client coordinates with
+`ciel_widget_invalidate(&view, x, y, w, h)`. The library clips to the
+surface and unions requests into a 24-byte tile mask. Use `view.dirty = true`
+when geometry or the entire scene changes. A full update uses the default
+row/column layout or `on_layout` (see Calculator). `on_prepare` runs once
+per painted frame after layout, before `on_paint` runs for each affected
+tile. Prepare data here rather than reading files, enumerating devices or
+scanning documents in the paint callback. Keep paint free of state changes.
+`ciel_canvas_tabs`/`ciel_tab_at` share the same edge array, and
+`ciel_canvas_scrollbar`/`ciel_scrollbar_position` use the same geometry.
+Apps waiting for file events can still use `ciel_widget_next` with explicit
+`ciel_widget_flush` after processing input.
+
+Raw clients call `ciel_gui_surface_update` with `CIEL_FRAME_BEGIN`, send
+tiles, then `CIEL_FRAME_COMMIT`. On upload failure send `CIEL_FRAME_CANCEL`
+and retry or close. Use aligned full tiles (clipped at the right/bottom
+edge) to avoid read-modify-write. Outside a frame each upload is immediately
+published. Windows become visible on first submission, not on open.
+
+### Window menus
+
 For a window menu, register long-lived descriptors after opening the view:
 
 ```c
@@ -602,6 +650,8 @@ Call outside surface updates. `ciel_widget_menus(&view, NULL, 0)` removes
 the menu bar for a compact layout. For a live status strip, set
 `view.dirty_footer` to the strip height before flushing instead of repainting
 the whole view.
+
+### Shared libraries
 
 Shared libraries are declared in [libraries/libraries.mk](../libraries/libraries.mk).
 Declare the required shared object as a prerequisite of its executable

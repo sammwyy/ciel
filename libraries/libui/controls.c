@@ -1,0 +1,132 @@
+#include <ciel/string.h>
+#include <ciel/widgets.h>
+
+/* The same controls can be used in custom canvases and in a widget tree. */
+static int scaled(int width, unsigned at, unsigned total)
+{
+    if (!total || width <= 0)
+        return 0;
+    if (at >= total)
+        return width;
+    while (total > 0xffffffffu / (unsigned)width) {
+        at >>= 1;
+        total >>= 1;
+    }
+    return at * width / total;
+}
+
+void ciel_canvas_progress(ciel_canvas_t *c, int x, int y, int w, int h,
+                          unsigned value, unsigned maximum)
+{
+    if (w < 3 || h < 3)
+        return;
+    ciel_canvas_fill(c, x, y, w, h, c->theme->surface);
+    ciel_canvas_gradient(c, x + 1, y + 1, scaled(w - 2, value, maximum), h - 2,
+                         c->theme->accent_light, c->theme->accent);
+    ciel_canvas_frame(c, x, y, w, h, c->theme->border);
+}
+
+void ciel_canvas_checkbox(ciel_canvas_t *c, int x, int y, int w,
+                          const char *label, bool checked, bool active)
+{
+    if (w < 16)
+        return;
+    const ciel_gui_theme_t *t = c->theme;
+    ciel_canvas_fill(c, x, y, 16, 16, 0xffffff);
+    ciel_canvas_frame(c, x, y, 16, 16, active ? t->accent : t->border);
+    if (checked)
+        for (int i = 0; i <= 9; i++)
+            ciel_canvas_fill(c, x + 3 + i, y + (i < 3 ? 7 + i : 13 - i), 2, 2, t->accent);
+    ciel_canvas_text(c, x + 22, y, w - 22, label, t->foreground);
+}
+
+void ciel_canvas_slider(ciel_canvas_t *c, int x, int y, int w, unsigned at,
+                        unsigned total, int knob)
+{
+    if (knob < 4 || w < knob)
+        return;
+    ciel_canvas_fill(c, x, y - 3, w, 7, 0xffffff);
+    ciel_canvas_frame(c, x, y - 3, w, 7, c->theme->border);
+    ciel_canvas_gradient(c, x + 1, y - 2, w - 2, 4, 0x7187a6, 0xc5d6eb);
+    if (!total)
+        return;
+    x += scaled(w - knob, at, total);
+    ciel_canvas_button(c, x, y - 7, knob, 14, NULL, false);
+    for (int i = 4; i < knob - 3; i += 3)
+        ciel_canvas_fill(c, x + i, y - 4, 1, 9, 0x69737e);
+}
+
+int ciel_tab_at(const int *edges, int count, int x)
+{
+    for (int i = 0; i < count; i++)
+        if (x >= edges[i] && x < edges[i + 1])
+            return i;
+    return -1;
+}
+
+void ciel_canvas_tabs(ciel_canvas_t *c, const int *edges, int top, int height,
+                      const char *const *labels, int count, int selected)
+{
+    if (c->ty >= top + height + 2 || c->ty + c->height <= top)
+        return;
+    const ciel_gui_theme_t *t = c->theme;
+    for (int i = 0; i < count; i++) {
+        bool active = i == selected;
+        int x = edges[i], w = edges[i + 1] - x, y = top + (active ? 0 : 2);
+        int h = top + height - y;
+        if (x + w <= c->tx || x >= c->tx + c->width || !labels[i])
+            continue;
+        ciel_canvas_gradient(c, x, y, w, h, active ? t->background : t->panel,
+                             active ? t->panel : 0xc0cee4);
+        ciel_canvas_frame(c, x, y, w, h, t->border);
+        ciel_canvas_fill(c, x + 1, y + 1, w - 2, 1, 0xffffff);
+        if (active)
+            ciel_canvas_fill(c, x + 1, top + height - 2, w - 2, 4, t->panel);
+        int pad = (w - (int)strlen(labels[i]) * 8) / 2;
+        ciel_canvas_text(c, x + (pad > 3 ? pad : 3), y + 5, w - 6, labels[i], t->foreground);
+    }
+}
+
+static int thumb_size(ciel_scrollbar_t b)
+{
+    int track = b.height - 2 * b.width;
+    if (track <= 12 || b.count <= b.visible)
+        return 0;
+    int size = scaled(track, b.visible, b.count);
+    return size < 12 ? 12 : size;
+}
+
+int ciel_scrollbar_position(ciel_scrollbar_t b, int y)
+{
+    int thumb = thumb_size(b);
+    if (!thumb)
+        return 0;
+    int pos = y - b.y - b.width, track = b.height - 2 * b.width;
+    int max = b.count - b.visible;
+    if (pos < 0)
+        return b.first > 0 ? b.first - 1 : 0;
+    if (pos >= track)
+        return b.first < max ? b.first + 1 : max;
+    return pos < thumb / 2 ? 0 : scaled(max, pos - thumb / 2, track - thumb);
+}
+
+void ciel_canvas_scrollbar(ciel_canvas_t *c, ciel_scrollbar_t b)
+{
+    int x = b.x, w = b.width, bottom = b.y + b.height;
+    if (x >= c->tx + c->width || x + w <= c->tx || w < 10 || b.height < 2 * w)
+        return;
+    ciel_canvas_fill(c, x, b.y, w, b.height, c->theme->background);
+    ciel_canvas_frame(c, x, b.y, w, b.height, c->theme->border);
+    for (int d = 0; d < 2; d++) {
+        int y = d ? bottom - w : b.y;
+        ciel_canvas_button(c, x, y, w, w, NULL, false);
+        for (int i = 0; i < 5; i++)
+            ciel_canvas_fill(c, x + w / 2 - i, y + w / 2 + (d ? 2 - i : i - 2),
+                             2 * i + 1, 1, c->theme->foreground);
+    }
+    int thumb = thumb_size(b);
+    if (thumb) {
+        int offset = scaled(b.height - 2 * w - thumb, b.first, b.count - b.visible);
+        ciel_canvas_button(c, x, b.y + w + offset, w, thumb, NULL, false);
+    }
+}

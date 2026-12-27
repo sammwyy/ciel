@@ -67,6 +67,15 @@ static int row_height(void)
     return ((int)view.height - 2 * BAR - 8) / 3;
 }
 
+static void damage_label(int index)
+{
+    int cell = ((int)view.width - 32) / COLUMNS, row = row_height();
+    int size = small || row < 98 ? 32 : 48;
+    int cx = 16 + cell * (index % COLUMNS) + cell / 2;
+    int y = BAR + 8 + index / COLUMNS * row + 18 + (row - 48 - size) / 2;
+    ciel_widget_invalidate(&view, cx - 52, y + size + 4, 104, 21);
+}
+
 static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
 {
     (void)context;
@@ -154,10 +163,13 @@ static bool handle(ciel_gui_event_t e)
         return !closing;
     if (!click && e.type != CIEL_GUI_KEY)
         return true;
-    view.dirty = true;
+    int old = selected;
+    if (error)
+        view.dirty_footer = BAR;
     error = NULL;
     if (help) {
         help = false;
+        view.dirty = true;
         return true;
     }
     if (click) {
@@ -173,7 +185,6 @@ static bool handle(ciel_gui_event_t e)
         if (index == last_click && now && now - last_click_ms < 450) {
             last_click = -1;
             open_section(index);
-            view.dirty = error != NULL;
         } else {
             selected = last_click = index;
             last_click_ms = now;
@@ -193,6 +204,12 @@ static bool handle(ciel_gui_event_t e)
         }
         selected %= SECTION_COUNT;
     }
+    if (selected != old) {
+        damage_label(old);
+        damage_label(selected);
+    }
+    if (selected != old || error)
+        view.dirty_footer = BAR;
     return true;
 }
 
@@ -219,7 +236,7 @@ int main(int argc, char **argv)
     if (ciel_widget_menus(&view, menus, sizeof(menus) / sizeof(menus[0])) < 0)
         return 1;
     ciel_gui_event_t event;
-    while (ciel_widget_flush(&view) == 0 && ciel_gui_event(view.handle, &event) == 1) {
+    while (ciel_widget_pump(&view, &event) == 1) {
         if (!handle(event))
             break;
     }

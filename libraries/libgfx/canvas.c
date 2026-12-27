@@ -32,19 +32,18 @@ void ciel_canvas_text(ciel_canvas_t *canvas, int x, int y, int max_width,
         return;
     int tx = canvas->tx, ty = canvas->ty, tw = canvas->width, th = canvas->height;
     int right = minimum((int)canvas->surface_width, x + max_width);
-    for (unsigned n = 0; n < 96 && value[n] && x + 8 <= right; n++, x += 8) {
+    int first = maximum(0, ty - y), last = minimum(16, ty + th - y);
+    for (unsigned n = 0; n < 96 && x < tx + tw && x + 8 <= right && value[n]; n++, x += 8) {
+        if (x + 8 <= tx || value[n] == ' ')
+            continue;
         const uint8_t *glyph = font8x16[(uint8_t)value[n]];
-        for (int row = 0; row < 16; row++) {
+        for (int row = first; row < last; row++) {
             int py = y + row;
-            if (py < ty || py >= ty + th || py < 0 ||
-                py >= (int)canvas->surface_height)
+            if (!glyph[row])
                 continue;
-            for (int col = 0; col < 8; col++) {
-                int px = x + col;
-                if ((glyph[row] & (0x80u >> col)) &&
-                    px >= tx && px < tx + tw && px >= 0)
-                    canvas->tile[(py - ty) * tw + px - tx] = color;
-            }
+            for (int col = maximum(0, tx - x); col < minimum(8, tx + tw - x); col++)
+                if (glyph[row] & (0x80u >> col))
+                    canvas->tile[(py - ty) * tw + x + col - tx] = color;
         }
     }
 }
@@ -61,7 +60,7 @@ void ciel_canvas_frame(ciel_canvas_t *canvas, int x, int y, int width,
 void ciel_canvas_gradient(ciel_canvas_t *canvas, int x, int y, int width,
                            int height, uint32_t top, uint32_t bottom)
 {
-    if (!canvas || height <= 0 || x >= canvas->tx + canvas->width ||
+    if (!canvas || height <= 0 || width <= 0 || x >= canvas->tx + canvas->width ||
         x + width <= canvas->tx)
         return;
     int start = maximum(y, canvas->ty);

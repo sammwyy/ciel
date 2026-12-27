@@ -38,6 +38,7 @@ void sort_rows(void);
 unsigned usage(const row_t *row);
 int column_x(int width, int index);
 int visible_rows(int height);
+ciel_scrollbar_t table_scrollbar(int width, int height);
 int dialog_height(void);
 void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context);
 

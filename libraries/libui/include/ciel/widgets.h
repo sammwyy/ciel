@@ -46,6 +46,9 @@ typedef enum {
     CIEL_WIDGET_FIELD,
     CIEL_WIDGET_LIST,
     CIEL_WIDGET_BANNER,
+    CIEL_WIDGET_CHECKBOX,
+    CIEL_WIDGET_PROGRESS,
+    CIEL_WIDGET_SLIDER,
 } ciel_widget_kind_t;
 
 typedef struct {
@@ -57,6 +60,7 @@ typedef struct {
     uint16_t input_capacity;
     const char *const *items;
     unsigned item_count, selected, scroll;
+    unsigned value, maximum;
     int x, y, width, height;
 } ciel_widget_t;
 
@@ -67,9 +71,15 @@ struct ciel_widget_view {
     int focused;
     bool dirty;
     unsigned dirty_header, dirty_footer;
+    uint16_t damage[CIEL_GUI_SURFACE_MAX_HEIGHT / CIEL_GUI_TILE_MAX_HEIGHT];
+    bool partial;
+    int hot, dragging;
+    unsigned batch;
     ciel_menubar_t menu;
     ciel_gui_theme_t theme;
     ciel_widget_t nodes[CIEL_WIDGET_LIMIT];
+    void (*on_layout)(ciel_widget_view_t *view, void *context);
+    void (*on_prepare)(ciel_widget_view_t *view, void *context);
     void (*on_paint)(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                      void *context);
     void (*on_action)(ciel_widget_view_t *view, unsigned id, void *context);
@@ -95,6 +105,11 @@ void ciel_widget_list_items(ciel_widget_view_t *view, unsigned index,
                              const char *const *items, unsigned count,
                              unsigned selected);
 int ciel_widget_flush(ciel_widget_view_t *view);
+/* Coordinates are relative to the client. Invalidations coalesce until flush. */
+void ciel_widget_invalidate(ciel_widget_view_t *view, int x, int y, int width, int height);
+void ciel_widget_value(ciel_widget_view_t *view, unsigned index, unsigned value, unsigned maximum);
+/* Block for input after painting, then drain a bounded batch before painting again. */
+int ciel_widget_pump(ciel_widget_view_t *view, ciel_gui_event_t *event);
 /* 1 = window event, 0 = descriptor only, negative = error. Check ready
  * in either successful case. Pass a negative descriptor for GUI only. */
 int ciel_widget_next(ciel_widget_view_t *view, int fd, unsigned *ready, ciel_gui_event_t *event);
@@ -104,6 +119,20 @@ void ciel_widget_theme(ciel_widget_view_t *view,
 void ciel_widget_close(ciel_widget_view_t *view);
 void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
                          int height, const char *label, bool active);
+void ciel_canvas_checkbox(ciel_canvas_t *canvas, int x, int y, int width,
+                          const char *label, bool checked, bool active);
+void ciel_canvas_progress(ciel_canvas_t *canvas, int x, int y, int width, int height,
+                          unsigned value, unsigned maximum);
+void ciel_canvas_slider(ciel_canvas_t *canvas, int x, int center, int width,
+                        unsigned value, unsigned maximum, int knob);
+void ciel_canvas_tabs(ciel_canvas_t *canvas, const int *edges, int y, int height,
+                      const char *const *labels, int count, int selected);
+int ciel_tab_at(const int *edges, int count, int x);
+typedef struct {
+    int x, y, width, height, first, visible, count;
+} ciel_scrollbar_t;
+void ciel_canvas_scrollbar(ciel_canvas_t *canvas, ciel_scrollbar_t bar);
+int ciel_scrollbar_position(ciel_scrollbar_t bar, int y);
 void ciel_signal_init(ciel_signal_t *signal, uint32_t value);
 int ciel_signal_watch(ciel_signal_t *signal, ciel_widget_view_t *view);
 void ciel_signal_unwatch(ciel_signal_t *signal, ciel_widget_view_t *view);

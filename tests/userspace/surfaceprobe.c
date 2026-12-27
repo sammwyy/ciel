@@ -1,5 +1,67 @@
 #include <ciel/api.h>
 #include <ciel/string.h>
+#include <ciel/widgets.h>
+
+static ciel_widget_view_t ui;
+static unsigned paints, prepares, action;
+
+static void prepare(ciel_widget_view_t *view, void *context)
+{
+    (void)view;
+    (void)context;
+    prepares++;
+}
+
+static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context)
+{
+    (void)view;
+    (void)canvas;
+    (void)context;
+    paints++;
+}
+
+static void changed(ciel_widget_view_t *view, unsigned id, void *context)
+{
+    (void)view;
+    (void)context;
+    action = id;
+}
+
+static int widgets(void)
+{
+    if (ciel_widget_open(&ui, "Widget test", 260, 216) < 0)
+        return 0;
+    ui.on_prepare = prepare;
+    ui.on_paint = paint;
+    ui.on_action = changed;
+    int check = ciel_widget_add(&ui, 0, CIEL_WIDGET_CHECKBOX, 10, "Checkbox", 80, 24, 0);
+    int progress = ciel_widget_add(&ui, 0, CIEL_WIDGET_PROGRESS, 11, NULL, 80, 20, 0);
+    int slider = ciel_widget_add(&ui, 0, CIEL_WIDGET_SLIDER, 12, NULL, 80, 24, 0);
+    if (check < 0 || progress < 0 || slider < 0 || ciel_widget_flush(&ui) ||
+        prepares != 1 || paints != 12)
+        return 0;
+    paints = 0;
+    ciel_widget_invalidate(&ui, -5, -5, 6, 6);
+    ciel_widget_invalidate(&ui, 12, 12, 4, 4);
+    ciel_widget_invalidate(&ui, 255, 191, 99, 99);
+    ciel_widget_invalidate(&ui, 301, 200, 10, 10);
+    if (ciel_widget_flush(&ui) || ciel_widget_flush(&ui) || prepares != 2 || paints != 2)
+        return 0;
+    ciel_gui_event_t tab = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_TAB};
+    ciel_gui_event_t space = {.type = CIEL_GUI_KEY, .ch = ' '};
+    ciel_gui_event_t end = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_END};
+    if (!ciel_widget_event(&ui, &tab) || !ciel_widget_event(&ui, &space) ||
+        !ui.nodes[check].value || action != 10 || !ciel_widget_event(&ui, &tab) ||
+        ui.focused != slider || !ciel_widget_event(&ui, &end) ||
+        ui.nodes[slider].value != 100 || action != 12)
+        return 0;
+    tab.mods = CIEL_MOD_SHIFT;
+    ciel_widget_value(&ui, progress, 101, 100);
+    int ok = ciel_widget_event(&ui, &tab) && ui.focused == check &&
+             ui.nodes[progress].value == 100 && !ciel_widget_flush(&ui);
+    ciel_widget_close(&ui);
+    return ok;
+}
 
 static int old_palette_is_bounded(void)
 {
@@ -54,14 +116,19 @@ int main(void)
              ciel_process_memory(ciel_getpid(), &before) == 0 &&
              ciel_gui_surface_config(handle, 32, 32) == 0 &&
              ciel_process_memory(ciel_getpid(), &after) == 0 &&
-             after.graphics_kib == before.graphics_kib + 4 &&
+             after.graphics_kib <= before.graphics_kib + 1 && !after.cache_kib &&
              ciel_task_info(0, &task) < 0 && ciel_task_info(ciel_getpid(), NULL) < 0 &&
              ciel_task_info(ciel_getpid(), &task) == 0 &&
              task.memory.graphics_kib == after.graphics_kib && task.threads == 1 &&
              !strcmp(task.username, ciel_get_user()) &&
              ciel_gui_surface_update(handle + 1, 0) == -1 &&
-             ciel_gui_surface_update(handle, 2) == -1 &&
+             ciel_gui_surface_update(handle, 3) == -1 &&
+             ciel_gui_surface_update(handle, CIEL_FRAME_CANCEL) == -1 &&
              ciel_gui_surface_update(handle, 1) == -1 &&
+             ciel_gui_surface_update(handle, 0) == 0 &&
+             ciel_gui_surface_update(handle, 0) == -1 &&
+             ciel_gui_surface_tile(handle, 1, 3, 1, 1, &pixel) == 0 &&
+             ciel_gui_surface_update(handle, CIEL_FRAME_CANCEL) == 0 &&
              ciel_gui_surface_update(handle, 0) == 0 &&
              ciel_gui_resize(handle, 400, 300) < 0 &&
              ciel_gui_surface_tile(handle, 0, 0, 1, 1,
@@ -78,7 +145,8 @@ int main(void)
              ciel_process_memory(ciel_getpid(), &after) == 0 &&
              !after.graphics_kib && !after.cache_kib &&
              ciel_gui_surface_update(handle, 0) == -1 &&
-             ciel_gui_surface_tile(handle, 0, 0, 1, 1, &pixel) == -1;
+             ciel_gui_surface_tile(handle, 0, 0, 1, 1, &pixel) == -1 &&
+             widgets();
     if (!ok)
         ciel_gui_close(handle);
     const char *message = ok ? "ring3: surface bounds and theme isolated\n" :

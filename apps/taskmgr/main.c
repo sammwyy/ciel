@@ -143,9 +143,9 @@ static void click(int x, int y)
 {
     int w = ui.width, bottom = (int)ui.height - FOOTER;
     if (y >= 31 && y < 57) {
-        for (int i = 0; i < TABS; i++)
-            if (x >= tab_x[i] && x < tab_x[i + 1])
-                action(&ui, FIRST_TAB + i, NULL);
+        int tab = ciel_tab_at(tab_x, TABS, x);
+        if (tab >= 0)
+            action(&ui, FIRST_TAB + tab, NULL);
         return;
     }
     if (tm.tab != PROCESSES && tm.tab != DEVICES)
@@ -160,15 +160,7 @@ static void click(int x, int y)
     if (y < TABLE || y >= bottom || x < 7 || x >= w - 6)
         return;
     if (x >= w - SCROLL - 6) {
-        int track = bottom - TABLE - 2 * SCROLL;
-        if (y < TABLE + SCROLL)
-            scroll_to(tm.scroll - 1);
-        else if (y >= bottom - SCROLL)
-            scroll_to(tm.scroll + 1);
-        else if (track > 0) {
-            int count = tm.tab == DEVICES ? tm.device_count : tm.count;
-            scroll_to((y - TABLE - SCROLL) * count / track - visible_rows(ui.height) / 2);
-        }
+        scroll_to(ciel_scrollbar_position(table_scrollbar(w, ui.height), y));
     } else if (tm.tab == PROCESSES && y < TABLE + HEADER + 2) {
         for (int i = 0; i < COLUMNS; i++) {
             if (x >= column_x(w, i + 1))
@@ -190,8 +182,17 @@ static void handle(const ciel_gui_event_t *e)
 {
     if (e->type == CIEL_GUI_TIMER) {
         if (!tm.paused) {
+            int count = tm.count, modal = tm.modal;
             sample();
-            ui.dirty = true;
+            if (tm.tab != PROCESSES || modal || count != tm.count || ui.width < 390 || ui.height < 260)
+                ui.dirty = true;
+            else {
+                int rows = visible_rows(ui.height);
+                if (rows > tm.count)
+                    rows = tm.count;
+                ciel_widget_invalidate(&ui, 7, TABLE + HEADER + 2, ui.width - SCROLL - 13, rows * ROW);
+                ui.dirty_footer = FOOTER;
+            }
         }
         return;
     }
@@ -244,7 +245,7 @@ int main(void)
         options[1].checked = tm.private_only;
         scroll_to(tm.scroll);
         ciel_gui_event_t event;
-        if (ciel_widget_flush(&ui) < 0 || ciel_gui_event(ui.handle, &event) != 1 ||
+        if (ciel_widget_pump(&ui, &event) != 1 ||
             event.type == CIEL_GUI_CLOSE)
             break;
         handle(&event);
