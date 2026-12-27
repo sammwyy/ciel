@@ -39,7 +39,7 @@ exit without blocking the boot processor.
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
 | Filesystem          | RAM namespace, ISO9660 or EXT2 system, FAT16/FAT32, optional EXT2 profile |
 | Network             | Polling Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel |
-| Graphics            | DISPI, SVGA II or firmware XRGB8888/RGB565; optional 2D blits |
+| Graphics            | VirtIO VGA, DISPI, SVGA II or firmware; optional VirGL copies and hardware cursors |
 
 ### 1.2 Boot flow
 
@@ -386,7 +386,7 @@ The desktop still depends on private kernel interfaces.
 - Headless QEMU scenarios with serial checks (`make check`, `tests/qemu/qemu_test.py`).
 - Current memory acceptance in QEMU: 4 MiB boots the text console with
   Live commands; 8 MiB starts the desktop with ring-3 menu
-  programs (DISPI, SVGA II or automatic BIOS VBE, with F2-F7 overrides).
+  programs (VirtIO VGA, DISPI, SVGA II or automatic BIOS VBE, with F2-F7 overrides).
   Without a usable mode, boot continues in text.
 
 ### Memory policy

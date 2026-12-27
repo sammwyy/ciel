@@ -82,11 +82,31 @@ may still fail if the free frames are fragmented. Changing only the output
 depth does not resize the 32-bit back buffer. The compositor redraws the workspace
 and the window manager brings off-screen windows back into view.
 
+`make run` prefers QEMU `virtio-vga` for local windows. Headless and VNC
+runs keep standard VGA unless overridden. With no DDC timing, the automatic
+VirtIO boot choice is bounded at 1280x800, or smaller on low memory.
+This driver requires the VGA-compatible device (`1af4:1050`, class 0300),
+not a secondary `virtio-gpu-pci` adapter. It uses DISPI for the VGA fallback.
+At 32 bpp it attaches the contiguous compositor buffer to a VirtIO resource,
+transfers damage and flushes once per frame. The two split queues cost a
+single 4 KiB page; the optional 64x64 cursor uses another 16 KiB. A failed
+resource or queue setup falls back to the linear framebuffer. RGB565 uses
+that framebuffer directly. Mode changes reset DMA before releasing pages.
+
+`make run VGA=virgl` requires QEMU `virtio-vga-gl`, GTK with GL support and
+a working host OpenGL renderer. A VirGL context copies clean window content
+through a temporary host texture to handle overlapping moves. Ciel still
+draws widgets in software; this is not a user-space OpenGL implementation.
+If the host uses a software renderer such as llvmpipe, the default 2D mode
+can be faster. If QEMU cannot initialize GL, use `make run VGA=virtio`.
+
 Workstation can track framebuffer writes directly. QEMU's SVGA II model
 uses FIFO commands and only accepts 32-bit runtime modes. Ciel takes
 over matching 32-bit firmware geometry on legacy FIFO devices advertising
 2D operations. Clean top-window moves use `RECT_COPY` (excluding the old
-cursor, taskbar and overlays); large uniform tile interiors use `RECT_FILL`.
+software cursor, taskbar and overlays); large uniform tile interiors use
+`RECT_FILL`. With cursor bypass support the FIFO defines a monochrome sprite
+and register writes move it independently of window uploads.
 The CPU keeps the system-memory back buffer coherent. The driver waits
 for completion before overlapping CPU writes. Missing capabilities or a
 full FIFO fall back to CPU uploads; a timeout disables blits for the boot.
@@ -123,7 +143,9 @@ the separate HDA tests capture output to a temporary WAV file.
   directly at boot; QEMU can insert a hub if ports are left implicit.
   EHCI handles high-speed devices, not full/low-speed devices without
   a supported companion. One interface per device, one BOT disk (512-byte
-  sectors), boot keyboards and relative mice only. No general report
+  sectors), boot keyboards, relative mice and QEMU's six-byte `usb-tablet`
+  reports. Local VirtIO and VMware runs use this absolute device to avoid
+  pointer capture and warping. Relative mouse speed does not apply. No general report
   descriptor parser, hubs, hot re-enumeration or SuperSpeed streams.
 - Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
   `hda-duplex`. One analog stereo output; no input, jack switching,

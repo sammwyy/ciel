@@ -789,6 +789,7 @@ python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --app Settings --pro
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --app "Task Manager"
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --drag
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --drag --svga
+python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --drag --virtio
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 64 --drag --full-hd
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --playback
 ```
@@ -810,13 +811,27 @@ Times are approximate millions of guest timestamp-counter ticks, not
 milliseconds or instruction counts. Short samples use unsigned 32-bit
 deltas; CPUs without TSC report zero timings.
 
-`--drag` instead sends 80 relative moves per second while holding the
-Task Manager title bar. Compare the same memory profile: 8 MiB uses a
+`--drag` instead sends 80 moves per second while holding the Task Manager
+title bar. `--virtio` uses the absolute USB tablet and checks hardware cursor
+motion and DMA transfer counts separately from CPU framebuffer writes.
+Compare the same memory profile: 8 MiB uses a
 smaller window than 32 MiB. `--full-hd` instead sets a 1920x1080 monitor
 and resizes the client to 1600x900 before starting the motion loop.
 Composition and presentation times in the
 benchmark are averages per desktop presentation; FPS includes cursor
 updates, not physical monitor refreshes.
+
+On Linux with GTK, Xvfb and python-xlib, sample the actual QEMU window
+on a private X server instead. These runs use the normal launcher with
+a temporary USB disk. Compare the same guest RAM and screen dimensions.
+The reported intervals are host observations, not a pass threshold;
+Xvfb may use a software renderer even on a host with a GPU.
+
+```sh
+VGA=std python3 tests/qemu/drag_display.py
+python3 tests/qemu/drag_display.py
+VGA=virgl python3 tests/qemu/drag_display.py
+```
 
 `--playback` samples desktop counters for 2.05 seconds starting 650 ms
 after Music Player opens its demo PCM stream. This skips the first layout

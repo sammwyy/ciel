@@ -26,14 +26,12 @@ fi
 
 USB_IMAGE="$USB_IMAGE" USB_SOURCE="$USB_SOURCE" tools/make_usb_image.sh
 
-# -vga std selects the Bochs-compatible adapter whose DISPI registers the
-# Ciel graphics driver programs.  -rtc base=localtime makes the taskbar
-# clock agree with the host.
+# -rtc base=localtime makes the taskbar clock agree with the host.
 args=(
     -cdrom "$ISO"
     -boot order=d
     -m "$MEM"
-    -vga std
+    -smp "${CPUS:-1}"
     -machine "pc,pcspk-audiodev=ciel-audio"
     -rtc base=localtime
     -name "Ciel"
@@ -57,6 +55,43 @@ for arg in "$@"; do
         *) break ;;
     esac
 done
+
+# QEMU's max CPU follows the host under KVM. Keep TCG available if the
+# device exists but virtualization is busy or unavailable for this VM.
+case ${ACCEL:-auto} in
+    auto)
+        if [[ -r /dev/kvm && -w /dev/kvm ]] && "$QEMU" -accel help 2>&1 | grep -qx kvm; then
+            args+=(-accel kvm -accel tcg -cpu max)
+        fi ;;
+    kvm) args+=(-accel kvm -cpu host) ;;
+    tcg) args+=(-accel tcg) ;;
+    *) echo "ACCEL must be auto, kvm or tcg" >&2; exit 1 ;;
+esac
+
+# Keep the legacy console for unattended and VNC runs. Local windows
+# benefit from explicit frame notifications instead of VGA polling.
+if [[ -z ${VGA:-} ]]; then
+    VGA=std
+    if [[ $display == default ]] && "$QEMU" -vga help 2>&1 | grep -q '^virtio '; then
+        VGA=virtio
+    fi
+fi
+if [[ $VGA == virgl ]]; then
+    if [[ $display != default ]]; then
+        echo "VGA=virgl requires a local OpenGL window; use VGA=virtio instead" >&2
+        exit 1
+    fi
+    args+=(-vga none -device virtio-vga-gl -display gtk,gl=on,zoom-to-fit=off)
+else
+    args+=(-vga "$VGA")
+    if [[ $display == default && $VGA == virtio ]] &&
+       "$QEMU" -display help 2>&1 | grep -qx gtk; then
+        args+=(-display gtk,zoom-to-fit=off)
+    fi
+fi
+if [[ $display == default && ( $VGA == virtio || $VGA == virgl || $VGA == vmware ) ]]; then
+    args+=(-device usb-tablet,bus=ciel-usb.0,port=2)
+fi
 
 if [[ $display == none ]]; then
     args+=(-display none)

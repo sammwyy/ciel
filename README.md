@@ -33,8 +33,16 @@ disk and a serial log at `build/ciel-serial.log`. Install `qemu-img` and
 
 ```sh
 make run MEM=8
+make run VGA=virgl    # Optional VirGL texture copies (GTK + OpenGL)
+make run VGA=vmware   # VMware SVGA II FIFO
+make run VGA=std      # Original VGA / DISPI path
 make run-serial MEM=4
 ```
+
+Local windows default to VirtIO VGA when QEMU provides it. Ciel notifies
+QEMU when a frame is complete instead of waiting for a VGA refresh poll.
+The default needs neither OpenGL nor a discrete GPU. See
+[display drivers](docs/live.md#changing-the-active-display) for fallbacks.
 
 The ISO uses BIOS El Torito boot. It does not support UEFI or direct USB
 boot. [Device support](docs/live.md#pc-device-coverage) lists the emulated
