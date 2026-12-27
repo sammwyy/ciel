@@ -36,6 +36,10 @@ bool shell_handle_global_key(const key_event_t *ev)
 
 void shell_handle_mouse_event(const mouse_event_t *ev)
 {
+    if (wm_pointer_captured()) {
+        wm_handle_mouse(ev);
+        return;
+    }
     if (shell_power_mouse(ev))
         return;
     if (ev->moved)

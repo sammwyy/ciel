@@ -127,6 +127,8 @@ size_t    wm_count(void);
 /* Event routing (called by the desktop loop). Returns true when consumed. */
 bool wm_handle_key(const key_event_t *ev);
 bool wm_handle_mouse(const mouse_event_t *ev);
+bool wm_pointer_captured(void);
+void wm_flush_drag(void);
 
 /* The area windows may occupy (the screen minus the taskbar). */
 rect_t wm_workspace(void);

@@ -8,7 +8,7 @@
 #include <ciel/user_window.h>
 #include <ciel/window_manager.h>
 
-static uint64_t last_frame;
+static uint64_t next_frame;
 static bool pending_full, pending_paint, pending_move;
 
 void desktop_start(void)
@@ -19,7 +19,7 @@ void desktop_start(void)
     shell_build_desktop();
     mouse_set_bounds(gfx_width(), gfx_height());
     compositor_present(true, true);
-    last_frame = 0;
+    next_frame = timer_ticks();
     pending_full = pending_paint = pending_move = false;
 }
 
@@ -32,12 +32,18 @@ bool desktop_step(void *context)
         return true;
 
     /* Polling consumes input and damage flags even on a skipped frame. */
-    pending_full |= wm_take_full_redraw();
     pending_paint |= dirty;
     pending_move |= moved;
     uint64_t now = timer_ticks();
-    if ((pending_paint || pending_move || pending_full) && now - last_frame >= 15) {
-        last_frame = now;
+    if (now < next_frame)
+        return false;
+    if (pending_move && wm_pointer_captured()) {
+        wm_flush_drag();
+        pending_paint |= wm_any_dirty();
+    }
+    pending_full |= wm_take_full_redraw();
+    if (pending_paint || pending_move || pending_full) {
+        next_frame = now + FRAME_MS;
         compositor_present(pending_paint, pending_full);
         pending_full = pending_paint = pending_move = false;
     }

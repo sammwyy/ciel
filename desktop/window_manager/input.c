@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <arch/platform.h>
+#include <ciel/compositor.h>
 #include <ciel/user_window.h>
 
 /* Last titlebar press, for double-click maximise. */
@@ -10,6 +11,8 @@ static uint64_t  last_title_click;
 /* Drag state */
 static window_t *dragging;
 static int       drag_offset_x, drag_offset_y;
+static int       drag_x, drag_y;
+static bool      pending_drag;
 
 /* Resize state: dragging the bottom-right grip. */
 static window_t *resizing;
@@ -36,37 +39,51 @@ static window_t *window_at(int x, int y)
     return NULL;
 }
 
+bool wm_pointer_captured(void)
+{
+    return dragging || resizing;
+}
+
+void wm_flush_drag(void)
+{
+    if (!pending_drag)
+        return;
+    pending_drag = false;
+    rect_t space = wm_workspace(), old = dragging->frame;
+    int nx = CLAMP(drag_x - drag_offset_x, -old.w + 80, space.w - 80);
+    int ny = CLAMP(drag_y - drag_offset_y, 0, space.h - TITLEBAR_HEIGHT);
+    if (nx == old.x && ny == old.y)
+        return;
+    last_title_window = NULL;
+    dragging->frame.x = nx;
+    dragging->frame.y = ny;
+    /* Only expose the difference from the last displayed position. */
+    rect_t r = rect_intersect(old, dragging->frame);
+    if (rect_empty(r))
+        wm_expose(old);
+    else {
+        wm_expose(rect_make(old.x, old.y, old.w, r.y - old.y));
+        wm_expose(rect_make(old.x, r.y + r.h, old.w, old.y + old.h - r.y - r.h));
+        wm_expose(rect_make(old.x, r.y, r.x - old.x, r.h));
+        wm_expose(rect_make(r.x + r.w, r.y, old.x + old.w - r.x - r.w, r.h));
+    }
+    wm_expose(rect_make(nx, ny, 2, 2));
+    wm_expose(rect_make(nx + old.w - 2, ny, 2, 2));
+    wm_invalidate(dragging);
+}
+
 bool wm_handle_mouse(const mouse_event_t *ev)
 {
-    /* An in-progress drag owns the mouse until the button is released. */
     if (dragging) {
-        if (ev->released & MOUSE_LEFT) {
-            dragging = NULL;
-            return true;
+        if (ev->moved) {
+            frame_stats.merged_moves += pending_drag;
+            pending_drag = true;
+            drag_x = ev->x;
+            drag_y = ev->y;
         }
-        rect_t space = wm_workspace();
-        int    nx    = ev->x - drag_offset_x;
-        int    ny    = ev->y - drag_offset_y;
-        nx = CLAMP(nx, -dragging->frame.w + 80, space.w - 80);
-        ny = CLAMP(ny, 0, space.h - TITLEBAR_HEIGHT);
-        if (nx != dragging->frame.x || ny != dragging->frame.y) {
-            rect_t old        = dragging->frame;
-            dragging->frame.x = nx;
-            dragging->frame.y = ny;
-            /* Repair only the uncovered strips; the moving window is opaque
-             * except for its first two rows. */
-            rect_t r = rect_intersect(old, dragging->frame);
-            if (rect_empty(r))
-                wm_expose(old);
-            else {
-                wm_expose(rect_make(old.x, old.y, old.w, r.y - old.y));
-                wm_expose(rect_make(old.x, r.y + r.h, old.w, old.y + old.h - r.y - r.h));
-                wm_expose(rect_make(old.x, r.y, r.x - old.x, r.h));
-                wm_expose(rect_make(r.x + r.w, r.y, old.x + old.w - r.x - r.w, r.h));
-            }
-            wm_expose(rect_make(nx, ny, 2, 2));
-            wm_expose(rect_make(nx + dragging->frame.w - 2, ny, 2, 2));
-            wm_invalidate(dragging);
+        if (ev->released & MOUSE_LEFT) {
+            wm_flush_drag();
+            dragging = NULL;
         }
         return true;
     }
@@ -166,8 +183,10 @@ bool wm_handle_mouse(const mouse_event_t *ev)
 
 void wm_forget_window(window_t *win)
 {
-    if (dragging == win)
+    if (dragging == win) {
         dragging = NULL;
+        pending_drag = false;
+    }
     if (last_title_window == win)
         last_title_window = NULL;
     if (resizing == win)
