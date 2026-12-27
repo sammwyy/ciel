@@ -297,6 +297,9 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
          !mapped(space, info.jmprel, info.pltrelsz, false)))
         return false;
     const relocation_t *relocations = (const relocation_t *)(uintptr_t)info.jmprel;
+    /* Reuse a validated view only while patching this executable's PLT.
+     * No library writes, address-space switch or user execution in this loop. */
+    export_view_t exports = {.library = NULL};
     for (unsigned i = 0; i < info.pltrelsz / sizeof(*relocations); i++) {
         uint32_t index = relocations[i].info >> 8;
         uint32_t type = relocations[i].info & 255u;
@@ -312,8 +315,7 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
         const char *version = elf_required_version(&versions, index, &filename);
         for (unsigned j = 0; j < LIB_LIMIT; j++)
             if ((loaded & (1u << j)) &&
-                elf_export_symbol(&libraries[j], space, name, &target, NULL, 0,
-                              version, filename))
+                elf_import(&exports, &libraries[j], space, name, &target, version, filename))
                 break;
         if (!target)
             return false;

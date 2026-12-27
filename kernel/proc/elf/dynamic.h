@@ -28,6 +28,18 @@ typedef struct {
     unsigned definition_count, requirement_count;
 } version_info_t;
 
+typedef struct {
+    const shared_library_t *library;
+    const char *strings;
+    const symbol_t *table;
+    uint32_t strsz, count;
+    version_info_t versions;
+} export_view_t;
+
+bool elf_import(export_view_t *view, const shared_library_t *library,
+                const user_space_t *space, const char *name, uintptr_t *address,
+                const char *version, const char *filename);
+
 int elf_handle_index(const dynlink_state_t *state, int handle);
 bool elf_read_dynamic(uintptr_t address, size_t bytes, dynamic_info_t *info);
 bool elf_string_at(const char *strings, uint32_t size, uint32_t offset,

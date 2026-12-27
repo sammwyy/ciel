@@ -165,6 +165,10 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
         return *missing ? CIEL_APP_DEPENDENCY : -1;
     }
     p->entry = (uintptr_t)entry;
+    /* Queue the known entry page instead of entering ring 3 just to
+     * fault back out. The read runs on the BSP after launch returns. */
+    if (p->code.file)
+        p->code.pending = ALIGN_DOWN(p->entry, PAGE_SIZE);
     p->parent_pid = parent ? parent->pid : 0;
     do {
         p->pid = next_pid;

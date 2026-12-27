@@ -65,11 +65,10 @@ void process_text_fault(regs_t *frame, uintptr_t address)
     arch_leave_user(0);
 }
 
-bool proc_page_in(process_t *p)
+static bool read_text(process_t *p, uintptr_t page)
 {
     uint32_t begin = arch_cycle_sample();
     elf_backing_t *code = &p->code;
-    uintptr_t page = code->pending;
     uintptr_t start = MAX(page, code->address);
     uintptr_t end = MIN(page + PAGE_SIZE, code->address + code->filesz);
     if (!user_space_map(&p->space, page))
@@ -77,15 +76,50 @@ bool proc_page_in(process_t *p)
     uint32_t entry = p->space.table[(page - USER_BASE) / PAGE_SIZE];
     uint8_t *frame = (void *)(entry & ~(PAGE_SIZE - 1));
     if (end > start && !fs_read_at(code->file, (uint64_t)code->offset + (start - code->address),
-                                   frame + (start - page), end - start))
+                                   frame + (start - page), end - start)) {
+        user_space_unmap(&p->space, page);
         return false;
+    }
     user_space_readonly(&p->space, page);
-    code->pending = 0;
     load_stats.page_cycles += arch_cycle_sample() - begin;
     load_stats.pages++;
     if (page == ALIGN_DOWN(code->address, PAGE_SIZE))
         klog("[page] %s first text page from medium\n", p->executable);
     return true;
+}
+
+bool proc_page_in(process_t *p)
+{
+    uintptr_t page = p->code.pending;
+    if (!read_text(p, page))
+        return false;
+    p->code.pending = 0;
+    /* Only speculate after adjacent pages have actually been touched. */
+    uintptr_t next = page + PAGE_SIZE;
+    if (page > ALIGN_DOWN(p->code.address, PAGE_SIZE) &&
+        next < p->code.address + p->code.filesz &&
+        (p->space.table[(page - USER_BASE) / PAGE_SIZE - 1] & 1))
+        p->read_ahead = next;
+    return true;
+}
+
+/* One best-effort page per BSP pass after rendering. No queued file
+ * pointers: process teardown and reclamation invalidate the hint. */
+void process_prefetch_text(void)
+{
+    if (pmm_free_bytes() < 2 * 1024 * 1024)
+        return;
+    for (unsigned i = 0; i < PROCESS_MAX; i++) {
+        process_t *p = &proc_table[i];
+        uintptr_t page = p->read_ahead;
+        p->read_ahead = 0;
+        if (!page || !p->code.file || p->state != PROCESS_READY ||
+            p->stopped || p->held || p->code.pending ||
+            (p->space.table[(page - USER_BASE) / PAGE_SIZE] & 1))
+            continue;
+        read_text(p, page);
+        break;
+    }
 }
 
 void process_reclaim_text(void)
@@ -94,6 +128,7 @@ void process_reclaim_text(void)
         process_t *p = &proc_table[i];
         if (p->state != PROCESS_BLOCKED || !p->code.file)
             continue;
+        p->read_ahead = 0;
         for (uintptr_t page = ALIGN_DOWN(p->code.address, PAGE_SIZE);
              page < p->code.address + p->code.memsz; page += PAGE_SIZE)
             user_space_unmap(&p->space, page);

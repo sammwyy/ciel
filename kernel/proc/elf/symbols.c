@@ -64,15 +64,10 @@ bool elf_dynamic_symbol_count(const user_space_t *space, uintptr_t base,
     return true;
 }
 
-bool elf_export_symbol(const shared_library_t *library,
-                       const user_space_t *space, const char *name,
-                       uintptr_t *address,
-                       const dynlink_state_t *state, unsigned slot,
-                       const char *requested, const char *filename)
+static bool prepare_exports(export_view_t *view, const shared_library_t *library,
+                            const user_space_t *space)
 {
-    const fs_node_t *file = library->file;
-    if (filename && strcmp(filename, file->name))
-        return false;
+    view->library = NULL;
     const elf_header_t *header = library->header;
     const program_header_t *ph = programs(header, header);
     for (unsigned i = 0; i < header->phnum; i++) {
@@ -99,42 +94,67 @@ bool elf_export_symbol(const shared_library_t *library,
             return false;
         const char *strings = (const char *)(library->base + info.strtab);
         const symbol_t *table = (const symbol_t *)(library->base + info.symtab);
-        version_info_t versions;
         if (!elf_read_versions(&info, space, library->base, table,
-                           symbols, &versions))
+                               symbols, &view->versions))
             return false;
-        for (uint32_t n = 1; n < symbols; n++) {
-            const char *candidate;
-            if (!table[n].section || (table[n].info >> 4) != 1 ||
-                !elf_string_at(strings, info.strsz, table[n].name, &candidate) ||
-                strcmp(candidate, name) ||
-                !elf_version_matches(&versions, n, requested))
-                continue;
-            if ((table[n].info & 15) == STT_TLS) {
-                if (!state || !state->tls_size[slot] ||
-                    table[n].value >= state->tls_size[slot] ||
-                    table[n].size >
-                        state->tls_size[slot] - table[n].value)
-                    return false;
-                *address = USER_TLS_TOP - state->tls_end[slot] +
-                           table[n].value;
-                return mapped(space, *address, table[n].size ?
-                              table[n].size : 1, true);
-            }
-            if (((table[n].info & 15) == 2 ||
-                 (table[n].info & 15) == 1) &&
-                table[n].value < library->span &&
-                mapped(space, library->base + table[n].value, 1, false) &&
-                ((table[n].info & 15) != 2 ||
-                 !((space->table[(library->base + table[n].value - USER_BASE) /
-                                  PAGE_SIZE]) & 2u))) {
-                *address = library->base + table[n].value;
-                return true;
-            }
-        }
-        return false;
+        view->library = library;
+        view->strings = strings;
+        view->table = table;
+        view->count = symbols;
+        view->strsz = info.strsz;
+        return true;
     }
     return false;
+}
+
+static bool lookup(export_view_t *view, const shared_library_t *library,
+                   const user_space_t *space, const char *name, uintptr_t *address,
+                   const dynlink_state_t *state, unsigned slot,
+                   const char *requested, const char *filename)
+{
+    if ((filename && strcmp(filename, library->file->name)) ||
+        (view->library != library && !prepare_exports(view, library, space)))
+        return false;
+    const symbol_t *table = view->table;
+    for (uint32_t n = 1; n < view->count; n++) {
+        const char *candidate;
+        if (!table[n].section || (table[n].info >> 4) != 1 ||
+            !elf_string_at(view->strings, view->strsz, table[n].name, &candidate) ||
+            strcmp(candidate, name) || !elf_version_matches(&view->versions, n, requested))
+            continue;
+        if ((table[n].info & 15) == STT_TLS) {
+            if (!state || !state->tls_size[slot] || table[n].value >= state->tls_size[slot] ||
+                table[n].size > state->tls_size[slot] - table[n].value)
+                return false;
+            *address = USER_TLS_TOP - state->tls_end[slot] + table[n].value;
+            return mapped(space, *address, table[n].size ? table[n].size : 1, true);
+        }
+        if (((table[n].info & 15) == 2 || (table[n].info & 15) == 1) &&
+            table[n].value < library->span &&
+            mapped(space, library->base + table[n].value, 1, false) &&
+            ((table[n].info & 15) != 2 ||
+             !((space->table[(library->base + table[n].value - USER_BASE) / PAGE_SIZE]) &
+               2u))) {
+            *address = library->base + table[n].value;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool elf_import(export_view_t *view, const shared_library_t *library,
+                const user_space_t *space, const char *name, uintptr_t *address,
+                const char *version, const char *filename)
+{
+    return lookup(view, library, space, name, address, NULL, 0, version, filename);
+}
+
+bool elf_export_symbol(const shared_library_t *library, const user_space_t *space,
+                       const char *name, uintptr_t *address, const dynlink_state_t *state,
+                       unsigned slot, const char *version, const char *filename)
+{
+    export_view_t view = {.library = NULL};
+    return lookup(&view, library, space, name, address, state, slot, version, filename);
 }
 
 uintptr_t dynlink_symbol(int handle, const char *name,

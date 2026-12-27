@@ -68,6 +68,9 @@ void kernel_loop_run(kernel_ui_tick_t ui_tick, void *context)
     for (;;) {
         if (kernel_loop_step(ui_tick, context))
             return;
+        if (!audio_needs_poll() && !fs_io_pending() &&
+            (ui_tick != desktop_step || desktop_next_wakeup() > timer_ticks() + 4))
+            process_prefetch_text();
         uint64_t now = timer_ticks();
         timer_idle_until(idle_deadline(now, ui_tick));
         idle_ticks += (uint32_t)(timer_ticks() - now);

@@ -196,6 +196,15 @@ static bool cache_readonly(shared_library_t *library)
         while (copied < ph[i].filesz) {
             uint32_t address = ph[i].vaddr + copied;
             uint32_t count = PAGE_SIZE - address % PAGE_SIZE;
+            /* Adjacent frames can share one bounded optical read. Never
+             * require contiguous allocation on fragmented machines. */
+            while (count < 16384 && count < ph[i].filesz - copied) {
+                unsigned next = (address + count) / PAGE_SIZE;
+                if ((uintptr_t)library->frames[next] !=
+                    (uintptr_t)library->frames[next - 1] + PAGE_SIZE)
+                    break;
+                count += PAGE_SIZE;
+            }
             if (count > ph[i].filesz - copied)
                 count = ph[i].filesz - copied;
             if (!fs_read_at(library->file, (uint64_t)ph[i].offset + copied,

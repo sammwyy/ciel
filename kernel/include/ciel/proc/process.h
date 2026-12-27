@@ -66,6 +66,7 @@ int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame);
 int process_wait_many(regs_t *frame, ciel_wait_item_t *items, unsigned count, int timeout);
 void process_schedule(void);
 uint64_t process_next_wakeup(void);
+void process_prefetch_text(void);
 bool process_fpu_fault(void);
 bool process_stack_fault(uintptr_t address, uintptr_t sp);
 void process_text_fault(regs_t *frame, uintptr_t address);
