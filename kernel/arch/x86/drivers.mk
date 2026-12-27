@@ -25,4 +25,5 @@ ARCH_DRIVERS := \
     usb/usb.c \
     usb/usb_msc.c \
     video/bochs_dispi.c \
+    video/svga.c \
     video/vga_text.c

@@ -85,6 +85,29 @@ void wm_invalidate_all(void)
     full_redraw = true;
 }
 
+static rect_t fit_frame(rect_t r, rect_t space)
+{
+    r.w = MIN(r.w, space.w);
+    r.h = MIN(r.h, space.h);
+    r.x = CLAMP(r.x, 0, space.w - r.w);
+    r.y = CLAMP(r.y, 0, space.h - r.h);
+    return r;
+}
+
+void wm_display_changed(void)
+{
+    rect_t space = wm_workspace();
+    exposed_count = 0;
+    for (window_t *w = bottom_window; w; w = w->above) {
+        rect_t old = w->frame;
+        w->restore_frame = fit_frame(w->restore_frame, space);
+        w->frame = w->maximized ? space : fit_frame(old, space);
+        if ((old.w != w->frame.w || old.h != w->frame.h) && w->cls->on_resize)
+            w->cls->on_resize(w, wm_client_rect(w));
+    }
+    wm_invalidate_all();
+}
+
 bool wm_any_dirty(void)
 {
     bool dirty = any_dirty;

@@ -29,14 +29,10 @@ static uint16_t dispi_read(uint16_t index)
     return inw(VBE_DISPI_IOPORT_DATA);
 }
 
+static uint32_t vram_bytes;
+
 static bool bochs_dispi_probe(uintptr_t *address)
 {
-    uint16_t id = dispi_read(VBE_DISPI_INDEX_ID);
-    if (id < VBE_DISPI_ID0 || id > VBE_DISPI_ID5) {
-        klog("[dispi] no Bochs/QEMU DISPI interface (id=0x%04x)\n", id);
-        return false;
-    }
-
     pci_device_t dev;
     if (!pci_find_class(0x03, 0x00, 0, &dev)) { /* VGA compatible controller */
         klog("[dispi] no PCI display adapter found\n");
@@ -44,12 +40,18 @@ static bool bochs_dispi_probe(uintptr_t *address)
     }
 
     if (!(dev.vendor_id == 0x1234 && dev.device_id == 0x1111) &&
-        !(dev.vendor_id == 0x80ee && dev.device_id == 0xbeef)) {
-        klog("[dispi] unsupported VGA adapter %04x:%04x\n", dev.vendor_id, dev.device_id);
+        !(dev.vendor_id == 0x80ee && dev.device_id == 0xbeef))
+        return false;
+    uint16_t id = dispi_read(VBE_DISPI_INDEX_ID);
+    if (id < VBE_DISPI_ID0 || id > VBE_DISPI_ID5) {
+        klog("[dispi] no Bochs/QEMU DISPI interface (id=0x%04x)\n", id);
         return false;
     }
 
-    uintptr_t lfb = (uintptr_t)pci_mmio(&dev, 0, 1024 * 768 * 4);
+    vram_bytes = (uint32_t)dispi_read(VBE_DISPI_INDEX_VIDEO_MEMORY_64K) << 16;
+    if (!vram_bytes || vram_bytes == 0xffff0000u)
+        vram_bytes = 4 * 1024 * 1024; /* legacy DISPI, no size register */
+    uintptr_t lfb = (uintptr_t)pci_mmio(&dev, 0, MIN(vram_bytes, 4096u * 4096u * 4));
     if (!lfb) {
         klog("[dispi] invalid framebuffer BAR\n");
         return false;
@@ -61,8 +63,17 @@ static bool bochs_dispi_probe(uintptr_t *address)
     return true;
 }
 
-static bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp)
+static bool supports(uint16_t width, uint16_t height, uint16_t bpp)
 {
+    return !(width & 7) && (bpp == 16 || bpp == 32) &&
+           (uint32_t)width * height <= vram_bytes / (bpp / 8);
+}
+
+static bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp,
+                                 unsigned *pitch)
+{
+    if (!supports(width, height, bpp))
+        return false;
     dispi_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_DISABLED);
     dispi_write(VBE_DISPI_INDEX_XRES, width);
     dispi_write(VBE_DISPI_INDEX_YRES, height);
@@ -87,6 +98,7 @@ static bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp)
         return false;
     }
     klog("[dispi] mode set to %ux%ux%u linear\n", width, height, bpp);
+    *pitch = width * (bpp / 8);
     return true;
 }
 
@@ -98,7 +110,7 @@ static void bochs_dispi_disable(void)
 static void register_dispi(void)
 {
     static const display_driver_t driver = {
-        .probe = bochs_dispi_probe, .set_mode = bochs_dispi_set_mode,
+        .probe = bochs_dispi_probe, .supports = supports, .set_mode = bochs_dispi_set_mode,
         .disable = bochs_dispi_disable
     };
     gfx_register_display(&driver);

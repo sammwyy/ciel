@@ -70,14 +70,26 @@ void sys_ioctl(regs_t *frame)
         frame->eax = memory_policy()->cache_windows && gfx_width() >= 760 &&
                      pmm_free_bytes() >= 4 * 1024 * 1024;
         return;
-    case CIEL_IOCTL_DISPLAY_MODE:
-        if ((frame->edx != (800u << 16 | 600u) && frame->edx != (1024u << 16 | 768u)) ||
-            !gfx_resize(frame->edx >> 16, frame->edx & 0xffffu))
+    case CIEL_IOCTL_DISPLAY_LIST: {
+        ciel_display_modes_t modes;
+        if (!gfx_modes(&modes) || !copy_to_user(frame->edx, &modes, sizeof(modes)))
             break;
-        mouse_set_bounds(gfx_width(), gfx_height());
-        wm_invalidate_all();
         frame->eax = 0;
         return;
+    }
+    case CIEL_IOCTL_DISPLAY_MODE:
+    case CIEL_IOCTL_DISPLAY_APPLY: {
+        ciel_display_mode_t mode = {frame->edx >> 16, frame->edx & 0xffffu, 32, 0};
+        if (frame->ecx == CIEL_IOCTL_DISPLAY_APPLY &&
+            !copy_from_user(&mode, frame->edx, sizeof(mode)))
+            break;
+        if (!gfx_resize(mode))
+            break;
+        mouse_set_bounds(gfx_width(), gfx_height());
+        wm_display_changed();
+        frame->eax = 0;
+        return;
+    }
     }
     frame->eax = (uint32_t)-1;
 }

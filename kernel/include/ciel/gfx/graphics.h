@@ -9,6 +9,7 @@
 #include <ciel/boot_info.h>
 #include <ciel/kernel.h>
 #include <ciel/types.h>
+#include <uapi/ciel/settings.h>
 
 typedef uint32_t color_t;
 
@@ -45,13 +46,16 @@ extern const uint8_t font8x16[256][16];
 /* Mode setting */
 typedef struct {
     bool (*probe)(uintptr_t *address);
-    bool (*set_mode)(uint16_t width, uint16_t height, uint16_t bpp);
+    bool (*supports)(uint16_t width, uint16_t height, uint16_t bpp);
+    bool (*set_mode)(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pitch);
     void (*disable)(void);
+    void (*update)(rect_t area);
 } display_driver_t;
 void gfx_register_display(const display_driver_t *driver);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
 bool             gfx_init(int width, int height, const boot_framebuffer_t *display);
-bool             gfx_resize(int width, int height);
+bool             gfx_modes(ciel_display_modes_t *list);
+bool             gfx_resize(ciel_display_mode_t mode);
 const fb_info_t *gfx_info(void);
 bool             gfx_active(void);
 int              gfx_width(void);

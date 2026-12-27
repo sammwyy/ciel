@@ -145,7 +145,7 @@ static void draw_wallpaper_art(rect_t space)
      * ribbon waves and translucent satin veils, computed directly over the
      * clipped damage rect in integer arithmetic (zero heap allocation). */
     int w = space.w, h = space.h;
-    int16_t wave1[64], wave2[64], wave3[64], wave4[64];
+    int wave1[64], wave2[64], wave3[64], wave4[64];
     int16_t thick1[64], thick2[64];
 
     for (int x0 = area.x; x0 < area.x + area.w; x0 += 64) {
@@ -158,14 +158,10 @@ static void draw_wallpaper_art(rect_t space)
             int s2 = sin_lut_fine(352 + (t * 176) / 256);
             int s3 = sin_lut_fine(-192 + (t * 212) / 256);
             int s4 = sin_lut_fine(96 + (t * 196) / 256);
-            wave1[i] = (int16_t)(((778 * h) / 1000) * 16 +
-                                 (s1 * 116 * h * 16) / 1024000);
-            wave2[i] = (int16_t)(((822 * h) / 1000) * 16 +
-                                 (s2 * 76 * h * 16) / 1024000);
-            wave3[i] = (int16_t)(((792 * h) / 1000) * 16 +
-                                 (s3 * 98 * h * 16) / 1024000);
-            wave4[i] = (int16_t)(((892 * h) / 1000) * 16 +
-                                 (s4 * 62 * h * 16) / 1024000);
+            wave1[i] = (778 * h / 1000) * 16 + s1 * 116 * h / 64000;
+            wave2[i] = (822 * h / 1000) * 16 + s2 * 76 * h / 64000;
+            wave3[i] = (792 * h / 1000) * 16 + s3 * 98 * h / 64000;
+            wave4[i] = (892 * h / 1000) * 16 + s4 * 62 * h / 64000;
             int b1 = 76 + (sin_lut_fine((t * 180) / 256) * 34) / 1024;
             int b2 = 52 + (sin_lut_fine(1024 + (t * 140) / 256) * 24) / 1024;
             thick1[i] = (int16_t)(CLAMP(b1, 36, 128) * 16);

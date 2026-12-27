@@ -39,12 +39,6 @@ typedef struct {
     int height;
 } screen_mode_t;
 
-static const screen_mode_t screen_modes[] = {
-    { 1024, 768 },
-    { 800, 600 },
-    { 640, 480 },
-};
-
 /* Decorative delays are opt-in. Hardware waits are independent. */
 #define BOOT_STEP_DELAY_MS  180
 #define BOOT_HOLD_MS        1200
@@ -181,6 +175,9 @@ void kmain(uint32_t magic, uint32_t info_addr)
     }
 
     const boot_framebuffer_t *display = gfx_boot_display(info);
+    if (info->preferred_width && info->preferred_height)
+        klog("[boot] Monitor preference: %ux%u\n",
+             info->preferred_width, info->preferred_height);
     if (display)
         klog("[boot] firmware framebuffer %ux%u pitch=%u\n",
              display->width, display->height, display->pitch);
@@ -335,13 +332,28 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
         bool graphics = false;
         bool fits = false;
-        for (size_t i = 0; i < ARRAY_SIZE(screen_modes); i++) {
-            size_t bytes = (size_t)screen_modes[i].width *
-                           (size_t)screen_modes[i].height * 4;
-            if (pmm_free_bytes() < bytes + 3 * 1024 * 1024)
+        /* Firmware has already switched modes. DISPI can additionally
+         * try the exact monitor timing even if VBE has no matching ID. */
+        const screen_mode_t modes[] = {
+            { info->preferred_width, info->preferred_height },
+            { info->suggested_width, info->suggested_height },
+            { 640, 480 },
+        };
+        uint64_t free_bytes = pmm_free_bytes();
+        for (size_t i = 0; i < (display ? 1 : ARRAY_SIZE(modes)); i++) {
+            int w = display ? (int)display->width : modes[i].width;
+            int h = display ? (int)display->height : modes[i].height;
+            if (w < 640 || h < 480 || w > 4096 || h > 4096 ||
+                (i && w == modes[i - 1].width && h == modes[i - 1].height))
+                continue;
+            size_t bytes = (size_t)w * h * 4;
+            if (!display && !i && bytes > free_bytes / 3 &&
+                (w != info->suggested_width || h != info->suggested_height))
+                continue;
+            if (free_bytes < bytes + 3 * 1024 * 1024)
                 continue;
             fits = true;
-            if (gfx_init(screen_modes[i].width, screen_modes[i].height, display)) {
+            if (gfx_init(w, h, display)) {
                 graphics = true;
                 break;
             }

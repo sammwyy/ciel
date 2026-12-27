@@ -45,7 +45,7 @@ exit without blocking the boot processor.
 
 ```
 Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
-  -> E820, RSDP, BIOS drive, root selector, driver digest, optional framebuffer -> boot_info_t v3
+  -> E820, RSDP, BIOS drive, root selector, driver digest, monitor and display modes -> boot_info_t v5
   -> load kernel at 1 MiB, enter 32-bit protected mode
   -> kernel/arch/x86/boot.S     _start, 64 KiB boot stack
   -> kernel/main.c kmain()
@@ -64,7 +64,7 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        select memory profile and report disabled features
        if ciel.mode=text, root error or low RAM: tty_start(); kernel_loop_run(tty_step)
        desktop command resumes kmain
-       try gfx_init(1024x768, 800x600, 640x480)
+       recheck free RAM and use the firmware framebuffer or ranked DISPI modes
        if no supported mode or not enough RAM: tty_start(); kernel_loop_run(tty_step)
        otherwise: VGA text disabled; desktop_start(); kernel_loop_run(desktop_step)
 ```

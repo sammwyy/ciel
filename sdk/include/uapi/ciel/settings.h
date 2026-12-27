@@ -13,6 +13,18 @@ typedef struct {
     uint32_t volume, muted;
 } ciel_audio_settings_t;
 
+#define CIEL_DISPLAY_MODES 128u
+
+typedef struct {
+    uint16_t width, height, bpp, hz; /* hz == 0: timing controlled by the adapter */
+} ciel_display_mode_t;
+
+typedef struct {
+    uint32_t count;
+    ciel_display_mode_t current;
+    ciel_display_mode_t modes[CIEL_DISPLAY_MODES];
+} ciel_display_modes_t;
+
 typedef struct {
     char host[64];
     uint32_t address;

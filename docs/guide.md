@@ -35,6 +35,14 @@ bind to all interfaces by default. Plain VNC does not require a password.
 
 ## Desktop
 
+Open **Settings > Display > Resolution** or press **Ctrl+R** in Settings.
+The **Current** line shows the active mode. Choose a resolution, then a
+color depth where available. Only **Apply** changes the display. **Reset**
+discards pending choices. Use the arrow keys and Enter to choose, Tab to
+move between controls, and Esc to close an open list. A read-only value
+means the driver has no alternative for that setting. **Automatic** refresh
+means the adapter controls the timing. Rebooting selects a mode again.
+
 | Key | Action |
 |-----|--------|
 | `Win` (tap), `Ctrl+Esc` or `F12` | open / close the start menu |

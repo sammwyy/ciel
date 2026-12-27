@@ -2,6 +2,7 @@
 """Check BIOS self-test and fallback when RAM or graphics are unavailable."""
 
 import argparse
+import re
 
 from qemu_test import Ciel
 
@@ -64,7 +65,7 @@ def main():
 
     # Let the menu expire. The VMware adapter can return a plausible DISPI
     # ID even though its first PCI BAR is an I/O port, not video memory.
-    for mem, vga, geometry in ((16, "vmware", "1024x768x32"),
+    for mem, vga, geometry in ((256, "vmware", None),
                                (8, "vmware", "800x600x32"),
                                (16, "cirrus", "1024x768x16"),
                                (8, "std", "800x600x32")):
@@ -72,7 +73,14 @@ def main():
         try:
             vm.start()
             assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
-            assert f"[gfx ] {geometry} back buffer" in vm.serial(), vm.serial()
+            if geometry:
+                assert f"[gfx ] {geometry} back buffer" in vm.serial(), vm.serial()
+            else:
+                # No EDID on the SVGA model. BIOS mode lists vary by version.
+                match = re.search(r"\[gfx \] (\d+)x(\d+)x32 back buffer", vm.serial())
+                assert match, vm.serial()
+                w, h = map(int, match.groups())
+                assert w > 1024 and abs(w * 9 - h * 16) <= h // 2, (w, h)
             assert ("firmware framebuffer" in vm.serial()) == (vga != "std")
             if vga == "vmware":
                 vm.key("ctrl", "alt", "t")
@@ -82,6 +90,63 @@ def main():
             vm.stop()
             vm.cleanup()
     print("Automatic display selection: VMware SVGA, Cirrus and standard VGA: OK")
+
+    # Vary the preferred timing, RAM and video memory independently.
+    for mem, monitor, vram, expected in (
+        (64, (1920, 1080), 16, "1920x1080"),
+        (64, (1280, 720), 16, "1280x720"),
+        (16, (1920, 1080), 16, "1280x720"),
+        (64, (1920, 1080), 4, "1280x720"),
+    ):
+        vm = Ciel(args.iso, mem=mem, vga="none", verbose=False)
+        try:
+            w, h = monitor
+            vm.start(extra=("-device", f"VGA,xres={w},yres={h},vgamem_mb={vram}"))
+            assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+            assert f"[gfx ] {expected}x32 back buffer" in vm.serial(), vm.serial()
+            if expected == "1920x1080":
+                vm.key("ctrl", "alt", "t")
+                assert vm.wait_for_serial("[page] shell.elf"), vm.serial()
+                vm.run_program("cat", args="/system/live.id")
+        finally:
+            vm.stop()
+            vm.cleanup()
+    print("Monitor preference, desktop RAM and video memory: OK")
+
+    # Check the profile round trip, rejection of unlisted timings, and
+    # Settings keeping a selection pending until Apply is activated.
+    for vga, mem in (("std", 8), ("vmware", 256)):
+        vm = Ciel(args.test_iso, mem=mem, vga=vga, verbose=False)
+        try:
+            vm.start()
+            assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+            vm.key("ctrl", "alt", "t")
+            assert vm.wait_for_serial("[page] shell.elf"), vm.serial()
+            log = vm.run_program("displayprobe")
+            assert "applied 640x480x32" in log, log
+            assert ("applied 640x480x16" in log) == (vga == "std"), log
+            vm.line("run /apps/control_panel.app/main.elf")
+            assert vm.wait_for_serial("'Control Panel'"), vm.serial()
+            start = len(vm.serial())
+            vm.key("ctrl", "r")
+            for key in ("ret", "end", "ret", "tab"):
+                vm.key(key)
+            if vga == "std":
+                vm.key("ret")
+                vm.key("end")
+                vm.key("ret")
+                vm.key("tab")
+            assert "applied" not in vm.serial()[start:]
+            vm.key("ret")
+            bpp = 16 if vga == "std" else 32
+            assert vm.wait_for_serial(f"[gfx ] applied 640x480x{bpp}", start=start), vm.serial()
+            vm.key("esc")
+            assert vm.wait_for_serial("closed window 2 'Control Panel'", start=start), vm.serial()
+            vm.run_program("cat", args="/system/live.id")
+        finally:
+            vm.stop()
+            vm.cleanup()
+    print("Live display profiles and Settings Apply on DISPI and SVGA II: OK")
 
     for mem, vga in ((4, "std"), (16, "none")):
         vm = Ciel(args.iso, mem=mem, vga=vga, verbose=False)

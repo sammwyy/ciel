@@ -10,9 +10,15 @@ org 0x7c00
 %define BOOT_CMDLINE    (BOOT_INFO + 24)
 %define BOOT_MEMORY     (BOOT_INFO + 152)
 %define BOOT_FB         (BOOT_INFO + 3260)
-%define BOOT_SIZE       3284
+%define PREFERRED       (BOOT_INFO + 3284)
+%define SUGGESTED       (BOOT_INFO + 3288)
+%define MODE_COUNT      (BOOT_INFO + 3292)
+%define MODE_LIST       (BOOT_INFO + 3296)
+%define MAX_MODES       128
+%define BOOT_SIZE       (3296 + MAX_MODES * 6)
 %define VBE_CONTROLLER  0x6000
 %define VBE_MODE        0x6200
+%define EDID            0x6300
 %define BOOT_MAX_MAP    128
 %define BOUNCE_SEGMENT  0x1000
 %define BOUNCE_ADDRESS  0x10000
@@ -47,7 +53,7 @@ entry:
     xor ax, ax
     rep stosw
     mov dword [BOOT_INFO], BOOT_SIZE
-    mov dword [BOOT_VERSION], 3
+    mov dword [BOOT_VERSION], 5
     mov al, [drive]
     mov [BOOT_INFO + 3224], al
     mov si, index_hash
@@ -84,7 +90,7 @@ entry:
     jc disk_error
     mov [usable_limit], ebx     ; end of the RAM region containing the kernel
     mov eax, [boot_image_lba]
-    inc eax
+    add eax, LOADER_SECTORS
     mov [lba], eax
     mov dword [destination], 0x100000
     mov word [remaining], KERNEL_SECTORS
@@ -101,10 +107,7 @@ entry:
     mov [si + 4], ax
     call read_disk
 
-    cmp word [selection], 0
-    jne .enter
     call choose_display
-.enter:
     cli
     cld
     lgdt [gdt_pointer]
@@ -298,12 +301,24 @@ choose_mode:
     ret
 
 choose_display:
-    cmp byte [want_vbe], 0
-    je .auto
-    call setup_vbe
-    cmp dword [BOOT_FB], 0
-    jne .done
-.auto:
+    ; The software compositor always needs four RAM bytes per pixel.
+    ; Spend at most one third of contiguous post-kernel RAM, and reserve
+    ; 1 MiB for driver/heap startup plus 3 MiB for the desktop and apps.
+    mov eax, [usable_limit]
+    sub eax, KERNEL_END
+    cmp eax, 0x400000
+    jbe .done
+    mov ebx, eax
+    sub ebx, 0x400000
+    xor edx, edx
+    mov ecx, 3
+    div ecx
+    cmp eax, ebx
+    jbe .budget
+    mov eax, ebx
+.budget:
+    shr eax, 2
+    mov [max_pixels], eax
     ; Only defer to DISPI for known VGA adapters. VMware can respond to
     ; those same ports but uses an I/O BAR, not a framebuffer, at BAR0.
     mov ax, 0xb103             ; PCI BIOS: first VGA controller
@@ -317,35 +332,126 @@ choose_display:
     int 0x1a
     jc .firmware
     cmp ecx, 0x11111234        ; Bochs / QEMU standard VGA
-    je .done
+    je .native
     cmp ecx, 0xbeef80ee        ; VirtualBox VGA
-    je .done
+    je .native
+    cmp cx, 0x15ad
+    jne .firmware
+    mov byte [vmware], 1
+    ; Some SVGA II firmware lists VBE sizes the runtime registers cannot
+    ; restore. Read the native bounds without changing the current mode.
+    cmp ecx, 0x040515ad
+    jne .firmware
+    mov ax, 0xb10a
+    mov di, 0x10                ; BAR0: SVGA II index/value ports
+    int 0x1a
+    jc .firmware
+    test cl, 1
+    jz .firmware
+    and ecx, 0xfffffffc
+    jz .firmware
+    cmp ecx, 0xfff0
+    ja .firmware
+    mov dx, cx
+    mov eax, 4                  ; SVGA_REG_MAX_WIDTH
+    out dx, eax
+    inc dx
+    in eax, dx
+    cmp eax, 640
+    jb .firmware
+    mov [max_width], eax
+    dec dx
+    mov eax, 5                  ; SVGA_REG_MAX_HEIGHT
+    out dx, eax
+    inc dx
+    in eax, dx
+    cmp eax, 480
+    jb .firmware
+    mov [max_height], eax
+    jmp .firmware
+.native:
+    mov byte [dispi], 1
 .firmware:
-    mov si, resolutions + 8
-    cmp dword [usable_limit], 0xb00000
-    jae .try
-    sub si, 4
-    cmp dword [usable_limit], 0x700000
-    jae .try
-    sub si, 4
-.try:
-    mov eax, [si]
-    mov [requested], eax
-    mov byte [want_vbe], 32
-.depth:
-    push si
+    cmp word [selection], 0
+    je .monitor
+    cmp byte [dispi], 0         ; text -> desktop can use DISPI later
+    je .done
+.monitor:
+    call read_monitor
     call setup_vbe
-    pop si
-    cmp dword [BOOT_FB], 0
-    jne .done
-    shr byte [want_vbe], 1
-    cmp byte [want_vbe], 16
-    je .depth
-    sub si, 4
-    cmp si, resolutions
-    jae .try
-    mov ax, 3
+.done:
+    ret
+
+; DDC block zero, first preferred detailed timing. Ignore corrupt,
+; interlaced or non-timing descriptors rather than treating them as limits.
+read_monitor:
+    xor ax, ax
+    mov es, ax
+    mov di, EDID
+    mov ax, 0x4f15
+    mov bx, 1
+    xor cx, cx
+    xor dx, dx
     int 0x10
+    cmp ax, 0x004f
+    jne .fallback
+    cmp dword [EDID], 0xffffff00
+    jne .fallback
+    cmp dword [EDID + 4], 0x00ffffff
+    jne .fallback
+    mov si, EDID
+    mov cx, 128
+    xor al, al
+.checksum:
+    add al, [si]
+    inc si
+    loop .checksum
+    test al, al
+    jnz .fallback
+    cmp byte [EDID + 18], 1
+    jne .fallback
+    test byte [EDID + 24], 2
+    jz .fallback
+    cmp word [EDID + 54], 0
+    je .fallback
+    test byte [EDID + 71], 0x80
+    jnz .fallback
+    mov ah, [EDID + 58]
+    shr ah, 4
+    mov al, [EDID + 56]
+    mov dh, [EDID + 61]
+    shr dh, 4
+    mov dl, [EDID + 59]
+    jmp .check
+.fallback:
+    ; Workstation may expose a virtual screen size but no DDC block.
+    cmp byte [vmware], 0
+    je .done
+    mov eax, 0x564d5868         ; VMware GETVERSION, check protocol first
+    xor ebx, ebx
+    mov ecx, 10
+    mov edx, 0x5658
+    in eax, dx
+    cmp ebx, 0x564d5868
+    jne .done
+    mov eax, 0x564d5868
+    xor ebx, ebx
+    mov ecx, 15                 ; GETSCREENSIZE: width:height
+    mov edx, 0x5658
+    in eax, dx
+    mov dx, ax
+    shr eax, 16
+    cmp ax, 16384
+    ja .done
+    cmp dx, 16384
+    ja .done
+.check:
+    cmp ax, 640
+    jb .done
+    cmp dx, 480
+    jb .done
+    mov [PREFERRED], ax
+    mov [PREFERRED + 2], dx
 .done:
     ret
 
@@ -364,13 +470,16 @@ setup_vbe:
     jne .done
     cmp word [VBE_CONTROLLER + 4], 0x0200
     jb .done
+.rank:
+    mov dword [best_score], 0
+    mov word [MODE_COUNT], 0
     lgs si, [VBE_CONTROLLER + 14]
     mov bp, 256
 .next:
     mov cx, [gs:si]
     add si, 2
     cmp cx, 0xffff
-    je .done
+    je .choose
     push gs
     push bp
     push si
@@ -389,12 +498,25 @@ setup_vbe:
     and al, 0x99                ; supported, color, graphics, linear
     cmp al, 0x99
     jne .skip
-    mov eax, [requested]
-    cmp [di + 18], eax
-    jne .skip
-    mov al, [want_vbe]
-    cmp [di + 25], al
-    jne .skip
+    cmp word [di + 18], 640
+    jb .skip
+    cmp word [di + 20], 480
+    jb .skip
+    cmp word [di + 18], 4096
+    ja .skip
+    cmp word [di + 20], 4096
+    ja .skip
+    cmp byte [want_vbe], 0
+    jne .validate
+    cmp dword [PREFERRED], 0
+    je .validate
+    mov ax, [PREFERRED]
+    cmp [di + 18], ax
+    ja .skip
+    mov ax, [PREFERRED + 2]
+    cmp [di + 20], ax
+    ja .skip
+.validate:
     cmp byte [di + 27], 6       ; direct color
     jne .skip
     cmp dword [di + 40], 0
@@ -406,10 +528,12 @@ setup_vbe:
     mov ax, [VBE_MODE + 50]     ; VBE 3 has separate linear fields
     mov di, VBE_MODE + 54
 .format:
-    mov dx, [requested]
+    mov dx, [VBE_MODE + 18]
     shl dx, 1
-    cmp byte [want_vbe], 16
+    cmp byte [VBE_MODE + 25], 16
     je .rgb565
+    cmp byte [VBE_MODE + 25], 32
+    jne .skip
     shl dx, 1
     cmp ax, dx
     jb .skip
@@ -419,8 +543,8 @@ setup_vbe:
     jne .skip
     cmp word [di + 4], 0x0008   ; blue:8@0
     jne .skip
-    mov dword [BOOT_FB + 20], 0x00081020
-    jmp .set
+    mov dword [format], 0x00081020
+    jmp .score
 .rgb565:
     cmp ax, dx
     jb .skip
@@ -430,23 +554,137 @@ setup_vbe:
     jne .skip
     cmp word [di + 4], 0x0005   ; blue:5@0
     jne .skip
-    mov dword [BOOT_FB + 20], 0x00050b10
-    jmp .set
+    mov dword [format], 0x00050b10
+.score:
+    mov [pitch], ax
+    movzx eax, ax
+    movzx edx, word [VBE_MODE + 20]
+    imul eax, edx
+    movzx ecx, word [VBE_CONTROLLER + 18]
+    shl ecx, 16                 ; reported VRAM in 64 KiB units
+    jz .area
+    cmp byte [vmware], 0
+    je .fits
+    add eax, 4096               ; Workstation ULM maps an extra page
+.fits:
+    cmp eax, ecx
+    ja .skip
+.area:
+    ; Keep validated geometries, not firmware pointers, for runtime drivers.
+    ; Only the boot choice is limited by the early RAM budget.
+    mov di, [MODE_COUNT]
+    cmp di, MAX_MODES
+    jae .candidate
+    imul di, di, 6
+    mov eax, [VBE_MODE + 18]
+    mov [MODE_LIST + di], eax
+    mov al, [format]
+    mov [MODE_LIST + di + 4], al
+    inc word [MODE_COUNT]
+.candidate:
+    cmp byte [want_vbe], 0
+    je .automatic
+    mov eax, [requested]
+    cmp [VBE_MODE + 18], eax
+    jne .skip
+    mov al, [want_vbe]
+    cmp [format], al
+    jne .skip
+    jmp .budget
+.automatic:
+    movzx eax, word [VBE_MODE + 18]
+    cmp eax, [max_width]
+    ja .skip
+    cmp edx, [max_height]
+    ja .skip
+    cmp byte [dispi], 0
+    je .budget
+    cmp byte [format], 32
+    jne .skip
+.budget:
+    movzx eax, word [VBE_MODE + 18]
+    imul eax, edx
+    cmp eax, [max_pixels]
+    ja .skip
+    shl eax, 1
+    cmp byte [format], 32
+    jne .aspect
+    inc eax
+.aspect:
+    ; Without DDC, Workstation can advertise a virtual canvas larger than
+    ; any host display. Prefer full-color widescreen over its 4:3 modes.
+    movzx ecx, word [PREFERRED]
+    movzx edi, word [PREFERRED + 2]
+    test ecx, ecx
+    jnz .ratio
+    cmp byte [vmware], 0
+    je .compare
+    mov ecx, 16
+    mov edi, 9
+    cmp byte [format], 32
+    jne .ratio
+    or eax, 0x20000000
+.ratio:
+    ; Within ~3% of the target aspect ratio, favor the most pixels.
+    ; Fall back to other shapes when no matching mode fits.
+    imul ecx, edx
+    movzx edx, word [VBE_MODE + 18]
+    imul edx, edi
+    sub edx, ecx
+    jns .positive
+    neg edx
+.positive:
+    shr ecx, 5
+    cmp edx, ecx
+    ja .compare
+    or eax, 0x40000000
+.compare:
+    cmp eax, [score_limit]
+    jae .skip
+    cmp eax, [best_score]
+    jbe .skip
+    mov [best_score], eax
+    mov [best_mode], bx
+    mov eax, [VBE_MODE + 18]
+    mov [SUGGESTED], eax
+    mov eax, [VBE_MODE + 40]
+    mov [best_address], eax
+    mov ax, [pitch]
+    mov [BOOT_FB + 16], ax
+    mov eax, [format]
+    mov [BOOT_FB + 20], eax
 .skip:
     dec bp
     jnz .next
+.choose:
+    cmp dword [best_score], 0
+    jne .selected
+    cmp byte [want_vbe], 0
+    je .done
+    mov byte [want_vbe], 0
+    mov dword [score_limit], -1
+    jmp .rank
 .done:
     ret
+.selected:
+    cmp byte [want_vbe], 0
+    jne .set
+    cmp byte [dispi], 0
+    jne .done
 .set:
-    mov [BOOT_FB + 16], ax
+    mov bx, [best_mode]
     or bx, 0x4000
     mov ax, 0x4f02
     int 0x10
     cmp ax, 0x004f
-    jne .done
-    mov eax, [VBE_MODE + 40]
+    je .publish
+    mov eax, [best_score]       ; never retry an already rejected mode
+    mov [score_limit], eax
+    jmp .rank
+.publish:
+    mov eax, [best_address]
     mov [BOOT_FB], eax
-    mov eax, [requested]
+    mov eax, [SUGGESTED]
     mov [BOOT_FB + 8], ax
     shr eax, 16
     mov [BOOT_FB + 12], ax
@@ -555,6 +793,17 @@ destination: dd 0
 lba: dd 0
 deadline: dd 0
 usable_limit: dd 0
+max_pixels: dd 0
+max_width: dd 4096
+max_height: dd 4096
+best_score: dd 0
+score_limit: dd -1
+best_address: dd 0
+best_mode: dw 0
+format: dd 0
+pitch: dw 0
+dispi: db 0
+vmware: db 0
 drive: db 0
 selection: dw 0
 want_vbe: db 0
@@ -600,4 +849,4 @@ protected_entry:
     mov edx, KERNEL_ENTRY
     jmp edx
 
-    times 2048-($-$$) db 0
+    times LOADER_SECTORS * 2048-($-$$) db 0

@@ -8,6 +8,7 @@ import subprocess
 import uuid
 
 SECTOR = 2048
+LOADER_SECTORS = 2
 
 
 def symbols(kernel):
@@ -74,6 +75,7 @@ def main():
     assert 0x100000 + len(payload) <= addresses["__kernel_end"]
     assert len(payload) // SECTOR <= 0xffff
     defines = {
+        "LOADER_SECTORS": LOADER_SECTORS,
         "MENU_TICKS": args.timeout * 18,
         "HAS_SELFTEST": int("selftest_run" in addresses),
         "KERNEL_SECTORS": len(payload) // SECTOR,
@@ -88,13 +90,13 @@ def main():
     command += [str(args.loader), "-o", str(args.image.with_suffix(".stage.bin"))]
     subprocess.run(command, check=True)
     stage = args.image.with_suffix(".stage.bin").read_bytes()
-    assert len(stage) == SECTOR
+    assert len(stage) == LOADER_SECTORS * SECTOR
     args.image.write_bytes(stage + payload + trampoline)
     files["boot/ciel-boot.img"] = args.image
     subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-J", "-o", args.iso,
                     "-volid", "CIEL", "--modification-date=2000010100000000",
                     "--set_all_file_dates", "2000010100000000", "-b", "boot/ciel-boot.img",
-                    "-no-emul-boot", "-boot-load-size", "4", "-boot-info-table",
+                    "-no-emul-boot", "-boot-load-size", str(LOADER_SECTORS * 4), "-boot-info-table",
                     "-graft-points", *[f"/{name}={path}" for name, path in sorted(files.items())]],
                    check=True)
 

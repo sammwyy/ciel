@@ -1,12 +1,14 @@
 # Live system and boot diagnostics
 
 `make` and `make run` use `build/ciel.iso`. Leave the CD attached. The
-BIOS reads only `/boot/ciel-boot.img`: one 2048-byte El Torito stage, the
+BIOS reads only `/boot/ciel-boot.img`: a 4096-byte El Torito stage, the
 sector-padded kernel (without BSS or debugging sections), and one sector
 for the AP trampoline. The loader checks the kernel's entire in-memory
-range including BSS. The v3 handoff is 3284 bytes, with a 128-byte command
+range including BSS. The v5 handoff is 4064 bytes, with a 128-byte command
 line, 128 E820 slots, BIOS drive at 3224, driver-index digest at 3228 and
-an optional framebuffer at 3260. Rebuild loader and kernel together; the
+an optional framebuffer at 3260, and the monitor and candidate sizes at
+3284 and 3288. A count at 3292 precedes up to 128 validated width, height
+and depth triples at 3296. Rebuild loader and kernel together; the
 kernel requires an exact size and version match.
 The two legacy initrd bounds must be zero. No TAR is imported, borrowed,
 reserved or freed. Recovery documents are embedded independently.
@@ -24,14 +26,20 @@ uses READ CAPACITY and READ(10), 2048-byte sectors and bounded polling.
 
 ## Display selection
 
-Enter and the menu timeout select the same display path. For standard
-Bochs/QEMU and VirtualBox VGA devices the kernel sets the mode using
-DISPI. Other adapters, including VMware SVGA, use BIOS VBE. The loader
-tries 1024x768, 800x600 and 640x480, trying 32 then 16 bits per pixel at
-each size. It skips 1024x768 below 11 MiB and 800x600 below 7 MiB of
-addressable low RAM. With VMware SVGA or unavailable PCI BIOS identification,
-automatic selection starts at 800x600. The kernel checks available memory before
-starting the desktop.
+Enter and the menu timeout use the same selection. The loader reads the
+first preferred timing from a checksum-valid EDID base block via VBE/DDC.
+It ranks the BIOS modes that fit the monitor, preferring the same aspect
+ratio (within 1/32), then more pixels, then 32-bit color at equal size.
+Without monitor data the BIOS list determines the available sizes.
+Bochs/QEMU and VirtualBox VGA use DISPI to try the exact preferred size
+and then the ranked size. Other adapters use the firmware framebuffer.
+
+The loader checks the pitched framebuffer against reported VRAM and
+budgets four bytes per pixel in RAM, even for RGB565. It allows up to
+one third of the contiguous range above the kernel, leaving at least
+4 MiB for startup and applications. The kernel checks that at least
+3 MiB will remain after allocating the back buffer once drivers and
+services have started. If no usable mode fits, Ciel keeps the console.
 
 To request a particular firmware mode, press a function key in the menu:
 
@@ -41,19 +49,37 @@ To request a particular firmware mode, press a function key in the menu:
 | 800x600 | F3 | F6 |
 | 1024x768 | F4 | F7 |
 
-While still in real mode the loader queries the firmware mode list (at
-most 256 entries) for a matching linear direct-color buffer.
-For VBE 3 it checks the linear stride and color fields, not the banked ones.
-If the mode is unavailable, boot follows the normal path.
+The loader checks at most 256 firmware modes, from 640x480 up to 4096
+pixels on each axis. For VBE 3 it checks linear stride and color fields,
+not the banked ones. Unavailable manual modes fall back to automatic
+selection. Manual selection still respects the memory budget.
 
 The loader passes a physical address, dimensions, pitch, depth and RGB
 shifts. The kernel validates the format and range against usable RAM and
 the user mapping before drawing. Boot output and the low-memory/recovery
 console draw directly with the existing 8x16 font. The desktop copies dirty
-rows at the reported pitch and cannot resize a firmware mode. RGB565
+rows at the reported pitch. RGB565
 conversion happens at presentation: the compositor still uses 4 bytes
 per pixel (3 MiB for 1024x768). Try 640x480 at 8 MiB and 1024x768 at
 16 MiB. No BIOS calls are made in protected mode. This is not a UEFI loader.
+
+### Changing the active display
+
+Settings uses `CIEL_IOCTL_DISPLAY_LIST` to read the current mode and the
+profiles that the active driver can set. A firmware-only display exposes
+just the active mode. DISPI and VMware SVGA II can change the mode after
+boot. The kernel filters the mode list by monitor bounds when known,
+driver limits and available buffer space. `CIEL_IOCTL_DISPLAY_APPLY`
+rechecks the full tuple, including depth and timing, before programming
+the device. The old buffer stays allocated until the driver confirms
+the change. A rejected mode triggers a restore attempt. Smaller modes
+reuse the existing allocation. The compositor redraws the workspace
+and the window manager brings off-screen windows back into view.
+
+Workstation can track framebuffer writes directly. QEMU's SVGA II model
+uses FIFO update commands and only accepts 32-bit runtime modes. Both
+virtual adapters control their own refresh timings (`hz = 0`); this is
+not a request for a particular refresh rate on the host monitor.
 
 ## PC device coverage
 
@@ -98,9 +124,16 @@ the separate HDA tests capture output to a temporary WAV file.
 
 Use legacy BIOS, a connected sound card and an Ethernet adapter connected
 to NAT. The boot log reports the driver and PCI ID for each device.
-Workstation 25 on Windows with Hyper-V has aborted in `ulm.c:544` just
-after switching to 1024x768x32. Let the menu time out or use F3; avoid F4
-on affected systems.
+Enable automatic display detection in Workstation. With a 3 MiB virtual
+framebuffer, Workstation 25 on Windows with Hyper-V has aborted in
+`ulm.c:544` switching to 1024x768x32. Ciel leaves an extra page in
+reported VMware VRAM. Use F3 to recover if necessary.
+
+If DDC is absent, Ciel queries VMware's `GETSCREENSIZE`. Some versions
+return no host size, even with automatic detection enabled. Ciel then
+prefers 16:9 modes and 32-bit color over the largest virtual canvas.
+This is a fallback, not detection of which physical screen contains the
+VM window. Moving or resizing the window does not change the guest mode.
 
 The VMware ES1371 is deliberately left unbound: starting DAC2 has been
 followed by a stalled VM and an incomplete device reset. The alternative

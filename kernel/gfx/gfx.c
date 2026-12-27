@@ -11,6 +11,7 @@
 #include <ciel/gfx/graphics.h>
 #include <ciel/core/bus.h>
 #include <ciel/mm/heap.h>
+#include <ciel/mm/memory.h>
 #include <arch/io.h>
 #include <ciel/kernel.h>
 #include <ciel/lib/string.h>
@@ -19,7 +20,8 @@
 #define CLIP_STACK_DEPTH 16
 
 static fb_info_t fb;
-static bool fixed_mode;
+static const boot_info_t *firmware;
+static size_t back_capacity;
 static const display_driver_t *adapter;
 static rect_t    clip_stack[CLIP_STACK_DEPTH];
 static int       clip_depth;
@@ -53,10 +55,10 @@ void gfx_register_display(const display_driver_t *driver)
 
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info)
 {
+    firmware = info;
     const boot_framebuffer_t *d = &info->framebuffer;
-    bool mode = (d->width == 640 && d->height == 480) ||
-                (d->width == 800 && d->height == 600) ||
-                (d->width == 1024 && d->height == 768);
+    bool mode = d->width >= 640 && d->width <= 4096 &&
+                d->height >= 480 && d->height <= 4096;
     bool format = (d->bpp == 32 && d->red_shift == 16 && d->green_shift == 8) ||
                   (d->bpp == 16 && d->red_shift == 11 && d->green_shift == 5);
     unsigned bytes = d->bpp / 8;
@@ -79,12 +81,13 @@ const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info)
 
 bool gfx_init(int width, int height, const boot_framebuffer_t *display)
 {
-    uintptr_t address;
+    uintptr_t address = 0;
+    bool native = adapter && adapter->probe(&address);
 
     if (display) {
         if (width != (int)display->width || height != (int)display->height)
             return false;
-    } else if (!adapter || !adapter->probe(&address)) {
+    } else if (!native) {
         return false;
     }
 
@@ -94,17 +97,20 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
         klog("[gfx ] out of memory for the %dx%d back buffer\n", width, height);
         return false;
     }
-    if (!display && !adapter->set_mode((uint16_t)width, (uint16_t)height, 32)) {
+    unsigned pitch = display ? display->pitch : 0;
+    if (!display && !adapter->set_mode(width, height, 32, &pitch)) {
         adapter->disable();
         kfree(back);
         return false;
     }
-    fixed_mode = display != NULL;
+    if (display && (!native || address != display->address))
+        adapter = NULL;
+    back_capacity = bytes;
     fb.phys   = display ? (uintptr_t)display->address : address;
     fb.width  = width;
     fb.height = height;
     fb.bpp    = display ? display->bpp : 32;
-    fb.pitch  = display ? (int)display->pitch : width * 4;
+    fb.pitch  = pitch;
     fb.back   = back;
     fb.active = true;
 
@@ -117,28 +123,90 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     return true;
 }
 
-bool gfx_resize(int width, int height)
+static bool usable(ciel_display_mode_t m)
 {
-    if (fixed_mode)
-        return width == fb.width && height == fb.height;
-    if (width < 640 || height < 480)
+    if (!adapter || m.width < 640 || m.height < 480 || m.width > 4096 ||
+        m.height > 4096 || m.hz || (m.bpp != 16 && m.bpp != 32))
         return false;
-    uint32_t *back = kmalloc((size_t)width * (size_t)height * 4);
+    if (firmware->preferred_width && firmware->preferred_height &&
+        (m.width > firmware->preferred_width || m.height > firmware->preferred_height))
+        return false;
+    size_t bytes = (size_t)m.width * m.height * 4;
+    return (bytes <= back_capacity || pmm_free_bytes() >= bytes + 2 * 1024 * 1024) &&
+           adapter->supports(m.width, m.height, m.bpp);
+}
+
+static void offer(ciel_display_modes_t *list, ciel_display_mode_t mode)
+{
+    if (list->count >= CIEL_DISPLAY_MODES || !usable(mode))
+        return;
+    for (unsigned i = 0; i < list->count; i++)
+        if (!memcmp(&list->modes[i], &mode, sizeof(mode)))
+            return;
+    list->modes[list->count++] = mode;
+}
+
+bool gfx_modes(ciel_display_modes_t *list)
+{
+    if (!fb.active || !firmware)
+        return false;
+    memset(list, 0, sizeof(*list));
+    list->current = (ciel_display_mode_t){fb.width, fb.height, fb.bpp, 0};
+    list->modes[list->count++] = list->current;
+    if (firmware->preferred_width)
+        offer(list, (ciel_display_mode_t){firmware->preferred_width,
+              firmware->preferred_height, 32, 0});
+    for (unsigned i = 0; i < MIN(firmware->mode_count, BOOT_DISPLAY_MODES); i++)
+        offer(list, (ciel_display_mode_t){firmware->modes[i].width, firmware->modes[i].height,
+              firmware->modes[i].bpp, 0});
+    return true;
+}
+
+bool gfx_resize(ciel_display_mode_t mode)
+{
+    ciel_display_modes_t list;
+    if (!gfx_modes(&list))
+        return false;
+    unsigned i = 0;
+    while (i < list.count && memcmp(&mode, &list.modes[i], sizeof(mode)))
+        i++;
+    if (!i)
+        return true;
+    if (i == list.count)
+        return false;
+    int width = mode.width, height = mode.height;
+    size_t bytes = (size_t)width * height * 4;
+    /* Keep the working framebuffer until the device confirms its new
+     * pitch. Smaller modes and color changes need no second allocation. */
+    uint32_t *back = bytes <= back_capacity ? fb.back : kmalloc(bytes);
     if (!back)
         return false;
-    if (!adapter || !adapter->set_mode((uint16_t)width, (uint16_t)height, 32)) {
-        kfree(back);
+    unsigned pitch;
+    if (!adapter->set_mode(width, height, mode.bpp, &pitch)) {
+        if (back != fb.back)
+            kfree(back);
+        if (adapter->set_mode(fb.width, fb.height, fb.bpp, &pitch)) {
+            fb.pitch = pitch;
+            gfx_mark_all_dirty();
+            gfx_present();
+        } else
+            klog("[gfx ] failed to restore prior mode\n");
         return false;
     }
-    kfree(fb.back);
+    if (back != fb.back) {
+        kfree(fb.back);
+        back_capacity = bytes;
+    }
     fb.width = width;
     fb.height = height;
-    fb.pitch = width * 4;
+    fb.pitch = pitch;
+    fb.bpp = mode.bpp;
     fb.back = back;
     memset(fb.back, 0, (size_t)width * (size_t)height * 4);
     gfx_clip_reset();
     gfx_mark_all_dirty();
     gfx_present();
+    klog("[gfx ] applied %dx%dx%d pitch=%u\n", width, height, fb.bpp, pitch);
     bus_publish(&(bus_event_t){ BUS_DISPLAY_CHANGED, (uint32_t)width,
                                 (uint32_t)height, 0 });
     return true;
@@ -248,6 +316,8 @@ void gfx_present(void)
                 memcpy((void *)(row + r.x * 4), src, (size_t)r.w * 4);
             }
         }
+        if (adapter && adapter->update)
+            adapter->update(r);
     }
     dirty_count = 0;
 }

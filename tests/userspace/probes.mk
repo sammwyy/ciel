@@ -1,7 +1,7 @@
 # Test medium only.
 RAW_PROBES := fault badptr fpu io df textwrite
 PROBES := $(RAW_PROBES) fdtest documents identity ipcprobe spin spawn spawn_badarg multi gui_security \
-          surfaceprobe actionsprobe stream libprobe libtamper chainprobe \
+          surfaceprobe displayprobe actionsprobe stream libprobe libtamper chainprobe \
           chainopen chainclose tlsprobe gdprobe gd_consumer_probe versionprobe \
           versionopen largeprobe bundleprobe profileprobe manylibs mediaprobe formats livebytes activation sessionprobe \
           watchprobe

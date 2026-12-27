@@ -188,11 +188,9 @@ x87. The QEMU matrix does not imply support for arbitrary physical PCs.
       640x480x32, before any window cache or decoded image.
 - [x] Detect graphics allocation or driver failure and remain in text
       mode instead of panicking; text mode works without DISPI.
-- [x] Try 1024x768, 800x600, then 640x480 when memory permits, preserving
-      at least 1 MiB of free frames for other work. Buffer allocation happens
-      before changing the video mode.
-- [ ] Choose display modes from adapter capabilities and use a tested
-      small-screen desktop layout, rather than fixed fallback dimensions.
+- [x] Rank BIOS modes by monitor preference, RAM and VRAM, and retain
+      at least 3 MiB after the desktop back buffer.
+- [ ] Test small-screen layouts and resizing on high-resolution desktops.
 - [x] Bind userspace ELF files in ramfs to the reserved initrd instead of
       copying them into a second heap buffer. On write, allocate a private
       copy.
@@ -378,7 +376,8 @@ types) so a 64-bit port stays possible.
 - [ ] Remove `DRIVER_MAX` = 32 and `DEVICE_MAX` = 64 static limits.
 - [ ] `device_bus_t` only knows PCI; add USB and platform buses.
 - [x] Keep private register maps and transport headers next to their drivers.
-- [x] Graphics: DISPI and BIOS VBE at three sizes in XRGB8888 and RGB565.
+- [x] Graphics: DISPI, EDID and BIOS VBE in XRGB8888 and RGB565.
+- [x] Live mode selection in Settings with DISPI and VMware SVGA II.
 - [x] Storage: AHCI SATA disks and ATAPI optical boot, with legacy ATA PIO.
 - [x] USB: boot HID and BOT on UHCI, high-speed EHCI and xHCI root ports.
 - [x] Intel HDA analog playback and RTL8139 DHCP on QEMU.

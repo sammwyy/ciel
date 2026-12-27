@@ -1,9 +1,9 @@
 #include <ciel/chooser.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
+#include "display.h"
 
 static ciel_widget_view_t ui;
-static ciel_system_info_t info;
 static int category, page = -1, keyboard_layout;
 static ciel_net_settings_t network;
 static ciel_audio_settings_t audio;
@@ -81,7 +81,7 @@ static const panel_page_t network_pages[] = {
     { "Connectivity", "DNS resolution and ping", "search" },
 };
 static const panel_page_t display[] = {
-    { "Resolution", "Screen mode and text scale", "display" },
+    { "Resolution", "Resolution, color depth and refresh rate", "display" },
     { "Appearance", "Desktop colours and wallpaper", "wallpaper" },
 };
 static const panel_page_t sound[] = {
@@ -364,20 +364,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         ciel_canvas_button(canvas, x, 124, 150, 32,
                             "Run diagnostics", false);
     } else if (category == 1 && page == 0) {
-        char number[11];
-        ciel_u32(number, info.screen_width);
-        ciel_canvas_text(canvas, x, 90, content - 44,
-                          "Screen resolution", theme->foreground);
-        ciel_canvas_text(canvas, x, 118, content - 44, number,
-                          theme->foreground);
-        ciel_u32(number, info.screen_height);
-        ciel_canvas_text(canvas, x + 52, 118, content - 96, "x",
-                          theme->muted);
-        ciel_canvas_text(canvas, x + 72, 118, content - 116, number,
-                          theme->foreground);
-        ciel_canvas_button(canvas, x, 170, 110, 32, "1024 x 768", false);
-        ciel_canvas_button(canvas, x + 120, 170, 110, 32,
-                            "800 x 600", false);
+        display_paint(canvas, x, content - 44, h);
     } else if (category == 1 && page == 1) {
         ciel_canvas_text(canvas, x, 90, content - 44,
                           "Desktop wallpaper", theme->foreground);
@@ -420,7 +407,6 @@ static void show_settings(void)
 {
     if (category == DEFAULTS && !choosing)
         load_defaults();
-    ciel_sysinfo(&info);
     keyboard_layout = ciel_ioctl(0, CIEL_IOCTL_KBD_GET_LAYOUT, 0);
     ciel_ioctl(0, CIEL_IOCTL_NET_GET, (unsigned)(uintptr_t)&network);
     ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET, (unsigned)(uintptr_t)&audio);
@@ -524,6 +510,23 @@ int main(void)
                 ciel_widget_flush(&ui);
             continue;
         }
+        if (event.type == CIEL_GUI_KEY && (event.mods & CIEL_MOD_CTRL) &&
+            (event.ch == 'r' || event.ch == 'R')) {
+            category = 1;
+            page = 0;
+            active_field = -1;
+            message[0] = 0;
+            display_load();
+            show_settings();
+            continue;
+        }
+        if (category == 1 && page == 0 &&
+            display_event(&event, sidebar_width() + 22,
+                          (int)ui.width - sidebar_width() - 44, ui.height)) {
+            ui.dirty = true;
+            ciel_widget_flush(&ui);
+            continue;
+        }
         if (event.type == CIEL_GUI_CLOSE ||
             (event.type == CIEL_GUI_KEY &&
              event.code == CIEL_KEY_ESCAPE && active_field < 0))
@@ -558,6 +561,8 @@ int main(void)
                         page = (event.y - y - category_step()) / page_step();
                         active_field = -1;
                         message[0] = '\0';
+                        if (category == 1 && page == 0)
+                            display_load();
                         show_settings();
                         if (category == 0 && page == 1)
                             load_network_fields();
@@ -580,6 +585,8 @@ int main(void)
                     page = item;
                     active_field = -1;
                     message[0] = '\0';
+                    if (category == 1 && page == 0)
+                        display_load();
                     show_settings();
                     if (category == 0 && page == 1)
                         load_network_fields();
@@ -618,16 +625,6 @@ int main(void)
                        event.x < sidebar + 172 &&
                        event.y >= 124 && event.y < 156) {
                 diagnostics();
-                show_settings();
-            } else if (category == 1 && page == 0 &&
-                       event.y >= 170 && event.y < 202) {
-                unsigned mode = event.x >= sidebar + 22 + 120 ?
-                                (800u << 16 | 600u) :
-                                (1024u << 16 | 768u);
-                if (ciel_ioctl(0, CIEL_IOCTL_DISPLAY_MODE, mode) < 0)
-                    status("Display mode unavailable");
-                else
-                    status("Display mode changed");
                 show_settings();
             } else if (category == 1 && page == 1 &&
                        event.y >= 130 && event.y < 162) {

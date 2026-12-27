@@ -89,6 +89,7 @@ void      wm_focus(window_t *win);
 window_t *wm_focused(void);
 void      wm_invalidate(window_t *win);
 void      wm_invalidate_all(void);
+void      wm_display_changed(void);
 bool      wm_any_dirty(void);
 /* True when the whole desktop must be repainted (opening a window, focus or
  * z-order changes). Clears the flag. */

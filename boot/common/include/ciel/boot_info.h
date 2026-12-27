@@ -6,7 +6,8 @@
 #include <ciel/types.h>
 
 #define CIEL_BOOT_MAGIC 0x4349454cu
-#define CIEL_BOOT_VERSION 3u
+#define CIEL_BOOT_VERSION 5u
+#define BOOT_DISPLAY_MODES 128u
 #define BOOT_MEMORY_USABLE 1u
 #define BOOT_MEMORY_ENTRIES 128u
 
@@ -35,6 +36,10 @@ typedef struct PACKED {
     uint32_t bios_drive;
     uint8_t driver_index_hash[32];
     boot_framebuffer_t framebuffer;
+    uint16_t preferred_width, preferred_height; /* monitor, zero if unknown */
+    uint16_t suggested_width, suggested_height; /* ranked mode for native drivers */
+    uint32_t mode_count;
+    struct { uint16_t width, height, bpp; } modes[BOOT_DISPLAY_MODES];
 } boot_info_t;
 
 _Static_assert(sizeof(boot_memory_entry_t) == 24, "boot memory entry size");
@@ -43,7 +48,9 @@ _Static_assert(__builtin_offsetof(boot_info_t, memory) == 152,
 _Static_assert(__builtin_offsetof(boot_info_t, bios_drive) == 3224, "drive offset");
 _Static_assert(__builtin_offsetof(boot_info_t, driver_index_hash) == 3228, "index digest offset");
 _Static_assert(__builtin_offsetof(boot_info_t, framebuffer) == 3260, "framebuffer offset");
-_Static_assert(sizeof(boot_info_t) == 3284,
+_Static_assert(__builtin_offsetof(boot_info_t, preferred_width) == 3284, "monitor offset");
+_Static_assert(__builtin_offsetof(boot_info_t, modes) == 3296, "display modes offset");
+_Static_assert(sizeof(boot_info_t) == 4064,
                "boot information size");
 
 #endif /* CIEL_BOOT_INFO_H */

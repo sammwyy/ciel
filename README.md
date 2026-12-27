@@ -42,8 +42,10 @@ hardware tested so far.
 ### Memory profiles
 
 The kernel sizes its caches from the memory **remaining after device
-initialization**. With QEMU's standard VGA adapter, an 8 MiB guest
-normally runs at 800x600 and a 16 MiB guest at 1024x768.
+initialization**. Display selection uses the monitor's preferred timing,
+the modes offered by the adapter and the available RAM and VRAM. With
+QEMU reporting a 1920x1080 monitor, Ciel selects 800x600 at 8 MiB,
+1280x720 at 16 MiB and 1920x1080 at 64 MiB.
 
 | Free memory | Profile | Disk cache limit | Window cache |
 |---|---|---:|---|
