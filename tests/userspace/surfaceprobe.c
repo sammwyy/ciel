@@ -128,6 +128,15 @@ static int widgets(void)
     ciel_widget_invalidate(&ui, 0, 0, 1, 1);
     ciel_widget_invalidate(&ui, ui.width - 1, ui.height - 1, 1, 1);
     ok &= !ciel_widget_flush(&ui) && paints == 2;
+    int previous_y = ui.nodes[list].y;
+    ciel_widget_minimum(&ui, check, 80, 31);
+    ok &= !ui.dirty && ui.nodes[list].y == previous_y + 7 && !ciel_widget_flush(&ui);
+    unsigned scroll = ui.nodes[list].scroll;
+    paints = 0;
+    ciel_gui_event_t up = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_UP};
+    ok &= ciel_widget_event(&ui, &up) && !ciel_widget_flush(&ui) &&
+          ui.nodes[list].selected == 999998 && ui.nodes[list].scroll == scroll &&
+          paints && paints <= 2 * ((ui.width + 63) / 64);
     ciel_widget_close(&ui);
     return ok;
 }

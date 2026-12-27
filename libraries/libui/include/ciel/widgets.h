@@ -193,6 +193,8 @@ int ciel_widget_flush(ciel_widget_view_t *view);
 int ciel_widget_request_frame(ciel_widget_view_t *view);
 /* Coordinates are relative to the client. Invalidations coalesce until flush. */
 void ciel_widget_invalidate(ciel_widget_view_t *view, int x, int y, int width, int height);
+/* Reflow the affected siblings and descendants. Custom layouts run on flush. */
+void ciel_widget_minimum(ciel_widget_view_t *view, unsigned index, unsigned width, unsigned height);
 void ciel_widget_value(ciel_widget_view_t *view, unsigned index, unsigned value, unsigned maximum);
 /* Block for input after painting, then drain a bounded batch before painting again. */
 int ciel_widget_pump(ciel_widget_view_t *view, ciel_gui_event_t *event);

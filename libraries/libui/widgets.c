@@ -10,7 +10,7 @@ bool ciel_widget_roomy(void)
     return ciel_ioctl(0, CIEL_IOCTL_DISPLAY_ROOMY, 0) == 1;
 }
 
-static void layout(ciel_widget_view_t *view, unsigned parent, unsigned depth)
+static void layout(ciel_widget_view_t *view, unsigned parent, unsigned depth, bool incremental)
 {
     if (depth >= CIEL_WIDGET_LIMIT)
         return;
@@ -48,6 +48,7 @@ static void layout(ciel_widget_view_t *view, unsigned parent, unsigned depth)
             continue;
         int size = (horizontal ? node->min_width : node->min_height) +
                    (flex_total ? free_space * node->flex / flex_total : 0);
+        int x = node->x, y = node->y, w = node->width, h = node->height;
         if (horizontal) {
             node->x = cursor;
             node->y = container->y + padding;
@@ -60,8 +61,29 @@ static void layout(ciel_widget_view_t *view, unsigned parent, unsigned depth)
             node->height = maximum(0, size);
         }
         cursor += size + gap;
-        layout(view, i, depth + 1);
+        if (incremental) {
+            if (node->x == x && node->y == y && node->width == w && node->height == h)
+                continue;
+            ciel_widget_invalidate(view, x, y, w, h);
+            ciel_widget_invalidate(view, node->x, node->y, node->width, node->height);
+        }
+        layout(view, i, depth + 1, incremental);
     }
+}
+
+void ciel_widget_minimum(ciel_widget_view_t *view, unsigned index, unsigned width, unsigned height)
+{
+    if (!view || !index || index >= view->count || width > UINT16_MAX || height > UINT16_MAX)
+        return;
+    ciel_widget_t *node = &view->nodes[index];
+    if (node->min_width == width && node->min_height == height)
+        return;
+    node->min_width = width;
+    node->min_height = height;
+    if (view->on_layout)
+        view->dirty = true;
+    else if (!view->dirty)
+        layout(view, node->parent, 0, true);
 }
 
 static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
@@ -387,7 +409,7 @@ int ciel_widget_flush(ciel_widget_view_t *view)
         if (view->on_layout)
             view->on_layout(view, view->context);
         else
-            layout(view, 0, 0);
+            layout(view, 0, 0, false);
     }
     if (view->on_prepare)
         view->on_prepare(view, view->context);
@@ -490,6 +512,23 @@ static void change_value(ciel_widget_view_t *v, int index, unsigned value)
         v->on_action(v, node->id, v->context);
 }
 
+static void select_row(ciel_widget_view_t *v, int index, unsigned row)
+{
+    ciel_widget_t *n = &v->nodes[index];
+    unsigned old = n->selected;
+    if (old == row)
+        return;
+    n->selected = row;
+    unsigned page = maximum(1, (n->height - 8) / 20);
+    if (old < n->scroll || old - n->scroll >= page ||
+        row < n->scroll || row - n->scroll >= page) {
+        invalidate_node(v, index);
+        return;
+    }
+    ciel_widget_invalidate(v, n->x, n->y + 4 + (old - n->scroll) * 20, n->width, 20);
+    ciel_widget_invalidate(v, n->x, n->y + 4 + (row - n->scroll) * 20, n->width, 20);
+}
+
 int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
 {
     if (!view || !event)
@@ -520,15 +559,17 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
         if (i < 0)
             return 0;
         ciel_widget_t *node = &view->nodes[i];
-        invalidate_node(view, view->focused);
-        invalidate_node(view, i);
+        if (view->focused != i || node->kind != CIEL_WIDGET_LIST) {
+            invalidate_node(view, view->focused);
+            invalidate_node(view, i);
+        }
         view->focused = i;
         if (node->kind == CIEL_WIDGET_LIST) {
             ciel_rows_t rows = {node->y + 4, 20, node->scroll,
                                 (node->height - 8) / 20, node->item_count};
             int row = ciel_row_at(rows, event->y);
             if (row >= 0)
-                node->selected = row;
+                select_row(view, i, row);
         } else if (node->kind == CIEL_WIDGET_CHECKBOX)
             change_value(view, i, !node->value);
         else if (node->kind == CIEL_WIDGET_SLIDER && node->width > 14) {
@@ -589,8 +630,7 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
         default: break;
         }
         if (next != (int)node->selected) {
-            node->selected = maximum(0, minimum(next, node->item_count - 1));
-            invalidate_node(view, view->focused);
+            select_row(view, view->focused, maximum(0, minimum(next, node->item_count - 1)));
             return 1;
         }
     }
