@@ -416,7 +416,8 @@ types) so a 64-bit port stays possible.
 - [ ] VirtIO Net: add a virtual NIC using the existing Ethernet backend.
 - [ ] NVMe: expose PCIe SSD namespaces as block devices with read, write
       and flush support.
-- [ ] SDHCI: expose SD cards through the block layer and handle card removal.
+- [x] PCI SDHCI: expose SD v2 cards through PIO and poll for card changes.
+- [ ] Validate physical SDHC/SDXC insertion, write protection and removal during I/O.
 - [ ] USB Audio: route PCM playback to USB headsets and speakers.
 - [ ] USB hubs: enumerate downstream devices and handle port changes
       without disrupting devices on other ports.
@@ -534,6 +535,13 @@ types) so a 64-bit port stays possible.
       reference-checked unmount, cancellable ranges and shared sector cache.
 - [x] Write back disk pages by age, pressure and eviction for all VFS clients.
 - [x] Writable FAT16/32 and EXT2 with an explicitly selected EXT2 profile.
+- [x] Create managed MBR/GPT volumes, with mirrored GPT tables and CRC validation.
+- [x] Read and write a journal-free EXT4 profile with inline extents.
+- [ ] Extend EXT4 to deeper extent trees, metadata checksums, 64bit and journal recovery.
+- [x] Mount clean NTFS 3.x volumes read-only and read ordinary data streams.
+- [ ] NTFS formatting, metadata allocation, journal handling and safe writes.
+- [x] Read plain ISO 9660 and Joliet data discs on IDE and AHCI.
+- [ ] UDF support for DVDs without an ISO 9660 bridge.
 - [ ] Support deferred unlink on disk, concurrent VFS execution beyond the
       BSP, and recovery beyond offline filesystem checks.
 - [ ] Expose typed device enumeration and inspection to applications.
@@ -544,7 +552,7 @@ types) so a 64-bit port stays possible.
 - [x] Notify subscribers of directory changes, including overflow/rescan.
 - [x] Refresh the active Files directory and warn about external document
       changes in Text Editor, with a separate-copy recovery action.
-- [ ] Discover newly attached USB devices and support safe remount.
+- [x] Detect direct USB storage insertion and offer read-only mount, ask or ignore.
 - [x] Resolve symbolic links with bounded traversal and namespace checks
       on RAMFS and EXT2. Show the current user's desktop directory and
       seed removable app links once per profile.

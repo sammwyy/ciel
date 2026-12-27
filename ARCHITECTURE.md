@@ -37,7 +37,7 @@ exit without blocking the boot processor.
 | SMP                 | APs brought up via ACPI MADT + LAPIC INIT/SIPI               |
 | Interrupts          | 8259 PIC, PIT or calibrated BSP LAPIC timer                   |
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
-| Filesystem          | RAM namespace, ISO9660 or EXT2 system, FAT16/FAT32, optional EXT2 profile |
+| Filesystem          | RAM namespace, ISO9660 or EXT2 system, optional EXT2 profile, FAT16/32, restricted EXT4 and read-only NTFS |
 | Network             | Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel, TLS 1.3/1.2 in user space (1.2 only on minimal) |
 | Graphics            | VirtIO VGA, DISPI, SVGA II or firmware; optional VirGL copies and hardware cursors |
 
@@ -590,12 +590,18 @@ suffix and final numeric disambiguator are naming hints only.
 `storage_unmount` refuses active references and requires a successful sync
 before normal detach. `block_remove` instead takes a device offline and
 invalidates its cache. Pending I/O fails and the BSP detaches the external
-mount after the last close. USB polls for disconnect; there is no general
-hotplug re-enumeration. Removing the selected profile does not silently
+mount after the last close. USB root ports are polled every 250 ms; PCI
+SDHCI and IDE/AHCI optical drives poll every 500 ms. The trusted prompt
+binds a decision to a new registration, not a reusable device name.
+Only an administrator may approve or configure hot mounts. Insertions
+never enable writes. Removing the selected profile does not silently
 redirect writes to RAM.
 
-Diskman builds and validates its limited primary MBR layout and FAT16,
-FAT32 or EXT2 metadata in ring 3, publishing sector zero last. Its EXT2
+Diskman builds and validates managed primary MBR or GPT layouts and FAT16,
+FAT32, EXT2 or EXT4 metadata in ring 3, publishing sector zero last. GPT
+updates validate both headers and both arrays, write the backup first,
+and reserve a 16 KiB process arena for the 128 entries. A recovered or
+foreign table is not editable. The shared EXT2/EXT4
 formatter uses 4 KiB blocks, 128-byte inodes and at most 128 groups so the
 descriptor table fits in the same 4 KiB workspace as each bitmap. After
 publication it matches the new partition by device registration, offset
@@ -609,21 +615,23 @@ to **any** eligible external disk, so it is not a sandbox for Diskman itself.
 `kernel/fs/mount_rules.c` stores up to 16 records in `.ciel-mounts` at
 the unprojected profile root or in a private RAMFS directory. Records are
 two NUL-terminated fields (40 bytes for the identity and 32 for the mount
-name). An EXT2 UUID or FAT serial is preferred, then a GPT partition GUID
+name). An EXT2/EXT4 UUID or FAT serial is preferred, then a GPT partition GUID
 or MBR signature plus start LBA. These identify media; they do not prove
 authenticity. Missing, malformed, conflicting or duplicate matches never
 replace other mounts. Policy is limited to names under `/volumes`, not
 arbitrary destinations, execution or automatic write access.
 
 **USB.** `drivers/usb/usb.c` selects a boot HID or SCSI BOT interface on
-each direct device. One BOT transport owns `usb0`. HID interrupt IN data
+each direct device. Up to four BOT transports own independent command tags,
+locks and block identities. `SYNCHRONIZE CACHE` supplies the write barrier.
+A removed slot cannot be reused until its mount references drain. HID interrupt IN data
 feeds the keyboard layout and mouse event queues shared with PS/2.
 The BSP collects completed reports without waiting for input. UHCI uses
 frame-list TDs; EHCI uses high-speed periodic and asynchronous QHs and
 hands slow ports to companions. xHCI uses per-slot endpoint rings and
 dispatches HID completions even while waiting for a bulk or command event.
-Disconnect takes the endpoint offline. Active schedules and their DMA
-pages live for the boot, including after unplug.
+Disconnect takes the endpoint offline. xHCI releases DMA after Disable Slot
+completes. UHCI and EHCI keep periodic schedules for the life of the boot.
 
 **Ethernet.** The IPv4 stack calls `ethernet_backend_t` through
 `kernel/net/backend.c`. A working e1000 takes precedence. Otherwise,
@@ -636,7 +644,8 @@ RTL8139 uses an 8 KiB receive ring with spill space and four TX addresses.
 RTL8168/8169 use separate RX/TX descriptor rings with explicit ownership
 transfer. These latter devices still need physical PHY and MAC validation.
 
-**Writers and recovery.** `storage.c` registers FAT and EXT2. Discovered
+**Writers and recovery.** `storage.c` probes ISO 9660, FAT, NTFS and the
+shared EXT2/EXT4 backend. Discovered
 volumes start read-only. The internal writable probe requires write and
 flush operations. FAT16/32 use mirrored tables, a per-open chain cursor
 with cycle detection, fixed FAT16 root capacity, and UTF-16 VFAT slots
@@ -661,6 +670,19 @@ These orders reduce risk, not guarantee atomicity: interruption during
 rename, allocation or truncation can leave stale counts, duplicate names
 or lost blocks. Use offline `fsck.fat -n` or `e2fsck -fn` after an unclean
 stop. There is no repair, journal replay or automatic formatting in Ciel.
+
+EXT4 adds the `extents` incompatibility flag to this restricted profile.
+Only depth-zero extent trees with up to four initialized runs per inode
+are supported. Allocation merges contiguous runs; unrepresentable growth
+returns no space. There is no support for journal, 64bit, flex_bg or
+metadata_csum. System and profile selection remain EXT2-only.
+
+NTFS is read-only. The driver validates multi-sector fixups, reads MFT
+records via data runs, and enumerates `$I30` keys in the root and allocated
+index blocks selected by the bitmap. It does not scan unlinked records.
+It supports 1 KiB records, 4 KiB index blocks and up to 16 MiB of index
+allocation per directory. Attribute lists and advanced streams are not
+supported. A dirty NTFS volume must be recovered elsewhere.
 
 **Profile selection.** `tools/create_data.py` provisions a new regular file,
 by default 32 MiB. `--live` explicitly requests legacy `CIEL-DATA-1` plus

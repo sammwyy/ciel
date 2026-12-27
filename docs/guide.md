@@ -63,7 +63,7 @@ readlink ~/desktop/Documents
 ls -l ~/desktop
 ```
 
-RAMFS and EXT2 store real symlinks; FAT volumes can be targets but cannot
+RAMFS, EXT2 and compatible EXT4 volumes store real symlinks; FAT volumes can be targets but cannot
 store them. Defaults are links created once per profile (tracked by
 `~/.config/desktop.seed`). Existing names are not overwritten. Deleting
 all icons leaves an empty desktop, including after a new login. A fresh
@@ -603,34 +603,40 @@ In the text console, use `diskman list` for inspection without a prompt or
 | `mount DEVICE` / `unmount DEVICE` | Attach read-only / sync and detach an idle filesystem |
 | `rw DEVICE` / `ro DEVICE` | Allow writes for the login session / sync and return to read-only |
 | `remember DEVICE Work` / `forget DEVICE` | Save `/volumes/Work` for all users / remove the saved name for next mount |
-| `create DEVICE MIB LABEL [FORMAT] [MODE] [--no-mount]` | Create a primary partition; default to `fat16`, `full` and immediate read-only mounting |
+| `create DEVICE MIB LABEL [FORMAT] [MODE] [mbr\|gpt] [--no-mount]` | Create a partition; default to `fat16`, `full`, MBR for new disks and immediate read-only mounting |
+| `media ask` / `media ro` / `media ignore` | Ask before mounting newly attached storage, mount it read-only, or leave it unmounted |
 | `delete DEVICE` | Remove an unmounted Ciel partition after confirming the target; this is not a secure erase |
 
 Writes enabled with `rw` apply to **all applications in the current session**,
 not just Diskman. Close open files before switching modes or unmounting.
 All partitions on a disk must be unmounted before editing the table.
-Creation supports new disks or Ciel's own MBR layout, 512-byte sectors,
-5 MiB to just under 2 TiB total and up to four primary volumes. The
-first MiB is reserved. **Mount** alone never formats a disk.
+Creation supports new disks or Ciel's own MBR and GPT layouts with
+512-byte sectors and up to 2 TiB minus one sector. MBR allows four primary
+partitions; GPT allows 128. The first MiB is reserved. GPT also reserves
+33 sectors at the end for the backup table and header. Sizes are rounded
+down to whole MiB. **Mount** alone never formats a disk.
 
 On a fresh 2 GiB disk, right-click **Uninitialized > New volume**. Check
 the device and available space. Enter a label such as `DATA` and a size
-up to 2047 MiB. Use **Tab** and the arrow keys or click the radio buttons:
+up to 2047 MiB for MBR or 2046 MiB for GPT. Use **Tab** and the arrow keys
+or click the radio buttons. Existing tables cannot be converted in place.
 
 | Filesystem | Volume size | Typical use |
 | --- | --- | --- |
 | `fat16` | 4-2047 MiB | Small removable disks |
 | `fat32` | 33 MiB and up | Larger disks shared with other systems |
 | `ext2` | 4-16384 MiB | Native links and Unix filesystem tools |
+| `ext4` | 4-16384 MiB | Limited 32-bit format without a journal, four inline extents per inode |
 
 **Full** reads the entire new disk and refuses nonzero data before writing.
-On a Ciel MBR it checks readability of the selected free region instead.
+On a Ciel MBR or GPT it checks readability of the selected free region instead.
 **Esc** cancels during the scan. This is not a secure erase.
 **Quick** writes only filesystem metadata and the partition table. On a new
 disk it checks the first MiB plus 4 KiB and the last 32 KiB, not the rest.
 Unrecognized data elsewhere can be lost. Use this only for known empty
 or disposable space. Confirm with **Format** or **Ctrl+Enter**, or type
 the device name in the CLI. Example: `diskman create ata0 2047 DATA ext2 quick`.
+For GPT on a fresh disk: `diskman create ata0 2046 DATA ext4 quick gpt`.
 
 Leave **Mount at /volumes/DATA** checked to mount immediately in read-only
 mode. Conflicting labels receive a suffix. Use **Volume > Enable writes**
@@ -654,10 +660,26 @@ identity and an unused destination. It never restores write access.
 `make run` creates or reuses a sparse FAT32 image at `build/ciel-usb.img`.
 Put files in `build/usb-root/` before launch to copy them to the image
 using `mtools`. Override these paths with `USB_IMAGE` and `USB_SOURCE`.
-Connect USB devices before boot. See [supported controllers](live.md#pc-device-coverage).
+**Disk Manager > Media** controls what happens when a device is connected
+after login. Administrators can choose **Ask on connection** (default),
+**Mount read-only**, or **Leave unmounted**. The shell displays the prompt
+in graphics or text mode; use Ctrl+Enter to mount or Esc to decline. It
+expires after 30 seconds. Ordinary accounts cannot approve new mounts.
+This per-user preference (`media=0`, `1` or `2` in `desktop.conf`) does not
+change boot discovery or grant write access. Always unmount before unplugging.
+
+USB mass storage is supported on direct UHCI, EHCI and xHCI root ports.
+SD cards can also use a compatible PCI SDHCI slot. IDE and AHCI optical
+drives read data CDs and DVDs with ISO 9660 or Joliet, not UDF-only discs,
+audio tracks or DVD video playback. See [supported controllers](live.md#pc-device-coverage).
 
 Direct volumes and MBR, extended MBR and GPT partitions can expose FAT16,
-FAT32 and EXT2. External mounts default to read-only. Files lists them under
+FAT32, EXT2, a restricted EXT4 profile and read-only NTFS. Standard Linux
+EXT4 volumes with journals, 64-bit block numbers or metadata checksums are
+not supported. NTFS requires a clean NTFS 3.x volume with 512-byte sectors,
+1 KiB file records and 4 KiB indexes. No NTFS formatting, writes, compressed
+or encrypted streams, reparse points or sparse files are supported.
+External mounts default to read-only. Files lists them under
 `/volumes` using a label, GPT name or `Storage`, with suffixes for duplicates.
 Mount names are not permanent identities. In the text console, use
 `unmount /volumes/Backup` after closing files. See the
@@ -686,8 +708,9 @@ make build/ciel-test.iso
 python3 tests/qemu/qemu_test.py --iso build/ciel-test.iso --mem 8 --probes
 ```
 
-Run `make storage-test` separately. It uses disposable FAT and EXT2
-images, checks them offline, then tests disk and USB controllers in QEMU.
+Run `make storage-test` separately. It uses disposable FAT, EXT2, EXT4
+and optical images and tests disk and USB controllers in QEMU. Install
+`mkfs.ntfs` and `ntfscp` to include the NTFS read-only test.
 All QEMU scenarios share QMP port `4455`.
 
 Use `make live-memory` to compare boots with and without a 16 MiB optional

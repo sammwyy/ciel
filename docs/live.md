@@ -167,16 +167,20 @@ completed with both processes returning zero. The `none` backend is silent;
 the separate HDA tests capture output to a temporary WAV file.
 
 - AHCI: ICH9 on Q35, SATA disks and 2048-byte ATAPI media. No NCQ, port
-  multipliers, hot-swap discovery or native SATA bootloader. El Torito
+  multipliers, SATA disk hot-swap or native SATA bootloader. Data CD/DVD
+  insertion is polled on non-system IDE and AHCI optical drives. El Torito
   still requires the BIOS to read the initial optical image.
-- USB: `piix3-usb-uhci`, `usb-ehci` and `qemu-xhci`. Attach devices
-  directly at boot; QEMU can insert a hub if ports are left implicit.
+- PCI SDHCI: single-block PIO, 3.3 V, one data line, SD v2 cards.
+  No MMC, SDIO, UHS or DMA. QEMU `sdhci-pci` and `sd-card` exercise FAT I/O.
+- USB: `piix3-usb-uhci`, `usb-ehci` and `qemu-xhci`. Attach directly
+  at boot or during use; QEMU can insert a hub if ports are left implicit.
   EHCI handles high-speed devices, not full/low-speed devices without
-  a supported companion. One interface per device, one BOT disk (512-byte
-  sectors), boot keyboards, relative mice and QEMU's six-byte `usb-tablet`
+  a supported companion. One interface per device, up to four BOT disks
+  (512/4096-byte sectors, 2048-byte read-only), boot keyboards, relative mice and QEMU's six-byte `usb-tablet`
   reports. Local VirtIO and VMware runs use this absolute device to avoid
   pointer capture and warping. Relative mouse speed does not apply. No general report
-  descriptor parser, hubs, hot re-enumeration or SuperSpeed streams.
+  descriptor parser, hubs, UAS or SuperSpeed streams. UHCI and EHCI do not
+  recycle periodic HID endpoints after unplugging.
 - Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
   `hda-duplex`. One analog stereo output; no input, jack switching,
   digital passthrough or vendor-specific codec setup.
