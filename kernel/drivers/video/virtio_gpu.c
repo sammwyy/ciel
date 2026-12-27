@@ -65,7 +65,7 @@ static uint32_t virgl_copies;
 static display_scanout_t gpu;
 static bool queue_failed;
 static int cursor_x, cursor_y;
-static bool cursor_ready;
+static bool cursor_ready, cursor_moved;
 
 static bool capabilities(const pci_device_t *p)
 {
@@ -118,7 +118,7 @@ static void stop(void)
         return;
     if (!reset())
         panic("VirtIO GPU reset failed with live DMA");
-    cursor_ready = false;
+    cursor_ready = cursor_moved = false;
     gpu.copy = NULL;
     dma_free(&sprite);
     dma_free(&rings);
@@ -308,11 +308,13 @@ static bool cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
     struct {
         header_t header;
         uint32_t output, x, y, reserved, id, hot_x, hot_y, padding;
-    } cmd = { {.type = first ? UPDATE_CURSOR : MOVE_CURSOR}, 0, x, y, 0, CURSOR, 0, 0, 0 };
+    } cmd = { {.type = cursor_moved ? MOVE_CURSOR : UPDATE_CURSOR}, 0, x, y, 0, CURSOR, 0, 0, 0 };
     if (!submit(&pointer, &cmd, sizeof(cmd)))
         goto failed;
     if (first)
         klog("[vgpu] hardware cursor enabled\n");
+    /* Reassert the shape once after switching to absolute input. */
+    cursor_moved = !first;
     cursor_x = x;
     cursor_y = y;
     gpu_cursor_moves++;
