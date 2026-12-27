@@ -49,7 +49,30 @@ void wm_flush_drag(void)
     if (!pending_drag)
         return;
     pending_drag = false;
-    rect_t space = wm_workspace(), old = dragging->frame;
+    rect_t space = wm_workspace();
+    if (resizing) {
+        rect_t old = resizing->frame;
+        int w = CLAMP(resize_start_w + drag_x - resize_start_x,
+                      WINDOW_MIN_W, space.w - MAX(0, old.x));
+        int h = CLAMP(resize_start_h + drag_y - resize_start_y,
+                      WINDOW_MIN_H, space.h - old.y);
+        if (w == old.w && h == old.h)
+            return;
+        resizing->frame.w = w;
+        resizing->frame.h = h;
+        rect_t strips[4];
+        unsigned n = rect_subtract(old, resizing->frame, strips);
+        for (unsigned i = 0; i < n; i++)
+            wm_expose(strips[i]);
+        /* The rounded top-right corner may now reveal the window below. */
+        if (w != old.w)
+            wm_expose(rect_make(old.x + w - 2, old.y, 2, 2));
+        wm_invalidate(resizing);
+        if (resizing->cls->on_resize)
+            resizing->cls->on_resize(resizing, wm_client_rect(resizing));
+        return;
+    }
+    rect_t old = dragging->frame;
     int nx = CLAMP(drag_x - drag_offset_x, -old.w + 80, space.w - 80);
     int ny = CLAMP(drag_y - drag_offset_y, 0, space.h - TITLEBAR_HEIGHT);
     if (nx == old.x && ny == old.y)
@@ -60,7 +83,7 @@ void wm_flush_drag(void)
 
 bool wm_handle_mouse(const mouse_event_t *ev)
 {
-    if (dragging) {
+    if (dragging || resizing) {
         if (ev->moved) {
             frame_stats.merged_moves += pending_drag;
             pending_drag = true;
@@ -69,31 +92,7 @@ bool wm_handle_mouse(const mouse_event_t *ev)
         }
         if (ev->released & MOUSE_LEFT) {
             wm_flush_drag();
-            dragging = NULL;
-        }
-        return true;
-    }
-
-    /* Likewise for an in-progress resize. */
-    if (resizing) {
-        if (ev->released & MOUSE_LEFT) {
-            resizing = NULL;
-            return true;
-        }
-        rect_t space = wm_workspace();
-        int nw = resize_start_w + (ev->x - resize_start_x);
-        int nh = resize_start_h + (ev->y - resize_start_y);
-        nw = CLAMP(nw, WINDOW_MIN_W, space.w - resizing->frame.x);
-        nh = CLAMP(nh, WINDOW_MIN_H, space.h - resizing->frame.y);
-        if (nw != resizing->frame.w || nh != resizing->frame.h) {
-            rect_t old        = resizing->frame;
-            resizing->frame.w = nw;
-            resizing->frame.h = nh;
-            wm_expose(old);
-            wm_invalidate_rect(old);
-            wm_invalidate(resizing);
-            if (resizing->cls->on_resize)
-                resizing->cls->on_resize(resizing, wm_client_rect(resizing));
+            dragging = resizing = NULL;
         }
         return true;
     }
@@ -169,12 +168,10 @@ bool wm_handle_mouse(const mouse_event_t *ev)
 
 void wm_forget_window(window_t *win)
 {
-    if (dragging == win) {
-        dragging = NULL;
+    if (dragging == win || resizing == win) {
+        dragging = resizing = NULL;
         pending_drag = false;
     }
     if (last_title_window == win)
         last_title_window = NULL;
-    if (resizing == win)
-        resizing = NULL;
 }

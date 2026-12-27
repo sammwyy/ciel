@@ -5,6 +5,8 @@
 #include <ciel/mm/heap.h>
 
 enum { TW = CIEL_GUI_TILE_MAX_WIDTH, TH = CIEL_GUI_TILE_MAX_HEIGHT };
+/* Keep the old worst-case pixel budget, independent of desktop geometry. */
+enum { MAX_WORDS = 3 * 1024 * 1024 / sizeof(uint32_t) };
 
 typedef struct {
     unsigned words;
@@ -18,6 +20,7 @@ typedef struct {
 struct tile_surface {
     unsigned width, height, cols, rows;
     size_t bytes;
+    unsigned front_words, pending_words;
     slot_t slots[];
 };
 
@@ -30,7 +33,7 @@ tile_surface_t *tiles_create(unsigned width, unsigned height)
     size_t bytes = sizeof(tile_surface_t) + cols * rows * sizeof(slot_t);
     tile_surface_t *s = kcalloc(1, bytes);
     if (s)
-        *s = (tile_surface_t){width, height, cols, rows, bytes};
+        *s = (tile_surface_t){width, height, cols, rows, bytes, 0, 0};
     return s;
 }
 
@@ -57,6 +60,7 @@ static size_t bytes(const image_t *img)
 
 void tiles_cancel(tile_surface_t *s)
 {
+    s->pending_words = s->front_words;
     for (unsigned i = 0; i < s->cols * s->rows; i++) {
         slot_t *slot = s->slots + i;
         s->bytes -= bytes(slot->next);
@@ -242,6 +246,13 @@ bool tiles_put(tile_surface_t *s, const ciel_gui_tile_t *t, const uint32_t *pixe
             kfree(patch);
             if (!img)
                 return false;
+            const image_t *prior = slot->next ? slot->next : slot->front;
+            unsigned total = s->pending_words - (prior ? prior->words : 0) + img->words;
+            if (total > MAX_WORDS) {
+                kfree(img);
+                return false;
+            }
+            s->pending_words = total;
             s->bytes -= bytes(slot->next);
             kfree(slot->next);
             if (slot->front && bytes(slot->front) == bytes(img) &&
@@ -275,6 +286,7 @@ unsigned tiles_commit(tile_surface_t *s, rect_t client, void (*damage)(rect_t))
                 damage(rect_intersect(r, client));
             }
         }
+    s->front_words = s->pending_words;
     return changed;
 }
 

@@ -1256,6 +1256,27 @@ static void test_frames(void)
     CHECK(screen[33 * 68 + 22] == 0x654321 && screen[63 * 68 + 63] == 0x123456);
     CHECK(tiles_solid_area(s).w < 64);
     tiles_free(s);
+
+    SUITE("large surfaces, staged pixel budget and cancellation");
+    s = tiles_create(1920, 1080);
+    CHECK(s && tiles_bytes(s) < 16384);
+    for (unsigned i = 0; i < ARRAY_SIZE(pixels); i++)
+        pixels[i] = i;
+    for (unsigned i = 0; i <= 192; i++) {
+        tile = (ciel_gui_tile_t){.x = i % 30 * 64, .y = i / 30 * 64,
+                                 .width = 64, .height = 64};
+        CHECK(tiles_put(s, &tile, pixels) == (i < 192));
+    }
+    tiles_cancel(s);
+    CHECK(tiles_bytes(s) < 16384);
+    tile = (ciel_gui_tile_t){.x = 1919, .y = 1079, .width = 1, .height = 1};
+    pixels[0] = 0x123456;
+    CHECK(tiles_put(s, &tile, pixels));
+    client = rect_make(-1852, -1014, 1920, 1080);
+    CHECK(tiles_commit(s, client, NULL) == 1);
+    tiles_draw(s, client, rect_make(0, 0, 68, 66), &fb);
+    CHECK(screen[65 * 68 + 67] == 0x123456 && !screen[65 * 68 + 66]);
+    tiles_free(s);
 }
 
 int main(void)

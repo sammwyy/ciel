@@ -71,10 +71,15 @@ def drag(vm, symbols, repeats, full_hd):
     left, top = (width - w) // 2, (height - 30 - h) // 2
     time.sleep(2.3)
     if full_hd:
-        # Exercise a full 1024x768 client, not just a bigger wallpaper.
-        travel(left + w - 6, top + h - 6)
+        # Move the centered window first so the workspace won't clip the resize.
+        travel(left + 100, top + 11)
         button(True)
-        travel(1028 - w, 792 - h)
+        travel(100 - left, 60 - top)
+        button(False)
+        left, top = 100, 60
+        travel(w - 106, h - 17)
+        button(True)
+        travel(1604 - w, 924 - h)
         button(False)
         time.sleep(.6)
         travel(-width, -height)
@@ -212,7 +217,7 @@ if __name__ == "__main__":
     scenario.add_argument("--drag", action="store_true")
     scenario.add_argument("--playback", action="store_true", help="sample demo track redraws")
     scenario.add_argument("--app", choices=APPS, help="measure one application after fresh boot")
-    parser.add_argument("--full-hd", action="store_true", help="drag a 1024x768 client at 1920x1080")
+    parser.add_argument("--full-hd", action="store_true", help="drag a 1600x900 client at 1920x1080")
     args = parser.parse_args()
     if args.full_hd and (not args.drag or args.mem < 64):
         parser.error("--full-hd requires --drag and --mem 64 or more")

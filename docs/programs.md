@@ -642,6 +642,11 @@ tiles, then `CIEL_FRAME_COMMIT`. On upload failure send `CIEL_FRAME_CANCEL`
 and retry or close. Use aligned full tiles (clipped at the right/bottom
 edge) to avoid read-modify-write. Outside a frame each upload is immediately
 published. Windows become visible on first submission, not on open.
+Outer dimensions can reach 4096x4096, clipped to the workspace. A surface
+allocates slots on configuration and compressed pixels on upload. A frame
+exceeding 3 MiB of encoded pixels fails even if the geometry fits; downsample
+dense images rather than retrying the same frame. Grip motion is sampled
+once per desktop frame and flushed on release.
 
 ### Window menus
 
@@ -792,7 +797,7 @@ Calculator and Music Player start from Run; timing starts on Enter. Omit
 `--drag` instead sends 80 relative moves per second while holding the
 Task Manager title bar. Compare the same memory profile: 8 MiB uses a
 smaller window than 32 MiB. `--full-hd` instead sets a 1920x1080 monitor
-and resizes the client to 1024x768 before starting the motion loop.
+and resizes the client to 1600x900 before starting the motion loop.
 Composition and presentation times in the
 benchmark are averages per desktop presentation; FPS includes cursor
 updates, not physical monitor refreshes.

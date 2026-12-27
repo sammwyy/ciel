@@ -290,7 +290,9 @@ can still stall this loop.
   events. The process table wakes only the blocked owner of a window.
   It also accepts one bounded XRGB8888 surface per window, configured against
   the current client rectangle and updated with validated, copied 64x64
-  tiles. The 1024x768 cap bounds raw pixel data to 3 MiB per generation.
+  tiles. The 4096x4096 geometry limit matches the display driver. Each
+  generation has a separate 3 MiB ceiling on encoded pixel data, not a
+  reservation. The damage bitmap costs 512 bytes per libui view.
   `desktop/window_manager/tiles.c` stores a uniform tile as one color.
   Other compressible tiles use runs of up to 256 identical RGB pixels,
   using the unused X byte for the run length. Dense

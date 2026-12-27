@@ -305,7 +305,7 @@ void ciel_widget_list_model(ciel_widget_view_t *view, unsigned index,
 }
 
 enum { TW = CIEL_GUI_TILE_MAX_WIDTH, TH = CIEL_GUI_TILE_MAX_HEIGHT };
-_Static_assert(CIEL_GUI_SURFACE_MAX_WIDTH <= TW * 16, "damage mask width");
+_Static_assert(CIEL_GUI_SURFACE_MAX_WIDTH <= TW * 64, "damage mask width");
 
 void ciel_widget_invalidate(ciel_widget_view_t *v, int x, int y, int w, int h)
 {
@@ -316,8 +316,8 @@ void ciel_widget_invalidate(ciel_widget_view_t *v, int x, int y, int w, int h)
     if (y < 0) { h += y; y = 0; }
     int right = x + minimum(w, (int)v->width - x) - 1;
     int bottom = y + minimum(h, (int)v->height - y) - 1;
-    unsigned mask = ((2u << (right / TW)) - 1) & (0xffffu << (maximum(0, x) / TW));
-    for (int row = maximum(0, y) / TH; row <= bottom / TH; row++)
+    uint64_t mask = (UINT64_MAX >> (63 - right / TW)) & (UINT64_MAX << (x / TW));
+    for (int row = y / TH; row <= bottom / TH; row++)
         v->damage[row] |= mask;
     v->partial = true;
 }
@@ -404,9 +404,10 @@ int ciel_widget_flush(ciel_widget_view_t *view)
     ciel_widget_invalidate(view, 0, 0, width, minimum(height, view->dirty_header));
     int footer = minimum(height, view->dirty_footer);
     ciel_widget_invalidate(view, 0, height - footer, width, footer);
-    for (unsigned y = 0; y < height; y += TH)
-        for (unsigned x = 0; x < width; x += TW) {
-            if (!view->dirty && !(view->damage[y / TH] & (1u << (x / TW))))
+    for (unsigned y = 0; y < height; y += TH) {
+        uint64_t mask = view->dirty ? UINT64_MAX : view->damage[y / TH];
+        for (unsigned x = 0; mask && x < width; x += TW, mask >>= 1) {
+            if (!(mask & 1))
                 continue;
             unsigned tw = minimum(width - x, TW);
             unsigned th = minimum(height - y, TH);
@@ -417,6 +418,7 @@ int ciel_widget_flush(ciel_widget_view_t *view)
                 return -1;
             }
         }
+    }
     if (ciel_gui_surface_update(view->handle, CIEL_FRAME_COMMIT) < 0)
         return -1;
     view->dirty = view->partial = false;

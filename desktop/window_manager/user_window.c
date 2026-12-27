@@ -319,8 +319,8 @@ bool desktop_activate(uint32_t pid)
 int desktop_user_window_open(uint32_t pid, const char *title, int width, int height)
 {
     if (!available || !pid || client_for(pid) ||
-        width < WINDOW_MIN_W || width > 800 ||
-        height < WINDOW_MIN_H || height > 600)
+        width < WINDOW_MIN_W || width > (int)CIEL_GUI_SURFACE_MAX_WIDTH ||
+        height < WINDOW_MIN_H || height > (int)CIEL_GUI_SURFACE_MAX_HEIGHT)
         return -1;
     size_t slot = ARRAY_SIZE(clients);
     for (size_t i = 0; i < ARRAY_SIZE(clients) && slot == ARRAY_SIZE(clients); i++)
@@ -552,7 +552,8 @@ int desktop_user_window_resize(uint32_t pid, int handle, unsigned width, unsigne
 {
     gui_client_t *client = client_for(pid);
     if (handle != 1 || !client || !client->window || client->surface_updating ||
-        width < WINDOW_MIN_W || width > 800 || height < WINDOW_MIN_H || height > 600)
+        width < WINDOW_MIN_W || width > CIEL_GUI_SURFACE_MAX_WIDTH ||
+        height < WINDOW_MIN_H || height > CIEL_GUI_SURFACE_MAX_HEIGHT)
         return -1;
     window_t *win = client->window;
     rect_t old = win->frame, space = wm_workspace();

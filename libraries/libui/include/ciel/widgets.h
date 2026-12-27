@@ -152,7 +152,7 @@ struct ciel_widget_view {
     int focused;
     bool dirty;
     unsigned dirty_header, dirty_footer;
-    uint16_t damage[CIEL_GUI_SURFACE_MAX_HEIGHT / CIEL_GUI_TILE_MAX_HEIGHT];
+    uint64_t damage[CIEL_GUI_SURFACE_MAX_HEIGHT / CIEL_GUI_TILE_MAX_HEIGHT];
     bool partial;
     int hot, dragging;
     unsigned batch;

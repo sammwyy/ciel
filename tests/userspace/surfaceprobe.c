@@ -118,6 +118,16 @@ static int widgets(void)
                                                            .divider = true}};
     ciel_tree_t tree = {items, 2, 0, 0, 0, 120, 64, 20, false};
     ok &= ciel_tree_at(tree, 10, 24) == -1 && ciel_tree_at(tree, 10, 38) == 1;
+    if (ciel_gui_resize(ui.handle, 4096, 4096) || ciel_widget_flush(&ui))
+        return 0;
+    ciel_gui_size_t size;
+    if (ciel_gui_surface_size(ui.handle, &size) ||
+        ui.width != size.width || ui.height != size.height)
+        return 0;
+    paints = 0;
+    ciel_widget_invalidate(&ui, 0, 0, 1, 1);
+    ciel_widget_invalidate(&ui, ui.width - 1, ui.height - 1, 1, 1);
+    ok &= !ciel_widget_flush(&ui) && paints == 2;
     ciel_widget_close(&ui);
     return ok;
 }
