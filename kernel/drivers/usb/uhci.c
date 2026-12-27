@@ -33,6 +33,7 @@
 
 #define UHCI_LINK_TERM    0x00000001u
 #define UHCI_TD_ACTIVE    0x00800000u
+#define UHCI_TD_IOC       0x01000000u
 #define UHCI_TD_ERROR     0x007E0000u
 
 #define USB_PID_OUT       0xE1
@@ -51,7 +52,20 @@ typedef struct {
     dma_buffer_t memory;
     usb_device_t devices[UHCI_PORT_COUNT];
     uint32_t periodic;
+    irq_listener_t listener;
 } uhci_t;
+
+static volatile unsigned uhci_irqs;
+
+static void acknowledge(void *context)
+{
+    uhci_t *h = context;
+    uint16_t status = inw(h->io + UHCI_STATUS);
+    if (status & 1) {
+        outw(h->io + UHCI_STATUS, 1);
+        uhci_irqs++;
+    }
+}
 
 /* Frame list, synchronous chain, two interrupt TDs and report buffers,
  * then a page for bouncing synchronous transfers. */
@@ -67,7 +81,8 @@ static void td(uhci_td_t *t, usb_device_t *d, uint8_t pid, unsigned ep,
     t->token = pid | d->address << 8 | ep << 15 | toggle << 19 | ((n - 1) & 2047) << 21;
     t->buffer = buffer;
     __atomic_thread_fence(__ATOMIC_RELEASE);
-    t->status = UHCI_TD_ACTIVE | (3u << 27) | (d->speed == 2 ? 1 << 26 : 0);
+    t->status = UHCI_TD_ACTIVE | (3u << 27) | (d->speed == 2 ? 1 << 26 : 0) |
+                (d->irq_input && ep ? UHCI_TD_IOC : 0);
 }
 
 static void schedule(uhci_t *h, uint32_t first)
@@ -220,7 +235,7 @@ static bool uhci_start(const pci_device_t *pci)
     outw(io + UHCI_FRAME, 0);
     outb(io + UHCI_SOF, 64);
     outw(io + UHCI_CMD, UHCI_CMD_RUN | UHCI_CMD_CONFIG | UHCI_CMD_MAXP);
-    unsigned active = 0;
+    unsigned active = 0, hid = 0;
     for (unsigned i = 0; i < UHCI_PORT_COUNT; i++) {
         uint16_t port = io + UHCI_PORTSC + 2 * i;
         if (!(inw(port) & UHCI_PORT_CONNECT))
@@ -232,10 +247,22 @@ static bool uhci_start(const pci_device_t *pci)
         usb_device_t *d = &h->devices[i];
         *d = (usb_device_t){.host = h, .ops = &ops, .port = i, .ep0 = 8,
                             .speed = (inw(port) & 0x100) ? 2 : 1};
-        if (usb_enumerate(d, i + 1))
+        if (usb_enumerate(d, i + 1)) {
             active++;
-        else
+            if (d->hid)
+                hid |= 1u << i;
+        } else
             outw(port, 0);
+    }
+    /* Only wake the BSP for completed interrupt IN reports. The loop
+     * consumes and rearms them, including after a missed IRQ. */
+    h->listener = (irq_listener_t){.ack = acknowledge, .context = h};
+    if (hid && pci->irq_pin && !(pci->command & (1u << 10)) &&
+        irq_listen(pci->irq_line, &h->listener)) {
+        for (unsigned i = 0; i < UHCI_PORT_COUNT; i++)
+            h->devices[i].irq_input = (hid & (1u << i)) != 0;
+        outw(io + UHCI_INTR, 1u << 2);
+        klog("[uhci] HID wakeups on IRQ %u\n", pci->irq_line);
     }
     if (!active) {
         outw(io + UHCI_CMD, 0);

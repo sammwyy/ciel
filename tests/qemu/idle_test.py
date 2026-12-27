@@ -39,7 +39,14 @@ def measure(iso, accel, tablet, mem=8):
         print(f"{accel}, {mem} MiB, {'tablet' if tablet else 'PS/2'}: {elapsed} guest ms, "
               f"{halted} idle ms, {irqs * 1000 / max(1, elapsed):.1f} timer IRQ/s")
         assert 1500 < elapsed < 2750 and halted > elapsed * .8
-        assert 0 < irqs < elapsed * (.5 if tablet else .25)
+        assert 0 < irqs < elapsed * .25
+        if tablet:
+            assert "HID wakeups on IRQ" in vm.serial(), vm.serial()
+            initial, = counters_at(vm, symbols, "uhci_irqs", 1)
+            vm.cmd("input-send-event", events=[
+                {"type": "abs", "data": {"axis": "x", "value": 2048}}])
+            time.sleep(.15)
+            assert counters_at(vm, symbols, "uhci_irqs", 1)[0] > initial
         if mem == 16:
             # The taskbar is submitted once per second but only shows minutes.
             assert counters_at(vm, symbols, "gpu_irqs", 1)[0] > gpu_before

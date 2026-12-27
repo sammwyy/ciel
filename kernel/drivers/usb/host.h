@@ -32,7 +32,7 @@ struct usb_device {
     unsigned port, address, ep0, speed;
     uint8_t interface, hid, keys[8];
     usb_endpoint_t in, out;
-    bool offline;
+    bool offline, irq_input;
 };
 
 bool usb_enumerate(usb_device_t *d, unsigned address);

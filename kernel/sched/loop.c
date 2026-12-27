@@ -43,8 +43,8 @@ static uint64_t idle_deadline(uint64_t now, kernel_ui_tick_t tick)
 {
     if (audio_needs_poll() || fs_io_pending() || async_active() || gfx_uploading())
         return 0;
-    /* USB HID uses polled interrupt endpoints, unlike IRQ-driven PS/2. */
-    uint64_t next = now + (usb_has_input() ? 4 : 16);
+    /* Keep the short bound only for HID endpoints without an IRQ. */
+    uint64_t next = now + (usb_needs_poll() ? 4 : 16);
     uint64_t due = process_next_wakeup();
     next = MIN(next, due);
     due = thread_next_wakeup();

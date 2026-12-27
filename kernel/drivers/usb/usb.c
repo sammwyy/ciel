@@ -150,10 +150,10 @@ static void report(usb_device_t *d, const uint8_t *data, int n)
     }
 }
 
-bool usb_has_input(void)
+bool usb_needs_poll(void)
 {
     for (usb_device_t *d = devices; d; d = d->next)
-        if (!d->offline && d->hid)
+        if (!d->offline && d->hid && !d->irq_input)
             return true;
     return false;
 }
