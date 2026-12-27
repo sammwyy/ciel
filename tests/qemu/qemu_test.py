@@ -436,6 +436,7 @@ def documents(iso, mem):
         vm.run_program("documents")
         print(f"{mem} MiB editor undo/redo, full save and large read-only file: OK")
         external_edit(vm)
+        editor_dialogs(vm)
         browse_image(vm)
     finally:
         vm.stop()
@@ -473,7 +474,53 @@ def external_edit(vm):
     print("Files live refresh and editor conflict recovery: OK")
 
 
+def editor_dialogs(vm):
+    vm.start_jobs("echo alpha > /tmp/original.txt", "ring 3 exit status 0\n")
+    start = len(vm.serial())
+    vm.line("edit")
+    assert vm.wait_for_serial("'Text Editor'", start=start), vm.serial()[start:]
+    vm.key("ctrl", "o")
+    vm.key("ctrl", "l")
+    vm.line("/tmp")
+    vm.key("ret")
+    vm.key("x")
+    vm.key("alt", "f4")
+    vm.key("esc")  # Keep the modified buffer.
+    vm.key("ctrl", "o")
+    vm.key("ret")
+    vm.key("esc")  # Don't discard the edit by reopening the same file.
+    vm.key("ctrl", "shift", "s")
+    vm.line("result.md")
+    vm.key("y")
+    vm.key("ctrl", "s")
+    vm.key("ctrl", "shift", "s")
+    vm.line("original.txt")
+    # Change the destination *after* the editor has opened its confirmation.
+    start = len(vm.serial())
+    vm.key("ctrl", "alt", "t")
+    assert vm.wait_for_serial("[page] shell.elf", start=start), vm.serial()[start:]
+    vm.start_jobs("echo external > /tmp/original.txt", "ring 3 exit status 0\n")
+    start = len(vm.serial())
+    vm.key("alt", "f4")
+    assert vm.wait_for_serial("closed window", start=start), vm.serial()[start:]
+    vm.key("ctrl", "r")
+    vm.key("z")
+    vm.key("ctrl", "s")  # Failed replacement must not redirect subsequent saves.
+    vm.key("ctrl", "shift", "s")
+    vm.line("replaced.txt")
+    vm.key("w")
+    vm.key("ctrl", "shift", "s")
+    vm.line("result.md")
+    vm.key("ctrl", "r")
+    start = len(vm.serial())
+    vm.key("alt", "f4")
+    assert vm.wait_for_serial("ring 3 exit status 0\n", 5, start), vm.serial()[start:]
+    vm.run_program("documents", status=72, args="picker")
+    print("Editor open, unsaved close cancellation, Save as and replacement race: OK")
+
+
 def browse_image(vm):
+    vm.run_program("documents", status=73, args="short-bmp")
     start = len(vm.serial())
     vm.key("meta_l", "e")
     assert vm.wait_for_serial("'File Explorer'", start=start), vm.serial()[start:]
@@ -487,6 +534,21 @@ def browse_image(vm):
     vm.line("BMP")
     vm.key("ret")
     assert vm.wait_for_serial("'Image Viewer'", start=start), vm.serial()[start:]
+    vm.key("ctrl", "o")
+    vm.key("ctrl", "l")
+    vm.line("/apps/media_player.app/assets")
+    start = len(vm.serial())
+    vm.key("ret")
+    assert vm.wait_for_serial("libcielstb.so.1 read-only pages", 5, start), vm.serial()[start:]
+    vm.key("ctrl", "o")
+    vm.key("ctrl", "l")
+    vm.line("/tmp")
+    start = len(vm.serial())
+    vm.key("ret")
+    assert vm.wait_for_serial("libcielbmp.so.1 read-only pages", 5, start), vm.serial()[start:]
+    start = len(vm.serial())
+    vm.key("f5")  # A failed switch must retain the JPEG path.
+    assert vm.wait_for_serial("libcielstb.so.1 read-only pages", 5, start), vm.serial()[start:]
     vm.key("esc")
     assert vm.wait_for_serial("closed window", start=start), vm.serial()[start:]
     start = len(vm.serial())
@@ -495,7 +557,7 @@ def browse_image(vm):
     vm.key("up")  # File > Close
     vm.key("ret")
     assert vm.wait_for_serial("closed window", start=start), vm.serial()[start:]
-    print("Files address bar, inline image preview, filter and viewer launch: OK")
+    print("Files preview and viewer picker, failed BMP switch and JPEG reload: OK")
 
 
 if __name__ == "__main__":

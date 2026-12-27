@@ -29,6 +29,19 @@ static int dated_listing(void)
 /* Exercise both sides of the editor's editable size boundary. */
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "picker"))
+        return matches(CIEL_PATH_TEMP, "original.txt", "external\n") &&
+               matches(CIEL_PATH_TEMP, "result.md", "xyzwalpha\n") &&
+               matches(CIEL_PATH_TEMP, "replaced.txt", "xyzalpha\n") ? 72 : 10;
+    if (argc > 1 && !strcmp(argv[1], "short-bmp")) {
+        /* Valid header and one scanline: a failed decode has already
+         * written pixels by the time the next row hits EOF. */
+        char row[54 + 128 * 3];
+        int fd = ciel_open("/apps/image_viewer.app/assets/demo.bmp");
+        if (fd < 0 || ciel_read(fd, row, sizeof(row)) != sizeof(row) || ciel_close(fd))
+            return 11;
+        return ciel_replace_file("/tmp/short.bmp", -1, row, sizeof(row)) ? 12 : 73;
+    }
     if (argc > 1 && !strcmp(argv[1], "files")) {
         ciel_dirent_t info;
         return matches(CIEL_PATH_HOME, "entry.ini", "alpha\n") &&
