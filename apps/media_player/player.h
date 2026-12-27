@@ -53,6 +53,8 @@ void restore_favorites(void);
 bool toggle_favorite(track_t *track);
 int add_selection(const char *path, bool direct, unsigned *queue);
 void load_cover(int folder, int fd);
+int resume_track(bool restore);
+void remember_track(void);
 void rebuild(void);
 void remove_track(void);
 void close_track(void);

@@ -458,15 +458,18 @@ int main(int argc, char **argv)
     ui.on_action = action;
     ui.on_paint = paint;
     layout(mini);
-    int first = add_selection(path, true, &queue_position);
+    int first = resume_track(argc == 1);
+    if (first < 0) {
+        first = add_selection(path, true, &queue_position);
+        if (first >= 0)
+            start_track(first);
+    }
     if (argc == 1) {
         restore_favorites();
         if (!ciel_path(CIEL_PATH_MUSIC, NULL, path, sizeof(path)))
             add_path(path, false);
     }
-    if (first >= 0)
-        start_track(first);
-    else
+    if (first < 0)
         player.notice = "No audio found";
     send_samples();
     if (mini && first >= 0 && !queue_position)
@@ -561,6 +564,7 @@ int main(int argc, char **argv)
             shown_frames = player.played_frames;
         }
     }
+    remember_track();
     close_track();
     ciel_widget_close(&ui);
     return 0;

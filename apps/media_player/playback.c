@@ -10,6 +10,63 @@ static int16_t samples[256 * 2];
 static unsigned pending, pending_at;
 static int draining;
 static ciel_eq_t eq;
+static int resume_fd = -1;
+static char resume_path[CIEL_PATH_MAX];
+
+typedef struct {
+    char magic[8];
+    unsigned rate, total, frame, paused;
+    char path[CIEL_PATH_MAX];
+} bookmark_t;
+
+/* Pin the revision at launch. A second player must not replace a newer
+ * position written by another window in the meantime. */
+int resume_track(bool restore)
+{
+    if (ciel_path(CIEL_APP_DATA, "playback", resume_path, sizeof(resume_path)))
+        return -1;
+    resume_fd = ciel_open(resume_path);
+    if (resume_fd == CIEL_ERR_NOT_FOUND)
+        resume_fd = -1;
+    if (!restore || resume_fd < 0)
+        return -1;
+    bookmark_t b;
+    uint64_t size;
+    if (ciel_file_size(resume_fd, &size) || size != sizeof(b) ||
+        ciel_read(resume_fd, &b, sizeof(b)) != sizeof(b) ||
+        memcmp(b.magic, "CielPos1", 8) || b.path[0] != '/' || b.path[sizeof(b.path)-1] ||
+        !b.rate || b.paused > 1 || ciel_file_current(resume_path, resume_fd) != 1)
+        return -1;
+    ciel_dirent_t info;
+    if (ciel_stat(b.path, &info) != 1 || info.type != CIEL_DIRENT_FILE)
+        return -1;
+    int index = add_path(b.path, false);
+    if (index < 0)
+        return -1;
+    start_track(index);
+    if (!player.error && b.rate == player.rate && b.total == player.total_frames) {
+        if (b.frame && b.frame < b.total) {
+            seek_to(b.frame);
+            if (player.error)
+                start_track(index);
+        }
+        if (b.paused && !player.error)
+            toggle_pause();
+    }
+    return player.error ? -1 : index;
+}
+
+void remember_track(void)
+{
+    if (player.current < 0 || !player.rate || player.error || !*resume_path || resume_fd < -1)
+        return;
+    track_t *t = &player.tracks[player.current];
+    bookmark_t b = {.rate = player.rate, .total = player.total_frames,
+                    .frame = player.finished ? 0 : player.played_frames, .paused = player.paused};
+    memcpy(b.magic, "CielPos1", sizeof(b.magic));
+    if (!ciel_path_join(player.folders[t->folder], t->name, b.path, sizeof(b.path)))
+        ciel_replace_file(resume_path, resume_fd, &b, sizeof(b));
+}
 
 void close_track(void)
 {

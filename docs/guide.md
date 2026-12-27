@@ -207,7 +207,10 @@ a BMP, PNG, JPEG or WebP and **F5** reloads it. A failed switch keeps the
 current picture. **Music Player** plays PCM16 WAV, Ogg Vorbis, MP3 and
 native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
 
-- `play` opens the library with the sample and tracks in your music folder.
+- `play` resumes the last track on normal exit, including its paused state
+  and frame position when rate and duration still match. An explicit path
+  takes precedence. If the track is gone, the player starts with the sample.
+  As with favorites, persistence across boots requires a persistent profile.
   `play music` opens a folder. Opening a file in Files or running
   `play music/song.wav` starts in mini mode with its neighboring tracks.
 - **Ctrl+M** or the lower-right button switches layouts without restarting
