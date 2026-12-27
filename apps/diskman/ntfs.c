@@ -59,8 +59,11 @@ bool format_ntfs(const ciel_disk_info_t *d, unsigned at, unsigned count, uint32_
     unsigned clusters = (count - 1) / 8, bytes = (clusters + 63) / 64 * 8;
     unsigned pages = (bytes + 4095) / 4096;
     memset(p, 0, 4096);
-    if (!write_at(d, at + 8, 8, p) || !write_at(d, at + 2000*8, 8, p))
+    if (!write_at(d, at + 8, 8, p))
         return false;
+    for (unsigned i = 2000; i < 2017; i++)
+        if (!write_at(d, at + i*8, 8, p))
+            return false;
     value(p, 0x0700ffff); /* system records 0..15 and 24..26 */
     if (!write_at(d, at + 16, 8, p))
         return false;

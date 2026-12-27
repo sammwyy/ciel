@@ -1,6 +1,8 @@
 """Exercise the trusted dialog on a new 12 MiB image, never a host device."""
 from contextlib import contextmanager
+import hashlib
 from pathlib import Path
+import shutil
 import subprocess
 import struct
 import sys
@@ -284,6 +286,41 @@ def portable(build, kind):
                 dest.write(src.read(1 << 20))
         if kind == "exfat":
             subprocess.run(["fsck.exfat", "-n", volume], check=True)
+        else:
+            subprocess.run(["ntfsfix", "-n", volume], check=True)
+            subprocess.run(["ntfsresize", "-fi", volume], check=True)
+            assert subprocess.check_output(["ntfscat", volume, "/Docs/proof.txt"]) == b"portable\n"
+            source = build / "rootfs/apps/diskman.app/main.elf"
+            assert subprocess.check_output(["ntfscat", volume, "/large"]) == source.read_bytes()
+            adapter = build / "tests/disk"
+            # A Ciel boot marker alone is not sufficient: reject a changed
+            # Windows log, allocated system/user clusters or corrupt redo log.
+            for offset in (8192 * 4096, 2153 * 4096 + 250, 2153 * 4096 + 2020, 2000 * 4096):
+                copy = Path(tmp) / "modified.img"
+                shutil.copyfile(volume, copy)
+                with copy.open("r+b") as f:
+                    f.seek(offset)
+                    changed = f.read(1)[0] ^ 1
+                    f.seek(offset)
+                    f.write(bytes([changed]))
+                    f.seek(0)
+                    before = hashlib.file_digest(f, "sha256").digest()
+                subprocess.run([adapter, copy, "512", "refuse-write"], check=True)
+                with copy.open("rb") as f:
+                    assert before == hashlib.file_digest(f, "sha256").digest()
+                copy.unlink()
+            for barrier in range(1, 7):
+                copy = Path(tmp) / f"cut{barrier}.img"
+                shutil.copyfile(volume, copy)
+                assert subprocess.run([adapter, copy, "512", f"cut-{barrier}"]).returncode == 42
+                subprocess.run([adapter, copy, "512", f"replay-{int(barrier >= 2)}"], check=True)
+                subprocess.run(["ntfsresize", "-fi", copy], check=True, stdout=subprocess.DEVNULL)
+                copy.unlink()
+            subprocess.run([adapter, volume, "512", "write"], check=True)
+            subtree = "/Demo Folder/Long shared name.txt"
+            data = subprocess.check_output(["ntfscat", volume, subtree])
+            assert data[1021:1028] == b"changed" and len(data) == 270 * 1024 + 123
+            subprocess.run(["ntfsresize", "-fi", volume], check=True)
         vm = Ciel(str(build / "ciel.iso"), mem=8, verbose=False)
         try:
             vm.start([volume])
@@ -298,6 +335,8 @@ def portable(build, kind):
 
 def run(build):
     portable(build, "exfat")
+    if all(shutil.which(t) for t in ("ntfsfix", "ntfsresize", "ntfscat")):
+        portable(build, "ntfs")
     gpt(build)
     formats(build)
     with tempfile.TemporaryDirectory() as tmp:

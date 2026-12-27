@@ -53,6 +53,7 @@ extern const filesystem_t fat_fs;
 extern const filesystem_t exfat_fs;
 extern const filesystem_t ntfs_fs;
 bool fs_utf16_name(const uint16_t *units, char *out);
+unsigned fs_encode_utf16(const char *name, uint16_t *units);
 extern const filesystem_t ext2_fs;
 extern const filesystem_t ext4_fs;
 extern const filesystem_t iso9660_fs;

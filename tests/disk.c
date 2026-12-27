@@ -67,6 +67,14 @@ static void exercise(block_device_t *d)
     file_close(f);
     assert(!fs_create(dir, "Long shared name two.txt", &node));
     assert(!fs_write(node, "other", 5));
+    if (m->fs == &ntfs_fs) {
+        char path[FS_PATH_MAX];
+        assert(fs_path(node, path, sizeof(path)));
+        assert(!file_open(node, CIEL_O_RDONLY, &f));
+        assert(!fs_replace(path, f, "replacement", 11));
+        assert(file_read(f, data, 11) == 11 && !memcmp(data, "replacement", 11));
+        file_close(f);
+    }
     assert(!fs_remove_node(node, false));
     if (m->fs == &ext2_fs || m->fs == &ext4_fs) {
         const char *target = "./././././././././././././././././././././././Long shared name.txt";
@@ -202,6 +210,9 @@ int main(int argc, char **argv)
         assert(!fs_resolve(m->root, "sample.txt", &node));
         assert(fs_read_at(node, 0, data, sizeof(data)) && !memcmp(data, "hello", 5));
         assert(!storage_unmount(m));
+    } else if (!strcmp(argv[3], "refuse-write")) {
+        assert(storage_probe(&d, true, NULL) != FS_OK);
+        assert(!fs_child_count(fs_child(fs_root(), "volumes")));
     } else if (!strcmp(argv[3], "dirty")) {
         assert(storage_probe(&d, true, NULL) == FS_ERR_CORRUPT);
         assert(!fs_child_count(fs_child(fs_root(), "volumes")));

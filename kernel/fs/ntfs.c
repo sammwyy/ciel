@@ -1,6 +1,6 @@
-/* NTFS 3.x, read-only. Only live directory index entries are visible.
+/* NTFS 3.x reader. Only live directory index entries are visible.
  * A mount keeps one MFT mapping and two scratch records, never the MFT. */
-#include <ciel/fs/storage.h>
+#include "ntfs.h"
 #include <ciel/lib/string.h>
 #include <ciel/mm/heap.h>
 
@@ -8,12 +8,6 @@ enum {
     FILE_BYTES = 1024, INDEX_BYTES = 4096, VOLUME_NAME = 0x60, VOLUME_INFO = 0x70,
     DATA = 0x80, INDEX_ROOT = 0x90, INDEX_ALLOCATION = 0xa0, BITMAP = 0xb0
 };
-
-typedef struct {
-    unsigned cluster;
-    uint64_t clusters;
-    uint8_t mft[FILE_BYTES], record[FILE_BYTES], index[INDEX_BYTES];
-} ntfs_t;
 
 typedef struct {
     const uint8_t *p;
@@ -28,7 +22,7 @@ static uint64_t u64(const uint8_t *p) { return u32(p) | (uint64_t)u32(p + 4) << 
 
 /* A multi-sector record is valid only if every sector ends in the
  * update sequence number. Restore those words before parsing attributes. */
-static bool fixup(uint8_t *r, unsigned bytes, const char *signature)
+bool ntfs_fixup(uint8_t *r, unsigned bytes, const char *signature)
 {
     unsigned at = u16(r + 4), count = u16(r + 6);
     if (memcmp(r, signature, 4) || at < 8 || count != bytes / 512 + 1 || at + count * 2 > 510)
@@ -124,7 +118,7 @@ static bool read_stream(mount_t *m, const stream_t *s, uint64_t pos, void *out, 
             continue;
         }
         unsigned part = span - pos < bytes ? span - pos : bytes;
-        if (!block_bytes(m->device, lcn * v->cluster + pos, dst, part))
+        if (!ntfs_bytes(m, lcn * v->cluster + pos, dst, part))
             return false;
         pos = 0;
         dst += part;
@@ -141,7 +135,7 @@ static bool load(mount_t *m, uint64_t ref)
     uint8_t *r = v->record;
     return attribute(v->mft, DATA, &data) &&
            read_stream(m, &data, index * FILE_BYTES, r, FILE_BYTES) &&
-           fixup(r, FILE_BYTES, "FILE") && (u16(r + 22) & 1) && !u64(r + 32) &&
+           ntfs_fixup(r, FILE_BYTES, "FILE") && (u16(r + 22) & 1) && !u64(r + 32) &&
            (!(ref >> 48) || (ref >> 48) == u16(r + 16));
 }
 
@@ -159,13 +153,11 @@ static bool name(const uint8_t *p, unsigned count, char *out)
 static fs_result_t mount_ntfs(mount_t *m)
 {
     block_device_t *d = m->device;
-    uint8_t b[88];
+    uint8_t b[112];
     if (!block_bytes(d, 0, b, sizeof(b)))
         return FS_ERR_IO;
     if (memcmp(b + 3, "NTFS    ", 8))
         return FS_ERR_FORMAT;
-    if (m->writable)
-        return FS_ERR_ROFS;
     unsigned per = b[13];
     if (d->sector_size != 512 || u16(b + 11) != 512 || !per || (per & (per - 1)) ||
         (b[64] != 246 && b[64] * per != 2) || (b[68] != 244 && b[68] * per != 8))
@@ -181,19 +173,25 @@ static fs_result_t mount_ntfs(mount_t *m)
     v->clusters = total / per;
     stream_t info, label;
     if (!block_bytes(d, mft * v->cluster, v->mft, FILE_BYTES) ||
-        !fixup(v->mft, FILE_BYTES, "FILE") || !load(m, 3) ||
+        !ntfs_fixup(v->mft, FILE_BYTES, "FILE") || !load(m, 3) ||
         !attribute(v->record, VOLUME_INFO, &info) || !info.resident || info.length < 12)
         return FS_ERR_CORRUPT;
-    if (info.p[8] != 3 || u16(info.p + 10) & 1)
+    if (info.p[8] != 3)
         return FS_ERR_UNSUPPORTED;
+    unsigned flags = u16(info.p + 10);
     if (attribute(v->record, VOLUME_NAME, &label) && label.resident)
         name(label.p, label.length / 2, m->label);
     if (!load(m, 5) || !(u16(v->record + 22) & 2))
         return FS_ERR_CORRUPT;
     m->serial = u32(b + 72);
+    memcpy(m->uuid, b + 72, 8);
     m->root->vnode.id = 5;
     m->root->readonly = true;
-    return FS_OK;
+    if (info.length == 12 && !(flags & ~1u) && !memcmp(b + 96, "CIEL-NTFS-1", 11))
+        return ntfs_managed(m, b, flags & 1);
+    if (flags & 1)
+        return FS_ERR_UNSUPPORTED;
+    return m->writable ? FS_ERR_ROFS : FS_OK;
 }
 
 /* Visit resident keys and populated INDX blocks once each. VFS iteration
@@ -225,7 +223,7 @@ static fs_result_t next_ntfs(const fs_node_t *dir, fs_iter_t *it)
             if (!(used & (1u << (index % 8))))
                 continue;
             if (!read_stream(m, &allocation, index * INDEX_BYTES, v->index, INDEX_BYTES) ||
-                !fixup(v->index, INDEX_BYTES, "INDX"))
+                !ntfs_fixup(v->index, INDEX_BYTES, "INDX"))
                 return FS_ERR_CORRUPT;
             h = v->index + 24;
             capacity = INDEX_BYTES - 24;
@@ -250,11 +248,12 @@ static fs_result_t next_ntfs(const fs_node_t *dir, fs_iter_t *it)
                 (u32(key + 56) & 0x4e00) || !name(key + 66, key[64], it->entry.name))
                 continue;
             it->pos = ((uint64_t)page << 32) | pos;
+            bool readonly = !v->log || !!(u32(key + 56) & 1);
             if (!load(m, ref))
                 return FS_ERR_CORRUPT;
             fs_node_t *n = &it->entry;
             n->vnode.id = ref;
-            n->readonly = true;
+            n->readonly = readonly;
             n->revision = u16(v->record + 16);
             n->type = u16(v->record + 22) & 2 ? FS_DIR : FS_FILE;
             if (n->type == FS_FILE) {
@@ -276,16 +275,23 @@ static int transfer_ntfs(fs_node_t *node, fs_cursor_t *cursor, uint64_t off,
     ntfs_t *v = m->data;
     stream_t data;
     if (write)
-        return -FS_ERR_ROFS;
+        return ntfs_write(node, off, buf, len);
     if (!load(m, node->vnode.id) || !attribute(v->record, DATA, &data) ||
         !read_stream(m, &data, off, buf, len))
         return -FS_ERR_IO;
     return len;
 }
 
-static void unmount_ntfs(mount_t *m) { kfree(m->data); }
+static void unmount_ntfs(mount_t *m)
+{
+    if (m->data)
+        ntfs_end(m);
+    kfree(m->data);
+}
 
 const filesystem_t ntfs_fs = {
     .name = "ntfs", .mount = mount_ntfs, .unmount = unmount_ntfs,
-    .next = next_ntfs, .transfer = transfer_ntfs, .fold_case = true
+    .next = next_ntfs, .transfer = transfer_ntfs, .fold_case = true,
+    .enable_writes = ntfs_enable, .create = ntfs_create, .remove = ntfs_remove,
+    .rename = ntfs_rename, .truncate = ntfs_resize, .swap_contents = ntfs_swap
 };

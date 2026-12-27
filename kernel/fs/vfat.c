@@ -34,7 +34,7 @@ bool fs_utf16_name(const uint16_t *units, char *out)
     return used != 0;
 }
 
-static unsigned encode_name(const char *name, uint16_t *units)
+unsigned fs_encode_utf16(const char *name, uint16_t *units)
 {
     const uint8_t *p = (const uint8_t *)name;
     unsigned used = 0;
@@ -204,7 +204,7 @@ static fs_result_t insert(fs_node_t *dir, fs_node_t *node, const char *name)
     uint8_t raw[32], alias[32] = {0};
     mount_t *m = dir->vnode.mount;
     uint16_t units[FS_NAME_MAX];
-    unsigned len = encode_name(name, units), parts = (len + 12) / 13;
+    unsigned len = fs_encode_utf16(name, units), parts = (len + 12) / 13;
     if (!len)
         return FS_ERR_INVAL;
     fs_result_t r = alias_for(dir, name, alias, node->alias);
