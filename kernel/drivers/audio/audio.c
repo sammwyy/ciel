@@ -500,6 +500,11 @@ static void audio_poll_locked(void)
         ac97_start_dma();
 }
 
+bool audio_needs_poll(void)
+{
+    return stream_active && !stream_paused;
+}
+
 void audio_poll(void)
 {
     bool saved = spin_lock_irqsave(&audio_lock);

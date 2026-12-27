@@ -158,7 +158,12 @@ static void net_worker(void *arg)
                 result.id = job.id;
             owner = 0;
         }
-        thread_sleep(result.id || job_tail != job_head ? 1 : 10);
+        /* Both submit and completion run on the BSP. Keep the empty
+         * check and handoff indivisible with respect to preemption. */
+        saved = irq_save();
+        if (result.id || job_tail == job_head)
+            thread_block();
+        irq_restore(saved);
     }
 }
 
@@ -205,6 +210,8 @@ bool net_async_take_result(net_job_result_t *out)
     }
     *out = result;
     result.id = 0;
+    if (job_tail != job_head)
+        thread_wake(worker);
     irq_restore(saved);
     return true;
 }

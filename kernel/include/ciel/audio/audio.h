@@ -24,5 +24,6 @@ size_t audio_stream_queued_frames(void);
 size_t audio_stream_capacity_frames(void);
 uint64_t audio_stream_position(void);
 void audio_poll(void);
+bool audio_needs_poll(void);
 
 #endif

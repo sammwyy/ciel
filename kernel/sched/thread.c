@@ -678,9 +678,17 @@ size_t thread_active(void)
 uint64_t thread_next_wakeup(void)
 {
     uint64_t next = ~(uint64_t)0;
-    for (size_t i = 0; i < ARRAY_SIZE(threads); i++)
-        if (threads[i].used && threads[i].state == THREAD_SLEEPING &&
-            threads[i].wake_at < next)
+    bool saved = spin_lock_irqsave(&pool_lock);
+    for (size_t i = 0; i < ARRAY_SIZE(threads); i++) {
+        if (!threads[i].used)
+            continue;
+        if (threads[i].state == THREAD_READY || threads[i].state == THREAD_RUNNING) {
+            next = 0;
+            break;
+        }
+        if (threads[i].state == THREAD_SLEEPING && threads[i].wake_at < next)
             next = threads[i].wake_at;
+    }
+    spin_unlock_irqrestore(&pool_lock, saved);
     return next;
 }

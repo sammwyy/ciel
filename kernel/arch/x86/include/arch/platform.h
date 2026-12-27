@@ -50,6 +50,7 @@ void pic_send_eoi(int irq);
 
 void     timer_init(uint32_t frequency);
 uint32_t timer_interrupts(void);
+void timer_idle_until(uint64_t deadline);
 uint64_t timer_ticks(void);       /* milliseconds since timer_init()      */
 uint32_t timer_seconds(void);     /* whole seconds since timer_init()     */
 void     timer_sleep(uint32_t ms);/* busy/HLT wait, requires interrupts   */

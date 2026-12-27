@@ -36,6 +36,14 @@ fs_io_request_t *fs_read_async(fs_node_t *node, uint64_t offset, size_t size,
     return r;
 }
 
+bool fs_io_pending(void)
+{
+    for (fs_io_request_t *r = requests; r; r = r->next)
+        if (!r->notified)
+            return true;
+    return false;
+}
+
 void fs_io_poll(void)
 {
     for (fs_io_request_t *r = requests; r; r = r->next) {

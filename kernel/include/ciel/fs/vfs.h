@@ -194,6 +194,7 @@ bool fs_read_at(const fs_node_t *file, uint64_t offset, void *buffer,
 fs_io_request_t *fs_read_async(fs_node_t *file, uint64_t offset, size_t size,
                                    fs_io_complete_fn complete, void *arg);
 void fs_io_poll(void);
+bool fs_io_pending(void);
 void fs_io_cancel(fs_io_request_t *request);
 bool fs_io_ok(const fs_io_request_t *request);
 const uint8_t *fs_io_data(const fs_io_request_t *request);

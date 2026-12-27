@@ -8,8 +8,7 @@ typedef bool (*kernel_ui_tick_t)(void *context);
 
 bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context);
 void kernel_loop_run(kernel_ui_tick_t ui_tick, void *context);
-/* Called from the timer interrupt: counts ticks spent halted in the loop. */
-void kernel_loop_account_tick(void);
+/* Milliseconds spent halted, including multi-tick idle intervals. */
 uint32_t kernel_loop_idle_ticks(void);
 
 #endif /* CIEL_RUNLOOP_H */

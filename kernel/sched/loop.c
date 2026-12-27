@@ -2,6 +2,7 @@
 #include <ciel/core/async.h>
 #include <ciel/audio/audio.h>
 #include <ciel/core/bus.h>
+#include <ciel/desktop.h>
 #include <ciel/fs/block.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/proc/dynlink.h>
@@ -36,13 +37,25 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     return ui_tick && ui_tick(context);
 }
 
-static volatile bool loop_halted;
-static volatile uint32_t idle_ticks;
+static uint32_t idle_ticks;
 
-void kernel_loop_account_tick(void)
+static uint64_t idle_deadline(uint64_t now, kernel_ui_tick_t tick)
 {
-    if (loop_halted)
-        idle_ticks++;
+    if (audio_needs_poll() || fs_io_pending() || async_active())
+        return 0;
+    /* USB HID uses polled interrupt endpoints, unlike IRQ-driven PS/2. */
+    uint64_t next = now + (usb_has_input() ? 4 : 16);
+    uint64_t due = process_next_wakeup();
+    next = MIN(next, due);
+    due = thread_next_wakeup();
+    next = MIN(next, due);
+    due = ktimer_next_deadline();
+    next = MIN(next, due);
+    if (tick == desktop_step) {
+        due = desktop_next_wakeup();
+        next = MIN(next, due);
+    }
+    return next;
 }
 
 uint32_t kernel_loop_idle_ticks(void)
@@ -55,8 +68,8 @@ void kernel_loop_run(kernel_ui_tick_t ui_tick, void *context)
     for (;;) {
         if (kernel_loop_step(ui_tick, context))
             return;
-        loop_halted = true;
-        arch_idle();
-        loop_halted = false;
+        uint64_t now = timer_ticks();
+        timer_idle_until(idle_deadline(now, ui_tick));
+        idle_ticks += (uint32_t)(timer_ticks() - now);
     }
 }

@@ -5,5 +5,6 @@
 #include <ciel/types.h>
 
 void usb_poll(void);
+bool usb_has_input(void);
 
 #endif

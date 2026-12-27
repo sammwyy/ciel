@@ -9,6 +9,7 @@ struct fs_node;
 int desktop_login(struct fs_node *auth);
 void desktop_start(void);
 bool desktop_step(void *context);
+uint64_t desktop_next_wakeup(void);
 
 /* Paints a farewell screen and then resets or powers off the machine. */
 NORETURN void desktop_shutdown(bool reboot);

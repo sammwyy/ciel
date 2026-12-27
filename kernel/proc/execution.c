@@ -57,6 +57,24 @@ void process_on_tick(regs_t *frame)
     process_maybe_preempt(frame);
 }
 
+uint64_t process_next_wakeup(void)
+{
+    uint64_t next = ~(uint64_t)0;
+    for (unsigned i = 0; i < PROCESS_MAX; i++) {
+        process_t *p = &proc_table[i];
+        if (p->stopped || p->held || p->state == PROCESS_UNUSED || p->state == PROCESS_EXITED)
+            continue;
+        if (p->state != PROCESS_BLOCKED || p->hungup || p->blocked_audio)
+            return 0;
+        if (p->wait_set) {
+            if (p->wait_set->changed)
+                return 0;
+            next = MIN(next, p->wait_set->deadline);
+        }
+    }
+    return next;
+}
+
 void process_schedule(void)
 {
     if (proc_current || thread_current() || lapic_id() != smp_bsp_apic_id())

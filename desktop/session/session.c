@@ -40,6 +40,13 @@ void desktop_start(void)
     pending_paint = pending_move = false;
 }
 
+uint64_t desktop_next_wakeup(void)
+{
+    if (pending_paint || pending_move || wm_pointer_captured())
+        return 0;
+    return desktop_client_deadline(next_tick);
+}
+
 bool desktop_step(void *context)
 {
     UNUSED(context);

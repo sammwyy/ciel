@@ -104,6 +104,21 @@ int desktop_request_frame(uint32_t pid, int handle)
     return 0;
 }
 
+uint64_t desktop_client_deadline(uint64_t frame)
+{
+    uint64_t next = ~(uint64_t)0;
+    for (unsigned i = 0; i < ARRAY_SIZE(clients); i++) {
+        gui_client_t *c = clients[i];
+        if (!c || !c->window)
+            continue;
+        if (c->frame_requested && !c->window->minimized)
+            next = MIN(next, frame);
+        if (c->timer_interval)
+            next = MIN(next, c->next_timer);
+    }
+    return next;
+}
+
 void desktop_frame_tick(uint32_t now)
 {
     for (size_t i = 0; i < ARRAY_SIZE(clients); i++) {

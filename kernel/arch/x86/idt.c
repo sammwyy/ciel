@@ -5,7 +5,6 @@
 #include <arch/lapic.h>
 #include <ciel/kernel.h>
 #include <ciel/proc/process.h>
-#include <ciel/sched/runloop.h>
 #include <ciel/lib/string.h>
 #include <ciel/proc/syscall.h>
 #include <ciel/sched/thread.h>
@@ -196,7 +195,6 @@ regs_t *isr_dispatch(regs_t *regs)
             irq_handlers[irq](regs);
         pic_send_eoi(irq);
         if (irq == 0) {
-            kernel_loop_account_tick();
             process_on_tick(regs);
             return thread_preempt(regs);
         }
