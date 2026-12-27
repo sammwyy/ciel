@@ -6,7 +6,7 @@
 #include <ciel/types.h>
 
 /* Returns the number of failed checks (0 on success). */
-int selftest_run(void);
+int selftest_run(unsigned cpus);
 void selftest_fault(unsigned fault);
 
 #endif /* CIEL_SELFTEST_H */

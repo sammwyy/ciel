@@ -2,14 +2,8 @@
  *
  * smp_init() finds every usable CPU via ACPI's MADT and starts each one
  * (besides the boot processor) through kernel/arch/x86/trampoline.S. Once
- * an AP reports in, it parks in a `cli; hlt` loop: this only proves the
- * hardware bring-up path (paging, SSE, the shared GDT/IDT, the local
- * APIC) works. Handing the scheduler real work on these cores is future
- * work - every shared kernel structure (the heap, the thread table, the
- * filesystem tree, the compositor) is currently protected only by
- * irq_save()/irq_restore(), which stops this core's own interrupts but
- * not a second core running at the same time, and would need real
- * spinlocks first.
+ * an AP reports in, it runs unpinned kernel workers cooperatively and
+ * sleeps until a scheduler IPI. VFS and desktop work stay on the BSP.
  */
 #ifndef CIEL_SMP_H
 #define CIEL_SMP_H

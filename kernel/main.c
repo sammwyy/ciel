@@ -266,7 +266,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     tty_test_hook(selftest_fault);
     if (strstr(boot_cmdline, "selftest")) {
         boot_step("Self-test", "Running (details on COM1)");
-        int failures = selftest_run();
+        int failures = selftest_run(cpus);
         if (failures)
             boot_fail("Kernel self-test failures: %d. See COM1 for details.", failures);
         else

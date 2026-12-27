@@ -185,7 +185,10 @@ returning from the text loop and starting the desktop loop.
   the kernel loop; a syscall that reaches the deadline also yields before
   returning to ring 3. Each job retains its address space and kernel stack
   across slices. Jobs cannot run on application processors.
-- On application processors, `smp.c:ap_entry()` loops on `thread_run(4)`.
+- Application processors run `thread_run(4)` cooperatively, then register
+  as idle under the pool lock and sleep with `sti; hlt`. Spawning or
+  waking an unpinned worker sends one targeted IPI. The BSP still polls
+  sleeping-thread deadlines on the PIT; APs have no periodic local timer.
 - The BSP can preempt ring-3 jobs while an AP runs kernel workers; APs do not
   enter ring 3 until they have their own TSS and privilege-transition stack.
 - PIT preemption can transfer control to another worker before `thread_run()`

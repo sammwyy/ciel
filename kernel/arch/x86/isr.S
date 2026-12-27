@@ -72,6 +72,8 @@ irq\num:
     ISR_ERR   30    /* security exception        */
     ISR_NOERR 31
     ISR_NOERR 128   /* userspace syscall */
+    ISR_NOERR 240   /* scheduler wake IPI */
+    ISR_NOERR 255   /* local APIC spurious interrupt */
 
     IRQ 0,  32
     IRQ 1,  33

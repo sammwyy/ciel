@@ -13,11 +13,12 @@ def main():
     parser.add_argument("--test-iso", default="build/ciel-test.iso")
     args = parser.parse_args()
 
-    vm = Ciel(args.test_iso, mem=16, verbose=False)
+    vm = Ciel(args.test_iso, mem=16, verbose=False, cpus=2)
     try:
         vm.start()
         vm.select_boot_mode("selftest")
         assert vm.wait_for_serial("self-test passed"), vm.serial()
+        assert "CPUs online: 2" in vm.serial(), vm.serial()
     finally:
         vm.stop()
         vm.cleanup()

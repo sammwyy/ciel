@@ -55,6 +55,13 @@ static void icr_wait_idle(void)
         ;
 }
 
+void lapic_wake(uint32_t apic_id)
+{
+    icr_wait_idle();
+    lapic_write(LAPIC_REG_ICR_HI, apic_id << 24);
+    lapic_write(LAPIC_REG_ICR_LO, LAPIC_WAKE_VECTOR);
+}
+
 void lapic_send_init(uint32_t apic_id)
 {
     lapic_write(LAPIC_REG_ICR_HI, apic_id << 24);

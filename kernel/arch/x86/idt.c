@@ -2,6 +2,7 @@
 
 #include <arch/platform.h>
 #include <arch/io.h>
+#include <arch/lapic.h>
 #include <ciel/kernel.h>
 #include <ciel/proc/process.h>
 #include <ciel/sched/runloop.h>
@@ -47,6 +48,8 @@ extern void irq9(void);  extern void irq10(void); extern void irq11(void);
 extern void irq12(void); extern void irq13(void); extern void irq14(void);
 extern void irq15(void);
 extern void isr128(void);
+extern void isr240(void);
+extern void isr255(void);
 
 static void *const exception_stubs[32] = {
     isr0,  isr1,  isr2,  isr3,  isr4,  isr5,  isr6,  isr7,
@@ -99,6 +102,8 @@ void idt_init(void)
     for (int i = 0; i < 16; i++)
         idt_set(32 + i, irq_stubs[i], 0x8E);
     idt_set(128, isr128, 0xEE); /* interrupt gate accessible from ring 3 */
+    idt_set(LAPIC_WAKE_VECTOR, isr240, 0x8E);
+    idt_set(255, isr255, 0x8E);
 
     idt_ptr.limit = (uint16_t)(sizeof(idt) - 1);
     idt_ptr.base  = (uint32_t)(uintptr_t)&idt;
@@ -164,6 +169,10 @@ regs_t *isr_dispatch(regs_t *regs)
               regs->int_no, name, regs->err_code, regs->eip, regs->cs,
               regs->eflags, cr2, regs->eax, regs->ebx, regs->ecx, regs->edx,
               regs->esi, regs->edi, regs->ebp, (uint32_t)(uintptr_t)regs);
+    }
+    if (regs->int_no == LAPIC_WAKE_VECTOR) {
+        lapic_eoi();
+        return regs;
     }
     if (regs->int_no == 128) {
         syscall_dispatch(regs);

@@ -11,6 +11,8 @@ void lapic_init(uint32_t phys_base);
 
 uint32_t lapic_id(void);
 void     lapic_eoi(void);
+#define LAPIC_WAKE_VECTOR 240
+void lapic_wake(uint32_t apic_id);
 
 /* IPI helpers used only by SMP bring-up (see kernel/arch/x86/smp.c). */
 void lapic_send_init(uint32_t apic_id);

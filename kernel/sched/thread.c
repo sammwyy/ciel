@@ -78,6 +78,7 @@ static uint32_t        next_id;
  * gate, so it is intentionally a single shared flag, not per-core. */
 static bool            preemption_enabled;
 static size_t          scheduler_cursor;
+static uint32_t        idle_aps;
 
 /* Per-CPU scheduling state, indexed by local APIC ID. QEMU (and every
  * machine this targets) hands out small, dense, 0-based APIC IDs, so no
@@ -194,6 +195,36 @@ static void switch_to_scheduler(void)
     irq_restore(enabled);
 }
 
+/* Called with pool_lock held. One newly runnable worker needs at most
+ * one idle core, and pinned workers must never wake an AP. */
+static void notify_worker(const kernel_thread_t *thread)
+{
+    if (thread->bsp_only || !idle_aps)
+        return;
+    unsigned id = __builtin_ctz(idle_aps);
+    idle_aps &= ~(1u << id);
+    lapic_wake(id);
+}
+
+void thread_idle_ap(void)
+{
+    uint32_t bit = 1u << cpu_index();
+    bool saved = spin_lock_irqsave(&pool_lock);
+    for (size_t i = 0; i < ARRAY_SIZE(threads); i++)
+        if (threads[i].used && !threads[i].bsp_only && threads[i].state == THREAD_READY) {
+            spin_unlock_irqrestore(&pool_lock, saved);
+            return;
+        }
+    /* Keep interrupts masked from registration until STI;HLT, so a wake
+     * racing the unlock remains pending rather than arriving too early. */
+    idle_aps |= bit;
+    spin_unlock_irqrestore(&pool_lock, false);
+    arch_idle();
+    saved = spin_lock_irqsave(&pool_lock);
+    idle_aps &= ~bit;
+    spin_unlock_irqrestore(&pool_lock, saved);
+}
+
 static kernel_thread_t *thread_spawn_internal(const char *name,
                                               thread_entry_fn entry,
                                               void *arg, bool bsp_only)
@@ -240,6 +271,7 @@ static kernel_thread_t *thread_spawn_internal(const char *name,
         top &= ~(uintptr_t)0x0F;
         thread->context.esp = (uint32_t)top;
         thread->context.eip = (uint32_t)(uintptr_t)thread_bootstrap;
+        notify_worker(thread);
         spin_unlock_irqrestore(&pool_lock, saved);
         return thread;
     }
@@ -310,8 +342,10 @@ void thread_wake_one(thread_wait_queue_t *queue)
             queue->tail = NULL;
         thread->wait_next = NULL;
         thread->waiting_on = NULL;
-        if (thread->used && thread->state == THREAD_BLOCKED)
+        if (thread->used && thread->state == THREAD_BLOCKED) {
             thread->state = THREAD_READY;
+            notify_worker(thread);
+        }
     }
     spin_unlock_irqrestore(&pool_lock, saved);
 }
@@ -326,8 +360,10 @@ void thread_wake_all(thread_wait_queue_t *queue)
             queue->tail = NULL;
         thread->wait_next = NULL;
         thread->waiting_on = NULL;
-        if (thread->used && thread->state == THREAD_BLOCKED)
+        if (thread->used && thread->state == THREAD_BLOCKED) {
             thread->state = THREAD_READY;
+            notify_worker(thread);
+        }
     }
     spin_unlock_irqrestore(&pool_lock, saved);
 }
@@ -339,8 +375,10 @@ void thread_wake(kernel_thread_t *thread)
     bool saved = spin_lock_irqsave(&pool_lock);
     if (thread->waiting_on)
         wait_remove_locked(thread);
-    if (thread->state == THREAD_BLOCKED || thread->state == THREAD_SLEEPING)
+    if (thread->state == THREAD_BLOCKED || thread->state == THREAD_SLEEPING) {
         thread->state = THREAD_READY;
+        notify_worker(thread);
+    }
     spin_unlock_irqrestore(&pool_lock, saved);
 }
 
@@ -426,7 +464,10 @@ bool thread_cancelled(void)
 
 thread_state_t thread_state(const kernel_thread_t *thread)
 {
-    return thread ? thread->state : THREAD_DEAD;
+    bool saved = spin_lock_irqsave(&pool_lock);
+    thread_state_t state = thread ? thread->state : THREAD_DEAD;
+    spin_unlock_irqrestore(&pool_lock, saved);
+    return state;
 }
 
 /* Scans for one READY thread starting at scheduler_cursor, claims it

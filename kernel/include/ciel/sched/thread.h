@@ -62,6 +62,7 @@ kernel_thread_t *thread_current(void);
 /* Run at most `budget` runnable threads and return to the caller after each
  * worker yields or exits. Must only be called from normal kernel context. */
 size_t thread_run(size_t budget);
+void thread_idle_ap(void);
 size_t thread_active(void);
 uint64_t thread_next_wakeup(void);
 

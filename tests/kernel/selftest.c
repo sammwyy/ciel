@@ -153,6 +153,32 @@ static void loop_probe_entry(void *arg)
     *(volatile uint32_t *)arg = 1;
 }
 
+static void ap_probe(void *arg)
+{
+    UNUSED(arg);
+    thread_block();
+    thread_exit_code(42);
+}
+
+static void test_ap_wake(void)
+{
+    /* Do not run the BSP scheduler: both dispatches must come from an AP. */
+    kernel_thread_t *worker = thread_spawn("wake-probe", ap_probe, NULL);
+    uint64_t deadline = timer_ticks() + 500;
+    while (worker && thread_state(worker) != THREAD_BLOCKED && timer_ticks() < deadline)
+        arch_idle();
+    check(worker && thread_state(worker) == THREAD_BLOCKED, "spawn wakes an idle AP");
+    if (!worker)
+        return;
+    timer_sleep(5);
+    thread_wake(worker);
+    deadline = timer_ticks() + 500;
+    while (thread_state(worker) != THREAD_DEAD && timer_ticks() < deadline)
+        arch_idle();
+    check(thread_state(worker) == THREAD_DEAD && thread_join(worker) == 42,
+          "unblocking a worker wakes an idle AP");
+}
+
 static void test_kernel_loop(void)
 {
     volatile uint32_t progressed = 0;
@@ -326,7 +352,7 @@ void selftest_fault(unsigned fault)
         panic("test console request");
 }
 
-int selftest_run(void)
+int selftest_run(unsigned cpus)
 {
     checks   = 0;
     failures = 0;
@@ -336,6 +362,8 @@ int selftest_run(void)
 
     test_heap();
     test_threads();
+    if (cpus > 1)
+        test_ap_wake();
     test_kernel_loop();
     test_sync_and_queue();
     test_preemption();
