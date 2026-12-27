@@ -19,6 +19,12 @@ SYSCALL(WAIT_POLL, sys_wait)
 SYSCALL(WAIT_MANY, sys_wait_many)
 SYSCALL(MESSAGE_SEND, sys_message_send)
 SYSCALL(MESSAGE_RECEIVE, sys_message_receive)
+SYSCALL(SHARED_CREATE, sys_shared_create)
+SYSCALL(SHARED_READONLY, sys_shared_readonly)
+SYSCALL(SHARED_MAP, sys_shared_map)
+SYSCALL(SHARED_UNMAP, sys_shared_unmap)
+SYSCALL(SHARED_SIZE, sys_shared_size)
+SYSCALL(PROCESS_MEMORY, sys_process_memory)
 
 /* filesystem */
 SYSCALL(CHDIR, sys_chdir)

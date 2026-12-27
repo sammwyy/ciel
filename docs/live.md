@@ -215,6 +215,10 @@ separate dependency masks, generation-checked handles, up to 255 opens per
 object, 32 init/fini entries each, and 12 TLS IDs in one private TLS page.
 Only PT_TLS users need IDs. Cycles or depth beyond eight are rejected.
 The single 4 MiB user region still limits simultaneous library spans.
+The 64 KiB immediately below TLS is reserved for shared IPC mappings.
+Reservation consumes no physical pages. Creating a region allocates
+zeroed frames. The system caps those frames at one eighth of usable RAM
+and checks for 512 KiB of headroom before allocating them.
 
 With less than 8 MiB free, up to 64 idle shared frames are retained; the
 larger budget is 256. Exceeding the budget evicts idle images. Below

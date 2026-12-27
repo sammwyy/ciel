@@ -17,6 +17,21 @@ static int child(void)
         return 21;
     if (ciel_write(msg.descriptor, "ok", 2) != 2 || ciel_close(msg.descriptor))
         return 22;
+    if (receive(0, &msg) != 1 || ciel_shared_size(msg.descriptor) != 4097 ||
+        ciel_shared_map(msg.descriptor, CIEL_MAP_READ | CIEL_MAP_WRITE))
+        return 24;
+    const volatile unsigned char *view = ciel_shared_map(msg.descriptor, CIEL_MAP_READ);
+    if (!view || ciel_close(msg.descriptor) || view[4096] != 41)
+        return 25;
+    if (receive(0, &msg) != 1)
+        return 26;
+    volatile unsigned char *rw = ciel_shared_map(msg.descriptor, CIEL_MAP_READ | CIEL_MAP_WRITE);
+    if (!rw || ciel_close(msg.descriptor))
+        return 27;
+    rw[4096]++;
+    if (view[4096] != 42)
+        return 28;
+    /* Exit with both mappings alive to exercise automatic release. */
     msg.descriptor = -1;
     msg.sender_pid = msg.sender_uid = ~0u;
     return ciel_message_send(0, &msg) ? 23 : 0;
@@ -71,7 +86,24 @@ int main(int argc, char **argv)
     ciel_message_t msg = { .size = 3, .descriptor = pipe[1], .data = {'a', 0, 'b'} };
     ciel_user_t user;
     if (pid < 1 || ciel_close(pair[1]) || ciel_message_send(pair[0], &msg) ||
-        ciel_close(pipe[1]) || receive(pair[0], &msg) != 1 ||
+        ciel_close(pipe[1]))
+        return 11;
+    int fd = ciel_shared_create(4097);
+    ciel_memory_info_t before, after;
+    if (fd < 3 || ciel_shared_create(CIEL_SHARED_MAX + 1) != CIEL_ERR_INVALID ||
+        ciel_process_memory(ciel_getpid(), &before))
+        return 12;
+    unsigned char *region = ciel_shared_map(fd, CIEL_MAP_READ | CIEL_MAP_WRITE);
+    if (!region || region[0] || region[4096] ||
+        ciel_process_memory(ciel_getpid(), &after) || after.shared_kib != before.shared_kib + 8)
+        return 13;
+    region[4096] = 41;
+    msg.descriptor = ciel_shared_readonly(fd);
+    if (msg.descriptor < 3 || ciel_message_send(pair[0], &msg) || ciel_close(msg.descriptor))
+        return 14;
+    msg.descriptor = fd;
+    if (ciel_message_send(pair[0], &msg) || ciel_close(fd) ||
+        receive(pair[0], &msg) != 1 ||
         ciel_account(CIEL_CURRENT_USER, &user) != 1 || msg.sender_uid != user.uid ||
         msg.sender_pid != (unsigned)pid || msg.descriptor != -1 ||
         msg.size != 3 || memcmp(msg.data, "a\0b", 3))
@@ -81,5 +113,9 @@ int main(int argc, char **argv)
         ciel_read(pipe[0], buf, 2) != 2 || memcmp(buf, "ok", 2) ||
         ciel_read(pipe[0], buf, 1) || ciel_close(pipe[0]) || ciel_close(pair[0]))
         return 10;
+    if (region[4096] != 42 || ciel_shared_unmap(region + 4096) != CIEL_ERR_INVALID ||
+        ciel_shared_unmap(region) || ciel_shared_unmap(region) != CIEL_ERR_INVALID ||
+        ciel_process_memory(ciel_getpid(), &after) || after.shared_kib != before.shared_kib)
+        return 15;
     return 67;
 }

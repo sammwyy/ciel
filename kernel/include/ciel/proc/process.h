@@ -36,6 +36,12 @@ int process_spawn_io(fs_node_t *file, const char *cwd, int argc,
 int process_pair(int pair[2], unsigned kind);
 int process_message_send(int fd, const ciel_message_t *message);
 int process_message_receive(int fd, ciel_message_t *message);
+int process_shared_create(unsigned bytes);
+int process_shared_readonly(int fd);
+int process_shared_size(int fd);
+bool process_memory(unsigned pid, ciel_memory_info_t *info);
+uintptr_t process_shared_map(int fd, unsigned access);
+int process_shared_unmap(uintptr_t address);
 int process_dup(int from, int to);
 int process_transfer(regs_t *frame);
 int process_tty(int fd, unsigned op, unsigned value);

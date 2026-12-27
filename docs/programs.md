@@ -292,6 +292,15 @@ if (ciel_path(CIEL_APP_BUNDLE, "assets/start.txt", path, sizeof(path)) == 0) {
 
 ## Adapting to available memory
 
+`ciel_process_memory(pid, &info)` reports resident private and shared
+user mappings in KiB, plus separate window allocations (`graphics_kib`)
+and the compositor's optional copy (`cache_kib`). Task Manager shows
+private memory in the table and the other three values for the selected
+row. Shared mappings include library code and IPC pages. Do not sum those
+values across processes to estimate physical RAM: one frame may appear
+in several mappings. Window allocations are already part of the kernel
+heap. The display back buffer is system-wide, not a per-process charge.
+
 Use `ciel_widget_roomy()` before opening a window to choose between a
 compact and a larger layout. The hint considers the boot profile, current
 memory headroom and display width. It is not a reservation: handle failed
@@ -363,6 +372,43 @@ kernel. An attachment gets a new local descriptor; close it after use.
 If no slot is free, the packet stays queued. A full send or empty receive
 returns `CIEL_AGAIN`; use `CIEL_WAIT_FD` to wait for space or data.
 See the [two-process example](../tests/userspace/ipcprobe.c).
+
+For larger payloads, create a zero-filled region and pass its descriptor:
+
+```c
+int send_page(int endpoint)
+{
+    int fd = ciel_shared_create(4096);
+    if (fd < 0)
+        return fd;
+    unsigned char *data = ciel_shared_map(fd, CIEL_MAP_READ | CIEL_MAP_WRITE);
+    int view = data ? ciel_shared_readonly(fd) : CIEL_ERR_NO_MEMORY;
+    ciel_close(fd);
+    if (view < 0) {
+        if (data)
+            ciel_shared_unmap(data);
+        return view;
+    }
+    data[0] = 42;
+    ciel_message_t msg = { .descriptor = view };
+    int result = ciel_message_send(endpoint, &msg);
+    ciel_close(view);
+    ciel_shared_unmap(data);
+    return result;
+}
+```
+
+To share data, send the descriptor **before** closing it. Use
+`ciel_shared_readonly(fd)` to obtain a separate descriptor that cannot
+create writable mappings. This restricts the recipient, not the original
+writer. The recipient should check `ciel_shared_size(fd)` before mapping
+and synchronize access with messages; the mapping is not a snapshot.
+`ciel_shared_unmap` takes the exact address returned by `ciel_shared_map`.
+Unmapping does not close a descriptor. Process exit releases both.
+
+The current i386 limit is 64 KiB of mappings per process, rounded up to
+4 KiB pages per mapping. The last page is fully accessible, including
+padding. Use a separate region for data that must not be shared.
 
 `ciel_pipe` returns reader then writer. The 4096-byte ring blocks on empty
 or full, allows short transfers and delivers EOF after the last writer and

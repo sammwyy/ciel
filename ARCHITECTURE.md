@@ -92,6 +92,18 @@ or empty read the kernel saves the interrupt frame and parks the caller.
 Data, space or last close wakes waiters to retry in their own address
 space. The GUI master instead returns immediately; events wake its owner.
 
+`ciel_wait_many` snapshots a bounded wait set only when a call blocks.
+Channel, window and child notifications mark it for rechecking. Before
+dispatch, the BSP samples readiness again or completes the timeout. Only
+the target address space receives the results. Terminal uses this path
+for PTY output, queued input, window events and shell exit.
+
+Message endpoints transfer a single open description per packet. The
+queue holds a reference until receive or disconnect. Endpoints themselves
+cannot be attached, preventing cycles. Shared regions own zeroed physical
+frames; descriptors, read-only views and mappings retain the region
+independently. See [descriptors and sessions](docs/programs.md#descriptors-and-sessions).
+
 The shell edits the prompt in raw mode. Releasing a held foreground group
 switches the terminal to cooked input. Ctrl+C cancels that group; Ctrl+Z
 stops it and interrupts the owner's wait. Background jobs may write but
@@ -210,7 +222,7 @@ can still stall this loop.
   and invalid relocation targets fail
   loading. At most 32 resident ET_DYN objects occupy distinct page-aligned
   regions sized to their load segments. The first-fit allocator confines
-  them to the space between the executable and TLS/stack, rejecting
+  them to the space between the executable and the 64 KiB IPC window below TLS, rejecting
   overlaps or objects that cannot fit; there is no per-object 64 KiB cap.
   `kernel/arch/x86/paging.c` maps their cached read-only physical frames
   into each process and gives each process private writable pages.

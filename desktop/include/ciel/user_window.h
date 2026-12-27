@@ -17,6 +17,7 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
                                 size_t length, size_t columns, const uint8_t *colors);
 int desktop_user_window_next(uint32_t pid, int handle, ciel_gui_event_t *event);
 int desktop_user_window_ready(uint32_t pid, int handle);
+void desktop_user_window_memory(uint32_t pid, ciel_memory_info_t *info);
 int desktop_user_window_close(uint32_t pid, int handle);
 void desktop_user_window_release(uint32_t pid);
 void desktop_pty_ready(uint32_t pid);

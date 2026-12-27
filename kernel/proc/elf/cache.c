@@ -232,7 +232,7 @@ bool load_library(shared_library_t *library, user_space_t *space)
             bool ok = (ph[i].flags & ELF_WRITE) ?
                       user_space_map(space, address) :
                       user_space_map_shared(space, address,
-                                            library->frames[page]);
+                                            library->frames[page], false);
             if (!ok)
                 return false;
         }

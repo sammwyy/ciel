@@ -25,6 +25,7 @@ typedef struct {
     file_t *files[CIEL_FDS], *control;
     channel_t *blocked_channel;
     wait_set_t *wait_set;
+    struct shared_mapping *mappings;
     unsigned session, group, foreground;
     bool stopped, held, hungup, authorized;
     char *environment;
@@ -65,6 +66,7 @@ extern process_t *proc_current;
 
 process_t *proc_live(unsigned pid);
 void proc_release(process_t *p);
+void proc_unmap_all(process_t *p);
 void proc_complete(process_t *p);
 int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
                      const char *const argv[], const app_entry_t *app, bool graphical,

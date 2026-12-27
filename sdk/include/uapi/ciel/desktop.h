@@ -118,6 +118,11 @@ typedef struct {
     char executable[CIEL_NAME_MAX], app_id[CIEL_NAME_MAX];
 } ciel_process_info_t;
 
+typedef struct {
+    uint32_t private_kib, shared_kib; /* resident user mappings */
+    uint32_t graphics_kib, cache_kib; /* window buffers and compositor copy */
+} ciel_memory_info_t;
+
 /* Memory and CPU counters; *_ms values are monotonic since boot. */
 typedef struct {
     uint32_t uptime_ms, idle_ms, user_ms;

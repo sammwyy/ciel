@@ -9,7 +9,7 @@
 #include <ciel/fs/storage.h>
 
 #define LIB_START (USER_BASE + 0x100000u)
-#define LIB_END USER_TLS_BASE
+#define LIB_END USER_SHARED_BASE
 #define LIB_MAX_SPAN (LIB_END - LIB_START)
 #define LIB_LIMIT DYNLINK_LIBRARY_LIMIT
 #define ELF_LOAD 1u

@@ -56,6 +56,17 @@ size_t process_list(process_info_t *out, size_t capacity)
     return count;
 }
 
+bool process_memory(unsigned pid, ciel_memory_info_t *info)
+{
+    process_t *p = proc_live(pid);
+    if (!p)
+        return false;
+    info->shared_kib = user_space_shared_pages(&p->space) * (PAGE_SIZE / 1024);
+    info->private_kib = user_space_pages(&p->space) * (PAGE_SIZE / 1024) - info->shared_kib;
+    desktop_user_window_memory(pid, info);
+    return true;
+}
+
 const char *process_app_id(uint32_t pid)
 {
     process_t *p = proc_live(pid);
@@ -89,6 +100,7 @@ void proc_release(process_t *p)
     kfree(p->reply);
     for (size_t i = 0; i < ARRAY_SIZE(p->files); i++)
         file_close(p->files[i]);
+    proc_unmap_all(p);
     user_space_destroy(&p->space);
     if (p->code.file) {
         p->code.file->pins--;

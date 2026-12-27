@@ -1,6 +1,5 @@
 /* Task Manager: live CPU and memory graphs, the process table and
- * "End task". Everything is sampled once a second through PROCLIST and
- * LOADINFO; nothing is kept beyond a minute of history. */
+ * "End task". Statistics are sampled once a second. */
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
@@ -13,6 +12,7 @@
 
 typedef struct {
     ciel_process_info_t info;
+    ciel_memory_info_t memory;
     char name[CIEL_NAME_MAX];
     char icon[CIEL_ICON_KEY_MAX];
     unsigned cpu_percent;
@@ -103,6 +103,8 @@ static void sample(void)
             continue;
         row_t *row = &rows[row_count++];
         row->info = info;
+        if (ciel_process_memory(info.pid, &row->memory))
+            row->memory = (ciel_memory_info_t){ .private_kib = info.pages * 4 };
         row->cpu_percent = 0;
         describe(row);
         for (unsigned p = 0; p < MAX_ROWS; p++)
@@ -210,7 +212,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_canvas_text(canvas, cname, top + 3, cstate - cname, "Name",
                       theme->foreground);
     ciel_canvas_text(canvas, cstate, top + 3, 72, "State", theme->foreground);
-    ciel_canvas_text(canvas, cmem, top + 3, 96, "Memory", theme->foreground);
+    ciel_canvas_text(canvas, cmem, top + 3, 96, "Private", theme->foreground);
     ciel_canvas_text(canvas, ccpu, top + 3, 56, "CPU", theme->foreground);
     ciel_canvas_fill(canvas, 13, top + ROW_H + 1, w - 26, 1, theme->border);
 
@@ -232,7 +234,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                                                                     "ready";
         ciel_canvas_text(canvas, cstate, y + 2, 72, state,
                           chosen ? ink : theme->muted);
-        format_kib(text, sizeof(text), row->info.pages * 4);
+        format_kib(text, sizeof(text), row->memory.private_kib);
         ciel_canvas_text(canvas, cmem, y + 2, 96, text, ink);
         text[0] = '\0';
         append_u32(text, sizeof(text), row->cpu_percent);
@@ -256,6 +258,16 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     append(line, sizeof(line), total);
     append(line, sizeof(line), "  heap ");
     append(line, sizeof(line), heap);
+    if (selected >= 0) {
+        const ciel_memory_info_t *m = &rows[selected].memory;
+        ciel_strlcpy(line, "Shared ", sizeof(line));
+        append_u32(line, sizeof(line), m->shared_kib);
+        append(line, sizeof(line), "  Gfx ");
+        append_u32(line, sizeof(line), m->graphics_kib);
+        append(line, sizeof(line), "  Cache ");
+        append_u32(line, sizeof(line), m->cache_kib);
+        append(line, sizeof(line), " KiB");
+    }
     ciel_canvas_text(canvas, 14, fy + 6, end_button_x() - 24,
                       status_line[0] ? status_line : line,
                       status_line[0] ? theme->danger : theme->muted);

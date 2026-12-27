@@ -46,6 +46,41 @@ void sys_arena(regs_t *frame)
     frame->eax = process_arena(frame->ebx);
 }
 
+void sys_shared_create(regs_t *frame)
+{
+    frame->eax = process_shared_create(frame->ebx);
+}
+
+void sys_shared_readonly(regs_t *frame)
+{
+    frame->eax = process_shared_readonly(frame->ebx);
+}
+
+void sys_shared_map(regs_t *frame)
+{
+    frame->eax = process_shared_map(frame->ebx, frame->ecx);
+}
+
+void sys_shared_unmap(regs_t *frame)
+{
+    frame->eax = process_shared_unmap(frame->ebx);
+}
+
+void sys_shared_size(regs_t *frame)
+{
+    frame->eax = process_shared_size(frame->ebx);
+}
+
+void sys_process_memory(regs_t *frame)
+{
+    ciel_memory_info_t info = {0};
+    if (!process_memory(frame->ebx, &info)) {
+        frame->eax = CIEL_ERR_NOT_FOUND;
+        return;
+    }
+    frame->eax = copy_to_user(frame->ecx, &info, sizeof(info)) ? 0 : CIEL_ERR_INVALID;
+}
+
 void sys_getpid(regs_t *frame)
 {
     frame->eax = process_current_pid();

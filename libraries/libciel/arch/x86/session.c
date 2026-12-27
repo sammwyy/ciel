@@ -15,6 +15,30 @@ int ciel_message_receive(int endpoint, ciel_message_t *message)
 {
     return invoke(CIEL_SYS_MESSAGE_RECEIVE, endpoint, (unsigned)message, 0);
 }
+int ciel_shared_create(unsigned bytes)
+{
+    return invoke(CIEL_SYS_SHARED_CREATE, bytes, 0, 0);
+}
+int ciel_shared_readonly(int fd)
+{
+    return invoke(CIEL_SYS_SHARED_READONLY, fd, 0, 0);
+}
+int ciel_shared_size(int fd)
+{
+    return invoke(CIEL_SYS_SHARED_SIZE, fd, 0, 0);
+}
+int ciel_process_memory(unsigned pid, ciel_memory_info_t *info)
+{
+    return invoke(CIEL_SYS_PROCESS_MEMORY, pid, (unsigned)info, 0);
+}
+void *ciel_shared_map(int fd, unsigned access)
+{
+    return (void *)invoke(CIEL_SYS_SHARED_MAP, fd, access, 0);
+}
+int ciel_shared_unmap(void *base)
+{
+    return invoke(CIEL_SYS_SHARED_UNMAP, (unsigned)base, 0, 0);
+}
 int ciel_dup(int from, int to) { return invoke(CIEL_SYS_DUP, from, to, 0); }
 int ciel_tty(int fd, unsigned op, unsigned value) { return invoke(CIEL_SYS_TTY, fd, op, value); }
 int ciel_job(unsigned op, int group) { return invoke(CIEL_SYS_JOB, op, group, 0); }

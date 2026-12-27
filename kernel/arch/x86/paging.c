@@ -110,9 +110,10 @@ bool user_space_map(user_space_t *space, uintptr_t address)
     return true;
 }
 
-bool user_space_map_shared(user_space_t *space, uintptr_t address, void *frame)
+bool user_space_map_shared(user_space_t *space, uintptr_t address, void *frame, bool writable)
 {
-    if (!frame || ((uintptr_t)frame & (PAGE_SIZE - 1)) ||
+    if ((writable && (address < USER_SHARED_BASE || address >= USER_TLS_BASE)) ||
+        !frame || ((uintptr_t)frame & (PAGE_SIZE - 1)) ||
         address < USER_BASE || address >= USER_REGION_END ||
         (address & (PAGE_SIZE - 1)))
         return false;
@@ -120,7 +121,7 @@ bool user_space_map_shared(user_space_t *space, uintptr_t address, void *frame)
     if (space->table[index] & PDE_PRESENT)
         return false;
     space->table[index] = (uint32_t)(uintptr_t)frame |
-                          PDE_PRESENT | PDE_USER | PTE_SHARED;
+                          PDE_PRESENT | PDE_USER | PTE_SHARED | (writable ? PDE_WRITABLE : 0);
     __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
     return true;
 }
@@ -162,6 +163,15 @@ size_t user_space_pages(const user_space_t *space)
     size_t count = 0;
     for (size_t i = 0; space->table && i < 1024; i++)
         if (space->table[i] & PDE_PRESENT)
+            count++;
+    return count;
+}
+
+size_t user_space_shared_pages(const user_space_t *space)
+{
+    size_t count = 0;
+    for (size_t i = 0; space->table && i < 1024; i++)
+        if (space->table[i] & PTE_SHARED)
             count++;
     return count;
 }

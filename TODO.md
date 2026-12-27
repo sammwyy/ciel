@@ -454,7 +454,8 @@ types) so a 64-bit port stays possible.
 - [x] `exec` loads an ELF into a fresh address space with a user stack,
       `argc`/`argv` and an entry point; the booting shell owns the initial
       arguments.
-- [ ] Supply an environment and relocatable executables. Basic dynamic
+- [x] Inherit the parent's environment independently of session credentials.
+- [ ] Support relocatable executables. Basic dynamic
       linking works for self-contained `.so` files, but not arbitrary
       Unix/Linux libraries.
 - [x] Use `spawn` plus `exit` and `wait` as the initial process lifecycle,
@@ -470,7 +471,7 @@ types) so a 64-bit port stays possible.
 - [x] A fault in ring 3 terminates the process instead of calling `panic()`.
 - [x] Raise #NM instead of exposing the kernel's FPU/SSE registers to ring 3;
       restore the kernel's FPU availability after process exit.
-- [ ] Add per-process FPU/SSE state so userspace can use floating point
+- [x] Add per-process FPU/SSE state so userspace can use floating point
       without sharing the kernel's state.
 - [ ] Prevent a process's user mapping at 1 GiB from masking physical
       identity-mapped kernel RAM on machines with more than 1 GiB, by
@@ -493,9 +494,8 @@ types) so a 64-bit port stays possible.
       the sample userspace binaries include only this public header.
 - [x] Build `system/coreutils/cat.c` against `libciel`, `libc` and the SDK
       without kernel-private headers.
-- [ ] Define complete public error codes and versioned structs before adding
-      richer filesystem or graphical APIs; `-1` is currently the only public
-      error return.
+- [ ] Extend the public errors in `sdk/include/uapi/ciel/errors.h` to
+      remaining process and device calls that return a generic `-1`.
 - [x] Expose only integer descriptors, PID values and validated user buffers
       in the active syscall ABI.
 - [x] Remove app callbacks from the active desktop registry: an executable
@@ -514,19 +514,26 @@ types) so a 64-bit port stays possible.
 - [x] Writable FAT16/32 and EXT2 with an explicitly selected EXT2 profile.
 - [ ] Support deferred unlink on disk, concurrent VFS execution beyond the
       BSP, and recovery beyond offline filesystem checks.
-- [ ] `devfs` exposing devices as nodes.
+- [ ] Expose typed device enumeration and inspection to applications.
 - [x] Project the signed-in home and enforce group policy on global state.
 - [ ] Per-inode ownership, supplementary groups and finer access checks.
 - [ ] Remove `FS_NAME_MAX` = 64 from the in-memory node (fixed-size name per node).
-- [x] Import a root-relative initrd into ramfs.
-- [ ] Support pivoting to a persistent root.
+- [x] Select a read-only ISO or EXT2 system root without importing an initrd.
+- [ ] Notify subscribers of directory changes, including overflow/rescan.
+- [ ] Discover newly attached USB devices and support safe remount.
+- [ ] Resolve symbolic links with bounded traversal and namespace checks.
 
 ### IPC
 
-- [ ] Pipes.
-- [ ] Shared memory objects mappable into several processes.
-- [ ] Local sockets or message channels with descriptor passing.
-- [ ] `poll`-style wait over descriptors, timers and child exit.
+- [x] Anonymous pipes and PTYs with descriptor duplication.
+- [x] Shared memory regions, read-only delegation and unmap on exit.
+- [x] Bounded local message channels with descriptor passing.
+- [x] Wait for descriptors, windows, timers and child exit in one call.
+- [ ] Add service discovery with protected system names and owner lifetime.
+- [ ] Allow explicit child descriptor slots beyond the three standard streams.
+- [x] Report private, shared, graphics and compositor cache costs by PID.
+- [ ] Measure small allocations before adding reclaimable object caches.
+- [ ] Account for queued IPC and enforce per-app budgets under pressure.
 
 ### TTY and console
 
@@ -553,8 +560,8 @@ types) so a 64-bit port stays possible.
 
 ### Base system
 
-- [ ] `system/init/`: PID 1, mounts filesystems, reads boot mode, spawns
-      getty or the desktop, reaps children.
+- [ ] Supervise services and sessions from `system/init/`, with bounded
+      restart attempts and a low-memory profile.
 - [x] Run `system/shell/` in ring 3 with child processes and real pipes.
 - [x] Split local tools into CoreBox and network commands into netutils.
 - [x] Commands that reach into kernel internals (`crash`, network
@@ -598,9 +605,15 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
       userspace.
 - [ ] Socket syscalls for the network stack; `net_ping`, `net_dns_lookup`,
       DHCP control become userspace programs or a service.
+- [ ] Add loopback and UDP descriptors, then independent TCP connections,
+      persistent network settings, multiple interfaces, routes and IPv6.
 
 ### Compositor and client protocol
 
+- [ ] Share a paged file picker and open/save dialogs across `libui` apps.
+- [ ] Expose notifications and support multiple windows per process.
+- [ ] Share typed clipboard offers and drag-and-drop across applications.
+- [ ] Add proportional fonts, scaling and live theme changes.
 - [ ] `desktop/` builds to a standalone system binary.
 - [ ] Define the client protocol: connect, create/destroy window, attach
       shared-memory buffer, damage, title, input and focus events, close

@@ -31,6 +31,9 @@ typedef struct {
     unsigned char data[CIEL_MESSAGE_MAX];
 } ciel_message_t;
 
+#define CIEL_SHARED_MAX 65536u
+enum { CIEL_MAP_READ = 1, CIEL_MAP_WRITE = 2 };
+
 #define CIEL_CURRENT_USER (~0u)
 #define CIEL_GROUP_ADMINS 100u
 #define CIEL_GROUP_USERS 101u

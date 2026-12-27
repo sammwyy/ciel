@@ -24,6 +24,7 @@ int main(void)
         return 1;
     ciel_gui_size_t size;
     ciel_gui_theme_t theme;
+    ciel_memory_info_t before, after;
     uint32_t pixel = 0x00335577;
     int ok = ciel_gui_surface_size(handle, &size) == 0 &&
              size.width > 32 && size.height > 32 &&
@@ -33,7 +34,10 @@ int main(void)
                     (ciel_gui_size_t *)0x00100000u) == -1 &&
              ciel_gui_surface_config(handle, 0, 32) == -1 &&
              ciel_gui_surface_config(handle, size.width + 1, 32) == -1 &&
+             ciel_process_memory(ciel_getpid(), &before) == 0 &&
              ciel_gui_surface_config(handle, 32, 32) == 0 &&
+             ciel_process_memory(ciel_getpid(), &after) == 0 &&
+             after.graphics_kib == before.graphics_kib + 4 &&
              ciel_gui_surface_update(handle + 1, 0) == -1 &&
              ciel_gui_surface_update(handle, 2) == -1 &&
              ciel_gui_surface_update(handle, 1) == -1 &&
@@ -49,6 +53,8 @@ int main(void)
              ciel_gui_surface_update(handle, 1) == 0 &&
              ciel_gui_surface_update(handle, 1) == -1 &&
              ciel_gui_close(handle) == 0 &&
+             ciel_process_memory(ciel_getpid(), &after) == 0 &&
+             !after.graphics_kib && !after.cache_kib &&
              ciel_gui_surface_update(handle, 0) == -1 &&
              ciel_gui_surface_tile(handle, 0, 0, 1, 1, &pixel) == -1;
     if (!ok)

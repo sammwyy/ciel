@@ -279,6 +279,23 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
     return 0;
 }
 
+void desktop_user_window_memory(uint32_t pid, ciel_memory_info_t *info)
+{
+    gui_client_t *client = client_for(pid);
+    if (!client)
+        return;
+    size_t bytes = sizeof(*client);
+    if (client->colors)
+        bytes += CIEL_GUI_TEXT_SIZE;
+    if (client->pixels)
+        bytes += client->pixel_width * client->pixel_height * sizeof(uint32_t);
+    if (client->surface)
+        bytes += client->surface_width * client->surface_height * sizeof(uint32_t);
+    info->graphics_kib = (bytes + 1023) / 1024;
+    if (client->window)
+        info->cache_kib = (client->window->surface_words * sizeof(uint32_t) + 1023) / 1024;
+}
+
 int desktop_user_window_ready(uint32_t pid, int handle)
 {
     gui_client_t *client = client_for(pid);
