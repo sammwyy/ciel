@@ -30,7 +30,8 @@ static int dated_listing(void)
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "picker"))
-        return matches(CIEL_PATH_TEMP, "original.txt", "external\n") &&
+        return matches(CIEL_PATH_DOCUMENTS, "first.txt", "one two three") &&
+               matches(CIEL_PATH_TEMP, "original.txt", "external\n") &&
                matches(CIEL_PATH_TEMP, "result.md", "xyzwalpha\n") &&
                matches(CIEL_PATH_TEMP, "replaced.txt", "xyzalpha\n") ? 72 : 10;
     if (argc > 1 && !strcmp(argv[1], "short-bmp")) {

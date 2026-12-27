@@ -495,6 +495,18 @@ def editor_dialogs(vm):
     start = len(vm.serial())
     vm.line("edit")
     assert vm.wait_for_serial("'Text Editor'", start=start), vm.serial()[start:]
+    vm.type("one two one")
+    vm.key("ctrl", "f")
+    vm.type("one")
+    vm.key("ret")
+    vm.key("ret")
+    vm.key("esc")
+    vm.type("three")
+    start = len(vm.serial())
+    vm.key("ctrl", "s")
+    assert vm.wait_for_serial("'Save as'", 5, start), vm.serial()[start:]
+    finish_portal(vm, "first.txt")
+    vm.key("ctrl", "n")
     portal(vm, "Open file")
     vm.key("ctrl", "l")
     vm.line("/tmp")
