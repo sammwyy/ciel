@@ -51,6 +51,7 @@ typedef bool (*display_cursor_fn)(int x, int y, cursor_pixel_fn pixel, unsigned 
  * Stop must release the device's reference before the back buffer changes. */
 typedef struct {
     bool (*present)(const fb_info_t *fb, const rect_t *areas, size_t count);
+    bool (*copy)(rect_t dst, rect_t src);
     display_cursor_fn cursor;
     void (*stop)(void);
 } display_scanout_t;

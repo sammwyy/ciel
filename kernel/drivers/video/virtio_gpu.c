@@ -8,6 +8,8 @@ enum {
     CAP_COMMON = 1, CAP_NOTIFY = 2, ACK = 1, DRIVER = 2, DRIVER_OK = 4, FEATURES_OK = 8,
     CREATE_2D = 0x101, SET_SCANOUT = 0x103, FLUSH = 0x104, TRANSFER = 0x105,
     ATTACH = 0x106, UPDATE_CURSOR = 0x300, MOVE_CURSOR = 0x301, OK_NODATA = 0x1100,
+    CTX_CREATE = 0x200, CTX_ATTACH = 0x202, CREATE_3D = 0x204, SUBMIT_3D = 0x207,
+    VIRGL = 1, CONTEXT = 1, SCRATCH = 3, COPY_REGION = (13 << 16) | 17,
     BGRA = 1, BGRX = 2, SCREEN = 1, CURSOR = 2, SIDE = 64,
     NEXT = 1, WRITE = 2, QUEUE_SIZE = 8, SPINS = 2000000
 };
@@ -41,7 +43,7 @@ typedef struct {
         uint16_t flags, index;
         struct { uint32_t id, length; } ring[QUEUE_SIZE];
     } used;
-    uint32_t request[32];
+    uint32_t request[36];
     header_t response;
 } ring_t;
 
@@ -59,6 +61,9 @@ static uint32_t notify_length, multiplier;
 static dma_buffer_t rings, sprite;
 static queue_t control, pointer;
 static uint32_t gpu_frames, gpu_pixels, gpu_cursor_moves;
+static uint32_t virgl_copies;
+static display_scanout_t gpu;
+static bool queue_failed;
 static int cursor_x, cursor_y;
 static bool cursor_ready;
 
@@ -114,6 +119,7 @@ static void stop(void)
     if (!reset())
         panic("VirtIO GPU reset failed with live DMA");
     cursor_ready = false;
+    gpu.copy = NULL;
     dma_free(&sprite);
     dma_free(&rings);
 }
@@ -147,7 +153,7 @@ static bool setup_queue(queue_t *q, unsigned number)
 static bool submit(queue_t *q, const void *request, size_t bytes)
 {
     ring_t *r = q->ring;
-    if (bytes > sizeof(r->request))
+    if (queue_failed || bytes > sizeof(r->request))
         return false;
     memcpy(r->request, request, bytes);
     r->response.type = 0;
@@ -164,18 +170,34 @@ static bool submit(queue_t *q, const void *request, size_t bytes)
         uint16_t used = __atomic_load_n(&r->used.index, __ATOMIC_ACQUIRE);
         if (used != q->index) {
             q->index++;
-            if (used != q->index || r->used.ring[slot].id)
+            if (used != q->index || r->used.ring[slot].id) {
+                queue_failed = true;
                 return false;
+            }
             return reply ? r->used.ring[slot].length == sizeof(header_t) &&
                            r->response.type == OK_NODATA : !r->used.ring[slot].length;
         }
         __asm__ volatile("pause");
     }
     klog("[vgpu] queue %u timeout, command %x\n", q->number, r->request[0]);
+    queue_failed = true;
     return false;
 }
 
-static bool resource(unsigned id, unsigned format, unsigned w, unsigned h, const void *pixels)
+/* Use native texture coordinates for both resources. Y_0_TOP would flip
+ * transfers but not every host renderer's fast CopyImageSubData path. */
+static bool texture(unsigned id, unsigned w, unsigned h)
+{
+    struct {
+        header_t header;
+        uint32_t id, target, format, bind, width, height, depth, layers;
+        uint32_t last_level, samples, flags, padding;
+    } cmd = { {.type = CREATE_3D}, id, 2, BGRX, 2, w, h, 1, 1, 0, 0, 0, 0 };
+    return submit(&control, &cmd, sizeof(cmd));
+}
+
+static bool resource(unsigned id, unsigned format, unsigned w, unsigned h,
+                     const void *pixels, bool virgl)
 {
     struct { header_t header; uint32_t id, format, w, h; } create =
         { {.type = CREATE_2D}, id, format, w, h };
@@ -185,7 +207,8 @@ static bool resource(unsigned id, unsigned format, unsigned w, unsigned h, const
         uint64_t address;
         uint32_t length, padding;
     } attach = { {.type = ATTACH}, id, 1, (uintptr_t)pixels, w * h * 4, 0 };
-    return submit(&control, &create, sizeof(create)) && submit(&control, &attach, sizeof(attach));
+    bool created = virgl ? texture(id, w, h) : submit(&control, &create, sizeof(create));
+    return created && submit(&control, &attach, sizeof(attach));
 }
 
 static bool transfer(unsigned id, rect_t area, unsigned width)
@@ -195,18 +218,55 @@ static bool transfer(unsigned id, rect_t area, unsigned width)
     return submit(&control, &cmd, sizeof(cmd));
 }
 
+/* VirGL copies cannot overlap. Stage both blits in a single command
+ * buffer through a host-only texture (no second guest framebuffer). */
+static bool copy_region(rect_t dst, rect_t src)
+{
+    struct {
+        header_t header;
+        uint32_t bytes, padding;
+        uint32_t save[14], restore[14];
+    } cmd = {
+        {.type = SUBMIT_3D, .context = CONTEXT}, 28 * sizeof(uint32_t), 0,
+        {COPY_REGION, SCRATCH, 0, 0, 0, 0, SCREEN, 0, src.x, src.y, 0, src.w, src.h, 1},
+        {COPY_REGION, SCREEN, 0, dst.x, dst.y, 0, SCRATCH, 0, 0, 0, 0, dst.w, dst.h, 1}
+    };
+    if (!submit(&control, &cmd, sizeof(cmd))) {
+        gpu.copy = NULL;
+        return false;
+    }
+    virgl_copies++;
+    return true;
+}
+
+static bool virgl_init(rect_t full)
+{
+    struct { header_t header; uint32_t length, init; char name[64]; } ctx =
+        { {.type = CTX_CREATE, .context = CONTEXT}, 4, 0, "Ciel" };
+    struct { header_t header; uint32_t id, padding; } attach =
+        { {.type = CTX_ATTACH, .context = CONTEXT}, SCREEN, 0 };
+    if (!submit(&control, &ctx, sizeof(ctx)) || !texture(SCRATCH, full.w, full.h) ||
+        !submit(&control, &attach, sizeof(attach)))
+        return false;
+    attach.id = SCRATCH;
+    return submit(&control, &attach, sizeof(attach));
+}
+
 static bool start(const fb_info_t *fb)
 {
     if (!reset() || !dma_alloc(&rings, 2 * sizeof(ring_t)))
         return false;
     dma_zero(&rings);
+    queue_failed = false;
     common->status = ACK;
     common->status = ACK | DRIVER;
     common->device_select = 1;
     if (!(common->device_features & 1)) /* VIRTIO_F_VERSION_1 */
         return false;
+    common->device_select = 0;
+    unsigned features = common->device_features & VIRGL;
     common->driver_select = 0;
-    common->driver_features = 0;
+    common->driver_features = features;
     common->driver_select = 1;
     common->driver_features = 1;
     common->status = ACK | DRIVER | FEATURES_OK;
@@ -217,10 +277,14 @@ static bool start(const fb_info_t *fb)
     rect_t full = rect_make(0, 0, fb->width, fb->height);
     struct { header_t header; rect_t r; uint32_t output, id; } set =
         { {.type = SET_SCANOUT}, full, 0, SCREEN };
-    if (!resource(SCREEN, BGRX, full.w, full.h, fb->back) ||
+    if (!resource(SCREEN, BGRX, full.w, full.h, fb->back, features & VIRGL) ||
         !submit(&control, &set, sizeof(set)))
         return false;
     klog("[vgpu] 2D scanout %dx%d, shared back buffer\n", full.w, full.h);
+    if ((features & VIRGL) && virgl_init(full)) {
+        gpu.copy = copy_region;
+        klog("[vgpu] VirGL 3D context ready for texture copies\n");
+    }
     return true;
 }
 
@@ -236,7 +300,7 @@ static bool cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
         for (unsigned row = 0; row < h; row++)
             for (unsigned col = 0; col < w; col++)
                 ((uint32_t *)sprite.virt)[row * SIDE + col] = pixel(col, row);
-        if (!resource(CURSOR, BGRA, SIDE, SIDE, sprite.virt) ||
+        if (!resource(CURSOR, BGRA, SIDE, SIDE, sprite.virt, false) ||
             !transfer(CURSOR, rect_make(0, 0, SIDE, SIDE), SIDE))
             goto failed;
     } else if (x == cursor_x && y == cursor_y)
@@ -278,7 +342,7 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
     struct { header_t header; rect_t r; uint32_t id, padding; } flush =
         { {.type = FLUSH}, r, SCREEN, 0 };
     /* Do not upload the space between an isolated clock and a window. */
-    if (count <= 8 && (unsigned)(r.w * r.h) > 2 * pixels) {
+    if ((gpu.copy || count <= 8) && (unsigned)(r.w * r.h) > 2 * pixels) {
         for (size_t i = 0; i < count; i++)
             if (!transfer(SCREEN, areas[i], fb->width))
                 return false;
@@ -296,6 +360,6 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
 
 const display_scanout_t *virtio_gpu_probe(const pci_device_t *pci)
 {
-    static const display_scanout_t gpu = {.present = present, .cursor = cursor, .stop = stop};
+    gpu = (display_scanout_t){.present = present, .cursor = cursor, .stop = stop};
     return capabilities(pci) && pci_enable_bus_master(pci) ? &gpu : NULL;
 }

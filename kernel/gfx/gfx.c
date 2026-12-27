@@ -253,7 +253,8 @@ int gfx_height(void)
 
 bool gfx_can_accel(void)
 {
-    return fb.active && fb.bpp == 32 && adapter && adapter->accel;
+    return fb.active && fb.bpp == 32 && adapter &&
+           (scanout ? scanout->copy != NULL : adapter->accel != NULL);
 }
 
 static void copy_row(volatile uint32_t *dst, const uint32_t *src, int width)
@@ -281,7 +282,7 @@ bool gfx_move_rect(rect_t src, int x, int y)
     if (!gfx_can_accel() || dirty_count || rect_empty(src) ||
         MIN(src.x, x) < 0 || MIN(src.y, y) < 0 ||
         MAX(src.x, x) > fb.width - src.w || MAX(src.y, y) > fb.height - src.h ||
-        !adapter->accel(dst, &src, 0))
+        !(scanout ? scanout->copy(dst, src) : adapter->accel(dst, &src, 0)))
         return false;
     for (int i = 0; i < src.h; i++) {
         int row = y > src.y ? src.h - 1 - i : i;
@@ -407,6 +408,7 @@ uint32_t gfx_present(void)
         return 0;
 
     if (scanout) {
+        solid = (rect_t){0};
         if (scanout->present(&fb, dirty_rects, dirty_count)) {
             dirty_count = 0;
             return 0; /* No CPU upload to the linear framebuffer. */
