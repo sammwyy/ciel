@@ -148,6 +148,16 @@ int main(int argc, char **argv)
         file_close(out);
         assert(!fs_remove_node(node, false));
         assert(!storage_unmount(m));
+    } else if (!strcmp(argv[3], "udf")) {
+        mount_t *m;
+        assert(storage_probe(&d, true, NULL) == FS_ERR_ROFS);
+        assert(!storage_probe(&d, false, &m) && m->fs == &udf_fs);
+        fs_node_t *node;
+        char data[5];
+        assert(!fs_resolve(m->root, "Folder/Value.txt", &node));
+        assert(fs_read_at(node, 2046, data, sizeof(data)) && !memcmp(data, "hello", 5));
+        assert(fs_write(node, "!", 1) == FS_ERR_ROFS);
+        assert(!storage_unmount(m));
     } else if (!strcmp(argv[3], "linux-ext4")) {
         mount_t *m;
         assert(storage_probe(&d, true, NULL) == FS_ERR_ROFS);

@@ -143,6 +143,8 @@ def removable(iso, work):
     optical = work / "media.iso"
     subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-V", "OPTICAL",
                     "-o", optical, proof], check=True)
+    dvd = work / "dvd.udf"
+    subprocess.run(["genisoimage", "-quiet", "-udf", "-V", "DVD", "-o", dvd, proof], check=True)
     for machine in ("pc", "q35"):
         vm = Ciel(iso, mem=8, verbose=False)
         try:
@@ -163,6 +165,13 @@ def removable(iso, work):
             vm.key("ctrl", "ret")
             assert vm.wait_for_serial("/volumes/OPTICAL", 6)
             assert "optical-data" in vm.run_program("cat", args="/volumes/OPTICAL/PROOF.TXT")
+            start_manager(vm, "diskman media ro")
+            vm.cmd("eject", device="tray")
+            time.sleep(1)
+            start = len(vm.serial())
+            vm.cmd("blockdev-change-medium", device="tray", filename=str(dvd), format="raw")
+            assert vm.wait_for_serial("[disk] udf ", 8, start), vm.serial()[start:]
+            assert "optical-data" in vm.run_program("cat", args=f"/volumes/DVD/{proof.name}")
             start_manager(vm, "diskman media ignore")
             vm.cmd("eject", device="tray")
             vm.cmd("eject", device="sd")

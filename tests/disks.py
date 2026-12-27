@@ -90,6 +90,23 @@ with tempfile.TemporaryDirectory() as tmp:
     for size in (512, 4096):
         tables(Path(tmp), size)
     print("MBR, EBR, GPT recovery, CRC rejection and 4K sectors: OK")
+    dvd = Path(tmp) / "sample.udf"
+    source = Path(tmp) / "dvd"
+    (source / "Folder").mkdir(parents=True)
+    (source / "Folder/Value.txt").write_bytes(bytes(2046) + b"hello")
+    run("genisoimage", "-quiet", "-udf", "-V", "DVD", "-o", dvd, source)
+    with dvd.open("r+b") as f:
+        f.seek(16 * 2048)
+        f.write(bytes(4096))
+        f.seek(18 * 2048)
+        vrs = f.read(3 * 2048)
+        f.seek(16 * 2048)
+        f.write(vrs)
+    run(sys.argv[1], dvd, "2048", "udf")
+    with dvd.open("r+b") as f:
+        f.seek(256 * 2048 + 8)
+        f.write(b"xx")
+    run(sys.argv[1], dvd, "2048", "reject")
     small = Path(tmp) / "small.img"
     run("mkfs.ext2", "-q", "-b", "1024", small, "4M")
     run(sys.argv[1], small, "512", "full")

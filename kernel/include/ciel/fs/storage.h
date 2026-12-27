@@ -55,6 +55,7 @@ bool fs_utf16_name(const uint16_t *units, char *out);
 extern const filesystem_t ext2_fs;
 extern const filesystem_t ext4_fs;
 extern const filesystem_t iso9660_fs;
+extern const filesystem_t udf_fs;
 fs_result_t storage_root(const char *command, bool tests);
 fs_result_t fs_system_root(mount_t *mount, bool tests);
 fs_result_t storage_probe(block_device_t *dev, bool writable, mount_t **out);
