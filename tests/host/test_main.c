@@ -1240,6 +1240,9 @@ static void test_frames(void)
     CHECK(tiles_put(s, &tile, pixels));
     tiles_draw(s, client, client, &fb);
     CHECK(screen[0] == 0xffee33);
+    tiles_preview(s, rect_make(-12, -36, 136, 132), rect_make(3, 0, 50, 66), &fb);
+    CHECK(screen[59 * 68 + 3] == 0xffee33 && screen[60 * 68 + 3] == 0xabcdef);
+    CHECK(screen[60 * 68 + 2] == 0xabcdef && screen[0] == 0xffee33);
     tiles_cancel(s);
     CHECK(tiles_bytes(s) < 1024);
     CHECK(tiles_put(s, &tile, pixels));
@@ -1252,6 +1255,9 @@ static void test_frames(void)
     tiles_draw(s, client, client, &fb);
     CHECK(screen[61 * 68 + 62] == pixels[61 * 64 + 62]);
     CHECK(screen[62 * 68 + 62] == pixels[0] && screen[65 * 68 + 67] == pixels[23]);
+    tiles_preview(s, rect_make(2, 2, 34, 33), client, &fb);
+    CHECK(screen[33 * 68 + 33] == pixels[0] && screen[34 * 68 + 35] == pixels[16]);
+    CHECK(screen[3 * 68 + 4] == pixels[2 * 64 + 4]);
     tile.x++;
     CHECK(!tiles_put(s, &tile, pixels));
     size_t raw_size = tiles_bytes(s);

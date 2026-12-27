@@ -10,6 +10,8 @@ void wm_invalidate_rect(rect_t r);
 void wm_move(window_t *win, int x, int y);
 rect_t wm_solid_content(window_t *win);
 void wm_forget_window(window_t *win);
+bool wm_resize_preview(const window_t *win);
+bool wm_tiled_client(const window_t *win);
 rect_t wm_close_button_rect(const window_t *win);
 rect_t wm_maximize_button_rect(const window_t *win);
 rect_t wm_minimize_button_rect(const window_t *win);

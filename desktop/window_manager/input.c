@@ -44,6 +44,11 @@ bool wm_pointer_captured(void)
     return dragging || resizing;
 }
 
+bool wm_resize_preview(const window_t *win)
+{
+    return win == resizing && wm_tiled_client(win);
+}
+
 void wm_flush_drag(void)
 {
     if (!pending_drag)
@@ -68,7 +73,7 @@ void wm_flush_drag(void)
         if (w != old.w)
             wm_expose(rect_make(old.x + w - 2, old.y, 2, 2));
         wm_invalidate(resizing);
-        if (resizing->cls->on_resize)
+        if (!wm_resize_preview(resizing) && resizing->cls->on_resize)
             resizing->cls->on_resize(resizing, wm_client_rect(resizing));
         return;
     }
@@ -92,7 +97,13 @@ bool wm_handle_mouse(const mouse_event_t *ev)
         }
         if (ev->released & MOUSE_LEFT) {
             wm_flush_drag();
+            window_t *finish = resizing;
             dragging = resizing = NULL;
+            if (finish && wm_tiled_client(finish) && finish->cls->on_resize &&
+                (finish->frame.w != resize_start_w || finish->frame.h != resize_start_h)) {
+                finish->cls->on_resize(finish, wm_client_rect(finish));
+                wm_invalidate(finish);
+            }
         }
         return true;
     }

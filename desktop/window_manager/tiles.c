@@ -290,6 +290,57 @@ unsigned tiles_commit(tile_surface_t *s, rect_t client, void (*damage)(rect_t))
     return changed;
 }
 
+/* Project source tile edges with ceiling division. Sample each published
+ * tile in order, so even RLE previews need no second window-sized texture. */
+void tiles_preview(const tile_surface_t *s, rect_t client, rect_t clip, const fb_info_t *fb)
+{
+    rect_t area = rect_intersect(client, clip);
+    if (rect_empty(area))
+        return;
+    for (unsigned ty = 0; ty < s->rows; ty++)
+        for (unsigned tx = 0; tx < s->cols; tx++) {
+            rect_t b = bounds(s, tx, ty);
+            int x0 = client.x + (b.x * client.w + s->width - 1) / s->width;
+            int y0 = client.y + (b.y * client.h + s->height - 1) / s->height;
+            int x1 = client.x + ((b.x + b.w) * client.w + s->width - 1) / s->width;
+            int y1 = client.y + ((b.y + b.h) * client.h + s->height - 1) / s->height;
+            rect_t r = rect_intersect(area, rect_make(x0, y0, x1 - x0, y1 - y0));
+            if (rect_empty(r))
+                continue;
+            image_t *img = s->slots[ty * s->cols + tx].front;
+            unsigned end = 0, index = 0;
+            uint32_t color = img ? img->data[0] : 0;
+            int last = -1;
+            for (int y = r.y; y < r.y + r.h; y++) {
+                uint32_t *dst = fb->back + y * fb->width + r.x;
+                int sy = (y - client.y) * s->height / client.h - b.y;
+                if (sy == last) {
+                    memcpy(dst, dst - fb->width, r.w * sizeof(*dst));
+                    continue;
+                }
+                last = sy;
+                if (!img || img->words == 1) {
+                    for (int x = 0; x < r.w; x++)
+                        dst[x] = color;
+                    continue;
+                }
+                unsigned u = (r.x - client.x) * s->width;
+                for (int x = 0; x < r.w; x++, u += s->width) {
+                    unsigned at = sy * b.w + u / client.w - b.x;
+                    if (img->words == (unsigned)(b.w * b.h))
+                        color = img->data[at];
+                    else
+                        while (at >= end) {
+                            unsigned run = img->data[index++];
+                            color = run & 0xffffff;
+                            end += (run >> 24) + 1;
+                        }
+                    dst[x] = color;
+                }
+            }
+        }
+}
+
 void tiles_draw(const tile_surface_t *s, rect_t client, rect_t clip, const fb_info_t *fb)
 {
     rect_t area = rect_intersect(client, clip);

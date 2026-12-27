@@ -24,7 +24,7 @@ typedef struct {
     uint32_t pixel_width, pixel_height;
     tile_surface_t *surface, *previous;
     uint32_t surface_width, surface_height;
-    bool surface_updating, frame_requested;
+    bool surface_updating, frame_requested, preview;
     uint32_t paint_start;
     uint32_t timer_interval;
     unsigned hover_height;
@@ -178,6 +178,12 @@ static void user_draw(window_t *window, rect_t area)
     gui_client_t *client = window->priv;
     if (client->surface) {
         rect_t clip = gfx_clip_current();
+        if (wm_resize_preview(window) || client->preview) {
+            tiles_preview(client->previous ? client->previous : client->surface,
+                          area, clip, gfx_info());
+            gfx_mark_dirty(clip.x, clip.y, clip.w, clip.h);
+            return;
+        }
         if (client->previous || area.w > (int)client->surface_width ||
             area.h > (int)client->surface_height)
             gfx_fill_rect(area.x, area.y, area.w, area.h, COLOR_WINDOW_BG);
@@ -251,6 +257,9 @@ static bool user_mouse(window_t *window, const mouse_event_t *mouse, int x, int 
 
 static void user_resize(window_t *window, rect_t area)
 {
+    gui_client_t *client = window->priv;
+    client->preview = client->surface && ((unsigned)area.w != client->surface_width ||
+                                        (unsigned)area.h != client->surface_height);
     enqueue(window->priv, (ciel_gui_event_t){
         .type = CIEL_GUI_RESIZE, .x = area.w / FONT_W,
         .y = area.h / FONT_H,
@@ -295,12 +304,17 @@ static const app_class_t user_class = {
     .on_resize = user_resize, .on_close = user_close, .on_tick = user_tick,
 };
 
+bool wm_tiled_client(const window_t *win)
+{
+    return win->cls == &user_class && ((const gui_client_t *)win->priv)->surface;
+}
+
 rect_t wm_solid_content(window_t *win)
 {
     if (win->cls != &user_class)
         return (rect_t){0};
     const gui_client_t *client = win->priv;
-    if (!client->surface || client->previous)
+    if (!client->surface || client->previous || client->preview)
         return (rect_t){0};
     rect_t area = wm_client_rect(win);
     rect_t solid = tiles_solid_area(client->surface);
@@ -528,8 +542,9 @@ int desktop_user_window_size(uint32_t pid, int handle,
     if (!size || handle != 1 || !client || !client->window)
         return -1;
     rect_t area = wm_client_rect(client->window);
-    size->width = area.w;
-    size->height = area.h;
+    bool preview = client->surface && wm_resize_preview(client->window);
+    size->width = preview ? client->surface_width : (unsigned)area.w;
+    size->height = preview ? client->surface_height : (unsigned)area.h;
     return 0;
 }
 
@@ -594,7 +609,10 @@ int desktop_user_window_resize(uint32_t pid, int handle, unsigned width, unsigne
 static void publish(gui_client_t *client)
 {
     window_t *w = client->window;
-    bool full = w->awaiting_frame || client->previous;
+    rect_t area = wm_client_rect(w);
+    bool full = w->awaiting_frame || client->previous || client->preview;
+    if (client->surface_width == (unsigned)area.w && client->surface_height == (unsigned)area.h)
+        client->preview = false;
     frame_stats.changed += tiles_commit(client->surface, wm_client_rect(w),
                                         full || w->minimized ? NULL : wm_expose);
     frame_stats.commits++;
