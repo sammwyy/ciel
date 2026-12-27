@@ -7,7 +7,7 @@ static const uint8_t slots[] = {1,3,5,7,9,14,16,18,20,22,24,28,30};
 
 /* UTF-8 cannot use fewer bytes than UTF-16 code units. A longer disk name
  * can still be addressed by its complete short alias, never a prefix. */
-static bool decode_name(const uint16_t *units, char *out)
+bool fs_utf16_name(const uint16_t *units, char *out)
 {
     unsigned used = 0;
     for (unsigned i = 0; i < FS_NAME_MAX && units[i]; i++) {
@@ -140,7 +140,7 @@ fs_result_t vfat_next(const fs_node_t *dir, fs_iter_t *it)
         short_name(n->alias, rec);
         if (valid && !expected && checksum(rec) == sum)
             n->long_slots = count;
-        if (!n->long_slots || !decode_name(units, n->name))
+        if (!n->long_slots || !fs_utf16_name(units, n->name))
             strlcpy(n->name, n->alias, sizeof(n->name));
         if (strchr(n->name, '/') || !*n->name || !strcmp(n->name, ".") || !strcmp(n->name, ".."))
             return FS_ERR_CORRUPT;

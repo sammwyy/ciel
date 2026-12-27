@@ -22,7 +22,7 @@ static bool valid_label(char *label)
     return true;
 }
 
-static const filesystem_t *const drivers[] = { &iso9660_fs, &fat_fs, &ext2_fs };
+static const filesystem_t *const drivers[] = { &iso9660_fs, &fat_fs, &ntfs_fs, &ext2_fs };
 fs_result_t storage_sync_all(void)
 {
     fs_node_t *config = fs_child(fs_root(), "config");

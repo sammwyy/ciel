@@ -1,5 +1,6 @@
 """Exercise disk reads in ring 3, using only freshly created test images."""
 import argparse
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 import shutil
@@ -99,6 +100,40 @@ def check_reads(iso, work):
         vm.stop()
         vm.cleanup()
     print("8 MiB: Q35 AHCI Live CD and FAT16: OK")
+
+
+def ntfs(iso, work):
+    if not all(shutil.which(tool) for tool in ("mkfs.ntfs", "ntfscp")):
+        print("NTFS test skipped: install ntfs-3g tools")
+        return
+    disk = work / "ntfs.img"
+    with disk.open("xb") as f:
+        f.truncate(32 << 20)
+    subprocess.run(["mkfs.ntfs", "-FQ", "-L", "SHARED", disk], check=True)
+    for name, content in (("Short.txt", "resident-payload"), ("Long.txt", "a" * 8192 + "run-list-end")):
+        src = work / name
+        src.write_text(content + "\n")
+        subprocess.run(["ntfscp", disk, src, "/" + name], check=True)
+    with disk.open("rb") as f:
+        before = hashlib.file_digest(f, "sha256").digest()
+    vm = Ciel(iso, mem=8, verbose=False)
+    try:
+        vm.start([disk])
+        vm.select_boot_mode("text")
+        assert vm.wait_for_serial("text console ready", 15)
+        assert "[disk] ntfs ata0" in vm.serial(), vm.serial()[-1400:]
+        assert "resident-payload" in vm.run_program("cat", args="/volumes/SHARED/short.txt")
+        assert "run-list-end" in vm.run_program("cat", args="/volumes/SHARED/Long.txt")
+        start = start_manager(vm, "diskman rw ata0")
+        assert vm.wait_for_serial("ring 3 exit status 1", 5, start)
+        vm.line("shutdown")
+        assert vm.proc.wait(timeout=15) == 0
+    finally:
+        vm.stop()
+        vm.cleanup()
+    with disk.open("rb") as f:
+        assert before == hashlib.file_digest(f, "sha256").digest()
+    print("8 MiB: NTFS resident and allocated data, rejected writes and unchanged image: OK")
 
 
 def removable(iso, work):
@@ -262,6 +297,7 @@ if __name__ == "__main__":
         check_launcher(args.production, Path(tmp))
         check_reads(args.iso, Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:
+        ntfs(args.iso, Path(tmp))
         removable(args.iso, Path(tmp))
         check_root(Path(tmp), Path(args.production).parent)
         check_profile(Path(tmp), Path(args.iso).parent)
