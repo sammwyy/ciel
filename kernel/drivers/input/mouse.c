@@ -26,6 +26,7 @@ static int     packet_index;
 static int     packet_size = 3;
 static bool    has_wheel;
 static int     cursor_x, cursor_y;
+static int     reported_x, reported_y;
 static unsigned speed = 2;
 static int remainder_x, remainder_y;
 static int     bound_w = 1024, bound_h = 768;
@@ -223,6 +224,8 @@ static bool mouse_setup(void)
         klog("[mous] wheel extension enabled\n");
     }
 
+    /* The wheel handshake leaves a real PS/2 mouse at just 80 Hz. */
+    mouse_set_rate(200);
     if (!mouse_command(0xF4)) { /* enable data reporting */
         klog("[mous] device did not acknowledge 'enable reporting'\n");
         return false;
@@ -237,8 +240,8 @@ static void mouse_init(void)
     packet_size     = 3;
     has_wheel       = false;
     buttons         = 0;
-    cursor_x        = bound_w / 2;
-    cursor_y        = bound_h / 2;
+    reported_x = cursor_x = bound_w / 2;
+    reported_y = cursor_y = bound_h / 2;
 
     /* The 8042 delivers command responses through the same output buffer the
      * keyboard uses, so the keyboard interrupt handler must not be allowed to
@@ -266,10 +269,12 @@ bool mouse_present(void)
 
 void mouse_set_bounds(int width, int height)
 {
+    bool saved = irq_save();
     bound_w  = width;
     bound_h  = height;
-    cursor_x = CLAMP(cursor_x, 0, bound_w - 1);
-    cursor_y = CLAMP(cursor_y, 0, bound_h - 1);
+    reported_x = cursor_x = CLAMP(cursor_x, 0, bound_w - 1);
+    reported_y = cursor_y = CLAMP(cursor_y, 0, bound_h - 1);
+    irq_restore(saved);
 }
 
 bool mouse_poll(mouse_event_t *out)
@@ -279,6 +284,8 @@ bool mouse_poll(mouse_event_t *out)
     if (q_tail != q_head) {
         *out   = queue[q_tail];
         q_tail = (q_tail + 1) % QUEUE_SIZE;
+        reported_x = out->x;
+        reported_y = out->y;
         got    = true;
     }
     irq_restore(saved);
@@ -287,10 +294,9 @@ bool mouse_poll(mouse_event_t *out)
 
 void mouse_get_position(int *x, int *y)
 {
-    bool saved = irq_save();
-    *x         = cursor_x;
-    *y         = cursor_y;
-    irq_restore(saved);
+    /* An interrupt during composition belongs to the next window move. */
+    *x = reported_x;
+    *y = reported_y;
 }
 
 uint8_t mouse_buttons(void)
