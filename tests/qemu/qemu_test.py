@@ -245,6 +245,36 @@ def main():
     finally:
         vm.stop()
         vm.cleanup()
+    if args.probes:
+        documents(args.iso, args.mem)
+
+
+def documents(iso, mem):
+    vm = Ciel(iso, mem=mem, verbose=False)
+    try:
+        vm.start()
+        assert vm.wait_for_serial("desktop starting")
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("opened window")
+        vm.run_program("documents", args="create")
+        for name in ("edit", "view"):
+            start = len(vm.serial())
+            vm.line(f"edit /tmp/{name}.txt")
+            assert vm.wait_for_serial("Text Editor", start=start), vm.serial()[start:]
+            if name == "view":
+                vm.key("pgdn")
+            vm.key("x")
+            vm.key("ctrl", "z")
+            vm.key("ctrl", "y")
+            vm.key("ctrl", "s")
+            time.sleep(0.5)  # Allow the editor to consume the queued keys before WM close.
+            vm.key("alt", "f4")
+            assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
+        vm.run_program("documents")
+        print(f"{mem} MiB editor undo/redo, full save and large read-only file: OK")
+    finally:
+        vm.stop()
+        vm.cleanup()
 
 
 if __name__ == "__main__":

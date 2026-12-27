@@ -32,6 +32,7 @@ struct filesystem {
     fs_result_t (*truncate)(fs_node_t *, uint64_t);
     fs_result_t (*remove)(fs_node_t *);
     fs_result_t (*rename)(fs_node_t *, fs_node_t *, const char *);
+    fs_result_t (*swap_contents)(fs_node_t *, fs_node_t *);
     fs_result_t (*sync)(mount_t *);
     bool fold_case;
 };

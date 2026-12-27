@@ -41,6 +41,11 @@ void sys_exit(regs_t *frame)
     arch_leave_user((int)frame->ebx);
 }
 
+void sys_arena(regs_t *frame)
+{
+    frame->eax = process_arena(frame->ebx);
+}
+
 void sys_getpid(regs_t *frame)
 {
     frame->eax = process_current_pid();

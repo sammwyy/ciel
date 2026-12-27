@@ -646,9 +646,40 @@ static fs_result_t rename_ext(fs_node_t *node, fs_node_t *dir, const char *name)
     return FS_OK;
 }
 
+/* The new data is already durable. Publish its block map without changing
+ * the destination's identity or permissions. Keep the dirty flag until
+ * both inodes and the temporary file removal have been flushed. */
+static fs_result_t swap_contents(fs_node_t *dest, fs_node_t *staged)
+{
+    mount_t *m = dest->vnode.mount;
+    inode_t a, b;
+    TRY(read_inode(m, dest->vnode.id, &a));
+    TRY(read_inode(m, staged->vnode.id, &b));
+    if (a.links != 1 || b.links != 1 || a.acl || b.acl)
+        return FS_ERR_UNSUPPORTED;
+    inode_t old = a;
+    memcpy(a.ptr, b.ptr, sizeof(a.ptr));
+    a.sectors = b.sectors;
+    set_size(&a, staged->size);
+    a.generation = fs_generation() + 1;
+    memcpy(b.ptr, old.ptr, sizeof(b.ptr));
+    b.sectors = old.sectors;
+    set_size(&b, dest->size);
+    TRY(save(m, dest->vnode.id, &a));
+    TRY(save(m, staged->vnode.id, &b));
+    if (!block_flush(m->device)) {
+        m->failed = true;
+        return FS_ERR_IO;
+    }
+    uint64_t size = dest->size;
+    dest->size = staged->size;
+    staged->size = size;
+    return FS_OK;
+}
+
 const filesystem_t ext2_fs = {
     .name = "ext2", .mount = mount_ext, .unmount = unmount_ext, .sync = sync_ext,
     .next = next_ext, .transfer = ext_transfer, .truncate = resize,
     .create = create_ext, .remove = remove_ext, .rename = rename_ext,
-    .link = link_ext,
+    .link = link_ext, .swap_contents = swap_contents,
 };

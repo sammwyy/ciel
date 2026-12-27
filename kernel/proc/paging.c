@@ -1,6 +1,33 @@
 #include "internal.h"
 #include <ciel/mm/memory.h>
 
+/* Grow into unused space at the end of the executable region, never into
+ * a mapped segment, a nonresident text page or the library allocator. */
+uintptr_t process_arena(unsigned bytes)
+{
+    const uintptr_t base = USER_BASE + 0x100000u - CIEL_ARENA_MAX;
+    process_t *p = proc_current;
+    if (bytes > CIEL_ARENA_MAX)
+        return 0;
+    unsigned target = ALIGN_UP(bytes, PAGE_SIZE);
+    unsigned old = p->arena_bytes;
+    while (p->arena_bytes < target) {
+        uintptr_t page = base + p->arena_bytes;
+        if ((p->code.file && page < p->code.address + p->code.memsz &&
+             page + PAGE_SIZE > p->code.address) || !user_space_map(&p->space, page)) {
+            target = old;
+            bytes = 0;
+            break;
+        }
+        p->arena_bytes += PAGE_SIZE;
+    }
+    while (p->arena_bytes > target) {
+        p->arena_bytes -= PAGE_SIZE;
+        user_space_unmap(&p->space, base + p->arena_bytes);
+    }
+    return bytes ? base : 0;
+}
+
 bool process_stack_fault(uintptr_t address, uintptr_t sp)
 {
     return proc_current && address >= USER_STACK_LOW && address < USER_STACK_TOP &&

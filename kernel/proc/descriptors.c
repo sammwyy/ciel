@@ -193,6 +193,14 @@ int process_file_transfer(const char *source, const char *destination,
     return fs_public_error(result);
 }
 
+int process_replace(const char *path, int expected, const void *data, unsigned size)
+{
+    file_t *file = proc_descriptor(expected);
+    if (expected != -1 && (!file || !file->node || file->directory))
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    return fs_public_error(fs_replace(path, file, data, size));
+}
+
 int process_file_close(int fd)
 {
     file_t *file = proc_descriptor(fd);

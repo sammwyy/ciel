@@ -119,6 +119,7 @@ int file_read(file_t *file, void *data, size_t size);
 int file_write(file_t *file, const void *data, size_t size);
 int64_t file_seek(file_t *file, uint64_t offset);
 fs_result_t file_opendir(fs_node_t *node, file_t **out);
+fs_result_t fs_replace(const char *path, file_t *expected, const void *data, size_t size);
 
 /* Millisecond clock used for modification times; supplied by the kernel
  * (arch timer) and by the host test harness. */

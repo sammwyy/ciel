@@ -92,6 +92,19 @@ void sys_stat(regs_t *frame)
     frame->eax = (uint32_t)stat_user_path(frame);
 }
 
+void sys_replace(regs_t *frame)
+{
+    char name[FS_PATH_MAX], path[FS_PATH_MAX];
+    if (!copy_string(frame->ebx, name, sizeof(name)) || !*name ||
+        !process_location(CIEL_PATH_CWD, name, path) ||
+        frame->esi > CIEL_ARENA_MAX ||
+        (frame->esi && !process_user_buffer(frame->edx, frame->esi, false))) {
+        frame->eax = CIEL_ERR_INVALID;
+        return;
+    }
+    frame->eax = process_replace(path, frame->ecx, (const void *)frame->edx, frame->esi);
+}
+
 void sys_file_transfer(regs_t *frame)
 {
     char source[FS_PATH_MAX], destination[FS_PATH_MAX];

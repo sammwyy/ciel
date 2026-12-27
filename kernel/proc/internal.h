@@ -14,6 +14,7 @@
 
 typedef struct {
     user_space_t space;
+    unsigned arena_bytes;
     elf_backing_t code;
     file_t *files[CIEL_FDS], *control;
     channel_t *blocked_channel;

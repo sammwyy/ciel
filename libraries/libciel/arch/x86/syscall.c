@@ -1,5 +1,6 @@
 #include <ciel/api.h>
 #include <ciel/syscall.h>
+#include <stddef.h>
 #include "invoke.h"
 
 static unsigned path_length(const char *path)
@@ -37,6 +38,17 @@ int ciel_app_launch(const char *id, const char *argument)
 int ciel_command_resolve(const char *command, char *out, unsigned capacity)
 {
     return ciel_path(CIEL_COMMAND_PATH, command, out, capacity);
+}
+
+void *ciel_resize_arena(unsigned bytes)
+{
+    int result = invoke(CIEL_SYS_ARENA, bytes, 0, 0);
+    return result > 0 ? (void *)result : NULL;
+}
+
+int ciel_replace_file(const char *path, int expected, const void *data, unsigned size)
+{
+    return invoke4(CIEL_SYS_REPLACE, (unsigned)path, expected, (unsigned)data, size);
 }
 
 int ciel_open(const char *path)

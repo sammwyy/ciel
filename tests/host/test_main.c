@@ -899,6 +899,30 @@ static void test_realtek(void)
     CHECK(!rtl_transmit(tx, &pos, data, output, 60) && data[0] == 0xaf);
 }
 
+static void test_replace(void)
+{
+    SUITE("conditional document replacement");
+    fs_init();
+    fs_seal();
+    const char *path = "/tmp/document";
+    CHECK(fs_replace(path, NULL, "original", 8) == FS_OK);
+    fs_node_t *node;
+    file_t *a, *b;
+    CHECK(!fs_resolve(fs_root(), path, &node));
+    CHECK(!file_open(node, 0, &a) && !file_open(node, 0, &b));
+    CHECK(fs_replace(path, a, "short", 5) == FS_OK);
+    CHECK(fs_replace(path, b, "stale", 5) == FS_ERR_BUSY);
+    CHECK(fs_replace(path, NULL, "", 0) == FS_ERR_EXIST);
+    CHECK(fs_size(node) == 5 && !memcmp(fs_data(node), "short", 5));
+    CHECK(!fs_remove(fs_root(), path, false));
+    CHECK(!fs_replace(path, NULL, "new", 3));
+    CHECK(fs_replace(path, a, "wrong", 5) == FS_ERR_BUSY);
+    CHECK(fs_replace("/system/new", NULL, "", 0) == FS_ERR_ROFS);
+    file_close(a);
+    file_close(b);
+    fs_shutdown();
+}
+
 int main(void)
 {
     printf("Ciel host unit tests\n\n");
@@ -906,6 +930,7 @@ int main(void)
     test_paths();
     test_fs_basics();
     test_fs_mutation();
+    test_replace();
     test_volumes();
     test_lazy_io();
     test_tar_memory();

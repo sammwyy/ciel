@@ -1,0 +1,69 @@
+#include "internal.h"
+#include <ciel/lib/printf.h>
+
+/* One BSP operation: no userspace window between validation and publication.
+ * Never overwrite an unrelated file, including a pre-existing staging name. */
+fs_result_t fs_replace(const char *path, file_t *expected, const void *data, size_t size)
+{
+    fs_node_t *dir, *dest = NULL, *stage;
+    char name[FS_NAME_MAX];
+    fs_result_t r = fs_resolve_parent(fs_root(), path, &dir, name, sizeof(name));
+    if (r || (r = vfs_validate_name(name)))
+        return r;
+    r = fs_lookup(dir, name, &dest);
+    if (r && r != FS_ERR_NOENT)
+        return r;
+    if (expected) {
+        if (r || expected->node != dest || expected->revision != dest->revision)
+            return FS_ERR_BUSY;
+        if (dest->type != FS_FILE)
+            return FS_ERR_ISDIR;
+        if (!fs_writable(dest))
+            return FS_ERR_ROFS;
+    } else if (!r)
+        return FS_ERR_EXIST;
+    if (!fs_writable(dir))
+        return FS_ERR_ROFS;
+    mount_t *m = dir->vnode.mount;
+    if (dest && m && !m->fs->swap_contents)
+        return FS_ERR_UNSUPPORTED;
+    if (!m && dest) {
+        /* RAMFS reserves any growth before touching the original bytes. */
+        r = fs_write(dest, data, size);
+    } else {
+        char tmp[32];
+        unsigned seed = fs_generation();
+        r = FS_ERR_EXIST;
+        for (unsigned i = 0; i < 32 && r == FS_ERR_EXIST; i++) {
+            ksnprintf(tmp, sizeof(tmp), ".save-%08x", seed + i);
+            if (strcmp(tmp, name))
+                r = fs_create(dir, tmp, &stage);
+        }
+        if (r)
+            return r;
+        r = fs_write_at(stage, 0, data, size);
+        if (!r)
+            r = storage_sync(m);
+        if (!r && dest) {
+            r = m->fs->swap_contents(dest, stage);
+            if (!r)
+                vfs_modified(dest);
+        } else if (!r) {
+            r = fs_rename(stage, name);
+            if (!r)
+                return storage_sync(m);
+        }
+        /* A failed metadata commit needs recovery, not another mutation. */
+        if (!m || !m->failed) {
+            fs_result_t cleanup = fs_remove_node(stage, false);
+            fs_result_t sync = storage_sync(m);
+            if (!r)
+                r = cleanup ? cleanup : sync;
+        }
+    }
+    if (!r && expected) {
+        expected->revision = dest->revision;
+        expected->cursor = (fs_cursor_t){0};
+    }
+    return r;
+}

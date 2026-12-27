@@ -9,6 +9,10 @@
 #include <ciel/syscall.h>
 
 const char *ciel_strerror(int error);
+/* One page-backed arena per process. Failed growth keeps the old contents. */
+void *ciel_resize_arena(unsigned bytes);
+/* expected = open descriptor for the loaded version, or -1 for create only. */
+int ciel_replace_file(const char *path, int expected, const void *data, unsigned size);
 int ciel_open(const char *path);
 int ciel_open_flags(const char *path, unsigned flags);
 int ciel_mkdir(const char *path);

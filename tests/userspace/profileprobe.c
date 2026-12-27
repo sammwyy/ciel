@@ -6,9 +6,17 @@ static int check(const char *path, int init)
     int fd = ciel_open_flags(path, init ? CIEL_O_RDWR | CIEL_O_CREAT : CIEL_O_RDONLY);
     if (fd < 0)
         return 1;
-    if (init && (ciel_write(fd, "first", 5) != 5 || ciel_seek(fd, 0) ||
-                 ciel_write(fd, "saved", 5) != 5))
-        return 2;
+    if (init) {
+        char *page = ciel_resize_arena(8192);
+        if (!page)
+            return 2;
+        memset(page, 'a', 8192);
+        if (ciel_replace_file(path, fd, page, 8192) ||
+            ciel_replace_file(path, -1, "wrong", 5) != CIEL_ERR_EXISTS ||
+            ciel_replace_file(path, fd, "saved", 5))
+            return 2;
+        ciel_resize_arena(0);
+    }
     char data[5];
     int ok = !ciel_seek(fd, 0) && ciel_read(fd, data, sizeof(data)) == 5 &&
              !memcmp(data, "saved", 5);
