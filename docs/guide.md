@@ -276,9 +276,11 @@ Requests use `curl/<version> (Ciel)`, `wget/<version> (Ciel)` or
 `httpget/<version> (Ciel)`, with Ciel's version, including on redirects.
 One IPv4 stream can run at once. HTTPS uses TLS 1.2 with the bundled
 Mozilla roots. It verifies a DNS hostname, certificate chain and validity
-dates. Use a UTC hardware clock and a CPU with RDRAND (`-cpu max` in QEMU).
+dates. Use a UTC hardware clock and either a CPU with RDRAND or a trusted
+VirtIO entropy device (`-device virtio-rng-pci,disable-modern=on` in QEMU,
+included in `make run`).
 Numeric HTTPS URLs, TLS 1.3-only sites and redirects from HTTPS to HTTP
-are not supported. Plain HTTP remains available without RDRAND.
+are not supported. Plain HTTP remains available without either entropy source.
 
 For a private server, supply one trusted PEM CA with `curl --cacert FILE`
 or `wget --ca-certificate FILE`. Obtain that file through a trusted channel.

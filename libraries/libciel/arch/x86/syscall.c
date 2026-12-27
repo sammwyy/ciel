@@ -195,6 +195,11 @@ int ciel_stat(const char *path, ciel_dirent_t *entry)
     return invoke(CIEL_SYS_STAT, (unsigned)path, length, (unsigned)entry);
 }
 
+int ciel_device_entropy(uint8_t seed[32])
+{
+    return invoke(CIEL_SYS_DEVICE_ENTROPY, (unsigned)seed, 0, 0);
+}
+
 int ciel_wall_time(uint64_t *unix_seconds)
 {
     return invoke(CIEL_SYS_WALL_TIME, (unsigned)unix_seconds, 0, 0);

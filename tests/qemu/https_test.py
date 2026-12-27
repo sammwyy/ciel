@@ -28,7 +28,7 @@ def certificates(root):
     return ctx
 
 
-def run(iso, root):
+def run(iso, root, *, cpu, rng=False):
     requests = []
     context = certificates(root)
 
@@ -65,13 +65,24 @@ def run(iso, root):
             (line, vm.serial()[start:])
 
     try:
-        vm.start(extra=["-cpu", "max", "-netdev", "user,id=lan", "-device", "e1000,netdev=lan"])
+        devices = ["-cpu", cpu, "-netdev", "user,id=lan", "-device", "e1000,netdev=lan"]
+        if rng:
+            devices += ["-device", "virtio-rng-pci,disable-modern=on"]
+        vm.start(extra=devices)
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("text console ready"), vm.serial()
         origin = f"http://10.0.2.2:{plain.server_port}"
         route = f"--resolve files.test:{port}:10.0.2.2"
         url = f"https://files.test:{port}/data"
         command(f"wget -qO /tmp/ca {origin}/ca")
+        if cpu == "pentium" and not rng:
+            start = len(vm.serial())
+            command(f"curl --cacert /tmp/ca {route} -o /tmp/out {url}", 1)
+            assert "secure random source" in vm.serial()[start:] and not requests, vm.serial()[start:]
+            print("8 MiB Pentium: HTTPS fails closed without entropy: OK")
+            return
+        if rng:
+            assert "VirtIO entropy source ready" in vm.serial(), vm.serial()
         command(f"curl {route} -o /tmp/out {url}", 1)
         command(f"curl --cacert /tmp/ca {route} -o /tmp/out {url}".replace("files.test", "wrong.test"), 1)
         assert not requests
@@ -80,7 +91,7 @@ def run(iso, root):
         command(f"wget --ca-certificate /tmp/ca {route} -O /tmp/copy {origin}/upgrade")
         assert [agent.split('/')[0] for _, agent in requests] == ["curl", "wget"], requests
         vm.run_program("sessionprobe", args="https", status=66)
-        print("8 MiB TLS: trust, DNS identity, redirects and multi-record downloads: OK")
+        print(f"8 MiB {cpu} TLS: trust, DNS identity, redirects and multi-record downloads: OK")
     finally:
         vm.stop()
         vm.cleanup()
@@ -90,5 +101,6 @@ def run(iso, root):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as tmp:
-        run(sys.argv[1], Path(tmp))
+    for cpu, rng in (("max", False), ("pentium", False), ("pentium", True)):
+        with tempfile.TemporaryDirectory() as tmp:
+            run(sys.argv[1], Path(tmp), cpu=cpu, rng=rng)

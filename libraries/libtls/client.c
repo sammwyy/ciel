@@ -125,7 +125,7 @@ const char *ciel_tls_error(int status)
     case BAD_CA: return "Cannot read PEM trust anchor";
     case BAD_TIME: return "TLS requires a valid UTC clock";
     case BAD_NAME: return "TLS requires a DNS hostname";
-    case NO_ENTROPY: return "TLS needs a secure random source (RDRAND)";
+    case NO_ENTROPY: return "TLS needs a secure random source (VirtIO-RNG or RDRAND)";
     case BAD_CERT: return "TLS certificate verification failed";
     case HANDSHAKE: return "TLS handshake failed";
     default: return ciel_strerror(status);
@@ -184,6 +184,13 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
     br_ssl_engine_add_flags(engine, BR_OPT_NO_RENEGOTIATION);
     br_x509_minimal_set_time(&t->validator, 719528 + now / 86400, now % 86400);
     br_ssl_engine_set_buffer(engine, t->records, sizeof(t->records), 0);
+    /* BearSSL also attempts its hardware seeder on reset. Do not mark
+     * the DRBG seeded unless the device delivered all 32 bytes. */
+    uint8_t seed[32];
+    if (!ciel_device_entropy(seed)) {
+        br_ssl_engine_inject_entropy(engine, seed, sizeof(seed));
+        memset(seed, 0, sizeof(seed));
+    }
     if (!br_ssl_client_reset(&t->client, name, 0)) {
         int error = br_ssl_engine_last_error(engine);
         ciel_shared_unmap(t);

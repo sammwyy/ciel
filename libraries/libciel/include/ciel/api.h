@@ -99,6 +99,8 @@ int ciel_readdir_dated(int fd, ciel_dirent_t *entry, uint32_t *date);
 int ciel_stat(const char *path, ciel_dirent_t *entry);
 int ciel_sysinfo(ciel_system_info_t *info);
 int ciel_wall_time(uint64_t *unix_seconds);
+/* A fresh 32-byte device seed, CIEL_AGAIN if pending, or a negative error. */
+int ciel_device_entropy(uint8_t seed[32]);
 int ciel_ioctl(int fd, unsigned request, unsigned value);
 int ciel_file_size(int fd, uint64_t *size);
 int ciel_gui_open(const char *title, unsigned width, unsigned height);

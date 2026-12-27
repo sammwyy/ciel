@@ -14,6 +14,7 @@ ARCH_DRIVERS := \
     block/virtio_blk.c \
     bus/pci.c \
     char/serial.c \
+    char/virtio_rng.c \
     input/keyboard.c \
     input/mouse.c \
     net/e1000.c \

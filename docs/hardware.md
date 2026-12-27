@@ -41,7 +41,8 @@ the active accelerator.
 | SSE2 | Copy and fill 32-bit pixel rows at least 64 pixels wide | Scalar for short rows or when SIMD state is unavailable |
 | XSAVE + AVX2 | Check AVX, AVX2 and the CPUID.0D YMM layout, enable XCR0=7 and use 256-bit rows | FXSAVE or x87 on older processors; no AVX-512 state |
 | ERMS | Enhanced `REP MOVSB` / `STOSB` for kernel copies and fills of at least 128 bytes | Ordinary byte and word operations |
-| RDRAND | BearSSL checks CPUID and seeds the TLS client from hardware randomness | HTTPS fails closed if unavailable or unhealthy; HTTP does not require it |
+| RDRAND | BearSSL checks CPUID and seeds the TLS client from hardware randomness | HTTPS also accepts VirtIO entropy; without either source it fails closed |
+| VirtIO-RNG | Transitional PCI `1af4:1005`, one posted DMA buffer; `make run` attaches the device | Trusted hypervisor required. The HTTPS test covers Pentium without RDRAND |
 | RTC | UTC wall clock for X.509 validity checks | Invalid dates stop TLS; monotonic timers remain independent |
 | TSC | Measure loader, linker, page-in and optical read costs | Cycle timings report zero without TSC; the PIT still keeps time |
 | MSR + PAT | Enable write combining on eligible firmware framebuffer pages | Also needs SSE, SSE2 and memory for page tables; otherwise keep default caching |

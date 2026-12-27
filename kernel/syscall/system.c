@@ -2,9 +2,20 @@
 #include <arch/platform.h>
 #include <ciel/core/sysinfo.h>
 #include <ciel/device/driver.h>
+#include <ciel/device/entropy.h>
 #include <ciel/mm/memory.h>
 #include <ciel/mm/heap.h>
 #include <ciel/sched/runloop.h>
+
+void sys_device_entropy(regs_t *frame)
+{
+    uint8_t seed[32];
+    int result = device_entropy(seed);
+    if (!result && !copy_to_user(frame->ebx, seed, sizeof(seed)))
+        result = CIEL_ERR_INVALID;
+    memset(seed, 0, sizeof(seed));
+    frame->eax = result;
+}
 
 void sys_wall_time(regs_t *frame)
 {

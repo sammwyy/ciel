@@ -578,7 +578,8 @@ types) so a 64-bit port stays possible.
 - [x] Split local tools into CoreBox and network commands into netutils.
 - [x] Stream staged HTTP files with publication barriers and versioned User-Agent headers.
 - [x] Add a process-owned TCP stream, libcrypto, libtls and verified HTTPS downloads.
-- [ ] Support alternative entropy sources for pre-RDRAND CPUs, TLS 1.3 and IP SANs.
+- [x] Supply VirtIO entropy to TLS on pre-RDRAND CPUs.
+- [ ] Add TLS 1.3, IP SAN support and additional physical entropy sources.
 - [x] Use paged RAM files and offer a UUID-bound disposable EXT2 home for QEMU.
 - [x] Commands that reach into kernel internals (`crash`, network
       configuration, desktop control) become syscalls, device ioctls, or
