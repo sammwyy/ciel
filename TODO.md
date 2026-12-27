@@ -584,7 +584,8 @@ types) so a 64-bit port stays possible.
 - [x] Share RDSEED, RDRAND and VirtIO seeds between libcrypto and TLS.
 - [x] Add TLS 1.3, shared crypto/TLS, x86 crypto dispatch, KDFs and AEAD.
 - [x] Back getrandom and /dev/urandom with a kernel DRBG; add TPM 2.0 FIFO seeding and sealing.
-- [ ] Add IP SAN support, TPM CRB and encrypted TPM sessions.
+- [x] Support direct TPM CRB with a shared PC Client MMIO buffer.
+- [ ] Add IP SAN support, encrypted TPM sessions and PCR policies.
 - [x] Use paged RAM files and offer a UUID-bound disposable EXT2 home for QEMU.
 - [x] Commands that reach into kernel internals (`crash`, network
       configuration, desktop control) become syscalls, device ioctls, or

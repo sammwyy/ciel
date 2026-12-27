@@ -21,6 +21,6 @@ typedef struct {
  * checksum-valid MADT was found - the caller should then treat the
  * machine as single-CPU rather than guess. */
 bool acpi_find_madt(const boot_info_t *info, acpi_madt_info_t *out);
-bool acpi_tpm_fifo(const boot_info_t *info);
+unsigned acpi_tpm_method(const boot_info_t *info);
 
 #endif /* CIEL_ACPI_H */

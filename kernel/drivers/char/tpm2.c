@@ -1,4 +1,4 @@
-/* TPM 2.0 PC Client FIFO interface, locality zero. Only the BSP submits
+/* TPM 2.0 PC Client FIFO and CRB interfaces, locality zero. Only the BSP submits
  * commands; ring 3 cannot send raw requests or choose TPM handles. */
 #include <arch/platform.h>
 #include <ciel/core/digest.h>
@@ -11,7 +11,7 @@ enum { VALID = 0x80, READY = 0x40, START = 0x20, DATA = 0x10, EXPECT = 8 };
 enum { CREATE_PRIMARY = 0x131, CREATE = 0x153, LOAD = 0x157, UNSEAL = 0x15e,
        FLUSH = 0x165, GET_RANDOM = 0x17b };
 static volatile uint8_t *const regs = (volatile uint8_t *)0xfed40000u;
-static bool present;
+static bool present, crb;
 
 static unsigned word(const uint8_t *p) { return p[0] * 256u + p[1]; }
 static unsigned value(const uint8_t *p) { return word(p) << 16 | word(p+2); }
@@ -41,15 +41,71 @@ static unsigned burst(void)
 
 typedef struct { uint8_t bytes[1024]; } packet_t;
 
-static int submit(packet_t *packet, unsigned length, unsigned code)
+enum { LOC_CTRL = 8, INTF_ID = 0x30, CTRL_REQ = 0x40, CTRL_STS = 0x44,
+       CTRL_CANCEL = 0x48, CTRL_START = 0x4c, CMD_SIZE = 0x58, CMD_ADDR = 0x5c,
+       RSP_SIZE = 0x64, RSP_ADDR = 0x68, DATA_BUFFER = 0x80 };
+
+static volatile uint32_t *reg32(unsigned offset)
 {
-    if (!present)
-        return CIEL_ERR_UNSUPPORTED;
+    return (volatile uint32_t *)(regs + offset);
+}
+
+static bool crb_buffer(unsigned addr, unsigned size)
+{
+    return *reg32(addr + 4) == 0 && *reg32(addr) == 0xfed40000u + DATA_BUFFER &&
+           *reg32(size) >= sizeof(packet_t) && *reg32(size) <= 4096 - DATA_BUFFER;
+}
+
+static int crb_submit(packet_t *packet, unsigned length)
+{
+    *reg32(LOC_CTRL) = 1;
+    if (!wait_bits(ACCESS, 0x9e, 0x82))
+        return CIEL_ERR_BUSY;
+    int status = CIEL_ERR_IO;
+    if (*reg32(CTRL_START) & 1)
+        goto release;
+    *reg32(CTRL_REQ) = 1;
+    if (!wait_bits(CTRL_REQ, 1, 0) || (*reg32(CTRL_STS) & 3) ||
+        !crb_buffer(CMD_ADDR, CMD_SIZE) || !crb_buffer(RSP_ADDR, RSP_SIZE))
+        goto release;
+    for (unsigned i = 0; i < length; i++)
+        regs[DATA_BUFFER + i] = packet->bytes[i];
+    *reg32(CTRL_START) = 1;
+    if (!wait_bits(CTRL_START, 1, 0)) {
+        *reg32(CTRL_CANCEL) = 1;
+        bool stopped = wait_bits(CTRL_START, 1, 0);
+        *reg32(CTRL_CANCEL) = 0;
+        if (!stopped) {
+            present = false;
+            return CIEL_ERR_TIMEOUT;
+        }
+        goto clear;
+    }
+    if (*reg32(CTRL_STS) & 1)
+        goto clear;
+    for (unsigned i = 0; i < 10; i++)
+        packet->bytes[i] = regs[DATA_BUFFER + i];
+    unsigned size = value(packet->bytes + 2);
+    if (size >= 10 && size <= sizeof(*packet)) {
+        for (unsigned i = 10; i < size; i++)
+            packet->bytes[i] = regs[DATA_BUFFER + i];
+        status = size;
+    }
+clear:
+    /* The command and response share the window, including authorization. */
+    for (unsigned i = 0; i < sizeof(*packet); i++)
+        regs[DATA_BUFFER + i] = 0;
+    *reg32(CTRL_REQ) = 2;
+    if (!wait_bits(CTRL_REQ, 2, 0))
+        status = CIEL_ERR_IO;
+release:
+    *reg32(LOC_CTRL) = 2;
+    return status;
+}
+
+static int fifo_submit(packet_t *packet, unsigned length)
+{
     uint8_t *b = packet->bytes;
-    bool sessions = code != GET_RANDOM && code != FLUSH;
-    put16(b, sessions ? 0x8002 : 0x8001);
-    put32(b+2, length);
-    put32(b+6, code);
     regs[ACCESS] = 2;
     if (!wait_bits(ACCESS, 0xa0, 0xa0))
         return CIEL_ERR_BUSY;
@@ -84,18 +140,43 @@ static int submit(packet_t *packet, unsigned length, unsigned code)
     }
     if (!wait_bits(STATUS, VALID | DATA, VALID))
         goto done;
-    if (value(b+6))
-        status = code == UNSEAL ? CIEL_ERR_ACCESS : CIEL_ERR_IO;
-    else if (word(b) == (sessions ? 0x8002u : 0x8001u))
-        status = (int)size;
+    status = (int)size;
 done:
     regs[STATUS] = READY;
     regs[ACCESS] = 0x20;
     return status;
 }
 
-void tpm_init(void)
+static int submit(packet_t *packet, unsigned length, unsigned code)
 {
+    if (!present)
+        return CIEL_ERR_UNSUPPORTED;
+    if (length < 10 || length > sizeof(*packet))
+        return CIEL_ERR_INVALID;
+    uint8_t *b = packet->bytes;
+    unsigned tag = code == GET_RANDOM || code == FLUSH ? 0x8001 : 0x8002;
+    put16(b, tag);
+    put32(b+2, length);
+    put32(b+6, code);
+    int result = crb ? crb_submit(packet, length) : fifo_submit(packet, length);
+    if (result < 0)
+        return result;
+    if (value(b+6))
+        return code == UNSEAL ? CIEL_ERR_ACCESS : CIEL_ERR_IO;
+    return word(b) == tag ? result : CIEL_ERR_IO;
+}
+
+void tpm_init(unsigned method)
+{
+    if (method == 7) {
+        if ((*reg32(INTF_ID) & 15) == 1) {
+            present = crb = true;
+            klog("[tpm ] TPM 2.0 CRB available\n");
+        }
+        return;
+    }
+    if (method != 6)
+        return;
     if (regs[ID] == 0xff && regs[ID+1] == 0xff)
         return;
     present = true;

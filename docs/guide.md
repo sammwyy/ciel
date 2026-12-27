@@ -287,7 +287,7 @@ Requests use `curl/<version> (Ciel)`, `wget/<version> (Ciel)` or
 `httpget/<version> (Ciel)`, with Ciel's version, including on redirects.
 One IPv4 stream can run at once. HTTPS negotiates TLS 1.3 or TLS 1.2 with the bundled
 Mozilla roots. It verifies a DNS hostname, certificate chain and validity
-dates. Use a UTC hardware clock and RDSEED, RDRAND, a TPM 2.0 FIFO or a trusted
+dates. Use a UTC hardware clock and RDSEED, RDRAND, a FIFO or CRB TPM 2.0 or a trusted
 VirtIO entropy device (`-device virtio-rng-pci,disable-modern=on` in QEMU,
 included in `make run`).
 Numeric HTTPS URLs and redirects from HTTPS to HTTP are not supported.

@@ -130,14 +130,17 @@ static const acpi_sdt_header_t *lookup(const boot_info_t *info, const char *sign
     return find_table(root, wide, signature);
 }
 
-bool acpi_tpm_fifo(const boot_info_t *info)
+unsigned acpi_tpm_method(const boot_info_t *info)
 {
     const acpi_sdt_header_t *table = lookup(info, "TPM2");
     uint32_t method;
+    uint64_t control;
     if (!table || table->length < 52)
-        return false;
+        return 0;
+    memcpy(&control, (const uint8_t *)table + 40, sizeof(control));
     memcpy(&method, (const uint8_t *)table + 48, sizeof(method));
-    return method == 6; /* ACPI TPM2 memory-mapped FIFO, not CRB. */
+    /* Accept only the PC Client MMIO window, never arbitrary ACPI pointers. */
+    return method == 6 || (method == 7 && control == 0xfed40040u) ? method : 0;
 }
 
 bool acpi_find_madt(const boot_info_t *info, acpi_madt_info_t *out)

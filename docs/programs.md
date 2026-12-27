@@ -308,7 +308,7 @@ returns bytes, zero on authenticated EOF, or a negative error. Use
 `ciel_tls_error` for diagnostics and `ciel_tls_close` to release the mapping
 and transport. The TLS 1.3/1.2 client uses UTC from `ciel_wall_time(&unix_seconds)`
 and shares libcrypto's kernel generator (RDSEED, RDRAND, trusted VirtIO-RNG
-or TPM 2.0 FIFO). The minimal profile supports only TLS 1.2 via static BearSSL.
+or TPM 2.0 FIFO/CRB). The minimal profile supports only TLS 1.2 via static BearSSL.
 The client does not perform online revocation checks.
 
 To publish a new file only on success, open a fresh temporary name in the

@@ -54,7 +54,7 @@ inputs. At least one full sample is required. A block of identical 32-bit
 words is rejected. This catches stuck devices, not arbitrary bad generators;
 the CPU and hypervisor must be trustworthy.
 
-When neither fast source provides a seed, a compatible TPM 2.0 FIFO
+When neither fast source provides a seed, a compatible TPM 2.0 FIFO or CRB
 can supply it. The BSP keeps a SHA-256 HMAC_DRBG in RAM, initialized on
 first use. It requires a fresh seed before exceeding 64 KiB per seed.
 No generator state is written to disk. There is no time, PID or fixed

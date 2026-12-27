@@ -47,7 +47,7 @@ the active accelerator.
 | RDSEED | Preferred CPU seed source, CPUID leaf 7 subleaf 0 EBX bit 18 | Bounded retries on carry clear, then try a complete RDRAND sample |
 | RDRAND | CPU-generated random words, CPUID leaf 1 ECX bit 30 | Never executed if absent. Stuck output is rejected, including all ones after resume |
 | VirtIO-RNG | Transitional PCI `1af4:1005`, one posted DMA buffer; `make run` attaches the device | Trusted hypervisor required. Can seed a Pentium on its own; short completions accumulate |
-| TPM 2.0 | ACPI TPM2 start method 6, PC Client FIFO at `0xfed40000`, locality zero | Last-resort GetRandom and optional ECC storage parent. No CRB, TPM 1.2 or firmware provisioning |
+| TPM 2.0 | ACPI TPM2 methods 6 (FIFO) and 7 (direct CRB), PC Client locality zero at `0xfed40000` | GetRandom and optional ECC storage parent. CRB requires a shared command/response buffer at `0xfed40080` in the same 4 KiB window. No AML, TPM 1.2 or firmware provisioning |
 | RTC | UTC wall clock for X.509 validity checks | Invalid dates stop TLS; monotonic timers remain independent |
 | TSC | Measure loader, linker, page-in and optical read costs | Cycle timings report zero without TSC; the PIT still keeps time |
 | MSR + PAT | Enable write combining on eligible firmware framebuffer pages | Also needs SSE, SSE2 and memory for page tables; otherwise keep default caching |
@@ -67,7 +67,7 @@ not the physical host generator. `ciel_crypto_features()` exposes the
 user-space crypto fast paths, not the algorithms negotiated for TLS.
 The kernel uses integer-only SHA-256 and DRBG code on every CPU.
 `python3 tests/qemu/tpm_test.py build/ciel-test.iso` uses `swtpm` with
-`-device tpm-tis` and checks key protection and TPM-only entropy. This
+`-device tpm-tis` and `-device tpm-crb` and checks key protection and TPM-only entropy. This
 does not establish compatibility with a particular physical TPM.
 
 Up to three idle CPUs can help decode and scale independent tile rows and

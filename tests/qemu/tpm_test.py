@@ -9,7 +9,7 @@ import time
 from qemu_test import Ciel
 
 
-def test(iso, root):
+def test(iso, root, device, interface):
     ctrl = root / "ctrl"
     with subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={root}",
                            "--ctrl", f"type=unixio,path={ctrl}", "--terminate"]) as tpm:
@@ -21,12 +21,12 @@ def test(iso, root):
                 time.sleep(.02)
             vm.start(extra=["-cpu", "pentium", "-chardev", f"socket,id=ctl,path={ctrl}",
                             "-tpmdev", "emulator,id=tpm,chardev=ctl",
-                            "-device", "tpm-tis,tpmdev=tpm"])
+                            "-device", f"{device},tpmdev=tpm"])
             vm.select_boot_mode("text")
             assert vm.wait_for_serial("text console ready"), vm.serial()
-            assert "TPM 2.0 FIFO available" in vm.serial(), vm.serial()
+            assert f"TPM 2.0 {interface} available" in vm.serial(), vm.serial()
             vm.run_program("sharedcrypto", args="tpm")
-            print("8 MiB Pentium: TPM entropy, sealing, wrong authorization and modified blob: OK")
+            print(f"8 MiB Pentium: TPM {interface} entropy, sealing, wrong authorization and modified blob: OK")
         finally:
             if vm.proc and vm.proc.poll() is None:
                 vm.stop()
@@ -36,7 +36,8 @@ def test(iso, root):
 
 if __name__ == "__main__":
     if shutil.which("swtpm"):
-        with tempfile.TemporaryDirectory() as folder:
-            test(sys.argv[1], Path(folder))
+        for device, interface in (("tpm-tis", "FIFO"), ("tpm-crb", "CRB")):
+            with tempfile.TemporaryDirectory() as folder:
+                test(sys.argv[1], Path(folder), device, interface)
     else:
         print("TPM 2.0: skipped (install swtpm)")

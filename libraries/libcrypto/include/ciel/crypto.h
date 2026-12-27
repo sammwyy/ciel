@@ -6,7 +6,7 @@
 enum { CIEL_CRYPTO_AESNI = 1, CIEL_CRYPTO_PCLMUL = 2, CIEL_CRYPTO_SHANI = 4 };
 unsigned ciel_crypto_features(void);
 
-/* TPM2 FIFO with a trusted bus: use an independent random authorization,
+/* TPM2 FIFO or CRB with a trusted bus: use an independent random authorization,
  * not a password. Keep it separate from the opaque wrapped key. */
 int ciel_tpm_seal(const uint8_t auth[32], const uint8_t key[32], ciel_sealed_key_t *out);
 int ciel_tpm_unseal(const uint8_t auth[32], const ciel_sealed_key_t *blob, uint8_t out[32]);

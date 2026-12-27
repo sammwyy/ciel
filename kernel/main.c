@@ -259,8 +259,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     size_t cpus = smp_init(info);
     boot_note("CPUs online: %u", (uint32_t)cpus);
     timer_try_lapic();
-    if (acpi_tpm_fifo(info))
-        tpm_init();
+    tpm_init(acpi_tpm_method(info));
 
     driver_init_phase(INIT_INPUT);
     driver_init_phase(INIT_LEGACY);
