@@ -43,10 +43,16 @@ def changes(after, before):
 def drag(vm, symbols, repeats, full_hd):
     width, height = (1920, 1080) if full_hd else (800, 600)
     assert f"[gfx ] {width}x{height}x32 back buffer" in vm.serial(), vm.serial()
+    mx, my = width // 2, height // 2
 
     def move(x, y):
+        nonlocal mx, my
+        if vm.vga == "virtio":
+            mx = max(0, min(width - 1, mx + x))
+            my = max(0, min(height - 1, my + y))
+            x, y = round(mx * 32767 / (width - 1)), round(my * 32767 / (height - 1))
         vm.cmd("input-send-event", events=[
-            {"type": "rel", "data": {"axis": axis, "value": value}}
+            {"type": "abs" if vm.vga == "virtio" else "rel", "data": {"axis": axis, "value": value}}
             for axis, value in (("x", x), ("y", y))])
 
     def button(down):
@@ -183,7 +189,8 @@ def measure(vm, kernel, repeats, app, dragging, full_hd, playback, profile):
     if full_hd:
         vm.start(extra=("-device", "VGA,xres=1920,yres=1080,vgamem_mb=16"))
     else:
-        vm.start()
+        tablet = ("-device", "piix3-usb-uhci,id=host", "-device", "usb-tablet,bus=host.0")
+        vm.start(extra=tablet if vm.vga == "virtio" else ())
         vm.select_boot_mode("vbe800")
     assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
     time.sleep(1)

@@ -44,7 +44,14 @@ static bool endpoints(usb_device_t *d, uint8_t *config, unsigned total)
                 continue;
             if (p[5] == 3 && p[6] == 1 && (p[7] == 1 || p[7] == 2))
                 d->hid = p[7];
-            else if (storage || p[5] != 8 || p[6] != 6 || p[7] != 0x50)
+            else if (p[5] == 3 && !p[6] && !p[7]) {
+                /* Only QEMU's non-boot HID tablet has this known report layout. */
+                uint8_t desc[18] = {0};
+                if (!d->ops->control(d, (usb_setup_t){0x80, 6, 0x100, 0, 18}, desc) ||
+                    desc[8] != 0x27 || desc[9] != 0x06 || desc[10] != 1 || desc[11])
+                    continue;
+                d->hid = 3;
+            } else if (storage || p[5] != 8 || p[6] != 6 || p[7] != 0x50)
                 continue;
             selected = true;
             d->interface = p[2];
@@ -54,7 +61,7 @@ static bool endpoints(usb_device_t *d, uint8_t *config, unsigned total)
                 continue;
             unsigned n = p[4] | (p[5] << 8);
             if (!(p[2] & 15) || !n || n > (d->hid ? 64 : 1024) ||
-                (d->hid && (!p[6] || n < (d->hid == 1 ? 8 : 3))))
+                (d->hid && (!p[6] || n < (d->hid == 1 ? 8 : d->hid == 3 ? 6 : 3))))
                 return false;
             usb_endpoint_t *ep = in ? &d->in : &d->out;
             *ep = (usb_endpoint_t){p[2] & 15, 0, p[6], n};
@@ -91,7 +98,9 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
         klog("[usb ] configuration failed\n");
         return false;
     }
-    if (d->hid) {
+    if (d->hid == 3) {
+        klog("[%s] absolute tablet ready\n", ops->name);
+    } else if (d->hid) {
         if (!ops->control(d, (usb_setup_t){0x21, 11, 0, d->interface, 0}, NULL))
             return false;
         klog("[%s] boot %s ready\n", ops->name, d->hid == 1 ? "keyboard" : "mouse");
@@ -115,7 +124,10 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
 
 static void report(usb_device_t *d, const uint8_t *data, int n)
 {
-    if (d->hid == 2 && n >= 3) {
+    if (d->hid == 3 && n == 6) {
+        mouse_tablet_report(data[1] | data[2] << 8, data[3] | data[4] << 8,
+                            (int8_t)data[5], data[0]);
+    } else if (d->hid == 2 && n >= 3) {
         mouse_hid_report((int8_t)data[1], (int8_t)data[2], n > 3 ? (int8_t)data[3] : 0,
                          data[0]);
         if (!d->keys[0] && (data[1] || data[2])) {
@@ -157,6 +169,8 @@ void usb_poll(void)
         d->offline = true;
         if (d == storage)
             block_remove(&disk);
+        else if (d->hid == 3)
+            mouse_hid_report(0, 0, 0, 0);
         else
             report(d, data, 8);
         klog("[%s] %s device removed\n", d->ops->name, d->hid ? "HID" : "storage");

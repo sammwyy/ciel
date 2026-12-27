@@ -72,6 +72,7 @@ uint8_t keyboard_mods(void);
 
 bool mouse_present(void);
 void mouse_hid_report(int dx, int dy, int wheel, uint8_t buttons);
+void mouse_tablet_report(unsigned x, unsigned y, int wheel, uint8_t buttons);
 bool mouse_poll(mouse_event_t *out);
 void mouse_get_position(int *x, int *y);
 uint8_t mouse_buttons(void);

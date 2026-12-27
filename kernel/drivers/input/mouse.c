@@ -153,18 +153,11 @@ void mouse_set_speed(unsigned value)
     irq_restore(saved);
 }
 
-static void motion(int dx, int dy, int wheel)
+static void position(int x, int y, int wheel)
 {
     int old_x = cursor_x, old_y = cursor_y;
-    /* Retain subpixel motion at half speed for precise positioning. */
-    remainder_x += dx * (int)speed;
-    remainder_y += dy * (int)speed;
-    cursor_x += remainder_x / 2;
-    cursor_y += remainder_y / 2;
-    remainder_x %= 2;
-    remainder_y %= 2;
-    cursor_x = CLAMP(cursor_x, 0, bound_w - 1);
-    cursor_y = CLAMP(cursor_y, 0, bound_h - 1);
+    cursor_x = CLAMP(x, 0, bound_w - 1);
+    cursor_y = CLAMP(y, 0, bound_h - 1);
 
     uint8_t new_buttons = ps2_buttons | usb_buttons;
     mouse_event_t ev    = {
@@ -182,6 +175,29 @@ static void motion(int dx, int dy, int wheel)
 
     if (ev.moved || ev.pressed || ev.released || ev.wheel)
         push_event(&ev);
+}
+
+static void motion(int dx, int dy, int wheel)
+{
+    /* Retain subpixel motion at half speed for precise positioning. */
+    remainder_x += dx * (int)speed;
+    remainder_y += dy * (int)speed;
+    position(cursor_x + remainder_x / 2, cursor_y + remainder_y / 2, wheel);
+    remainder_x %= 2;
+    remainder_y %= 2;
+}
+
+void mouse_tablet_report(unsigned x, unsigned y, int wheel, uint8_t state)
+{
+    if (x > 32767 || y > 32767)
+        return;
+    bool saved = irq_save();
+    present = true;
+    usb_buttons = state & 7;
+    /* Absolute coordinates already incorporate the host's pointer speed. */
+    position((x * (bound_w - 1) + 16383) / 32767,
+             (y * (bound_h - 1) + 16383) / 32767, wheel);
+    irq_restore(saved);
 }
 
 static bool mouse_setup(void)
