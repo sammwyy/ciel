@@ -1,0 +1,46 @@
+#include <string.h>
+#include "../../kernel/net/net_internal.h"
+
+net_state_t net;
+static uint64_t ticks;
+static unsigned queries;
+
+uint64_t timer_ticks(void) { return ticks; }
+bool net_pause(void) { return false; }
+void net_poll(void) {}
+
+bool net_send_udp(uint32_t destination, uint16_t source_port, uint16_t destination_port,
+                  const void *payload, size_t length)
+{
+    static const uint8_t records[] = {
+        0xc0,12, 0,5, 0,1, 0,0,0,2, 0,8, 5,'a','l','i','a','s',0xc0,16,
+        5,'a','l','i','a','s',0xc0,16, 0,1, 0,1, 0,0,0,30, 0,4, 192,0,2,7
+    };
+    uint8_t reply[512];
+    queries++;
+    memcpy(reply, payload, length);
+    reply[2] = 0x81;
+    reply[7] = 2;
+    memcpy(reply + length, records, sizeof(records));
+    net_dns_receive(reply, length + sizeof(records) - 1);
+    if (net.dns_received)
+        return false;
+    net_dns_receive(reply, length + sizeof(records));
+    return true;
+}
+
+bool dns_cache_test(void)
+{
+    uint32_t address;
+    net.config = (net_config_t){.dns = 1, .configured = true};
+    if (!net_dns_lookup("www.test", &address, 10) || address != 0xc0000207)
+        return false;
+    ticks = 1999;
+    if (!net_dns_lookup("WWW.test", &address, 10) || queries != 1)
+        return false;
+    ticks = 2000;
+    if (!net_dns_lookup("www.test", &address, 10) || queries != 2)
+        return false;
+    net.config.dns++;
+    return net_dns_lookup("www.test", &address, 10) && queries == 3;
+}

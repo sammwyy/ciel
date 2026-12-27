@@ -6,51 +6,113 @@
 
 #include "net_internal.h"
 
+typedef struct {
+    char name[128];
+    uint32_t server, address;
+    uint64_t expires;
+} cached_t;
+
+static cached_t cache[4];
+static unsigned victim;
+static uint32_t answer_ttl;
+static const uint8_t *question;
+static size_t question_size;
+
+static uint16_t word(const uint8_t *p)
+{
+    return ((unsigned)p[0] << 8) | p[1];
+}
+
+/* Decode only the name needed for the current A/CNAME chain. Pointers
+ * must refer backwards and each name has a bounded traversal budget. */
+static size_t name_at(const uint8_t *packet, size_t size, size_t at, char name[256])
+{
+    size_t next = 0, out = 0;
+    for (unsigned hops = 0; at < size && hops < 128; hops++) {
+        unsigned n = packet[at++];
+        if (!n) {
+            name[out] = 0;
+            return next ? next : at;
+        }
+        if ((n & 0xc0) == 0xc0) {
+            if (at == size)
+                return 0;
+            size_t target = ((n & 63) << 8) | packet[at];
+            if (target >= at - 1 || target < 12)
+                return 0;
+            if (!next)
+                next = at + 1;
+            at = target;
+            continue;
+        }
+        if (n > 63 || n > size - at || out + n + 1 >= 256)
+            return 0;
+        if (out)
+            name[out++] = '.';
+        while (n--) {
+            uint8_t c = packet[at++];
+            if (!c || c == '.')
+                return 0;
+            name[out++] = c;
+        }
+    }
+    return 0;
+}
+
 void net_dns_receive(const uint8_t *payload, size_t length)
 {
-    if (!net.dns_waiting || length < 12)
+    if (!net.dns_waiting || net.dns_received || length < 12 + question_size ||
+        word(payload) != net.dns_id || (payload[2] & 0xfa) != 0x80 ||
+        word(payload + 4) != 1 || memcmp(payload + 12, question, question_size))
         return;
-    uint16_t id = (uint16_t)((payload[0] << 8) | payload[1]);
-    uint16_t answers = (uint16_t)((payload[6] << 8) | payload[7]);
-    if (id != net.dns_id || !(payload[2] & 0x80))
-        return;
+    unsigned answers = word(payload + 6);
     if (!answers || (payload[3] & 15)) {
         net.dns_waiting = false;
         return;
     }
-    const uint8_t *p = payload + 12;
-    while (p < payload + length && *p)
-        p += *p + 1;
-    if (p + 5 >= payload + length)
+    char wanted[256], owner[256];
+    if (!name_at(payload, length, 12, wanted))
         return;
-    p += 5;
-    for (uint16_t i = 0; i < answers && p + 12 <= payload + length; i++) {
-        if ((p[0] & 0xC0) == 0xC0)
-            p += 2;
-        else {
-            while (p < payload + length && *p)
-                p += *p + 1;
-            p++;
-        }
-        if (p + 10 > payload + length)
-            break;
-        uint16_t type = (uint16_t)((p[0] << 8) | p[1]);
-        uint16_t rdlength = (uint16_t)((p[8] << 8) | p[9]);
-        if (type == 1 && rdlength == 4 && p + 14 <= payload + length) {
+    size_t at = 12 + question_size;
+    uint32_t ttl = 300;
+    for (unsigned i = 0; i < answers; i++) {
+        at = name_at(payload, length, at, owner);
+        if (!at || length - at < 10)
+            return;
+        const uint8_t *p = payload + at;
+        unsigned type = word(p), rdlength = word(p + 8);
+        at += 10;
+        if (rdlength > length - at)
+            return;
+        at += rdlength;
+        if (word(p + 2) != 1 || kstrcasecmp(owner, wanted))
+            continue;
+        uint32_t seconds = ((uint32_t)word(p + 4) << 16) | word(p + 6);
+        ttl = MIN(ttl, seconds);
+        if (type == 5) {
+            if (name_at(payload, length, at - rdlength, wanted) != at)
+                return;
+        } else if (type == 1 && rdlength == 4) {
             net.dns_answer = ((uint32_t)p[10] << 24) |
                              ((uint32_t)p[11] << 16) |
                              ((uint32_t)p[12] << 8) | p[13];
+            answer_ttl = ttl;
             net.dns_received = true;
             return;
         }
-        p += 10 + rdlength;
     }
 }
 
 bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
 {
-    if (!name || !address || !net.config.configured || !net.config.dns)
+    if (!name || !*name || !address || !net.config.configured || !net.config.dns)
         return false;
+    for (unsigned i = 0; i < ARRAY_SIZE(cache); i++)
+        if (cache[i].server == net.config.dns && cache[i].expires > timer_ticks() &&
+            !kstrcasecmp(cache[i].name, name)) {
+            *address = cache[i].address;
+            return true;
+        }
     uint8_t query[256];
     memset(query, 0, sizeof(query));
     net.dns_id = (uint16_t)(timer_ticks() ^ 0x4E53);
@@ -65,7 +127,7 @@ bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
         while (*dot && *dot != '.')
             dot++;
         size_t length = (size_t)(dot - label);
-        if (length > 63 || p + length + 2 >= query + sizeof(query))
+        if (!length || length > 63 || (size_t)(query + sizeof(query) - p) < length + 6)
             return false;
         *p++ = (uint8_t)length;
         memcpy(p, label, length);
@@ -77,6 +139,8 @@ bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
     *p++ = 1;
     *p++ = 0;
     *p++ = 1;
+    question = query + 12;
+    question_size = p - question;
     net.dns_waiting = true;
     net.dns_received = false;
     bool sent = net_send_udp(net.config.dns, 49152, DNS_PORT, query,
@@ -88,8 +152,16 @@ bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
             break;
     }
     net.dns_waiting = false;
+    question = NULL;
     if (!sent || !net.dns_received)
         return false;
     *address = net.dns_answer;
+    if (answer_ttl && strlen(name) < sizeof(cache[0].name)) {
+        cached_t *entry = cache + victim++ % ARRAY_SIZE(cache);
+        strlcpy(entry->name, name, sizeof(entry->name));
+        entry->server = net.config.dns;
+        entry->address = *address;
+        entry->expires = timer_ticks() + answer_ttl * 1000;
+    }
     return true;
 }

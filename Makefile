@@ -121,7 +121,7 @@ HOST_CODECS := tests/host/legacy_audio libraries/libimage/decoders
 HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) system/shell/parse.c system/shell/regex.c \
                       kernel/proc/elf/loader.c kernel/mm/policy.c kernel/core/digest.c kernel/core/entropy.c \
                       $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \
-                      kernel/lib/printf.c \
+                      kernel/lib/printf.c kernel/net/dns.c \
                       $(wildcard tests/host/*.c))
 HOST_BIN    := $(BUILD)/tests/ciel-tests
 # AddressSanitizer catches filesystem/parser memory bugs on the host, but the

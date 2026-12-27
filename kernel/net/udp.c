@@ -48,10 +48,12 @@ void net_receive_udp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
     uint16_t source = net_be16(udp->src);
     uint16_t destination = net_be16(udp->dst);
     const uint8_t *payload = data + UDP_HDR;
-    size_t payload_length = length - UDP_HDR;
+    size_t total = net_be16(udp->length);
+    if (total < UDP_HDR || total > length)
+        return;
+    size_t payload_length = total - UDP_HDR;
     if (source == DHCP_SERVER && destination == DHCP_CLIENT)
         net_dhcp_receive(payload, payload_length);
-    else if (destination == 49152)
+    else if (source == DNS_PORT && destination == 49152 && net_be32(ip->src) == net.config.dns)
         net_dns_receive(payload, payload_length);
-    UNUSED(ip);
 }

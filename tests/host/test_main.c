@@ -37,6 +37,7 @@
 
 static int checks;
 static int failures;
+bool dns_cache_test(void);
 static const char *current_suite = "";
 
 #define CHECK(cond)                                                           \
@@ -1451,6 +1452,8 @@ int main(void)
     test_audio_codecs();
     test_elf_loader();
     test_realtek();
+    current_suite = "DNS aliases, TTL and resolver changes";
+    CHECK(dns_cache_test());
 
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

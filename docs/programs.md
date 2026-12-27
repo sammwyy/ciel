@@ -277,7 +277,7 @@ For a raw HTTP response, call `ciel_network(CIEL_NET_GET, host, path, block)`
 or use `CIEL_NET_HEAD`. Supply a `CIEL_NET_BLOCK` byte buffer. The return
 value is a byte count, not a string length. Repeat with `CIEL_NET_READ`
 until zero (EOF) or a negative error; `CIEL_NET_CLOSE` ends a response
-early. The IPv4 client handles one live HTTP stream, bound to its process.
+early. Each process has its own default HTTP stream.
 The worker sleeps during network waits and returns to the scheduler;
 closing the owning process cancels its requests. The text-only legacy
 `CIEL_NET_HTTP` operation is not used by the download tools.
@@ -288,9 +288,19 @@ printable ASCII bytes. The worker receives a copy, not a userspace pointer.
 Continue with the same `CIEL_NET_READ` and `CIEL_NET_CLOSE` operations.
 
 For binary protocols, `ciel_tcp_connect("host:port")` opens the same
-single process-owned stream. Loop on `ciel_tcp_send(bytes, length)` for
+default stream. Loop on `ciel_tcp_send(bytes, length)` for
 short sends. Use `CIEL_NET_READ` and `CIEL_NET_CLOSE` as above. The kernel
 copies outgoing segments before suspending the caller.
+
+Use `ciel_tcp_dial(channel, endpoint)`, `ciel_tcp_write(channel, data, n)`,
+`ciel_tcp_read(channel, block)` and `ciel_tcp_close(channel)` for independent
+IPv4 streams. Channels 0-3 are process-local, not file descriptors. Zero is
+also used by the HTTP and TLS helpers. Each read needs `CIEL_NET_BLOCK`
+bytes; writes may return short counts. Close before reusing a channel.
+Eight live streams share one worker; each allocates a 4 KiB receive window.
+Waiting reads yield to other jobs. DNS, connect and send still run serially.
+DNS caches four positive A answers for the shorter of five minutes and
+the minimum TTL along the matching CNAME chain, keyed by resolver and name.
 
 For random bytes, uniform integers, SHA-256, HMAC and secret handling,
 include `<ciel/crypto.h>` and link `-lcrypto`. See the
