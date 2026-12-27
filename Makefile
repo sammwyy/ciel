@@ -206,16 +206,24 @@ $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
 
 # --- BIOS El Torito ISO ------------------------------------------------
+BOOT ?= normal
+BOOT_TIMEOUT ?= 3
+BOOT_OPTIONS := --boot "$(BOOT)" --timeout "$(BOOT_TIMEOUT)"
+.PHONY: boot-options
+$(BUILD)/boot.options: boot-options
+	@mkdir -p $(@D)
+	@printf '%s\n' "$(BOOT)" "$(BOOT_TIMEOUT)" > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
 .PHONY: data-iso root-iso storage-test live-memory
 live-memory: $(TEST_ISO)
 	python3 tests/qemu/live_memory.py $(BUILD)
 data-iso root-iso: $(KERNEL) $(MEMBERS)
 	python3 boot/bios/build_image.py $^ boot/bios/loader.asm $(BUILD)/$@.img \
-	    --iso $(BUILD)/ciel-$(subst -iso,,$@).iso $(if $(filter data-iso,$@),--data-uuid "$(DATA_UUID)",--root "$(ROOT)")
+	    --iso $(BUILD)/ciel-$(subst -iso,,$@).iso $(BOOT_OPTIONS) $(if $(filter data-iso,$@),--data-uuid "$(DATA_UUID)",--root "$(ROOT)")
 $(ISO): $(KERNEL) $(MEMBERS)
 $(TEST_ISO): $(TEST_KERNEL) $(TEST_MEMBERS)
-$(ISO) $(TEST_ISO): boot/bios/loader.asm boot/bios/build_image.py Makefile
-	python3 boot/bios/build_image.py $(filter %.elf %.list,$^) boot/bios/loader.asm $(@:.iso=-boot.img) --iso $@
+$(ISO) $(TEST_ISO): boot/bios/loader.asm boot/bios/build_image.py Makefile $(BUILD)/boot.options
+	python3 boot/bios/build_image.py $(filter %.elf %.list,$^) boot/bios/loader.asm $(@:.iso=-boot.img) --iso $@ $(BOOT_OPTIONS)
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 
 iso: $(RUN_ISO)

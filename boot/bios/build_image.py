@@ -28,6 +28,8 @@ def main():
     parser.add_argument("image", type=pathlib.Path)
     parser.add_argument("--data-uuid", type=uuid.UUID)
     parser.add_argument("--root", default="live")
+    parser.add_argument("--boot", choices=("fast", "normal", "verbose"), default="normal")
+    parser.add_argument("--timeout", type=int, choices=range(31), default=3)
     parser.add_argument("--iso", required=True)
     parser.add_argument("--tree", type=pathlib.Path)
     args = parser.parse_args()
@@ -61,6 +63,7 @@ def main():
     cmd = "root=" + selector
     if args.data_uuid:
         cmd += " ciel.data=" + args.data_uuid.hex
+    cmd += " ciel.boot=" + args.boot
     assert len(cmd) + len("ciel.mode=text ") < 128
     trampoline = sector_pad(ap_binary.read_bytes())
     assert len(trampoline) == SECTOR
@@ -68,6 +71,7 @@ def main():
     assert 0x100000 + len(payload) <= addresses["__kernel_end"]
     assert len(payload) // SECTOR <= 0xffff
     defines = {
+        "MENU_TICKS": args.timeout * 18,
         "HAS_SELFTEST": int("selftest_run" in addresses),
         "KERNEL_SECTORS": len(payload) // SECTOR,
         "KERNEL_END": addresses["__kernel_end"],

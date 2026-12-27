@@ -230,7 +230,7 @@ choose_mode:
 %define TEXT_SELECTION (1 + HAS_SELFTEST)
     call show_selection
     mov eax, [0x46c]
-    add eax, 54
+    add eax, MENU_TICKS
     mov [deadline], eax
 .wait:
     mov ah, 1
@@ -243,6 +243,11 @@ choose_mode:
 .key:
     xor ah, ah
     int 0x16
+    cmp ah, 1                  ; Esc holds the menu even at timeout zero
+    jne .navigate
+    mov dword [deadline], -1
+    jmp .wait
+.navigate:
     cmp ah, 0x50
     jne .not_down
     cmp byte [selection], TEXT_SELECTION

@@ -45,11 +45,17 @@ static const screen_mode_t screen_modes[] = {
     { 640, 480 },
 };
 
-/* How long the text-mode stage stays on screen before the desktop starts. */
+/* Decorative delays are opt-in. Hardware waits are independent. */
 #define BOOT_STEP_DELAY_MS  180
 #define BOOT_HOLD_MS        1200
 
 static const char *boot_cmdline = "";
+static bool verbose, fast;
+
+static void milestone(const char *stage)
+{
+    klog("[time] +%u ms %s\n", (unsigned)timer_ticks(), stage);
+}
 
 static void boot_banner(void)
 {
@@ -74,12 +80,14 @@ static void boot_step(const char *fmt, ...)
     kvsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
 
+    klog("[boot] %s\n", line);
+    if (fast)
+        return;
     console_set_color(CONSOLE_LGREEN, CONSOLE_BLACK);
     console_write("  [ OK ] ");
     console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
     console_write(line);
     console_write("\n");
-    klog("[boot] %s\n", line);
 }
 
 static void boot_note(const char *fmt, ...) PRINTFLIKE(1, 2);
@@ -93,12 +101,14 @@ static void boot_note(const char *fmt, ...)
     kvsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
 
+    klog("[boot]   %s\n", line);
+    if (!verbose)
+        return;
     console_set_color(CONSOLE_DGRAY, CONSOLE_BLACK);
     console_write("         ");
     console_write(line);
     console_write("\n");
     console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
-    klog("[boot]   %s\n", line);
 }
 
 static void boot_fail(const char *fmt, ...) PRINTFLIKE(1, 2);
@@ -122,7 +132,8 @@ static void boot_fail(const char *fmt, ...)
 
 static void pause_ms(uint32_t ms)
 {
-    timer_sleep(ms);
+    if (verbose)
+        timer_sleep(ms);
 }
 
 static void boot_warn(const char *message)
@@ -160,12 +171,16 @@ void kmain(uint32_t magic, uint32_t info_addr)
     else if (info->framebuffer.address)
         klog("[boot] rejected invalid firmware framebuffer\n");
     console_init(display);
-    boot_banner();
     boot_cmdline = info->command_line;
+    verbose = strstr(boot_cmdline, "ciel.boot=verbose") != NULL;
+    fast = strstr(boot_cmdline, "ciel.boot=fast") != NULL;
+    if (!fast)
+        boot_banner();
     boot_step("boot: Ciel BIOS loader, drive 0x%02x", info->bios_drive);
 
     /* Platform */
     arch_early_init();
+    milestone("platform");
     boot_step("fpu: %s", arch_fpu_name());
     boot_step("mm: paging enabled, identity-mapped");
     pause_ms(BOOT_STEP_DELAY_MS);
@@ -182,6 +197,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     thread_init();
     ktimer_init();
     driver_model_init();
+    milestone("core");
     boot_step("mm: heap and physical allocator online");
     boot_note("async: worker pool online");
     boot_note("sched: kernel threads online (private stacks, PIT preemption)");
@@ -231,12 +247,14 @@ void kmain(uint32_t magic, uint32_t info_addr)
     driver_bind_all();
     driver_init_phase(INIT_HOST);
     driver_init_phase(INIT_COMPANION);
+    milestone("devices");
     storage_discover();
     fs_result_t root_status = storage_root(boot_cmdline, testing);
     if (root_status)
         boot_fail("root: %s (%s)", fs_strerror(root_status), boot_cmdline);
     boot_note("initrd: 0 bytes reserved, 0 retained files, 0 pages released");
     fs_seal();
+    milestone("system root");
 #ifndef CIEL_NO_MODULES
     if (!root_status)
         module_discover(info->driver_index_hash);
@@ -258,6 +276,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     boot_note("net: %s", network ? "dhcp configured" : "unavailable");
 
     memory_policy_init(pmm_free_bytes());
+    milestone("services");
     const memory_policy_t *policy = memory_policy();
     unsigned slots = block_cache_expand(policy->cache_sectors);
     boot_note("RAM: %s; disk cache: %u sectors", policy->name, slots);
@@ -278,6 +297,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     bool graphical = !root_status && pmm_free_bytes() >= 4 * 1024 * 1024;
     if (!graphical || strstr(boot_cmdline, "ciel.mode=text")) {
         tty_start(warning, graphical);
+        milestone("console");
         kernel_loop_run(tty_step, NULL);
     }
 
@@ -288,7 +308,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
      * sufficient contiguous RAM is available for a back buffer. */
     for (;;) {
         console_set_color(CONSOLE_YELLOW, CONSOLE_BLACK);
-        console_write("\n  Starting the graphical desktop ...\n");
+        if (!fast)
+            console_write("\n  Starting the graphical desktop ...\n");
         console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
         pause_ms(BOOT_HOLD_MS);
 
@@ -319,6 +340,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
     /* Desktop */
     desktop_start();
+    milestone("desktop");
     klog("[mem ] desktop: %u KiB free, %u KiB peak\n",
          (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
     kernel_loop_run(desktop_step, NULL);
