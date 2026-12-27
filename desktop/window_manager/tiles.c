@@ -13,6 +13,59 @@ typedef struct {
     uint32_t data[];
 } image_t;
 
+/* Single-owner BSP slab. A solid tile is immutable and independent of
+ * geometry, so all surfaces and both generations can share one slot. */
+enum { COLORS = 32, STRIDE = sizeof(image_t) + sizeof(uint32_t) };
+static uint8_t *solids;
+static unsigned refs[COLORS], occupied;
+
+static image_t *solid_image(uint32_t color)
+{
+    if (!solids)
+        solids = kmalloc(COLORS * STRIDE);
+    if (solids) {
+        int free_slot = -1;
+        for (unsigned i = 0; i < COLORS; i++) {
+            image_t *img = (image_t *)(solids + i * STRIDE);
+            if (!refs[i])
+                free_slot = i;
+            else if (img->data[0] == color) {
+                refs[i]++;
+                return img;
+            }
+        }
+        if (free_slot >= 0) {
+            image_t *img = (image_t *)(solids + free_slot * STRIDE);
+            refs[free_slot] = 1;
+            occupied++;
+            img->words = 1;
+            img->data[0] = color;
+            return img;
+        }
+    }
+    image_t *img = kmalloc(STRIDE);
+    if (img) {
+        img->words = 1;
+        img->data[0] = color;
+    }
+    return img;
+}
+
+static void release(image_t *img)
+{
+    if (!img)
+        return;
+    uintptr_t offset = (uintptr_t)img - (uintptr_t)solids;
+    if (!solids || offset >= COLORS * STRIDE) {
+        kfree(img);
+        return;
+    }
+    if (!--refs[offset / STRIDE] && !--occupied) {
+        kfree(solids);
+        solids = NULL;
+    }
+}
+
 typedef struct {
     image_t *front, *next;
 } slot_t;
@@ -42,8 +95,8 @@ void tiles_free(tile_surface_t *s)
     if (!s)
         return;
     for (unsigned i = 0; i < s->cols * s->rows; i++) {
-        kfree(s->slots[i].front);
-        kfree(s->slots[i].next);
+        release(s->slots[i].front);
+        release(s->slots[i].next);
     }
     kfree(s);
 }
@@ -64,7 +117,7 @@ void tiles_cancel(tile_surface_t *s)
     for (unsigned i = 0; i < s->cols * s->rows; i++) {
         slot_t *slot = s->slots + i;
         s->bytes -= bytes(slot->next);
-        kfree(slot->next);
+        release(slot->next);
         slot->next = NULL;
     }
 }
@@ -77,14 +130,8 @@ static image_t *pack(const uint32_t *src, unsigned n)
     unsigned same = 1;
     while (same < n && src[same] == src[0])
         same++;
-    if (same == n) {
-        image_t *solid = kmalloc(sizeof(*solid) + sizeof(uint32_t));
-        if (solid) {
-            solid->words = 1;
-            solid->data[0] = src[0] & 0xffffff;
-        }
-        return solid;
-    }
+    if (same == n)
+        return solid_image(src[0] & 0xffffff);
     unsigned words = 1;
     for (unsigned i = 1, run = 1; i < n; i++) {
         if (src[i] == src[i - 1] && run < 256) {
@@ -249,15 +296,15 @@ bool tiles_put(tile_surface_t *s, const ciel_gui_tile_t *t, const uint32_t *pixe
             const image_t *prior = slot->next ? slot->next : slot->front;
             unsigned total = s->pending_words - (prior ? prior->words : 0) + img->words;
             if (total > MAX_WORDS) {
-                kfree(img);
+                release(img);
                 return false;
             }
             s->pending_words = total;
             s->bytes -= bytes(slot->next);
-            kfree(slot->next);
+            release(slot->next);
             if (slot->front && bytes(slot->front) == bytes(img) &&
                 !memcmp(slot->front, img, bytes(img))) {
-                kfree(img);
+                release(img);
                 img = NULL;
             }
             slot->next = img;
@@ -276,7 +323,7 @@ unsigned tiles_commit(tile_surface_t *s, rect_t client, void (*damage)(rect_t))
                 continue;
             changed++;
             s->bytes -= bytes(slot->front);
-            kfree(slot->front);
+            release(slot->front);
             slot->front = slot->next;
             slot->next = NULL;
             if (damage) {

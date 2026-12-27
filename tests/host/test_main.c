@@ -1281,6 +1281,20 @@ static void test_frames(void)
     CHECK(tiles_solid_area(s).w < 64);
     tiles_free(s);
 
+    tile_surface_t *palette = tiles_create(40 * 64, 1);
+    s = tiles_create(40 * 64, 1);
+    for (unsigned i = 0; i < 40; i++) {
+        tile = (ciel_gui_tile_t){.x = i * 64, .width = 64, .height = 1};
+        for (unsigned j = 0; j < 64; j++)
+            pixels[j] = i;
+        CHECK(tiles_put(palette, &tile, pixels) && tiles_put(s, &tile, pixels));
+    }
+    tiles_commit(s, client, NULL);
+    tiles_free(palette);
+    tiles_preview(s, rect_make(0, 0, 40, 1), client, &fb);
+    CHECK(screen[0] == 0 && screen[31] == 31 && screen[39] == 39);
+    tiles_free(s);
+
     SUITE("large surfaces, staged pixel budget and cancellation");
     s = tiles_create(1920, 1080);
     CHECK(s && tiles_bytes(s) < 16384);
