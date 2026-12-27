@@ -142,7 +142,8 @@ in ring 0 and its migration requires runtime changes.
       process-scoped events. Block full writers, wake them when drained,
       report child exit, and allow a parent to kill its own child with Ctrl+C.
 - [x] Load PNG/JPEG/WebP and Ogg/Vorbis, MP3 and native FLAC decoders in userspace.
-- [ ] Add compressed audio seeking, richer playlist formats and video thumbnails.
+- [x] Show duration and remaining time and seek in MP3 and FLAC files.
+- [ ] Add Vorbis seeking, richer playlist formats and video thumbnails.
 - [ ] Add heap canaries / redzones and a `heap_check()` callable from the
       self-test and from the panic path (`kernel/mm/heap.c`).
 - [ ] Add stack guard words to thread stacks and check them on context switch
@@ -573,6 +574,8 @@ types) so a 64-bit port stays possible.
       restart attempts and a low-memory profile.
 - [x] Run `system/shell/` in ring 3 with child processes and real pipes.
 - [x] Split local tools into CoreBox and network commands into netutils.
+- [x] Stream staged HTTP files with incremental disk flushes and versioned User-Agent headers.
+- [x] Use paged RAM files and offer a UUID-bound disposable EXT2 home for QEMU.
 - [x] Commands that reach into kernel internals (`crash`, network
       configuration, desktop control) become syscalls, device ioctls, or
       desktop IPC requests.
@@ -620,7 +623,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 ### Compositor and client protocol
 
 - [x] Share a paged file picker for open, multi-select, folders and save targets in libui.
-- [ ] Adopt the picker in more apps while retaining editor conflict checks.
+- [x] Move selection into an IPC-backed system window for Music Player, Text Editor
+      and Image Viewer; keep editor conflict checks in the caller.
 - [ ] Expose notifications and support multiple windows per process.
       Resolve handles by PID and window, route events, waits, surfaces
       and timers per handle, and let dialogs close independently while

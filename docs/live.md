@@ -1,6 +1,14 @@
 # Live system and boot diagnostics
 
-`make` and `make run` use `build/ciel.iso`. Leave the CD attached. The
+`make` builds `build/ciel.iso` with no writable disk selected. `make run`
+uses that image with `DATA=ram` or when `DATA=auto` (default) cannot find
+`mkfs.ext2`. Otherwise [the launcher](../tools/run_profile.py) creates
+a temporary 128 MiB EXT2 image, packages a matching CD with its UUID,
+and attaches the disk via VirtIO. `DATA=disk` requires `mkfs.ext2`.
+This does not modify the release ISO or select an existing disk.
+The temporary home survives a guest reboot but not QEMU exit.
+
+Leave the CD attached. The
 BIOS reads only `/boot/ciel-boot.img`: a 4096-byte El Torito stage, the
 sector-padded kernel (without BSS or debugging sections), and one sector
 for the AP trampoline. The loader checks the kernel's entire in-memory

@@ -4,8 +4,8 @@
 
 ## Boot
 
-The [build instructions](../README.md#build-and-run) start the live ISO
-without a writable disk. On Fedora, install the build and emulation tools with:
+Booting the [standard ISO](../README.md#build-and-run) directly uses a RAM
+home. On Fedora, install the build and emulation tools with:
 
 ```sh
 sudo dnf install make gcc libgcc.i686 binutils nasm python3 xorriso \
@@ -18,6 +18,9 @@ PipeWire backend, use `make run AUDIODEV=driver=none,id=ciel-audio`.
 
 | Build option | Effect |
 |---|---|
+| `make run DATA=auto` | Default: disposable 128 MiB EXT2 disk if `mkfs.ext2` is available, otherwise RAM |
+| `make run DATA=disk` | Require the disposable disk; keep large downloads in home, not `/tmp` |
+| `make run DATA=ram` | Boot the unmodified Live ISO without a writable disk |
 | `make run BOOT=fast BOOT_TIMEOUT=0` | Skip the countdown and hide routine startup messages |
 | `make run BOOT=verbose BOOT_TIMEOUT=5` | Allow five seconds to choose a mode and show detailed progress |
 | `make run PROFILE=test` | Add Kernel self-test to the menu and install diagnostic programs in `/tests` |
@@ -102,8 +105,9 @@ Terminal. Run keeps eight entries per account; prefix a command with
 a space to omit it from this history.
 
 **Log Out** returns to the login screen without rebooting. Save your work
-first: confirming closes all processes, including background jobs. Live
-files remain in RAM until shutdown. On installed profiles, `/tmp` and
+first: confirming closes all processes, including background jobs. A RAM
+home is lost at shutdown; the disposable disk is lost when QEMU exits.
+On installed profiles, `/tmp` and
 `/run` are cleared between sessions; use `/shared` to exchange files.
 
 ### Task Manager
@@ -163,17 +167,20 @@ Press **Ctrl+O** to choose an application for a document. Select
 one-time launch without checking format support. To change a saved choice, open
 **Settings > Defaults**. See [document associations](programs.md#documents-and-defaults).
 
-Text Editor saves with **Ctrl+S**. If another program changes the file,
-the editor warns you and keeps your edits in memory. **Ctrl+Shift+S**
-saves a separate `copy.txt` in your documents folder and switches to it.
-If that name is taken, the editor tries `copy2.txt`, `copy3.txt`, and so
-on. Files larger than 256 KiB, or too large for available memory, open
+Text Editor opens a separate file window with **Ctrl+O** and saves with
+**Ctrl+S**. **Ctrl+Shift+S** opens **Save as**. If another program changes
+the file, the editor keeps your edits and suggests an unused `copy.txt`
+or numbered copy in Documents. **Ctrl+R** confirms replacement of the
+selected version only. **Esc** cancels. When opening another document or
+closing with unsaved edits, **Ctrl+D** discards them; **Esc** keeps them.
+Files larger than 256 KiB, or too large for available memory, open
 read-only. Page Up/Down moves through 4 KiB sections.
 
 ### Images and audio
 
-Run `view` to open the bundled picture. Image Viewer supports BMP, PNG,
-JPEG and WebP. **Music Player** plays PCM16 WAV, Ogg Vorbis, MP3 and
+Run `view` to open the bundled picture. In Image Viewer, **Ctrl+O** picks
+a BMP, PNG, JPEG or WebP and **F5** reloads it. A failed switch keeps the
+current picture. **Music Player** plays PCM16 WAV, Ogg Vorbis, MP3 and
 native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
 
 - `play` opens the library with the sample and tracks in your music folder.
@@ -181,10 +188,13 @@ native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
   `play music/song.wav` starts in mini mode with its neighboring tracks.
 - **Ctrl+M** or the lower-right button switches layouts without restarting
   playback. **Space** pauses or resumes, **R** restarts and **[** / **]**
-  change tracks. Click the timeline or use Left/Right to seek in WAV files.
-  Ogg, MP3 and FLAC playback is forward-only. **EQ** toggles bass boost.
+  change tracks. For WAV, MP3 and FLAC with a known duration, click or drag
+  the timeline, or use Left/Right to seek five seconds. The negative time
+  is time remaining. MP3 files without Xing/Info counts may take longer
+  to open. Ogg Vorbis is forward-only. **EQ** toggles bass boost.
 - In the library, select with a click, play with Enter or a double click,
-  search with **Ctrl+F** and add tracks with **+ Add** or **Ctrl+O**.
+  search with **Ctrl+F** and add tracks with **+ Add**. **Ctrl+O** opens
+  a separate selection window in either layout while playback continues.
   Double-click folders to navigate. Check files with the mouse or Space,
   then press **Open**. **Use folder** or Ctrl+Enter imports the current
   directory. Esc cancels without stopping the current track. Artists,
@@ -253,10 +263,17 @@ wget -O ~/downloads/song.wav http://10.0.2.2:8000/song.wav
 Replace the example address with your server. `curl` writes the body to
 stdout, `httpget HOST /PATH` also prints headers, and `wget` defaults to a
 new file. Use `wget -qO- URL` to pipe the body instead. `curl -o FILE` and
-`wget -O FILE` refuse to replace existing files. Downloads stream in blocks
-without a body-size cap. The destination still needs free space; Live
-folders use RAM, so use a writable volume for large files. HTTP only, no
-TLS. Redirects to HTTPS report an error. One HTTP stream can run at once.
+`wget -O FILE` refuse to replace existing files. Downloads stream to a
+temporary file beside the destination, flush every MiB, then publish only
+after the transfer completes. Interrupting a download discards the partial
+file. `wget` prints progress unless quiet. For downloads larger than RAM,
+use `make run DATA=disk` or a [persistent profile](#storage) and save under
+`~/downloads`. `/tmp` always uses RAM.
+
+Requests use `curl/<version> (Ciel)`, `wget/<version> (Ciel)` or
+`httpget/<version> (Ciel)`, with Ciel's version, including on redirects.
+HTTP only, no TLS. Redirects to HTTPS report an error. One HTTP stream can
+run at once.
 
 Foreground commands wait for completion. Press Ctrl+C to cancel or append
 `&` to use the prompt while a command runs. `dhcp` keeps the previous

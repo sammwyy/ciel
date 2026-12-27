@@ -282,9 +282,17 @@ The worker sleeps during network waits and returns to the scheduler;
 closing the owning process cancels its requests. The text-only legacy
 `CIEL_NET_HTTP` operation is not used by the download tools.
 
+To send a User-Agent, start with `ciel_http_request(method, host, path,
+agent, block)` instead. Use `CIEL_NET_GET` or `CIEL_NET_HEAD` and 1-63
+printable ASCII bytes. The worker receives a copy, not a userspace pointer.
+Continue with the same `CIEL_NET_READ` and `CIEL_NET_CLOSE` operations.
+
 To publish a new file only on success, open a fresh temporary name in the
-destination directory with `CIEL_O_WRONLY | CIEL_O_STAGED`. Write in blocks,
-then call `ciel_rename` while the descriptor is still open. Closing the last
+destination directory with `CIEL_O_WRONLY | CIEL_O_STAGED`. Write in blocks.
+Check `ciel_ioctl(fd, CIEL_IOCTL_FILE_SYNC, 0)` before and after `ciel_rename`
+while the descriptor is still open. This flushes the backing mount, not
+unrelated volumes. A final flush error can mean the file is already visible
+but not durable. Closing the last
 reference without renaming discards the staging file, including on exit.
 
 Use `<ciel/api.h>` with the constants in [apps.h](../sdk/include/uapi/ciel/apps.h).
@@ -612,6 +620,30 @@ same `ciel_box_t` for drawing and hit testing. Buffers belong to the caller;
 pasting takes one line and never truncates an over-capacity replacement.
 For mouse presses, `CIEL_MOUSE_KEYS(event.mods)` returns keyboard modifiers.
 
+### System file dialogs
+
+Include `<ciel/file_dialog.h>`. Use one zero-initialized request per window.
+`ciel_portal_open` returns zero after launching the system picker; it
+does not wait for the user. `ciel_portal_beside` starts beside a document
+or in a known personal folder. The filter and initial name are copied.
+
+```c
+static ciel_file_portal_t picker;
+/* In the Open action, handle a nonzero return as a launch error. */
+int result = ciel_portal_open(&picker, CIEL_FILE_MULTI, directory, "mp3,flac", NULL);
+```
+
+While `picker.pid` is nonzero, call `ciel_portal_poll(&picker)` on GUI
+events, including `CIEL_GUI_CHILD_EXIT`. Do not reap that child separately.
+Continue servicing timers, resize and close. `CIEL_DIALOG_WAIT` means the
+request is pending. On `CIEL_DIALOG_ACCEPT`, use `ciel_portal_result(&picker,
+i, path, sizeof(path))` for `i < picker.selection.picked`; zero indicates
+a complete absolute path. `CIEL_DIALOG_CANCEL` and negative errors return
+no selection. `ciel_portal_cancel` closes the channel and waits for the
+helper to exit. Results are names, not access grants or open files.
+
+The system picker uses the same modes and controls as the embedded API.
+
 ### In-window file dialogs
 
 Include `<ciel/file_dialog.h>` and keep one `ciel_file_dialog_t` in the
@@ -818,8 +850,13 @@ Vorbis uses stb pushdata, one active stream per process, a 64 KiB input
 window and 384 KiB workspace. MP3 uses scalar minimp3 with an 8 KiB input
 window and skips ID3v2 tags. Native FLAC uses dr_flac and a 128 KiB scratch
 arena; unusually large blocks may not fit. Both providers stream one track
-per process and convert to stereo PCM16. WAV supports seeking; Vorbis and
-MP3 duration are unknown until EOF. Providers are ring-3 code, not sandboxed from their
+per process and convert to stereo PCM16. Use `ciel_sound_open_file(fd, &sound)`
+for seekable files. `total` and `frames_remaining` count PCM frames, or
+`UINT32_MAX` when unknown. `ciel_sound_seek(&sound, fd, frame)` takes an
+absolute frame index. WAV uses offsets and FLAC uses the decoder's PCM
+seek. MP3 reads Xing/Info counts or scans frame headers, keeping at most
+512 offsets and decoding a short lead-in to rebuild the bit reservoir.
+Vorbis remains sequential. Providers are ring-3 code, not sandboxed from their
 own caller. See `tests/userspace/mediaprobe.c` for direct and indirect use.
 
 ## Test a change

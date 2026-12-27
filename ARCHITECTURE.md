@@ -335,14 +335,18 @@ can still stall this loop.
   events pace its playback without busy-waiting in the kernel. The audio
   stream is stopped when its process exits, even on a fault or kill.
   The userspace player indexes up to 64 WAV, Ogg, MP3 or FLAC tracks across
-  twelve folders. It controls pause, WAV seek, volume, and previous/next entirely in
+  twelve folders. It controls pause, WAV/MP3/FLAC seek, volume and previous/next in
   ring 3. The compositor now coalesces pending timer and drag-motion
   events in a bounded queue so these do not displace interactive keys.
   Explorer implements navigation history, creation, no-overwrite rename,
   same-window drag-to-folder, deletion confirmation, and typed file
-  clipboard data (one or more NUL-terminated paths). In-window file dialogs
-  and single-line field editing live in libui; timers keep running during
-  selection. Editor uses a separate text clipboard type, bounded
+  clipboard data (one or more NUL-terminated paths). The libui file portal
+  spawns `/system/bin/file_dialog.elf` on demand with one endpoint of a
+  private message channel. The picker owns its window and exits on peer
+  disconnect. On acceptance it passes a read-only shared selection; the
+  caller checks the sender and copies names before unmapping. The caller
+  retains responsibility for access and replacement decisions. Editor uses
+  a separate text clipboard type, bounded
   operation history (128 edits, 8 KiB of changes), a page-backed gap buffer,
   mouse/Shift selection and conditional saving. A single edit larger than
   the history budget clears history. The arena grows to 256 KiB; larger
@@ -506,7 +510,9 @@ descriptor waiters on the BSP. The editor checks the open file's identity
 and revision after a notification, including events from its own saves.
 
 **Conditional saves.** `fs_replace` verifies the destination and revision
-in one BSP dispatch. RAMFS reserves growth before mutation. EXT2 stages
+in one BSP dispatch. RAMFS reserves growth before mutation. Owned files
+larger than 8 KiB use independent 4 KiB frames and a growable pointer
+table. Read ranges with `fs_read_at`, not `fs_data`. EXT2 stages
 and flushes a new file in the same directory, swaps the block maps while
 retaining the destination inode and permissions, then removes the old
 content and flushes metadata. No destination truncation precedes the data

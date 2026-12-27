@@ -83,8 +83,11 @@ for pipelines, redirection and job control.
 
 ## Storage
 
-**The live session is temporary.** Sign in as `sammy`. Ciel keeps
-changes in RAM. To keep files between boots, [create a persistent
+**The live session is temporary.** Sign in as `sammy`. With `e2fsprogs`,
+`make run` creates a private 128 MiB EXT2 disk so downloads in your home
+can exceed guest RAM. It is discarded when QEMU exits. Boot the standard
+ISO directly or use `make run DATA=ram` for a RAM-only home.
+To keep files between sessions, [create a persistent
 profile](docs/guide.md#storage) on a separate EXT2 image. The CD still
 boots the system.
 
