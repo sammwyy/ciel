@@ -527,8 +527,25 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
     if (event->type == CIEL_GUI_BLUR || (event->type == CIEL_GUI_MOUSE &&
         !(event->mods & CIEL_GUI_MOUSE_LEFT)))
         view->dragging = -1;
-    if (view->popup.count && popup_event(view, event))
-        return 1;
+    bool right = event->type == CIEL_GUI_MOUSE && (event->code & CIEL_GUI_MOUSE_RIGHT);
+    if (view->popup.count || (right && (!view->menu.menus || view->menu.open < 0))) {
+        int i = view->popup.count ? view->focused : hit(view, event->x, event->y);
+        if (i > 0 && i < (int)view->count) {
+            ciel_widget_t *node = &view->nodes[i];
+            ciel_box_t box = {node->x, node->y, node->width, node->height};
+            if (node->kind == CIEL_WIDGET_FIELD && node->input &&
+                ciel_input_popup(view, event, box, &node->edit, node->input, node->input_capacity)) {
+                view->focused = i;
+                return 1;
+            }
+        }
+        unsigned id;
+        if (view->popup.count && popup_event(view, event, &id)) {
+            if (id && view->on_action)
+                view->on_action(view, id, view->context);
+            return 1;
+        }
+    }
     if (view->menu.menus && menu_event(view, event))
         return 1;
     if (event->type == CIEL_GUI_RESIZE) {

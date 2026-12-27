@@ -73,6 +73,10 @@ typedef struct {
 void ciel_input_begin(ciel_input_edit_t *edit, const char *text, bool select_all);
 bool ciel_input_event(ciel_input_edit_t *edit, ciel_box_t box, char *text, unsigned capacity,
                       const ciel_gui_event_t *event);
+/* For custom fields, offer events here before handling modal shortcuts.
+ * The menu uses the same selection and clipboard operations as Ctrl+X/C/V/A. */
+bool ciel_input_popup(ciel_widget_view_t *view, const ciel_gui_event_t *event, ciel_box_t box,
+                      ciel_input_edit_t *edit, char *text, unsigned capacity);
 void ciel_canvas_input(ciel_canvas_t *canvas, ciel_box_t box, const char *text,
                        ciel_input_edit_t *edit, bool focused);
 typedef struct { int first, highlight; bool expanded; } ciel_combo_t;

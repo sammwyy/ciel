@@ -48,8 +48,9 @@ void paint_popup(ciel_canvas_t *c, const ciel_popup_t *m)
     }
 }
 
-bool popup_event(ciel_widget_view_t *v, const ciel_gui_event_t *e)
+bool popup_event(ciel_widget_view_t *v, const ciel_gui_event_t *e, unsigned *action)
 {
+    *action = 0;
     ciel_popup_t *m = &v->popup;
     ciel_box_t b = m->box;
     int rows = (b.height - 4) / ROW;
@@ -90,8 +91,33 @@ bool popup_event(ciel_widget_view_t *v, const ciel_gui_event_t *e)
         row = -1;
     m->count = 0;
     v->dirty = true;
-    if (row >= 0 && v->on_action)
-        v->on_action(v, m->items[row].action, v->context);
+    if (row >= 0)
+        *action = m->items[row].action;
+    return true;
+}
+
+bool ciel_input_popup(ciel_widget_view_t *v, const ciel_gui_event_t *e, ciel_box_t box,
+                      ciel_input_edit_t *edit, char *text, unsigned capacity)
+{
+    static const ciel_popup_item_t items[] = {
+        {"Cut          Ctrl+X", "cut", 'x'}, {"Copy         Ctrl+C", "copy", 'c'},
+        {"Paste        Ctrl+V", "paste", 'v'}, {"Select all   Ctrl+A", "editor", 'a'}
+    };
+    if (!v->popup.count) {
+        if (e->type != CIEL_GUI_MOUSE || !(e->code & CIEL_GUI_MOUSE_RIGHT) ||
+            e->x < box.x || e->x >= box.x + box.width || e->y < box.y || e->y >= box.y + box.height)
+            return false;
+        edit->dragging = false;
+        ciel_widget_popup(v, e->x, e->y, items, sizeof(items) / sizeof(items[0]));
+        return true;
+    }
+    unsigned action;
+    if (v->popup.items != items || !popup_event(v, e, &action))
+        return false;
+    if (action) {
+        ciel_gui_event_t key = {.type = CIEL_GUI_KEY, .mods = CIEL_MOD_CTRL, .ch = action};
+        ciel_input_event(edit, box, text, capacity, &key);
+    }
     return true;
 }
 

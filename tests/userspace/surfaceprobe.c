@@ -95,7 +95,17 @@ static int file_dialog(void)
     if (ciel_file_begin(&d, CIEL_FILE_SAVE, "/", NULL, "tests") ||
         ciel_file_event(&d, &ui, &enter) != CIEL_DIALOG_WAIT)
         return 0;
-    return !ciel_file_begin(&d, CIEL_FILE_SAVE, "/tmp", "txt", "doc.txt") &&
+    if (ciel_file_beside(&d, CIEL_FILE_SAVE, "/tmp/input.txt", CIEL_PATH_DOCUMENTS, "txt") ||
+        ciel_clipboard_set("doc.txt", 7, CIEL_CLIPBOARD_TEXT))
+        return 0;
+    /* The field menu must consume Enter without accepting the save dialog. */
+    ciel_gui_event_t right = {.type = CIEL_GUI_MOUSE, .code = CIEL_GUI_MOUSE_RIGHT,
+                              .x = 114, .y = 162};
+    ciel_gui_event_t up = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_UP};
+    ciel_file_event(&d, &ui, &right);
+    ciel_file_event(&d, &ui, &up);
+    ciel_file_event(&d, &ui, &up);
+    return ciel_file_event(&d, &ui, &enter) == CIEL_DIALOG_WAIT &&
            ciel_file_event(&d, &ui, &enter) == CIEL_DIALOG_ACCEPT &&
            !ciel_file_result(&d, 0, a, sizeof(a)) && !strcmp(a, "/tmp/doc.txt");
 }

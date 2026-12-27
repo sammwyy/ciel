@@ -429,7 +429,7 @@ static void directory_changed(unsigned events)
             break;
         }
     /* A pending confirmation must never apply to a different row. */
-    if (mode == MODE_DELETE || mode == MODE_RENAME || ui.popup.count ||
+    if (mode == MODE_DELETE || mode == MODE_RENAME || (mode == MODE_BROWSE && ui.popup.count) ||
         mode == MODE_CHOOSER || mode == MODE_PROPERTIES) {
         ui.popup.count = 0;
         mode = MODE_BROWSE;
@@ -1112,6 +1112,9 @@ static void mouse(const ciel_gui_event_t *e)
             toolbar_click(x);
             if (mode == MODE_LOCATION)
                 ciel_input_event(&browser.edit, field(), form, sizeof(form), e);
+        } else if (x >= ADDRESS_X && x < address_end(w) - 41) {
+            begin_prompt(MODE_LOCATION, cwd);
+            ciel_input_popup(&ui, e, field(), &browser.edit, form, sizeof(form));
         }
         return;
     }
@@ -1249,6 +1252,13 @@ int main(int argc, char **argv)
         if (event.type == CIEL_GUI_BLUR || event.type == CIEL_GUI_KEY) {
             last_click = MAX_ENTRIES;
             dragging = 0;
+        }
+        if ((mode == MODE_LOCATION || mode == MODE_FILTER || mode == MODE_RENAME ||
+             mode == MODE_NEW_FILE || mode == MODE_NEW_DIR) &&
+            ciel_input_popup(&ui, &event, field(), &browser.edit, form, sizeof(form))) {
+            if (flush() < 0)
+                break;
+            continue;
         }
         if (mode == MODE_LOCATION && event.type == CIEL_GUI_MOUSE && event.code &&
             (event.y < BAR || event.y >= BAR + TOOLBAR ||

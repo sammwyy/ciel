@@ -326,6 +326,20 @@ int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui
     bool mouse = e->type == CIEL_GUI_MOUSE;
     bool click = mouse && (e->code & CIEL_GUI_MOUSE_LEFT);
     bool save = d->mode == CIEL_FILE_SAVE;
+    if (!v->popup.count && mouse && (e->code & CIEL_GUI_MOUSE_RIGHT) &&
+        fits(d, v->width, v->height)) {
+        if (inside(l.location, e->x, e->y))
+            d->focus = PATH_FIELD;
+        else if (save && inside(l.name, e->x, e->y))
+            d->focus = NAME_FIELD;
+        else
+            return CIEL_DIALOG_WAIT;
+    }
+    if ((d->focus == PATH_FIELD && ciel_input_popup(v, e, l.location, &d->path_edit,
+                                                     d->location, sizeof(d->location))) ||
+        (d->focus == NAME_FIELD && ciel_input_popup(v, e, l.name, &d->name_edit,
+                                                     d->name, sizeof(d->name))))
+        return CIEL_DIALOG_WAIT;
     if (e->type == CIEL_GUI_BLUR)
         d->path_edit.dragging = d->name_edit.dragging = false;
     if (!key && !click && !(mouse && (e->ch || d->path_edit.dragging || d->name_edit.dragging)))

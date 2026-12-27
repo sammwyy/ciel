@@ -49,6 +49,8 @@ static void layout(bool mini)
     player.mode = BROWSE;
     volume_drag = seek_drag = false;
     ciel_widget_menus(&ui, mini ? NULL : menus, mini ? 0 : sizeof(menus) / sizeof(*menus));
+    if (!mini)
+        ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
 }
 
 static int selected_row(void)
@@ -465,6 +467,7 @@ int main(int argc, char **argv)
             } else if (!ui.dirty && !ui.partial)
                 continue;
         } else if (e.type == CIEL_GUI_RESIZE) {
+            ui.popup.count = 0;
             ciel_gui_size_t size;
             if (!ciel_gui_surface_size(ui.handle, &size)) {
                 bool compact = size.height < 240 || size.width < 380;
@@ -475,6 +478,14 @@ int main(int argc, char **argv)
             }
         } else if (player.mode == PICK) {
             pick(&e);
+        } else if (!player.mini && ui.menu.open < 0 &&
+                   (player.mode == BROWSE || player.mode == FIND) &&
+                   ciel_input_popup(&ui, &e, search_box(ui.width), &player.search,
+                                    player.query, sizeof(player.query))) {
+            if (player.mode != FIND)
+                action(&ui, SEARCH, NULL);
+            if (!ui.popup.count)
+                rebuild();
         } else if (!ciel_widget_event(&ui, &e)) {
             if (e.type == CIEL_GUI_KEY)
                 key(&e);
