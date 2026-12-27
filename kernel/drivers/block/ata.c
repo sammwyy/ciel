@@ -25,6 +25,7 @@ typedef struct {
 typedef struct {
     ata_position_t position;
     uint32_t       sectors;
+    unsigned       multiple;
     uint16_t       identify[256];
 } ata_disk_t;
 
@@ -99,6 +100,15 @@ static bool ata_identify(ata_disk_t *disk)
         return false; /* LBA28 PIO here transfers exactly 256 words. */
     if (disk->sectors > 0x10000000u)
         disk->sectors = 0x10000000u;
+    /* One 4 KiB transfer per DRQ when supported. Never assume the BIOS
+     * has enabled multiple mode or left it at a particular block size. */
+    if ((disk->identify[47] & 0xff) >= 8 && ata_wait(disk, false)) {
+        outb(io + ATA_REG_SECTOR_COUNT, 8);
+        outb(io + ATA_REG_COMMAND, ATA_CMD_SET_MULTIPLE);
+        io_wait();
+        if (ata_wait(disk, false))
+            disk->multiple = 8;
+    }
     return disk->sectors != 0;
 }
 
@@ -195,20 +205,27 @@ static bool ata_read(block_device_t *device, uint64_t lba, void *buffer,
         return false;
 
     uint8_t *out = buffer;
-    while (sectors--) {
-        uint32_t sector = (uint32_t)lba++;
+    while (sectors) {
+        unsigned batch = sectors > 255 ? 255 : sectors;
+        uint32_t sector = (uint32_t)lba;
         ata_select(disk, sector);
         uint16_t io = disk->position.io;
         outb((uint16_t)(io + ATA_REG_FEATURES), 0);
-        outb((uint16_t)(io + ATA_REG_SECTOR_COUNT), 1);
+        outb((uint16_t)(io + ATA_REG_SECTOR_COUNT), batch);
         outb((uint16_t)(io + ATA_REG_LBA0), (uint8_t)sector);
         outb((uint16_t)(io + ATA_REG_LBA1), (uint8_t)(sector >> 8));
         outb((uint16_t)(io + ATA_REG_LBA2), (uint8_t)(sector >> 16));
-        outb((uint16_t)(io + ATA_REG_COMMAND), ATA_CMD_READ_PIO);
-        if (!ata_wait(disk, true))
-            return false;
-        insw(io + ATA_REG_DATA, out, BLOCK_SECTOR_SIZE / 2);
-        out += BLOCK_SECTOR_SIZE;
+        unsigned group = disk->multiple && batch >= disk->multiple ? disk->multiple : 1;
+        outb(io + ATA_REG_COMMAND, group > 1 ? ATA_CMD_READ_MULTIPLE : ATA_CMD_READ_PIO);
+        for (unsigned i = 0; i < batch; i += group) {
+            if (!ata_wait(disk, true))
+                return false;
+            unsigned bytes = MIN(group, batch - i) * BLOCK_SECTOR_SIZE;
+            insw(io + ATA_REG_DATA, out, bytes / 2);
+            out += bytes;
+        }
+        sectors -= batch;
+        lba += batch;
     }
     return true;
 }

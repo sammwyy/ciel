@@ -21,6 +21,8 @@
 
 #define ATA_CMD_READ_PIO     0x20
 #define ATA_CMD_WRITE_PIO    0x30
+#define ATA_CMD_READ_MULTIPLE 0xC4
+#define ATA_CMD_SET_MULTIPLE  0xC6
 #define ATA_CMD_CACHE_FLUSH  0xE7
 #define ATA_CMD_IDENTIFY     0xEC
 

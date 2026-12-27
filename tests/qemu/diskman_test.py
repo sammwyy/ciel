@@ -82,7 +82,7 @@ def large_disk(build):
             image_file.truncate(2 << 30)
         vm = Ciel(str(build / "ciel.iso"), mem=8, verbose=False)
         try:
-            vm.start([disk], extra=["-accel", "kvm", "-accel", "tcg"])
+            vm.start([disk])
             assert vm.wait_for_serial("desktop starting"), vm.serial()
             vm.key("ctrl", "alt", "t")
             assert vm.wait_for_serial("[page] shell.elf")
