@@ -36,8 +36,32 @@ static void changed(ciel_widget_view_t *view, unsigned id, void *context)
     action = id;
 }
 
+static int input(void)
+{
+    char text[12] = "abcdef";
+    ciel_input_edit_t edit;
+    ciel_input_begin(&edit, text, false);
+    ciel_box_t box = {0, 0, 112, 24};
+    ciel_gui_event_t events[] = {
+        {.type = CIEL_GUI_MOUSE, .code = CIEL_GUI_MOUSE_LEFT, .x = 14, .y = 12},
+        {.type = CIEL_GUI_MOUSE, .mods = CIEL_GUI_MOUSE_LEFT, .x = 38, .y = 12},
+        {.type = CIEL_GUI_MOUSE, .mods = CIEL_GUI_MOUSE_LEFT << 8, .x = 38, .y = 12},
+        {.type = CIEL_GUI_KEY, .mods = CIEL_MOD_CTRL, .ch = 'x'},
+        {.type = CIEL_GUI_KEY, .code = CIEL_KEY_END},
+        {.type = CIEL_GUI_KEY, .mods = CIEL_MOD_CTRL, .ch = 'v'},
+        {.type = CIEL_GUI_KEY, .mods = CIEL_MOD_SHIFT, .code = CIEL_KEY_LEFT},
+        {.type = CIEL_GUI_KEY, .ch = '!'}
+    };
+    for (unsigned i = 0; i < sizeof(events) / sizeof(events[0]); i++)
+        if (!ciel_input_event(&edit, box, text, sizeof(text), &events[i]))
+            return 0;
+    return !strcmp(text, "aefbc!");
+}
+
 static int controls(void)
 {
+    if (!input())
+        return 0;
     ciel_box_t thumb = ciel_slider_thumb(10, 30, 210, 2000000000u, 4000000000u, 10);
     if (thumb.x != 110 || thumb.y != 23 || thumb.width != 10 ||
         ciel_slider_thumb(10, 30, 210, 101, 100, 10).x != 210 ||

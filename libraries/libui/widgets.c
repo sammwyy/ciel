@@ -128,23 +128,10 @@ static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
             ciel_canvas_button(&canvas, x, y, w, h, node->text,
                                view->focused == (int)i || view->hot == (int)i);
             break;
-        case CIEL_WIDGET_FIELD: {
-            bool focused = view->focused == (int)i;
-            ciel_canvas_fill(&canvas, x, y, w, h, focused ? theme->accent : theme->border);
-            ciel_canvas_fill(&canvas, x + 1, y + 1,
-                 maximum(0, w - 2), maximum(0, h - 2), theme->surface);
-            const char *label = node->input ? node->input : "";
-            label += maximum(0, (int)strlen(label) - maximum(0, (w - 18) / 8));
-            ciel_canvas_text(&canvas, x + 8, y + (h - 16) / 2,
-                             maximum(0, w - 16), label, theme->foreground);
-            if (focused && node->input) {
-                int caret = x + 8 +
-                    minimum((int)strlen(label), maximum(0, (w - 18) / 8)) * 8;
-                ciel_canvas_fill(&canvas, caret, y + h - 5, 7, 1,
-                     theme->accent);
-            }
+        case CIEL_WIDGET_FIELD:
+            ciel_canvas_input(&canvas, (ciel_box_t){x, y, w, h}, node->input ? node->input : "",
+                              &node->edit, view->focused == (int)i);
             break;
-        }
         case CIEL_WIDGET_LABEL:
             ciel_canvas_text(&canvas, x + 2, y + (h - 16) / 2,
                  maximum(0, w - 4), node->text, theme->foreground);
@@ -279,6 +266,7 @@ int ciel_widget_field(ciel_widget_view_t *view, unsigned parent, unsigned id,
     if (index >= 0) {
         view->nodes[index].input = value;
         view->nodes[index].input_capacity = capacity;
+        ciel_input_begin(&view->nodes[index].edit, value, false);
         if (view->focused < 0)
             view->focused = index;
     }
@@ -564,7 +552,11 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
             invalidate_node(view, i);
         }
         view->focused = i;
-        if (node->kind == CIEL_WIDGET_LIST) {
+        if (node->kind == CIEL_WIDGET_FIELD && node->input) {
+            view->dragging = i;
+            ciel_input_event(&node->edit, (ciel_box_t){node->x, node->y, node->width, node->height},
+                             node->input, node->input_capacity, event);
+        } else if (node->kind == CIEL_WIDGET_LIST) {
             ciel_rows_t rows = {node->y + 4, 20, node->scroll,
                                 (node->height - 8) / 20, node->item_count};
             int row = ciel_row_at(rows, event->y);
@@ -645,16 +637,9 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
     }
     if (node->kind != CIEL_WIDGET_FIELD || !node->input)
         return 0;
-    size_t length = strlen(node->input);
-    if (event->code == CIEL_KEY_BACKSPACE && length) {
-        node->input[length - 1] = '\0';
-    } else if (event->ch >= 32 && event->ch <= 126 &&
-               length + 1 < node->input_capacity) {
-        node->input[length] = (char)event->ch;
-        node->input[length + 1] = '\0';
-    } else {
+    if (!ciel_input_event(&node->edit, (ciel_box_t){node->x, node->y, node->width, node->height},
+                          node->input, node->input_capacity, event))
         return 0;
-    }
     invalidate_node(view, view->focused);
     return 1;
 }

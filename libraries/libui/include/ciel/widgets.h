@@ -64,6 +64,17 @@ int ciel_tree_at(ciel_tree_t tree, int x, int y);
 void ciel_canvas_tree(ciel_canvas_t *c, ciel_tree_t tree);
 
 typedef struct { int x, y, width, height; } ciel_box_t;
+/* Single-line edit state for widget fields and custom canvas layouts.
+ * The caller owns the NUL-terminated buffer. */
+typedef struct {
+    unsigned caret, anchor, first;
+    bool dragging;
+} ciel_input_edit_t;
+void ciel_input_begin(ciel_input_edit_t *edit, const char *text, bool select_all);
+bool ciel_input_event(ciel_input_edit_t *edit, ciel_box_t box, char *text, unsigned capacity,
+                      const ciel_gui_event_t *event);
+void ciel_canvas_input(ciel_canvas_t *canvas, ciel_box_t box, const char *text,
+                       ciel_input_edit_t *edit, bool focused);
 typedef struct { int first, highlight; bool expanded; } ciel_combo_t;
 typedef struct {
     ciel_box_t field;
@@ -138,6 +149,7 @@ typedef struct {
     const char *text;
     char *input;
     uint16_t input_capacity;
+    ciel_input_edit_t edit;
     const char *const *items;
     const char *(*item_text)(unsigned index, void *context);
     unsigned item_count, selected, scroll;
