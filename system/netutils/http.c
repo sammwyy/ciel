@@ -10,9 +10,12 @@ static struct {
 static char host[128], path[256], location[384], line[1024];
 static char block[CIEL_NET_BLOCK];
 static int pos, end;
+static bool progress_shown;
 
 static int problem(const char *message)
 {
+    if (progress_shown)
+        text(2, "\n");
     if (!opt.silent || opt.show_error)
         error(opt.name, message);
     return 1;
@@ -255,6 +258,7 @@ static int headers(int fd, bool *chunked, bool *known, uint64_t *length)
 
 static int body(int fd, bool chunked, bool known, uint64_t left)
 {
+    unsigned dirty = 0, mib = 0;
     for (;;) {
         if (chunked) {
             if (read_line() < 0 || !length_value(line, true, &left))
@@ -271,11 +275,32 @@ static int body(int fd, bool chunked, bool known, uint64_t left)
                 return !n && !known && !chunked ? 0 : problem("incomplete response");
             if ((known || chunked) && left < (unsigned)n)
                 n = (int)left;
-            if (!write_all(fd, block + pos, n))
-                return problem("write failed");
-            pos += n;
-            if (known || chunked)
-                left -= n;
+            while (n) {
+                int sent = ciel_write(fd, block + pos, n);
+                if (sent <= 0)
+                    return problem(sent == CIEL_ERR_NO_MEMORY ?
+                        "Out of memory. For large files use a disk-backed home, not Live RAM or /tmp." :
+                        sent ? ciel_strerror(sent) : "write failed");
+                pos += sent;
+                n -= sent;
+                if (known || chunked)
+                    left -= sent;
+                dirty += sent;
+                if (fd != 1 && dirty >= (1u << 20)) {
+                    int r = ciel_ioctl(fd, CIEL_IOCTL_FILE_SYNC, 0);
+                    if (r)
+                        return problem(ciel_strerror(r));
+                    dirty -= 1u << 20;
+                    if (opt.wget && !opt.silent) {
+                        char progress[12];
+                        progress_shown = true;
+                        ciel_u32(progress, ++mib);
+                        text(2, "\rReceived ");
+                        text(2, progress);
+                        text(2, " MiB");
+                    }
+                }
+            }
         }
         if (!chunked)
             return 0;
@@ -358,16 +383,25 @@ int http(int argc, char **argv)
         ciel_u32(stage + prefix + 10, ciel_getpid());
         fd = ciel_open_flags(stage, CIEL_O_WRONLY | CIEL_O_STAGED);
         if (fd < 0)
-            return problem("cannot create temporary file");
+            return problem(ciel_strerror(fd));
     }
     int status = transfer(fd);
     ciel_network(CIEL_NET_CLOSE, host, path, block);
     if (file) {
-        if (!status && ciel_rename(stage, opt.output))
-            status = problem("cannot publish file");
+        if (!status) {
+            int r = ciel_ioctl(fd, CIEL_IOCTL_FILE_SYNC, 0);
+            if (!r)
+                r = ciel_rename(stage, opt.output);
+            if (r)
+                status = problem(ciel_strerror(r));
+            else if (ciel_ioctl(fd, CIEL_IOCTL_FILE_SYNC, 0))
+                status = problem("File published but final disk flush failed");
+        }
         if (ciel_close(fd) && !status)
             status = problem("close failed");
         if (!status && opt.wget && !opt.silent) {
+            if (progress_shown)
+                text(2, "\n");
             text(2, "Saved ");
             text(2, opt.output);
             text(2, "\n");

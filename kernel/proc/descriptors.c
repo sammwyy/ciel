@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/core/accounts.h>
+#include <ciel/fs/storage.h>
 #include <ciel/lib/printf.h>
 #include <ciel/tty/console.h>
 #include <ciel/mm/heap.h>
@@ -254,6 +255,14 @@ int process_file_transfer(const char *source, const char *destination,
                 f->release = NULL;
         }
     return fs_public_error(result);
+}
+
+int process_file_sync(int fd)
+{
+    file_t *file = proc_descriptor(fd);
+    if (!file || !file->node || !(file->flags & 3))
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    return fs_public_error(storage_sync(file->node->vnode.mount));
 }
 
 int process_file_current(const char *path, int expected)

@@ -11,6 +11,10 @@
 
 void sys_ioctl(regs_t *frame)
 {
+    if (frame->ecx == CIEL_IOCTL_FILE_SYNC) {
+        frame->eax = process_file_sync(frame->ebx);
+        return;
+    }
     if (frame->ebx != 0) {
         frame->eax = (uint32_t)-1;
         return;

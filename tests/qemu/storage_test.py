@@ -1,10 +1,12 @@
 """Exercise disk reads in ring 3, using only freshly created test images."""
 import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 import shutil
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import uuid
 
 from qemu_test import Ciel
@@ -128,6 +130,31 @@ def check_root(work, build):
     print("BIOS CD boot with independent read-only EXT2 system root: OK")
 
 
+def download_to_home(vm):
+    # More than the free RAM on this guest, with a partial final sector.
+    payload = bytes(range(256)) * 16384 + b"end"
+
+    class Download(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Download) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            url = f"http://10.0.2.2:{server.server_port}/large.bin"
+            start = len(vm.serial())
+            vm.line(f"wget -q {url}")
+            assert vm.wait_for_serial("exit netutils.elf:", 120, start), vm.serial()[start:]
+            assert "ring 3 exit status 0\n" in vm.serial()[start:], vm.serial()[start:]
+            vm.start_jobs(f"curl -s -o large.bin {url}", "ring 3 exit status 1\n")
+        finally:
+            server.shutdown()
+    return payload
+
+
 def check_profile(work, build):
     disk = work / "data.img"
     identity = subprocess.check_output(["python3", "tools/create_data.py", disk, "--live"],
@@ -140,7 +167,7 @@ def check_profile(work, build):
         vm = Ciel(str(iso), mem=8, verbose=False)
         try:
             if transport == "virtio":
-                vm.start(virtio=disk)
+                vm.start(virtio=disk, extra=("-netdev", "user,id=lan", "-device", "e1000,netdev=lan"))
             else:
                 vm.start([disk], extra=("-machine", "q35") if transport == "ahci" else ())
             vm.select_boot_mode("text")
@@ -155,12 +182,18 @@ def check_profile(work, build):
                 assert "from-sata" in vm.run_program("cat", args="/data/transport")
             pids = vm.start_jobs("alpha", "ring 3 exit status 27\n")
             assert len(pids) == 2, vm.serial()
+            if transport == "virtio":
+                assert vm.wait_for_serial("(DHCP)", 8), vm.serial()
+                payload = download_to_home(vm)
             vm.line("shutdown")
             assert vm.proc.wait(timeout=10) == 0
         finally:
             vm.stop()
             vm.cleanup()
         subprocess.run(["e2fsck", "-fn", disk], check=True)
+    saved = subprocess.check_output(["debugfs", "-R", "cat /users/sammy/large.bin", disk])
+    assert saved == payload, len(saved)
+    print("8 MiB: staged HTTP download to EXT2, no overwrite and exact bytes after shutdown: OK")
     print("8 MiB: ATA, AHCI and VirtIO reboot, persistent profile and private libraries: OK")
 
 

@@ -109,6 +109,7 @@
 #define CIEL_CLIPBOARD_FILE_MOVE 3u
 
 #define CIEL_IOCTL_KBD_GET_LAYOUT 0x4B01u
+#define CIEL_IOCTL_FILE_SYNC 0x4601u /* flush the writable file's backing mount */
 #define CIEL_IOCTL_KBD_SET_LAYOUT 0x4B02u
 #define CIEL_IOCTL_MOUSE_SPEED_GET 0x4D01u
 #define CIEL_IOCTL_MOUSE_SPEED_SET 0x4D02u
