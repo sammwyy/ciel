@@ -1,14 +1,47 @@
 #include "internal.h"
 #include <ciel/compositor.h>
+#include <ciel/fs/disk.h>
 #include <ciel/device/input.h>
 #include <ciel/audio/audio.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/memory_policy.h>
 #include <ciel/mm/memory.h>
+#include <ciel/mm/heap.h>
 #include <ciel/preferences.h>
 #include <ciel/window_manager.h>
 #include <ciel/user_window.h>
 #include <uapi/ciel/settings.h>
+
+static int disk_io(uintptr_t address, bool write)
+{
+    ciel_disk_io_t io;
+    if (process_disk_access(false))
+        return CIEL_ERR_ACCESS;
+    if (!copy_from_user(&io, address, sizeof(io)))
+        return CIEL_ERR_INVALID;
+    block_device_t *d = block_device_first();
+    while (d && d->registration != io.device)
+        d = d->next_disk;
+    if (!d)
+        return CIEL_ERR_DEVICE_REMOVED;
+    if (!io.sectors || io.sectors > 4096 / d->sector_size)
+        return CIEL_ERR_INVALID;
+    unsigned size = io.sectors * d->sector_size;
+    uintptr_t buffer = (uintptr_t)io.buffer;
+    if (!process_user_buffer(buffer, size, !write))
+        return CIEL_ERR_INVALID;
+    void *data = kmalloc(size);
+    if (!data)
+        return CIEL_ERR_NO_MEMORY;
+    int r = CIEL_ERR_INVALID;
+    if (!write || copy_from_user(data, buffer, size)) {
+        r = fs_public_error(disk_transfer(d, io.lba, io.sectors, data, write));
+        if (!r && !write && !copy_to_user(buffer, data, size))
+            r = CIEL_ERR_INVALID;
+    }
+    kfree(data);
+    return r;
+}
 
 void sys_ioctl(regs_t *frame)
 {
@@ -27,6 +60,34 @@ void sys_ioctl(regs_t *frame)
         return;
     }
     switch (frame->ecx) {
+    case CIEL_IOCTL_DISK_LIST: {
+        ciel_disk_info_t info;
+        if (!copy_from_user(&info, frame->edx, sizeof(info)))
+            break;
+        int status = disk_list(&info);
+        if (status == 1 && !copy_to_user(frame->edx, &info, sizeof(info)))
+            break;
+        frame->eax = status;
+        return;
+    }
+    case CIEL_IOCTL_DISK_ACCESS:
+        frame->eax = process_disk_access(true);
+        return;
+    case CIEL_IOCTL_DISK_READ:
+    case CIEL_IOCTL_DISK_WRITE:
+        frame->eax = disk_io(frame->edx, frame->ecx == CIEL_IOCTL_DISK_WRITE);
+        return;
+    case CIEL_IOCTL_DISK_APPLY: {
+        ciel_disk_request_t request;
+        if (process_disk_access(false)) {
+            frame->eax = CIEL_ERR_ACCESS;
+            return;
+        }
+        if (!copy_from_user(&request, frame->edx, sizeof(request)))
+            break;
+        frame->eax = fs_public_error(disk_apply(&request));
+        return;
+    }
     case CIEL_IOCTL_WINDOW_DIALOG: {
         char icon[CIEL_ICON_KEY_MAX];
         if (!copy_string(frame->edx, icon, sizeof(icon)))

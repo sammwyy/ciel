@@ -1,5 +1,7 @@
 #include "internal.h"
+#include <ciel/desktop_shell.h>
 #include <ciel/mm/heap.h>
+#include <uapi/ciel/errors.h>
 
 void process_console_key(unsigned pid, char c)
 {
@@ -90,6 +92,48 @@ int process_job(unsigned op, unsigned id)
 bool process_session_authorized(void)
 {
     return proc_current->control && proc_current->authorized;
+}
+
+/* Only one writer can plan multi-call partition updates. This is a process
+ * reference, not an inheritable descriptor or a reusable application ID. */
+static process_t *disk_owner;
+
+int process_disk_access(bool request)
+{
+    process_t *p = proc_current;
+    if (!p->disk_prompt || p->user->gid != CIEL_GROUP_ADMINS)
+        return CIEL_ERR_ACCESS;
+    if (disk_owner == p)
+        return 0;
+    if (!request)
+        return CIEL_ERR_ACCESS;
+    if (disk_owner)
+        return CIEL_ERR_BUSY;
+    int status = shell_disk_prompt(p->pid);
+    if (!status)
+        disk_owner = p;
+    else if (status != CIEL_AGAIN)
+        p->disk_prompt = false;
+    return status;
+}
+
+void proc_disk_release(process_t *p)
+{
+    shell_disk_release(p->pid);
+    if (disk_owner == p)
+        disk_owner = NULL;
+}
+
+bool process_foreground_terminal(unsigned pid, unsigned *terminal)
+{
+    process_t *p = proc_live(pid);
+    process_t *s = p ? proc_live(p->session) : NULL;
+    if (!s || !s->authorized || !s->control || p->parent_pid != s->pid ||
+        p->group != s->foreground || !p->group || p->files[0] != s->control ||
+        p->stopped || p->hungup)
+        return false;
+    *terminal = s->parent_pid;
+    return true;
 }
 
 const ciel_user_t *process_user(void)

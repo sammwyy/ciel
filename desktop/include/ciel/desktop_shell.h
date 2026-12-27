@@ -2,6 +2,12 @@
 #define CIEL_DESKTOP_SHELL_H
 
 #include <ciel/gfx/graphics.h>
+#include <ciel/device/input.h>
+
+int shell_disk_prompt(unsigned pid);
+void shell_disk_release(unsigned pid);
+bool shell_disk_key(const key_event_t *ev);
+void shell_disk_tick(void);
 
 void shell_build_desktop(void);
 bool shell_logout_requested(void);

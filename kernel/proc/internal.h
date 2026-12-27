@@ -62,7 +62,7 @@ typedef struct {
     uint32_t cpu_ticks;
     char executable[FS_NAME_MAX], app_id[FS_NAME_MAX];
     fs_node_t *bundle;
-    bool graphical_entry, activation_notified;
+    bool graphical_entry, activation_notified, disk_prompt;
     char *activation, *instance_key;
     char *cwd;
 } process_t;
@@ -74,6 +74,7 @@ extern process_t *proc_current;
 
 process_t *proc_live(unsigned pid);
 void proc_release(process_t *p);
+void proc_disk_release(process_t *p);
 void proc_unmap_all(process_t *p);
 void proc_complete(process_t *p);
 int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,

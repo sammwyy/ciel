@@ -5,7 +5,8 @@ bool shell_handle_global_key(const key_event_t *ev)
 {
     shell_tooltip_hide();
 
-    if (shell_power_key(ev) || shell_popup_key(ev) || shell_menu_key(ev) || shell_handle_shortcut(ev))
+    if (shell_disk_key(ev) || shell_power_key(ev) || shell_popup_key(ev) ||
+        shell_menu_key(ev) || shell_handle_shortcut(ev))
         return true;
     if ((ev->mods & KMOD_CTRL) && ev->code == KEY_ESCAPE) {
         shell_menu_toggle();
@@ -36,6 +37,8 @@ bool shell_handle_global_key(const key_event_t *ev)
 
 void shell_handle_mouse_event(const mouse_event_t *ev)
 {
+    if (shell_disk_mouse(ev))
+        return;
     if (wm_pointer_captured()) {
         wm_handle_mouse(ev);
         return;

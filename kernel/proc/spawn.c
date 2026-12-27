@@ -106,6 +106,13 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
                         fs_same_object(file, trusted);
     }
     p->graphical_entry = graphical;
+    /* An installed manifest can request a privilege, never grant it. Only
+     * the actual desktop entry on the immutable system mount is eligible. */
+    if (app && app->disk_prompt && !app->personal && file->vnode.mount &&
+        !strcmp(app->id, "org.ciel.diskman") && catalog_desktop(app) == file) {
+        fs_node_t *system = fs_child(fs_root(), "system");
+        p->disk_prompt = system && system->vnode.mount == file->vnode.mount;
+    }
     if (graphical && app->instance_by_argument && argc == 2) {
         p->instance_key = kstrdup(argv[1]);
         if (!p->instance_key) {

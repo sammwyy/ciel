@@ -152,10 +152,10 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
             !(text[i] == '\r' && text[i + 1] == '\n'))
             return 0;
 
-    enum { APP = 1, DESKTOP = 2, COMMANDS = 4, FILES = 8, REQUIRES = 16 };
+    enum { APP = 1, DESKTOP = 2, COMMANDS = 4, FILES = 8, REQUIRES = 16, PERMISSIONS = 32 };
     unsigned seen = 0, section = 0;
     const char *icon = NULL, *shortcut = NULL;
-    const char *single = NULL, *system = NULL, *arch = NULL;
+    const char *single = NULL, *system = NULL, *arch = NULL, *disk = NULL;
     while (*text) {
         char *line = text;
         while (*text && *text != '\n')
@@ -172,6 +172,7 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
                       !strcmp(line, "[desktop]") ? DESKTOP :
                       !strcmp(line, "[files]") ? FILES :
                       !strcmp(line, "[requires]") ? REQUIRES :
+                      !strcmp(line, "[permissions]") ? PERMISSIONS :
                       !strcmp(line, "[commands]") ? COMMANDS : 0;
             if (!section || (seen & section))
                 return 0;
@@ -215,6 +216,8 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
         } else if (section == REQUIRES) {
             if (!strcmp(line, "system")) slot = &system;
             if (!strcmp(line, "architecture")) slot = &arch;
+        } else if (section == PERMISSIONS) {
+            if (!strcmp(line, "disk")) slot = &disk;
         }
         if (!slot || *slot)
             return 0;
@@ -241,6 +244,9 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
         if (valid != 1)
             return valid;
     }
+    if ((seen & PERMISSIONS) && (!disk || strcmp(disk, "prompt")))
+        return 0;
+    app->disk_prompt = disk != NULL;
     app->instance_by_argument = single && !strcmp(single, "argument");
     app->single_instance = app->instance_by_argument || (single && !strcmp(single, "true"));
     if (system) {

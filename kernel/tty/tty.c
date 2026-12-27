@@ -1,5 +1,6 @@
 #include <arch/platform.h>
 #include <ciel/audio/audio.h>
+#include <ciel/desktop_shell.h>
 #include <ciel/fs/catalog.h>
 #include <ciel/tty/console.h>
 #include <ciel/device/input.h>
@@ -115,8 +116,11 @@ bool tty_step(void *context)
             return true;
         tty_start(NULL, graphical);
     }
+    shell_disk_tick();
     key_event_t key;
     while (keyboard_poll(&key)) {
+        if (shell_disk_key(&key))
+            continue;
         char c = key.ch;
         if (key.code == KEY_DELETE)
             c = 4;

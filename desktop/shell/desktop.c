@@ -46,6 +46,7 @@ void shell_draw_overlays(bool full)
         shell_draw_popup();
     shell_draw_tooltip();
     shell_draw_power();
+    shell_draw_disk_prompt();
 }
 
 static size_t last_window_count;
@@ -82,6 +83,7 @@ bool shell_poll_desktop(bool *moved)
         dirty = true;
     }
 
+    shell_disk_tick();
     /* Keyboard */
     key_event_t key;
     while (keyboard_poll(&key)) {

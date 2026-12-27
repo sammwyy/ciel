@@ -68,6 +68,8 @@ void shell_confirm_power(bool logout);
 bool shell_power_key(const key_event_t *ev);
 bool shell_power_mouse(const mouse_event_t *ev);
 void shell_draw_power(void);
+bool shell_disk_mouse(const mouse_event_t *ev);
+void shell_draw_disk_prompt(void);
 void shell_clear_notification(void);
 bool shell_menu_mouse(const mouse_event_t *ev);
 bool shell_menu_key(const key_event_t *ev);

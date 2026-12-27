@@ -120,6 +120,11 @@
 #define CIEL_IOCTL_KBD_GET_LAYOUT 0x4B01u
 #define CIEL_IOCTL_FILE_SYNC 0x4601u /* flush the writable file's backing mount */
 #define CIEL_IOCTL_FILE_SIZE 0x4602u /* uint64_t *, leaves the cursor unchanged */
+#define CIEL_IOCTL_DISK_LIST 0x4603u /* ciel_disk_info_t * */
+#define CIEL_IOCTL_DISK_ACCESS 0x4604u /* ask once; CIEL_AGAIN until answered */
+#define CIEL_IOCTL_DISK_APPLY 0x4605u /* ciel_disk_request_t * */
+#define CIEL_IOCTL_DISK_READ 0x4606u /* ciel_disk_io_t * */
+#define CIEL_IOCTL_DISK_WRITE 0x4607u /* ciel_disk_io_t * */
 #define CIEL_IOCTL_KBD_SET_LAYOUT 0x4B02u
 #define CIEL_IOCTL_MOUSE_SPEED_GET 0x4D01u
 #define CIEL_IOCTL_MOUSE_SPEED_SET 0x4D02u

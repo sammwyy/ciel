@@ -106,6 +106,7 @@ void proc_release(process_t *p)
     retired_ms += p->cpu_ticks * (1000u / TIMER_HZ);
     p->cpu_ticks = 0;
     user_audio_release(p->pid);
+    proc_disk_release(p);
     desktop_user_window_release(p->pid);
     if (p->control) {
         channel_detach(p->control->channel);

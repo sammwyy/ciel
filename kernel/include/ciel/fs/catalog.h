@@ -17,7 +17,7 @@ typedef struct {
     char *icon_key;
     app_command_t *commands;
     uint32_t revision;
-    bool personal, shortcut, conflict, single_instance, instance_by_argument;
+    bool personal, shortcut, conflict, single_instance, instance_by_argument, disk_prompt;
 } app_entry_t;
 
 /* Indexed strings remain valid only until the next successful refresh. */
