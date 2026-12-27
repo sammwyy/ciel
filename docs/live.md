@@ -93,8 +93,12 @@ and the window manager brings off-screen windows back into view.
 `make run` prefers QEMU `virtio-vga` for local windows. Headless and VNC
 runs keep standard VGA unless overridden. With no DDC timing, the automatic
 VirtIO boot choice is bounded at 1280x800, or smaller on low memory.
-This driver requires the VGA-compatible device (`1af4:1050`, class 0300),
-not a secondary `virtio-gpu-pci` adapter. It uses DISPI for the VGA fallback.
+The VGA-compatible device (`1af4:1050`, class 0300) uses DISPI for fallback.
+With no VGA controller, `-vga none -device virtio-gpu-pci` (class 0380)
+can instead drive the primary display at the negotiated 32-bit boot mode.
+It has no linear fallback or live mode changes. If the first transfer fails,
+the kernel releases the buffer and tries a smaller mode or the text console.
+Firmware menus and text output may not be visible without VGA; use serial logs.
 At 32 bpp it attaches the contiguous compositor buffer to a VirtIO resource,
 transfers damage and flushes once per frame. Up to eight dirty transfers
 share one queue notification. The guest waits for transfer completion

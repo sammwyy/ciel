@@ -420,7 +420,7 @@ types) so a 64-bit port stays possible.
 
 #### Not yet prioritized
 
-- [ ] Support standalone `virtio-gpu-pci` without the VirtIO VGA DISPI fallback.
+- [x] Support standalone `virtio-gpu-pci` as a fixed-mode primary without VGA.
 
 ---
 

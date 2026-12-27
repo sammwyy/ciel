@@ -1,7 +1,8 @@
-/* Modern PCI VirtIO GPU on virtio-vga. The VGA BAR remains usable after
- * reset. Small 2D updates can use a separate, bounded DMA staging area. */
+/* Modern PCI VirtIO GPU. Only virtio-vga has a linear fallback after reset.
+ * Small 2D updates can use a separate, bounded DMA staging area. */
 #include "virtio_gpu.h"
 #include <arch/platform.h>
+#include <ciel/device/driver.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/dma.h>
 
@@ -105,7 +106,7 @@ static bool capabilities(const pci_device_t *p)
             unsigned bar = pci_config_read8(bus, slot, fn, cap + 4);
             uint32_t off = pci_config_read32(bus, slot, fn, cap + 8);
             uint32_t len = pci_config_read32(bus, slot, fn, cap + 12);
-            if (bar == 0 || (off & 3) || off > 65536 || len > 65536 - off ||
+            if ((bar == 0 && !p->subclass) || (off & 3) || off > 65536 || len > 65536 - off ||
                 len < (type == CAP_COMMON ? sizeof(common_t) : type == CAP_ISR ? 1u : 2u))
                 return false;
             volatile uint8_t *base = pci_mmio(p, bar, off + len);
@@ -560,3 +561,52 @@ const display_scanout_t *virtio_gpu_probe(const pci_device_t *pci)
                     irq_listen(pci->irq_line, &listener);
     return &gpu;
 }
+
+static bool standalone_probe(uintptr_t *address)
+{
+    *address = 0; /* No CPU-visible framebuffer. */
+    return true;
+}
+
+static bool standalone_mode(uint16_t w, uint16_t h, uint16_t bpp)
+{
+    return bpp == 32 && w >= 640 && h >= 480 && w <= 4096 && h <= 4096;
+}
+
+static bool standalone_set(uint16_t w, uint16_t h, uint16_t bpp, unsigned *pitch)
+{
+    if (!standalone_mode(w, h, bpp))
+        return false;
+    *pitch = w * 4;
+    return true;
+}
+
+static bool standalone_match(const kernel_device_t *device)
+{
+    const pci_device_t *p = device->bus_data;
+    return p->vendor_id == 0x1af4 && p->device_id == 0x1050 &&
+           p->class_code == 3 && p->subclass == 0x80;
+}
+
+static bool standalone_bind(kernel_device_t *device)
+{
+    static display_driver_t driver = {
+        .name = "VirtIO GPU", .probe = standalone_probe, .supports = standalone_mode,
+        .set_mode = standalone_set, .disable = stop
+    };
+    pci_device_t vga;
+    if (driver.scanout || pci_find_class(3, 0, 0, &vga))
+        return false;
+    driver.scanout = virtio_gpu_probe(device->bus_data);
+    if (!driver.scanout)
+        return false;
+    gfx_register_display(&driver);
+    klog("[vgpu] standalone PCI display, no VGA aperture\n");
+    return true;
+}
+
+static kernel_driver_t standalone = {
+    .name = "virtio-gpu", .bus = DEVICE_BUS_PCI,
+    .match = standalone_match, .probe = standalone_bind
+};
+REGISTER_DRIVER(standalone);

@@ -99,7 +99,8 @@ These settings apply to [the launcher](../tools/run.sh), not a direct
 | Adapter or launcher option | Implemented path | Tested scope and limits |
 |---|---|---|
 | BIOS VBE / `VGA=std` | Firmware framebuffer or Bochs DISPI, CPU uploads and software cursor | QEMU, including XRGB8888 and RGB565 |
-| `VGA=virtio` | Batched direct DMA, optional fenced staging, asynchronous flush and hardware cursor | QEMU; 32-bit scanout with linear framebuffer fallback. Not standalone `virtio-gpu-pci`. |
+| `VGA=virtio` | Batched direct DMA, optional fenced staging, asynchronous flush and hardware cursor | QEMU; 32-bit scanout with linear framebuffer fallback. |
+| `-vga none -device virtio-gpu-pci` | Same 32-bit scanout without a VGA aperture | Primary only, fixed boot geometry. Setup failure returns to text; no linear framebuffer on device loss. |
 | `VGA=virgl` | Texture copies for clean moves and a retained texture during eligible resizes | QEMU GTK with OpenGL. Software mirror, not a shader compositor or an application OpenGL API. |
 | `VGA=vmware` | SVGA II FIFO copies, fills and hardware cursor when advertised | QEMU emulation; not a VMware Workstation validation |
 | VBoxVGA / VBoxSVGA | DISPI plus VBVA dirty rectangles when HGSMI accepts the ring | VirtualBox 7.2.8; CPU still writes pixels. Falls back to DISPI. |

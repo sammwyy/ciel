@@ -181,7 +181,7 @@ static void start_session(bool relogin)
             static boot_framebuffer_t recovery;
             recovery = (boot_framebuffer_t){ .address = fb->phys, .width = fb->width,
                 .height = fb->height, .pitch = fb->pitch, .bpp = fb->bpp };
-            console_init(&recovery);
+            console_init(fb->phys ? &recovery : NULL);
         }
         boot_fail("User volume: %s", fs_strerror(profile));
         tty_locked_recovery();

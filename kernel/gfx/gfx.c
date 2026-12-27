@@ -131,6 +131,12 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     memset(fb.back, 0, (size_t)width * (size_t)height * 4);
     gfx_mark_all_dirty();
     gfx_present();
+    if (!fb.phys && !scanout) {
+        pmm_free_contig(back, pages);
+        back_pages = dirty_count = 0;
+        fb = (fb_info_t){0};
+        return false;
+    }
     klog("[gfx ] %dx%dx%d back buffer %p -> lfb 0x%08x\n", width, height,
          fb.bpp, fb.back, (uint32_t)fb.phys);
     return true;
@@ -138,7 +144,9 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
 
 static bool usable(ciel_display_mode_t m)
 {
-    if (!adapter || m.width < 640 || m.height < 480 || m.width > 4096 ||
+    /* Without a linear fallback a failed scanout switch cannot be rolled
+     * back by restoring VGA registers. Keep the negotiated boot mode. */
+    if (!adapter || !fb.phys || m.width < 640 || m.height < 480 || m.width > 4096 ||
         m.height > 4096 || m.hz || (m.bpp != 16 && m.bpp != 32))
         return false;
     if (firmware->preferred_width && firmware->preferred_height &&
@@ -463,7 +471,10 @@ static void fallback(void)
 {
     gfx_stop_scanout();
     scanout_stats.fallbacks++;
-    klog("[gfx ] scanout failed, restoring linear framebuffer\n");
+    if (fb.phys)
+        klog("[gfx ] scanout failed, restoring linear framebuffer\n");
+    else
+        klog("[gfx ] standalone scanout lost\n");
     gfx_mark_all_dirty();
 }
 
@@ -484,6 +495,8 @@ uint32_t gfx_present(void)
 {
     if (!fb.active || dirty_count == 0)
         return 0;
+    if (!scanout && !fb.phys)
+        return 0;
 
     if (scanout) {
         solid = (rect_t){0};
@@ -497,6 +510,8 @@ uint32_t gfx_present(void)
             return 0; /* No CPU upload to the linear framebuffer. */
         }
         fallback();
+        if (!fb.phys)
+            return 0;
     }
     uint32_t pixels = 0;
     rect_t skip = {0};

@@ -118,6 +118,25 @@ def main():
         vm.stop()
         vm.cleanup()
 
+    for limited in (False, True):
+        vm = Ciel(args.iso, mem=8, vga="none", verbose=False)
+        try:
+            device = "virtio-gpu-pci" + (",max_hostmem=1M" if limited else "")
+            vm.start(extra=("-device", device))
+            if limited:
+                assert vm.wait_for_serial("[tty] text console ready"), vm.serial()
+                assert "standalone scanout lost" in vm.serial(), vm.serial()
+            else:
+                assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+                assert "[vgpu] 2D scanout" in vm.serial(), vm.serial()
+                vm.key("ctrl", "alt", "t")
+                assert vm.wait_for_serial("[page] shell.elf"), vm.serial()
+            assert "standalone PCI display" in vm.serial() and "KERNEL PANIC" not in vm.serial()
+        finally:
+            vm.stop()
+            vm.cleanup()
+    print("Standalone VirtIO GPU without VGA and rejected resource fallback: OK")
+
     # Vary the preferred timing, RAM and video memory independently.
     for mem, monitor, vram, expected in (
         (64, (1920, 1080), 16, "1920x1080"),

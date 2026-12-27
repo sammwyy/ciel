@@ -114,7 +114,7 @@ make storage-test  # Disposable disk images and USB devices
 Run the [QEMU suites](docs/guide.md#testing) one at a time. Both use port `4455`. The account
 tests need `e2fsprogs`, the local HTTPS test needs `openssl`, and storage
 tests also need `dosfstools` and `mtools`. Install `swtpm` for the optional
-TPM FIFO integration test; it creates a disposable software TPM.
+TPM FIFO and CRB integration tests; each uses a disposable software TPM.
 See [boot diagnostics](docs/live.md), [build profiles](docs/live.md#profiles)
 and the [roadmap](TODO.md).
 
