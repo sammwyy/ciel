@@ -29,6 +29,18 @@ static rect_t    clip;
 #define MAX_DIRTY_RECTS 32
 static rect_t dirty_rects[MAX_DIRTY_RECTS];
 static size_t dirty_count;
+static bool wc;
+
+void gfx_enable_wc(void)
+{
+    wc = true;
+    klog("[gfx ] write combining enabled for firmware framebuffer pages\n");
+}
+
+bool gfx_uses_wc(void)
+{
+    return wc && fb.active && fb.phys == firmware->framebuffer.address;
+}
 
 /* Mode setting */
 
@@ -307,9 +319,12 @@ uint32_t gfx_present(void)
                     dst[x] = src[x];
             }
         }
-        if (adapter && adapter->update)
-            adapter->update(r);
     }
+    if (wc)
+        __asm__ volatile("sfence" ::: "memory");
+    if (adapter && adapter->update)
+        for (size_t i = 0; i < dirty_count; i++)
+            adapter->update(dirty_rects[i]);
     dirty_count = 0;
     return pixels;
 }

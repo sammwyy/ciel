@@ -13,7 +13,7 @@ static bool pending_paint, pending_move;
 
 void desktop_start(void)
 {
-    frame_stats = (ciel_frame_stats_t){0};
+    frame_stats = (ciel_frame_stats_t){.write_combining = gfx_uses_wc()};
     wm_init();
     desktop_user_window_init();
     shell_build_desktop();

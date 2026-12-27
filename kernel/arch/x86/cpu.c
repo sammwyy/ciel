@@ -53,10 +53,32 @@ void cpu_brand_string(char *out, size_t size)
 
 enum {
     CPU_FPU = 1u << 0, CPU_PSE = 1u << 3, CPU_APIC = 1u << 9,
+    CPU_MSR = 1u << 5, CPU_PAT = 1u << 16,
     CPU_FXSR = 1u << 24, CPU_SSE = 1u << 25, CPU_SSE2 = 1u << 26,
 };
 
 static uint32_t features;
+
+bool arch_wc_available(void)
+{
+    const uint32_t required = CPU_MSR | CPU_PAT | CPU_SSE | CPU_SSE2;
+    return (features & required) == required;
+}
+
+/* All cores enter here before paging. Slot 4 is unused by the default
+ * identity map; preserve every other firmware entry. */
+static void init_pat(void)
+{
+    uint32_t lo, hi, cr0;
+    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0x277));
+    if ((hi & 255) == 1)
+        return;
+    __asm__ volatile("mov %%cr0,%0" : "=r"(cr0));
+    uint32_t uncached = (cr0 | (1u << 30)) & ~(1u << 29);
+    __asm__ volatile("mov %0,%%cr0; wbinvd" :: "r"(uncached) : "memory");
+    __asm__ volatile("wrmsr" :: "c"(0x277), "a"(lo), "d"((hi & ~255u) | 1u) : "memory");
+    __asm__ volatile("wbinvd; mov %0,%%cr0" :: "r"(cr0) : "memory");
+}
 
 static bool has_cpuid(void)
 {
@@ -89,9 +111,11 @@ bool arch_cpu_init(bool bootstrap)
         return false;
     if (bootstrap)
         features = d;
-    else if ((features ^ d) & (CPU_FXSR | CPU_SSE | CPU_SSE2 | CPU_APIC))
+    else if ((features ^ d) & (CPU_FXSR | CPU_SSE | CPU_SSE2 | CPU_APIC | CPU_MSR | CPU_PAT))
         return false;
 
+    if (arch_wc_available())
+        init_pat();
     uint32_t cr0;
     __asm__ volatile("movl %%cr0, %0" : "=r"(cr0));
     cr0 &= ~((1u << 2) | (1u << 3)); /* EM, TS */

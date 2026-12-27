@@ -234,6 +234,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
     /* Memory */
     pmm_init(info);
+    if (pmm_free_bytes() >= 4 * 1024 * 1024 && paging_framebuffer_wc(display))
+        gfx_enable_wc();
     heap_init();
     async_init();
     bus_init();

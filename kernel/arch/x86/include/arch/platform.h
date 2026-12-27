@@ -70,6 +70,7 @@ void cpu_vendor_string(char *out, size_t size);
 /* The boot CPU selects one save format for all schedulable cores. */
 bool arch_cpu_init(bool bootstrap);
 bool arch_has_lapic(void);
+bool arch_wc_available(void);
 const char *arch_fpu_name(void);
 size_t arch_fpu_size(void);
 void arch_fpu_reset_image(void *zeroed);

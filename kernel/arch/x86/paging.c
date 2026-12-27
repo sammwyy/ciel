@@ -5,12 +5,12 @@
  * buffers and MMIO BARs (the framebuffer, PCI device registers) all keep
  * meaning exactly what they meant before paging was turned on.
  *
- * The whole 4 GiB address space is covered by a single page directory of
- * 4 MiB pages (CR4.PSE) rather than a two-level 4 KiB page table tree, so
- * there is no page table allocation to get wrong and no address can ever be
- * accidentally left unmapped.
+ * Start with 4 MiB pages (CR4.PSE). Split individual regions at boot for
+ * module permissions and framebuffer cache policy.
  */
 
+#include <arch/io.h>
+#include <arch/platform.h>
 #include <ciel/kernel.h>
 #include <ciel/mm/memory.h>
 #include <ciel/lib/string.h>
@@ -52,8 +52,39 @@ void paging_init(void)
     paging_activate();
 }
 
-/* Boot-only, before creating any user page directories. Split only the
- * identity regions containing module text and immutable data. */
+/* Called once after firmware framebuffer validation, before SMP and user
+ * address spaces. Never apply WC to a neighboring register or RAM page. */
+bool paging_framebuffer_wc(const boot_framebuffer_t *mode)
+{
+    if (!mode || !arch_wc_available() || (mode->address & (PAGE_SIZE - 1)))
+        return false;
+    uint32_t first = mode->address >> 12;
+    uint32_t end = first + (mode->pitch * mode->height) / PAGE_SIZE;
+    uint32_t start_dir = first >> 10, end_dir = (end + 1023) >> 10;
+    if (end <= first || end_dir > 1024 ||
+        (start_dir <= USER_PDE_INDEX && end_dir > USER_PDE_INDEX))
+        return false;
+    for (unsigned i = start_dir; i < end_dir; i++)
+        if (!(page_directory[i] & PDE_PAGE_SIZE))
+            return false;
+    uint32_t *tables = pmm_alloc_contig(end_dir - start_dir);
+    if (!tables)
+        return false;
+    for (unsigned p = start_dir << 10; p < end_dir << 10; p++) {
+        uint32_t pat = p >= first && p < end ? 1u << 7 : 0;
+        tables[p - (start_dir << 10)] = (p << 12) | PDE_PRESENT | PDE_WRITABLE | pat;
+    }
+    bool saved = irq_save();
+    __asm__ volatile("wbinvd" ::: "memory");
+    for (unsigned i = start_dir; i < end_dir; i++)
+        page_directory[i] = (uintptr_t)(tables + (i - start_dir) * 1024) |
+                            PDE_PRESENT | PDE_WRITABLE;
+    __asm__ volatile("mov %0,%%cr3" :: "r"(page_directory) : "memory");
+    irq_restore(saved);
+    return true;
+}
+
+/* Boot-only, before creating any user page directories. */
 bool paging_module_permissions(uintptr_t page, bool writable)
 {
     unsigned index = page >> 22;
