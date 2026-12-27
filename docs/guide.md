@@ -209,9 +209,14 @@ native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
   Double-click folders to navigate. Check files with the mouse or Space,
   then press **Open**. **Use folder** or Ctrl+Enter imports the current
   directory. Esc cancels without stopping the current track. Artists,
-  Albums and Genres order the list by tag. Use Edit to mark favorites or
-  queue tracks. Remove never deletes the underlying file.
-- The session holds up to 64 tracks across 12 folders, without descending
+  Albums and Genres order the list by tag. Use Edit or **Ctrl+D** to toggle
+  a favorite. The player stores favorite paths in its own `favorites.m3u8`
+  (up to 64 KiB) and loads them when launched without a file. Remove never
+  deletes the underlying track.
+- Open M3U, M3U8 and PLS files with local paths in file order. The player
+  queues additional distinct tracks and ignores URLs and nested playlists.
+- The library grows in batches of 16 up to 512 tracks across 12 folders,
+  subject to available memory. Folder scanning continues during playback without descending
   into subfolders. **Ctrl+I**, Tools > Track info or a click on the mini
   cover shows the current title, artist, album, genre, date, track, length,
   sample rate and artwork. Multiple file picks queue in selection order.

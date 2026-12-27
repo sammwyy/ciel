@@ -118,8 +118,41 @@ static int check_art(char **argv)
     return ciel_close(fd);
 }
 
+static int playlist_item(void *ctx, const char *name)
+{
+    unsigned *count = ctx;
+    if (*count == 0 && !strcmp(name, "/tests/tone.mp3"))
+        (*count)++;
+    else if (*count == 1 && !strcmp(name, "/tests/tone.flac"))
+        (*count)++;
+    else
+        *count = 99;
+    return 0;
+}
+
+static int playlists(void)
+{
+    static const char *const samples[] = {
+        "\xef\xbb\xbf#EXTM3U\r\n../tests/tone.mp3\nhttps://example.invalid/x\n/tests/tone.flac",
+        "[playlist]\nFile1=../tests/tone.mp3\nTitle1=Test\nfile2=/tests/tone.flac\n"
+    };
+    for (int i = 0; i < 2; i++) {
+        const char *path = i ? "/tmp/music.pls" : "/tmp/music.m3u8";
+        if (ciel_replace_file(path, -1, samples[i], strlen(samples[i])))
+            return 40;
+        int fd = ciel_open(path);
+        unsigned count = 0;
+        if (fd < 0 || ciel_playlist_read(fd, "/tmp", i, playlist_item, &count) != 2 ||
+            count != 2 || ciel_close(fd))
+            return 41;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "playlists"))
+        return playlists();
     if (argc == 4 && !strcmp(argv[1], "art"))
         return check_art(argv);
     if (argc == 3 && !strcmp(argv[1], "seek"))

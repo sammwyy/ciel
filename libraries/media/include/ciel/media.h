@@ -56,6 +56,10 @@ typedef struct {
  * The descriptor is rewound on return; use a separate open for live playback. */
 typedef int (*ciel_picture_fn)(void *, media_read_fn, void *);
 int ciel_audio_metadata(int fd, ciel_audio_tags_t *, ciel_picture_fn, void *);
+/* Local M3U/M3U8 and PLS entries, in file order. Paths are borrowed.
+ * A nonzero callback return stops the scan. No recursion or URL requests. */
+typedef int (*ciel_playlist_fn)(void *, const char *);
+int ciel_playlist_read(int fd, const char *directory, int pls, ciel_playlist_fn entry, void *ctx);
 int ciel_sound_open(media_read_fn, void *, ciel_sound_t *);
 /* Borrows a regular file positioned at the beginning until sound_close. */
 int ciel_sound_open_file(int fd, ciel_sound_t *);

@@ -150,7 +150,7 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
         break;
     case ADD: {
         char dir[CIEL_PATH_MAX];
-        const char *filter = "mp3,flac,ogg,wav";
+        const char *filter = "mp3,flac,ogg,wav,m3u,m3u8,pls";
         if (player.picker.pid)
             break;
         if (player.picker.selection.directory[0])
@@ -166,8 +166,8 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
         ciel_input_begin(&player.search, player.query, true);
         break;
     case FAVORITE:
-        if (t)
-            t->favorite = !t->favorite;
+        if (t && !toggle_favorite(t))
+            player.notice = "Cannot update favorites";
         rebuild();
         break;
     case ENQUEUE:
@@ -203,7 +203,8 @@ static void pick(void)
     int first = -1;
     for (unsigned n = 0; n < player.picker.selection.picked; n++) {
         char path[CIEL_PATH_MAX];
-        int i = ciel_portal_result(&player.picker, n, path, sizeof(path)) ? -1 : add_path(path, false);
+        int i = ciel_portal_result(&player.picker, n, path, sizeof(path)) ? -1 :
+                add_selection(path, false, &queue_position);
         if (i < 0)
             player.notice = "Some files could not be added";
         else if (first < 0)
@@ -254,6 +255,8 @@ static void key(const ciel_gui_event_t *e)
             running = false;
     } else if (ch == 'o' && (e->mods & CIEL_MOD_CTRL))
         action(&ui, ADD, NULL);
+    else if (ch == 'd' && (e->mods & CIEL_MOD_CTRL))
+        action(&ui, FAVORITE, NULL);
     else if (ch == 'o' || ch == 'm')
         action(&ui, SWITCH, NULL);
     else if (ch == ' ')
@@ -428,15 +431,18 @@ int main(int argc, char **argv)
     ui.on_action = action;
     ui.on_paint = paint;
     layout(mini);
-    int first = add_path(path, true);
-    if (argc == 1 && !ciel_path(CIEL_PATH_MUSIC, NULL, path, sizeof(path)))
-        add_path(path, false);
+    int first = add_selection(path, true, &queue_position);
+    if (argc == 1) {
+        restore_favorites();
+        if (!ciel_path(CIEL_PATH_MUSIC, NULL, path, sizeof(path)))
+            add_path(path, false);
+    }
     if (first >= 0)
         start_track(first);
     else
         player.notice = "No audio found";
     send_samples();
-    if (mini && first >= 0)
+    if (mini && first >= 0 && !queue_position)
         scan_folder(player.tracks[first].folder);
     rebuild();
     reveal();
@@ -449,7 +455,7 @@ int main(int argc, char **argv)
     unsigned ticks = 0, interval = 0;
     while (running) {
         /* Idle players only need to notice external volume changes. */
-        unsigned next = player.paused || player.finished || player.error ? 1000 : 40;
+        unsigned next = !scan_pending() && (player.paused || player.finished || player.error) ? 1000 : 40;
         if (next != interval) {
             if (ciel_gui_timer(ui.handle, next) < 0)
                 break;
@@ -466,6 +472,12 @@ int main(int argc, char **argv)
             int current = player.current;
             unsigned total = player.total_frames;
             send_samples();
+            if (scan_pending() && scan_next()) {
+                int previous = player.scroll;
+                rebuild();
+                scroll_to(previous);
+                ui.dirty = true;
+            }
             if (current != player.current || error != player.error ||
                 total != player.total_frames) {
                 ui.dirty = true;

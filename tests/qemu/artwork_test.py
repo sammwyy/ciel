@@ -13,6 +13,8 @@ if __name__ == "__main__":
         for ext in ("mp3", "flac", "ogg", "wav"):
             vm.run_program("mediaprobe", args=f"art /tests/tagged-{ext}.bin Artist")
         vm.run_program("mediaprobe", args="seek /tests/tagged-wav.bin")
+        vm.run_program("mediaprobe", args="playlists")
+        print("8 MiB M3U8 and PLS relative paths, ordering and URL exclusion: OK")
         print("8 MiB ID3v2, FLAC, multi-page Vorbis and WAV artwork: OK")
     finally:
         vm.stop()

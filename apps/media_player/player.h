@@ -4,7 +4,7 @@
 #include <ciel/file_dialog.h>
 #include <ciel/media.h>
 
-enum { MAX_TRACKS = 64, MAX_FOLDERS = 12, BAR = CIEL_MENU_HEIGHT,
+enum { MAX_TRACKS = 512, MAX_FOLDERS = 12, BAR = CIEL_MENU_HEIGHT,
        LIST_Y = BAR + 60, ROW = 21, FOOT = 60, MINI_W = 412, MINI_H = 142, SEEK_KNOB = 18 };
 enum { ALL, ARTISTS, ALBUMS, GENRES, QUEUE, FAVORITES, FOLDERS };
 enum { TITLE, ARTIST, ALBUM, TIME, GENRE };
@@ -21,10 +21,11 @@ typedef struct {
 } track_t;
 
 typedef struct {
-    track_t tracks[MAX_TRACKS];
+    track_t *tracks;
     char folders[MAX_FOLDERS][CIEL_PATH_MAX];
     int count, folder_count, current, selected, scroll;
-    int rows[MAX_TRACKS], shown, category, folder, sort;
+    uint16_t rows[MAX_TRACKS];
+    int shown, category, folder, sort;
     bool descending, mini, shuffle, repeat, bass, paused, finished;
     int mode;
     char query[CIEL_NAME_MAX];
@@ -41,6 +42,11 @@ extern player_t player;
 const char *filename(const char *path);
 int add_path(const char *path, bool direct);
 void scan_folder(int folder);
+bool scan_pending(void);
+bool scan_next(void);
+void restore_favorites(void);
+bool toggle_favorite(track_t *track);
+int add_selection(const char *path, bool direct, unsigned *queue);
 void load_cover(int folder, int fd);
 void rebuild(void);
 void remove_track(void);
