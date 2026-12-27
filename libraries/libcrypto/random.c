@@ -1,21 +1,12 @@
 #include <bearssl.h>
 #include <ciel/api.h>
 #include <ciel/crypto.h>
+#include <sys/random.h>
 
-/* A pending DMA completion or an exhausted CPU seed pool is transient.
- * Sleep between attempts instead of blocking other processes on the BSP. */
 static int read_seed(uint8_t seed[32])
 {
-    for (unsigned delay = 1; ; delay *= 2) {
-        int status = ciel_device_entropy(seed);
-        if (status != CIEL_AGAIN)
-            return status;
-        if (delay > 32)
-            return CIEL_ERR_TIMEOUT;
-        status = ciel_wait_many(NULL, 0, delay);
-        if (status < 0)
-            return status;
-    }
+    int n = getrandom(seed, 32, 0);
+    return n == 32 ? 0 : n < 0 ? n : CIEL_ERR_IO;
 }
 
 /* This replaces BearSSL's host-specific sysrng.c, including for TLS. */
@@ -52,6 +43,10 @@ int ciel_random_bytes(void *out, size_t length)
         return 0;
     if (!out)
         return CIEL_ERR_INVALID;
+    if (length <= 256) {
+        int n = getrandom(out, length, 0);
+        return n == (int)length ? 0 : n < 0 ? n : CIEL_ERR_IO;
+    }
     br_hmac_drbg_context rng;
     int status = start(&rng);
     if (status)

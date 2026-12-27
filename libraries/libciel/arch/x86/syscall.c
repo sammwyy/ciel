@@ -1,6 +1,7 @@
 #include <ciel/api.h>
 #include <ciel/syscall.h>
 #include <stddef.h>
+#include <sys/random.h>
 #include "invoke.h"
 
 static unsigned path_length(const char *path)
@@ -193,6 +194,22 @@ int ciel_stat(const char *path, ciel_dirent_t *entry)
     if (!length)
         return -1;
     return invoke(CIEL_SYS_STAT, (unsigned)path, length, (unsigned)entry);
+}
+
+ssize_t getrandom(void *buffer, size_t length, unsigned flags)
+{
+    if (flags & ~GRND_NONBLOCK)
+        return CIEL_ERR_INVALID;
+    for (unsigned delay = 1; ; delay *= 2) {
+        int n = invoke(CIEL_SYS_GETRANDOM, (unsigned)buffer, length, 0);
+        if (n != CIEL_AGAIN || (flags & GRND_NONBLOCK))
+            return n;
+        if (delay > 32)
+            return CIEL_ERR_TIMEOUT;
+        int result = ciel_wait_many(NULL, 0, delay);
+        if (result < 0)
+            return result;
+    }
 }
 
 int ciel_device_entropy(uint8_t seed[32])

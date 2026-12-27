@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/core/accounts.h>
+#include <ciel/device/entropy.h>
 #include <ciel/kernel.h>
 #include <uapi/ciel/errors.h>
 
@@ -43,6 +44,18 @@ void fs_init(void)
     seed_dir(root, "volumes");
     seed_dir(root, "run");
     seed_dir(root, "tmp");
+#ifndef CIEL_HOST
+    fs_node_t *dev = seed_dir(root, "dev");
+    if (dev) {
+        dev->readonly = true;
+        fs_node_t *random = vfs_node_alloc("urandom", FS_FILE);
+        if (random) {
+            random->readonly = true;
+            random->read_stream = kernel_random;
+            vfs_node_link(dev, random);
+        }
+    }
+#endif
     seed_dir(root, "shared");
     fs_node_t *user = seed_dir(seed_dir(root, "users"), account_current()->username);
     static const char *const profile[] = {

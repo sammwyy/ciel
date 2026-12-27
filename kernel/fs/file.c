@@ -84,7 +84,7 @@ bool file_matches(const file_t *file, const fs_node_t *node)
 
 int64_t file_seek(file_t *file, uint64_t offset)
 {
-    if (!file || !file->node || file->directory || offset > 0x7fffffffffffffffULL)
+    if (!file || !file->node || file->node->read_stream || file->directory || offset > 0x7fffffffffffffffULL)
         return -1;
     file->offset = offset;
     return (int64_t)offset;
@@ -96,6 +96,10 @@ int file_read(file_t *file, void *data, size_t size)
         return -FS_ERR_INVAL;
     if (!storage_online(file->node->vnode.mount))
         return -FS_ERR_REMOVED;
+    if (file->node->read_stream) {
+        int got = file->node->read_stream(data, size > 1024 ? 1024 : size);
+        return got < 0 ? -FS_ERR_IO : got;
+    }
     uint64_t end = fs_size(file->node);
     if (file->offset >= end || !size)
         return 0;

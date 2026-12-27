@@ -8,6 +8,21 @@
 #include <ciel/mm/heap.h>
 #include <ciel/sched/runloop.h>
 
+void sys_getrandom(regs_t *frame)
+{
+    uint8_t bytes[256];
+    unsigned n = MIN(frame->ecx, sizeof(bytes));
+    if (n && !process_user_buffer(frame->ebx, n, true)) {
+        frame->eax = CIEL_ERR_INVALID;
+        return;
+    }
+    int result = kernel_random(bytes, n);
+    if (result > 0 && !copy_to_user(frame->ebx, bytes, n))
+        result = CIEL_ERR_INVALID;
+    secret_clear(bytes, n);
+    frame->eax = result;
+}
+
 void sys_device_entropy(regs_t *frame)
 {
     uint8_t seed[32];

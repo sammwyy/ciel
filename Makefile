@@ -87,7 +87,11 @@ LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 # tests/kernel holds the in-kernel self-test.
 # Everything under kernel/arch/$(ARCH) is that target's own: CPU/platform
 # bring-up, page tables and the boot stub.
-SRCS_C := $(sort kernel/main.c resources/font8x16.c \
+KERNEL_DRBG := $(addprefix third_party/bearssl/src/,rand/hmac_drbg.c mac/hmac.c hash/sha2small.c codec/dec32be.c codec/enc32be.c)
+$(patsubst %.c,$(BUILD)/%.c.o,$(KERNEL_DRBG)) $(BUILD)/kernel/core/random.c.o: private CFLAGS += \
+    -Ithird_party/bearssl/inc -Ithird_party/bearssl/src -Ilibraries/libc/include -Ilibraries/libtls/compat \
+    -DBR_AES_X86NI=0 -DBR_SSE2=0 -DBR_RDRAND=0
+SRCS_C := $(sort kernel/main.c resources/font8x16.c $(KERNEL_DRBG) \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
                           kernel/net kernel/tty \

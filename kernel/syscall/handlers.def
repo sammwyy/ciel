@@ -66,6 +66,7 @@ SYSCALL(NETWORK, sys_network)
 SYSCALL(SYSINFO, sys_sysinfo)
 SYSCALL(WALL_TIME, sys_wall_time)
 SYSCALL(DEVICE_ENTROPY, sys_device_entropy)
+SYSCALL(GETRANDOM, sys_getrandom)
 SYSCALL(LOADINFO, sys_loadinfo)
 
 /* settings */

@@ -2,6 +2,7 @@
 #include <ciel/api.h>
 #include <ciel/crypto.h>
 #include <ciel/string.h>
+#include <sys/random.h>
 
 static int vectors(void)
 {
@@ -35,6 +36,10 @@ int main(int argc, char **argv)
     if (argc == 3 && ciel_crypto_features() != (unsigned)(argv[2][0] - '0'))
         return 10;
     uint8_t bytes[33], previous[33];
+    int fd = ciel_open("/dev/urandom");
+    if (fd < 0 || ciel_seek(fd, 0) >= 0 || getrandom(NULL, 0, 0) ||
+        getrandom(bytes, 1, 2) != CIEL_ERR_INVALID)
+        return 11;
     uint32_t n = 42;
     if (ciel_random_bytes(NULL, 0) || ciel_random_bytes(NULL, 1) != CIEL_ERR_INVALID ||
         ciel_random_uniform(0, &n) != CIEL_ERR_INVALID || n != 42)
@@ -51,14 +56,25 @@ int main(int argc, char **argv)
         memcpy(previous, bytes, sizeof(bytes));
         if (ciel_random_bytes(bytes, sizeof(bytes)) != error ||
             memcmp(bytes, previous, sizeof(bytes)) ||
-            ciel_random_uniform(10, &n) != error || n != 42 || seed(&rng.vtable))
+            ciel_random_uniform(10, &n) != error || n != 42 || seed(&rng.vtable) ||
+            ciel_read(fd, bytes, 1) >= 0 || getrandom(bytes, 1, GRND_NONBLOCK) != error)
             return 6;
         return 0;
     }
     if (!seed(&rng.vtable) || ciel_random_bytes(previous, sizeof(previous)))
         return 7;
     ciel_secret_clear(&rng, sizeof(rng));
-    /* Cross a full VirtIO pool, including short device completions. */
+    if (getrandom(bytes, sizeof(bytes), GRND_NONBLOCK) != sizeof(bytes) ||
+        ciel_read(fd, previous, sizeof(previous)) != sizeof(previous) ||
+        !memcmp(bytes, previous, sizeof(bytes)))
+        return 12;
+    uint8_t bulk[1024];
+    /* Force a reseed even on a rate-limited VirtIO device. */
+    for (unsigned i = 0; i < 257; i++)
+        if (getrandom(bulk, sizeof(bulk), 0) != 256)
+            return 13;
+    if (ciel_close(fd) || ciel_random_bytes(bulk, sizeof(bulk)))
+        return 13;
     for (unsigned i = 0; i < 10; i++) {
         if (ciel_random_bytes(bytes, sizeof(bytes)) || !memcmp(previous, bytes, sizeof(bytes)))
             return 8;

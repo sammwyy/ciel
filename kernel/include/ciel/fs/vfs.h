@@ -75,6 +75,7 @@ struct fs_node {
     uint32_t revision; /* unique across replacements, even within one tick */
     struct file_watch *watches;
     fs_read_at_fn read_at;
+    int (*read_stream)(void *, size_t);
 };
 
 /* A file under a pinned bundle cannot be changed through another hard link. */
