@@ -103,6 +103,20 @@ int ciel_dialog_event(ciel_dialog_t dialog, const ciel_gui_event_t *event);
 
 #define CIEL_MENU_HEIGHT 24
 typedef struct {
+    const char *label, *icon;
+    unsigned action;
+} ciel_popup_item_t;
+
+/* The caller retains the entries until dismissal. Actions must be positive. */
+typedef struct {
+    const ciel_popup_item_t *items;
+    ciel_box_t box;
+    int count, hot, first;
+} ciel_popup_t;
+void ciel_widget_popup(ciel_widget_view_t *view, int x, int y,
+                       const ciel_popup_item_t *items, unsigned count);
+
+typedef struct {
     const char *label;
     unsigned action;
     bool checked, disabled;
@@ -169,6 +183,7 @@ struct ciel_widget_view {
     int hot, dragging;
     unsigned batch;
     ciel_menubar_t menu;
+    ciel_popup_t popup;
     ciel_gui_theme_t theme;
     ciel_widget_t nodes[CIEL_WIDGET_LIMIT];
     void (*on_layout)(ciel_widget_view_t *view, void *context);

@@ -13,7 +13,7 @@ enum {
     ACTION_CLOSE, ACTION_ROOT, ACTION_PROPERTIES, ACTION_RUN,
 };
 enum { MODE_BROWSE, MODE_NEW_DIR, MODE_NEW_FILE, MODE_RENAME,
-       MODE_DELETE, MODE_LOCATION, MODE_CONTEXT, MODE_CHOOSER, MODE_FILTER,
+       MODE_DELETE, MODE_LOCATION, MODE_CHOOSER, MODE_FILTER,
        MODE_HISTORY, MODE_HELP, MODE_PROPERTIES };
 
 #define ITEM(text, id) {.label = text, .action = ACTION_##id}
@@ -73,9 +73,6 @@ static unsigned drag_source;
 static unsigned last_click = MAX_ENTRIES, last_click_ms;
 static char form[PATH_CAP], notice[96];
 static ciel_chooser_t chooser;
-enum { MENU_W = 182, MENU_ROW = 23 };
-static int menu_x, menu_y, menu_count, menu_hot;
-static unsigned actions[10];
 static char opener[CIEL_NAME_MAX];
 static void refresh(void);
 static void set_notice(const char *text);
@@ -432,8 +429,9 @@ static void directory_changed(unsigned events)
             break;
         }
     /* A pending confirmation must never apply to a different row. */
-    if (mode == MODE_DELETE || mode == MODE_RENAME || mode == MODE_CONTEXT ||
+    if (mode == MODE_DELETE || mode == MODE_RENAME || ui.popup.count ||
         mode == MODE_CHOOSER || mode == MODE_PROPERTIES) {
+        ui.popup.count = 0;
         mode = MODE_BROWSE;
         set_notice("Folder changed. Select the item again.");
     }
@@ -618,62 +616,32 @@ static void properties(ciel_canvas_t *c, ciel_box_t b)
 static void context_menu(int x, int y, bool item)
 {
     bool file = item && entries[selected].file.type == CIEL_DIRENT_FILE;
-    menu_count = 0;
+    static ciel_popup_item_t items[10];
+    unsigned n = 0;
     if (item) {
-        actions[menu_count++] = ACTION_OPEN;
+        items[n++] = (ciel_popup_item_t){"Open", "folder", ACTION_OPEN};
         if (file)
-            actions[menu_count++] = ACTION_OPEN_WITH;
+            items[n++] = (ciel_popup_item_t){"Open with...", "settings", ACTION_OPEN_WITH};
         if (file && has_suffix(entries[selected].file.name, ".elf"))
-            actions[menu_count++] = ACTION_RUN;
-        actions[menu_count++] = ACTION_CUT;
-        actions[menu_count++] = ACTION_COPY;
+            items[n++] = (ciel_popup_item_t){"Run program", "app", ACTION_RUN};
+        items[n++] = (ciel_popup_item_t){"Cut       Ctrl+X", "cut", ACTION_CUT};
+        items[n++] = (ciel_popup_item_t){"Copy      Ctrl+C", "copy", ACTION_COPY};
     } else {
-        actions[menu_count++] = ACTION_NEW_DIR;
-        actions[menu_count++] = ACTION_NEW_FILE;
+        items[n++] = (ciel_popup_item_t){"New folder", "new_folder", ACTION_NEW_DIR};
+        items[n++] = (ciel_popup_item_t){"New file", "new", ACTION_NEW_FILE};
     }
-    actions[menu_count++] = ACTION_PASTE;
+    items[n++] = (ciel_popup_item_t){"Paste     Ctrl+V", "paste", ACTION_PASTE};
     if (item) {
         if (!(browser.marked & (browser.marked - 1))) {
-            actions[menu_count++] = ACTION_RENAME;
-            actions[menu_count++] = ACTION_DELETE;
+            items[n++] = (ciel_popup_item_t){"Rename        F2", "rename", ACTION_RENAME};
+            items[n++] = (ciel_popup_item_t){"Delete       Del", "delete", ACTION_DELETE};
         }
-        actions[menu_count++] = ACTION_PROPERTIES;
+        items[n++] = (ciel_popup_item_t){"Properties", "info", ACTION_PROPERTIES};
     } else
-        actions[menu_count++] = ACTION_REFRESH;
-    int height = menu_count * MENU_ROW + 4;
-    menu_x = x + MENU_W > (int)ui.width ? (int)ui.width - MENU_W : x;
-    menu_y = y + height > (int)ui.height ? (int)ui.height - height : y;
-    if (menu_y < BAR)
-        menu_y = BAR;
-    menu_hot = -1;
-    mode = MODE_CONTEXT;
+        items[n++] = (ciel_popup_item_t){"Refresh       F5", "refresh", ACTION_REFRESH};
+    ciel_widget_popup(&ui, x, y, items, n);
     dragging = 0;
     last_click = MAX_ENTRIES;
-    ui.dirty = true;
-}
-
-static void paint_context(ciel_canvas_t *c)
-{
-    static const struct { const char *label, *icon; } items[] = {
-        [ACTION_OPEN] = {"Open", "folder"}, [ACTION_OPEN_WITH] = {"Open with...", "settings"},
-        [ACTION_CUT] = {"Cut       Ctrl+X", "cut"}, [ACTION_COPY] = {"Copy      Ctrl+C", "copy"},
-        [ACTION_PASTE] = {"Paste     Ctrl+V", "paste"}, [ACTION_DELETE] = {"Delete       Del", "delete"},
-        [ACTION_RENAME] = {"Rename        F2", "rename"}, [ACTION_PROPERTIES] = {"Properties", "info"},
-        [ACTION_RUN] = {"Run program", "app"}, [ACTION_NEW_DIR] = {"New folder", "new_folder"},
-        [ACTION_NEW_FILE] = {"New file", "new"}, [ACTION_REFRESH] = {"Refresh       F5", "refresh"}
-    };
-    int height = menu_count * MENU_ROW + 4;
-    ciel_canvas_fill(c, menu_x, menu_y, MENU_W, height, c->theme->panel_light);
-    ciel_canvas_frame(c, menu_x, menu_y, MENU_W, height, c->theme->border);
-    for (int i = 0; i < menu_count; i++) {
-        int y = menu_y + i * MENU_ROW + 2;
-        unsigned id = actions[i];
-        if (i == menu_hot)
-            ciel_canvas_fill(c, menu_x + 2, y, MENU_W - 4, MENU_ROW, c->theme->selection);
-        ciel_canvas_icon(c, items[id].icon, menu_x + 8, y + 3, 16);
-        ciel_canvas_text(c, menu_x + 34, y + 3, MENU_W - 40, items[id].label,
-                         i == menu_hot ? 0xffffff : c->theme->foreground);
-    }
 }
 
 static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context)
@@ -686,8 +654,6 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
         ciel_canvas_gradient(canvas, 0, h - STATUS_H + 2, w, STATUS_H - 2, 0xe8eef8, 0xd2deee);
     if (mode == MODE_CHOOSER) {
         ciel_chooser_paint(&chooser, view, canvas);
-    } else if (mode == MODE_CONTEXT) {
-        paint_context(canvas);
     } else if (mode == MODE_HISTORY) {
         int width = address_end(w) - ADDRESS_X;
         int top = BAR + TOOLBAR - 7, n = history_rows();
@@ -1032,35 +998,6 @@ static void file_menu(const ciel_gui_event_t *event)
             set_notice(action == CIEL_REMEMBER ? "Default saved" : "");
         return;
     }
-    int y = event->y - menu_y - 2;
-    int row = event->x >= menu_x && event->x < menu_x + MENU_W &&
-              y >= 0 && y < menu_count * MENU_ROW ? y / MENU_ROW : -1;
-    if (event->type == CIEL_GUI_HOVER) {
-        if (row != menu_hot) {
-            menu_hot = row;
-            ciel_widget_invalidate(&ui, menu_x, menu_y, MENU_W, menu_count * MENU_ROW + 4);
-        }
-        return;
-    }
-    if (event->type == CIEL_GUI_KEY &&
-        (event->code == CIEL_KEY_DOWN || event->code == CIEL_KEY_UP)) {
-        if (event->code == CIEL_KEY_DOWN)
-            menu_hot = (menu_hot + 1) % menu_count;
-        else
-            menu_hot = menu_hot <= 0 ? menu_count - 1 : menu_hot - 1;
-        ui.dirty = true;
-        return;
-    }
-    if (event->type != CIEL_GUI_KEY && !(event->type == CIEL_GUI_MOUSE && event->code))
-        return;
-    mode = MODE_BROWSE;
-    ui.dirty = true;
-    if (event->type == CIEL_GUI_KEY)
-        row = event->code == CIEL_KEY_ENTER ? menu_hot : -1;
-    else if (!(event->code & CIEL_GUI_MOUSE_LEFT))
-        row = -1;
-    if (row >= 0)
-        on_action(&ui, actions[row], NULL);
 }
 
 static void scroll_list(int amount)
@@ -1313,10 +1250,6 @@ int main(int argc, char **argv)
             last_click = MAX_ENTRIES;
             dragging = 0;
         }
-        if (event.type == CIEL_GUI_BLUR && mode == MODE_CONTEXT) {
-            mode = MODE_BROWSE;
-            ui.dirty = true;
-        }
         if (mode == MODE_LOCATION && event.type == CIEL_GUI_MOUSE && event.code &&
             (event.y < BAR || event.y >= BAR + TOOLBAR ||
              event.x < ADDRESS_X || event.x >= address_end(ui.width) - 41)) {
@@ -1349,7 +1282,7 @@ int main(int argc, char **argv)
                 break;
             continue;
         }
-        if (mode == MODE_CHOOSER || mode == MODE_CONTEXT) {
+        if (mode == MODE_CHOOSER) {
             file_menu(&event);
             if (flush() < 0)
                 break;

@@ -3,6 +3,98 @@
 
 enum { BAR = CIEL_MENU_HEIGHT, ROW = 23, PAD = 3 };
 
+void ciel_widget_popup(ciel_widget_view_t *v, int x, int y,
+                       const ciel_popup_item_t *items, unsigned count)
+{
+    v->popup.count = 0;
+    v->dirty = true;
+    if (!count || count > 32 || !items)
+        return;
+    int w = 154, top = v->menu.menus ? BAR : 0;
+    for (unsigned i = 0; i < count; i++) {
+        int width = 42 + 8 * (int)strlen(items[i].label);
+        if (width > w)
+            w = width;
+    }
+    if (w > (int)v->width)
+        w = v->width;
+    int rows = ((int)v->height - top - 4) / ROW;
+    if (rows < 1)
+        return;
+    int h = ROW * (rows < (int)count ? rows : (int)count) + 4;
+    if (x + w > (int)v->width)
+        x = (int)v->width - w;
+    if (y + h > (int)v->height)
+        y = (int)v->height - h;
+    v->popup = (ciel_popup_t){items, {x < 0 ? 0 : x, y < top ? top : y, w, h}, count, -1, 0};
+}
+
+void paint_popup(ciel_canvas_t *c, const ciel_popup_t *m)
+{
+    ciel_box_t b = m->box;
+    if (!m->count || c->ty >= b.y + b.height || c->ty + c->height <= b.y)
+        return;
+    ciel_canvas_fill(c, b.x, b.y, b.width, b.height, c->theme->panel_light);
+    ciel_canvas_frame(c, b.x, b.y, b.width, b.height, c->theme->border);
+    for (int i = m->first; i < m->first + (b.height - 4) / ROW; i++) {
+        int y = b.y + 2 + (i - m->first) * ROW;
+        if (i == m->hot)
+            ciel_canvas_fill(c, b.x + 2, y, b.width - 4, ROW, c->theme->selection);
+        y += (ROW - 16) / 2;
+        if (m->items[i].icon)
+            ciel_canvas_icon(c, m->items[i].icon, b.x + 8, y, 16);
+        ciel_canvas_text(c, b.x + 34, y, b.width - 38, m->items[i].label,
+                         i == m->hot ? c->theme->accent_text : c->theme->foreground);
+    }
+}
+
+bool popup_event(ciel_widget_view_t *v, const ciel_gui_event_t *e)
+{
+    ciel_popup_t *m = &v->popup;
+    ciel_box_t b = m->box;
+    int rows = (b.height - 4) / ROW;
+    int y = e->y - b.y - 2;
+    int row = e->x >= b.x && e->x < b.x + b.width && y >= 0 && y < b.height - 4 ?
+              m->first + y / ROW : -1;
+    bool key = e->type == CIEL_GUI_KEY;
+    if (e->type == CIEL_GUI_MOUSE && e->ch) {
+        if ((int32_t)e->ch > 0 && m->first)
+            m->first--;
+        else if ((int32_t)e->ch < 0 && m->first + rows < m->count)
+            m->first++;
+        m->hot = -1;
+        ciel_widget_invalidate(v, b.x, b.y, b.width, b.height);
+        return true;
+    }
+    if (e->type == CIEL_GUI_HOVER || (key && (e->code == CIEL_KEY_DOWN || e->code == CIEL_KEY_UP))) {
+        if (key)
+            row = e->code == CIEL_KEY_DOWN ? (m->hot + 1) % m->count :
+                  m->hot <= 0 ? m->count - 1 : m->hot - 1;
+        if (m->hot != row) {
+            m->hot = row;
+            if (row >= 0 && row < m->first)
+                m->first = row;
+            if (row >= m->first + rows)
+                m->first = row + 1 - rows;
+            ciel_widget_invalidate(v, b.x, b.y, b.width, b.height);
+        }
+        return true;
+    }
+    if (key)
+        row = e->code == CIEL_KEY_ENTER ? m->hot : -1;
+    else if (e->type == CIEL_GUI_BLUR || e->type == CIEL_GUI_RESIZE)
+        row = -1;
+    else if (e->type != CIEL_GUI_MOUSE || !e->code)
+        return e->type == CIEL_GUI_MOUSE;
+    else if (!(e->code & CIEL_GUI_MOUSE_LEFT))
+        row = -1;
+    m->count = 0;
+    v->dirty = true;
+    if (row >= 0 && v->on_action)
+        v->on_action(v, m->items[row].action, v->context);
+    return true;
+}
+
 static int title_x(const ciel_menubar_t *bar, int index)
 {
     int x = 3;

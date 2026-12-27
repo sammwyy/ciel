@@ -160,6 +160,13 @@ static void tool(ciel_canvas_t *c, ciel_box_t b, const char *icon)
     ciel_canvas_icon(c, icon, b.x + 8, b.y + 5, 16);
 }
 
+static ciel_scrollbar_t scrollbar(const ciel_file_dialog_t *d, layout_t l)
+{
+    ciel_box_t b = l.dialog.box;
+    return (ciel_scrollbar_t){b.x + b.width - 26, b.y + TOP, 16, l.rows * STEP,
+                              d->first, l.rows, d->count};
+}
+
 void ciel_file_paint(ciel_file_dialog_t *d, ciel_canvas_t *c)
 {
     layout_t l = layout(d, c->surface_width, c->surface_height);
@@ -177,6 +184,10 @@ void ciel_file_paint(ciel_file_dialog_t *d, ciel_canvas_t *c)
         d->first = d->row + 1 - l.rows;
     ciel_canvas_fill(c, x, y, w, l.rows * STEP, t->surface);
     ciel_canvas_frame(c, x - 1, y - 1, w + 2, l.rows * STEP + 2, t->border);
+    if (d->count > (unsigned)l.rows) {
+        ciel_canvas_scrollbar(c, scrollbar(d, l));
+        w -= 16;
+    }
     if (!d->count)
         ciel_canvas_text(c, x + 8, y + 4, w - 16, "No matching items", t->muted);
     for (unsigned i = d->first; i < d->count && i < d->first + l.rows; i++, y += STEP) {
@@ -228,6 +239,8 @@ static int accept(ciel_file_dialog_t *d, bool activate, bool folder)
         return CIEL_DIALOG_WAIT;
     }
     if (d->mode == CIEL_FILE_SAVE) {
+        if (activate && item)
+            ciel_strlcpy(d->name, item->name, sizeof(d->name));
         if (!*d->name || !strcmp(d->name, ".") || !strcmp(d->name, "..") ||
             !matches(d->name, d->filter)) {
             d->error = "Choose a valid name and extension";
@@ -328,8 +341,22 @@ int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui
             load(d, path, 0);
     } else if (key && e->code == CIEL_KEY_F5)
         load(d, ".", 0);
+    else if (key && e->code == CIEL_KEY_HOME)
+        d->row = 0;
+    else if (key && e->code == CIEL_KEY_END && d->count)
+        d->row = d->count - 1;
     else if (click && inside((ciel_box_t){b.x + 10, b.y + TOP, b.width - 20, STEP * l.rows},
                               e->x, e->y)) {
+        if (d->count > (unsigned)l.rows && e->x >= b.x + b.width - 26) {
+            int first = ciel_scrollbar_position(scrollbar(d, l), e->y);
+            d->first = first;
+            if (d->row < d->first)
+                d->row = d->first;
+            else if (d->row >= d->first + l.rows)
+                d->row = d->first + l.rows - 1;
+            d->clicked = UINT32_MAX;
+            return CIEL_DIALOG_WAIT;
+        }
         unsigned i = d->first + (e->y - b.y - TOP) / STEP;
         if (i < d->count) {
             d->row = i;

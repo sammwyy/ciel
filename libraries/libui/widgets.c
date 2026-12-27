@@ -163,6 +163,8 @@ static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
         view->on_paint(view, &canvas, view->context);
     if (view->menu.paint)
         view->menu.paint(view, &canvas);
+    if (view->popup.count)
+        paint_popup(&canvas, &view->popup);
 }
 
 void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
@@ -198,6 +200,7 @@ int ciel_widget_open(ciel_widget_view_t *view, const char *title,
     view->on_action = NULL;
     view->context = NULL;
     view->menu = (ciel_menubar_t){0};
+    view->popup = (ciel_popup_t){0};
     view->dirty_header = view->dirty_footer = 0;
     view->partial = false;
     view->batch = 0;
@@ -524,6 +527,8 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
     if (event->type == CIEL_GUI_BLUR || (event->type == CIEL_GUI_MOUSE &&
         !(event->mods & CIEL_GUI_MOUSE_LEFT)))
         view->dragging = -1;
+    if (view->popup.count && popup_event(view, event))
+        return 1;
     if (view->menu.menus && menu_event(view, event))
         return 1;
     if (event->type == CIEL_GUI_RESIZE) {
