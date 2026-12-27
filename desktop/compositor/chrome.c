@@ -3,6 +3,9 @@
 #include <ciel/gfx/graphics.h>
 #include <ciel/kernel.h>
 #include <ciel/lib/string.h>
+#include <ciel/mm/heap.h>
+#include <ciel/mm/memory.h>
+#include <ciel/mm/memory_policy.h>
 #include <ciel/window_manager.h>
 #include "../icons.h"
 
@@ -78,13 +81,14 @@ static uint32_t icon_sample(const custom_icon_t *v, int size, int px, int py)
     return ((a / n) << 24) | ((r / a) << 16) | ((g / a) << 8) | (b / a);
 }
 
-/* Bundle icons are small square, uncompressed Windows BMPs. Sample
- * directly from the validated file; no decoded image or user pointer lives
- * across a catalog refresh. */
+/* Bundle icons are small square, uncompressed Windows BMPs. */
 typedef struct {
     const fs_node_t *file;
     uint32_t offset;
     unsigned side, stride, bytes;
+    unsigned row;
+    uint8_t line[64 * 4];
+    bool failed;
 } bundle_icon_t;
 
 static bool bundle_icon(const char *key, bundle_icon_t *icon)
@@ -109,41 +113,125 @@ static bool bundle_icon(const char *key, bundle_icon_t *icon)
     unsigned bytes = format >> 19, stride = (width * bytes + 3) & ~3u;
     if (stride * height > file->size - offset)
         return false;
-    *icon = (bundle_icon_t){ file, offset, width, stride, bytes };
+    *icon = (bundle_icon_t){ .file = file, .offset = offset, .side = width,
+                             .stride = stride, .bytes = bytes, .row = height };
     return true;
 }
 
-static uint32_t sample_bundle(const bundle_icon_t *icon, int size, int x, int y)
+static uint32_t sample_bundle(bundle_icon_t *icon, int size, int x, int y)
 {
-    uint8_t p[4];
-    uint32_t pos = icon->offset +
-        (icon->side - 1 - y * icon->side / size) * icon->stride +
-        x * icon->side / size * icon->bytes;
-    if (!fs_read_at(icon->file, pos, p, icon->bytes))
+    unsigned row = icon->side - 1 - y * icon->side / size;
+    if (icon->failed)
         return 0;
+    if (row != icon->row) {
+        uint64_t pos = icon->offset + (uint64_t)row * icon->stride;
+        if (!fs_read_at(icon->file, pos, icon->line, icon->stride)) {
+            icon->failed = true;
+            return 0;
+        }
+        icon->row = row;
+    }
+    const uint8_t *p = icon->line + x * icon->side / size * icon->bytes;
     return 0xff000000u | (p[2] << 16) | (p[1] << 8) | p[0];
+}
+
+/* BSP-only MRU list. Revalidate bundle membership before a lookup; never
+ * retain a borrowed vnode, a catalog string or the caller's output buffer. */
+typedef struct {
+    char name[CIEL_ICON_KEY_MAX];
+    uint32_t revision;
+    uint64_t id;
+    int size;
+    uint32_t pixels[];
+} icon_image_t;
+
+static icon_image_t *images[16];
+static unsigned image_count, image_bytes, image_generation;
+
+static void evict_icon(void)
+{
+    icon_image_t *img = images[--image_count];
+    image_bytes -= img->size * img->size * sizeof(uint32_t);
+    kfree(img);
+}
+
+void icon_cache_clear(void)
+{
+    while (image_count)
+        evict_icon();
+}
+
+static const uint32_t *shared_icon(const char *name, int size, const custom_icon_t *v,
+                                   bundle_icon_t *bmp)
+{
+    if (image_generation != catalog_generation()) {
+        icon_cache_clear();
+        image_generation = catalog_generation();
+    }
+    if (size < 8 || size > 64 || strlen(name) >= CIEL_ICON_KEY_MAX)
+        return NULL;
+    uint32_t revision = v ? 0 : bmp->file->revision;
+    uint64_t id = v ? 0 : bmp->file->vnode.id;
+    icon_image_t *img = NULL;
+    unsigned i;
+    for (i = 0; i < image_count; i++) {
+        img = images[i];
+        if (img->size == size && img->revision == revision && img->id == id &&
+            !strcmp(img->name, name))
+            break;
+    }
+    if (i == image_count) {
+        if (pmm_free_bytes() < 1024 * 1024)
+            return NULL;
+        unsigned limit = memory_policy()->cache_windows ? 48 * 1024 : 16 * 1024;
+        unsigned bytes = size * size * sizeof(uint32_t);
+        while (image_count == ARRAY_SIZE(images) || image_bytes + bytes > limit)
+            evict_icon();
+        img = kmalloc(sizeof(*img) + bytes);
+        if (!img)
+            return NULL;
+        strlcpy(img->name, name, sizeof(img->name));
+        img->revision = revision;
+        img->id = id;
+        img->size = size;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+                img->pixels[y * size + x] = v ? icon_sample(v, size, x, y) :
+                                                sample_bundle(bmp, size, x, y);
+        if (!v && bmp->failed) {
+            kfree(img);
+            return NULL;
+        }
+        image_bytes += bytes;
+        i = image_count++;
+    }
+    memmove(images + 1, images, i * sizeof(*images));
+    images[0] = img;
+    return img->pixels;
 }
 
 bool icon_render(const char *name, int size, uint32_t *out)
 {
-    bundle_icon_t icon;
-    if (name && size > 0 && bundle_icon(name, &icon)) {
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-                out[y * size + x] = sample_bundle(&icon, size, x, y);
-        return true;
-    }
-    int drawn;
-    const custom_icon_t *v;
-    if (!name || size <= 0 || !(v = icon_pick(name, size, &drawn)))
+    if (!name || size <= 0 || !out)
         return false;
+    int drawn = size;
+    bundle_icon_t icon;
+    const custom_icon_t *v = icon_pick(name, size, &drawn);
+    if (!v && !bundle_icon(name, &icon))
+        return false;
+    const uint32_t *pixels = shared_icon(name, drawn, v, &icon);
     int offset = (size - drawn) / 2;
-    memset(out, 0, (size_t)size * size * sizeof(uint32_t));
-    for (int y = 0; y < drawn; y++)
-        for (int x = 0; x < drawn; x++)
-            out[(size_t)(y + offset) * size + x + offset] =
-                icon_sample(v, drawn, x, y);
-    return true;
+    if (size != drawn)
+        memset(out, 0, (size_t)size * size * sizeof(uint32_t));
+    for (int y = 0; y < drawn; y++) {
+        uint32_t *row = out + (y + offset) * size + offset;
+        if (pixels)
+            memcpy(row, pixels + y * drawn, drawn * sizeof(*row));
+        else
+            for (int x = 0; x < drawn; x++)
+                row[x] = v ? icon_sample(v, drawn, x, y) : sample_bundle(&icon, drawn, x, y);
+    }
+    return v || !icon.failed;
 }
 
 bool widget_icon_name(int x, int y, int size, const char *name)
@@ -162,10 +250,13 @@ bool widget_icon_name(int x, int y, int size, const char *name)
                                  gfx_clip_current());
     if (rect_empty(area))
         return true;
+    /* Exact-size atlas texels are already cheap to draw directly. */
+    const uint32_t *pixels = v && drawn == v->size ? NULL : shared_icon(name, drawn, v, &icon);
     for (int py = area.y; py < area.y + area.h; py++) {
         uint32_t *row = fb->back + (size_t)py * fb->width;
         for (int px = area.x; px < area.x + area.w; px++) {
-            uint32_t s = v ? icon_sample(v, drawn, px - x, py - y) :
+            uint32_t s = pixels ? pixels[(py - y) * drawn + px - x] :
+                         v ? icon_sample(v, drawn, px - x, py - y) :
                              sample_bundle(&icon, drawn, px - x, py - y);
             uint32_t alpha = s >> 24;
             if (alpha == 255) {

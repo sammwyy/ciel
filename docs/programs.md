@@ -671,6 +671,13 @@ Mutable entries can set `checked` and `disabled`. Raw clients may use
 events in the top strip, including `(-1,-1)` on leave and `CIEL_GUI_BLUR`
 on focus loss or an outside press. Zero disables tracking.
 Fetch icons through `ciel_canvas_icon` so the kernel keeps the only atlas.
+The compositor and `CIEL_SYS_ICON` reuse decoded bundle BMPs and scaled
+atlas images. A shared, on-demand cache holds at most 16 entries and
+16 KiB of pixels on compact systems (48 KiB otherwise). Bundle lookups
+check the installed resource and file revision. Refresh, logout and low
+memory discard cached results. Callers receive copies, never a writable
+mapping of shared pixels. Arbitrary documents decoded by `libimage`
+remain private to the application.
 
 `ciel_gui_resize(handle, width, height)` requests outer window dimensions,
 using the same bounds as `ciel_gui_open`. A successful resize retains the

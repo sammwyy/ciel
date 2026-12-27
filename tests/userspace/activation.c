@@ -5,9 +5,30 @@ static const char id[] = "test.receiver";
 static const char first[] = "/tmp/first note.MD";
 static const char second[] = "/tmp/hello ; $world.md";
 
+static int write_icon(uint8_t red)
+{
+    uint8_t bmp[58] = {
+        'B', 'M', [2] = 58, [10] = 54, [14] = 40, [18] = 1, [22] = 1,
+        [26] = 1, [28] = 24, [54] = 0x33, 0x22, red
+    };
+    int fd = ciel_open_flags("tile.bmp", CIEL_O_CREAT | CIEL_O_WRONLY | CIEL_O_TRUNC);
+    return fd < 0 || ciel_write(fd, bmp, sizeof(bmp)) != sizeof(bmp) || ciel_close(fd);
+}
+
+static int check_icon(uint32_t color)
+{
+    uint32_t pixels[16 * 16];
+    if (ciel_icon("@test.receiver", 16, pixels))
+        return 0;
+    for (unsigned i = 0; i < 16 * 16; i++)
+        if (pixels[i] != color)
+            return 0;
+    return 1;
+}
+
 static int receiver(int argc, char **argv)
 {
-    if (argc != 2 || strcmp(argv[1], first))
+    if (argc != 2 || strcmp(argv[1], first) || !check_icon(0xff662233))
         return 10;
     int handle = ciel_gui_open("Receiver", 220, 140);
     ciel_gui_event_t event;
@@ -61,10 +82,12 @@ int main(int argc, char **argv)
         return receiver(argc, argv);
     if (ciel_path(CIEL_PATH_USER_APPS, "receiver.app", path, sizeof(path)) ||
         ciel_mkdir(path) || ciel_chdir(path) ||
-        ciel_copy("/tests/activation.elf", "main.elf") ||
+        ciel_copy("/tests/activation.elf", "main.elf") || write_icon(0x11) ||
         create("manifest", "[app]\nid=test.receiver\nname=Receiver\nversion=1\n"
-               "[desktop]\nexec=main.elf\nsingle_instance=true\n[files]\nextensions=md\n") ||
-        ciel_app_refresh() || ciel_chdir("/tmp") || create(first, "a") || create(second, "b"))
+               "[desktop]\nexec=main.elf\nicon=tile.bmp\nsingle_instance=true\n[files]\nextensions=md\n") ||
+        ciel_app_refresh() || !check_icon(0xff112233) ||
+        write_icon(0x66) || !check_icon(0xff662233) ||
+        ciel_chdir("/tmp") || create(first, "a") || create(second, "b"))
         return 1;
     ciel_handler_t selected;
     int pid = ciel_open_with(first + 5, id);

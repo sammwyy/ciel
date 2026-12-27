@@ -185,6 +185,7 @@ void widget_icon(int x, int y, int size, icon_t icon);
 /* Render a named icon as non-premultiplied ARGB into size*size words.
  * Returns false when no such icon exists. */
 bool icon_render(const char *name, int size, uint32_t *out);
+void icon_cache_clear(void);
 /* Draw a build-time resource icon by its BMP filename stem (e.g. "test").
  * Returns false when no such resource exists. */
 bool widget_icon_name(int x, int y, int size, const char *name);

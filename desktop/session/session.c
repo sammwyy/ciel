@@ -5,6 +5,7 @@
 #include <ciel/desktop_shell.h>
 #include <ciel/device/input.h>
 #include <ciel/fs/storage.h>
+#include <ciel/mm/memory.h>
 #include <ciel/user_window.h>
 #include <ciel/window_manager.h>
 
@@ -28,8 +29,10 @@ bool desktop_step(void *context)
     UNUSED(context);
     bool moved;
     bool dirty = shell_poll_desktop(&moved);
-    if (shell_logout_requested())
+    if (shell_logout_requested()) {
+        icon_cache_clear();
         return true;
+    }
 
     /* Polling consumes input and damage flags even on a skipped frame. */
     pending_paint |= dirty;
@@ -47,6 +50,8 @@ bool desktop_step(void *context)
     /* A tick requests work for the next frame. Idle ticks do not throttle
      * the first input after an idle period or trigger framebuffer writes. */
     if (present || now >= next_tick) {
+        if (pmm_free_bytes() < 512 * 1024)
+            icon_cache_clear();
         next_tick = now + FRAME_MS;
         desktop_frame_tick(now);
     }
