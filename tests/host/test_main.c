@@ -110,6 +110,13 @@ static void test_paths(void)
 
 static void test_fs_basics(void)
 {
+    CHECK(fs_calendar_date(2000, 2, 29) == 20000229);
+    CHECK(fs_calendar_date(2100, 2, 29) == 0);
+    CHECK(fs_calendar_date(2025, 0, 1) == 0);
+    CHECK(fs_calendar_date(2025, 4, 31) == 0);
+    CHECK(fs_date_from_days(0) == 19700101);
+    CHECK(fs_date_from_days(11016) == 20000229);
+    CHECK(fs_date_from_days(11017) == 20000301);
     SUITE("filesystem basics");
     fs_init();
 

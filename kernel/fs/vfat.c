@@ -152,6 +152,8 @@ fs_result_t vfat_next(const fs_node_t *dir, fs_iter_t *it)
         n->type = rec[11] & 16 ? FS_DIR : FS_FILE;
         n->readonly = rec[11] & 1;
         n->size = get32(rec + 28);
+        unsigned date = get16(rec + 24);
+        it->recorded_date = fs_calendar_date(1980 + (date >> 9), (date >> 5) & 15, date & 31);
         return FS_OK;
     }
 }

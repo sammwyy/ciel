@@ -282,6 +282,7 @@ def documents(iso, mem):
         vm.run_program("documents")
         print(f"{mem} MiB editor undo/redo, full save and large read-only file: OK")
         external_edit(vm)
+        browse_image(vm)
     finally:
         vm.stop()
         vm.cleanup()
@@ -300,8 +301,9 @@ def external_edit(vm):
 
     shortcut("ctrl", "alt", "f", marker="File Explorer")
     write_from_terminal("original")
-    # Without a live directory refresh the first row is a folder, not this file.
-    vm.key("home")
+    # Files groups directories first. Only a live refresh puts the new
+    # document at the end of this initially folders-only home.
+    vm.key("end")
     shortcut("ret", marker="Text Editor")
     vm.key("x")
     write_from_terminal("external")
@@ -314,6 +316,31 @@ def external_edit(vm):
     vm.line("/tests/documents.elf conflict")
     assert vm.wait_for_serial("ring 3 exit status 69\n", start=start), vm.serial()[start:]
     print("Files live refresh and editor conflict recovery: OK")
+
+
+def browse_image(vm):
+    start = len(vm.serial())
+    vm.key("meta_l", "e")
+    assert vm.wait_for_serial("'File Explorer'", start=start), vm.serial()[start:]
+    vm.key("ctrl", "l")
+    vm.key("ctrl", "a")
+    vm.line("/apps/image_viewer.app/assets")
+    # A selection loads the decoder, but not a separate viewer window.
+    assert vm.wait_for_serial("libcielbmp.so.1 read-only pages", start=start), vm.serial()[start:]
+    assert "'Image Viewer'" not in vm.serial()[start:]
+    vm.key("ctrl", "f")
+    vm.line("BMP")
+    vm.key("ret")
+    assert vm.wait_for_serial("'Image Viewer'", start=start), vm.serial()[start:]
+    vm.key("esc")
+    assert vm.wait_for_serial("closed window", start=start), vm.serial()[start:]
+    start = len(vm.serial())
+    vm.key("esc")  # Clear the filter.
+    vm.key("f10")
+    vm.key("up")  # File > Close
+    vm.key("ret")
+    assert vm.wait_for_serial("closed window", start=start), vm.serial()[start:]
+    print("Files address bar, inline image preview, filter and viewer launch: OK")
 
 
 if __name__ == "__main__":

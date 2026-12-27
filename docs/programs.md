@@ -511,6 +511,11 @@ including after errors. Exit releases outstanding descriptors.
 - `ciel_opendir(path)` opens a directory descriptor. `ciel_readdir(fd, &entry)`
   returns 1 for an entry, 0 at the end, negative on error. Close it like a
   file. Reopen to refresh after directory changes; iteration is not a snapshot.
+- `ciel_readdir_dated(fd, &entry, &date)` advances the same iterator and
+  returns the same status. On success `date` is a `uint32_t` in YYYYMMDD
+  form or zero when unavailable. ISO 9660 and FAT use the recorded calendar
+  date, EXT2 uses the inode mtime in UTC and RAM files use the session clock.
+  The original directory entry layout and `ciel_readdir` ABI are unchanged.
 - Rename retains file identity. Unlinking an open RAM file removes its name
   but leaves its contents accessible through the old descriptor. Mounted
   filesystems reject removing an open object; close first. For a cross-mount

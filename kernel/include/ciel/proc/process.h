@@ -92,7 +92,7 @@ int process_file_open(const char *path, uint32_t flags);
 int64_t process_file_seek(int fd, uint64_t offset);
 int process_file_close(int fd);
 int process_opendir(const char *path, bool watch);
-int process_readdir(int fd, ciel_dirent_t *entry);
+int process_readdir(int fd, ciel_dirent_t *entry, uint32_t *date);
 int process_file_mkdir(const char *path);
 int process_file_unlink(const char *path);
 int process_file_transfer(const char *source, const char *destination,

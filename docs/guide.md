@@ -102,7 +102,22 @@ another application changes it. If the folder moves or disappears, Files
 returns to an available parent. Press **Ctrl+H** to show hidden entries,
 **F2** to rename a file and **F5** to refresh manually. Use the arrow
 keys, mouse wheel or Page Up/Down to move between pages of 64 entries.
-A `+` after the page number means more entries are available.
+A `+` after the page number means more entries are available. Each page
+starts with folders, then files. Click a column to sort the current page;
+click again to reverse it.
+
+**Places** shows Home, personal folders, the system root and available
+volumes. **Tree** shows the current path and its child folders. Use the
+wheel over the sidebar to reach off-screen entries. The address arrow
+opens recent locations. Use **Ctrl+L** to edit the address (**Ctrl+A**
+clears it) or **Ctrl+F** to filter the folder by name, then press Enter.
+Esc clears an applied filter. The list button switches between names and
+details. Use **Tools > Default apps** to manage file associations.
+
+The Places preview loads supported images on demand, within the system
+decoder's 320 x 192 limit. Larger or unsupported images retain their file
+icon. **Modified** shows the recorded date or `-` if unavailable. ISO
+builds use a fixed recording date for reproducibility.
 
 Press **Ctrl+O** to choose an application for a document. Select
 **Open once** or **Always use**. To change a saved choice, open

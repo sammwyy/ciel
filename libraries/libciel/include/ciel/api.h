@@ -89,6 +89,8 @@ int ciel_opendir(const char *path);
 /* Read one ciel_file_event_t at a time. EOF means the path was detached. */
 int ciel_watch(const char *path);
 int ciel_readdir(int fd, ciel_dirent_t *entry);
+/* Same iterator; date is YYYYMMDD, or zero if the source has no date. */
+int ciel_readdir_dated(int fd, ciel_dirent_t *entry, uint32_t *date);
 int ciel_stat(const char *path, ciel_dirent_t *entry);
 int ciel_sysinfo(ciel_system_info_t *info);
 int ciel_ioctl(int fd, unsigned request, unsigned value);

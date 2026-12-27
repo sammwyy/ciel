@@ -91,6 +91,7 @@ static fs_result_t next_iso(const fs_node_t *dir, fs_iter_t *it)
         if (!strcmp(name, ".") || !strcmp(name, ".."))
             return FS_ERR_CORRUPT;
         it->entry.location = pos;
+        it->recorded_date = fs_calendar_date(1900 + r[18], r[19], r[20]);
         it->entry.revision = (uint32_t)pos;
         return record(m, r, &it->entry);
     }

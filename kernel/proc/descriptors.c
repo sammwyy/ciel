@@ -175,7 +175,7 @@ int process_opendir(const char *path, bool watch)
     return r ? fs_public_error(r) : fd;
 }
 
-int process_readdir(int fd, ciel_dirent_t *entry)
+int process_readdir(int fd, ciel_dirent_t *entry, uint32_t *date)
 {
     file_t *file = proc_descriptor(fd);
     if (!file || !file->directory)
@@ -185,6 +185,8 @@ int process_readdir(int fd, ciel_dirent_t *entry)
         return file->directory->error == FS_ERR_NOENT ? 0 : fs_public_error(file->directory->error);
     *entry = (ciel_dirent_t){ .type = node->type, .size = fs_size(node) };
     strlcpy(entry->name, node->name, sizeof(entry->name));
+    if (date)
+        *date = node->vnode.mount ? file->directory->recorded_date : fs_session_date(node->modified);
     return 1;
 }
 

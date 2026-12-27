@@ -177,6 +177,11 @@ int ciel_readdir(int fd, ciel_dirent_t *entry)
     return invoke(CIEL_SYS_READDIR, fd, (unsigned)entry, 0);
 }
 
+int ciel_readdir_dated(int fd, ciel_dirent_t *entry, uint32_t *date)
+{
+    return invoke(CIEL_SYS_READDIR_DATED, fd, (unsigned)entry, (unsigned)date);
+}
+
 int ciel_stat(const char *path, ciel_dirent_t *entry)
 {
     unsigned length = path_length(path);

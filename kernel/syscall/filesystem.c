@@ -86,8 +86,16 @@ void sys_opendir(regs_t *frame)
 
 void sys_readdir(regs_t *frame)
 {
+    uint32_t *date = NULL;
+    if (frame->eax == CIEL_SYS_READDIR_DATED) {
+        if (!process_user_buffer(frame->edx, sizeof(*date), true)) {
+            frame->eax = (uint32_t)-1;
+            return;
+        }
+        date = (uint32_t *)frame->edx;
+    }
     frame->eax = process_user_buffer(frame->ecx, sizeof(ciel_dirent_t), true) ?
-        process_readdir(frame->ebx, (ciel_dirent_t *)frame->ecx) : -1;
+        process_readdir(frame->ebx, (ciel_dirent_t *)frame->ecx, date) : -1;
 }
 
 void sys_stat(regs_t *frame)

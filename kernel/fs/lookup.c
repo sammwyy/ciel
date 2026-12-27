@@ -10,6 +10,7 @@ fs_node_t *fs_next(const fs_node_t *dir, fs_iter_t *it)
         return NULL;
     }
     it->generation = dir->revision;
+    it->recorded_date = 0;
     mount_t *m = dir->vnode.mount;
     if (!m || (vfs_is_app_overlay(dir) && !it->factory_done)) {
         fs_node_t *entry = it->previous ? it->previous->next : dir->children;

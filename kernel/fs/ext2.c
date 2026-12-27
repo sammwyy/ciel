@@ -473,6 +473,7 @@ static fs_result_t next_ext(const fs_node_t *dir, fs_iter_t *it)
         n->vnode.multiple_links = n->type == FS_FILE && child.links > 1;
         n->size = child.low | ((uint64_t)child.high << 32);
         n->revision = child.generation;
+        it->recorded_date = child.mtime ? fs_date_from_days(child.mtime / 86400) : 0;
         n->readonly = child.flags & 0x30;
         return FS_OK;
     }

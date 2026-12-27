@@ -11,6 +11,21 @@ static int matches(unsigned kind, const char *name, const char *expected)
     return !ciel_close(fd) && n == (int)strlen(expected) && !memcmp(data, expected, n);
 }
 
+static int dated_listing(void)
+{
+    int fd = ciel_opendir("/apps/image_viewer.app/assets");
+    ciel_dirent_t entry;
+    uint32_t date;
+    /* An invalid output must not advance the directory cursor. */
+    if (fd < 0 || ciel_readdir_dated(fd, &entry, NULL) >= 0)
+        return 0;
+    int found = 0;
+    while (ciel_readdir_dated(fd, &entry, &date) == 1)
+        if (!strcmp(entry.name, "demo.bmp") && date >= 19000101 && entry.size)
+            found = 1;
+    return !ciel_close(fd) && found;
+}
+
 /* Exercise both sides of the editor's editable size boundary. */
 int main(int argc, char **argv)
 {
@@ -18,6 +33,8 @@ int main(int argc, char **argv)
         return matches(CIEL_PATH_HOME, "0-change.txt", "external\n") &&
                matches(CIEL_PATH_DOCUMENTS, "copy.txt", "xoriginal\n") ? 69 : 7;
     int create = argc > 1 && !strcmp(argv[1], "create");
+    if (create && !dated_listing())
+        return 8;
     char block[1024];
     for (int large = 0; large < 2; large++) {
         const char *path = large ? "/tmp/view.txt" : "/tmp/edit.txt";

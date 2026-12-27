@@ -86,6 +86,7 @@ typedef struct {
     fs_node_t *previous;
     bool factory_done;
     uint32_t generation;
+    uint32_t recorded_date; /* YYYYMMDD from current disk record, zero if absent */
     fs_result_t error;
 } fs_iter_t;
 
@@ -129,6 +130,9 @@ fs_result_t fs_replace(const char *path, file_t *expected, const void *data, siz
 /* Millisecond clock used for modification times; supplied by the kernel
  * (arch timer) and by the host test harness. */
 uint32_t fs_clock_ms(void);
+uint32_t fs_session_date(uint32_t modified_ms);
+uint32_t fs_calendar_date(unsigned year, unsigned month, unsigned day);
+uint32_t fs_date_from_days(unsigned days_since_1970);
 
 /* Lifecycle */
 void       fs_init(void);
