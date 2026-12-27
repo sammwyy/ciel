@@ -1,4 +1,5 @@
 #include <ciel/string.h>
+#include <ciel/text.h>
 #include <ciel/widgets.h>
 
 void ciel_input_begin(ciel_input_edit_t *e, const char *text, bool select_all)
@@ -7,19 +8,24 @@ void ciel_input_begin(ciel_input_edit_t *e, const char *text, bool select_all)
     *e = (ciel_input_edit_t){.caret = n, .anchor = select_all ? 0 : n};
 }
 
-static unsigned visible(ciel_input_edit_t *e, ciel_box_t b, unsigned n)
+static unsigned visible(ciel_input_edit_t *e, ciel_box_t b, unsigned n, const char *text)
 {
     unsigned cols = b.width > 13 ? (b.width - 13) / 8 : 0;
     if (e->caret > n)
         e->caret = n;
     if (e->anchor > n)
         e->anchor = n;
-    if (e->first > e->caret)
-        e->first = e->caret;
-    if (e->caret - e->first > cols)
-        e->first = e->caret - cols;
-    if (n - e->first < cols)
-        e->first = n > cols ? n - cols : 0;
+    unsigned last = e->caret;
+    if (e->first <= e->caret) {
+        unsigned end = e->first + ciel_utf8_offset(text + e->first, n - e->first, cols);
+        if (end >= e->caret && end < n)
+            return cols;
+        if (end == n)
+            last = n;
+    }
+    e->first = last;
+    for (unsigned i = 0; i < cols && e->first; i++)
+        e->first = ciel_utf8_prev(text, e->first);
     return cols;
 }
 
@@ -27,19 +33,20 @@ void ciel_canvas_input(ciel_canvas_t *c, ciel_box_t b, const char *text,
                        ciel_input_edit_t *e, bool focused)
 {
     const ciel_gui_theme_t *t = c->theme;
-    unsigned n = strlen(text), cols = visible(e, b, n);
+    unsigned n = strlen(text), cols = visible(e, b, n, text);
     int x = b.x + 6, y = b.y + (b.height - 16) / 2;
     ciel_canvas_fill(c, b.x, b.y, b.width, b.height, t->surface);
     ciel_canvas_frame(c, b.x, b.y, b.width, b.height, focused ? t->accent : t->border);
     unsigned lo = e->anchor < e->caret ? e->anchor : e->caret;
     unsigned hi = e->anchor > e->caret ? e->anchor : e->caret;
-    for (unsigned i = e->first; i < n && i - e->first < cols;) {
-        unsigned end = i + 1;
+    for (unsigned i = e->first; i < n && cols;) {
+        unsigned end = i < lo ? lo : i < hi ? hi : n;
         bool selected = focused && i >= lo && i < hi;
-        while (end < n && end - e->first < cols && end - i < 96 &&
-               end != lo && end != hi)
-            end++;
-        int width = (end - i) * 8;
+        unsigned cells = ciel_utf8_cells(text + i, end - i);
+        if (cells > cols)
+            cells = cols;
+        cols -= cells;
+        int width = cells * 8;
         if (selected)
             ciel_canvas_fill(c, x, y - 1, width, 18, t->selection);
         ciel_canvas_text(c, x, y, width, text + i, selected ? t->accent_text : t->foreground);
@@ -47,7 +54,8 @@ void ciel_canvas_input(ciel_canvas_t *c, ciel_box_t b, const char *text,
         i = end;
     }
     if (focused && lo == hi && b.width >= 13)
-        ciel_canvas_fill(c, b.x + 6 + (e->caret - e->first) * 8, y, 1, 16, t->foreground);
+        ciel_canvas_fill(c, b.x + 6 + ciel_utf8_cells(text + e->first, e->caret - e->first) * 8,
+                         y, 1, 16, t->foreground);
 }
 
 static bool replace(ciel_input_edit_t *e, char *text, unsigned cap, unsigned n,
@@ -58,6 +66,8 @@ static bool replace(ciel_input_edit_t *e, char *text, unsigned cap, unsigned n,
     memmove(text + lo + bytes, text + hi, n - hi + 1);
     if (bytes)
         memcpy(text + lo, src, bytes);
+    if (e->first > lo)
+        e->first = lo;
     e->anchor = e->caret = lo + bytes;
     return true;
 }
@@ -68,7 +78,7 @@ bool ciel_input_event(ciel_input_edit_t *e, ciel_box_t b, char *text, unsigned c
     unsigned n = strlen(text);
     if (n >= cap)
         return false;
-    unsigned cols = visible(e, b, n);
+    unsigned cols = visible(e, b, n, text);
     if (ev->type == CIEL_GUI_BLUR)
         e->dragging = false;
     if (ev->type == CIEL_GUI_MOUSE) {
@@ -80,8 +90,9 @@ bool ciel_input_event(ciel_input_edit_t *e, ciel_box_t b, char *text, unsigned c
         if (!e->dragging)
             return false;
         int col = (ev->x - b.x - 2) / 8;
-        int at = (int)e->first + (col < 0 ? -1 : col > (int)cols ? (int)cols + 1 : col);
-        e->caret = at < 0 ? 0 : (unsigned)at > n ? n : (unsigned)at;
+        e->caret = col < 0 ? ciel_utf8_prev(text, e->first) :
+            e->first + ciel_utf8_offset(text + e->first, n - e->first,
+                                        (unsigned)col > cols ? cols + 1 : (unsigned)col);
         if (down && !(CIEL_MOUSE_KEYS(ev->mods) & CIEL_MOD_SHIFT))
             e->anchor = e->caret;
         else if (!down && !(ev->mods & CIEL_GUI_MOUSE_LEFT))
@@ -124,26 +135,27 @@ bool ciel_input_event(ciel_input_edit_t *e, ciel_box_t b, char *text, unsigned c
     case CIEL_KEY_END: e->caret = n; break;
     case CIEL_KEY_LEFT:
         if (!extend && lo != hi) e->caret = lo;
-        else if (e->caret) e->caret--;
+        else e->caret = ciel_utf8_prev(text, e->caret);
         break;
     case CIEL_KEY_RIGHT:
         if (!extend && lo != hi) e->caret = hi;
-        else if (e->caret < n) e->caret++;
+        else e->caret += ciel_utf8_offset(text + e->caret, n - e->caret, 1);
         break;
     case CIEL_KEY_BACKSPACE:
     case CIEL_KEY_DELETE:
         if (lo == hi) {
             if (ev->code == CIEL_KEY_BACKSPACE && lo)
-                lo--;
+                lo = ciel_utf8_prev(text, lo);
             else if (ev->code == CIEL_KEY_DELETE && hi < n)
-                hi++;
+                hi += ciel_utf8_offset(text + hi, n - hi, 1);
         }
         return replace(e, text, cap, n, lo, hi, NULL, 0);
     default: {
-        if (ev->ch < 32 || ev->ch > 126)
+        if (ev->ch < 32 || (ev->ch >= 127 && ev->ch < 160))
             return false;
-        char ch = ev->ch;
-        return replace(e, text, cap, n, lo, hi, &ch, 1);
+        char encoded[4];
+        unsigned bytes = ciel_utf8_encode(ev->ch, encoded);
+        return bytes && replace(e, text, cap, n, lo, hi, encoded, bytes);
     }
     }
     if (!extend)

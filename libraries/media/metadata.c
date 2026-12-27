@@ -1,6 +1,7 @@
 #include <ciel/api.h>
 #include <ciel/media.h>
 #include <ciel/string.h>
+#include <ciel/text.h>
 
 /* No decoder instance or picture-sized allocation is needed while indexing. */
 typedef struct {
@@ -136,18 +137,23 @@ static void text(reader_t *r, const char *key, unsigned n, unsigned encoding)
             ch = big ? ch << 8 | bytes[i+1] : ch | bytes[i+1] << 8;
             if (ch == 0xfeff)
                 continue;
-        } else if (encoding == 3 && ch >= 0xc0) {
-            unsigned more = ch < 0xe0 ? 1 : ch < 0xf0 ? 2 : 3;
-            ch &= 0x3f >> more;
-            while (more-- && i + 1 < n && (bytes[i+1] & 0xc0) == 0x80)
-                ch = ch << 6 | (bytes[++i] & 63);
-        }
+            if (ch >= 0xd800 && ch <= 0xdbff && i + 3 < n) {
+                unsigned low = big ? bytes[i+2] << 8 | bytes[i+3] : bytes[i+2] | bytes[i+3] << 8;
+                if (low >= 0xdc00 && low <= 0xdfff) {
+                    ch = 0x10000 + ((ch - 0xd800) << 10) + low - 0xdc00;
+                    i += 2;
+                }
+            }
+        } else if (encoding == 3)
+            i += ciel_utf8_decode(bytes + i, n - i, &ch) - 1;
         if (!ch)
             break;
-        /* Ciel's bitmap font is ASCII. Keep common accented names readable. */
-        if (ch >= 192 && ch <= 255)
-            ch = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty"[ch-192];
-        out[written++] = ch < 32 ? ' ' : ch < 127 ? ch : '?';
+        char encoded[4];
+        unsigned size = ciel_utf8_encode(ch < 32 ? ' ' : ch, encoded);
+        if (!size || written + size >= cap)
+            break;
+        memcpy(out + written, encoded, size);
+        written += size;
     }
     while (written && out[written-1] == ' ')
         written--;

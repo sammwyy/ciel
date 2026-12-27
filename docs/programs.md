@@ -919,7 +919,11 @@ Link `-lmedia` and include `<ciel/media.h>`. `ciel_audio_metadata(fd, &tags,
 NULL, NULL)` reads a `ciel_audio_tags_t` without instantiating an audio
 decoder. Missing fields are empty, and malformed or unsupported tags may
 give partial results. Use a separate open file description: it seeks and
-rewinds to zero. Text is shortened and mapped to the desktop's ASCII font.
+rewinds to zero. Tags are returned as UTF-8, truncated at scalar boundaries.
+`<ciel/text.h>` provides bounded UTF-8 conversion and cursor offsets.
+The bitmap canvas displays ASCII and Latin-1; unsupported scalars use one
+question mark without changing the string. Input fields use byte offsets
+but move and delete one scalar at a time, not a whole grapheme cluster.
 
 | Container | Metadata | Embedded picture |
 |---|---|---|

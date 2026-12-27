@@ -38,7 +38,7 @@ def chunk(name, data):
 def tagged(ext, data, image):
     apic = frame(b"APIC", b"\x03image/jpeg\0\x03\0" + image)
     if ext == "wav":
-        info = (b"INFO" + chunk(b"INAM", b"Title\0") + chunk(b"IART", b"Artist\0") +
+        info = (b"INFO" + chunk(b"INAM", b"M\xfasica\0") + chunk(b"IART", b"Artist\0") +
                 chunk(b"IPRD", b"Album\0"))
         art = b"ID3\x04\0\0" + synchsafe(len(apic)) + apic
         assert data[36:40] == b"data"
@@ -47,13 +47,14 @@ def tagged(ext, data, image):
         return chunk(b"RIFF", data[8:36] + chunk(b"LIST", info) + chunk(b"id3 ", art) + data[36:end])
     if ext == "mp3":
         assert data[:3] == b"ID3" and not any(data[6:9])
-        body = (frame(b"TIT2", b"\x03Title") + frame(b"TPE1", b"\x01" + "Artist".encode("utf-16")) +
+        body = (frame(b"TIT2", b"\x02" + "M\u00fasica".encode("utf-16-be")) +
+                frame(b"TPE1", b"\x01" + "Artist".encode("utf-16")) +
                 apic + frame(b"TALB", b"\x03Album"))
         return b"ID3\x04\0\0" + synchsafe(len(body)) + body + data[10+data[9]:]
     description = b"X" * (50000 if ext == "ogg" else 0)
     picture = (struct.pack(">II", 3, 10) + b"image/jpeg" + struct.pack(">I", len(description)) +
                description + struct.pack(">IIIII", 0, 0, 0, 0, len(image)) + image)
-    fields = {b"title": b"Title", b"ARTIST": b"Artist", b"AlBuM": b"Album"}
+    fields = {b"title": b"M\xc3\xbasica", b"ARTIST": b"Artist", b"AlBuM": b"Album"}
     if ext == "flac":
         assert data[:8] == b"fLaC\0\0\0\x22"
         end = 42

@@ -1,4 +1,5 @@
 #include <ciel/canvas.h>
+#include <ciel/text.h>
 
 extern const uint8_t font8x16[256][16];
 
@@ -33,10 +34,15 @@ void ciel_canvas_text(ciel_canvas_t *canvas, int x, int y, int max_width,
     int tx = canvas->tx, ty = canvas->ty, tw = canvas->width, th = canvas->height;
     int right = minimum((int)canvas->surface_width, x + max_width);
     int first = maximum(0, ty - y), last = minimum(16, ty + th - y);
-    for (unsigned n = 0; n < 96 && x < tx + tw && x + 8 <= right && value[n]; n++, x += 8) {
-        if (x + 8 <= tx || value[n] == ' ')
+    for (; x < tx + tw && x + 8 <= right && *value; x += 8) {
+        uint32_t ch = (uint8_t)*value;
+        if (ch < 128)
+            value++;
+        else
+            value += ciel_utf8_decode(value, 4, &ch);
+        if (x + 8 <= tx || ch == ' ')
             continue;
-        const uint8_t *glyph = font8x16[(uint8_t)value[n]];
+        const uint8_t *glyph = font8x16[ch <= 255 ? ch : '?'];
         for (int row = first; row < last; row++) {
             int py = y + row;
             if (!glyph[row])

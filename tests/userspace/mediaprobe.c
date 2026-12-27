@@ -107,7 +107,7 @@ static int check_art(char **argv)
     unsigned width = 0;
     if (fd < 0 || ciel_audio_metadata(fd, &tags, thumbnail, &width))
         return 30;
-    if (strcmp(tags.artist, argv[3]) || !tags.title[0] || !tags.album[0])
+    if (strcmp(tags.artist, argv[3]) || strcmp(tags.title, "M\xc3\xbasica") || !tags.album[0])
         return 31;
     if (!width)
         return 32;
