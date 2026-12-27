@@ -13,5 +13,6 @@ size_t tiles_bytes(const tile_surface_t *surface);
 bool tiles_put(tile_surface_t *surface, const ciel_gui_tile_t *tile, const uint32_t *pixels);
 unsigned tiles_commit(tile_surface_t *surface, rect_t client, void (*damage)(rect_t));
 void tiles_draw(const tile_surface_t *surface, rect_t client, rect_t clip, const fb_info_t *fb);
+rect_t tiles_solid_area(const tile_surface_t *surface);
 
 #endif

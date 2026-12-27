@@ -131,7 +131,10 @@ static void composite(bool full)
     for (window_t *w = wm_bottom(); w; w = w->above) {
         if (w->minimized || w->awaiting_frame || !w->needs_redraw)
             continue;
-        repair(w->frame, w);
+        rect_t strips[4];
+        unsigned n = rect_subtract(w->frame, w->preserved, strips);
+        for (unsigned i = 0; i < n; i++)
+            repair(strips[i], w);
         /* A fully occluded cached window must rebuild on next exposure. */
         if (w->needs_redraw)
             w->surface_valid = w->needs_redraw = false;

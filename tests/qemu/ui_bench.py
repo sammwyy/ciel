@@ -21,8 +21,10 @@ APPS = {"Task Manager": ["ctrl", "shift", "esc"], "Settings": ["meta_l", "i"],
         "Calculator": ["ret"], "Music Player": ["ret"]}
 
 
-def drag(vm, symbols, repeats):
+def drag(vm, symbols, repeats, full_hd):
     address = re.search(r"^(\w+) B frame_stats$", symbols, re.M)[1]
+    width, height = (1920, 1080) if full_hd else (800, 600)
+    assert f"[gfx ] {width}x{height}x32 back buffer" in vm.serial(), vm.serial()
 
     def stats():
         raw = vm.cmd("human-monitor-command", **{"command-line": f"xp /14wx 0x{address}"})
@@ -38,19 +40,57 @@ def drag(vm, symbols, repeats):
             {"type": "btn", "data": {"button": "left", "down": down}}])
         time.sleep(.15)
 
+    def travel(dx, dy):
+        while dx or dy:
+            x, y = (max(-100, min(100, d)) for d in (dx, dy))
+            move(x, y)
+            dx -= x
+            dy -= y
+            time.sleep(.04)
+
+    def desktop():
+        # Compare the whole workspace, not a particular theme or icon.
+        # Park the cursor in the same place and exclude the live clock.
+        travel(-width, -height)
+        time.sleep(.25)
+        path = Path(vm.tmp) / "desktop.ppm"
+        vm.cmd("screendump", filename=str(path))
+        with Image.open(path) as image:
+            return image.crop((0, 0, image.width, image.height - 30)).tobytes()
+
+    original = desktop()
     vm.key("ctrl", "shift", "esc")
-    assert vm.wait_for_serial("'Task Manager'")
+    assert vm.wait_for_serial("opened window 1 'Task Manager'")
+    match = re.search(r"opened window 1 'Task Manager' \((\d+)x(\d+)\)", vm.serial())
+    w, h = map(int, match.groups())
+    left, top = (width - w) // 2, (height - 30 - h) // 2
     time.sleep(2.3)
-    # Grab the centered title and move in a loop while the app keeps sampling.
-    for _ in range(5):
-        move(-100, -100)
-        time.sleep(.04)
-    for _ in range(4):
-        move(90, 0)
-        time.sleep(.04)
-    move(0, 105 if vm.mem == 8 else 28)
+    if full_hd:
+        # Exercise a full 1024x768 client, not just a bigger wallpaper.
+        travel(left + w - 6, top + h - 6)
+        button(True)
+        travel(1028 - w, 792 - h)
+        button(False)
+        time.sleep(.6)
+        travel(-width, -height)
+    travel(width // 2, top + 11)
     time.sleep(.15)
     button(True)
+    # Verify actual motion independently of how many pixels get uploaded.
+    def caption(offset):
+        path = Path(vm.tmp) / "caption.ppm"
+        vm.cmd("screendump", filename=str(path))
+        with Image.open(path) as image:
+            x = left + offset
+            # Rounded corners expose different wallpaper after the move.
+            return image.crop((x, top + 2, x + 48, top + 22)).tobytes()
+
+    title = caption(0)
+    travel(32, 0)
+    time.sleep(.15)
+    assert caption(32) == title and caption(0) != title, "window did not follow the pointer"
+    travel(-32, 0)
+    time.sleep(.15)
     for _ in range(repeats):
         before = stats()
         start = time.monotonic()
@@ -61,14 +101,18 @@ def drag(vm, symbols, repeats):
         delta = [(a - b) % 2**32 for a, b in zip(after, before)]
         seconds = time.monotonic() - start
         n = delta[0]
-        assert n and delta[5] > 1000000, delta
+        assert n and delta[5], delta
         print(f"{n/seconds:.1f} fps, compose {delta[3]/n:.1f} ms, present {delta[4]/n:.1f} ms, "
               f"{delta[5]//n} pixels/frame, slow {delta[2]}/{n}, full {delta[1]}, "
               f"merged {delta[11]}, WC {after[13]}")
     button(False)
+    vm.key("alt", "f4")
+    assert vm.wait_for_serial("closed window"), vm.serial()
+    assert desktop() == original, "drag or close left stale pixels in the workspace"
+    print("Workspace restored after drag and close: OK")
 
 
-def measure(vm, kernel, repeats, app, dragging):
+def measure(vm, kernel, repeats, app, dragging, full_hd):
     symbols = subprocess.check_output(["nm", "-an", kernel], text=True)
     counters = dict(re.findall(r"^(\w+) b (used_frames|stat_used)$", symbols, re.M))
 
@@ -98,12 +142,15 @@ def measure(vm, kernel, repeats, app, dragging):
         assert before != frames[-1][0], "no visible state change"
         return next(ms for crc, ms in frames if crc == frames[-1][0])
 
-    vm.start()
-    vm.select_boot_mode("vbe800")
+    if full_hd:
+        vm.start(extra=("-device", "VGA,xres=1920,yres=1080,vgamem_mb=16"))
+    else:
+        vm.start()
+        vm.select_boot_mode("vbe800")
     assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
     time.sleep(1)
     if dragging:
-        return drag(vm, symbols, repeats)
+        return drag(vm, symbols, repeats, full_hd)
     for title, keys in APPS.items():
         if app and title != app:
             continue
@@ -144,11 +191,14 @@ if __name__ == "__main__":
     parser.add_argument("--mem", type=int, default=8)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--drag", action="store_true")
+    parser.add_argument("--full-hd", action="store_true", help="drag a 1024x768 client at 1920x1080")
     parser.add_argument("--app", choices=APPS, help="measure one application after fresh boot")
     args = parser.parse_args()
-    machine = Ciel(str(args.iso), mem=args.mem, verbose=False)
+    if args.full_hd and (not args.drag or args.mem < 64):
+        parser.error("--full-hd requires --drag and --mem 64 or more")
+    machine = Ciel(str(args.iso), mem=args.mem, verbose=False, vga="none" if args.full_hd else "std")
     try:
-        measure(machine, args.iso.with_suffix(".elf"), args.repeats, args.app, args.drag)
+        measure(machine, args.iso.with_suffix(".elf"), args.repeats, args.app, args.drag, args.full_hd)
     finally:
         machine.stop()
         machine.cleanup()

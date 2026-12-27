@@ -4,8 +4,8 @@
 #include <ciel/mm/heap.h>
 #include <ciel/proc/process.h>
 #include <ciel/lib/string.h>
-#include <ciel/window_manager.h>
 #include <ciel/user_window.h>
+#include "internal.h"
 #include "tiles.h"
 
 #define GUI_QUEUE 64
@@ -277,6 +277,21 @@ static const app_class_t user_class = {
     .on_key = user_key, .on_mouse = user_mouse,
     .on_resize = user_resize, .on_close = user_close, .on_tick = user_tick,
 };
+
+rect_t wm_solid_content(window_t *win)
+{
+    if (win->cls != &user_class)
+        return (rect_t){0};
+    const gui_client_t *client = win->priv;
+    if (!client->surface || client->previous)
+        return (rect_t){0};
+    rect_t area = wm_client_rect(win);
+    rect_t solid = tiles_solid_area(client->surface);
+    solid.x += area.x;
+    solid.y += area.y;
+    area.h -= RESIZE_GRIP;
+    return rect_intersect(area, solid);
+}
 
 void desktop_user_window_init(void)
 {

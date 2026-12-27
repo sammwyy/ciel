@@ -108,6 +108,7 @@ static inline bool rect_contains(rect_t r, int x, int y)
 }
 
 rect_t rect_intersect(rect_t a, rect_t b);
+unsigned rect_subtract(rect_t area, rect_t cut, rect_t out[4]);
 bool   rect_empty(rect_t r);
 
 #endif /* CIEL_GFX_H */

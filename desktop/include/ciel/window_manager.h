@@ -67,6 +67,7 @@ struct window {
     char                title[64];
     rect_t              frame;
     rect_t              restore_frame;
+    rect_t              preserved; /* unchanged screen pixels for one move */
     bool                maximized;
     bool                minimized;
     bool                desktop_hidden; /* minimised by "show desktop" */

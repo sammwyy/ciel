@@ -74,6 +74,7 @@ void wm_invalidate(window_t *win)
 {
     if (!win)
         return;
+    win->preserved = (rect_t){0};
     win->needs_redraw = true;
     any_dirty         = true;
 }
@@ -81,7 +82,7 @@ void wm_invalidate(window_t *win)
 void wm_invalidate_all(void)
 {
     for (window_t *w = bottom_window; w; w = w->above)
-        w->needs_redraw = true;
+        wm_invalidate(w);
     any_dirty   = true;
     full_redraw = true;
 }
@@ -136,7 +137,7 @@ void wm_invalidate_rect(rect_t r)
 {
     for (window_t *w = bottom_window; w; w = w->above)
         if (!w->minimized && rects_overlap(w->frame, r))
-            w->needs_redraw = true;
+            wm_invalidate(w);
     any_dirty = true;
 }
 
@@ -173,6 +174,30 @@ void wm_expose(rect_t r)
 void wm_expose_rect(rect_t r)
 {
     wm_expose(r);
+}
+
+void wm_move(window_t *win, int x, int y)
+{
+    rect_t old = win->frame, keep = {0};
+    /* Only a clean top window is guaranteed to match the back buffer.
+     * Pending client damage is still expressed in the old coordinates. */
+    if (win == top_window && !win->needs_redraw && !win->minimized &&
+        !win->awaiting_frame && !full_redraw && !exposed_count) {
+        rect_t solid = wm_solid_content(win);
+        rect_t moved = rect_make(solid.x + x - old.x, solid.y + y - old.y, solid.w, solid.h);
+        keep = rect_intersect(solid, moved);
+    }
+    win->frame.x = x;
+    win->frame.y = y;
+    wm_invalidate(win);
+    if (keep.w * keep.h > old.w * old.h / 5)
+        win->preserved = keep;
+    rect_t strips[4];
+    unsigned n = rect_subtract(old, win->frame, strips);
+    for (unsigned i = 0; i < n; i++)
+        wm_expose(strips[i]);
+    wm_expose(rect_make(x, y, 2, 2));
+    wm_expose(rect_make(x + old.w - 2, y, 2, 2));
 }
 
 size_t wm_take_exposed(rect_t *out, size_t max)

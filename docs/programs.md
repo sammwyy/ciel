@@ -776,6 +776,7 @@ Pillow and `nm`. Run each app separately for cold memory measurements:
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --app Settings
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --app "Task Manager"
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --drag
+python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 64 --drag --full-hd
 ```
 
 The first run reports the change in physical frames and allocated heap
@@ -789,7 +790,9 @@ Calculator and Music Player start from Run; timing starts on Enter. Omit
 
 `--drag` instead sends 80 relative moves per second while holding the
 Task Manager title bar. Compare the same memory profile: 8 MiB uses a
-smaller window than 32 MiB. Composition and presentation times in the
+smaller window than 32 MiB. `--full-hd` instead sets a 1920x1080 monitor
+and resizes the client to 1024x768 before starting the motion loop.
+Composition and presentation times in the
 benchmark are averages per desktop presentation; FPS includes cursor
 updates, not physical monitor refreshes.
 

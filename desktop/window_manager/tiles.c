@@ -69,6 +69,18 @@ void tiles_cancel(tile_surface_t *s)
  * early on photographs: raw pixels are cheaper to copy than dense runs. */
 static image_t *pack(const uint32_t *src, unsigned n)
 {
+    /* A single word denotes a solid tile, even for runs longer than 256. */
+    unsigned same = 1;
+    while (same < n && src[same] == src[0])
+        same++;
+    if (same == n) {
+        image_t *solid = kmalloc(sizeof(*solid) + sizeof(uint32_t));
+        if (solid) {
+            solid->words = 1;
+            solid->data[0] = src[0] & 0xffffff;
+        }
+        return solid;
+    }
     unsigned words = 1;
     for (unsigned i = 1, run = 1; i < n; i++) {
         if (src[i] == src[i - 1] && run < 256) {
@@ -112,6 +124,22 @@ static image_t *pack(const uint32_t *src, unsigned n)
 static void blit(const image_t *img, unsigned w, unsigned h, rect_t r,
                  uint32_t *dst, unsigned pitch)
 {
+    if (img->words == 1) {
+        uint32_t color = img->data[0];
+        for (int y = 0; y < r.h; y++) {
+            uint32_t *row = dst + y * pitch;
+            int x = 0;
+            for (; x + 16 <= r.w; x += 16) {
+                row[x] = row[x+1] = row[x+2] = row[x+3] = color;
+                row[x+4] = row[x+5] = row[x+6] = row[x+7] = color;
+                row[x+8] = row[x+9] = row[x+10] = row[x+11] = color;
+                row[x+12] = row[x+13] = row[x+14] = row[x+15] = color;
+            }
+            for (; x < r.w; x++)
+                row[x] = color;
+        }
+        return;
+    }
     if (img->words == w * h) {
         const uint32_t *src = img->data + r.y * w + r.x;
         for (int y = 0; y < r.h; y++)
@@ -138,6 +166,43 @@ static void blit(const image_t *img, unsigned w, unsigned h, rect_t r,
                 *out++ = color;
         }
     }
+}
+
+/* Find a useful solid interior without reading back pixels. Extend each
+ * horizontal run down while every published tile still matches. */
+rect_t tiles_solid_area(const tile_surface_t *s)
+{
+    rect_t best = {0};
+    for (unsigned y = 0; y < s->rows; y++) {
+        for (unsigned x = 0; x < s->cols;) {
+            const slot_t *row = &s->slots[y * s->cols];
+            const image_t *img = row[x].front;
+            if (!img || img->words != 1) {
+                x++;
+                continue;
+            }
+            unsigned right = x + 1;
+            while (right < s->cols && row[right].front && row[right].front->words == 1 &&
+                   row[right].front->data[0] == img->data[0])
+                right++;
+            unsigned bottom = y + 1;
+            for (; bottom < s->rows; bottom++) {
+                const slot_t *next = &s->slots[bottom * s->cols];
+                unsigned i = x;
+                while (i < right && next[i].front && next[i].front->words == 1 &&
+                       next[i].front->data[0] == img->data[0])
+                    i++;
+                if (i != right)
+                    break;
+            }
+            int w = MIN(right * TW, s->width) - x * TW;
+            int h = MIN(bottom * TH, s->height) - y * TH;
+            if (w * h > best.w * best.h)
+                best = rect_make(x * TW, y * TH, w, h);
+            x = right;
+        }
+    }
+    return best;
 }
 
 static rect_t bounds(const tile_surface_t *s, unsigned x, unsigned y)

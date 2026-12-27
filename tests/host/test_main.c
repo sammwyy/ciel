@@ -1131,6 +1131,19 @@ static void count_damage(rect_t area)
 static void test_frames(void)
 {
     SUITE("retained tiles, frame isolation and clipped composition");
+    rect_t pieces[4], frame = rect_make(-4, 2, 30, 42), hole = rect_make(0, 7, 20, 29);
+    unsigned n = rect_subtract(frame, hole, pieces);
+    CHECK(n == 4);
+    int covered = 0;
+    for (unsigned i = 0; i < n; i++) {
+        CHECK(rect_empty(rect_intersect(pieces[i], hole)));
+        for (unsigned j = 0; j < i; j++)
+            CHECK(rect_empty(rect_intersect(pieces[i], pieces[j])));
+        covered += pieces[i].w * pieces[i].h;
+    }
+    CHECK(covered == frame.w * frame.h - hole.w * hole.h);
+    CHECK(rect_subtract(hole, frame, pieces) == 0);
+    CHECK(rect_subtract(frame, rect_make(26, 2, 3, 3), pieces) == 1);
     uint32_t pixels[64 * 64] = {0}, screen[68 * 66] = {0};
     fb_info_t fb = {.back = screen, .width = 68, .height = 66};
     rect_t client = rect_make(0, 0, fb.width, fb.height);
@@ -1168,6 +1181,25 @@ static void test_frames(void)
     CHECK(screen[62 * 68 + 62] == pixels[0] && screen[65 * 68 + 67] == pixels[23]);
     tile.x++;
     CHECK(!tiles_put(s, &tile, pixels));
+    size_t raw_size = tiles_bytes(s);
+    tile = (ciel_gui_tile_t){.width = 64, .height = 64};
+    for (unsigned i = 0; i < ARRAY_SIZE(pixels); i++)
+        pixels[i] = 0x123456;
+    CHECK(tiles_put(s, &tile, pixels));
+    CHECK(tiles_bytes(s) <= raw_size + 8);
+    CHECK(tiles_solid_area(s).w < 64);
+    CHECK(tiles_commit(s, client, NULL) == 1);
+    rect_t solid = tiles_solid_area(s);
+    CHECK(solid.x == 0 && solid.y == 0 && solid.w == 64 && solid.h == 64);
+    tiles_draw(s, client, rect_make(9, 10, 51, 54), &fb);
+    CHECK(screen[63 * 68 + 59] == 0x123456 && screen[63 * 68 + 60] != 0x123456);
+    tile = (ciel_gui_tile_t){.x = 22, .y = 33, .width = 1, .height = 1};
+    pixels[0] = 0x654321;
+    CHECK(tiles_put(s, &tile, pixels));
+    tiles_commit(s, client, NULL);
+    tiles_draw(s, client, client, &fb);
+    CHECK(screen[33 * 68 + 22] == 0x654321 && screen[63 * 68 + 63] == 0x123456);
+    CHECK(tiles_solid_area(s).w < 64);
     tiles_free(s);
 }
 

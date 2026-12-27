@@ -55,21 +55,7 @@ void wm_flush_drag(void)
     if (nx == old.x && ny == old.y)
         return;
     last_title_window = NULL;
-    dragging->frame.x = nx;
-    dragging->frame.y = ny;
-    /* Only expose the difference from the last displayed position. */
-    rect_t r = rect_intersect(old, dragging->frame);
-    if (rect_empty(r))
-        wm_expose(old);
-    else {
-        wm_expose(rect_make(old.x, old.y, old.w, r.y - old.y));
-        wm_expose(rect_make(old.x, r.y + r.h, old.w, old.y + old.h - r.y - r.h));
-        wm_expose(rect_make(old.x, r.y, r.x - old.x, r.h));
-        wm_expose(rect_make(r.x + r.w, r.y, old.x + old.w - r.x - r.w, r.h));
-    }
-    wm_expose(rect_make(nx, ny, 2, 2));
-    wm_expose(rect_make(nx + old.w - 2, ny, 2, 2));
-    wm_invalidate(dragging);
+    wm_move(dragging, nx, ny);
 }
 
 bool wm_handle_mouse(const mouse_event_t *ev)
