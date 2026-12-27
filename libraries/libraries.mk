@@ -73,6 +73,7 @@ $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libu
                      $(USER_OBJ)/libraries/libui/controls.o $(USER_OBJ)/libraries/libui/display.o \
                      $(USER_OBJ)/libraries/libui/views.o $(USER_OBJ)/libraries/libui/choices.o
 $(USER_LIB)/libgfx.a: $(USER_OBJ)/libraries/libgfx/canvas.o \
+                      $(USER_OBJ)/libraries/libgfx/font.o \
                       $(USER_OBJ)/libraries/libgfx/icons.o \
                       $(USER_OBJ)/resources/font8x16.o
 $(USER_OBJ)/libraries/%.o: USER_CFLAGS += -ffunction-sections -fdata-sections

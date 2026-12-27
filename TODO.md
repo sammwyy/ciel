@@ -644,6 +644,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Start Text Editor unnamed, browse on first save, and add menus, line numbers and search.
 - [x] Reuse a UTF-8 gap buffer, sparse line index and history in Text Editor.
 - [x] Add literal replacements, CRLF navigation and line jumps.
+- [x] Share split panes, grid hit testing and themed row selections in libui.
 - [ ] Add editor tabs, wrapping, recovery and syntax highlighting.
 - [ ] Share a bounded thumbnail cache across applications with revision and user isolation.
 - [ ] Expose notifications and support multiple windows per process.
@@ -696,8 +697,9 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [ ] Network userland: sockets API in libc, DNS resolver, DHCP client as a
       service.
 - [x] Preserve UTF-8 tags and navigate by scalar in the editor and libui inputs.
-- [ ] Unicode: UTF-8 in the console, a font format beyond the 8x16
-      bitmap, keyboard layouts that can produce non-ASCII input.
+- [x] Decode UTF-8 in Terminal and the boot console, including split writes.
+- [x] Support optional Unicode PSF2 8x16 fonts with bitmap fallback on canvases.
+- [ ] Add TrueType, shaping, wider terminal cells and non-ASCII keyboard layouts.
 - [ ] Second architecture to validate the `arch/` split.
 
 ---

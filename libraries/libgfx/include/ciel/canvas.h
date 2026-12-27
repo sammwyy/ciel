@@ -2,6 +2,20 @@
 #define CIEL_CANVAS_H
 
 #include <ciel/desktop.h>
+#include <stddef.h>
+
+typedef struct { uint32_t scalar, slot; } ciel_glyph_map_t;
+typedef struct {
+    const uint8_t *glyphs;
+    const ciel_glyph_map_t *map;
+    unsigned count, capacity;
+} ciel_font_t;
+
+/* 8x16 PSF2. The font borrows immutable bytes and caller-owned index
+ * storage for its lifetime. Fonts without a Unicode table need no index. */
+int ciel_font_psf2(ciel_font_t *font, const void *data, size_t bytes,
+                   ciel_glyph_map_t *map, unsigned capacity);
+const uint8_t *ciel_font_glyph(const ciel_font_t *font, uint32_t scalar);
 
 /* Coordinates are surface-relative. Only the current tile is writable. */
 typedef struct ciel_canvas {
@@ -9,6 +23,7 @@ typedef struct ciel_canvas {
     int tx, ty, width, height;
     int surface_width, surface_height;
     const ciel_gui_theme_t *theme;
+    const ciel_font_t *font; /* NULL selects the built-in bitmap. */
 } ciel_canvas_t;
 
 void ciel_canvas_fill(ciel_canvas_t *canvas, int x, int y, int width,

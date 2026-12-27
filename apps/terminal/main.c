@@ -1,5 +1,6 @@
 #include <ciel/api.h>
 #include <ciel/string.h>
+#include <ciel/text.h>
 #include <stdbool.h>
 
 /* Row numbers are relative to the oldest retained row. Resizing clips the
@@ -201,8 +202,12 @@ static void copy(void)
                 n--;
             buf[n++] = '\n';
         }
-        if (n < sizeof(buf))
-            buf[n++] = row(top - scrollback + i / cols)->ch[i % cols];
+        char encoded[4];
+        unsigned bytes = ciel_utf8_encode((uint8_t)row(top - scrollback + i / cols)->ch[i % cols], encoded);
+        if (bytes > sizeof(buf) - n)
+            break;
+        memcpy(buf+n, encoded, bytes);
+        n += bytes;
     }
     if (n)
         ciel_clipboard_set(buf, n, CIEL_CLIPBOARD_TEXT);
@@ -271,6 +276,7 @@ int main(int argc, char **argv)
     clear();
     resize(area.width / 8, area.height / 16);
     bool execute = argc == 3 && !strcmp(argv[1], "-e");
+    ciel_utf8_stream_t stream = {0};
     const char *args[] = {"/system/bin/shell.elf", "-i", execute ? argv[2] : NULL};
     ciel_spawn_io_t io = {{pair[1], pair[1], pair[1]}, -1};
     char cwd[CIEL_PATH_MAX];
@@ -321,8 +327,12 @@ int main(int argc, char **argv)
         char buf[1024];
         int n;
         while ((n = ciel_read(master, buf, sizeof(buf))) > 0)
-            for (int i = 0; i < n; i++)
-                display(buf[i]);
+            for (int i = 0; i < n; i++) {
+                uint32_t cells[2];
+                unsigned count = ciel_utf8_feed(&stream, (uint8_t)buf[i], cells);
+                for (unsigned j = 0; j < count; j++)
+                    display(cells[j] < 128 || (cells[j] >= 160 && cells[j] <= 255) ? cells[j] : '?');
+            }
         if (!n || sources[2].ready)
             break;
         present();

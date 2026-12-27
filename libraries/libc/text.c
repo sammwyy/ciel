@@ -28,6 +28,26 @@ size_t ciel_utf8_decode(const void *data, size_t available, uint32_t *scalar)
     return n;
 }
 
+unsigned ciel_utf8_feed(ciel_utf8_stream_t *s, uint8_t byte, uint32_t out[2])
+{
+    unsigned n = 0;
+    if (s->used && (byte & 0xc0) != 0x80) {
+        out[n++] = 0xfffd;
+        s->used = 0;
+    }
+    if (!s->used && (byte < 0xc2 || byte > 0xf4)) {
+        out[n++] = byte < 128 ? byte : 0xfffd;
+        return n;
+    }
+    s->bytes[s->used++] = byte;
+    unsigned need = s->bytes[0] < 0xe0 ? 2 : s->bytes[0] < 0xf0 ? 3 : 4;
+    if (s->used == need) {
+        ciel_utf8_decode(s->bytes, need, out + n++);
+        s->used = 0;
+    }
+    return n;
+}
+
 size_t ciel_utf8_encode(uint32_t ch, char out[4])
 {
     if (ch > 0x10ffff || (ch >= 0xd800 && ch <= 0xdfff))

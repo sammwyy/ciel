@@ -1,6 +1,7 @@
 #include <ciel/api.h>
 #include <ciel/file_dialog.h>
 #include <ciel/string.h>
+#include <ciel/text.h>
 #include <ciel/widgets.h>
 
 static ciel_widget_view_t ui;
@@ -110,6 +111,32 @@ static int file_dialog(void)
            !ciel_file_result(&d, 0, a, sizeof(a)) && !strcmp(a, "/tmp/doc.txt");
 }
 
+static int fonts(void)
+{
+    ciel_utf8_stream_t s = {0};
+    uint32_t out[2];
+    if (ciel_utf8_feed(&s, 0xc3, out) || ciel_utf8_feed(&s, 0xb1, out) != 1 || out[0] != 0xf1 ||
+        ciel_utf8_feed(&s, 0xe2, out) || ciel_utf8_feed(&s, '\n', out) != 2 ||
+        out[0] != 0xfffd || out[1] != '\n')
+        return 0;
+    static const uint8_t psf[] = {
+        0x72, 0xb5, 0x4a, 0x86, [8] = 32, [12] = 1, [16] = 2, [20] = 16, [24] = 16, [28] = 8,
+        [32] = 0x80, [48] = 0x40, [64] = 'A', 0xff, 0xce, 0xa9, 0xfe, 'a', 'b', 0xff
+    };
+    ciel_font_t font;
+    ciel_glyph_map_t map[4];
+    if (ciel_font_psf2(&font, psf, sizeof(psf)-1, map, 4) != CIEL_ERR_INVALID ||
+        ciel_font_psf2(&font, psf, sizeof(psf), map, 1) != CIEL_ERR_NO_MEMORY ||
+        ciel_font_psf2(&font, psf, sizeof(psf), map, 4) ||
+        ciel_font_glyph(&font, 'a') != ciel_font_glyph(NULL, 'a') ||
+        ciel_font_glyph(&font, 0x2603) != ciel_font_glyph(NULL, '?'))
+        return 0;
+    uint32_t tile[16] = {0};
+    ciel_canvas_t c = {.tile = tile, .width = 16, .height = 1, .surface_width = 16, .font = &font};
+    ciel_canvas_text(&c, 0, 0, 16, "A\xce\xa9", 1);
+    return tile[0] == 1 && tile[8] == 0 && tile[9] == 1;
+}
+
 static int views(void)
 {
     ciel_split_t split = {0};
@@ -137,7 +164,7 @@ static int views(void)
 
 static int controls(void)
 {
-    if (!views() || !input() || !file_dialog())
+    if (!fonts() || !views() || !input() || !file_dialog())
         return 0;
     ciel_box_t thumb = ciel_slider_thumb(10, 30, 210, 2000000000u, 4000000000u, 10);
     if (thumb.x != 110 || thumb.y != 23 || thumb.width != 10 ||

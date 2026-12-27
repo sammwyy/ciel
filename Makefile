@@ -93,7 +93,8 @@ $(patsubst %.c,$(BUILD)/%.c.o,$(KERNEL_CRYPTO)) $(BUILD)/kernel/core/random.c.o 
 $(BUILD)/kernel/drivers/char/tpm_session.c.o: private CFLAGS += \
     -Ithird_party/bearssl/inc -Ithird_party/bearssl/src -Ilibraries/libc/include -Ilibraries/libtls/compat \
     -DBR_AES_X86NI=0 -DBR_SSE2=0 -DBR_RDRAND=0
-SRCS_C := $(sort kernel/main.c resources/font8x16.c $(KERNEL_CRYPTO) \
+$(BUILD)/libraries/libc/text.c.o $(BUILD)/kernel/drivers/video/vga_text.c.o: private CFLAGS += -Ilibraries/libc/include
+SRCS_C := $(sort kernel/main.c resources/font8x16.c libraries/libc/text.c $(KERNEL_CRYPTO) \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
                           kernel/net kernel/tty \

@@ -5,6 +5,7 @@
 #include <ciel/gfx/graphics.h>
 #include <arch/io.h>
 #include <ciel/lib/string.h>
+#include <ciel/text.h>
 
 #define VGA_MEM    ((volatile uint16_t *)0xB8000)
 #define VGA_COLS   80
@@ -16,6 +17,7 @@ static uint8_t attr   = (CONSOLE_BLACK << 4) | CONSOLE_LGRAY;
 static int     cursor_x;
 static int     cursor_y;
 static const boot_framebuffer_t *display;
+static ciel_utf8_stream_t stream;
 
 static void *scanline(unsigned y)
 {
@@ -93,6 +95,7 @@ static void vga_text_set_color(uint8_t fg, uint8_t bg)
 
 static void vga_text_clear(void)
 {
+    stream.used = 0;
     for (int y = 0; y < VGA_ROWS; y++)
         for (int x = 0; x < VGA_COLS; x++)
             put_cell(x, y, ' ');
@@ -115,7 +118,7 @@ static void scroll(void)
     cursor_y = VGA_ROWS - 1;
 }
 
-static void vga_text_putc(char c)
+static void emit_cell(char c)
 {
     static unsigned escape, value;
     if (c == 27) {
@@ -186,6 +189,27 @@ static void vga_text_putc(char c)
     while (cursor_y >= VGA_ROWS)
         scroll();
     move_cursor();
+}
+
+static void vga_text_putc(char c)
+{
+    /* The framebuffer uses Latin-1; a hardware text plane uses CP437. */
+    static const uint8_t cp437[96] = {
+        255, 173, 155, 156, 63, 157, 63, 63, 63, 63, 166, 174, 170, 63, 63, 63,
+        248, 241, 253, 63, 63, 230, 63, 250, 63, 63, 167, 175, 172, 171, 63, 168,
+        63, 63, 63, 63, 142, 143, 146, 128, 63, 144, 63, 63, 63, 63, 63, 63,
+        63, 165, 63, 63, 63, 63, 153, 63, 63, 63, 63, 63, 154, 63, 63, 225,
+        133, 160, 131, 63, 132, 134, 145, 135, 138, 130, 136, 137, 141, 161, 140, 139,
+        63, 164, 149, 162, 147, 63, 148, 246, 63, 151, 163, 150, 129, 63, 63, 152
+    };
+    uint32_t cells[2];
+    unsigned n = ciel_utf8_feed(&stream, (uint8_t)c, cells);
+    for (unsigned i = 0; i < n; i++) {
+        unsigned ch = cells[i];
+        if (ch > 255 || (ch >= 128 && ch < 160))
+            ch = '?';
+        emit_cell(!display && ch >= 160 ? cp437[ch - 160] : ch);
+    }
 }
 
 static void register_text_console(void)

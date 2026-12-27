@@ -961,9 +961,19 @@ decoder. Missing fields are empty, and malformed or unsupported tags may
 give partial results. Use a separate open file description: it seeks and
 rewinds to zero. Tags are returned as UTF-8, truncated at scalar boundaries.
 `<ciel/text.h>` provides bounded UTF-8 conversion and cursor offsets.
-The bitmap canvas displays ASCII and Latin-1; unsupported scalars use one
-question mark without changing the string. Input fields use byte offsets
+Terminal and the boot console decode UTF-8 across read boundaries. The
+framebuffer and Terminal have Latin-1 cells; hardware text mode maps to
+CP437. Unsupported scalars take one question mark. Terminal re-encodes
+selected cells as UTF-8 on copy. Input fields use byte offsets
 but move and delete one scalar at a time, not a whole grapheme cluster.
+
+`ciel_font_psf2` accepts uncompressed version-zero 8x16 PSF2 data. Assign
+the returned font to `canvas->font` when painting. Keep the source bytes
+and caller-owned `ciel_glyph_map_t` array alive and unchanged. For a Unicode
+table, budget roughly two slots per scalar alias; insufficient space or a
+probe chain longer than 32 returns `CIEL_ERR_NO_MEMORY`. Without a table,
+glyph indices are scalar values. Multi-scalar sequences are skipped, not
+shaped. Missing glyphs fall back to the built-in font and then `?`.
 
 | Container | Metadata | Embedded picture |
 |---|---|---|

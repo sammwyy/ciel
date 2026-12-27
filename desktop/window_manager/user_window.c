@@ -212,7 +212,7 @@ static void user_draw(window_t *window, rect_t area)
         size_t columns = MIN(client->columns, (size_t)area.w / FONT_W);
         for (size_t col = 0; col < columns; col++) {
             unsigned char c = client->cells[row * client->columns + col];
-            line[col] = c >= 32 && c < 127 ? c : ' ';
+            line[col] = (c >= 32 && c < 127) || c >= 160 ? c : ' ';
         }
         line[columns] = '\0';
         static const color_t palette[] = {
