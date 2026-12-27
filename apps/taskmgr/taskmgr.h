@@ -4,7 +4,7 @@
 #include <ciel/widgets.h>
 
 enum { HISTORY = 60, MAX_ROWS = 16, MAX_DEVICES = 64 };
-enum { PROCESSES, PERFORMANCE, MEMORY, DEVICES, TABS };
+enum { PROCESSES, PERFORMANCE, MEMORY, DEVICES, GRAPHICS, TABS };
 enum { NAME, PID, USER, CPU, RAM, THREADS, COLUMNS };
 enum { NONE, PROPERTIES, CONFIRM, HELP };
 enum { TABLE = 62, HEADER = 24, ROW = 23, FOOTER = 80, SCROLL = 18 };
@@ -23,6 +23,9 @@ typedef struct {
     int count, device_count, selected;
     unsigned threads, bound, self;
     ciel_load_info_t load;
+    ciel_frame_stats_t graphics;
+    unsigned interval;
+    uint8_t fps[HISTORY];
     uint8_t cpu[HISTORY], mem[HISTORY];
     int samples;
     int tab, sort, scroll, modal;
@@ -31,7 +34,7 @@ typedef struct {
 } manager_t;
 
 extern manager_t tm;
-extern const int tab_x[TABS + 1];
+const int *tab_edges(int width);
 void sample(void);
 void sample_devices(void);
 void sort_rows(void);

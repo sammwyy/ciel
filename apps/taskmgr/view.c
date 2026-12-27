@@ -15,8 +15,15 @@ static void append_u32(char *out, size_t size, uint32_t value)
     append(out, size, number);
 }
 
-const int tab_x[TABS + 1] = {5, 104, 220, 302, 390};
-static const char *const tabs[] = {"Processes", "Performance", "Memory", "Devices"};
+const int *tab_edges(int width)
+{
+    static const int normal[] = {5, 104, 220, 302, 390, 486};
+    static const int compact[] = {5, 93, 164, 232, 304, 386};
+    return width < 490 ? compact : normal;
+}
+
+static const char *const tabs[] = {"Processes", "Performance", "Memory", "Devices", "Graphics"};
+static const char *const small_tabs[] = {"Processes", "CPU", "Memory", "Devices", "Graphics"};
 static const char *const labels[] = {"Name", "PID", "User", "CPU", "Memory", "Threads"};
 
 static void number(char text[32], unsigned n, const char *suffix)
@@ -238,6 +245,36 @@ static void metric(ciel_canvas_t *c, int x, int y, int width, const char *label,
     right(c, x, y, width, text, c->theme->foreground);
 }
 
+static void graphics(ciel_canvas_t *c, int w, int h)
+{
+    int x = 14, width = w - 28, y = TABLE + 5;
+    if (!tm.interval) {
+        ciel_canvas_text(c, x, y, width, "Waiting for the next sample...", c->theme->muted);
+        return;
+    }
+    const ciel_frame_stats_t *s = &tm.graphics;
+    int room = h - FOOTER - y;
+    int step = room < 150 ? 17 : 21;
+    int chart = room - 6 * step;
+    metric(c, x, y, width, "Desktop presentations", tm.fps[tm.samples - 1], " fps");
+    y += step;
+    if (chart > 30) {
+        graph(c, x, y, width, chart - 6, tm.fps);
+        y += chart;
+    }
+    int col = (width - 18) / 2, right_x = x + col + 18;
+    metric(c, x, y, col, "Compose", s->compose_ms, " ms");
+    metric(c, right_x, y, col, "Present", s->present_ms, " ms");
+    metric(c, x, y + step, col, "App paint", s->paint_ms, " ms");
+    metric(c, right_x, y + step, col, "Commits", s->commits, "");
+    metric(c, x, y + 2 * step, col, "Tiles sent", s->uploaded, "");
+    metric(c, right_x, y + 2 * step, col, "Changed", s->changed, "");
+    metric(c, x, y + 3 * step, col, "Upload", s->upload_bytes / 1024, " KiB");
+    metric(c, right_x, y + 3 * step, col, "Over 16 ms", s->slow_frames, "");
+    metric(c, x, y + 4 * step, col, "Cancelled", s->cancelled, "");
+    metric(c, right_x, y + 4 * step, col, "Moves merged", s->merged_moves, "");
+}
+
 static void charts(ciel_canvas_t *c, int w, int h)
 {
     int x = 20, y = TABLE + 8, width = w - 40, space = h - FOOTER - y;
@@ -301,13 +338,17 @@ static void footer(ciel_canvas_t *c, int w, int h)
         ciel_canvas_button(c, w - BUTTON - 10, y + 4, BUTTON, 28, can_end ? "End Process" : "", false);
         if (!can_end)
             ciel_canvas_text(c, w - BUTTON - 1, y + 10, 90, "End Process", t->border);
-    } else if (w - 2 * gw - ram_width >= 254)
+    } else if (tm.tab == GRAPHICS && w >= 490)
+        right(c, w - 154, y + 10, 138, tm.graphics.write_combining ? "PAT: WC" : "PAT: default", t->muted);
+    else if (w - 2 * gw - ram_width >= 254)
         right(c, w - 154, y + 10, 138, "Last 60 samples", t->muted);
     ciel_canvas_gradient(c, 0, h - 24, w, 24, t->background, t->panel);
     ciel_canvas_fill(c, 0, h - 24, w, 1, t->border);
     ciel_canvas_fill(c, 0, h - 23, w, 1, 0xffffff);
     if (tm.message)
         ciel_canvas_text(c, 11, h - 19, w - 170, tm.message, t->danger);
+    else if (tm.tab == GRAPHICS)
+        metric(c, 11, h - 19, 201, "Sample interval", tm.interval, " ms");
     else {
         bool pci = tm.tab == DEVICES;
         number(text, pci ? tm.device_count : tm.count, pci ? " devices" :
@@ -385,11 +426,13 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     if (c->ty <= TABLE) {
         ciel_canvas_fill(c, 0, TABLE - 6, w, 1, t->border);
         ciel_canvas_fill(c, 0, TABLE - 5, w, 1, 0xffffff);
-        ciel_canvas_tabs(c, tab_x, 31, 26, tabs, TABS, tm.tab);
+        ciel_canvas_tabs(c, tab_edges(w), 31, 26, w < 490 ? small_tabs : tabs, TABS, tm.tab);
     }
     if (c->ty + c->height > TABLE && c->ty < h - FOOTER) {
         if (tm.tab == PROCESSES || tm.tab == DEVICES)
             table(c, w, h);
+        else if (tm.tab == GRAPHICS)
+            graphics(c, w, h);
         else
             charts(c, w, h);
     }

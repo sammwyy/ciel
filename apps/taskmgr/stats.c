@@ -78,6 +78,36 @@ void sample_devices(void)
     }
 }
 
+static void sample_graphics(unsigned elapsed)
+{
+    static ciel_frame_stats_t previous_frame;
+    ciel_frame_stats_t now;
+    tm.interval = 0;
+    tm.fps[tm.samples] = 0;
+    if (ciel_ioctl(0, CIEL_IOCTL_FRAME_STATS, (uintptr_t)&now))
+        return;
+    if (tm.samples && elapsed) {
+        tm.interval = elapsed;
+#define DELTA(field) tm.graphics.field = now.field - previous_frame.field
+        DELTA(frames);
+        DELTA(slow_frames);
+        DELTA(compose_ms);
+        DELTA(present_ms);
+        DELTA(paint_ms);
+        DELTA(commits);
+        DELTA(uploaded);
+        DELTA(changed);
+        DELTA(cancelled);
+        DELTA(upload_bytes);
+        DELTA(merged_moves);
+#undef DELTA
+        tm.graphics.write_combining = now.write_combining;
+        unsigned fps = (tm.graphics.frames * 1000 + elapsed / 2) / elapsed;
+        tm.fps[tm.samples] = fps > 100 ? 100 : fps;
+    }
+    previous_frame = now;
+}
+
 void sample(void)
 {
     ciel_load_info_t last_load = tm.load, load;
@@ -97,8 +127,10 @@ void sample(void)
     if (tm.samples == HISTORY) {
         memmove(tm.cpu, tm.cpu + 1, HISTORY - 1);
         memmove(tm.mem, tm.mem + 1, HISTORY - 1);
+        memmove(tm.fps, tm.fps + 1, HISTORY - 1);
         tm.samples--;
     }
+    sample_graphics(elapsed);
     tm.cpu[tm.samples] = (uint8_t)cpu;
     tm.mem[tm.samples++] = (uint8_t)mem;
 

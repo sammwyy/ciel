@@ -10,6 +10,7 @@ static ciel_menu_item_t view_items[] = {
     {.label = "Performance", .action = FIRST_TAB + PERFORMANCE},
     {.label = "Memory", .action = FIRST_TAB + MEMORY},
     {.label = "Devices", .action = FIRST_TAB + DEVICES},
+    {.label = "Graphics", .action = FIRST_TAB + GRAPHICS},
     {.label = "Refresh    F5", .action = REFRESH}
 };
 static ciel_menu_item_t process_items[] = {
@@ -143,7 +144,7 @@ static void click(int x, int y)
 {
     int w = ui.width, bottom = (int)ui.height - FOOTER;
     if (y >= 31 && y < 57) {
-        int tab = ciel_tab_at(tab_x, TABS, x);
+        int tab = ciel_tab_at(tab_edges(w), TABS, x);
         if (tab >= 0)
             action(&ui, FIRST_TAB + tab, NULL);
         return;
@@ -184,8 +185,10 @@ static void handle(const ciel_gui_event_t *e)
         if (!tm.paused) {
             int count = tm.count, modal = tm.modal;
             sample();
-            if (tm.tab != PROCESSES || modal || count != tm.count || ui.width < 390 || ui.height < 260)
+            if (modal || ui.width < 390 || ui.height < 260)
                 ui.dirty = true;
+            else if (tm.tab != PROCESSES || count != tm.count)
+                ciel_widget_invalidate(&ui, 0, TABLE, ui.width, ui.height - TABLE);
             else {
                 int rows = visible_rows(ui.height);
                 if (rows > tm.count)

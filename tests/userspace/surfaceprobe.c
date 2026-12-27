@@ -41,11 +41,18 @@ static int widgets(void)
         prepares != 1 || paints != 12)
         return 0;
     paints = 0;
+    ciel_frame_stats_t before, after;
+    if (ciel_ioctl(0, CIEL_IOCTL_FRAME_STATS, (uintptr_t)&before))
+        return 0;
     ciel_widget_invalidate(&ui, -5, -5, 6, 6);
     ciel_widget_invalidate(&ui, 12, 12, 4, 4);
     ciel_widget_invalidate(&ui, 255, 191, 99, 99);
     ciel_widget_invalidate(&ui, 301, 200, 10, 10);
     if (ciel_widget_flush(&ui) || ciel_widget_flush(&ui) || prepares != 2 || paints != 2)
+        return 0;
+    if (ciel_ioctl(0, CIEL_IOCTL_FRAME_STATS, (uintptr_t)&after) ||
+        after.commits - before.commits != 1 || after.changed != before.changed ||
+        after.uploaded - before.uploaded != 2 || after.upload_bytes - before.upload_bytes != 32768)
         return 0;
     ciel_gui_event_t tab = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_TAB};
     ciel_gui_event_t space = {.type = CIEL_GUI_KEY, .ch = ' '};

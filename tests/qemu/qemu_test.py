@@ -272,7 +272,7 @@ def main():
             start = len(vm.serial())
             vm.key("ctrl", "shift", "esc")
             assert vm.wait_for_serial("'Task Manager'", start=start), vm.serial()[start:]
-            for key in ("ret", "esc", "tab", "tab", "tab", "f10", "ret"):
+            for key in ("ret", "esc", "tab", "tab", "tab", "tab", "f10", "ret"):
                 vm.key(key)
             assert vm.wait_for_serial("closed window", start=start), vm.serial()[start:]
             assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
