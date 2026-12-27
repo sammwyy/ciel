@@ -1,5 +1,7 @@
 #include <ciel/fs/block.h>
+#include <ciel/fs/vfs.h>
 #include <ciel/mm/heap.h>
+#include <ciel/mm/memory.h>
 #include <ciel/kernel.h>
 #include <ciel/lib/string.h>
 
@@ -26,19 +28,85 @@ block_device_t *block_device_first(void)
     return disks;
 }
 
-/* The BSP serializes cache mutations. Only clean sectors are cached, keyed
- * by physical device and absolute LBA (including access via partitions). */
+/* One physical key for all partition aliases. Writable media use pages
+ * with per-sector validity; optical and read-only streams stay compact. */
 typedef struct {
     block_device_t *disk;
     uint64_t lba;
     uint8_t *bytes;
     unsigned size;
+    uint32_t since;
+    uint8_t valid, dirty;
 } cache_entry_t;
 
 static cache_entry_t boot_cache[8];
 static cache_entry_t *cache = boot_cache;
 static unsigned capacity = ARRAY_SIZE(boot_cache);
 static unsigned hand;
+static unsigned dirty_pages;
+
+static void release(cache_entry_t *p)
+{
+    if (p->dirty)
+        dirty_pages--;
+    if (p->size == PAGE_SIZE)
+        pmm_free_frame(p->bytes);
+    else
+        kfree(p->bytes);
+    *p = (cache_entry_t){0};
+}
+
+/* Called with the physical device busy. A delayed failure must reach the
+ * next barrier, not be hidden by a successful device flush. */
+static bool drain(cache_entry_t *p)
+{
+    block_device_t *d = p->disk;
+    if (!p->dirty)
+        return true;
+    if (d->removed || d->write_error)
+        return false;
+    while (p->dirty) {
+        unsigned first = __builtin_ctz((unsigned)p->dirty);
+        unsigned end = first + 1;
+        while (p->dirty & (1u << end))
+            end++;
+        if (!d->write(d, p->lba + first, p->bytes + first * d->sector_size, end - first) ||
+            d->removed) {
+            d->write_error = true;
+            return false;
+        }
+        p->dirty &= ~((1u << end) - 1);
+    }
+    dirty_pages--;
+    return true;
+}
+
+static bool drain_device(block_device_t *d)
+{
+    if (d->write_error)
+        return false;
+    for (unsigned i = 0; dirty_pages && i < capacity; i++)
+        if (cache[i].disk == d && !drain(&cache[i]))
+            return false;
+    return true;
+}
+
+void block_writeback(uint32_t now)
+{
+    /* Limit background work to one page per BSP turn. Hot metadata
+     * cannot postpone its deadline by being rewritten repeatedly. */
+    static unsigned cursor;
+    for (unsigned i = 0; dirty_pages && i < capacity; i++) {
+        cache_entry_t *p = &cache[cursor++ % capacity];
+        if (!p->dirty || p->disk->busy || p->disk->removed || p->disk->write_error ||
+            (dirty_pages < capacity * 3 / 4 && now - p->since < 1000))
+            continue;
+        p->disk->busy = true;
+        drain(p);
+        p->disk->busy = false;
+        break;
+    }
+}
 
 unsigned block_cache_expand(unsigned sectors)
 {
@@ -78,10 +146,8 @@ void block_invalidate(block_device_t *d)
     while (d && d->parent)
         d = d->parent;
     for (unsigned i = 0; i < capacity; i++)
-        if (!d || cache[i].disk == d) {
-            kfree(cache[i].bytes);
-            memset(&cache[i], 0, sizeof(cache[i]));
-        }
+        if ((!d || cache[i].disk == d) && (!cache[i].dirty || cache[i].disk->removed))
+            release(&cache[i]);
 }
 
 void block_remove(block_device_t *d)
@@ -100,53 +166,76 @@ bool block_reclaim(void)
 {
     bool released = false;
     for (unsigned i = 0; i < capacity; i++) {
-        if (!cache[i].bytes || (cache[i].disk && cache[i].disk->busy))
+        if (!cache[i].bytes || cache[i].dirty || (cache[i].disk && cache[i].disk->busy))
             continue;
-        kfree(cache[i].bytes);
-        memset(&cache[i], 0, sizeof(cache[i]));
+        release(&cache[i]);
         released = true;
     }
     return released;
 }
 
-static uint8_t *sector(block_device_t *disk, uint64_t lba, uint32_t *hint)
+static uint8_t *sector(block_device_t *disk, uint64_t lba, uint32_t *hint,
+                       bool write, bool full)
 {
+    bool buffered = !disk->read_only && disk->write && disk->flush;
+    unsigned size = buffered ? PAGE_SIZE : disk->sector_size;
+    unsigned index = (unsigned)lba & (size / disk->sector_size - 1);
+    uint64_t base = lba - index;
+    unsigned bit = 1u << index;
     /* A cursor stores a one-based slot, never a borrowed cache pointer.
      * Recheck its identity after eviction, media changes or cache growth. */
     cache_entry_t *prior = hint && *hint && *hint <= capacity ? &cache[*hint - 1] : NULL;
-    if (prior && prior->disk == disk && prior->lba == lba)
-        return prior->bytes;
-    for (unsigned i = 0; i < capacity; i++)
-        if (cache[i].disk == disk && cache[i].lba == lba)
-            return cache[i].bytes;
-    unsigned i, scanned = 0;
-    if (prior && prior->disk == disk && lba && prior->lba == lba - 1)
-        i = *hint - 1;
-    else {
-        /* A different disk may be waiting for its transfer to complete. */
-        do {
-            if (scanned++ == capacity)
-                return NULL;
-            i = hand++ % capacity;
-        } while (cache[i].disk && cache[i].disk != disk && cache[i].disk->busy);
-    }
-    cache[i].disk = NULL;
-    if (cache[i].size < disk->sector_size) {
-        void *p = krealloc(cache[i].bytes, disk->sector_size);
-        if (!p)
+    cache_entry_t *p = prior && prior->disk == disk && prior->lba == base ? prior : NULL;
+    for (unsigned i = 0; !p && i < capacity; i++)
+        if (cache[i].disk == disk && cache[i].lba == base)
+            p = &cache[i];
+    if (!p) {
+        if (prior && prior->disk == disk && lba && prior->lba == lba - 1 && !prior->dirty)
+            p = prior;
+        for (unsigned i = 0; !p && i < capacity; i++) {
+            cache_entry_t *candidate = &cache[hand++ % capacity];
+            block_device_t *other = candidate->disk;
+            if (other && other != disk) {
+                if (other->busy)
+                    continue;
+                if (candidate->dirty) {
+                    other->busy = true;
+                    bool ok = drain(candidate);
+                    other->busy = false;
+                    if (!ok)
+                        continue;
+                }
+            }
+            p = candidate;
+        }
+        if (!p || !drain(p))
             return NULL;
-        cache[i].bytes = p;
-        cache[i].size = disk->sector_size;
+        if (p->size != size) {
+            release(p);
+            p->bytes = size == PAGE_SIZE ? pmm_alloc_frame() : kmalloc(size);
+            if (!p->bytes)
+                return NULL;
+            p->size = size;
+        }
+        p->disk = disk;
+        p->lba = base;
+        p->valid = 0;
     }
-    cache[i].disk = disk;
-    if (!disk->read || !disk->read(disk, lba, cache[i].bytes, 1) || disk->removed) {
-        cache[i].disk = NULL;
+    uint8_t *bytes = p->bytes + index * disk->sector_size;
+    if (!(p->valid & bit) && !full &&
+        (!disk->read || !disk->read(disk, lba, bytes, 1) || disk->removed))
         return NULL;
+    p->valid |= bit;
+    if (write && buffered) {
+        if (!p->dirty) {
+            p->since = fs_clock_ms();
+            dirty_pages++;
+        }
+        p->dirty |= bit;
     }
-    cache[i].lba = lba;
     if (hint)
-        *hint = i + 1;
-    return cache[i].bytes;
+        *hint = p - cache + 1;
+    return bytes;
 }
 
 bool block_read(block_device_t *device, uint64_t lba, void *buffer,
@@ -158,12 +247,24 @@ bool block_read(block_device_t *device, uint64_t lba, void *buffer,
     d->busy = true;
     bool ok;
     if (sectors == 1) {
-        uint8_t *p = sector(d, lba, NULL);
+        uint8_t *p = sector(d, lba, NULL, false, false);
         ok = p != NULL;
         if (ok)
             memcpy(buffer, p, d->sector_size);
     } else {
         ok = d->read(d, lba, buffer, sectors);
+        /* Direct multi-sector reads must see unflushed writes too. */
+        for (unsigned i = 0; ok && dirty_pages && i < capacity; i++) {
+            cache_entry_t *p = &cache[i];
+            if (p->disk != d || !p->dirty)
+                continue;
+            for (unsigned j = 0; j < PAGE_SIZE / d->sector_size; j++) {
+                uint64_t at = p->lba + j - lba;
+                if ((p->dirty & (1u << j)) && at < sectors)
+                    memcpy((uint8_t *)buffer + at * d->sector_size,
+                           p->bytes + j * d->sector_size, d->sector_size);
+            }
+        }
     }
     d->busy = false;
     return ok && !d->removed;
@@ -176,9 +277,10 @@ bool block_write(block_device_t *device, uint64_t lba, const void *buffer,
     if (!d || !buffer || !d->write || d->busy)
         return false;
     d->busy = true;
-    bool ok = d->write(d, lba, buffer, sectors);
+    bool ok = drain_device(d) && d->write(d, lba, buffer, sectors);
     for (unsigned i = 0; i < capacity; i++)
-        if (cache[i].disk == d && cache[i].lba >= lba && cache[i].lba - lba < sectors)
+        if (cache[i].disk == d && !cache[i].dirty && cache[i].lba < lba + sectors &&
+            cache[i].lba + cache[i].size / d->sector_size > lba)
             cache[i].disk = NULL;
     d->busy = false;
     return ok && !d->removed;
@@ -198,14 +300,15 @@ static bool bytes_io(block_device_t *dev, uint64_t off, void *buf, size_t len, b
         if (n > len)
             n = len;
         block_device_t *d = translate(dev, &lba, 1, write);
-        if (!d || d->busy || (write && !d->write))
+        if (!d || d->busy || (write && (!d->write || d->write_error)))
             return false;
         d->busy = true;
-        uint8_t *p = sector(d, lba, hint);
+        uint8_t *p = sector(d, lba, hint, write, write && n == width);
         bool ok = p != NULL;
         if (p && write) {
             memcpy(p + start, buf, n);
-            ok = d->write(d, lba, p, 1);
+            if (!d->flush)
+                ok = d->write(d, lba, p, 1);
         } else if (p) {
             memcpy(buf, p + start, n);
         }
@@ -243,7 +346,7 @@ bool block_flush(block_device_t *device)
     if (!d || d->busy || !d->flush)
         return false;
     d->busy = true;
-    bool ok = d->flush(d);
+    bool ok = drain_device(d) && d->flush(d);
     d->busy = false;
     return ok && !d->removed;
 }

@@ -258,7 +258,7 @@ static int headers(int fd, bool *chunked, bool *known, uint64_t *length)
 
 static int body(int fd, bool chunked, bool known, uint64_t left)
 {
-    unsigned dirty = 0, mib = 0;
+    unsigned progress_bytes = 0, mib = 0;
     for (;;) {
         if (chunked) {
             if (read_line() < 0 || !length_value(line, true, &left))
@@ -285,20 +285,15 @@ static int body(int fd, bool chunked, bool known, uint64_t left)
                 n -= sent;
                 if (known || chunked)
                     left -= sent;
-                dirty += sent;
-                if (fd != 1 && dirty >= (1u << 20)) {
-                    int r = ciel_ioctl(fd, CIEL_IOCTL_FILE_SYNC, 0);
-                    if (r)
-                        return problem(ciel_strerror(r));
-                    dirty -= 1u << 20;
-                    if (opt.wget && !opt.silent) {
-                        char progress[12];
-                        progress_shown = true;
-                        ciel_u32(progress, ++mib);
-                        text(2, "\rReceived ");
-                        text(2, progress);
-                        text(2, " MiB");
-                    }
+                progress_bytes += sent;
+                if (fd != 1 && opt.wget && !opt.silent && progress_bytes >= (1u << 20)) {
+                    char progress[12];
+                    progress_bytes -= 1u << 20;
+                    progress_shown = true;
+                    ciel_u32(progress, ++mib);
+                    text(2, "\rReceived ");
+                    text(2, progress);
+                    text(2, " MiB");
                 }
             }
         }

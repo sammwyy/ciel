@@ -366,6 +366,54 @@ static bool stream_read(block_device_t *d, uint64_t lba, void *out, uint32_t cou
     return true;
 }
 
+typedef struct {
+    unsigned writes;
+    bool fail;
+    uint8_t bytes[8192];
+} test_disk_t;
+
+static bool cache_read(block_device_t *disk, uint64_t lba, void *data, uint32_t count)
+{
+    test_disk_t *d = disk->private_data;
+    memcpy(data, d->bytes + lba * 512, count * 512);
+    return true;
+}
+
+static bool cache_write(block_device_t *disk, uint64_t lba, const void *data, uint32_t count)
+{
+    test_disk_t *d = disk->private_data;
+    if (d->fail)
+        return false;
+    memcpy(d->bytes + lba * 512, data, count * 512);
+    d->writes++;
+    return true;
+}
+
+static bool cache_flush(block_device_t *disk) { return !disk->removed; }
+
+static void test_writeback(void)
+{
+    SUITE("deferred writes, partition aliases, pressure and failed barriers");
+    test_disk_t d = {0};
+    block_device_t disk = {.sector_size = 512, .sector_count = 16, .read = cache_read,
+                           .write = cache_write, .flush = cache_flush, .private_data = &d};
+    block_device_t part = {.sector_size = 512, .sector_count = 12, .parent = &disk, .start_lba = 1};
+    uint8_t buf[1024];
+    CHECK(block_store(&part, 510, "abcd", 4));
+    CHECK(block_store(&disk, 1023, "XY", 2));
+    block_reclaim();
+    CHECK(block_read(&disk, 1, buf, 2) && !memcmp(buf + 510, "aXYd", 4) && !d.writes);
+    block_writeback(fs_clock_ms() + 2000);
+    CHECK(d.writes == 1 && !memcmp(d.bytes + 1022, "aXYd", 4));
+    CHECK(block_store(&disk, 4095, "hi", 2));
+    CHECK(block_flush(&part) && !memcmp(d.bytes + 4095, "hi", 2));
+    CHECK(block_store(&disk, 0, "!", 1));
+    d.fail = true;
+    block_writeback(fs_clock_ms() + 2000);
+    CHECK(!block_flush(&part) && !block_store(&disk, 0, "?", 1));
+    block_remove(&disk);
+}
+
 static void test_stream_cache(void)
 {
     SUITE("sequential reads preserve hot sectors and tolerate stale hints");
@@ -1343,6 +1391,7 @@ int main(void)
     test_accounts();
     test_volumes();
     test_stream_cache();
+    test_writeback();
     test_lazy_io();
     test_tar_memory();
     test_catalog();
