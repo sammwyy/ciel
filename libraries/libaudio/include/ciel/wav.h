@@ -11,7 +11,7 @@ typedef struct {
     uint16_t channels;
 } ciel_wav_t;
 
-/* Supports standard 44-byte, 16-bit PCM WAV. Leaves the reader at the PCM. */
+/* Supports 16-bit PCM WAV with optional RIFF chunks. Leaves the reader at the PCM. */
 int ciel_wav_open(ciel_wav_reader_t read, void *context, ciel_wav_t *wav);
 /* Converts mono/stereo input to interleaved stereo signed 16-bit PCM. */
 int ciel_wav_read(ciel_wav_reader_t read, void *context, ciel_wav_t *wav,

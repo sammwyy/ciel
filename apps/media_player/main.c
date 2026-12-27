@@ -197,6 +197,9 @@ static void pick(void)
             player.notice = "Some files could not be added";
         else if (first < 0)
             first = i;
+        else if (i != first)
+            /* Tag sorting need not match the order chosen in the picker. */
+            player.tracks[i].queued = ++queue_position;
     }
     if (first < 0)
         player.notice = "No supported tracks found or library full";

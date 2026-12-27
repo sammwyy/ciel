@@ -67,8 +67,10 @@ $(SHARED)/libc.so.1: $(PIC)/libc/string.o
 $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arch/$(ARCH)/handlers.o \
                        $(PIC)/libciel/arch/$(ARCH)/session.o $(PIC)/libciel/paths.o \
                        $(PIC)/libciel/errors.o $(SHARED)/libc.so.1
-$(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(PIC)/media/decoder.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
-$(SHARED)/libimage.so.1: $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
+$(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(PIC)/media/decoder.o $(PIC)/media/metadata.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+$(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o: USER_CFLAGS += -Os -fvisibility=hidden
+$(SHARED)/libimage.so.1: $(PIC)/libimage/thumbnail.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o
+$(SHARED)/libimage.so.1: $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
 $(SHARED)/libmath.so.1: $(USER_OBJ)/pic/libraries/libc/math.o
 SDK_NAMES := $(patsubst $(SHARED)/%.so.1,$(USER_LIB)/%.so,$(filter-out $(SHARED)/libc.so.1 $(SHARED)/libciel.so.1,$(MEDIA_LIBS)))

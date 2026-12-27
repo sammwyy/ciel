@@ -33,6 +33,11 @@ static int read_file(void *context, void *data, unsigned length)
     return ciel_read((int)(uintptr_t)context, data, length);
 }
 
+int ciel_media_descriptor(const ciel_input_t *input)
+{
+    return input && input->read == read_file ? (int)(uintptr_t)input->context : -1;
+}
+
 int ciel_decoder_open_file(const ciel_audio_codec_t *codec, int fd, ciel_sound_t *s)
 {
     if (ciel_decoder_open(codec, read_file, (void *)(uintptr_t)fd, s))

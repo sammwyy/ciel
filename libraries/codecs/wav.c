@@ -26,32 +26,61 @@ static int exact(ciel_wav_reader_t read, void *context,
     return 0;
 }
 
-int ciel_wav_open(ciel_wav_reader_t read, void *context, ciel_wav_t *wav)
+static int open_wave(ciel_wav_reader_t read, void *context, ciel_wav_t *wav, unsigned *offset)
 {
     if (!read || !wav)
         return -1;
-    uint8_t header[44];
-    if (exact(read, context, header, sizeof(header)) < 0)
+    uint8_t buf[512];
+    if (exact(read, context, buf, 12) || le32(buf) != 0x46464952 ||
+        le32(buf+8) != 0x45564157 || le32(buf+4) < 4)
         return -1;
-    const char riff[] = "RIFF", wave[] = "WAVE";
-    const char fmt[] = "fmt ", data[] = "data";
-    for (unsigned i = 0; i < 4; i++)
-        if (header[i] != riff[i] || header[i + 8] != wave[i] ||
-            header[i + 12] != fmt[i] || header[i + 36] != data[i])
+    unsigned left = le32(buf+4) - 4, pos = 12, channels = 0, rate = 0;
+    /* INFO, ID3 and padding can precede PCM. Keep callback input bounded
+     * and remember the actual data position for descriptor-based seeks. */
+    for (unsigned i = 0; i < 512 && left >= 8; i++) {
+        if (exact(read, context, buf, 8))
             return -1;
-    unsigned channels = le16(header + 22);
-    unsigned rate = le32(header + 24);
-    unsigned bytes = le32(header + 40);
-    if (le32(header + 16) != 16 || le16(header + 20) != 1 ||
-        (channels != 1 && channels != 2) || le16(header + 34) != 16 ||
-        rate < 8000 || rate > 48000 || le16(header + 32) != channels * 2 ||
-        !bytes || bytes % (channels * 2))
-        return -1;
-    *wav = (ciel_wav_t){
-        .sample_rate = rate, .channels = channels,
-        .frames_remaining = bytes / (channels * 2),
-    };
-    return 0;
+        left -= 8;
+        pos += 8;
+        unsigned type = le32(buf), n = le32(buf+4);
+        if (n > left)
+            return -1;
+        if (type == 0x61746164) { /* data */
+            if (!channels || !n || n % (channels * 2))
+                return -1;
+            *wav = (ciel_wav_t){rate, n / (channels * 2), channels};
+            *offset = pos;
+            return 0;
+        }
+        n += n & 1;
+        if (n > left || n > 3 * 1024 * 1024 || pos + n > 3 * 1024 * 1024)
+            return -1;
+        left -= n;
+        pos += n;
+        if (type == 0x20746d66) { /* fmt */
+            if (channels || le32(buf+4) < 16 || exact(read, context, buf, 16))
+                return -1;
+            channels = le16(buf+2);
+            rate = le32(buf+4);
+            if (le16(buf) != 1 || (channels != 1 && channels != 2) ||
+                le16(buf+14) != 16 || rate < 8000 || rate > 48000 || le16(buf+12) != channels * 2)
+                return -1;
+            n -= 16;
+        }
+        while (n) {
+            unsigned part = n > sizeof(buf) ? sizeof(buf) : n;
+            if (exact(read, context, buf, part))
+                return -1;
+            n -= part;
+        }
+    }
+    return -1;
+}
+
+int ciel_wav_open(ciel_wav_reader_t read, void *context, ciel_wav_t *wav)
+{
+    unsigned offset;
+    return open_wave(read, context, wav, &offset);
 }
 
 int ciel_wav_read(ciel_wav_reader_t read, void *context, ciel_wav_t *wav,
@@ -89,8 +118,10 @@ static int identify(const uint8_t *p, unsigned n)
 static int open_pcm(ciel_sound_t *s)
 {
     ciel_wav_t wav;
-    if (ciel_wav_open(ciel_media_read, &s->input, &wav))
+    unsigned offset;
+    if (open_wave(ciel_media_read, &s->input, &wav, &offset))
         return -1;
+    s->state = (void *)(uintptr_t)offset;
     s->channels = wav.channels;
     s->sample_rate = wav.sample_rate;
     s->frames_remaining = wav.frames_remaining;
@@ -107,7 +138,7 @@ static int read_pcm(ciel_sound_t *s, int16_t *dst, unsigned frames)
 
 static int seek_pcm(ciel_sound_t *s, int fd, unsigned frame)
 {
-    if (ciel_seek(fd, 44 + (uint64_t)frame * s->channels * 2) < 0)
+    if (ciel_seek(fd, (uintptr_t)s->state + (uint64_t)frame * s->channels * 2) < 0)
         return -1;
     s->input.pos = s->input.size;
     s->frames_remaining = s->total - frame;

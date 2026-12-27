@@ -310,6 +310,7 @@ check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/process_preemption_test.py --iso $(TEST_ISO) --mem 64 --cpus 2
 	python3 tests/qemu/user_spawn_test.py --iso $(TEST_ISO) --mem 8
 	python3 tests/qemu/dynamic_link_test.py --iso $(TEST_ISO) --mem 8
+	python3 tests/qemu/artwork_test.py $(TEST_ISO)
 	python3 tests/qemu/dynamic_invalid_test.py --kernel $(TEST_KERNEL) \
 		--members $(TEST_MEMBERS) --loader boot/bios/loader.asm
 

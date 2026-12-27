@@ -97,8 +97,8 @@ static void sidebar(ciel_canvas_t *c, int side, int bottom)
     track_t *t = &player.tracks[player.current];
     ciel_canvas_fill(c, 8, bottom - size - 58, side - 16, 1, EDGE);
     cover(c, (side - size) / 2, bottom - size - 47, size);
-    ciel_canvas_text(c, 11, bottom - 41, side - 20, *t->album ? t->album : t->title, INK);
-    ciel_canvas_text(c, 11, bottom - 22, side - 20, t->artist, INK);
+    ciel_canvas_text(c, 11, bottom - 41, side - 20, *t->tags.album ? t->tags.album : t->tags.title, INK);
+    ciel_canvas_text(c, 11, bottom - 22, side - 20, t->tags.artist, INK);
 }
 
 ciel_box_t search_box(int w)
@@ -149,9 +149,9 @@ static void table(ciel_canvas_t *c, int w, int bottom)
                              player.finished ? "stop" : "volume") : t->favorite ? "star" : "play",
                              side + 7, y + 2, 16);
         char time[16] = "--:--";
-        if (t->seconds)
-            time_text(time, t->seconds);
-        const char *cells[] = {t->title, t->artist, player.category == GENRES ? t->genre : t->album, time};
+        if (t->tags.seconds)
+            time_text(time, t->tags.seconds);
+        const char *cells[] = {t->tags.title, t->tags.artist, player.category == GENRES ? t->tags.genre : t->tags.album, time};
         for (int i = TITLE; i <= TIME; i++) {
             int x = column(w, i) + (i ? 9 : 31), end = i == TIME ? right : column(w, i + 1);
             ciel_canvas_text(c, x, y + 3, end - x - 4, *cells[i] ? cells[i] : "-", selected ? WHITE : INK);
@@ -221,7 +221,7 @@ static void controls(ciel_canvas_t *c, int w, int h)
 {
     const track_t *t = player.current < 0 ? NULL : &player.tracks[player.current];
     const char *title = player.notice ? player.notice : player.error ? player.error :
-                        t ? t->title : "No track";
+                        t ? t->tags.title : "No track";
     char elapsed[16], duration[16] = "--:--", info[128] = "";
     time_text(elapsed, player.rate ? player.played_frames / player.rate : 0);
     char remaining[17] = "-";
@@ -233,9 +233,9 @@ static void controls(ciel_canvas_t *c, int w, int h)
         time_text(duration, seconds);
         time_text(remaining + 1, seconds > played ? seconds - played : 0);
     }
-    if (t && *t->artist) {
-        ciel_strlcpy(info, t->artist, sizeof(info));
-        if (!player.mini || *t->album)
+    if (t && *t->tags.artist) {
+        ciel_strlcpy(info, t->tags.artist, sizeof(info));
+        if (!player.mini || *t->tags.album)
             ciel_strlcpy(info + strlen(info), " - ", 4);
     }
     int top = player.mini ? 0 : h - FOOT;
@@ -251,7 +251,7 @@ static void controls(ciel_canvas_t *c, int w, int h)
             cover(c, 7, (h - FOOT - size) / 2, size);
         int x = 18 + size, y = (h - FOOT) / 2;
         if (t)
-            ciel_strlcpy(info + strlen(info), t->album, sizeof(info) - strlen(info));
+            ciel_strlcpy(info + strlen(info), t->tags.album, sizeof(info) - strlen(info));
         int room = w - x - (w >= 300 ? 126 : 8);
         ciel_canvas_text(c, x, y - 18, room, title, INK);
         ciel_canvas_text(c, x + 1, y - 18, room - 1, title, INK);

@@ -98,6 +98,26 @@ static int open_ogg(ciel_sound_t *s)
     buffered = left = 0;
     descriptor = -1;
     stb_vorbis_alloc alloc = {arena, sizeof(arena)};
+    int fd = ciel_media_descriptor(&s->input);
+    uint64_t size;
+    if (fd >= 0 && !ciel_file_size(fd, &size) && size <= INT32_MAX && !ciel_seek(fd, 0)) {
+        /* Pull directly from the file: a picture comment can be much
+         * larger than both the push window and the decoder's arena. */
+        descriptor = fd;
+        base = index = 0;
+        length = size;
+        vorb decoder;
+        vorbis_init(&decoder, &alloc);
+        decoder.stream_len = length;
+        if (!start_decoder(&decoder) || decoder.sample_rate < 8000 ||
+            decoder.sample_rate > 48000 || !(active = vorbis_alloc(&decoder)))
+            return -1;
+        *active = decoder;
+        s->sample_rate = active->sample_rate;
+        s->channels = active->channels;
+        s->frames_remaining = UINT32_MAX;
+        return 0;
+    }
     while (more(s) > 0) {
         int used, error;
         active = stb_vorbis_open_pushdata(input, buffered, &used, &error, &alloc);
@@ -129,18 +149,8 @@ static int16_t sample(float x)
 
 static int prepare_ogg(ciel_sound_t *s, int fd)
 {
-    uint64_t size;
-    if (ciel_file_size(fd, &size) || size > INT32_MAX || size < base + buffered)
+    if (descriptor != fd)
         return 0;
-    /* The push decoder already parsed the setup packet. Reuse its tables
-     * and unread input, switching to bounded file I/O before the first frame. */
-    descriptor = fd;
-    index = 0;
-    length = size;
-    active->stream = NULL;
-    active->stream_len = length;
-    active->push_mode = 0;
-    active->first_audio_page_offset = active->next_seg == -1 ? base : 0;
     if (!vorbis_pump_first_frame(active))
         return -1;
     unsigned frames = stb_vorbis_stream_length_in_samples(active);

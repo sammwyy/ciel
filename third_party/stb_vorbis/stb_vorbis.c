@@ -3729,6 +3729,8 @@ static int start_decoder(vorb *f)
    if (get8_packet(f) != VORBIS_packet_comment)            return error(f, VORBIS_invalid_setup);
    for (i=0; i < 6; ++i) header[i] = get8_packet(f);
    if (!vorbis_validate(header))                    return error(f, VORBIS_invalid_setup);
+   // Ciel indexes comments separately; skip this packet without retaining artwork.
+   #ifndef CIEL_VORBIS_FILE
    //file vendor
    len = get32_packet(f);
    f->vendor = (char*)setup_malloc(f, sizeof(char) * (len+1));
@@ -3760,7 +3762,7 @@ static int start_decoder(vorb *f)
    // framing_flag
    x = get8_packet(f);
    if (!(x & 1))                                    return error(f, VORBIS_invalid_setup);
-
+   #endif
 
    skip(f, f->bytes_in_seg);
    f->bytes_in_seg = 0;

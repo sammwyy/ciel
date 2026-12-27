@@ -37,8 +37,8 @@ void start_track(int index)
     low[0] = low[1] = 0;
     player.paused = player.finished = false;
     draining = 0;
-    load_cover(t->folder);
     fd = ciel_open(track);
+    load_cover(t->folder, fd);
     if (fd < 0) {
         player.error = "Cannot open audio file";
         return;
@@ -51,7 +51,7 @@ void start_track(int index)
     player.total_frames = wav.frames_remaining == UINT32_MAX ? 0 : wav.frames_remaining;
     player.rate = wav.sample_rate;
     if (player.total_frames)
-        t->seconds = player.total_frames / player.rate +
+        t->tags.seconds = player.total_frames / player.rate +
                      (player.total_frames % player.rate >= player.rate / 2);
     ciel_pcm_format_t format = { wav.sample_rate, 2, 16 };
     audio = ciel_pcm_open(&format);

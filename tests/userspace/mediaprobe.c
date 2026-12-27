@@ -87,8 +87,41 @@ static int seek_probe(const char *path)
     return ciel_close(fd) ? 25 : 0;
 }
 
+static int thumbnail(void *ctx, media_read_fn read, void *input)
+{
+    unsigned w, h;
+    unsigned capacity = 192 * 192;
+    uint32_t *art = ciel_resize_arena(capacity * 4);
+    if (!art || ciel_image_thumbnail(read, input, art, capacity, &w, &h))
+        return -1;
+    for (unsigned i = 1; i < w * h; i++)
+        if (art[i] != art[0])
+            *(unsigned *)ctx = w;
+    return 0;
+}
+
+static int check_art(char **argv)
+{
+    int fd = ciel_open(argv[2]);
+    ciel_audio_tags_t tags;
+    unsigned width = 0;
+    if (fd < 0 || ciel_audio_metadata(fd, &tags, thumbnail, &width))
+        return 30;
+    if (strcmp(tags.artist, argv[3]) || !tags.title[0] || !tags.album[0])
+        return 31;
+    if (!width)
+        return 32;
+    ciel_sound_t sound;
+    if (ciel_sound_open_file(fd, &sound))
+        return 33;
+    ciel_sound_close(&sound);
+    return ciel_close(fd);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 4 && !strcmp(argv[1], "art"))
+        return check_art(argv);
     if (argc == 3 && !strcmp(argv[1], "seek"))
         return seek_probe(argv[2]);
     unsigned w, h;

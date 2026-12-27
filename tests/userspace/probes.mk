@@ -12,6 +12,14 @@ MEDIA_FIXTURES := $(addprefix $(TEST_STAGE)/,dot.png dot.jpg dot.webp tone.ogg t
 $(MEDIA_FIXTURES): $(TEST_STAGE)/%: tests/media/%
 	@mkdir -p $(@D)
 	cp $< $@
+TAGGED := $(addprefix $(TEST_STAGE)/tagged-,mp3.bin flac.bin ogg.bin)
+$(TAGGED): $(TEST_STAGE)/tagged-%.bin: tests/media/tone.%
+TAGGED += $(TEST_STAGE)/tagged-wav.bin
+$(TEST_STAGE)/tagged-wav.bin: $(STAGE)/apps/media_player.app/assets/demo.wav
+$(TAGGED): apps/media_player/cover.jpg tests/media/tagged.py
+	@mkdir -p $(@D)
+	python3 tests/media/tagged.py $(filter %.mp3 %.flac %.ogg %.wav,$^) apps/media_player/cover.jpg $@
+MEDIA_FIXTURES += $(TAGGED)
 PROBE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(PROBES)))
 SDK_PROBES := $(TEST_STAGE)/mathprobe.elf $(TEST_STAGE)/staticmath.elf
 $(SDK_PROBES): tests/userspace/mathprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libdl.a \

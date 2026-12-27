@@ -2,6 +2,7 @@
 #define CIEL_AUDIO_PLAYER_H
 
 #include <ciel/file_dialog.h>
+#include <ciel/media.h>
 
 enum { MAX_TRACKS = 64, MAX_FOLDERS = 12, BAR = CIEL_MENU_HEIGHT,
        LIST_Y = BAR + 60, ROW = 21, FOOT = 60, MINI_W = 412, MINI_H = 142, SEEK_KNOB = 18 };
@@ -12,9 +13,10 @@ enum { PREVIOUS = 1, PLAY, STOP, NEXT, SHUFFLE, REPEAT, EQ, MUTE, SWITCH,
 enum { BROWSE, FIND, SHORTCUTS };
 
 typedef struct {
-    char name[CIEL_NAME_MAX], title[CIEL_NAME_MAX], artist[40], album[40], genre[24];
+    char name[CIEL_NAME_MAX];
+    ciel_audio_tags_t tags;
     int folder;
-    unsigned seconds, queued;
+    unsigned queued;
     bool favorite;
 } track_t;
 
@@ -39,7 +41,7 @@ extern player_t player;
 const char *filename(const char *path);
 int add_path(const char *path, bool direct);
 void scan_folder(int folder);
-void load_cover(int folder);
+void load_cover(int folder, int fd);
 void rebuild(void);
 void remove_track(void);
 void close_track(void);

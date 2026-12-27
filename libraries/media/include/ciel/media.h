@@ -46,6 +46,16 @@ struct ciel_sound {
 
 int ciel_formats(unsigned family, unsigned caps, ciel_format_t *out, unsigned capacity);
 int ciel_image_decode(media_read_fn, void *, uint32_t *, unsigned, unsigned *, unsigned *);
+/* Decode baseline JPEG at reduced resolution; other formats use normal limits. */
+int ciel_image_thumbnail(media_read_fn, void *, uint32_t *, unsigned, unsigned *, unsigned *);
+typedef struct {
+    char title[64], artist[40], album[40], genre[24], date[12], track[12];
+    unsigned seconds;
+} ciel_audio_tags_t;
+/* Picture readers are borrowed only for the callback. Return zero on success.
+ * The descriptor is rewound on return; use a separate open for live playback. */
+typedef int (*ciel_picture_fn)(void *, media_read_fn, void *);
+int ciel_audio_metadata(int fd, ciel_audio_tags_t *, ciel_picture_fn, void *);
 int ciel_sound_open(media_read_fn, void *, ciel_sound_t *);
 /* Borrows a regular file positioned at the beginning until sound_close. */
 int ciel_sound_open_file(int fd, ciel_sound_t *);
@@ -54,5 +64,6 @@ int ciel_sound_seek(ciel_sound_t *, int fd, unsigned frame);
 void ciel_sound_close(ciel_sound_t *);
 
 int ciel_media_read(void *, void *, unsigned);
+int ciel_media_descriptor(const ciel_input_t *input);
 const ciel_provider_t *ciel_media_find(unsigned family, ciel_input_t *, int *handle);
 #endif
