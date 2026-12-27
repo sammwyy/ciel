@@ -1,0 +1,11 @@
+[app]
+id=org.ciel.launcher
+name=Find
+version=1.0.0
+summary=Find documents, folders and applications
+
+[desktop]
+exec=main.elf
+icon=system:search
+category=System
+single_instance=argument

@@ -79,12 +79,32 @@ means the adapter controls the timing. Rebooting selects a mode again.
 | `Win+E`, `Ctrl+Alt+F` | Files |
 | `Win+T`, `Ctrl+Alt+T` | Terminal |
 | `Win+I` | Settings |
+| `Win+F` | Find applications, folders and documents |
+| `Win+R` | Run an application, path or shell command |
 | `Win+Left` / `Win+Right` | tile the focused window into a screen half |
 | `Win+Up` / `Win+Down` | maximise / restore or minimise |
 
 Double-click a title bar to maximize a window. Drag the lower-right
 corner to resize it. In the taskbar, click the clock for the calendar,
 the memory gauge for Task Manager or the speaker to mute audio.
+
+**Start** opens your home when you select your username. **Recent Files**
+lists up to ten documents launched by this account; use **Clear History**
+to forget them. Categories come directly from application manifests.
+They move under **Applications** only when the menu would exceed the
+workspace. **Settings** opens the full panel. **Run** opens the command dialog.
+
+**Find** searches installed applications, your non-hidden personal files,
+shared folders, system docs and mounted volumes in batches. Refine the
+query if it reaches 32 matches. In **Run**, use the arrows and **Tab**
+to complete a suggestion, then **Enter** to open it. Commands run in
+Terminal. Run keeps eight entries per account; prefix a command with
+a space to omit it from this history.
+
+**Log Out** returns to the login screen without rebooting. Save your work
+first: confirming closes all processes, including background jobs. Live
+files remain in RAM until shutdown. On installed profiles, `/tmp` and
+`/run` are cleared between sessions; use `/shared` to exchange files.
 
 ### Task Manager
 

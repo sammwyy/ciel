@@ -14,6 +14,7 @@
 #include <ciel/fs/vfs.h>
 #include <ciel/core/accounts.h>
 #include <ciel/fs/catalog.h>
+#include <ciel/fs/recent.h>
 #include <ciel/codec.h>
 #include <ciel/image.h>
 #include <ciel/mm/memory_policy.h>
@@ -922,6 +923,37 @@ static void test_realtek(void)
     CHECK(!rtl_transmit(tx, &pos, data, output, 60) && data[0] == 0xaf);
 }
 
+static void test_recent(void)
+{
+    SUITE("recent documents, ordering, expiry and clearing");
+    fs_init();
+    char path[32];
+    for (unsigned i = 0; i < 12; i++) {
+        snprintf(path, sizeof(path), "/shared/%u.txt", i);
+        CHECK(!fs_write_path(fs_root(), path, "x", 1, false));
+        recent_record(path);
+    }
+    recent_record("/shared/3.txt");
+    recent_record("/shared");
+    recent_record("/shared/absent.txt");
+    recent_files_t *list = recent_load();
+    CHECK(list && list->count == 10);
+    CHECK_STR(list->paths[0], "/shared/3.txt");
+    CHECK_STR(list->paths[1], "/shared/11.txt");
+    CHECK_STR(list->paths[9], "/shared/2.txt");
+    free(list);
+    CHECK(!fs_remove(fs_root(), "/shared/3.txt", false));
+    list = recent_load();
+    CHECK(list && list->count == 9);
+    CHECK_STR(list->paths[0], "/shared/11.txt");
+    free(list);
+    CHECK(recent_clear());
+    list = recent_load();
+    CHECK(list && !list->count);
+    free(list);
+    fs_shutdown();
+}
+
 static int choose_second(fs_node_t *auth)
 {
     return 1;
@@ -1150,6 +1182,7 @@ int main(void)
     test_replace();
     test_pages();
     test_watches();
+    test_recent();
     test_accounts();
     test_volumes();
     test_lazy_io();

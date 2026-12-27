@@ -17,6 +17,11 @@ bool shell_handle_shortcut(const key_event_t *ev)
                     (KMOD_CTRL | KMOD_ALT);
     int key = lower(ev->code);
 
+    if (super && (key == 'r' || key == 'f')) {
+        shell_popup_close();
+        shell_launch_tool(key == 'f' ? "find" : "run");
+        return true;
+    }
     if ((ev->mods & KMOD_CTRL) && (ev->mods & KMOD_SHIFT) &&
         ev->code == KEY_ESCAPE) {
         shell_launch_id(APP_TASKMGR);

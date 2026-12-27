@@ -27,6 +27,17 @@ void shell_launch_settings(const char *section)
     launch_result(process_launch(APP_SETTINGS, "/", section));
 }
 
+void shell_open_path(const char *path)
+{
+    launch_result(process_open("/", CIEL_DOCUMENT, path, NULL, NULL));
+}
+
+void shell_launch_tool(const char *mode)
+{
+    launch_result(process_launch("org.ciel.launcher", known_path(CIEL_PATH_HOME),
+                                 !strcmp(mode, "run") ? mode : NULL));
+}
+
 void shell_launch_role(const char *role)
 {
     launch_result(process_open("/", CIEL_ROLE, role, NULL, NULL));

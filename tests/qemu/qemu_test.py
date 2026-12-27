@@ -222,6 +222,32 @@ class Ciel:
         raise AssertionError((name, self.serial()[start:]))
 
 
+def start_menu(vm):
+    def keys(marker, *sequence):
+        start = len(vm.serial())
+        for key in sequence:
+            vm.key(*key.split("+"))
+        assert vm.wait_for_serial(marker, 5, start), vm.serial()[start:]
+
+    # Accessories is a direct child, not behind an extra Applications row.
+    keys("'Calculator'", "f12", "home", "down", "down", "right", "ret")
+    keys("closed window", "alt+f4")
+    keys("'Find'", "meta_l+f")
+    vm.type("help.txt")
+    keys("'Text Editor'", "ret")
+    keys("closed window", "alt+f4")
+    keys("'Text Editor'", "f12", "home", "down", "right", "ret")
+    keys("closed window", "alt+f4")
+    keys("'Run'", "meta_l+r")
+    vm.type("calc")
+    keys("'Calculator'", "tab", "ret")
+    keys("closed window", "alt+f4")
+    keys("'Run'", "meta_l+r")
+    keys("'Calculator'", "down", "ret")
+    keys("closed window", "alt+f4")
+    print("Start categories, Find, recent files, Run completion and history: OK")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--iso", default="build/ciel.iso")
@@ -232,8 +258,9 @@ def main():
     try:
         vm.start()
         assert vm.wait_for_serial("desktop starting"), vm.serial()
+        start_menu(vm)
         vm.key("ctrl", "alt", "t")
-        assert vm.wait_for_serial("opened window"), vm.serial()
+        assert vm.wait_for_serial("[page] shell.elf"), vm.serial()
 
         # Run from a real terminal so the probes have a live parent window
         # and large writes must drain through the GUI console queue.

@@ -256,7 +256,7 @@ static void key(ciel_gui_event_t e)
         pending[queued++] = c;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     int pair[2];
     if (ciel_pty(pair))
@@ -270,13 +270,14 @@ int main(void)
         return 1;
     clear();
     resize(area.width / 8, area.height / 16);
-    const char *args[] = {"/system/bin/shell.elf"};
+    bool execute = argc == 3 && !strcmp(argv[1], "-e");
+    const char *args[] = {"/system/bin/shell.elf", "-i", execute ? argv[2] : NULL};
     ciel_spawn_io_t io = {{pair[1], pair[1], pair[1]}, -1};
     char cwd[CIEL_PATH_MAX];
     if (!ciel_path(CIEL_PATH_CWD, NULL, cwd, sizeof(cwd)) && !strcmp(cwd, "/") &&
         !ciel_path(CIEL_PATH_HOME, NULL, cwd, sizeof(cwd)))
         ciel_chdir(cwd);
-    int pid = ciel_spawn_io(args[0], 1, args, &io);
+    int pid = ciel_spawn_io(args[0], execute ? 3 : 1, args, &io);
     ciel_close(pair[1]);
     if (pid < 1)
         return 1;

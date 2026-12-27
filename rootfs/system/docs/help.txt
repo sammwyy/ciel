@@ -3,6 +3,8 @@ Ciel quick reference
 
 Desktop
   Ctrl+Esc / F12   open or close the start menu
+  Win+F / Win+R    find files and apps / run a command or path
+  Win+I / Win+E    open Settings / File Explorer
   Alt+Tab          switch between windows
   Alt+F4           close the focused window
   Arrows + Enter   navigate menus and lists

@@ -31,11 +31,13 @@ void shell_draw_overlays(bool full)
     }
     if (shell_damage.taskbar)
         shell_draw_taskbar();
-    if (shell_menu_visible() && shell_damage.menu)
+    shell_draw_notification();
+    if (!shell_menu_visible())
+        shell_damage.menu = false;
+    else if (shell_damage.menu)
         shell_draw_menu();
     if (shell_damage.popup)
         shell_draw_popup();
-    shell_draw_notification();
     shell_draw_tooltip();
     shell_draw_power();
 }
@@ -116,6 +118,7 @@ bool shell_poll_desktop(bool *moved)
         dirty = true;
     }
 
+    shell_menu_tick();
     dirty |= shell_tooltip_tick();
     dirty |= shell_notification_tick();
     return wm_any_dirty() || shell_damage.taskbar || shell_damage.menu ||

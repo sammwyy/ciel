@@ -2,6 +2,7 @@
 #include <ciel/mm/heap.h>
 #include <arch/lapic.h>
 #include <ciel/fs/path.h>
+#include <ciel/fs/recent.h>
 #include <ciel/sched/smp.h>
 #include <ciel/sched/thread.h>
 #include <ciel/user_window.h>
@@ -53,7 +54,7 @@ static int reactivate(process_t *p, const app_entry_t *app, const char *cwd,
     return CIEL_APP_ACTIVATED;
 }
 
-static int start(fs_node_t *file, const char *cwd, int argc, const char *const argv[],
+static int start_image(fs_node_t *file, const char *cwd, int argc, const char *const argv[],
                  const ciel_spawn_io_t *io, bool separate)
 {
     if (!file || file->type != FS_FILE || !fs_size(file) ||
@@ -90,6 +91,21 @@ static int start(fs_node_t *file, const char *cwd, int argc, const char *const a
     int pid = proc_spawn_image(file, cwd, argc, argv, app, graphical, io, separate);
     file->pins--;
     fs_drop(file);
+    return pid;
+}
+
+static int start(fs_node_t *file, const char *cwd, int argc, const char *const argv[],
+                 const ciel_spawn_io_t *io, bool separate)
+{
+    int pid = start_image(file, cwd, argc, argv, io, separate);
+    if (pid >= 0 && argc == 2 && argv[1] && *argv[1]) {
+        const app_entry_t *app = catalog_owner(file);
+        if (app && (app->extensions || app->mime) && catalog_desktop(app) == file) {
+            char path[FS_PATH_MAX];
+            path_join(cwd, argv[1], path, sizeof(path));
+            recent_record(path);
+        }
+    }
     return pid;
 }
 
