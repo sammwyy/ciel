@@ -81,6 +81,9 @@ const char *ciel_get_cache_dir(void);
 int ciel_session(unsigned action, unsigned value);
 int ciel_fs_action(unsigned action, const char *path, const char *other);
 int ciel_network(unsigned action, const char *host, const char *path, char response[2048]);
+/* Single process-owned IPv4 stream. Use CIEL_NET_READ/CLOSE for input and teardown. */
+int ciel_tcp_connect(const char *host_port);
+int ciel_tcp_send(const void *bytes, unsigned length);
 int ciel_http_request(unsigned method, const char *host, const char *path, const char *agent,
                       char response[CIEL_NET_BLOCK]);
 int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
@@ -95,6 +98,7 @@ int ciel_readdir(int fd, ciel_dirent_t *entry);
 int ciel_readdir_dated(int fd, ciel_dirent_t *entry, uint32_t *date);
 int ciel_stat(const char *path, ciel_dirent_t *entry);
 int ciel_sysinfo(ciel_system_info_t *info);
+int ciel_wall_time(uint64_t *unix_seconds);
 int ciel_ioctl(int fd, unsigned request, unsigned value);
 int ciel_gui_open(const char *title, unsigned width, unsigned height);
 int ciel_gui_present(int handle, const char *cells, unsigned columns,

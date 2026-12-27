@@ -39,7 +39,8 @@ int process_network(regs_t *frame, unsigned kind, const char *host, const char *
     proc_current->reply = kmalloc(sizeof(*proc_current->reply));
     if (!proc_current->reply)
         return -1;
-    proc_current->network = net_async_submit(proc_current->pid, kind, host, path, agent);
+    proc_current->network = net_async_submit(proc_current->pid, kind, host, path, agent,
+                                             kind == NET_JOB_SEND ? frame->edx : 0);
     if (!proc_current->network) {
         kfree(proc_current->reply);
         proc_current->reply = NULL;
@@ -155,7 +156,7 @@ void proc_finish_wait(process_t *p)
             p->frame.eax = !reply->success ? -1 :
                            p->frame.ecx == CIEL_IOCTL_NET_PING ? reply->value : 0;
         } else if (p->frame.ebx >= CIEL_NET_GET) {
-            if (reply->value > 0)
+            if (reply->value > 0 && p->frame.ebx != CIEL_NET_SEND)
                 memcpy((void *)p->frame.esi, reply->text, reply->value);
             p->frame.eax = reply->value;
         } else {

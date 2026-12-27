@@ -88,6 +88,7 @@ bool net_cancelled(void);
 int net_http_read(uint32_t pid, net_job_kind_t kind, const char *host,
                   const char *path, const char *agent, char *response);
 void net_http_release(uint32_t pid);
+int net_stream_send(uint32_t pid, const char *data, unsigned bytes);
 
 uint16_t net_be16(uint16_t value);
 uint32_t net_be32(uint32_t value);

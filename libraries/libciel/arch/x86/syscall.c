@@ -190,6 +190,11 @@ int ciel_stat(const char *path, ciel_dirent_t *entry)
     return invoke(CIEL_SYS_STAT, (unsigned)path, length, (unsigned)entry);
 }
 
+int ciel_wall_time(uint64_t *unix_seconds)
+{
+    return invoke(CIEL_SYS_WALL_TIME, (unsigned)unix_seconds, 0, 0);
+}
+
 int ciel_sysinfo(ciel_system_info_t *info)
 {
     return invoke(CIEL_SYS_SYSINFO, (unsigned)info, 0, 0);

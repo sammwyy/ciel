@@ -15,6 +15,18 @@ uint32_t fs_calendar_date(unsigned year, unsigned month, unsigned day)
     return year * 10000 + month * 100 + day;
 }
 
+int fs_days_since_epoch(unsigned year, unsigned month, unsigned day)
+{
+    if (year < 1970 || !fs_calendar_date(year, month, day))
+        return -1;
+    unsigned days = day - 1;
+    for (unsigned y = 1970; y < year; y++)
+        days += 337 + month_days(y, 2);
+    for (unsigned m = 1; m < month; m++)
+        days += month_days(year, m);
+    return days;
+}
+
 uint32_t fs_date_from_days(unsigned days)
 {
     unsigned year = 1970, month = 1;

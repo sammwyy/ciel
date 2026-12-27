@@ -61,6 +61,17 @@ void sys_network(regs_t *frame)
     char host[128], path[256], agent[CIEL_HTTP_AGENT_MAX] = "";
     unsigned kind = frame->ebx;
     uintptr_t target = frame->edx;
+    if (kind == CIEL_NET_SEND) {
+        frame->eax = frame->edx && frame->edx <= CIEL_TCP_CHUNK &&
+                     copy_from_user(path, frame->ecx, frame->edx) ?
+                     process_network(frame, NET_JOB_SEND, "tcp", path, NULL) : CIEL_ERR_INVALID;
+        return;
+    }
+    if (kind == CIEL_NET_CONNECT) {
+        frame->eax = copy_string(frame->ecx, host, sizeof(host)) ?
+                     process_network(frame, NET_JOB_CONNECT, host, NULL, NULL) : CIEL_ERR_INVALID;
+        return;
+    }
     if (kind == CIEL_NET_REQUEST) {
         ciel_http_request_t request;
         if (!copy_from_user(&request, target, sizeof(request)) ||

@@ -1,9 +1,23 @@
 #include "internal.h"
+#include <arch/platform.h>
 #include <ciel/core/sysinfo.h>
 #include <ciel/device/driver.h>
 #include <ciel/mm/memory.h>
 #include <ciel/mm/heap.h>
 #include <ciel/sched/runloop.h>
+
+void sys_wall_time(regs_t *frame)
+{
+    rtc_time_t now;
+    rtc_read(&now);
+    frame->eax = CIEL_ERR_IO;
+    int days = now.valid ? fs_days_since_epoch(now.year, now.month, now.day) : -1;
+    if (days < 0)
+        return;
+    uint64_t seconds = days * 86400ULL +
+                       now.hour * 3600 + now.minute * 60 + now.second;
+    frame->eax = copy_to_user(frame->ebx, &seconds, sizeof(seconds)) ? 0 : CIEL_ERR_INVALID;
+}
 
 void sys_sysinfo(regs_t *frame)
 {

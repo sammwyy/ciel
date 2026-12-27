@@ -134,6 +134,7 @@ uint32_t fs_clock_ms(void);
 uint32_t fs_session_date(uint32_t modified_ms);
 uint32_t fs_calendar_date(unsigned year, unsigned month, unsigned day);
 uint32_t fs_date_from_days(unsigned days_since_1970);
+int fs_days_since_epoch(unsigned year, unsigned month, unsigned day);
 
 /* Lifecycle */
 void       fs_init(void);

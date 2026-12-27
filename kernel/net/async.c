@@ -24,6 +24,7 @@ typedef struct {
     char target[NET_JOB_TEXT];
     char path[NET_JOB_PATH];
     char agent[CIEL_HTTP_AGENT_MAX];
+    unsigned bytes;
 } net_job_t;
 
 static net_job_t jobs[NET_JOB_QUEUE];
@@ -120,6 +121,9 @@ static void process_job(const net_job_t *job)
             ksnprintf(text, CIEL_NET_BLOCK, "nslookup: %s: no address found\n",
                       job->target);
         }
+    } else if (job->kind == NET_JOB_SEND) {
+        result.value = net_stream_send(job->pid, job->path, job->bytes);
+        success = result.value >= 0;
     } else {
         result.value = net_http_read(job->pid, job->kind, job->target, job->path, job->agent, text);
         success = result.value >= 0;
@@ -179,9 +183,9 @@ bool net_async_init(void)
 }
 
 uint32_t net_async_submit(uint32_t pid, net_job_kind_t kind, const char *target,
-                          const char *path, const char *agent)
+                          const char *path, const char *agent, unsigned bytes)
 {
-    if (!worker || !pid || !target || !target[0]) return 0;
+    if (!worker || !pid || !target || !target[0] || bytes > NET_JOB_PATH) return 0;
     bool saved = irq_save();
     if (ring_full(job_head, job_tail)) {
         irq_restore(saved);
@@ -194,7 +198,11 @@ uint32_t net_async_submit(uint32_t pid, net_job_kind_t kind, const char *target,
     job->kind = kind;
     job->pid = pid;
     strlcpy(job->target, target, sizeof(job->target));
-    strlcpy(job->path, path && path[0] ? path : "/", sizeof(job->path));
+    if (kind == NET_JOB_SEND) {
+        job->bytes = bytes;
+        memcpy(job->path, path, bytes);
+    } else
+        strlcpy(job->path, path && path[0] ? path : "/", sizeof(job->path));
     if (agent)
         strlcpy(job->agent, agent, sizeof(job->agent));
     uint32_t id = job->id;

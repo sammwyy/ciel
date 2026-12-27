@@ -64,6 +64,7 @@ SYSCALL(NETWORK, sys_network)
 
 /* system */
 SYSCALL(SYSINFO, sys_sysinfo)
+SYSCALL(WALL_TIME, sys_wall_time)
 SYSCALL(LOADINFO, sys_loadinfo)
 
 /* settings */

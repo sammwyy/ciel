@@ -11,7 +11,7 @@
 /* One advertised receive window, independent of the document size. Only
  * the worker sends ACKs, outside net_poll (ARP can itself poll for input). */
 static struct {
-    uint32_t owner, ip, seq, ack;
+    uint32_t owner, ip, seq, ack, confirmed;
     uint64_t expires;
     uint16_t local, remote;
     bool connected, closed, failed, pending;
@@ -87,6 +87,8 @@ void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
         }
         return;
     }
+    if ((flags & TCP_FLAG_ACK) && net_be32(tcp->ack) == stream.seq)
+        stream.confirmed = stream.seq;
     if (!payload_length && !(flags & TCP_FLAG_FIN))
         return;
     stream.pending = true;
@@ -116,11 +118,41 @@ static bool send_segment(unsigned flags, const char *bytes, unsigned n)
     return true;
 }
 
-static bool begin(uint32_t pid, const char *host, const char *path, bool head, const char *agent)
+int net_stream_send(uint32_t pid, const char *data, unsigned bytes)
+{
+    if (pid != stream.owner || stream.closed || stream.failed || !bytes || bytes > CIEL_TCP_CHUNK)
+        return -1;
+    uint32_t start = stream.seq;
+    stream.confirmed = start;
+    /* One outstanding segment. Never retain a user buffer across a yield. */
+    for (unsigned attempt = 0; attempt < 4; attempt++) {
+        if (!net_send_tcp(stream.ip, stream.local, stream.remote, start, stream.ack,
+                          TCP_FLAG_ACK, data, bytes))
+            break;
+        stream.seq = start + bytes;
+        uint64_t deadline = timer_ticks() + (500u << attempt);
+        while (timer_ticks() < deadline) {
+            net_poll();
+            if (stream.failed || net_cancelled())
+                return -1;
+            if (stream.confirmed == stream.seq) {
+                stream.expires = timer_ticks() + 10000;
+                return bytes;
+            }
+            if (!net_pause())
+                return -1;
+        }
+    }
+    stream.failed = true;
+    return -1;
+}
+
+static bool begin(uint32_t pid, const char *host, const char *path, net_job_kind_t kind,
+                  const char *agent)
 {
     char name[128], request[512 + CIEL_HTTP_AGENT_MAX];
     strlcpy(name, host, sizeof(name));
-    unsigned port = 80;
+    unsigned port = kind == NET_JOB_CONNECT ? 0 : 80;
     for (char *p = name; *p; p++) {
         if (*p == ':') {
             *p++ = 0;
@@ -159,9 +191,11 @@ static bool begin(uint32_t pid, const char *host, const char *path, bool head, c
         if (stream.failed || timer_ticks() >= until || (!stream.connected && !net_pause()))
             return false;
     }
+    if (kind == NET_JOB_CONNECT)
+        return send_segment(TCP_FLAG_ACK, NULL, 0);
     int n = ksnprintf(request, sizeof(request),
                       "%s %s HTTP/1.0\r\nHost: %s\r\n%s%s%sConnection: close\r\n\r\n",
-                      head ? "HEAD" : "GET", path, host,
+                      kind == NET_JOB_HEAD ? "HEAD" : "GET", path, host,
                       *agent ? "User-Agent: " : "", agent, *agent ? "\r\n" : "");
     return n > 0 && (size_t)n < sizeof(request) && send_segment(TCP_FLAG_ACK, request, n);
 }
@@ -182,8 +216,12 @@ int net_http_read(uint32_t pid, net_job_kind_t kind, const char *host,
     } else {
         if (stream.owner && stream.owner != pid && timer_ticks() < stream.expires)
             return CIEL_ERR_BUSY;
-        if (!begin(pid, host, path, kind == NET_JOB_HEAD, agent))
+        if (!begin(pid, host, path, kind, agent))
             goto fail;
+        if (kind == NET_JOB_CONNECT) {
+            stream.expires = timer_ticks() + 10000;
+            return 0;
+        }
     }
     /* Time out only periods without progress, not the whole transfer. */
     uint64_t until = timer_ticks() + 5000;

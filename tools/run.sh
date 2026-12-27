@@ -26,14 +26,14 @@ fi
 
 USB_IMAGE="$USB_IMAGE" USB_SOURCE="$USB_SOURCE" tools/make_usb_image.sh
 
-# -rtc base=localtime makes the taskbar clock agree with the host.
+# X.509 validity intervals use the UTC hardware clock.
 args=(
     -cdrom "$ISO"
     -boot order=d
     -m "$MEM"
     -smp "${CPUS:-1}"
     -machine "pc,pcspk-audiodev=ciel-audio"
-    -rtc base=localtime
+    -rtc base=utc
     -name "Ciel"
     -audiodev "$AUDIODEV"
     -device AC97,audiodev=ciel-audio

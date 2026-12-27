@@ -71,6 +71,15 @@ int ciel_network(unsigned action, const char *host, const char *path, char respo
 {
     return invoke4(CIEL_SYS_NETWORK, action, (unsigned)host, (unsigned)path, (unsigned)response);
 }
+int ciel_tcp_connect(const char *host_port)
+{
+    return invoke(CIEL_SYS_NETWORK, CIEL_NET_CONNECT, (unsigned)host_port, 0);
+}
+int ciel_tcp_send(const void *bytes, unsigned length)
+{
+    return invoke(CIEL_SYS_NETWORK, CIEL_NET_SEND, (unsigned)bytes,
+                  length > CIEL_TCP_CHUNK ? CIEL_TCP_CHUNK : length);
+}
 int ciel_http_request(unsigned method, const char *host, const char *path, const char *agent,
                       char response[CIEL_NET_BLOCK])
 {
