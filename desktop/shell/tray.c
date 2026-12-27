@@ -2,6 +2,7 @@
 #include <ciel/audio/audio.h>
 #include <ciel/mm/memory.h>
 #include <ciel/net/net.h>
+#include <ciel/preferences.h>
 #include <ciel/lib/printf.h>
 
 #define CLOCK_WIDTH     56
@@ -104,6 +105,7 @@ void shell_handle_tray_click(const mouse_event_t *ev, tray_item_t item)
         audio_set_volume((uint8_t)volume);
         if (audio_is_muted() && ev->wheel > 0)
             audio_set_muted(false);
+        preferences_audio_changed();
         shell_volume_tooltip();
         shell_damage.taskbar = true;
         return;
@@ -119,9 +121,10 @@ void shell_handle_tray_click(const mouse_event_t *ev, tray_item_t item)
         shell_launch_settings("network");
         break;
     case TRAY_VOLUME:
-        if (audio_available())
+        if (audio_available()) {
             audio_set_muted(!audio_is_muted());
-        else
+            preferences_audio_changed();
+        } else
             desktop_notify("No sound device found");
         break;
     case TRAY_MEMORY:

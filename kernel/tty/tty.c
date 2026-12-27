@@ -4,9 +4,9 @@
 #include <ciel/tty/console.h>
 #include <ciel/device/input.h>
 #include <ciel/mm/memory.h>
+#include <ciel/preferences.h>
 #include <ciel/proc/process.h>
 #include <ciel/audio/speaker.h>
-#include <ciel/fs/storage.h>
 #include <ciel/lib/string.h>
 #include <ciel/tty/tty.h>
 
@@ -21,7 +21,7 @@ void tty_test_hook(void (*hook)(unsigned))
 
 static int power(unsigned op)
 {
-    if (storage_sync_all())
+    if (session_sync())
         return -1;
     if (op == CIEL_SYS_REBOOT)
         arch_reboot();
@@ -42,7 +42,7 @@ int tty_action(unsigned op, unsigned value)
     if (op == CIEL_SYS_SHUTDOWN || op == CIEL_SYS_REBOOT)
         return power(op);
     if (op == CIEL_SYS_DESKTOP && shell == (int)process_current_pid() && graphical &&
-        !storage_sync_all()) {
+        !session_sync()) {
         transition = true;
         return 0;
     }

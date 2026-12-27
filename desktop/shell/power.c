@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/fs/storage.h>
+#include <ciel/preferences.h>
 
 static bool active, logout, leaving;
 static int selected;
@@ -39,7 +39,7 @@ static void choose(int i)
         active = false;
     else if (!logout)
         desktop_shutdown(i == 2);
-    else if (storage_sync_all()) {
+    else if (session_sync()) {
         active = false;
         desktop_notify("Could not sync storage. Still logged in.");
     } else

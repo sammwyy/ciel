@@ -1,0 +1,238 @@
+#include <arch/platform.h>
+#include <ciel/audio/audio.h>
+#include <ciel/device/input.h>
+#include <ciel/fs/catalog.h>
+#include <ciel/fs/path.h>
+#include <ciel/fs/storage.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
+#include <ciel/preferences.h>
+#include <ciel/user_window.h>
+#include <ciel/window_manager.h>
+
+/* Only explicit choices are recorded. In particular a boot-time fallback
+ * must not replace the user's preferred mode on a different adapter. */
+static const struct {
+    const char *name;
+    unsigned min, max;
+} keys[PREF_COUNT] = {
+    [PREF_THEME] = {"theme", 0, CIEL_THEME_COUNT - 1},
+    [PREF_BACKGROUND] = {"background", 0, CIEL_WALLPAPER_GRADIENT},
+    [PREF_KEYBOARD] = {"keyboard", KEYBOARD_LAYOUT_US, KEYBOARD_LAYOUT_ES},
+    [PREF_MOUSE] = {"mouse", 1, 4},
+    [PREF_VOLUME] = {"volume", 0, 100},
+    [PREF_MUTED] = {"muted", 0, 1},
+    [PREF_WIDTH] = {"width", 640, 4096},
+    [PREF_HEIGHT] = {"height", 480, 4096},
+    [PREF_DEPTH] = {"depth", 16, 32},
+};
+
+typedef struct {
+    unsigned present;
+    uint16_t value[PREF_COUNT];
+} preferences_t;
+
+static preferences_t pending;
+static uint64_t audio_due;
+static ciel_display_mode_t boot_mode, preferred;
+static unsigned initial_mouse, initial_volume;
+static bool initial_mute;
+
+static void put(preferences_t *p, unsigned key, unsigned value)
+{
+    p->present |= 1u << key;
+    p->value[key] = value;
+}
+
+static void parse_line(preferences_t *p, char *line)
+{
+    char *digits = strchr(line, '=');
+    if (!digits || !digits[1])
+        return;
+    *digits++ = 0;
+    unsigned n = 0;
+    for (; *digits; digits++) {
+        if (*digits < '0' || *digits > '9')
+            return;
+        n = n * 10 + (*digits - '0');
+        if (n > 4096)
+            return;
+    }
+    for (unsigned i = 0; i < PREF_COUNT; i++)
+        if (!strcmp(line, keys[i].name) && n >= keys[i].min && n <= keys[i].max) {
+            put(p, i, n);
+            return;
+        }
+}
+
+static fs_result_t read_profile(fs_node_t *node, preferences_t *p)
+{
+    char text[256];
+    if (node->type != FS_FILE || node->vnode.multiple_links || node->size >= sizeof(text))
+        return FS_ERR_FORMAT;
+    size_t n = node->size;
+    if (n && !fs_read_at(node, 0, text, n))
+        return FS_ERR_IO;
+    text[n] = 0;
+    if (strlen(text) != n)
+        return FS_ERR_FORMAT;
+    char *line = text;
+    while (*line) {
+        char *end = strchr(line, '\n');
+        if (end)
+            *end++ = 0;
+        size_t len = strlen(line);
+        if (len && line[len - 1] == '\r')
+            line[len - 1] = 0;
+        parse_line(p, line);
+        if (!end)
+            break;
+        line = end;
+    }
+    return FS_OK;
+}
+
+/* Merge just the changed keys with the current file. The home is projected
+ * by the VFS after login, so RAMFS and disk profiles follow the same path. */
+static fs_result_t profile(preferences_t *p, bool save)
+{
+    char path[FS_PATH_MAX], text[256];
+    const char *config = known_path(CIEL_PATH_USER_CONFIG);
+    path_join(config, "desktop.conf", path, sizeof(path));
+    fs_node_t *node;
+    fs_result_t result = fs_resolve(fs_root(), path, &node);
+    file_t *expected = NULL;
+    if (!result) {
+        result = read_profile(node, p);
+        if (result || !save)
+            return result;
+        unsigned changes = pending.present;
+        for (unsigned i = 0; i < PREF_COUNT; i++)
+            if ((p->present & (1u << i)) && pending.value[i] == p->value[i])
+                changes &= ~(1u << i);
+        if (!changes)
+            return FS_OK;
+        if ((result = file_open(node, 0, &expected)))
+            return result;
+    } else if (result != FS_ERR_NOENT)
+        return result;
+    else if (save && (result = fs_mkdir_p(fs_root(), config, &node)))
+        return result;
+    if (!save)
+        return FS_OK;
+
+    size_t used = 0;
+    for (unsigned i = 0; i < PREF_COUNT; i++) {
+        if (pending.present & (1u << i))
+            put(p, i, pending.value[i]);
+        if (!(p->present & (1u << i)))
+            continue;
+        int n = ksnprintf(text + used, sizeof(text) - used, "%s=%u\n", keys[i].name, p->value[i]);
+        if (n < 0 || (size_t)n >= sizeof(text) - used) {
+            file_close(expected);
+            return FS_ERR_NOSPACE;
+        }
+        used += n;
+    }
+    result = fs_replace(path, expected, text, used);
+    file_close(expected);
+    return result;
+}
+
+static fs_result_t flush(void)
+{
+    if (!pending.present)
+        return FS_OK;
+    preferences_t p = {0};
+    fs_result_t r = profile(&p, true);
+    pending.present = 0;
+    audio_due = 0;
+    if (r) {
+        klog("[prefs] save failed: %s\n", fs_strerror(r));
+        if (desktop_available())
+            desktop_notify("Settings applied but not saved");
+    }
+    return r;
+}
+
+void preferences_set(enum preference key, unsigned value)
+{
+    put(&pending, key, value);
+    flush();
+}
+
+void preferences_save_display(void)
+{
+    const fb_info_t *fb = gfx_info();
+    put(&pending, PREF_WIDTH, fb->width);
+    put(&pending, PREF_HEIGHT, fb->height);
+    put(&pending, PREF_DEPTH, fb->bpp);
+    flush();
+}
+
+void preferences_audio_changed(void)
+{
+    /* Coalesce slider motion and wheel events, not individual PCM writes. */
+    put(&pending, PREF_VOLUME, audio_get_volume());
+    put(&pending, PREF_MUTED, audio_is_muted());
+    audio_due = timer_ticks() + 500;
+    if (!desktop_available())
+        flush();
+}
+
+void preferences_poll(uint64_t now)
+{
+    if (audio_due && now >= audio_due)
+        flush();
+}
+
+fs_result_t session_sync(void)
+{
+    fs_result_t saved = flush();
+    fs_result_t synced = storage_sync_all();
+    return synced ? synced : saved;
+}
+
+void preferences_load(void)
+{
+    initial_mouse = mouse_speed();
+    initial_volume = audio_get_volume();
+    initial_mute = audio_is_muted();
+    preferences_t p = {0};
+    fs_result_t r = profile(&p, false);
+    if (r)
+        klog("[prefs] using defaults: %s\n", fs_strerror(r));
+    desktop_colors = &desktop_palettes[p.value[PREF_THEME]];
+    desktop_set_wallpaper(p.value[PREF_BACKGROUND]);
+    if (p.present & (1u << PREF_KEYBOARD))
+        keyboard_set_layout(p.value[PREF_KEYBOARD]);
+    if (p.present & (1u << PREF_MOUSE))
+        mouse_set_speed(p.value[PREF_MOUSE]);
+    if (p.present & (1u << PREF_VOLUME))
+        audio_set_volume(p.value[PREF_VOLUME]);
+    if (p.present & (1u << PREF_MUTED))
+        audio_set_muted(p.value[PREF_MUTED]);
+    preferred = (ciel_display_mode_t){p.value[PREF_WIDTH], p.value[PREF_HEIGHT], p.value[PREF_DEPTH], 0};
+}
+
+void preferences_display(void)
+{
+    const fb_info_t *fb = gfx_info();
+    if (!boot_mode.width)
+        boot_mode = (ciel_display_mode_t){fb->width, fb->height, fb->bpp, 0};
+    if (preferred.width && !gfx_resize(preferred))
+        klog("[prefs] saved display mode unavailable\n");
+}
+
+void preferences_logout(void)
+{
+    pending.present = 0;
+    audio_due = 0;
+    desktop_colors = &desktop_palettes[CIEL_THEME_SKY];
+    keyboard_set_layout(KEYBOARD_LAYOUT_US);
+    mouse_set_speed(initial_mouse);
+    audio_set_volume(initial_volume);
+    audio_set_muted(initial_mute);
+    if (!gfx_resize(boot_mode))
+        klog("[prefs] could not restore boot display mode\n");
+}

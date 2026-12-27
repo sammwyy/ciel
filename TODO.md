@@ -666,7 +666,9 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
       and timers per handle, and let dialogs close independently while
       preserving existing one-window clients.
 - [ ] Share typed clipboard offers and drag-and-drop across applications.
-- [ ] Add proportional fonts, scaling and persistent per-user themes.
+- [x] Save themes, wallpaper, screen mode, audio and input preferences in
+      each user's home, including Live RAMFS across sign-outs.
+- [ ] Add proportional fonts and scaling.
 - [ ] `desktop/` builds to a standalone system binary.
 - [ ] Define the client protocol: connect, create/destroy window, attach
       shared-memory buffer, damage, title, input and focus events, close

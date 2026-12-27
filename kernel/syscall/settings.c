@@ -5,6 +5,7 @@
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/memory_policy.h>
 #include <ciel/mm/memory.h>
+#include <ciel/preferences.h>
 #include <ciel/window_manager.h>
 #include <ciel/user_window.h>
 #include <uapi/ciel/settings.h>
@@ -40,6 +41,7 @@ void sys_ioctl(regs_t *frame)
         if (frame->edx < 1 || frame->edx > 4)
             break;
         mouse_set_speed(frame->edx);
+        preferences_set(PREF_MOUSE, frame->edx);
         frame->eax = 0;
         return;
     case CIEL_IOCTL_KBD_GET_LAYOUT:
@@ -49,6 +51,7 @@ void sys_ioctl(regs_t *frame)
         if (frame->edx > CIEL_KBD_ES)
             break;
         keyboard_set_layout(frame->edx == CIEL_KBD_US ? KEYBOARD_LAYOUT_US : KEYBOARD_LAYOUT_ES);
+        preferences_set(PREF_KEYBOARD, frame->edx);
         frame->eax = 0;
         return;
     case CIEL_IOCTL_AUDIO_GET: {
@@ -65,6 +68,7 @@ void sys_ioctl(regs_t *frame)
             break;
         audio_set_volume((uint8_t)settings.volume);
         audio_set_muted(settings.muted != 0);
+        preferences_audio_changed();
         frame->eax = 0;
         return;
     }
@@ -80,8 +84,17 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_THEME_GET:
         frame->eax = desktop_theme_id();
         return;
+    case CIEL_IOCTL_PROFILE_PERSISTENT: {
+        fs_node_t *home;
+        if (fs_resolve(fs_root(), known_path(CIEL_PATH_HOME), &home))
+            break;
+        frame->eax = home->vnode.mount != NULL;
+        return;
+    }
     case CIEL_IOCTL_THEME_SET:
         frame->eax = desktop_set_theme(process_current_pid(), frame->edx);
+        if (!frame->eax)
+            preferences_set(PREF_THEME, frame->edx);
         return;
     case CIEL_IOCTL_THEME_PREVIEW: {
         ciel_theme_preview_t sample;
@@ -98,17 +111,8 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_WALLPAPER:
         if (frame->edx > CIEL_WALLPAPER_GRADIENT)
             break;
-        if (frame->edx == CIEL_WALLPAPER_SOLID)
-            desktop_set_wallpaper(DESKTOP_WALLPAPER_SOLID,
-                                  RGB(0x24, 0x35, 0x52),
-                                  RGB(0x24, 0x35, 0x52));
-        else if (frame->edx == CIEL_WALLPAPER_GRADIENT)
-            desktop_set_wallpaper(DESKTOP_WALLPAPER_GRADIENT,
-                                  RGB(0x48, 0x2f, 0x70),
-                                  RGB(0x16, 0x1b, 0x30));
-        else
-            desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT,
-                                  COLOR_DESKTOP_TOP, COLOR_DESKTOP_BOTTOM);
+        desktop_set_wallpaper(frame->edx);
+        preferences_set(PREF_BACKGROUND, frame->edx);
         frame->eax = 0;
         return;
     case CIEL_IOCTL_REQUEST_FRAME:
@@ -148,6 +152,7 @@ void sys_ioctl(regs_t *frame)
             break;
         mouse_set_bounds(gfx_width(), gfx_height());
         wm_display_changed();
+        preferences_save_display();
         frame->eax = 0;
         return;
     }

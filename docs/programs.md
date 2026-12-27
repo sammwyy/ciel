@@ -833,6 +833,14 @@ number of changes. Only the system Settings bundle can select a preset.
 For previews, set `ciel_theme_preview_t.preset` and pass the structure by
 address to `CIEL_IOCTL_THEME_PREVIEW` on fd 0. The returned `colors` can be
 used on a local canvas without changing the session or waking other windows.
+
+`ciel_ioctl(0, CIEL_IOCTL_PROFILE_PERSISTENT, 0)` reports the backing of
+the signed-in home: 1 for disk, 0 for RAMFS, negative on error. Do not
+infer this from a demo login: it can also have a disk profile. Successful
+display, input, wallpaper and theme changes are recorded per user. Master
+volume and mute changes are grouped for 500 ms; `ciel_sync()` also flushes
+pending changes. Use the preview API for temporary colors.
+
 For resizable panes keep a zero-initialized `ciel_split_t` per divider.
 Pass mouse, blur, key and resize events to `ciel_split_event` before pane
 input. Use `ciel_split_extent` for both layout and hit tests, and draw

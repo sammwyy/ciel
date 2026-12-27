@@ -58,11 +58,27 @@ In Terminal, run `settings` by itself or with a section name:
 `hardware`, `drives`, `network`, `users`, `datetime`, or `about`.
 For example, `settings network` opens just the Network window.
 
-**Settings > Appearance > Theme** changes colors for this session. Use
+**Settings > Appearance > Theme** changes your desktop colors. Use
 Ctrl+Tab to cycle display tabs, then 1, 2 or 3 to preview Sky, Pine or Sand.
 Apply updates the taskbar, Start menu, window frames, graphical Terminal,
 dialogs and open system-themed applications. The wallpaper, icon artwork
-and text-mode console are independent. Signing out restores Sky.
+and text-mode console are independent. Previewing a color and pressing
+Esc leaves your saved choice unchanged.
+
+**Apply** and **OK** save your theme, background, display mode, keyboard
+layout, mouse speed and sound settings in your own `~/.config/desktop.conf`.
+The tray and Music Player share the same master volume and mute settings.
+The login screen uses the default palette; your settings return after login.
+With the standard Live ISO (`make run DATA=ram`), signing out keeps your
+choices in RAM, but rebooting clears them. With a persistent EXT2 profile,
+the same file survives reboots. The network configuration is separate.
+
+To customize the file directly, use one decimal `key=value` per line
+(up to 255 bytes total) and sign in again. Settings manages this file and
+rewrites recognized values when saving. `theme` is 0/1/2 for Sky/Pine/Sand,
+`background` is 0/1/2 for Default/Solid/Gradient, `keyboard` is 0/1 for
+US/ES, `mouse` is 1 through 4, `volume` is 0 through 100 and `muted` is
+0 or 1. Set `width`, `height` and `depth` together for a display preference.
 
 Open **Settings > Display > Screen** or press **Ctrl+R** in Settings.
 The **Current** line shows the active mode. Choose a resolution, then a
@@ -72,7 +88,9 @@ and closes; **Reset** restores the current screen selection without closing.
 Use the arrow keys and Enter to choose, Tab to
 move between controls, and Esc to close an open list. A read-only value
 means the driver has no alternative for that setting. **Automatic** refresh
-means the adapter controls the timing. Rebooting selects a mode again.
+means the adapter controls the timing. If your saved mode is unavailable
+on the current adapter or there is not enough memory, Ciel keeps the boot
+mode without overwriting your preference.
 
 | Key | Action |
 |-----|--------|

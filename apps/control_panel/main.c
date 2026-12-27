@@ -9,6 +9,7 @@ static enum section current;
 static const char *heading, *symbol;
 static int value, saved;
 static int palette, saved_palette;
+static int persistent;
 static ciel_theme_preview_t sample;
 static ciel_audio_settings_t original_audio;
 static ciel_system_info_t system_info;
@@ -578,12 +579,13 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             ciel_canvas_text(c, x, h - 181, w - 44, "Desktop and application colors", t->foreground);
             for (int i = 0; i < CIEL_THEME_COUNT; i++)
                 ciel_canvas_button(c, x + i * 100, h - 150, 94, 28, names[i], palette == i);
-            ciel_canvas_text(c, x, h - 105, w - 44, "1-3: select a theme for this session", t->muted);
+            ciel_canvas_text(c, x, h - 105, w - 44, "1-3: preview a theme", t->muted);
         } else {
             static const char *const names[] = {"Default", "Solid", "Gradient"};
             ciel_canvas_text(c, x, h - 181, w - 44, "Desktop background", t->foreground);
             for (int i = 0; i < 3; i++)
                 ciel_canvas_button(c, x + i * 100, h - 150, 94, 28, names[i], value == i);
+            ciel_canvas_text(c, x, h - 105, w - 44, "1-3: select a background", t->muted);
         }
     } else if (current == NETWORK)
         paint_network(c, x, w, h);
@@ -648,6 +650,10 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     }
     if (*message)
         ciel_canvas_text(c, x, h - 66, w - 44, message, t->muted);
+    else if ((screen() && page) || current == MOUSE || current == KEYBOARD || current == SOUNDS)
+        ciel_canvas_text(c, x, h - 66, w - 44, persistent < 0 ? "Profile unavailable" :
+                         persistent ? "Apply saves to your disk profile" :
+                                      "Apply saves in RAM until power off", t->muted);
     if (choosing)
         ciel_chooser_paint(&chooser, v, c);
 }
@@ -775,6 +781,8 @@ static bool handle(ciel_gui_event_t e)
             return editable() && !apply();
         else if (screen() && page == 2 && e.ch >= '1' && e.ch <= '3')
             select_palette(e.ch - '1');
+        else if (screen() && page == 1 && e.ch >= '1' && e.ch <= '3')
+            value = e.ch - '1';
         else if (current == USERS && *tip_path) {
             if (e.code == CIEL_KEY_TAB)
                 page = !page;
@@ -797,6 +805,7 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     current = section;
     heading = title;
     symbol = icon;
+    persistent = ciel_ioctl(0, CIEL_IOCTL_PROFILE_PERSISTENT, 0);
     int w = 368, h = 286;
     if (screen()) {
         h = ciel_widget_roomy() ? 438 : 394;

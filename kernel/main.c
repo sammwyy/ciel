@@ -28,6 +28,7 @@
 #include <ciel/core/module.h>
 #include <ciel/mm/memory.h>
 #include <ciel/net/net.h>
+#include <ciel/preferences.h>
 #include <ciel/proc/process.h>
 #include <ciel/boot_info.h>
 #include <ciel/lib/printf.h>
@@ -188,6 +189,7 @@ static void start_session(bool relogin)
         kernel_loop_run(tty_step, NULL);
         panic("locked recovery exited");
     }
+    preferences_load();
 }
 
 void kmain(uint32_t magic, uint32_t info_addr)
@@ -420,6 +422,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
              (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
         kernel_loop_run(desktop_step, NULL);
         process_end_session();
+        preferences_logout();
         klog("[desk] session ended\n");
         start_session(true);
     }

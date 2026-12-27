@@ -4,8 +4,8 @@
 #include <ciel/desktop.h>
 #include <ciel/desktop_shell.h>
 #include <ciel/device/input.h>
-#include <ciel/fs/storage.h>
 #include <ciel/mm/memory.h>
+#include <ciel/preferences.h>
 #include <ciel/user_window.h>
 #include <ciel/window_manager.h>
 
@@ -29,6 +29,7 @@ static uint64_t advance(uint64_t deadline, uint64_t now)
 
 void desktop_start(void)
 {
+    preferences_display();
     frame_stats = (ciel_frame_stats_t){.write_combining = gfx_uses_wc()};
     wm_init();
     desktop_user_window_init();
@@ -53,7 +54,6 @@ bool desktop_step(void *context)
     bool moved;
     bool dirty = shell_poll_desktop(&moved);
     if (shell_logout_requested()) {
-        desktop_colors = &desktop_palettes[CIEL_THEME_SKY];
         icon_cache_clear();
         return true;
     }
@@ -62,6 +62,7 @@ bool desktop_step(void *context)
     pending_paint |= dirty;
     pending_move |= moved;
     uint64_t now = timer_ticks();
+    preferences_poll(now);
     if (now < next_frame)
         return false;
     if (pending_move && wm_pointer_captured()) {
@@ -91,7 +92,7 @@ bool desktop_step(void *context)
 
 NORETURN void desktop_shutdown(bool reboot)
 {
-    bool failed = storage_sync_all() != FS_OK;
+    bool failed = session_sync() != FS_OK;
     const char *message = failed ? "Disk sync failed. Check the volume before reuse." :
                           reboot ? "Restarting Ciel..."
                                  : "It is safe to turn off your computer.";

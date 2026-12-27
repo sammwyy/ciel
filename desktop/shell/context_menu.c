@@ -1,6 +1,7 @@
 #include "internal.h"
 #include <ciel/audio/audio.h>
 #include <ciel/lib/printf.h>
+#include <ciel/preferences.h>
 
 #define POPUP_MAX_ITEMS 12
 #define POPUP_ITEM_H    22
@@ -208,6 +209,7 @@ static void run_action(action_t action, const char *arg, window_t *win)
         break;
     case ACT_TOGGLE_MUTE:
         audio_set_muted(!audio_is_muted());
+        preferences_audio_changed();
         break;
     case ACT_RESTART:
         desktop_shutdown(true);

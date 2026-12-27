@@ -289,9 +289,14 @@ void shell_draw_wallpaper(void)
     shell_draw_desktop_icons();
 }
 
-void desktop_set_wallpaper(desktop_wallpaper_mode_t mode, color_t top,
-                           color_t bottom)
+void desktop_set_wallpaper(desktop_wallpaper_mode_t mode)
 {
+    if (mode == wallpaper_mode)
+        return;
+    color_t top = mode == DESKTOP_WALLPAPER_SOLID ? 0x243552 :
+                  mode == DESKTOP_WALLPAPER_GRADIENT ? 0x482f70 : COLOR_DESKTOP_TOP;
+    color_t bottom = mode == DESKTOP_WALLPAPER_SOLID ? top :
+                     mode == DESKTOP_WALLPAPER_GRADIENT ? 0x161b30 : COLOR_DESKTOP_BOTTOM;
     wallpaper_mode = mode;
     wallpaper_top = top;
     wallpaper_bottom = bottom;

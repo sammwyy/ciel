@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/fs/storage.h>
+#include <ciel/preferences.h>
 
 static int location(const regs_t *frame)
 {
@@ -173,7 +174,7 @@ void sys_open(regs_t *frame)
 
 void sys_sync(regs_t *frame)
 {
-    frame->eax = fs_public_error(storage_sync_all());
+    frame->eax = fs_public_error(session_sync());
 }
 
 void sys_close(regs_t *frame)

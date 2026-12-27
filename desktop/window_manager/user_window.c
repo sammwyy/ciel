@@ -359,7 +359,6 @@ rect_t wm_solid_content(window_t *win)
 
 void desktop_user_window_init(void)
 {
-    desktop_colors = &desktop_palettes[CIEL_THEME_SKY];
     available = true;
 }
 

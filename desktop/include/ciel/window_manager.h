@@ -177,8 +177,7 @@ typedef enum {
     DESKTOP_WALLPAPER_GRADIENT,
 } desktop_wallpaper_mode_t;
 
-void desktop_set_wallpaper(desktop_wallpaper_mode_t mode, color_t top,
-                           color_t bottom);
+void desktop_set_wallpaper(desktop_wallpaper_mode_t mode);
 desktop_wallpaper_mode_t desktop_wallpaper_mode(void);
 
 /* Used by applications to raise a transient message on the desktop. */
