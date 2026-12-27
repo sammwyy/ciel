@@ -143,11 +143,24 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
         player.folder = player.current >= 0 ? player.tracks[player.current].folder : 0;
         category(FOLDERS);
         break;
-    case ADD:
-        player.mode = PATH;
-        player.path[0] = 0;
+    case ADD: {
+        char dir[CIEL_PATH_MAX];
+        const char *filter = "mp3,flac,ogg,wav";
+        if (player.picker.directory[0])
+            ciel_strlcpy(dir, player.picker.directory, sizeof(dir));
+        else if (ciel_path(CIEL_PATH_MUSIC, NULL, dir, sizeof(dir)))
+            dir[0] = 0;
+        if (!ciel_file_begin(&player.picker, CIEL_FILE_MULTI, dir, filter, NULL) ||
+            !ciel_file_begin(&player.picker, CIEL_FILE_MULTI, "/", filter, NULL))
+            player.mode = PICK;
+        else
+            player.notice = "Cannot browse folders";
         break;
-    case SEARCH: player.mode = FIND; break;
+    }
+    case SEARCH:
+        player.mode = FIND;
+        ciel_input_begin(&player.search, player.query, true);
+        break;
     case FAVORITE:
         if (t)
             t->favorite = !t->favorite;
@@ -165,38 +178,33 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
     reveal();
 }
 
-static void edit(const ciel_gui_event_t *e)
+static void pick(const ciel_gui_event_t *e)
 {
-    bool search = player.mode == FIND;
-    char *text = search ? player.query : player.path;
-    size_t length = strlen(text);
-    if (e->code == CIEL_KEY_ESCAPE) {
-        player.mode = BROWSE;
-        text[0] = 0;
-    } else if (e->code == CIEL_KEY_ENTER) {
-        player.mode = BROWSE;
-        if (!search) {
-            char path[CIEL_PATH_MAX];
-            int i = *text && !ciel_path(CIEL_PATH_CWD, text, path, sizeof(path)) ?
-                    add_path(path, true) : -1;
-            if (i < 0)
-                player.notice = "No tracks added";
-            else {
-                player.selected = i;
-                category(ALL);
-            }
-        }
-    } else if (e->code == CIEL_KEY_BACKSPACE && length)
-        text[length - 1] = 0;
-    else if ((e->mods & CIEL_MOD_CTRL) && (e->ch == 'a' || e->ch == 'A'))
-        text[0] = 0;
-    else if (e->ch >= 32 && e->ch < 127 && length + 1 < (search ? sizeof(player.query) : sizeof(player.path))) {
-        text[length] = e->ch;
-        text[length + 1] = 0;
-    }
-    if (search)
-        rebuild();
+    int result = ciel_file_event(&player.picker, &ui, e);
+    if (result == CIEL_DIALOG_WAIT)
+        return;
+    player.mode = BROWSE;
     ui.dirty = true;
+    if (result != CIEL_DIALOG_ACCEPT)
+        return;
+    int first = -1;
+    for (unsigned n = 0; n < player.picker.picked; n++) {
+        char path[CIEL_PATH_MAX];
+        int i = ciel_file_result(&player.picker, n, path, sizeof(path)) ? -1 : add_path(path, false);
+        if (i < 0)
+            player.notice = "Some files could not be added";
+        else if (first < 0)
+            first = i;
+    }
+    if (first < 0)
+        player.notice = "No supported tracks found or library full";
+    else {
+        const char *notice = player.notice;
+        start_track(first);
+        player.notice = notice;
+        category(ALL);
+        send_samples();
+    }
 }
 
 static void key(const ciel_gui_event_t *e)
@@ -210,9 +218,16 @@ static void key(const ciel_gui_event_t *e)
         ui.dirty = true;
     } else if ((e->mods & CIEL_MOD_CTRL) && ch == 'm')
         action(&ui, SWITCH, NULL);
-    else if (player.mode != BROWSE)
-        edit(e);
-    else if (e->code == CIEL_KEY_ESCAPE) {
+    else if (player.mode == FIND) {
+        if (e->code == CIEL_KEY_ESCAPE || e->code == CIEL_KEY_ENTER) {
+            player.mode = BROWSE;
+            if (e->code == CIEL_KEY_ESCAPE)
+                player.query[0] = 0;
+        } else
+            ciel_input_event(&player.search, search_box(ui.width), player.query, sizeof(player.query), e);
+        rebuild();
+        ui.dirty = true;
+    } else if (e->code == CIEL_KEY_ESCAPE) {
         if (*player.query && !player.mini) {
             player.query[0] = 0;
             rebuild();
@@ -262,6 +277,11 @@ static void key(const ciel_gui_event_t *e)
 static void mouse(const ciel_gui_event_t *e)
 {
     int x = e->x, y = e->y, w = ui.width, h = ui.height, side = side_width(w);
+    if (player.mode == FIND && ciel_input_event(&player.search, search_box(w),
+                                               player.query, sizeof(player.query), e)) {
+        ui.dirty = true;
+        return;
+    }
     if (e->ch && !player.mini) {
         scroll_to(player.scroll + ((int32_t)e->ch > 0 ? -3 : 3));
         ui.dirty = true;
@@ -284,7 +304,7 @@ static void mouse(const ciel_gui_event_t *e)
     }
     if (!(e->code & CIEL_GUI_MOUSE_LEFT))
         return;
-    if (player.mode == SHORTCUTS || player.mode == PATH) {
+    if (player.mode == SHORTCUTS) {
         player.mode = BROWSE;
         ui.dirty = true;
         return;
@@ -333,8 +353,10 @@ static void mouse(const ciel_gui_event_t *e)
             action(&ui, ADD, NULL);
         else if (x >= side + 82 && x < side + 166)
             action(&ui, REMOVE, NULL);
-        else if (x >= w - 168 && x >= side + 176)
+        else if (x >= w - 168 && x >= side + 176) {
             action(&ui, SEARCH, NULL);
+            ciel_input_event(&player.search, search_box(w), player.query, sizeof(player.query), e);
+        }
     } else if (x >= w - 17) {
         if (y < LIST_Y - 7 || y >= h - FOOT - 17)
             scroll_to(player.scroll + (y < LIST_Y - 7 ? -1 : 1));
@@ -451,6 +473,8 @@ int main(int argc, char **argv)
                 if (size.width != ui.width || size.height != ui.height)
                     ui.dirty = true;
             }
+        } else if (player.mode == PICK) {
+            pick(&e);
         } else if (!ciel_widget_event(&ui, &e)) {
             if (e.type == CIEL_GUI_KEY)
                 key(&e);

@@ -1,7 +1,7 @@
 #ifndef CIEL_AUDIO_PLAYER_H
 #define CIEL_AUDIO_PLAYER_H
 
-#include <ciel/widgets.h>
+#include <ciel/file_dialog.h>
 
 enum { MAX_TRACKS = 64, MAX_FOLDERS = 12, BAR = CIEL_MENU_HEIGHT,
        LIST_Y = BAR + 60, ROW = 21, FOOT = 60, MINI_W = 412, MINI_H = 142 };
@@ -9,7 +9,7 @@ enum { ALL, ARTISTS, ALBUMS, GENRES, QUEUE, FAVORITES, FOLDERS };
 enum { TITLE, ARTIST, ALBUM, TIME, GENRE };
 enum { PREVIOUS = 1, PLAY, STOP, NEXT, SHUFFLE, REPEAT, EQ, MUTE, SWITCH,
        ADD, REMOVE, SEARCH, FAVORITE, ENQUEUE, LIBRARY, DIRECTORY, HELP, QUIT, RESTART };
-enum { BROWSE, FIND, PATH, SHORTCUTS };
+enum { BROWSE, FIND, PICK, SHORTCUTS };
 
 typedef struct {
     char name[CIEL_NAME_MAX], title[CIEL_NAME_MAX], artist[40], album[40], genre[24];
@@ -25,7 +25,9 @@ typedef struct {
     int rows[MAX_TRACKS], shown, category, folder, sort;
     bool descending, mini, shuffle, repeat, bass, paused, finished;
     int mode;
-    char query[CIEL_NAME_MAX], path[CIEL_PATH_MAX];
+    char query[CIEL_NAME_MAX];
+    ciel_input_edit_t search;
+    ciel_file_dialog_t picker;
     unsigned rate, played_frames, total_frames;
     ciel_audio_settings_t volume;
     const char *error, *notice;
@@ -47,6 +49,7 @@ void send_samples(void);
 void toggle_pause(void);
 void skip_track(int direction, bool automatic);
 int side_width(int w);
+ciel_box_t search_box(int w);
 int column(int w, int col);
 int control_x(int w, int action);
 int sidebar_y(int index);

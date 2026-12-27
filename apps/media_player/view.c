@@ -101,6 +101,13 @@ static void sidebar(ciel_canvas_t *c, int side, int bottom)
     ciel_canvas_text(c, 11, bottom - 22, side - 20, t->artist, INK);
 }
 
+ciel_box_t search_box(int w)
+{
+    int min = side_width(w) + 176;
+    int x = w - 168 < min ? min : w - 168;
+    return (ciel_box_t){x, BAR + 6, w - x - 9, 24};
+}
+
 static void table(ciel_canvas_t *c, int w, int bottom)
 {
     int side = side_width(w), right = w - 17;
@@ -111,19 +118,13 @@ static void table(ciel_canvas_t *c, int w, int bottom)
     ciel_canvas_fill(c, side, BAR, w - side, bottom - BAR, WHITE);
     if (c->ty < LIST_Y) {
         ciel_canvas_gradient(c, side, BAR, w - side, 36, 0xeaf0f9, PALE);
-        ciel_canvas_button(c, side + 10, BAR + 6, 62, 24, "+ Add", player.mode == PATH);
+        ciel_canvas_button(c, side + 10, BAR + 6, 62, 24, "+ Add", player.mode == PICK);
         ciel_canvas_button(c, side + 82, BAR + 6, 84, 24, "- Remove", false);
-        int x = w - 168;
-        if (x < side + 176)
-            x = side + 176;
+        ciel_box_t box = search_box(w);
         bool edit = player.mode == FIND;
-        ciel_canvas_fill(c, x, BAR + 6, w - x - 9, 24, WHITE);
-        ciel_canvas_frame(c, x, BAR + 6, w - x - 9, 24, edit ? c->theme->accent : EDGE);
-        int skip = (int)strlen(player.query) - (w - x - 28) / 8;
-        const char *text = player.query + (skip > 0 && w - x >= 28 ? skip : 0);
-        ciel_canvas_text(c, x + 6, BAR + 10, w - x - 20, edit || *text ? text : "Search", INK);
-        if (edit)
-            ciel_canvas_fill(c, x + 6 + strlen(text) * 8, BAR + 10, 1, 16, INK);
+        ciel_canvas_input(c, box, player.query, &player.search, edit);
+        if (!edit && !*player.query)
+            ciel_canvas_text(c, box.x + 6, BAR + 10, box.width - 12, "Search", c->theme->muted);
         const char *labels[] = {"Title", "Artist", player.category == GENRES ? "Genre" : "Album", "Time"};
         for (int i = TITLE; i <= TIME; i++) {
             int left = column(w, i), end = i == TIME ? right : column(w, i + 1);
@@ -305,26 +306,17 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         table(c, w, h - FOOT);
     if (player.mini || c->ty + c->height > h - FOOT)
         controls(c, w, h);
-    if (player.mode != PATH && player.mode != SHORTCUTS)
+    if (player.mode == PICK)
+        ciel_file_paint(&player.picker, c);
+    if (player.mode != SHORTCUTS)
         return;
-    int width = w > 440 ? 406 : w - 20, height = player.mode == PATH ? 100 : 178;
+    int width = w > 440 ? 406 : w - 20, height = 178;
     int x = (w - width) / 2, y = (h - height) / 2;
     ciel_canvas_fill(c, x, y, width, height, PALE);
     ciel_canvas_frame(c, x, y, width, height, EDGE);
-    if (player.mode == PATH) {
-        ciel_canvas_text(c, x + 12, y + 10, width - 24, "Add an audio file or folder", INK);
-        ciel_canvas_fill(c, x + 12, y + 34, width - 24, 24, WHITE);
-        ciel_canvas_frame(c, x + 12, y + 34, width - 24, 24, EDGE);
-        int skip = (int)strlen(player.path) - (width - 40) / 8;
-        const char *s = player.path + (skip > 0 ? skip : 0);
-        ciel_canvas_text(c, x + 18, y + 38, width - 36, s, INK);
-        ciel_canvas_fill(c, x + 18 + strlen(s) * 8, y + 38, 1, 16, INK);
-        ciel_canvas_text(c, x + 12, y + 69, width - 24, "Enter: Add    Esc: Cancel", INK);
-    } else {
-        const char *lines[] = {"Music Player", "Ctrl+M   Mini player / Library", "Space    Pause / Resume",
-            "[ / ]    Previous / Next", "Arrows   Seek in WAV / select track",
-            "Ctrl+F   Search     Ctrl+O   Add", "EQ       Bass boost    Esc   Close help"};
-        for (int i = 0; i < 7; i++)
-            ciel_canvas_text(c, x + 12, y + 12 + 22 * i, width - 24, lines[i], INK);
-    }
+    const char *lines[] = {"Music Player", "Ctrl+M   Mini player / Library", "Space    Pause / Resume",
+        "[ / ]    Previous / Next", "Arrows   Seek in WAV / select track",
+        "Ctrl+F   Search     Ctrl+O   Add", "EQ       Bass boost    Esc   Close help"};
+    for (int i = 0; i < 7; i++)
+        ciel_canvas_text(c, x + 12, y + 12 + 22 * i, width - 24, lines[i], INK);
 }

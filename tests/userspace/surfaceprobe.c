@@ -1,4 +1,5 @@
 #include <ciel/api.h>
+#include <ciel/file_dialog.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
@@ -58,9 +59,48 @@ static int input(void)
     return !strcmp(text, "aefbc!");
 }
 
+static int file_dialog(void)
+{
+    static ciel_file_dialog_t d;
+    ciel_gui_event_t enter = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_ENTER};
+    ciel_gui_event_t space = {.type = CIEL_GUI_KEY, .ch = ' '};
+    ciel_gui_event_t down = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_DOWN};
+    char a[CIEL_PATH_MAX], b[CIEL_PATH_MAX];
+    if (ciel_file_begin(&d, CIEL_FILE_OPEN, "/apps/image_viewer.app/assets", "bmp", NULL) ||
+        ciel_file_event(&d, &ui, &enter) != CIEL_DIALOG_ACCEPT || d.picked != 1 ||
+        ciel_file_result(&d, 0, a, sizeof(a)) || strcmp(a, "/apps/image_viewer.app/assets/demo.bmp"))
+        return 0;
+    ciel_gui_event_t folder = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_ENTER, .mods = CIEL_MOD_CTRL};
+    if (ciel_file_begin(&d, CIEL_FILE_FOLDER, "/tests", NULL, NULL) ||
+        ciel_file_event(&d, &ui, &folder) != CIEL_DIALOG_ACCEPT ||
+        ciel_file_result(&d, 0, a, sizeof(a)) || strcmp(a, "/tests"))
+        return 0;
+    if (ciel_file_begin(&d, CIEL_FILE_MULTI, "/tests", "MP3,flac", NULL))
+        return 0;
+    for (unsigned i = 0; i < d.count; i++) {
+        if (d.entries[i].type == CIEL_DIRENT_FILE)
+            ciel_file_event(&d, &ui, &space);
+        if (i + 1 < d.count)
+            ciel_file_event(&d, &ui, &down);
+    }
+    if (ciel_file_event(&d, &ui, &enter) != CIEL_DIALOG_ACCEPT || d.picked != 2 ||
+        ciel_file_result(&d, 0, a, sizeof(a)) || ciel_file_result(&d, 1, b, sizeof(b)) ||
+        !strcmp(a, b) || ciel_file_result(&d, 2, b, sizeof(b)) == 0)
+        return 0;
+    if (ciel_file_begin(&d, CIEL_FILE_SAVE, "/tmp", "txt", "a/b.txt") ||
+        ciel_file_event(&d, &ui, &enter) != CIEL_DIALOG_WAIT)
+        return 0;
+    if (ciel_file_begin(&d, CIEL_FILE_SAVE, "/", NULL, "tests") ||
+        ciel_file_event(&d, &ui, &enter) != CIEL_DIALOG_WAIT)
+        return 0;
+    return !ciel_file_begin(&d, CIEL_FILE_SAVE, "/tmp", "txt", "doc.txt") &&
+           ciel_file_event(&d, &ui, &enter) == CIEL_DIALOG_ACCEPT &&
+           !ciel_file_result(&d, 0, a, sizeof(a)) && !strcmp(a, "/tmp/doc.txt");
+}
+
 static int controls(void)
 {
-    if (!input())
+    if (!input() || !file_dialog())
         return 0;
     ciel_box_t thumb = ciel_slider_thumb(10, 30, 210, 2000000000u, 4000000000u, 10);
     if (thumb.x != 110 || thumb.y != 23 || thumb.width != 10 ||

@@ -2,7 +2,7 @@
 UI_LIBS := $(USER_LIB)/libui.a $(USER_LIB)/libgfx.a
 STATIC_LIBS := $(USER_LIB)/libciel.a $(USER_LIB)/libc.a
 $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libui/chooser.o \
-                     $(USER_OBJ)/libraries/libui/input.o \
+                     $(USER_OBJ)/libraries/libui/input.o $(USER_OBJ)/libraries/libui/file_dialog.o \
                      $(USER_OBJ)/libraries/libui/widgets.o $(USER_OBJ)/libraries/libui/menu.o \
                      $(USER_OBJ)/libraries/libui/controls.o $(USER_OBJ)/libraries/libui/display.o \
                      $(USER_OBJ)/libraries/libui/views.o $(USER_OBJ)/libraries/libui/choices.o
