@@ -65,6 +65,7 @@ typedef struct {
     bool (*set_mode)(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pitch);
     void (*disable)(void);
     void (*update)(const rect_t *areas, size_t count);
+    void (*stop_updates)(void);
     /* Optional synchronous scanout operations. NULL source means fill. */
     bool (*accel)(rect_t dst, const rect_t *src, color_t color);
     bool (*adopt)(const boot_framebuffer_t *mode);

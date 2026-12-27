@@ -12,6 +12,7 @@
 
 #include "bochs_dispi.h"
 #include "virtio_gpu.h"
+#include "vbva.h"
 #include <ciel/device/driver.h>
 #include <ciel/gfx/graphics.h>
 #include <arch/io.h>
@@ -31,6 +32,7 @@ static uint16_t dispi_read(uint16_t index)
 }
 
 static uint32_t vram_bytes;
+static uintptr_t vbox_base;
 static display_driver_t driver;
 
 static bool bochs_dispi_probe(uintptr_t *address)
@@ -69,6 +71,12 @@ static bool bochs_dispi_probe(uintptr_t *address)
     }
 
     *address = lfb;
+    if (dev.vendor_id == 0x80ee) {
+        dispi_write(VBE_DISPI_INDEX_ID, 0xbe01);
+        if (dispi_read(VBE_DISPI_INDEX_ID) == 0xbe01)
+            vbox_base = lfb;
+        dispi_write(VBE_DISPI_INDEX_ID, id);
+    }
     driver.scanout = virtio ? virtio_gpu_probe(&dev) : NULL;
     klog("[dispi] DISPI 0x%04x on %04x:%04x, framebuffer at 0x%08x, %u KiB VRAM\n",
          id, dev.vendor_id, dev.device_id, lfb, vram_bytes / 1024);
@@ -81,11 +89,41 @@ static bool supports(uint16_t width, uint16_t height, uint16_t bpp)
            (uint32_t)width * height <= vram_bytes / (bpp / 8);
 }
 
+static void stop_updates(void)
+{
+    vbva_stop();
+    driver.name = "DISPI";
+    driver.update = NULL;
+    driver.stop_updates = NULL;
+}
+
+static void update(const rect_t *areas, size_t count)
+{
+    if (!vbva_update(areas, count))
+        stop_updates();
+}
+
+static bool notify_mode(unsigned w, unsigned h, unsigned pitch, unsigned bpp)
+{
+    if (!vbox_base || !vbva_start(vbox_base, vram_bytes, w, h, pitch, bpp))
+        return false;
+    driver.name = "VirtualBox VBVA";
+    driver.update = update;
+    driver.stop_updates = stop_updates;
+    return true;
+}
+
+static bool adopt(const boot_framebuffer_t *mode)
+{
+    return notify_mode(mode->width, mode->height, mode->pitch, mode->bpp);
+}
+
 static bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp,
                                  unsigned *pitch)
 {
     if (!supports(width, height, bpp))
         return false;
+    vbva_stop();
     dispi_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_DISABLED);
     dispi_write(VBE_DISPI_INDEX_XRES, width);
     dispi_write(VBE_DISPI_INDEX_YRES, height);
@@ -111,11 +149,13 @@ static bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp,
     }
     klog("[dispi] mode set to %ux%ux%u linear\n", width, height, bpp);
     *pitch = width * (bpp / 8);
+    notify_mode(width, height, *pitch, bpp);
     return true;
 }
 
 static void bochs_dispi_disable(void)
 {
+    vbva_stop();
     dispi_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_DISABLED);
 }
 
@@ -124,7 +164,7 @@ static void register_dispi(void)
     driver = (display_driver_t){
         .name = "DISPI",
         .probe = bochs_dispi_probe, .supports = supports, .set_mode = bochs_dispi_set_mode,
-        .disable = bochs_dispi_disable
+        .disable = bochs_dispi_disable, .adopt = adopt
     };
     gfx_register_display(&driver);
 }

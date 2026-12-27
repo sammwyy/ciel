@@ -409,8 +409,11 @@ static void upload(rect_t r)
 
 void gfx_stop_scanout(void)
 {
+    if (adapter && adapter->stop_updates)
+        adapter->stop_updates();
     if (scanout)
         scanout->stop();
+    scanout_stats.hardware_cursor = 0;
     scanout = NULL;
 }
 
