@@ -21,6 +21,6 @@ for arg; do
 done
 if [[ $static == 1 ]]; then script=$root/sdk/linker/static-x86.ld; fi
 exec gcc "${flags[@]}" "${includes[@]}" -nostdlib -no-pie \
-    -Wl,-T,"$script",--build-id=none,--no-dynamic-linker,--hash-style=sysv,-z,now \
+    -Wl,-T,"$script",--build-id=none,--no-dynamic-linker,--hash-style=sysv,-z,now,--exclude-libs,ALL \
     -L"$build/lib" -L"$build/rootfs/system/lib" -Wl,-rpath-link,"$build/rootfs/system/lib" \
     "$build/obj/sdk/crt/x86/crt0.o" -Wl,--start-group "$@" -lciel -lc -lgcc -Wl,--end-group

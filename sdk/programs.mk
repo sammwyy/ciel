@@ -90,6 +90,9 @@ $(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libaudio.so.1 $(SHARED)/libim
     $(addprefix $(USER_OBJ)/apps/media_player/,library.o playback.o view.o)
 $(APP_ELFS): HASH_STYLE := sysv
 
+# The loader resolves imports from DSOs, never from the executable. Avoid
+# spending its bounded symbol table on archive definitions shared with DSOs.
+$(PROGRAMS): private USER_LDFLAGS += --exclude-libs ALL
 $(PROGRAMS): $(USER_SCRIPT) $(STATIC_SCRIPT) $(USER_RULES)
 	@mkdir -p $(@D)
 	$(LD) $(USER_LDFLAGS) -T $(if $(shared_inputs),$(USER_SCRIPT),$(STATIC_SCRIPT)) -o $@ \
