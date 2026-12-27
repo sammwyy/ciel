@@ -84,6 +84,8 @@ void proc_release(process_t *p)
         p->control = NULL;
     }
     kfree(p->environment);
+    kfree(p->wait_set);
+    p->wait_set = NULL;
     kfree(p->reply);
     for (size_t i = 0; i < ARRAY_SIZE(p->files); i++)
         file_close(p->files[i]);
@@ -135,6 +137,8 @@ void proc_complete(process_t *p)
     }
     desktop_user_window_child_exit(p->parent_pid, p->pid, p->status);
     process_t *parent = proc_live(p->parent_pid);
+    if (parent && parent->wait_set)
+        parent->wait_set->changed = true;
     if (parent && parent->control && parent->state == PROCESS_BLOCKED &&
         parent->blocked_channel == parent->control->channel && !parent->foreground) {
         parent->blocked_channel = NULL;

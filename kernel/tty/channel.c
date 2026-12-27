@@ -4,6 +4,7 @@
 #include <ciel/proc/process.h>
 #include <ciel/lib/string.h>
 #include <ciel/user_window.h>
+#include <uapi/ciel/errors.h>
 
 /* One reference per open description, not per dup. Only the BSP touches
  * queues. Pipe and PTY output share the same blocking/wakeup protocol. */
@@ -167,6 +168,30 @@ void channel_input(channel_t *ch, char c)
     }
     if (q->count != ch->pending || ch->eof)
         process_channel_wake(ch);
+}
+
+int channel_ready(const file_t *f, unsigned events, unsigned group)
+{
+    const channel_t *ch = f->channel;
+    unsigned kind = f->flags;
+    if ((kind == WRITER && (events & CIEL_READABLE)) ||
+        (kind == READER && (events & CIEL_WRITABLE)))
+        return CIEL_ERR_ACCESS;
+    unsigned ready = ch->closed ? CIEL_HANGUP : 0;
+    if (events & CIEL_READABLE) {
+        bool input = kind == SLAVE || kind == VGA;
+        const ring_t *q = input ? ch->in : ch->out;
+        bool allowed = !input || !ch->session || group == ch->foreground;
+        if (ch->closed || !q || (allowed && (q->count > (input ? ch->pending : 0) ||
+                                              (input && ch->eof))))
+            ready |= CIEL_READABLE;
+    }
+    if ((events & CIEL_WRITABLE) && !ch->closed) {
+        const ring_t *q = kind == MASTER ? ch->in : ch->out;
+        if (!q || q->count < sizeof(q->bytes))
+            ready |= CIEL_WRITABLE;
+    }
+    return ready;
 }
 
 int channel_transfer(file_t *f, void *buf, unsigned n, bool write, uint32_t group)

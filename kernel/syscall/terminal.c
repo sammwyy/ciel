@@ -5,7 +5,7 @@
 void sys_pair(regs_t *frame)
 {
     frame->eax = process_user_buffer(frame->ebx, 2 * sizeof(int), true) ?
-                 process_pair((int *)frame->ebx, frame->ecx != 0) : -1;
+                 process_pair((int *)frame->ebx, frame->ecx) : -1;
 }
 
 void sys_dup(regs_t *frame)

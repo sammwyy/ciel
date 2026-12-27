@@ -280,11 +280,17 @@ int main(void)
     ciel_close(pair[1]);
     if (pid < 1)
         return 1;
-    ciel_gui_event_t e;
-    while (ciel_gui_event(window, &e) == 1) {
-        if (e.type == CIEL_GUI_CLOSE)
+    ciel_wait_item_t sources[] = {
+        { CIEL_WAIT_WINDOW, window, CIEL_EVENT, 0 },
+        { CIEL_WAIT_FD, master, CIEL_READABLE, 0 },
+        { CIEL_WAIT_PROCESS, pid, CIEL_EXITED, 0 },
+    };
+    for (;;) {
+        sources[1].events = CIEL_READABLE | (queued ? CIEL_WRITABLE : 0);
+        if (ciel_wait_many(sources, 3, CIEL_WAIT_FOREVER) < 1)
             break;
-        if (e.type == CIEL_GUI_CHILD_EXIT && (int)e.code == pid)
+        ciel_gui_event_t e = {0};
+        if (sources[0].ready && (ciel_gui_event(window, &e) != 1 || e.type == CIEL_GUI_CLOSE))
             break;
         if (e.type == CIEL_GUI_KEY)
             key(e);
@@ -316,7 +322,7 @@ int main(void)
         while ((n = ciel_read(master, buf, sizeof(buf))) > 0)
             for (int i = 0; i < n; i++)
                 display(buf[i]);
-        if (!n)
+        if (!n || sources[2].ready)
             break;
         present();
     }

@@ -35,6 +35,7 @@ def verify(vm, line, status, timeout=30):
 
 def session(vm):
     verify(vm, "source /tests/session", 60)
+    verify(vm, "/tests/ipcprobe.elf", 67)
 
 
 def run(iso):

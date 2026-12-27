@@ -1,14 +1,30 @@
 #include <ciel/api.h>
 #include "invoke.h"
 
-int ciel_pipe(int pair[2]) { return invoke(CIEL_SYS_PAIR, (unsigned)pair, 0, 0); }
-int ciel_pty(int pair[2]) { return invoke(CIEL_SYS_PAIR, (unsigned)pair, 1, 0); }
+int ciel_pipe(int pair[2]) { return invoke(CIEL_SYS_PAIR, (unsigned)pair, CIEL_PAIR_PIPE, 0); }
+int ciel_pty(int pair[2]) { return invoke(CIEL_SYS_PAIR, (unsigned)pair, CIEL_PAIR_PTY, 0); }
+int ciel_channel_create(int pair[2])
+{
+    return invoke(CIEL_SYS_PAIR, (unsigned)pair, CIEL_PAIR_MESSAGES, 0);
+}
+int ciel_message_send(int endpoint, const ciel_message_t *message)
+{
+    return invoke(CIEL_SYS_MESSAGE_SEND, endpoint, (unsigned)message, 0);
+}
+int ciel_message_receive(int endpoint, ciel_message_t *message)
+{
+    return invoke(CIEL_SYS_MESSAGE_RECEIVE, endpoint, (unsigned)message, 0);
+}
 int ciel_dup(int from, int to) { return invoke(CIEL_SYS_DUP, from, to, 0); }
 int ciel_tty(int fd, unsigned op, unsigned value) { return invoke(CIEL_SYS_TTY, fd, op, value); }
 int ciel_job(unsigned op, int group) { return invoke(CIEL_SYS_JOB, op, group, 0); }
 int ciel_wait_poll(int pid, int *status)
 {
     return invoke(CIEL_SYS_WAIT_POLL, pid, (unsigned)status, 0);
+}
+int ciel_wait_many(ciel_wait_item_t *items, unsigned count, int timeout_ms)
+{
+    return invoke(CIEL_SYS_WAIT_MANY, (unsigned)items, count, timeout_ms);
 }
 int ciel_environment(char *block, unsigned length, int set)
 {

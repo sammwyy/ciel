@@ -13,11 +13,18 @@
 #define PROCESS_KERNEL_STACK_FRAMES 4
 
 typedef struct {
+    uint64_t start, deadline;
+    bool changed;
+    ciel_wait_item_t items[];
+} wait_set_t;
+
+typedef struct {
     user_space_t space;
     unsigned arena_bytes;
     elf_backing_t code;
     file_t *files[CIEL_FDS], *control;
     channel_t *blocked_channel;
+    wait_set_t *wait_set;
     unsigned session, group, foreground;
     bool stopped, held, hungup, authorized;
     char *environment;
@@ -63,9 +70,14 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
                      const char *const argv[], const app_entry_t *app, bool graphical,
                      const ciel_spawn_io_t *io, bool separate);
 file_t *proc_descriptor(int fd);
+int proc_free_fd(void);
+bool proc_message_pair(file_t **a, file_t **b);
+int proc_message_ready(file_t *file, unsigned events);
+void proc_file_changed(file_t *file, channel_t *channel);
 bool proc_inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io, bool separate);
 void proc_network_wake(void);
 void proc_finish_wait(process_t *p);
+void proc_check_wait_set(process_t *p);
 bool proc_page_in(process_t *p);
 
 #endif

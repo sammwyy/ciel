@@ -38,13 +38,19 @@ file_t *proc_descriptor(int fd)
            proc_current->files[fd] : NULL;
 }
 
+int proc_free_fd(void)
+{
+    for (int fd = 3; fd < CIEL_FDS; fd++)
+        if (!proc_descriptor(fd))
+            return fd;
+    return CIEL_ERR_NO_DESCRIPTORS;
+}
+
 int process_dup(int from, int to)
 {
     file_t *file = proc_descriptor(from);
-    if (to == -1) {
-        for (to = 3; to < CIEL_FDS && proc_descriptor(to); to++)
-            ;
-    }
+    if (to == -1)
+        to = proc_free_fd();
     if (to < 0 || to >= CIEL_FDS || !file_share(file))
         return -1;
     file_close(proc_current->files[to]);
@@ -52,8 +58,10 @@ int process_dup(int from, int to)
     return to;
 }
 
-int process_pair(int pair[2], bool terminal)
+int process_pair(int pair[2], unsigned kind)
 {
+    if (kind > CIEL_PAIR_MESSAGES)
+        return CIEL_ERR_INVALID;
     int a = -1;
     for (int i = 3; i < CIEL_FDS; i++) {
         if (proc_current->files[i])
@@ -62,20 +70,40 @@ int process_pair(int pair[2], bool terminal)
             a = i;
             continue;
         }
-        if (!channel_pair(&proc_current->files[a], &proc_current->files[i], terminal))
-            return -1;
+        file_t **first = &proc_current->files[a], **second = &proc_current->files[i];
+        bool created = kind == CIEL_PAIR_MESSAGES ? proc_message_pair(first, second) :
+                       channel_pair(first, second, kind == CIEL_PAIR_PTY);
+        if (!created)
+            return CIEL_ERR_NO_MEMORY;
         pair[0] = a;
         pair[1] = i;
         return 0;
     }
-    return -1;
+    return CIEL_ERR_NO_DESCRIPTORS;
 }
 
 void process_channel_wake(channel_t *ch)
 {
+    proc_file_changed(NULL, ch);
+}
+
+void proc_file_changed(file_t *file, channel_t *ch)
+{
     for (unsigned i = 0; i < PROCESS_MAX; i++) {
         process_t *p = proc_table + i;
-        if (p->state == PROCESS_BLOCKED && p->blocked_channel == ch) {
+        if (p->state == PROCESS_BLOCKED && p->wait_set && !p->wait_set->changed) {
+            for (unsigned j = 0; j < p->frame.ecx; j++) {
+                const ciel_wait_item_t *item = p->wait_set->items + j;
+                if (item->kind != CIEL_WAIT_FD)
+                    continue;
+                file_t *watched = p->files[item->handle];
+                if (file ? watched == file : watched->channel == ch) {
+                    p->wait_set->changed = true;
+                    break;
+                }
+            }
+        }
+        if (ch && p->state == PROCESS_BLOCKED && p->blocked_channel == ch) {
             p->blocked_channel = NULL;
             p->state = PROCESS_READY;
         }
@@ -93,6 +121,8 @@ int process_transfer(regs_t *frame)
         return -1;
     void *buf = (void *)frame->ecx;
     if (!f->channel) {
+        if (!f->node)
+            return CIEL_ERR_UNSUPPORTED;
         if (f->directory)
             return CIEL_ERR_IS_DIRECTORY;
         if (write ? !(f->flags & 3) : (f->flags & 3) == CIEL_O_WRONLY)

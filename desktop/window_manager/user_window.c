@@ -279,6 +279,14 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
     return 0;
 }
 
+int desktop_user_window_ready(uint32_t pid, int handle)
+{
+    gui_client_t *client = client_for(pid);
+    if (handle != 1 || !client)
+        return -1;
+    return client->head != client->tail;
+}
+
 int desktop_user_window_next(uint32_t pid, int handle, ciel_gui_event_t *event)
 {
     gui_client_t *client = client_for(pid);

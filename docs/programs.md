@@ -330,6 +330,40 @@ int list_root(void)
 }
 ```
 
+`ciel_wait_many(items, count, timeout_ms)` waits for up to `CIEL_WAIT_MAX`
+sources. Use `0` to poll, `CIEL_WAIT_FOREVER` to block without a deadline,
+or a positive millisecond timeout. A finite wait with zero sources sleeps.
+The return value is the number of ready items, zero on timeout or a negative
+error. Each item's `ready` mask is replaced on success. Waiting consumes
+neither bytes, child exit status nor window events.
+
+| Kind | Handle | Requested events |
+|---|---|---|
+| `CIEL_WAIT_FD` | Open file, pipe or PTY | `CIEL_READABLE`, `CIEL_WRITABLE` or both |
+| `CIEL_WAIT_PROCESS` | Child PID | `CIEL_EXITED` |
+| `CIEL_WAIT_WINDOW` | Owned window | `CIEL_EVENT` |
+| `CIEL_WAIT_TIMER` | Milliseconds from call entry | `CIEL_EXPIRED` |
+
+Readiness is level-triggered. Regular files are ready for their open access
+mode, including at EOF. A closed peer also reports `CIEL_HANGUP`; read
+buffered data before treating the stream as finished. A timer restarts on
+each call. See [Terminal](../apps/terminal/main.c) for a working event loop.
+
+`ciel_channel_create(pair)` returns two bidirectional message endpoints.
+Pass an endpoint to a child using `ciel_spawn_io`, then close the unused
+copy. `ciel_message_send(fd, &msg)` queues one packet and returns zero.
+Set `size` to the byte count (0-256) and `descriptor` to `-1` unless
+attaching an open descriptor. An attachment shares the open description,
+including its current offset. Message endpoints cannot be attached to
+messages. Each direction queues up to four packets.
+
+`ciel_message_receive(fd, &msg)` returns 1 for a packet or 0 after the peer
+closes and the queue drains. `sender_pid` and `sender_uid` come from the
+kernel. An attachment gets a new local descriptor; close it after use.
+If no slot is free, the packet stays queued. A full send or empty receive
+returns `CIEL_AGAIN`; use `CIEL_WAIT_FD` to wait for space or data.
+See the [two-process example](../tests/userspace/ipcprobe.c).
+
 `ciel_pipe` returns reader then writer. The 4096-byte ring blocks on empty
 or full, allows short transfers and delivers EOF after the last writer and
 all queued bytes are gone. Losing all readers wakes writers with

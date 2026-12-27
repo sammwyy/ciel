@@ -52,10 +52,15 @@ int ciel_spawn_io(const char *path, unsigned argc, const char *const argv[],
                   const ciel_spawn_io_t *io);
 int ciel_pipe(int pair[2]);
 int ciel_pty(int pair[2]);
+int ciel_channel_create(int pair[2]);
+int ciel_message_send(int endpoint, const ciel_message_t *message);
+int ciel_message_receive(int endpoint, ciel_message_t *message);
 int ciel_dup(int source, int target);
 int ciel_tty(int fd, unsigned op, unsigned value);
 int ciel_job(unsigned op, int group);
 int ciel_wait_poll(int pid, int *status);
+/* Non-consuming: ready item count, zero on timeout, or a negative error. */
+int ciel_wait_many(ciel_wait_item_t *items, unsigned count, int timeout_ms);
 /* Packed NAME=value strings, each including its own NUL. */
 int ciel_environment(char *block, unsigned length, int set);
 /* Account records contain no verifier. 1 = returned, 0 = end, <0 = error. */

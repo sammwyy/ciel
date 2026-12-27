@@ -51,6 +51,25 @@ void sys_getpid(regs_t *frame)
     frame->eax = process_current_pid();
 }
 
+void sys_message_send(regs_t *frame)
+{
+    ciel_message_t message;
+    frame->eax = copy_from_user(&message, frame->ecx, sizeof(message)) ?
+                 process_message_send(frame->ebx, &message) : CIEL_ERR_INVALID;
+}
+
+void sys_message_receive(regs_t *frame)
+{
+    ciel_message_t message = { .descriptor = -1 };
+    if (!process_user_buffer(frame->ecx, sizeof(message), true)) {
+        frame->eax = CIEL_ERR_INVALID;
+        return;
+    }
+    frame->eax = process_message_receive(frame->ebx, &message);
+    if (frame->eax == 1)
+        copy_to_user(frame->ecx, &message, sizeof(message));
+}
+
 void sys_proclist(regs_t *frame)
 {
     process_info_t list[PROCESS_MAX];
@@ -100,4 +119,23 @@ void sys_wait(regs_t *frame)
     }
     frame->eax = process_wait(frame->ebx, frame->ecx,
                               frame->eax == CIEL_SYS_WAIT ? frame : NULL);
+}
+
+void sys_wait_many(regs_t *frame)
+{
+    ciel_wait_item_t items[CIEL_WAIT_MAX];
+    unsigned count = frame->ecx;
+    int timeout = (int)frame->edx;
+    unsigned bytes = count * sizeof(*items);
+    if (count > CIEL_WAIT_MAX || timeout < CIEL_WAIT_FOREVER ||
+        (!count && timeout == CIEL_WAIT_FOREVER) ||
+        (count && (!process_user_buffer(frame->ebx, bytes, true) ||
+                   !copy_from_user(items, frame->ebx, bytes)))) {
+        frame->eax = CIEL_ERR_INVALID;
+        return;
+    }
+    int result = process_wait_many(frame, items, count, timeout);
+    if (result >= 0 && count && !copy_to_user(frame->ebx, items, bytes))
+        result = CIEL_ERR_INVALID;
+    frame->eax = result;
 }

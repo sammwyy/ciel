@@ -68,9 +68,13 @@ void process_schedule(void)
     process_t *p = NULL;
     for (size_t i = 0; i < PROCESS_MAX; i++) {
         next_slot = (next_slot + 1) % PROCESS_MAX;
-        if (proc_table[next_slot].state == PROCESS_READY && !proc_table[next_slot].held &&
-            !proc_table[next_slot].stopped && !proc_table[next_slot].hungup) {
-            p = &proc_table[next_slot];
+        process_t *candidate = &proc_table[next_slot];
+        if (candidate->held || candidate->stopped || candidate->hungup)
+            continue;
+        if (candidate->state == PROCESS_BLOCKED && candidate->wait_set)
+            proc_check_wait_set(candidate);
+        if (candidate->state == PROCESS_READY) {
+            p = candidate;
             break;
         }
     }

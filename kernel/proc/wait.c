@@ -72,12 +72,13 @@ NORETURN void process_block_gui(regs_t *frame, uintptr_t event_address)
 
 void process_gui_wake(uint32_t pid)
 {
-    for (size_t i = 0; i < PROCESS_MAX; i++)
-        if (proc_table[i].pid == pid && proc_table[i].state == PROCESS_BLOCKED &&
-            proc_table[i].blocked_gui_address) {
-            proc_table[i].state = PROCESS_READY;
-            return;
-        }
+    process_t *p = proc_live(pid);
+    if (!p || p->state != PROCESS_BLOCKED)
+        return;
+    if (p->wait_set)
+        p->wait_set->changed = true;
+    if (p->blocked_gui_address)
+        p->state = PROCESS_READY;
 }
 
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)
@@ -112,6 +113,17 @@ int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)
  * the suspended syscall. */
 void proc_finish_wait(process_t *p)
 {
+    if (p->wait_set) {
+        unsigned bytes = p->frame.ecx * sizeof(ciel_wait_item_t);
+        if ((int)p->frame.eax >= 0 && bytes) {
+            if (process_user_buffer(p->frame.ebx, bytes, true))
+                memcpy((void *)p->frame.ebx, p->wait_set->items, bytes);
+            else
+                p->frame.eax = CIEL_ERR_INVALID;
+        }
+        kfree(p->wait_set);
+        p->wait_set = NULL;
+    }
     if (p->reply) {
         strcpy((char *)p->frame.esi, p->reply->text);
         p->frame.eax = p->reply->success ? 0 : 1;

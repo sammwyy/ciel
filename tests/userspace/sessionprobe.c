@@ -9,6 +9,54 @@ static int exact(const char *path, const char *expected)
     return ciel_close(fd) || n != (int)strlen(expected) || memcmp(buf, expected, n);
 }
 
+static int wait_sources(void)
+{
+    int pipe[2], status;
+    char data[16];
+    if (ciel_pipe(pipe))
+        return 1;
+    ciel_wait_item_t items[] = {
+        { CIEL_WAIT_FD, pipe[0], CIEL_READABLE, 0 },
+        { CIEL_WAIT_FD, pipe[1], CIEL_WRITABLE, 0 },
+    };
+    if (ciel_wait_many(items, 2, 0) != 1 || items[0].ready ||
+        items[1].ready != CIEL_WRITABLE ||
+        ciel_wait_many((void *)0x100000, 1, 0) != CIEL_ERR_INVALID ||
+        ciel_wait_many(items, CIEL_WAIT_MAX + 1, 0) != CIEL_ERR_INVALID)
+        return 2;
+    ciel_system_info_t before, after;
+    items[1] = (ciel_wait_item_t){ CIEL_WAIT_TIMER, 18, CIEL_EXPIRED, 0 };
+    if (ciel_sysinfo(&before) || ciel_wait_many(items, 1, 4) != 0 || items[0].ready)
+        return 3;
+    if (ciel_wait_many(items, 2, 1000) != 1 ||
+        items[1].ready != CIEL_EXPIRED || ciel_sysinfo(&after) ||
+        after.uptime_ms - before.uptime_ms < 22)
+        return 8;
+    const char *args[] = {"echo", "ready"};
+    ciel_spawn_io_t io = {{-1, pipe[1], 2}, -1};
+    int pid = ciel_spawn_io("echo", 2, args, &io);
+    if (pid < 1 || ciel_close(pipe[1]))
+        return 4;
+    items[1] = (ciel_wait_item_t){ CIEL_WAIT_PROCESS, pid, CIEL_EXITED, 0 };
+    if (ciel_wait_many(items, 2, 3000) < 1 || !(items[0].ready & CIEL_READABLE) ||
+        ciel_wait_many(items + 1, 1, 3000) != 1 || items[1].ready != CIEL_EXITED ||
+        ciel_wait_many(items, 2, 0) != 2 || !(items[0].ready & CIEL_HANGUP) ||
+        ciel_read(pipe[0], data, sizeof(data)) != 6 || memcmp(data, "ready\n", 6) ||
+        ciel_read(pipe[0], data, 1) || ciel_wait(pid, &status) != pid || status ||
+        ciel_wait_many(items + 1, 1, 0) != CIEL_ERR_NOT_FOUND || ciel_close(pipe[0]) ||
+        ciel_wait_many(items, 1, 0) != CIEL_ERR_BAD_DESCRIPTOR)
+        return 5;
+    if (ciel_pty(pipe))
+        return 6;
+    items[0].handle = pipe[1];
+    if (ciel_write(pipe[0], "x", 1) != 1 || ciel_wait_many(items, 1, 0) ||
+        ciel_write(pipe[0], "\n", 1) != 1 || ciel_wait_many(items, 1, 0) != 1 ||
+        ciel_read(pipe[1], data, 2) != 2 || memcmp(data, "x\n", 2) ||
+        ciel_close(pipe[0]) || ciel_close(pipe[1]))
+        return 7;
+    return 0;
+}
+
 static int descriptors(void)
 {
     int data[2], status;
@@ -88,6 +136,9 @@ int main(int argc, char **argv)
     ciel_dirent_t err;
     if (ciel_stat("/tmp/errors", &err) != 1 || !err.size)
         return 53;
-    int r = descriptors();
+    int r = wait_sources();
+    if (r)
+        return 70 + r;
+    r = descriptors();
     return r ? 40 + r : 60;
 }

@@ -16,6 +16,9 @@ SYSCALL(SPAWN_IO, sys_spawn)
 SYSCALL(SPAWN, sys_spawn)
 SYSCALL(WAIT, sys_wait)
 SYSCALL(WAIT_POLL, sys_wait)
+SYSCALL(WAIT_MANY, sys_wait_many)
+SYSCALL(MESSAGE_SEND, sys_message_send)
+SYSCALL(MESSAGE_RECEIVE, sys_message_receive)
 
 /* filesystem */
 SYSCALL(CHDIR, sys_chdir)

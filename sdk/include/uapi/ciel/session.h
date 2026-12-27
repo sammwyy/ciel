@@ -8,6 +8,29 @@
 #define CIEL_BROKEN_PIPE (-4)
 #define CIEL_CHILD_CHANGED (-5)
 
+#define CIEL_WAIT_MAX 16u
+#define CIEL_WAIT_FOREVER (-1)
+enum { CIEL_WAIT_FD = 1, CIEL_WAIT_PROCESS, CIEL_WAIT_WINDOW, CIEL_WAIT_TIMER };
+enum {
+    CIEL_READABLE = 1, CIEL_WRITABLE = 2, CIEL_HANGUP = 4,
+    CIEL_EXITED = 8, CIEL_EVENT = 16, CIEL_EXPIRED = 32
+};
+typedef struct {
+    unsigned kind;
+    int handle; /* fd, child PID, window handle or relative milliseconds */
+    unsigned events, ready;
+} ciel_wait_item_t;
+
+enum { CIEL_PAIR_PIPE, CIEL_PAIR_PTY, CIEL_PAIR_MESSAGES };
+#define CIEL_MESSAGE_MAX 256u
+#define CIEL_MESSAGE_DEPTH 4u
+typedef struct {
+    unsigned size;
+    int descriptor; /* -1 for no attachment */
+    unsigned sender_pid, sender_uid; /* filled by the kernel */
+    unsigned char data[CIEL_MESSAGE_MAX];
+} ciel_message_t;
+
 #define CIEL_CURRENT_USER (~0u)
 #define CIEL_GROUP_ADMINS 100u
 #define CIEL_GROUP_USERS 101u

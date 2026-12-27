@@ -33,7 +33,9 @@ int process_spawn(fs_node_t *file, const char *cwd, int argc,
                   const char *const argv[]);
 int process_spawn_io(fs_node_t *file, const char *cwd, int argc,
                      const char *const argv[], const ciel_spawn_io_t *io);
-int process_pair(int pair[2], bool terminal);
+int process_pair(int pair[2], unsigned kind);
+int process_message_send(int fd, const ciel_message_t *message);
+int process_message_receive(int fd, ciel_message_t *message);
 int process_dup(int from, int to);
 int process_transfer(regs_t *frame);
 int process_tty(int fd, unsigned op, unsigned value);
@@ -53,6 +55,7 @@ int process_chdir(const char *path);
 fs_node_t *process_command(const char *name, int *error);
 uint32_t process_current_pid(void);
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame);
+int process_wait_many(regs_t *frame, ciel_wait_item_t *items, unsigned count, int timeout);
 void process_schedule(void);
 bool process_fpu_fault(void);
 bool process_stack_fault(uintptr_t address, uintptr_t sp);
