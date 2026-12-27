@@ -67,6 +67,8 @@ SYSCALL(SYSINFO, sys_sysinfo)
 SYSCALL(WALL_TIME, sys_wall_time)
 SYSCALL(DEVICE_ENTROPY, sys_device_entropy)
 SYSCALL(GETRANDOM, sys_getrandom)
+SYSCALL(TPM_SEAL, sys_tpm_key)
+SYSCALL(TPM_UNSEAL, sys_tpm_key)
 SYSCALL(LOADINFO, sys_loadinfo)
 
 /* settings */

@@ -4,9 +4,31 @@
 #include <ciel/core/sysinfo.h>
 #include <ciel/device/driver.h>
 #include <ciel/device/entropy.h>
+#include <ciel/device/tpm.h>
 #include <ciel/mm/memory.h>
 #include <ciel/mm/heap.h>
 #include <ciel/sched/runloop.h>
+
+void sys_tpm_key(regs_t *frame)
+{
+    bool seal = frame->eax == CIEL_SYS_TPM_SEAL;
+    uint8_t auth[32], key[32];
+    ciel_sealed_key_t blob;
+    unsigned length = seal ? sizeof(blob) : sizeof(key);
+    int status = CIEL_ERR_INVALID;
+    if (process_user_buffer(frame->edx, length, true) &&
+        copy_from_user(auth, frame->ebx, sizeof(auth)) &&
+        copy_from_user(seal ? (void *)key : (void *)&blob, frame->ecx,
+                       seal ? sizeof(key) : sizeof(blob))) {
+        status = tpm_protect(seal, auth, key, &blob);
+        if (!status && !copy_to_user(frame->edx, seal ? (void *)&blob : (void *)key, length))
+            status = CIEL_ERR_INVALID;
+    }
+    secret_clear(key, sizeof(key));
+    secret_clear(auth, sizeof(auth));
+    secret_clear(&blob, sizeof(blob));
+    frame->eax = status;
+}
 
 void sys_getrandom(regs_t *frame)
 {

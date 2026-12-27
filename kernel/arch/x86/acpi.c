@@ -85,7 +85,7 @@ static const acpi_rsdp_v2_t *find_rsdp(const boot_info_t *info)
 static const acpi_sdt_header_t *find_table(const acpi_sdt_header_t *root,
                                            bool wide, const char *sig)
 {
-    if (!checksum_ok(root, root->length))
+    if (root->length < sizeof(*root) || !checksum_ok(root, root->length))
         return NULL;
     size_t stride = wide ? 8 : 4;
     size_t count  = (root->length - sizeof(*root)) / stride;
@@ -110,13 +110,11 @@ static const acpi_sdt_header_t *find_table(const acpi_sdt_header_t *root,
     return NULL;
 }
 
-bool acpi_find_madt(const boot_info_t *info, acpi_madt_info_t *out)
+static const acpi_sdt_header_t *lookup(const boot_info_t *info, const char *signature)
 {
-    memset(out, 0, sizeof(*out));
-
     const acpi_rsdp_v2_t *rsdp = find_rsdp(info);
     if (!rsdp)
-        return false;
+        return NULL;
 
     const acpi_sdt_header_t *root;
     bool wide;
@@ -128,10 +126,24 @@ bool acpi_find_madt(const boot_info_t *info, acpi_madt_info_t *out)
         wide = false;
     }
     if (memcmp(root->sig, wide ? "XSDT" : "RSDT", 4) != 0)
-        return false;
+        return NULL;
+    return find_table(root, wide, signature);
+}
 
-    const acpi_madt_t *madt =
-        (const acpi_madt_t *)find_table(root, wide, "APIC");
+bool acpi_tpm_fifo(const boot_info_t *info)
+{
+    const acpi_sdt_header_t *table = lookup(info, "TPM2");
+    uint32_t method;
+    if (!table || table->length < 52)
+        return false;
+    memcpy(&method, (const uint8_t *)table + 48, sizeof(method));
+    return method == 6; /* ACPI TPM2 memory-mapped FIFO, not CRB. */
+}
+
+bool acpi_find_madt(const boot_info_t *info, acpi_madt_info_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    const acpi_madt_t *madt = (const acpi_madt_t *)lookup(info, "APIC");
     if (!madt)
         return false;
 

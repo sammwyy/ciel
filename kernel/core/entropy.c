@@ -1,6 +1,7 @@
 #include <arch/platform.h>
 #include <ciel/core/digest.h>
 #include <ciel/device/entropy.h>
+#include <ciel/device/tpm.h>
 #include <uapi/ciel/errors.h>
 #include <uapi/ciel/session.h>
 
@@ -27,6 +28,18 @@ int device_entropy(uint8_t seed[32])
     int cpu = rdseed ? check(arch_entropy(input[0], false), input[0]) : 0;
     int virtio = check(virtio_entropy((uint8_t *)input[1]), input[1]);
     if (cpu && virtio) {
+#ifndef CIEL_HOST
+        /* The TPM is a last resort: FIFO transactions cost more than a
+         * hardware instruction and should not delay a healthy fast path. */
+        int tpm = check(tpm_entropy((uint8_t *)input[0]), input[0]);
+        if (!tpm) {
+            sha256(input, sizeof(input), seed);
+            secret_clear(input, sizeof(input));
+            return 0;
+        }
+        if (tpm != CIEL_ERR_UNSUPPORTED)
+            return tpm;
+#endif
         if (rdseed == CIEL_AGAIN || cpu == CIEL_AGAIN || virtio == CIEL_AGAIN)
             return CIEL_AGAIN;
         if (rdseed == CIEL_ERR_UNSUPPORTED && cpu == CIEL_ERR_UNSUPPORTED &&

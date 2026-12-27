@@ -6,7 +6,7 @@ BEAR_SRC := $(filter-out $(BEAR)/src/rand/sysrng.c,$(wildcard $(BEAR)/src/*/*.c)
 BEAR_OBJ := $(patsubst %.c,$(USER_OBJ)/%.o,$(BEAR_SRC))
 SSL_OBJ := $(filter $(USER_OBJ)/$(BEAR)/src/ssl/%,$(BEAR_OBJ))
 SHA_OBJ := $(USER_OBJ)/third_party/sha-intrinsics/sha256-x86.o
-CRYPTO_OBJ := $(addprefix $(USER_OBJ)/libraries/libcrypto/,random.o memory.o hash.o features.o kdf.o aead.o) $(SHA_OBJ)
+CRYPTO_OBJ := $(addprefix $(USER_OBJ)/libraries/libcrypto/,random.o memory.o hash.o features.o kdf.o aead.o tpm.o) $(SHA_OBJ)
 CRYPTO_CORE := $(CRYPTO_OBJ) $(filter-out $(SSL_OBJ),$(BEAR_OBJ))
 CRYPTO_PIC := $(CRYPTO_CORE:$(USER_OBJ)/%=$(USER_OBJ)/pic/%)
 $(SHA_OBJ) $(USER_OBJ)/pic/third_party/sha-intrinsics/sha256-x86.o: private USER_CFLAGS += -msse4.1 -msha -mstackrealign

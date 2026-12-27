@@ -81,8 +81,25 @@ int main(int argc, char **argv)
     if (result)
         return result;
 #ifdef SHARED_CRYPTO
-    (void)argc;
-    (void)argv;
+    if (argc == 2 && !strcmp(argv[1], "tpm")) {
+        ciel_sealed_key_t sealed;
+        uint8_t auth[32], key[32], output[32];
+        if (ciel_random_bytes(auth, 32) || ciel_random_bytes(key, 32))
+            return 21;
+        if (ciel_tpm_seal(auth, key, &sealed))
+            return 22;
+        if (ciel_tpm_unseal(auth, &sealed, output) || memcmp(output, key, 32))
+            return 23;
+        auth[1] ^= 1;
+        memset(output, 0, 32);
+        if (ciel_tpm_unseal(auth, &sealed, output) != CIEL_ERR_ACCESS ||
+            memcmp(output, (uint8_t[32]){0}, 32))
+            return 24;
+        auth[1] ^= 1;
+        sealed.bytes[5] ^= 1;
+        if (!ciel_tpm_unseal(auth, &sealed, output))
+            return 25;
+    }
     return 0;
 #else
     if (argc == 3 && ciel_crypto_features() != (unsigned)(argv[2][0] - '0'))
