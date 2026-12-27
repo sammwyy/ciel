@@ -272,7 +272,7 @@ HOST_HEADERS := $(wildcard kernel/include/ciel/*.h kernel/include/ciel/*/*.h \
                 kernel/arch/$(ARCH)/include/arch/*.h kernel/fs/*.h kernel/proc/elf/*.h \
                 system/shell/include/ciel/*.h tests/host/ciel/*.h tests/host/*.h \
                 sdk/include/uapi/ciel/*.h $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) \
-                kernel/drivers/net/rtl_ring.h
+                kernel/drivers/net/rtl_ring.h kernel/drivers/video/svga_fifo.h
 HOST_GFX := kernel/gfx/rect.c desktop/window_manager/tiles.c
 $(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
 	@mkdir -p $(dir $@)

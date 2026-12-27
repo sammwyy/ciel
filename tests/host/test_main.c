@@ -29,6 +29,7 @@
 #include <uapi/ciel/watch.h>
 #include "../../kernel/drivers/net/rtl_ring.h"
 #include "../../desktop/window_manager/tiles.h"
+#include "../../kernel/drivers/video/svga_fifo.h"
 
 #define CIEL_DEFAULT_HOME "/users/sammy" /* Live fixture */
 
@@ -1121,6 +1122,25 @@ static void test_replace(void)
     fs_shutdown();
 }
 
+static void test_svga_fifo(void)
+{
+    SUITE("SVGA frame batching, wrap and back pressure");
+    uint32_t ring[16] = {16, sizeof(ring), 56, 56};
+    rect_t changes[] = {{5, 7, 20, 30}, {50, 70, 2, 3}};
+    CHECK(svga_fifo_updates(ring, sizeof(ring), changes, 2));
+    CHECK(ring[FIFO_NEXT] == 48 && ring[FIFO_STOP] == 56);
+    CHECK(ring[14] == 1 && ring[15] == 5 && ring[4] == 7 && ring[5] == 20 && ring[6] == 30);
+    CHECK(ring[7] == 1 && ring[8] == 50 && ring[9] == 70 && ring[10] == 2 && ring[11] == 3);
+    ring[FIFO_STOP] = 20; /* 16 bytes before wrap, 4 after: reserve the final word. */
+    CHECK(!svga_fifo_updates(ring, sizeof(ring), changes, 1));
+    CHECK(ring[FIFO_NEXT] == 48 && ring[12] == 0 && ring[14] == 1);
+    ring[FIFO_STOP] = 24;
+    CHECK(svga_fifo_updates(ring, sizeof(ring), changes, 1));
+    CHECK(ring[FIFO_NEXT] == 20 && ring[4] == 30);
+    ring[FIFO_STOP] = 13;
+    CHECK(!svga_fifo_updates(ring, sizeof(ring), changes, 1));
+}
+
 static unsigned damaged;
 
 static void count_damage(rect_t area)
@@ -1207,6 +1227,7 @@ int main(void)
 {
     printf("Ciel host unit tests\n\n");
 
+    test_svga_fifo();
     test_frames();
     test_paths();
     test_fs_basics();

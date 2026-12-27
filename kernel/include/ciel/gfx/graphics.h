@@ -49,7 +49,7 @@ typedef struct {
     bool (*supports)(uint16_t width, uint16_t height, uint16_t bpp);
     bool (*set_mode)(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pitch);
     void (*disable)(void);
-    void (*update)(rect_t area);
+    void (*update)(const rect_t *areas, size_t count);
 } display_driver_t;
 void gfx_register_display(const display_driver_t *driver);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);

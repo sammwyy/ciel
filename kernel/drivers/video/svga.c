@@ -4,21 +4,21 @@
 #include <ciel/device/driver.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/memory.h>
+#include "svga_fifo.h"
 
 enum {
     ID = 0, ENABLE = 1, WIDTH = 2, HEIGHT = 3, MAX_WIDTH = 4, MAX_HEIGHT = 5,
     BPP = 7, PITCH = 12, OFFSET = 14, VRAM = 15, CAPS = 17, FIFO_BYTES = 19,
     CONFIG_DONE = 20, SYNC = 21, TRACES = 45,
     CAP_TRACES = 0x00200000, CAP_EXTENDED_FIFO = 0x8000,
-    FIFO_MIN = 0, FIFO_MAX = 1, FIFO_NEXT = 2, FIFO_STOP = 3,
-    FIFO_SIZE = 65536, UPDATE = 1
+    FIFO_SIZE = 65536
 };
 
 static uint16_t io;
 static uintptr_t base;
 static unsigned max_width, max_height, memory;
 static volatile uint32_t *fifo;
-static bool online;
+static bool online, retry_full;
 
 static void write_reg(unsigned reg, unsigned value)
 {
@@ -70,8 +70,9 @@ static bool set_mode(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pi
         *pitch % (bpp / 8u))
         return false;
     if (fifo) {
-        fifo[FIFO_MIN] = fifo[FIFO_NEXT] = fifo[FIFO_STOP] = 16;
+        fifo[FIFO_MIN] = fifo[FIFO_NEXT] = fifo[FIFO_STOP] = FIFO_HEADER_BYTES;
         fifo[FIFO_MAX] = FIFO_SIZE;
+        retry_full = false;
         __atomic_thread_fence(__ATOMIC_RELEASE);
         write_reg(CONFIG_DONE, 1);
     } else {
@@ -81,22 +82,16 @@ static bool set_mode(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pi
     return true;
 }
 
-static void update(rect_t r)
+static void update(const rect_t *areas, size_t count)
 {
     if (!fifo || !online)
         return;
-    unsigned pos = fifo[FIFO_NEXT], stop = fifo[FIFO_STOP];
-    if (pos < 16 || pos >= FIFO_SIZE || (pos & 3))
-        return;
-    const uint32_t words[] = {UPDATE, r.x, r.y, r.w, r.h};
-    for (unsigned i = 0; i < ARRAY_SIZE(words); i++) {
-        fifo[pos / 4] = words[i];
-        pos = pos + 4 == FIFO_SIZE ? 16 : pos + 4;
-        if (pos == stop)
-            return;
+    /* The pixels are already in VRAM. If the ring is congested, notify
+     * the device with one full refresh instead of dropping some rectangles. */
+    if (retry_full || !svga_fifo_updates(fifo, FIFO_SIZE, areas, count)) {
+        rect_t full = rect_make(0, 0, gfx_width(), gfx_height());
+        retry_full = !svga_fifo_updates(fifo, FIFO_SIZE, &full, 1);
     }
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-    fifo[FIFO_NEXT] = pos;
     write_reg(SYNC, 1);
 }
 

@@ -323,8 +323,7 @@ uint32_t gfx_present(void)
     if (wc)
         __asm__ volatile("sfence" ::: "memory");
     if (adapter && adapter->update)
-        for (size_t i = 0; i < dirty_count; i++)
-            adapter->update(dirty_rects[i]);
+        adapter->update(dirty_rects, dirty_count);
     dirty_count = 0;
     return pixels;
 }
