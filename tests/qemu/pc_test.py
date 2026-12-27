@@ -18,7 +18,7 @@ def check(iso, controller, codec):
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("text console ready", 15)
         assert "intel-hda bound" in vm.serial()
-        assert "RTL8139" in vm.serial() and "dhcp configured" in vm.serial()
+        assert "RTL8139" in vm.serial() and "(DHCP)" in vm.serial()
         vm.line("ifconfig")
         assert vm.wait_for_serial("ip 10.0.2.15", 5)
         vm.run_program("pcm_demo")

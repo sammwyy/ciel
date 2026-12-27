@@ -12,5 +12,5 @@ void arch_early_init(void)
     timer_init(TIMER_HZ);
     rtc_init();
     sti();
-    klog("[boot] timer: PIT %u Hz, rtc online\n", TIMER_HZ);
+    klog("[boot] PIT: %u Hz\n", TIMER_HZ);
 }

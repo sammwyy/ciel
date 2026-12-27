@@ -45,23 +45,18 @@ NORETURN void desktop_shutdown(bool reboot)
 {
     bool failed = storage_sync_all() != FS_OK;
     const char *message = failed ? "Disk sync failed. Check the volume before reuse." :
-                          reboot ? "Restarting Ciel ..."
-                                 : "Ciel has been shut down.";
+                          reboot ? "Restarting Ciel..."
+                                 : "It is safe to turn off your computer.";
     gfx_clip_reset();
     gfx_clear(RGB(0x14, 0x35, 0x7c));
     widget_icon_name(gfx_width() / 2 - 24, gfx_height() / 2 - 90, 48,
                      "ciel_white");
     gfx_text(gfx_width() / 2 - gfx_text_width(message) / 2, gfx_height() / 2,
              message, RGB(0xf2, 0xf6, 0xff));
-    if (!reboot && !failed) {
-        const char *hint = "It is now safe to close the QEMU window.";
-        gfx_text(gfx_width() / 2 - gfx_text_width(hint) / 2,
-                 gfx_height() / 2 + 24, hint, RGB(0xb8, 0xd0, 0xf0));
-    }
     gfx_mark_all_dirty();
     gfx_present();
 
-    klog("[boot] %s\n", message);
+    klog("[power] %s\n", failed ? message : reboot ? "Restart" : "Shutdown");
     if (failed)
         arch_halt();
     timer_sleep(900);

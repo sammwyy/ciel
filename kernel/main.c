@@ -54,24 +54,19 @@ static bool verbose, fast;
 
 static void milestone(const char *stage)
 {
-    klog("[time] +%u ms %s\n", (unsigned)timer_ticks(), stage);
+    klog("[time] +%04u ms  %s\n", (unsigned)timer_ticks(), stage);
 }
 
 static void boot_banner(void)
 {
     console_set_color(CONSOLE_LCYAN, CONSOLE_BLACK);
-    console_write("\n  " CIEL_NAME " " CIEL_VERSION
-                   " - a small graphical operating system\n");
-    console_set_color(CONSOLE_DGRAY, CONSOLE_BLACK);
-    console_write("  ============================================="
-                   "==========\n\n");
+    console_write("\n    " CIEL_NAME " " CIEL_VERSION "\n\n");
     console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
 }
 
-/* Print "[ OK ] message" style progress with a short, visible pause. */
-static void boot_step(const char *fmt, ...) PRINTFLIKE(1, 2);
+static void boot_step(const char *label, const char *fmt, ...) PRINTFLIKE(2, 3);
 
-static void boot_step(const char *fmt, ...)
+static void boot_step(const char *label, const char *fmt, ...)
 {
     char    line[160];
     va_list ap;
@@ -80,11 +75,11 @@ static void boot_step(const char *fmt, ...)
     kvsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
 
-    klog("[boot] %s\n", line);
+    klog("[boot] %s: %s\n", label, line);
     if (fast)
         return;
-    console_set_color(CONSOLE_LGREEN, CONSOLE_BLACK);
-    console_write("  [ OK ] ");
+    console_set_color(CONSOLE_WHITE, CONSOLE_BLACK);
+    console_printf("    %-12s", label);
     console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
     console_write(line);
     console_write("\n");
@@ -101,11 +96,11 @@ static void boot_note(const char *fmt, ...)
     kvsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
 
-    klog("[boot]   %s\n", line);
+    klog("[boot] %s\n", line);
     if (!verbose)
         return;
     console_set_color(CONSOLE_DGRAY, CONSOLE_BLACK);
-    console_write("         ");
+    console_write("                ");
     console_write(line);
     console_write("\n");
     console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
@@ -123,7 +118,7 @@ static void boot_fail(const char *fmt, ...)
     va_end(ap);
 
     console_set_color(CONSOLE_LRED, CONSOLE_BLACK);
-    console_write("  [FAIL] ");
+    console_write("    Error: ");
     console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
     console_write(line);
     console_write("\n");
@@ -139,7 +134,7 @@ static void pause_ms(uint32_t ms)
 static void boot_warn(const char *message)
 {
     console_set_color(CONSOLE_YELLOW, CONSOLE_BLACK);
-    console_printf("  [WARN] %s\n", message);
+    console_printf("    Warning: %s\n", message);
     console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
     klog("[boot] WARN %s\n", message);
 }
@@ -150,9 +145,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
     driver_init_phase(INIT_EARLY);
 
-    klog("[boot] " CIEL_NAME " " CIEL_VERSION " starting, magic=0x%08x "
-         "boot_info=0x%08x\n",
-         magic, info_addr);
+    klog("[boot] " CIEL_NAME " " CIEL_VERSION "\n");
 
     if (magic != CIEL_BOOT_MAGIC || !info ||
         info->size != sizeof(*info) ||
@@ -160,7 +153,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
         info->command_line[127] || info->memory_count > BOOT_MEMORY_ENTRIES ||
         info->initrd_start || info->initrd_end) {
         console_init(NULL);
-        boot_fail("boot: invalid handoff 0x%08x", magic);
+        boot_fail("Invalid loader handoff (magic=0x%08x, info=0x%08x)", magic, info_addr);
         panic("invalid boot information");
     }
 
@@ -176,18 +169,18 @@ void kmain(uint32_t magic, uint32_t info_addr)
     fast = strstr(boot_cmdline, "ciel.boot=fast") != NULL;
     if (!fast)
         boot_banner();
-    boot_step("boot: Ciel BIOS loader, drive 0x%02x", info->bios_drive);
+    klog("[boot] %s\n", boot_cmdline);
+    boot_note("BIOS drive 0x%02x", info->bios_drive);
 
     /* Platform */
     arch_early_init();
-    milestone("platform");
-    boot_step("fpu: %s", arch_fpu_name());
-    boot_step("mm: paging enabled, identity-mapped");
-    pause_ms(BOOT_STEP_DELAY_MS);
-
+    milestone("Platform initialized");
     char cpu[64];
     cpu_brand_string(cpu, sizeof(cpu));
-    boot_note("cpu: %s", cpu);
+    boot_step("Processor", "%s", cpu);
+    boot_note("FPU: %s", arch_fpu_name());
+    boot_note("Paging: identity mapping");
+    pause_ms(BOOT_STEP_DELAY_MS);
 
     /* Memory */
     pmm_init(info);
@@ -197,22 +190,15 @@ void kmain(uint32_t magic, uint32_t info_addr)
     thread_init();
     ktimer_init();
     driver_model_init();
-    milestone("core");
-    boot_step("mm: heap and physical allocator online");
-    boot_note("async: worker pool online");
-    boot_note("sched: kernel threads online (private stacks, PIT preemption)");
-    boot_note("mm: %u MiB usable, %u regions, %u MiB free",
-              (uint32_t)(pmm_total_bytes() / (1024 * 1024)),
-              (uint32_t)pmm_region_count(),
-              (uint32_t)(pmm_free_bytes() / (1024 * 1024)));
+    milestone("Memory and scheduler initialized");
+    boot_step("Memory", "%u KiB usable, %u KiB free",
+              (uint32_t)(pmm_total_bytes() / 1024), (uint32_t)(pmm_free_bytes() / 1024));
+    boot_note("Physical memory regions: %u", (uint32_t)pmm_region_count());
     pause_ms(BOOT_STEP_DELAY_MS);
 
     /* SMP */
     size_t cpus = smp_init(info);
-    if (cpus > 1)
-        boot_step("smp: %u cpus online", (uint32_t)cpus);
-    else
-        boot_note("smp: single-core");
+    boot_note("CPUs online: %u", (uint32_t)cpus);
 
     driver_init_phase(INIT_INPUT);
     driver_init_phase(INIT_LEGACY);
@@ -220,20 +206,19 @@ void kmain(uint32_t magic, uint32_t info_addr)
 
     /* Filesystem */
     fs_init();
-    boot_step("vfs: ramfs mounted on /");
-    boot_note("vfs: %u nodes in tree", (uint32_t)fs_node_count());
+    boot_note("RAMFS: %u initial nodes", (uint32_t)fs_node_count());
     pause_ms(BOOT_STEP_DELAY_MS);
 
 #ifdef CIEL_TEST
     const bool testing = true;
     tty_test_hook(selftest_fault);
     if (strstr(boot_cmdline, "selftest")) {
-        boot_step("selftest: running (log on ttyS0)");
+        boot_step("Self-test", "Running (details on COM1)");
         int failures = selftest_run();
         if (failures)
-            boot_fail("selftest: %d failure(s), see serial log", failures);
+            boot_fail("Kernel self-test failures: %d. See COM1 for details.", failures);
         else
-            boot_step("selftest: all tests passed");
+            boot_step("Self-test", "Passed");
         pause_ms(BOOT_STEP_DELAY_MS);
     }
 
@@ -247,14 +232,17 @@ void kmain(uint32_t magic, uint32_t info_addr)
     driver_bind_all();
     driver_init_phase(INIT_HOST);
     driver_init_phase(INIT_COMPANION);
-    milestone("devices");
+    milestone("Device enumeration complete");
     storage_discover();
     fs_result_t root_status = storage_root(boot_cmdline, testing);
     if (root_status)
-        boot_fail("root: %s (%s)", fs_strerror(root_status), boot_cmdline);
-    boot_note("initrd: 0 bytes reserved, 0 retained files, 0 pages released");
+        boot_fail("System volume: %s", fs_strerror(root_status));
+    else {
+        boot_step("System", "%s (read-only)",
+                  strstr(boot_cmdline, "root=live:") ? "Live ISO" : "EXT2");
+        milestone("System volume mounted");
+    }
     fs_seal();
-    milestone("system root");
 #ifndef CIEL_NO_MODULES
     if (!root_status)
         module_discover(info->driver_index_hash);
@@ -262,13 +250,13 @@ void kmain(uint32_t magic, uint32_t info_addr)
     fs_result_t profile = root_status ? FS_OK : storage_activate(boot_cmdline, tty_login);
     storage_hide_profiles();
     if (profile) {
-        boot_fail("profile: %s", fs_strerror(profile));
+        boot_fail("User volume: %s", fs_strerror(profile));
         tty_locked_recovery();
         kernel_loop_run(tty_step, NULL);
         panic("locked recovery exited");
     }
     if (!root_status && !catalog_refresh())
-        boot_note("software catalog: insufficient memory");
+        boot_warn("Insufficient memory to load the application catalog.");
     driver_init_phase(INIT_FALLBACK);
     bool network = net_init();
     if (network)
@@ -276,46 +264,48 @@ void kmain(uint32_t magic, uint32_t info_addr)
     size_t bound = 0;
     for (size_t i = 0; i < device_count(); i++)
         bound += device_at(i)->bound;
-    boot_note("driver: %u devices, %u drivers bound",
-              (uint32_t)device_count(), (uint32_t)bound);
-    boot_note("net: %s", network ? "dhcp configured" : "unavailable");
+    boot_note("Devices with drivers: %u of %u", (uint32_t)bound, (uint32_t)device_count());
+    if (network) {
+        char address[16];
+        net_format_address(net_config()->address, address, sizeof(address));
+        boot_step("Network", "%s (DHCP)", address);
+    } else {
+        boot_step("Network", "%s", net_available() ? "No DHCP lease" : "No interface");
+    }
 
     memory_policy_init(pmm_free_bytes());
-    milestone("services");
+    milestone("Services initialized");
     const memory_policy_t *policy = memory_policy();
     unsigned slots = block_cache_expand(policy->cache_sectors);
-    boot_note("RAM: %s; disk cache: %u sectors", policy->name, slots);
+    boot_note("Memory profile: %s, disk cache: %u sectors", policy->name, slots);
     if (slots < policy->cache_sectors)
         boot_warn("Not enough memory to expand the disk cache.");
 
     const char *warning = NULL;
     if (root_status)
-        warning = root_status == FS_ERR_EXIST ? "Ambiguous system root; recovery console." :
-                                               "System root unavailable; recovery console.";
+        warning = root_status == FS_ERR_EXIST ? "Ambiguous system root. Disconnect duplicate media." :
+                                               "System root unavailable. Check the boot media.";
     else if (pmm_free_bytes() < 4 * 1024 * 1024)
-        warning = "Low RAM: graphical desktop disabled; Live commands available.";
+        warning = "Insufficient memory for the desktop. Using the text console.";
     else if (!policy->cache_windows)
-        warning = "Low RAM: compact UI, window cache off, smaller disk cache.";
+        boot_note("Window caching disabled");
     if (warning)
         boot_warn(warning);
 
     bool graphical = !root_status && pmm_free_bytes() >= 4 * 1024 * 1024;
     if (!graphical || strstr(boot_cmdline, "ciel.mode=text")) {
         tty_start(warning, graphical);
-        milestone("console");
+        milestone("Text console ready");
         kernel_loop_run(tty_step, NULL);
     }
 
-    boot_note("mm: %u KiB free before graphics",
+    boot_note("%u KiB free before graphics",
               (uint32_t)(pmm_free_bytes() / 1024));
 
     /* Graphics is optional: preserve the text console if no adapter or
      * sufficient contiguous RAM is available for a back buffer. */
     for (;;) {
-        console_set_color(CONSOLE_YELLOW, CONSOLE_BLACK);
-        if (!fast)
-            console_write("\n  Starting the graphical desktop ...\n");
-        console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
+        boot_step("Session", "Starting desktop");
         pause_ms(BOOT_HOLD_MS);
 
         bool graphics = false;
@@ -334,18 +324,17 @@ void kmain(uint32_t magic, uint32_t info_addr)
         if (graphics)
             break;
 
-        const char *fallback = fits ? "No supported display; graphical desktop disabled." :
-                                      "Low RAM: graphical desktop disabled.";
+        const char *fallback = fits ? "No supported display mode. Using the text console." :
+                                      "Insufficient video buffer memory. Using the text console.";
         boot_warn(fallback);
         tty_start(fallback, true);
         kernel_loop_run(tty_step, NULL);
     }
     console_disable(); /* text console memory is no longer displayed */
-    klog("[boot] graphics mode active, entering desktop\n");
 
     /* Desktop */
     desktop_start();
-    milestone("desktop");
+    milestone("Desktop ready");
     klog("[mem ] desktop: %u KiB free, %u KiB peak\n",
          (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
     kernel_loop_run(desktop_step, NULL);

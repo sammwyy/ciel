@@ -1,5 +1,5 @@
 Ciel quick reference
-======================
+====================
 
 Desktop
   Ctrl+Esc / F12   open or close the start menu
@@ -10,6 +10,9 @@ Desktop
 Console and Terminal
   help             list session commands, local tools and network tools
   help grep        print usage for a command
+  whoami           print the current username
+  id               show the current account and group
+  users            list accounts
   which NAME       show a built-in or resolved executable
   corebox --help   list local tools (ls / and corebox ls / are equivalent)
   cd ~             go home; cd - returns to the previous directory
@@ -36,7 +39,7 @@ Terminal window
 
 Text console: desktop starts graphics when available.
 
-File Explorer
+Files
   Enter            open the selected entry
   Ctrl+Enter       inspect a bundle
   Ctrl+O           Open with... (Enter once, Ctrl+Enter always)

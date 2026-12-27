@@ -37,8 +37,6 @@ entry:
     sti
     cld
     mov [drive], dl
-    mov si, message
-    call print
     in al, 0x92
     or al, 2
     and al, 0xfe
@@ -228,6 +226,10 @@ read_disk:
 choose_mode:
     ; Only the test kernel has a self-test entry between desktop and TTY.
 %define TEXT_SELECTION (1 + HAS_SELFTEST)
+    mov ax, 3                   ; 80x25 text, page 0
+    int 0x10
+    mov si, message
+    call print
     call show_selection
     mov eax, [0x46c]
     add eax, MENU_TICKS
@@ -250,17 +252,17 @@ choose_mode:
 .navigate:
     cmp ah, 0x50
     jne .not_down
-    cmp byte [selection], TEXT_SELECTION
+    cmp word [selection], TEXT_SELECTION
     jae .wait
-    inc byte [selection]
+    inc word [selection]
     call show_selection
     jmp .wait
 .not_down:
     cmp ah, 0x48
     jne .not_up
-    cmp byte [selection], 0
+    cmp word [selection], 0
     je .wait
-    dec byte [selection]
+    dec word [selection]
     call show_selection
     jmp .wait
 .not_up:
@@ -279,20 +281,20 @@ choose_mode:
     shl bx, 2
     mov eax, [resolutions + bx]
     mov [requested], eax
-    mov byte [selection], 0
+    mov word [selection], 0
     jmp .selected
 .not_vbe:
     cmp ah, 0x1c
     jne .wait
 .selected:
 %if HAS_SELFTEST
-    cmp byte [selection], 1
+    cmp word [selection], 1
     jne .not_selftest
     mov si, selftest_command
     jmp .copy_command
 .not_selftest:
 %endif
-    cmp byte [selection], TEXT_SELECTION
+    cmp word [selection], TEXT_SELECTION
     mov si, desktop_command
     jne .copy_command
     mov si, text_command
@@ -410,18 +412,25 @@ setup_vbe:
     ret
 
 show_selection:
-    mov si, mode_desktop
-%if HAS_SELFTEST
-    cmp byte [selection], 1
-    jne .not_selftest
-    mov si, mode_selftest
-.not_selftest:
-%endif
-    cmp byte [selection], TEXT_SELECTION
-    jne .print
-    mov si, mode_text
-.print:
-    call print
+    ; BIOS write-string leaves the cursor below the help text. Repaint
+    ; only the menu rows, so navigation never scrolls the screen.
+    mov bp, modes
+    mov dx, 0x0304              ; row 3, column 4
+    xor si, si
+.row:
+    mov bx, 0x0007
+    cmp [selection], si
+    jne .draw
+    mov bl, 0x1f
+.draw:
+    mov ax, 0x1300
+    mov cx, MODE_WIDTH
+    int 0x10
+    add bp, MODE_WIDTH
+    inc dh
+    inc si
+    cmp si, TEXT_SELECTION
+    jbe .row
     ret
 
 find_rsdp:
@@ -506,21 +515,28 @@ lba: dd 0
 deadline: dd 0
 usable_limit: dd 0
 drive: db 0
-selection: db 0
+selection: dw 0
 want_vbe: db 0
 requested: dd 0
 resolutions: dw 640, 480, 800, 600, 1024, 768
 read_count: dw 0
 remaining: dw 0
-message: db 13, 10, 'Ciel boot: Enter=boot, Down=select', 13, 10
-         db 'VBE 640x480 / 800x600 / 1024x768: F2-F4 (32 bit), F5-F7 (16 bit)', 13, 10, 0
-mode_desktop: db '  > Desktop', 13, 10, 0
+message: db 13, 10, '    Ciel   /   Boot menu'
+         times 5 + HAS_SELFTEST db 13, 10
+         db '    Up/Down  Select    Enter  Start    Esc  Stop timer', 13, 10, 13, 10
+         db '    Display    640x480    800x600    1024x768', 13, 10
+         db '    32-bit        F2         F3          F4', 13, 10
+         db '    16-bit        F5         F6          F7', 13, 10, 0
+modes:   db '  Desktop             '
+MODE_WIDTH equ $ - modes
 %if HAS_SELFTEST
-mode_selftest: db '  > Kernel self-test', 13, 10, 0
+         db '  Kernel self-test    '
+%endif
+         db '  Text console        '
+%if HAS_SELFTEST
 selftest_command: db 'selftest ', ROOT_CMD, 0
 %endif
-mode_text: db '  > Text console', 13, 10, 0
-error_message: db 13, 10, 'Ciel boot: BIOS disk/memory error', 13, 10, 0
+error_message: db 13, 10, 'Ciel: BIOS disk or memory error.', 13, 10, 0
 text_command: db 'ciel.mode=text '
 desktop_command: db ROOT_CMD, 0
 index_hash: db INDEX_HASH

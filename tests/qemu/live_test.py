@@ -45,20 +45,20 @@ def main():
         (tree / module).write_bytes(b"bad module")
         subprocess.run(command, check=True)
         log = boot(bad, second)
-        assert "[mod ] rejected network/e1000.ko" in log and "dhcp configured" not in log, log
+        assert "[mod ] rejected network/e1000.ko" in log and "(DHCP)" not in log, log
         # A broken object with a matching digest must still pass ELF validation.
         subprocess.run(["python3", "tools/drivers.py", tree / "system/registry/drivers.idx",
                         f"8086:100e={tree / module}"], check=True)
         subprocess.run(command, check=True)
         log = boot(bad)
-        assert "[mod ] invalid ELF header" in log and "dhcp configured" not in log, log
+        assert "[mod ] invalid ELF header" in log and "(DHCP)" not in log, log
         subprocess.run(command + ["--root", "1" * 32], check=True)
         assert "System root unavailable" in boot(bad, second, recovery=True)
     # A built-in fallback earlier in PCI order must not preempt the module.
     log = boot(iso, ("-device", "rtl8139", "-netdev", "user,id=primary",
                      "-device", "e1000,netdev=primary"))
     assert "realtek bound" not in log, log
-    assert "[mod ] loaded network/e1000.ko" in log and "dhcp configured" in log, log
+    assert "[mod ] loaded network/e1000.ko" in log and "(DHCP)" in log, log
     print("Live root identity, recovery and PCI module integrity: OK")
 
 

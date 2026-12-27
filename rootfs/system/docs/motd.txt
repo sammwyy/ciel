@@ -1,3 +1,4 @@
-Ciel 0.1.0
-A tiny, fast graphical operating system.
-Use the start menu to open apps, and read /system/docs/README.txt to get started.
+Ciel
+
+Type 'help' to list commands or 'help NAME' for usage.
+Keyboard shortcuts: /system/docs/help.txt

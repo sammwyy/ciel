@@ -76,19 +76,19 @@ void tty_start(const char *warning, bool allow_desktop)
     transition = false;
     console_clear();
     if (warning)
-        console_printf("[WARN] %s\n", warning);
+        console_printf("Warning: %s\n", warning);
     const char *argv[] = { "/system/bin/shell.elf" };
     fs_node_t *file = command_resolve(fs_root(), argv[0]);
     shell = process_spawn(file, known_path(CIEL_PATH_HOME), 1, argv);
     if (shell <= 0)
-        console_write("Recovery: mem, retry, reboot, shutdown\nrecovery> ");
+        console_write("Recovery console\nCommands: mem, retry, reboot, shutdown\nrecovery> ");
     klog("[tty] text console ready\n");
 }
 
 void tty_locked_recovery(void)
 {
     locked = true;
-    console_write("Profile unavailable. Recovery: mem, reboot, shutdown\nrecovery> ");
+    console_write("\n    Recovery console (locked)\n    Commands: mem, reboot, shutdown\n\nrecovery> ");
     klog("[tty] refusing unauthenticated fallback; locked recovery\n");
 }
 

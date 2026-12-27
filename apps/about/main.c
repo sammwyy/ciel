@@ -1,19 +1,9 @@
+#include <ciel/api.h>
+#include <ciel/version.h>
 #include <ciel/widgets.h>
 
 static ciel_widget_view_t ui;
-static const char *const about_lines[] = {
-    "Ciel 1.0.0",
-    "A tiny graphical operating system for your computer.",
-    "",
-    "It includes a desktop with a start menu, a command",
-    "line, a file manager, a text editor and more.",
-    "",
-    "Everything here runs from memory, so the system feels",
-    "fast and responsive, just like a real desktop.",
-    "",
-    "Shortcuts: Win/Ctrl+Esc start menu, Alt+Tab switch windows,",
-    "Alt+F4 close the current window.",
-};
+static ciel_system_info_t system_info;
 
 static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                   void *context)
@@ -22,24 +12,29 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     const ciel_gui_theme_t *theme = &view->theme;
     ciel_canvas_fill(canvas, 0, 0, view->width, view->height,
                       theme->background);
-    ciel_canvas_gradient(canvas, 0, 0, view->width, 74,
-                          theme->accent, theme->background);
-    ciel_canvas_icon(canvas, "ciel", 18, 14, 44);
-    ciel_canvas_text(canvas, 76, 22, view->width - 88,
-                      "Ciel 1.0.0", theme->foreground);
-    ciel_canvas_text(canvas, 76, 42, view->width - 88,
-                      "Lightweight and built to run on anything", theme->muted);
-    for (unsigned i = 0; i < sizeof(about_lines) / sizeof(about_lines[0]); i++)
-        ciel_canvas_text(canvas, 18, 88 + (int)i * 18,
-                          view->width - 36, about_lines[i],
-                          theme->foreground);
+    ciel_canvas_gradient(canvas, 0, 0, view->width, 76, theme->accent_light, theme->background);
+    ciel_canvas_icon(canvas, "ciel", 18, 14, 48);
+    ciel_canvas_text(canvas, 80, 18, view->width - 96, "Ciel", theme->foreground);
+    ciel_canvas_text(canvas, 80, 40, view->width - 96, "Version " CIEL_VERSION, theme->muted);
+
+    const char *labels[] = {"Platform", "User", "Home"};
+    const char *values[] = {system_info.platform, ciel_get_user(), ciel_get_home()};
+    for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); i++) {
+        int y = 84 + (int)i * 23;
+        ciel_canvas_text(canvas, 18, y, 82, labels[i], theme->muted);
+        ciel_canvas_text(canvas, 102, y, view->width - 116,
+                         values[i] && values[i][0] ? values[i] : "-", theme->foreground);
+    }
+    ciel_canvas_fill(canvas, 18, 162, view->width - 36, 1, theme->border);
+    ciel_canvas_text(canvas, 18, 178, view->width - 36, "Crystal SVG icons", theme->foreground);
+    ciel_canvas_text(canvas, 18, 198, view->width - 36,
+                     "Everaldo.com Design Studio and the KDE Artists", theme->muted);
 }
 
 int main(void)
 {
-    bool roomy = ciel_widget_roomy();
-    if (ciel_widget_open(&ui, "About Ciel",
-                          roomy ? 512 : 440, roomy ? 420 : 320) < 0)
+    ciel_sysinfo(&system_info);
+    if (ciel_widget_open(&ui, "About Ciel", 432, 256) < 0)
         return 1;
     ui.on_paint = paint;
     if (ciel_widget_flush(&ui) < 0) {

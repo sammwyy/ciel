@@ -83,7 +83,8 @@ fs_result_t storage_root(const char *cmd, bool tests)
         return FS_ERR_CORRUPT;
     fs_result_t r = fs_system_root(chosen, tests);
     if (!r)
-        klog("[root] %s via %s (%s) read-only\n", cmd, chosen->device->name, chosen->fs->name);
+        klog("[root] root=%s%.32s via %s (%s, read-only)\n", live ? "live:" : "UUID=", key,
+             chosen->device->name, chosen->fs->name);
     return r;
 }
 

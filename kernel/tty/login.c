@@ -44,17 +44,23 @@ int tty_login(fs_node_t *auth)
     unsigned delay = 1;
     fs_hold(auth);
     console_clear();
-    console_write("Ciel sign in  (US keyboard)\n\n");
-    for (unsigned i = 0; account_at(i); i++)
-        if (!account_at(i)->flags)
-            console_printf("  %s  %s\n", account_at(i)->username, account_at(i)->display_name);
+    console_set_color(CONSOLE_LCYAN, CONSOLE_BLACK);
+    console_write("\n    " CIEL_NAME " " CIEL_VERSION "   /   Sign in\n\n");
+    console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
+    for (unsigned i = 0; account_at(i); i++) {
+        const ciel_user_t *user = account_at(i);
+        if (!user->flags)
+            console_printf("    %-16s  %.42s\n", user->username,
+                           strcmp(user->username, user->display_name) ? user->display_name : "");
+    }
+    console_write("\n    Keyboard: US\n");
     for (;;) {
         char name[32], password[128];
         struct { unsigned uid; uint8_t salt[16], hash[32]; } record;
-        console_write("\nUser: ");
+        console_write("\n    Username: ");
         klog("[login] user prompt\n");
         bool valid = read_field(name, sizeof(name), true);
-        console_write("Password: ");
+        console_write("    Password: ");
         klog("[login] password prompt\n");
         valid &= read_field(password, sizeof(password), false);
         unsigned index = 0;
@@ -71,7 +77,7 @@ int tty_login(fs_node_t *auth)
             fs_drop(auth);
             return -1;
         }
-        console_write("Checking password...\n");
+        console_write("    Verifying credentials...\n");
         valid &= !account_at(index)->flags;
         valid &= account_verify(password, record.salt, record.hash);
         secret_clear(password, sizeof(password));
@@ -85,7 +91,7 @@ int tty_login(fs_node_t *auth)
             klog("[login] authenticated uid=%u\n", account_at(index)->uid);
             return index;
         }
-        console_write("Sign in failed.\n");
+        console_printf("    Sign-in failed. Retry in %u s.\n", delay);
         klog("[login] denied\n");
         timer_sleep(delay * 1000);
         delay = MIN(delay * 2, 16u);

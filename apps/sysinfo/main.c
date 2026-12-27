@@ -1,4 +1,5 @@
 #include <ciel/string.h>
+#include <ciel/version.h>
 #include <ciel/widgets.h>
 
 static ciel_widget_view_t ui;
@@ -33,11 +34,11 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
                       "System Information", theme->foreground);
     ciel_canvas_fill(canvas, 12, 56, w - 24, 1, theme->border);
     int y = 70;
-    row(canvas, y, "system", "Ciel 1.0.0", w, theme); y += 22;
+    row(canvas, y, "System", "Ciel " CIEL_VERSION, w, theme); y += 22;
     row(canvas, y, "CPU", info.cpu, w, theme); y += 22;
-    row(canvas, y, "platform", info.platform, w, theme); y += 22;
-    row(canvas, y, "clock", info.clock, w, theme); y += 22;
-    numeric_row(canvas, y, "uptime", info.uptime_ms / 1000, " s", w, theme);
+    row(canvas, y, "Platform", info.platform, w, theme); y += 22;
+    row(canvas, y, "Clock", info.clock, w, theme); y += 22;
+    numeric_row(canvas, y, "Uptime", info.uptime_ms / 1000, " s", w, theme);
     y += 28;
     ciel_canvas_fill(canvas, 12, y, w - 24, 1, theme->border);
     y += 12;
@@ -53,8 +54,8 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_u32(number, info.screen_height);
     ciel_strlcpy(resolution + strlen(resolution), number,
                   sizeof(resolution) - strlen(resolution));
-    row(canvas, y, "display", resolution, w, theme); y += 22;
-    numeric_row(canvas, y, "filesystem", info.fs_nodes, " nodes", w, theme);
+    row(canvas, y, "Display", resolution, w, theme); y += 22;
+    numeric_row(canvas, y, "File system", info.fs_nodes, " nodes", w, theme);
 
     int bar_y = h - 35;
     int bar_w = w - 36;
