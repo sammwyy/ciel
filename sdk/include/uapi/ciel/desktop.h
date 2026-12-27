@@ -29,6 +29,8 @@
 #define CIEL_GUI_TIMER  7u
 #define CIEL_GUI_ACTIVATE 8u
 #define CIEL_GUI_HANDLERS_CHANGED 9u
+#define CIEL_GUI_HOVER 10u /* client x,y; -1,-1 when leaving the tracked area */
+#define CIEL_GUI_BLUR 11u  /* focus lost or a press outside the client */
 
 #define CIEL_KEY_BACKSPACE 8u
 #define CIEL_KEY_TAB 9u
@@ -45,6 +47,7 @@
 #define CIEL_KEY_DELETE 0x109u
 #define CIEL_KEY_F2 0x10cu
 #define CIEL_KEY_F5 0x10fu
+#define CIEL_KEY_F10 0x114u
 #define CIEL_MOD_CTRL 0x02u
 #define CIEL_MOD_SHIFT 0x01u
 
@@ -122,6 +125,19 @@ typedef struct {
     uint32_t private_kib, shared_kib; /* resident user mappings */
     uint32_t graphics_kib, cache_kib; /* window buffers and compositor copy */
 } ciel_memory_info_t;
+
+typedef struct {
+    ciel_memory_info_t memory;
+    char username[32];
+    uint32_t threads; /* live userspace execution contexts */
+    char tool[CIEL_NAME_MAX], icon[CIEL_ICON_KEY_MAX]; /* named dialog, if any */
+} ciel_task_info_t;
+
+typedef struct {
+    char address[16], driver[32]; /* empty driver if not bound */
+    uint16_t vendor_id, device_id;
+    uint8_t class_code, subclass;
+} ciel_pci_info_t;
 
 /* Memory and CPU counters; *_ms values are monotonic since boot. */
 typedef struct {

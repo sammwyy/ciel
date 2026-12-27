@@ -65,6 +65,7 @@ endif
 $(APP_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
                                          $(USER_OBJ)/apps/control_panel/panel.o
+$(STAGE)/apps/taskmgr.app/main.elf: $(USER_OBJ)/apps/taskmgr/stats.o $(USER_OBJ)/apps/taskmgr/view.o
 $(USER_OBJ)/system/%.o: USER_CFLAGS += -Os -Isystem/shell/include -ffunction-sections -fdata-sections
 $(UTIL_ELFS) $(APP_ELFS): private USER_LDFLAGS += --gc-sections
 $(STAGE)/system/bin/corebox.elf: $(patsubst %.c,$(USER_OBJ)/%.o,$(wildcard system/coreutils/*.c)) \

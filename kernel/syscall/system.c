@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/core/sysinfo.h>
+#include <ciel/device/driver.h>
 #include <ciel/mm/memory.h>
 #include <ciel/mm/heap.h>
 #include <ciel/sched/runloop.h>
@@ -20,6 +21,31 @@ void sys_sysinfo(regs_t *frame)
     strlcpy(info.platform, current.platform, sizeof(info.platform));
     strlcpy(info.clock, current.datetime, sizeof(info.clock));
     frame->eax = copy_to_user(frame->ebx, &info, sizeof(info)) ? 0 : -1;
+}
+
+void sys_pci_info(regs_t *frame)
+{
+    unsigned index = frame->ebx;
+    for (size_t i = 0; i < device_count(); i++) {
+        const kernel_device_t *device = device_at(i);
+        if (device->bus != DEVICE_BUS_PCI || !device->bus_data)
+            continue;
+        if (index) {
+            index--;
+            continue;
+        }
+        const pci_device_t *pci = device->bus_data;
+        ciel_pci_info_t info = {
+            .vendor_id = pci->vendor_id, .device_id = pci->device_id,
+            .class_code = pci->class_code, .subclass = pci->subclass,
+        };
+        strlcpy(info.address, device->name, sizeof(info.address));
+        if (device->bound && device->driver)
+            strlcpy(info.driver, device->driver->name, sizeof(info.driver));
+        frame->eax = copy_to_user(frame->ecx, &info, sizeof(info)) ? 1 : -1;
+        return;
+    }
+    frame->eax = 0;
 }
 
 void sys_loadinfo(regs_t *frame)

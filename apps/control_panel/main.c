@@ -452,20 +452,6 @@ static void preview(ciel_canvas_t *c, int w, int h)
             ready = ciel_icon("monitor", 48, pixels) == 0;
         if (ready)
             ciel_canvas_image(c, cx - size / 2, y, size, size, pixels, 48, 48);
-        int left = cx - size * 28 / 100, top = y + size * 24 / 100;
-        int width = size * 45 / 100, height = size * 39 / 100;
-        if (value == CIEL_WALLPAPER_DEFAULT) {
-            ciel_canvas_gradient(c, left, top, width, height, 0x11327b, 0x70a6e8);
-            for (int i = 0; i < width; i++) {
-                int d = i - width / 2;
-                int wave = top + height * 4 / 5 - d * d / (2 * width);
-                ciel_canvas_fill(c, left + i, wave, 1, 1, 0xd7eafa);
-                ciel_canvas_fill(c, left + i, wave + 3 - i * 4 / width, 1, 1, 0x9fc3ef);
-            }
-        } else
-            ciel_canvas_gradient(c, left, top, width, height,
-                                 value == CIEL_WALLPAPER_SOLID ? 0x243552 : 0x482f70,
-                                 value == CIEL_WALLPAPER_SOLID ? 0x243552 : 0x161b30);
     }
     ciel_canvas_text(c, cx - 60, y + size + 3, 124, "Default Monitor", c->theme->foreground);
 }
@@ -693,6 +679,8 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     ui.on_paint = paint;
     ciel_gui_event_t e;
     while (ciel_widget_flush(&ui) == 0 && ciel_gui_event(ui.handle, &e) == 1) {
+        if (e.type == CIEL_GUI_MOUSE && !e.code && !e.ch)
+            continue;
         if (!handle(e))
             break;
         ui.dirty = true;

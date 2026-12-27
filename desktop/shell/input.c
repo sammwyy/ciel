@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/user_window.h>
 
 bool shell_handle_global_key(const key_event_t *ev)
 {
@@ -40,10 +41,13 @@ void shell_handle_mouse_event(const mouse_event_t *ev)
     if (ev->pressed)
         shell_tooltip_hide();
 
-    if (shell_handle_popup_mouse(ev) || shell_menu_mouse(ev))
+    if (shell_handle_popup_mouse(ev) || shell_menu_mouse(ev)) {
+        desktop_pointer_target(NULL, 0, 0, ev->pressed != 0);
         return;
+    }
 
     if (rect_contains(shell_taskbar_rect(), ev->x, ev->y)) {
+        desktop_pointer_target(NULL, 0, 0, ev->pressed != 0);
         shell_handle_taskbar_click(ev);
         return;
     }

@@ -35,7 +35,8 @@ bind to all interfaces by default. Plain VNC does not require a password.
 
 ## Desktop
 
-**Win+I** opens Settings. Click an icon or use the arrow keys and Enter.
+**Win+I** opens Settings. Click once to select an icon and read its
+description. Double-click or press Enter to open it.
 Each section opens independently. Opening it again focuses the existing
 window; closing Settings leaves the other windows open. Right-click the
 desktop for **Display settings** and **Appearance**. The tray menu offers
@@ -76,6 +77,23 @@ means the adapter controls the timing. Rebooting selects a mode again.
 Double-click a title bar to maximize a window. Drag the lower-right
 corner to resize it. In the taskbar, click the clock for the calendar,
 the memory gauge for Task Manager or the speaker to mute audio.
+
+### Task Manager
+
+Use **Ctrl+Shift+Esc** to open Task Manager. Click column headings to sort
+processes. Select a row and press Enter for its properties, including
+the memory breakdown. **End Process** or Delete asks for confirmation;
+Enter or Esc cancels. The table counts user processes and their execution
+contexts, not kernel workers.
+
+Tab or the arrow keys switch between Processes, Performance, Memory and
+Devices. The graphs show up to 60 samples. Options can pause sampling
+or restrict the Memory column to private pages. F5 refreshes even while
+paused. Devices lists PCI functions and drivers bound by the PCI registry.
+
+In Settings and Task Manager, hover over a menu title to highlight it.
+Click to open, then move across titles to switch menus. F10 opens the
+menu bar from the keyboard; use arrows, Enter and Esc to navigate.
 
 ### Files and documents
 

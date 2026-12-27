@@ -56,14 +56,33 @@ size_t process_list(process_info_t *out, size_t capacity)
     return count;
 }
 
+static void memory_usage(process_t *p, ciel_memory_info_t *info)
+{
+    info->shared_kib = user_space_shared_pages(&p->space) * (PAGE_SIZE / 1024);
+    info->private_kib = user_space_pages(&p->space) * (PAGE_SIZE / 1024) - info->shared_kib;
+    desktop_user_window_memory(p->pid, info);
+}
+
 bool process_memory(unsigned pid, ciel_memory_info_t *info)
 {
     process_t *p = proc_live(pid);
     if (!p)
         return false;
-    info->shared_kib = user_space_shared_pages(&p->space) * (PAGE_SIZE / 1024);
-    info->private_kib = user_space_pages(&p->space) * (PAGE_SIZE / 1024) - info->shared_kib;
-    desktop_user_window_memory(pid, info);
+    memory_usage(p, info);
+    return true;
+}
+
+bool process_task_info(unsigned pid, ciel_task_info_t *info)
+{
+    process_t *p = proc_live(pid);
+    if (!p)
+        return false;
+    memory_usage(p, &info->memory);
+    strlcpy(info->username, p->user ? p->user->username : "system", sizeof(info->username));
+    if (p->instance_key)
+        desktop_user_window_tool(pid, info);
+    /* Each live process owns one ring-3 context. Kernel workers are separate. */
+    info->threads = 1;
     return true;
 }
 

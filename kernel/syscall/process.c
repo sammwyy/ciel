@@ -129,6 +129,13 @@ void sys_proclist(regs_t *frame)
     frame->eax = copy_to_user(frame->ecx, &info, sizeof(info)) ? 1 : -1;
 }
 
+void sys_task_info(regs_t *frame)
+{
+    ciel_task_info_t info = {0};
+    frame->eax = process_task_info(frame->ebx, &info) &&
+                 copy_to_user(frame->ecx, &info, sizeof(info)) ? 0 : -1;
+}
+
 void sys_terminate(regs_t *frame)
 {
     frame->eax = frame->ebx && frame->ebx != process_current_pid() &&

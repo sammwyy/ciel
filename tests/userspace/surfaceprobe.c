@@ -24,9 +24,22 @@ int main(void)
         return 1;
     ciel_gui_size_t size;
     ciel_gui_theme_t theme;
+    ciel_task_info_t task;
+    ciel_pci_info_t pci;
+    int found_audio = 0, result;
+    unsigned i = 0;
+    while ((result = ciel_pci_info(i++, &pci)) == 1) {
+        if (pci.class_code == 4 && !strcmp(pci.driver, "ac97-audio"))
+            found_audio = 1;
+    }
     ciel_memory_info_t before, after;
     uint32_t pixel = 0x00335577;
     int ok = ciel_gui_surface_size(handle, &size) == 0 &&
+             result == 0 && found_audio &&
+             ciel_pci_info(0, NULL) < 0 &&
+             ciel_gui_hover(handle + 1, 24) < 0 &&
+             ciel_gui_hover(handle, CIEL_GUI_SURFACE_MAX_HEIGHT + 1) < 0 &&
+             ciel_gui_hover(handle, 24) == 0 && ciel_gui_hover(handle, 0) == 0 &&
              size.width > 32 && size.height > 32 &&
              ciel_gui_theme(&theme) == 0 && theme.revision == 2 &&
              old_palette_is_bounded() &&
@@ -38,6 +51,10 @@ int main(void)
              ciel_gui_surface_config(handle, 32, 32) == 0 &&
              ciel_process_memory(ciel_getpid(), &after) == 0 &&
              after.graphics_kib == before.graphics_kib + 4 &&
+             ciel_task_info(0, &task) < 0 && ciel_task_info(ciel_getpid(), NULL) < 0 &&
+             ciel_task_info(ciel_getpid(), &task) == 0 &&
+             task.memory.graphics_kib == after.graphics_kib && task.threads == 1 &&
+             !strcmp(task.username, ciel_get_user()) &&
              ciel_gui_surface_update(handle + 1, 0) == -1 &&
              ciel_gui_surface_update(handle, 2) == -1 &&
              ciel_gui_surface_update(handle, 1) == -1 &&

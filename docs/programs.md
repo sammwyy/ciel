@@ -304,12 +304,20 @@ if (ciel_path(CIEL_APP_BUNDLE, "assets/start.txt", path, sizeof(path)) == 0) {
 
 `ciel_process_memory(pid, &info)` reports resident private and shared
 user mappings in KiB, plus separate window allocations (`graphics_kib`)
-and the compositor's optional copy (`cache_kib`). Task Manager shows
-private memory in the table and the other three values for the selected
-row. Shared mappings include library code and IPC pages. Do not sum those
+and the compositor's optional copy (`cache_kib`). `ciel_task_info(pid, &task)`
+returns the same counters plus the process owner's username and number
+of live user threads. Task Manager shows private + graphics + cache by
+default, or private only via Options. Properties shows all four counters.
+Shared mappings include library code and IPC pages. Do not sum those
 values across processes to estimate physical RAM: one frame may appear
 in several mappings. Window allocations are already part of the kernel
 heap. The display back buffer is system-wide, not a per-process charge.
+
+`ciel_pci_info(index, &info)` returns 1 per present PCI function, 0 at
+the end and a negative value on error. The device's bus address, class,
+vendor/device IDs and registered driver name are copied into the result.
+An empty driver means no binding in the driver registry, not necessarily
+that the device is unused (for example, a firmware framebuffer).
 
 Use `ciel_widget_roomy()` before opening a window to choose between a
 compact and a larger layout. The hint considers the boot profile, current
@@ -543,6 +551,27 @@ The build links `libciel.a` and `libc.a` for programs using the startup
 object. GUI programs also link `libui.a` and `libgfx.a`. Only referenced
 archive members are pulled in. Use `<ciel/widgets.h>` for controls,
 `<ciel/canvas.h>` for tile drawing and `<ciel/ui.h>` for text cells.
+
+For a window menu, register long-lived descriptors after opening the view:
+
+```c
+static const ciel_menu_item_t file[] = {
+    {.label = "Save", .action = ACTION_SAVE},
+    {.label = "Close", .action = ACTION_CLOSE}
+};
+static const ciel_menu_t menus[] = { CIEL_MENU("File", file) };
+view.on_action = handle_action;
+ciel_widget_menus(&view, menus, 1);
+```
+
+Leave `CIEL_MENU_HEIGHT` rows above the content. Pass input to
+`ciel_widget_event(&view, &event)` first and skip app shortcuts if it
+consumes the event. Flush after dispatch. The library paints the bar
+and popup, tracks hover and calls `on_action` with the registered ID.
+Mutable entries can set `checked` and `disabled`. Raw clients may use
+`ciel_gui_hover(handle, height)` to request coalesced `CIEL_GUI_HOVER`
+events in the top strip, including `(-1,-1)` on leave and `CIEL_GUI_BLUR`
+on focus loss or an outside press. Zero disables tracking.
 Fetch icons through `ciel_canvas_icon` so the kernel keeps the only atlas.
 
 Shared libraries are declared in [libraries/libraries.mk](../libraries/libraries.mk).

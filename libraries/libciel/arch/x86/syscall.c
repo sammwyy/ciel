@@ -266,6 +266,16 @@ int ciel_proclist(unsigned index, ciel_process_info_t *info)
     return invoke(CIEL_SYS_PROCLIST, index, (unsigned)info, 0);
 }
 
+int ciel_task_info(unsigned pid, ciel_task_info_t *info)
+{
+    return invoke(CIEL_SYS_TASK_INFO, pid, (unsigned)info, 0);
+}
+
+int ciel_pci_info(unsigned index, ciel_pci_info_t *info)
+{
+    return invoke(CIEL_SYS_PCI_INFO, index, (unsigned)info, 0);
+}
+
 int ciel_terminate(int pid)
 {
     return invoke(CIEL_SYS_TERMINATE, (unsigned)pid, 0, 0);
@@ -279,6 +289,11 @@ int ciel_loadinfo(ciel_load_info_t *info)
 int ciel_gui_theme(ciel_gui_theme_t *theme)
 {
     return invoke(CIEL_SYS_GUI_THEME, (unsigned)theme, sizeof(*theme), 0);
+}
+
+int ciel_gui_hover(int handle, unsigned height)
+{
+    return invoke(CIEL_SYS_GUI_HOVER, handle, height, 0);
 }
 
 int ciel_gui_timer(int handle, unsigned interval_ms)

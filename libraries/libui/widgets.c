@@ -1,5 +1,6 @@
 #include <ciel/string.h>
 #include <ciel/widgets.h>
+#include "menu.h"
 
 static int minimum(int a, int b) { return a < b ? a : b; }
 static int maximum(int a, int b) { return a > b ? a : b; }
@@ -147,6 +148,8 @@ static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
     }
     if (view->on_paint)
         view->on_paint(view, &canvas, view->context);
+    if (view->menu.paint)
+        view->menu.paint(view, &canvas);
 }
 
 void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
@@ -176,6 +179,8 @@ int ciel_widget_open(ciel_widget_view_t *view, const char *title,
     if (!view || ciel_gui_theme(&view->theme) < 0)
         return -1;
     view->handle = -1;
+    view->menu = (ciel_menubar_t){0};
+    view->dirty_header = 0;
     unsigned configured_width = 0, configured_height = 0;
     for (unsigned attempt = 0; attempt < 3; attempt++) {
         int handle = ciel_gui_open(title, width, height);
@@ -278,7 +283,7 @@ int ciel_widget_flush(ciel_widget_view_t *view)
     unsigned height = minimum(size.height, CIEL_GUI_SURFACE_MAX_HEIGHT);
     if (!width || !height)
         return -1;
-    if (!view->dirty && view->width == width && view->height == height)
+    if (!view->dirty && !view->dirty_header && view->width == width && view->height == height)
         return 0;
     if (ciel_gui_surface_update(view->handle, 0) < 0)
         return -1;
@@ -299,10 +304,12 @@ int ciel_widget_flush(ciel_widget_view_t *view)
     view->nodes[0].width = width;
     view->nodes[0].height = height;
     layout(view, 0, 0);
-    for (unsigned y = 0; y < height; y += CIEL_GUI_TILE_MAX_HEIGHT)
+    /* Hover changes need only the strip occupied by the bar and its popup. */
+    unsigned bottom = view->dirty || view->dirty_header > height ? height : view->dirty_header;
+    for (unsigned y = 0; y < bottom; y += CIEL_GUI_TILE_MAX_HEIGHT)
         for (unsigned x = 0; x < width; x += CIEL_GUI_TILE_MAX_WIDTH) {
             unsigned tw = minimum(width - x, CIEL_GUI_TILE_MAX_WIDTH);
-            unsigned th = minimum(height - y, CIEL_GUI_TILE_MAX_HEIGHT);
+            unsigned th = minimum(bottom - y, CIEL_GUI_TILE_MAX_HEIGHT);
             paint(view, x, y, tw, th);
             if (ciel_gui_surface_tile(view->handle, x, y, tw, th,
                                        view->tile) < 0)
@@ -311,6 +318,7 @@ int ciel_widget_flush(ciel_widget_view_t *view)
     if (ciel_gui_surface_update(view->handle, 1) < 0)
         return -1;
     view->dirty = false;
+    view->dirty_header = 0;
     return 0;
 }
 
@@ -336,10 +344,14 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
 {
     if (!view || !event)
         return -1;
+    if (view->menu.menus && menu_event(view, event))
+        return 1;
     if (event->type == CIEL_GUI_RESIZE) {
         view->dirty = true;
         return 1;
     }
+    if (view->count <= 1)
+        return 0;
     if (event->type == CIEL_GUI_MOUSE && (event->code & 1u)) {
         for (int i = (int)view->count - 1; i > 0; i--) {
             ciel_widget_t *node = &view->nodes[i];

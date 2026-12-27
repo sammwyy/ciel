@@ -1,351 +1,253 @@
-/* Task Manager: live CPU and memory graphs, the process table and
- * "End task". Statistics are sampled once a second. */
-#include <ciel/string.h>
-#include <ciel/widgets.h>
-
-#define HISTORY 60
-#define MAX_ROWS 16
-#define ROW_H 20
-#define GRAPH_H 64
-#define HEADER_H 44
-#define BUTTON_W 96
-
-typedef struct {
-    ciel_process_info_t info;
-    ciel_memory_info_t memory;
-    char name[CIEL_NAME_MAX];
-    char icon[CIEL_ICON_KEY_MAX];
-    unsigned cpu_percent;
-} row_t;
+#include "taskmgr.h"
 
 static ciel_widget_view_t ui;
-static row_t rows[MAX_ROWS];
-static unsigned row_count;
-static int selected = -1;
-static uint32_t selected_pid;
-static uint8_t cpu_history[HISTORY];
-static uint8_t mem_history[HISTORY];
-static unsigned history_count;
-static ciel_load_info_t load, last_load;
-static char status_line[64];
+static bool closing;
 
-static struct {
-    uint32_t pid, cpu_ms;
-} previous[MAX_ROWS];
+enum { CLOSE, REFRESH, PAUSE, PRIVATE, SHOW_PROPERTIES, END, SHOW_HELP, FIRST_TAB };
+static const ciel_menu_item_t file_items[] = {{.label = "Close", .action = CLOSE}};
+static ciel_menu_item_t view_items[] = {
+    {.label = "Processes", .action = FIRST_TAB + PROCESSES},
+    {.label = "Performance", .action = FIRST_TAB + PERFORMANCE},
+    {.label = "Memory", .action = FIRST_TAB + MEMORY},
+    {.label = "Devices", .action = FIRST_TAB + DEVICES},
+    {.label = "Refresh    F5", .action = REFRESH}
+};
+static ciel_menu_item_t process_items[] = {
+    {.label = "Properties", .action = SHOW_PROPERTIES},
+    {.label = "End Process", .action = END}
+};
+static ciel_menu_item_t options[] = {
+    {.label = "Pause updates", .action = PAUSE},
+    {.label = "Private memory only", .action = PRIVATE}
+};
+static const ciel_menu_item_t help_items[] = {{.label = "Task Manager help", .action = SHOW_HELP}};
+static const ciel_menu_t menus[] = {
+    CIEL_MENU("File", file_items), CIEL_MENU("View", view_items),
+    CIEL_MENU("Process", process_items), CIEL_MENU("Options", options),
+    CIEL_MENU("Help", help_items)
+};
 
-static void append(char *out, size_t size, const char *text)
+static void scroll_to(int offset)
 {
-    size_t used = strlen(out);
-    if (used < size)
-        ciel_strlcpy(out + used, text, size - used);
+    int count = tm.tab == DEVICES ? tm.device_count : tm.count;
+    int max = count - visible_rows(ui.height);
+    if (offset > max)
+        offset = max;
+    tm.scroll = offset < 0 ? 0 : offset;
 }
 
-static void append_u32(char *out, size_t size, uint32_t value)
+static void reveal(void)
 {
-    char number[11];
-    ciel_u32(number, value);
-    append(out, size, number);
+    int n = visible_rows(ui.height);
+    if (tm.selected < tm.scroll)
+        scroll_to(tm.selected);
+    else if (tm.selected >= tm.scroll + n)
+        scroll_to(tm.selected - n + 1);
 }
 
-static void format_kib(char *out, size_t size, uint32_t kib)
-{
-    out[0] = '\0';
-    if (kib >= 10240) {
-        append_u32(out, size, kib / 1024);
-        append(out, size, " MiB");
-    } else {
-        append_u32(out, size, kib);
-        append(out, size, " KiB");
-    }
-}
-
-static void describe(row_t *row)
-{
-    ciel_app_info_t app;
-    if (row->info.app_id[0] && ciel_app_info(row->info.app_id, &app) == 0) {
-        ciel_strlcpy(row->name, app.name, sizeof(row->name));
-        ciel_strlcpy(row->icon, app.icon, sizeof(row->icon));
-    } else {
-        ciel_strlcpy(row->name, row->info.executable, sizeof(row->name));
-        ciel_strlcpy(row->icon, "app", sizeof(row->icon));
-    }
-}
-
-static void sample(void)
-{
-    last_load = load;
-    if (ciel_loadinfo(&load) < 0)
-        return;
-    uint32_t elapsed = load.uptime_ms - last_load.uptime_ms;
-
-    unsigned cpu = 0;
-    if (last_load.uptime_ms && elapsed) {
-        uint32_t idle = load.idle_ms - last_load.idle_ms;
-        cpu = idle >= elapsed ? 0 : (elapsed - idle) * 100 / elapsed;
-    }
-    unsigned mem = load.memory_total_kib ?
-        (load.memory_total_kib - load.memory_free_kib) * 100 /
-        load.memory_total_kib : 0;
-    if (history_count == HISTORY) {
-        memmove(cpu_history, cpu_history + 1, HISTORY - 1);
-        memmove(mem_history, mem_history + 1, HISTORY - 1);
-        history_count--;
-    }
-    cpu_history[history_count] = (uint8_t)cpu;
-    mem_history[history_count] = (uint8_t)mem;
-    history_count++;
-
-    row_count = 0;
-    ciel_process_info_t info;
-    for (unsigned i = 0; row_count < MAX_ROWS &&
-                         ciel_proclist(i, &info) == 1; i++) {
-        if (info.state == CIEL_PROC_EXITED)
-            continue;
-        row_t *row = &rows[row_count++];
-        row->info = info;
-        if (ciel_process_memory(info.pid, &row->memory))
-            row->memory = (ciel_memory_info_t){ .private_kib = info.pages * 4 };
-        row->cpu_percent = 0;
-        describe(row);
-        for (unsigned p = 0; p < MAX_ROWS; p++)
-            if (previous[p].pid == info.pid) {
-                uint32_t used = info.cpu_ms - previous[p].cpu_ms;
-                if (elapsed)
-                    row->cpu_percent = used >= elapsed ? 100 :
-                                       used * 100 / elapsed;
-                break;
-            }
-    }
-    for (unsigned p = 0; p < MAX_ROWS; p++) {
-        previous[p].pid = p < row_count ? rows[p].info.pid : 0;
-        previous[p].cpu_ms = p < row_count ? rows[p].info.cpu_ms : 0;
-    }
-
-    selected = -1;
-    for (unsigned i = 0; i < row_count; i++)
-        if (rows[i].info.pid == selected_pid)
-            selected = (int)i;
-    ui.dirty = true;
-}
-
-static void graph(ciel_canvas_t *canvas, int x, int y, int w, int h,
-                  const uint8_t *values, const char *title, unsigned now,
-                  uint32_t color, const ciel_gui_theme_t *theme)
-{
-    ciel_canvas_fill(canvas, x, y, w, h, theme->terminal_bg);
-    for (int gy = 1; gy < 4; gy++)
-        ciel_canvas_fill(canvas, x + 1, y + gy * h / 4, w - 2, 1, 0x1f2a3au);
-    for (int gx = 1; gx < 6; gx++)
-        ciel_canvas_fill(canvas, x + gx * w / 6, y + 1, 1, h - 2, 0x1f2a3au);
-    int inner = h - 2;
-    int step = (w - 2) / (HISTORY - 1);
-    if (step < 1)
-        step = 1;
-    int start = x + w - 1 - (int)(history_count ? history_count - 1 : 0) * step;
-    for (unsigned i = 0; i < history_count; i++) {
-        int bar = values[i] * inner / 100;
-        int px = start + (int)i * step;
-        if (px < x + 1)
-            continue;
-        int width = step;
-        if (px + width > x + w - 1)
-            width = x + w - 1 - px;
-        ciel_canvas_fill(canvas, px, y + 1 + inner - bar, width, bar,
-                          (color & 0xfefefeu) >> 1);
-        ciel_canvas_fill(canvas, px, y + 1 + inner - bar, width,
-                          bar ? 1 : 0, color);
-    }
-    ciel_canvas_frame(canvas, x, y, w, h, theme->border);
-    char label[40] = "";
-    append(label, sizeof(label), title);
-    append(label, sizeof(label), " ");
-    append_u32(label, sizeof(label), now);
-    append(label, sizeof(label), "%");
-    ciel_canvas_text(canvas, x + 6, y + 4, w - 12, label, theme->terminal_text);
-}
-
-static int table_top(void)
-{
-    return HEADER_H + GRAPH_H + 16;
-}
-
-static int footer_top(void)
-{
-    return (int)ui.height - 34;
-}
-
-static int end_button_x(void)
-{
-    return (int)ui.width - BUTTON_W - 12;
-}
-
-static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
-                  void *context)
+static void action(ciel_widget_view_t *v, unsigned id, void *context)
 {
     (void)context;
-    const ciel_gui_theme_t *theme = &view->theme;
-    int w = (int)view->width, h = (int)view->height;
-    ciel_canvas_fill(canvas, 0, 0, w, h, theme->background);
-    ciel_canvas_icon(canvas, "taskmgr", 12, 6, 32);
-    ciel_canvas_text(canvas, 52, 8, w - 64, "Task Manager", theme->foreground);
-    char summary[64] = "";
-    append_u32(summary, sizeof(summary), load.processes);
-    append(summary, sizeof(summary), " of ");
-    append_u32(summary, sizeof(summary), load.process_max);
-    append(summary, sizeof(summary), " process slots in use");
-    ciel_canvas_text(canvas, 52, 24, w - 64, summary, theme->muted);
-
-    int gw = (w - 36) / 2;
-    graph(canvas, 12, HEADER_H, gw, GRAPH_H, cpu_history, "CPU",
-          history_count ? cpu_history[history_count - 1] : 0, 0x6ee7b7u, theme);
-    graph(canvas, 24 + gw, HEADER_H, gw, GRAPH_H, mem_history, "Memory",
-          history_count ? mem_history[history_count - 1] : 0, 0x80acf0u, theme);
-
-    /* Process table */
-    int top = table_top(), bottom = footer_top() - 8;
-    int cname = 70, cstate = w - 250, cmem = w - 170, ccpu = w - 70;
-    ciel_canvas_fill(canvas, 12, top, w - 24, bottom - top, theme->border);
-    ciel_canvas_fill(canvas, 13, top + 1, w - 26, bottom - top - 2,
-                      theme->surface);
-    ciel_canvas_fill(canvas, 13, top + 1, w - 26, ROW_H, theme->panel);
-    ciel_canvas_text(canvas, 20, top + 3, 48, "PID", theme->foreground);
-    ciel_canvas_text(canvas, cname, top + 3, cstate - cname, "Name",
-                      theme->foreground);
-    ciel_canvas_text(canvas, cstate, top + 3, 72, "State", theme->foreground);
-    ciel_canvas_text(canvas, cmem, top + 3, 96, "Private", theme->foreground);
-    ciel_canvas_text(canvas, ccpu, top + 3, 56, "CPU", theme->foreground);
-    ciel_canvas_fill(canvas, 13, top + ROW_H + 1, w - 26, 1, theme->border);
-
-    int y = top + ROW_H + 3;
-    for (unsigned i = 0; i < row_count && y + ROW_H <= bottom; i++, y += ROW_H) {
-        const row_t *row = &rows[i];
-        bool chosen = (int)i == selected;
-        uint32_t ink = chosen ? theme->accent_text : theme->foreground;
-        if (chosen)
-            ciel_canvas_fill(canvas, 14, y, w - 28, ROW_H, theme->selection);
-        char text[24];
-        ciel_u32(text, row->info.pid);
-        ciel_canvas_text(canvas, 20, y + 2, 48, text, ink);
-        ciel_canvas_icon(canvas, row->icon, cname - 20, y + 2, 16);
-        ciel_canvas_text(canvas, cname, y + 2, cstate - cname - 8, row->name,
-                          ink);
-        const char *state = row->info.state == CIEL_PROC_RUNNING ? "running" :
-                            row->info.state == CIEL_PROC_BLOCKED ? "waiting" :
-                                                                    "ready";
-        ciel_canvas_text(canvas, cstate, y + 2, 72, state,
-                          chosen ? ink : theme->muted);
-        format_kib(text, sizeof(text), row->memory.private_kib);
-        ciel_canvas_text(canvas, cmem, y + 2, 96, text, ink);
-        text[0] = '\0';
-        append_u32(text, sizeof(text), row->cpu_percent);
-        append(text, sizeof(text), "%");
-        ciel_canvas_text(canvas, ccpu, y + 2, 56, text, ink);
+    tm.message = NULL;
+    switch (id) {
+    case CLOSE: closing = true; break;
+    case REFRESH: sample(); break;
+    case SHOW_HELP: tm.modal = HELP; break;
+    case PAUSE:
+        tm.paused = !tm.paused;
+        if (!tm.paused)
+            sample();
+        break;
+    case PRIVATE:
+        tm.private_only = !tm.private_only;
+        sort_rows();
+        break;
+    case SHOW_PROPERTIES:
+    case END:
+        if (tm.tab != PROCESSES || tm.selected < 0)
+            break;
+        if (id == END && tm.rows[tm.selected].info.pid == tm.self) {
+            tm.message = "Use File > Close to exit Task Manager";
+            break;
+        }
+        tm.modal = id == END ? CONFIRM : PROPERTIES;
+        break;
+    default:
+        tm.tab = id - FIRST_TAB;
+        tm.scroll = 0;
+        if (tm.tab == DEVICES)
+            sample_devices();
+        if (tm.tab == PROCESSES)
+            reveal();
+        break;
     }
-    if (!row_count)
-        ciel_canvas_text(canvas, 20, y + 2, w - 40, "No user processes",
-                          theme->muted);
-
-    /* Footer: memory summary and End task. */
-    int fy = footer_top();
-    char used[24], total[24], heap[24];
-    format_kib(used, sizeof(used),
-               load.memory_total_kib - load.memory_free_kib);
-    format_kib(total, sizeof(total), load.memory_total_kib);
-    format_kib(heap, sizeof(heap), load.heap_used_kib);
-    char line[96] = "RAM ";
-    append(line, sizeof(line), used);
-    append(line, sizeof(line), " / ");
-    append(line, sizeof(line), total);
-    append(line, sizeof(line), "  heap ");
-    append(line, sizeof(line), heap);
-    if (selected >= 0) {
-        const ciel_memory_info_t *m = &rows[selected].memory;
-        ciel_strlcpy(line, "Shared ", sizeof(line));
-        append_u32(line, sizeof(line), m->shared_kib);
-        append(line, sizeof(line), "  Gfx ");
-        append_u32(line, sizeof(line), m->graphics_kib);
-        append(line, sizeof(line), "  Cache ");
-        append_u32(line, sizeof(line), m->cache_kib);
-        append(line, sizeof(line), " KiB");
-    }
-    ciel_canvas_text(canvas, 14, fy + 6, end_button_x() - 24,
-                      status_line[0] ? status_line : line,
-                      status_line[0] ? theme->danger : theme->muted);
-    ciel_canvas_button(canvas, end_button_x(), fy, BUTTON_W, 26, "End task",
-                        selected >= 0);
+    v->dirty = true;
 }
 
-static void select_row(int index)
+static void dialog_event(const ciel_gui_event_t *e)
 {
-    if (index < 0 || index >= (int)row_count)
+    if (e->type == CIEL_GUI_KEY) {
+        if (e->code == CIEL_KEY_ESCAPE || e->code == CIEL_KEY_ENTER)
+            tm.modal = NONE;
         return;
-    selected = index;
-    selected_pid = rows[index].info.pid;
-    status_line[0] = '\0';
+    }
+    int height = dialog_height();
+    int x = e->x - ((int)ui.width - 368) / 2;
+    int y = e->y - ((int)ui.height - height) / 2;
+    if (y < height - 38 || y >= height - 11)
+        return;
+    if (x >= 248 && x < 354)
+        tm.modal = NONE;
+    else if (tm.modal == CONFIRM && x >= 126 && x < 240 && tm.selected >= 0) {
+        unsigned pid = tm.rows[tm.selected].info.pid;
+        tm.modal = NONE;
+        if (pid == tm.self || ciel_terminate(pid) < 0)
+            tm.message = "Could not end the process";
+        sample();
+    }
+}
+
+static void key(const ciel_gui_event_t *e)
+{
+    int n = visible_rows(ui.height);
+    if (e->code == CIEL_KEY_ESCAPE)
+        closing = true;
+    else if (e->code == CIEL_KEY_F5 || e->ch == 'r' || e->ch == 'R')
+        action(&ui, REFRESH, NULL);
+    else if (e->code == CIEL_KEY_TAB || e->code == CIEL_KEY_LEFT || e->code == CIEL_KEY_RIGHT) {
+        bool back = e->code == CIEL_KEY_LEFT || (e->mods & CIEL_MOD_SHIFT);
+        action(&ui, FIRST_TAB + (tm.tab + (back ? TABS - 1 : 1)) % TABS, NULL);
+    } else if (e->code == CIEL_KEY_ENTER || e->code == CIEL_KEY_DELETE)
+        action(&ui, e->code == CIEL_KEY_ENTER ? SHOW_PROPERTIES : END, NULL);
+    else {
+        int index = tm.tab == DEVICES ? tm.scroll : tm.selected;
+        switch (e->code) {
+        case CIEL_KEY_UP: index--; break;
+        case CIEL_KEY_DOWN: index++; break;
+        case CIEL_KEY_PAGEUP: index -= n; break;
+        case CIEL_KEY_PAGEDOWN: index += n; break;
+        case CIEL_KEY_HOME: index = 0; break;
+        case CIEL_KEY_END: index = tm.tab == DEVICES ? tm.device_count : tm.count; break;
+        default: return;
+        }
+        if (tm.tab == DEVICES)
+            scroll_to(index);
+        else if (tm.tab == PROCESSES && tm.count) {
+            tm.selected = index < 0 ? 0 : index >= tm.count ? tm.count - 1 : index;
+            reveal();
+        }
+    }
+}
+
+static void click(int x, int y)
+{
+    int w = ui.width, bottom = (int)ui.height - FOOTER;
+    if (y >= 31 && y < 57) {
+        for (int i = 0; i < TABS; i++)
+            if (x >= tab_x[i] && x < tab_x[i + 1])
+                action(&ui, FIRST_TAB + i, NULL);
+        return;
+    }
+    if (tm.tab != PROCESSES && tm.tab != DEVICES)
+        return;
+    if (y >= bottom + 14 && y < bottom + 42 && tm.tab == PROCESSES) {
+        int end = w - BUTTON - 10, props = end - BUTTON - BUTTON_GAP;
+        if (x >= end && x < end + BUTTON)
+            action(&ui, END, NULL);
+        if (x >= props && x < props + BUTTON)
+            action(&ui, SHOW_PROPERTIES, NULL);
+    }
+    if (y < TABLE || y >= bottom || x < 7 || x >= w - 6)
+        return;
+    if (x >= w - SCROLL - 6) {
+        int track = bottom - TABLE - 2 * SCROLL;
+        if (y < TABLE + SCROLL)
+            scroll_to(tm.scroll - 1);
+        else if (y >= bottom - SCROLL)
+            scroll_to(tm.scroll + 1);
+        else if (track > 0) {
+            int count = tm.tab == DEVICES ? tm.device_count : tm.count;
+            scroll_to((y - TABLE - SCROLL) * count / track - visible_rows(ui.height) / 2);
+        }
+    } else if (tm.tab == PROCESSES && y < TABLE + HEADER + 2) {
+        for (int i = 0; i < COLUMNS; i++) {
+            if (x >= column_x(w, i + 1))
+                continue;
+            tm.descending = tm.sort == i ? !tm.descending : i >= CPU;
+            tm.sort = i;
+            sort_rows();
+            reveal();
+            break;
+        }
+    } else if (tm.tab == PROCESSES) {
+        int row = (y - TABLE - HEADER - 2) / ROW;
+        if (row < visible_rows(ui.height) && row + tm.scroll < tm.count)
+            tm.selected = row + tm.scroll;
+    }
+}
+
+static void handle(const ciel_gui_event_t *e)
+{
+    if (e->type == CIEL_GUI_TIMER) {
+        if (!tm.paused) {
+            sample();
+            ui.dirty = true;
+        }
+        return;
+    }
+    if (!tm.modal && ciel_widget_event(&ui, e))
+        return;
+    if (e->type == CIEL_GUI_MOUSE && (ui.width < 390 || ui.height < 260))
+        return;
+    if (e->type == CIEL_GUI_MOUSE && e->ch && !tm.modal) {
+        scroll_to(tm.scroll - (int32_t)e->ch);
+        ui.dirty = true;
+        return;
+    }
+    if (e->type != CIEL_GUI_KEY &&
+        !(e->type == CIEL_GUI_MOUSE && (e->code & CIEL_GUI_MOUSE_LEFT)))
+        return;
+    tm.message = NULL;
+    if (tm.modal)
+        dialog_event(e);
+    else if (e->type == CIEL_GUI_KEY)
+        key(e);
+    else
+        click(e->x, e->y);
     ui.dirty = true;
-}
-
-static void end_task(void)
-{
-    if (selected < 0)
-        return;
-    int pid = (int)rows[selected].info.pid;
-    if (pid == ciel_getpid()) {
-        ciel_strlcpy(status_line, "Close Task Manager to end it",
-                      sizeof(status_line));
-    } else if (ciel_terminate(pid) < 0) {
-        ciel_strlcpy(status_line, "Could not end that task",
-                      sizeof(status_line));
-    } else {
-        status_line[0] = '\0';
-        selected_pid = 0;
-    }
-    sample();
 }
 
 int main(void)
 {
     bool roomy = ciel_widget_roomy();
-    if (ciel_widget_open(&ui, "Task Manager", roomy ? 520 : 440,
-                          roomy ? 400 : 330) < 0)
+    if (ciel_widget_open(&ui, "Task Manager", roomy ? 644 : 520, roomy ? 536 : 380) < 0)
         return 1;
     ui.on_paint = paint;
-    ciel_gui_timer(ui.handle, 1000);
-    selected_pid = (uint32_t)ciel_getpid();
+    ui.on_action = action;
+    ciel_ioctl(0, CIEL_IOCTL_WINDOW_DIALOG, (unsigned)(uintptr_t)"taskmgr");
+    tm.selected = -1;
+    tm.descending = true;
+    tm.sort = CPU;
+    tm.self = ciel_getpid();
+    if (ciel_widget_menus(&ui, menus, sizeof(menus) / sizeof(menus[0])) ||
+        ciel_gui_timer(ui.handle, 1000))
+        return 1;
     sample();
-    ciel_widget_flush(&ui);
-    ciel_gui_event_t event;
-    while (ciel_gui_event(ui.handle, &event) == 1) {
-        if (event.type == CIEL_GUI_CLOSE ||
-            (event.type == CIEL_GUI_KEY && event.code == CIEL_KEY_ESCAPE))
+    if (!tm.samples)
+        return 1;
+    while (!closing) {
+        for (int i = 0; i < TABS; i++)
+            view_items[i].checked = i == tm.tab;
+        process_items[0].disabled = tm.tab != PROCESSES || tm.selected < 0;
+        process_items[1].disabled = process_items[0].disabled || tm.rows[tm.selected].info.pid == tm.self;
+        options[0].checked = tm.paused;
+        options[1].checked = tm.private_only;
+        scroll_to(tm.scroll);
+        ciel_gui_event_t event;
+        if (ciel_widget_flush(&ui) < 0 || ciel_gui_event(ui.handle, &event) != 1 ||
+            event.type == CIEL_GUI_CLOSE)
             break;
-        if (event.type == CIEL_GUI_TIMER) {
-            sample();
-        } else if (event.type == CIEL_GUI_RESIZE) {
-            ui.dirty = true;
-        } else if (event.type == CIEL_GUI_KEY) {
-            if (event.code == CIEL_KEY_UP)
-                select_row(selected <= 0 ? 0 : selected - 1);
-            else if (event.code == CIEL_KEY_DOWN)
-                select_row(selected + 1);
-            else if (event.code == CIEL_KEY_DELETE)
-                end_task();
-            else if (event.ch == 'r' || event.ch == 'R' ||
-                     event.code == CIEL_KEY_F5)
-                sample();
-        } else if (event.type == CIEL_GUI_MOUSE &&
-                   (event.code & CIEL_GUI_MOUSE_LEFT)) {
-            int first = table_top() + ROW_H + 3;
-            if (event.y >= first && event.y < footer_top() - 8 &&
-                event.x >= 12 && event.x < (int)ui.width - 12)
-                select_row((event.y - first) / ROW_H);
-            else if (event.y >= footer_top() && event.y < footer_top() + 26 &&
-                     event.x >= end_button_x() &&
-                     event.x < end_button_x() + BUTTON_W)
-                end_task();
-        }
-        if (ciel_widget_flush(&ui) < 0)
-            break;
+        handle(&event);
     }
     ciel_widget_close(&ui);
     return 0;

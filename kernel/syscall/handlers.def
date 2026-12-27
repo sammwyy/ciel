@@ -25,6 +25,8 @@ SYSCALL(SHARED_MAP, sys_shared_map)
 SYSCALL(SHARED_UNMAP, sys_shared_unmap)
 SYSCALL(SHARED_SIZE, sys_shared_size)
 SYSCALL(PROCESS_MEMORY, sys_process_memory)
+SYSCALL(TASK_INFO, sys_task_info)
+SYSCALL(PCI_INFO, sys_pci_info)
 
 /* filesystem */
 SYSCALL(CHDIR, sys_chdir)
@@ -72,6 +74,7 @@ SYSCALL(CLIPBOARD_GET, sys_clipboard_get)
 
 /* graphics */
 SYSCALL(GUI_OPEN, sys_gui_open)
+SYSCALL(GUI_HOVER, sys_gui_hover)
 SYSCALL(GUI_CELLS, sys_gui_cells)
 SYSCALL(GUI_PRESENT, sys_gui_present)
 SYSCALL(GUI_EVENT, sys_gui_event)

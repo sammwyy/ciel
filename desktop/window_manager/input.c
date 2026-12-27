@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <arch/platform.h>
+#include <ciel/user_window.h>
 
 /* Last titlebar press, for double-click maximise. */
 static window_t *last_title_window;
@@ -86,6 +87,10 @@ bool wm_handle_mouse(const mouse_event_t *ev)
     }
 
     window_t *win = window_at(ev->x, ev->y);
+    rect_t client = win ? wm_client_rect(win) : rect_make(0, 0, 0, 0);
+    bool in_client = win && rect_contains(client, ev->x, ev->y);
+    desktop_pointer_target(in_client ? win : NULL, ev->x - client.x,
+                           ev->y - client.y, ev->pressed != 0);
     if (!win)
         return false;
 
@@ -144,8 +149,7 @@ bool wm_handle_mouse(const mouse_event_t *ev)
         }
     }
 
-    rect_t client = wm_client_rect(win);
-    if (rect_contains(client, ev->x, ev->y) && win->cls->on_mouse)
+    if (in_client && win->cls->on_mouse)
         return win->cls->on_mouse(win, ev, ev->x - client.x, ev->y - client.y);
 
     return true; /* the click landed on the frame: consume it */

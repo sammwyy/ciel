@@ -231,6 +231,15 @@ def main():
         if args.probes:
             for probe in ("gui_security", "surfaceprobe", "stream"):
                 vm.run_program(probe)
+            # Exercise the registered menu actions, not a hard-coded close
+            # shortcut. Esc closes Properties without closing the app.
+            start = len(vm.serial())
+            vm.key("ctrl", "shift", "esc")
+            assert vm.wait_for_serial("'Task Manager'", start=start), vm.serial()[start:]
+            for key in ("ret", "esc", "tab", "tab", "tab", "f10", "ret"):
+                vm.key(key)
+            assert vm.wait_for_serial("closed window", start=start), vm.serial()[start:]
+            assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
             start = len(vm.serial())
             vm.line("run /tests/activation.elf")
             assert vm.wait_for_serial("ring 3 exit status 29\n", start=start), vm.serial()[start:]

@@ -100,6 +100,8 @@ int ciel_gui_close(int handle);
 int ciel_gui_blit(int handle, const uint32_t *pixels,
                    unsigned width, unsigned height);
 int ciel_gui_timer(int handle, unsigned interval_ms);
+/* Track motion in the first `height` client rows; zero disables tracking. */
+int ciel_gui_hover(int handle, unsigned height);
 int ciel_gui_surface_size(int handle, ciel_gui_size_t *size);
 int ciel_gui_surface_config(int handle, unsigned width, unsigned height);
 int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
@@ -111,6 +113,9 @@ int ciel_gui_theme(ciel_gui_theme_t *theme);
 int ciel_icon(const char *name, unsigned size, uint32_t *pixels);
 int ciel_proclist(unsigned index, ciel_process_info_t *info);
 int ciel_process_memory(unsigned pid, ciel_memory_info_t *info);
+int ciel_task_info(unsigned pid, ciel_task_info_t *info);
+/* Enumerate from zero: 1 = device, 0 = end, negative = error. */
+int ciel_pci_info(unsigned index, ciel_pci_info_t *info);
 int ciel_terminate(int pid);
 int ciel_loadinfo(ciel_load_info_t *info);
 int ciel_audio_open(unsigned sample_rate);

@@ -26,7 +26,9 @@ void ciel_canvas_fill(ciel_canvas_t *canvas, int x, int y, int w, int h,
 void ciel_canvas_text(ciel_canvas_t *canvas, int x, int y, int max_width,
                       const char *value, uint32_t color)
 {
-    if (!canvas || !value || max_width < 8)
+    if (!canvas || !value || max_width < 8 || y >= canvas->ty + canvas->height ||
+        y + 16 <= canvas->ty || x >= canvas->tx + canvas->width ||
+        x + max_width <= canvas->tx)
         return;
     int tx = canvas->tx, ty = canvas->ty, tw = canvas->width, th = canvas->height;
     int right = minimum((int)canvas->surface_width, x + max_width);
@@ -59,7 +61,8 @@ void ciel_canvas_frame(ciel_canvas_t *canvas, int x, int y, int width,
 void ciel_canvas_gradient(ciel_canvas_t *canvas, int x, int y, int width,
                            int height, uint32_t top, uint32_t bottom)
 {
-    if (!canvas || height <= 0)
+    if (!canvas || height <= 0 || x >= canvas->tx + canvas->width ||
+        x + width <= canvas->tx)
         return;
     int start = maximum(y, canvas->ty);
     int end = minimum(y + height, canvas->ty + canvas->height);

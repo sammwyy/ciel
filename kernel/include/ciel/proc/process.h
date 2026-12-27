@@ -40,6 +40,7 @@ int process_shared_create(unsigned bytes);
 int process_shared_readonly(int fd);
 int process_shared_size(int fd);
 bool process_memory(unsigned pid, ciel_memory_info_t *info);
+bool process_task_info(unsigned pid, ciel_task_info_t *info);
 uintptr_t process_shared_map(int fd, unsigned access);
 int process_shared_unmap(uintptr_t address);
 int process_dup(int from, int to);

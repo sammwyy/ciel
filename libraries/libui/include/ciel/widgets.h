@@ -10,6 +10,27 @@
 
 typedef struct ciel_widget_view ciel_widget_view_t;
 
+#define CIEL_MENU_HEIGHT 24
+typedef struct {
+    const char *label;
+    unsigned action;
+    bool checked, disabled;
+} ciel_menu_item_t;
+
+typedef struct {
+    const char *label;
+    const ciel_menu_item_t *items;
+    unsigned count;
+} ciel_menu_t;
+
+#define CIEL_MENU(title, entries) {title, entries, sizeof(entries) / sizeof((entries)[0])}
+
+typedef struct {
+    const ciel_menu_t *menus;
+    int count, hot, open, item;
+    void (*paint)(ciel_widget_view_t *, ciel_canvas_t *);
+} ciel_menubar_t;
+
 typedef struct {
     uint32_t value;
     uint32_t revision;
@@ -45,6 +66,8 @@ struct ciel_widget_view {
     unsigned count;
     int focused;
     bool dirty;
+    unsigned dirty_header;
+    ciel_menubar_t menu;
     ciel_gui_theme_t theme;
     ciel_widget_t nodes[CIEL_WIDGET_LIMIT];
     void (*on_paint)(ciel_widget_view_t *view, ciel_canvas_t *canvas,
@@ -55,6 +78,9 @@ struct ciel_widget_view {
 };
 
 bool ciel_widget_roomy(void);
+/* The caller retains the menu descriptors. Pass events through
+ * ciel_widget_event; selected actions are delivered to view->on_action. */
+int ciel_widget_menus(ciel_widget_view_t *view, const ciel_menu_t *menus, unsigned count);
 int ciel_widget_open(ciel_widget_view_t *view, const char *title,
                       unsigned width, unsigned height);
 int ciel_widget_add(ciel_widget_view_t *view, unsigned parent,

@@ -1,0 +1,146 @@
+#include "taskmgr.h"
+#include <ciel/string.h>
+
+manager_t tm;
+
+static struct {
+    uint32_t pid, cpu_ms;
+} previous[MAX_ROWS];
+
+static void describe(row_t *row)
+{
+    ciel_app_info_t app;
+    if (row->task.tool[0]) {
+        ciel_strlcpy(row->name, row->task.tool, sizeof(row->name));
+        ciel_strlcpy(row->icon, row->task.icon, sizeof(row->icon));
+    } else if (row->info.app_id[0] && ciel_app_info(row->info.app_id, &app) == 0) {
+        ciel_strlcpy(row->name, app.name, sizeof(row->name));
+        ciel_strlcpy(row->icon, app.icon, sizeof(row->icon));
+    } else if (!strcmp(row->info.executable, "shell.elf")) {
+        ciel_strlcpy(row->name, "Shell", sizeof(row->name));
+        ciel_strlcpy(row->icon, "terminal", sizeof(row->icon));
+    } else {
+        ciel_strlcpy(row->name, row->info.executable, sizeof(row->name));
+        ciel_strlcpy(row->icon, "app", sizeof(row->icon));
+    }
+}
+
+unsigned usage(const row_t *row)
+{
+    const ciel_memory_info_t *m = &row->task.memory;
+    return m->private_kib + (tm.private_only ? 0 : m->graphics_kib + m->cache_kib);
+}
+
+static int compare(const row_t *a, const row_t *b)
+{
+    unsigned x, y;
+    switch (tm.sort) {
+    case NAME: return strcmp(a->name, b->name);
+    case USER: return strcmp(a->task.username, b->task.username);
+    case CPU: x = a->cpu_percent; y = b->cpu_percent; break;
+    case RAM: x = usage(a); y = usage(b); break;
+    case THREADS: x = a->task.threads; y = b->task.threads; break;
+    default: x = a->info.pid; y = b->info.pid; break;
+    }
+    return (x > y) - (x < y);
+}
+
+void sort_rows(void)
+{
+    unsigned pid = tm.selected >= 0 ? tm.rows[tm.selected].info.pid : 0;
+    for (int i = 1; i < tm.count; i++) {
+        row_t row = tm.rows[i];
+        int j = i;
+        while (j > 0) {
+            row_t *prev = &tm.rows[j - 1];
+            int order = compare(prev, &row);
+            if (tm.descending)
+                order = -order;
+            if (order < 0 || (!order && prev->info.pid <= row.info.pid))
+                break;
+            tm.rows[j] = *prev;
+            j--;
+        }
+        tm.rows[j] = row;
+    }
+    for (int i = 0; i < tm.count; i++)
+        if (tm.rows[i].info.pid == pid)
+            tm.selected = i;
+}
+
+void sample_devices(void)
+{
+    tm.bound = tm.device_count = 0;
+    while (tm.device_count < MAX_DEVICES &&
+           ciel_pci_info(tm.device_count, &tm.devices[tm.device_count]) == 1) {
+        tm.bound += tm.devices[tm.device_count].driver[0] != 0;
+        tm.device_count++;
+    }
+}
+
+void sample(void)
+{
+    ciel_load_info_t last_load = tm.load, load;
+    if (ciel_loadinfo(&load) < 0)
+        return;
+    tm.load = load;
+    uint32_t elapsed = load.uptime_ms - last_load.uptime_ms;
+
+    unsigned cpu = 0;
+    if (last_load.uptime_ms && elapsed) {
+        uint32_t idle = load.idle_ms - last_load.idle_ms;
+        cpu = idle >= elapsed ? 0 : (elapsed - idle) * 100 / elapsed;
+    }
+    unsigned mem = load.memory_total_kib ?
+        (load.memory_total_kib - load.memory_free_kib) * 100 /
+        load.memory_total_kib : 0;
+    if (tm.samples == HISTORY) {
+        memmove(tm.cpu, tm.cpu + 1, HISTORY - 1);
+        memmove(tm.mem, tm.mem + 1, HISTORY - 1);
+        tm.samples--;
+    }
+    tm.cpu[tm.samples] = (uint8_t)cpu;
+    tm.mem[tm.samples++] = (uint8_t)mem;
+
+    unsigned selected_pid = tm.selected < 0 ? 0 : tm.rows[tm.selected].info.pid;
+    if (!last_load.uptime_ms)
+        selected_pid = ciel_getpid();
+    tm.count = 0;
+    tm.threads = 0;
+    tm.selected = -1;
+    ciel_process_info_t info;
+    for (unsigned i = 0; tm.count < MAX_ROWS &&
+                         ciel_proclist(i, &info) == 1; i++) {
+        if (info.state == CIEL_PROC_EXITED)
+            continue;
+        row_t *row = &tm.rows[tm.count];
+        if (ciel_task_info(info.pid, &row->task))
+            continue;
+        if (selected_pid == info.pid)
+            tm.selected = tm.count;
+        tm.threads += row->task.threads;
+        tm.count++;
+        row->info = info;
+        row->cpu_percent = 0;
+        describe(row);
+        for (unsigned p = 0; p < MAX_ROWS; p++)
+            if (previous[p].pid == info.pid) {
+                uint32_t used = info.cpu_ms - previous[p].cpu_ms;
+                if (elapsed)
+                    row->cpu_percent = used >= elapsed ? 100 :
+                                       used * 100 / elapsed;
+                break;
+            }
+    }
+    for (int p = 0; p < MAX_ROWS; p++) {
+        previous[p].pid = p < tm.count ? tm.rows[p].info.pid : 0;
+        previous[p].cpu_ms = p < tm.count ? tm.rows[p].info.cpu_ms : 0;
+    }
+    if (tm.selected < 0 && (tm.modal == CONFIRM || tm.modal == PROPERTIES)) {
+        tm.modal = NONE;
+        tm.message = "Process exited";
+    }
+    sort_rows();
+    if (tm.tab == DEVICES)
+        sample_devices();
+}

@@ -27,6 +27,8 @@ typedef struct {
     uint32_t surface_width, surface_height;
     bool surface_updating;
     uint32_t timer_interval;
+    unsigned hover_height;
+    bool hovering, focused, dialog;
     uint64_t next_timer;
 } gui_client_t;
 
@@ -53,6 +55,13 @@ uint32_t desktop_user_window_pid(const struct window *window)
 
 static void enqueue(gui_client_t *client, ciel_gui_event_t event)
 {
+    if (event.type == CIEL_GUI_HOVER && client->head != client->tail) {
+        unsigned last = (client->tail + GUI_QUEUE - 1) % GUI_QUEUE;
+        if (client->events[last].type == CIEL_GUI_HOVER) {
+            client->events[last] = event;
+            return;
+        }
+    }
     if (event.type == CIEL_GUI_TIMER || event.type == CIEL_GUI_HANDLERS_CHANGED ||
         event.type == CIEL_GUI_OUTPUT) {
         for (unsigned i = client->head; i != client->tail;
@@ -73,7 +82,8 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
     }
     unsigned next = (client->tail + 1) % GUI_QUEUE;
     if (next == client->head) {
-        if (event.type == CIEL_GUI_TIMER || event.type == CIEL_GUI_HANDLERS_CHANGED ||
+        if (event.type == CIEL_GUI_HOVER || event.type == CIEL_GUI_TIMER ||
+            event.type == CIEL_GUI_HANDLERS_CHANGED ||
             (event.type == CIEL_GUI_MOUSE && !event.code &&
              !(event.mods >> 8)))
             return;
@@ -82,6 +92,35 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
     client->events[client->tail] = event;
     client->tail = next;
     process_gui_wake(client->pid);
+}
+
+int desktop_user_window_hover(uint32_t pid, int handle, unsigned height)
+{
+    gui_client_t *client = client_for(pid);
+    if (handle != 1 || !client || !client->window || height > CIEL_GUI_SURFACE_MAX_HEIGHT)
+        return -1;
+    client->hover_height = height;
+    client->hovering = false;
+    client->focused = client->window == wm_focused();
+    return 0;
+}
+
+void desktop_pointer_target(window_t *window, int x, int y, bool pressed)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(clients); i++) {
+        gui_client_t *client = clients[i];
+        if (!client || !client->hover_height || !client->window)
+            continue;
+        bool inside = window == client->window && (unsigned)y < client->hover_height;
+        if (pressed && window != client->window && client->focused) {
+            enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_BLUR });
+            client->focused = false;
+        } else if (!pressed && (inside || client->hovering)) {
+            enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_HOVER,
+                .x = inside ? x : -1, .y = inside ? y : -1 });
+        }
+        client->hovering = inside;
+    }
 }
 
 void desktop_handlers_changed(void)
@@ -175,6 +214,12 @@ static void user_resize(window_t *window, rect_t area)
 static bool user_tick(window_t *window)
 {
     gui_client_t *client = window->priv;
+    if (client->hover_height) {
+        bool focused = wm_focused() == window;
+        if (!focused && client->focused)
+            enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_BLUR });
+        client->focused = focused;
+    }
     uint64_t now = timer_ticks();
     if (client->timer_interval && now >= client->next_timer) {
         client->next_timer = now + client->timer_interval;
@@ -273,6 +318,7 @@ int desktop_user_window_dialog(uint32_t pid, const char *icon)
         !icon_render(icon, 1, &sample))
         return -1;
     strlcpy(client->icon, icon, sizeof(client->icon));
+    client->dialog = true;
     rect_t *r = &client->window->frame;
     rect_t space = wm_workspace();
     r->x = (space.w - r->w) / 2;
@@ -311,6 +357,15 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
     client->rows = length / columns;
     wm_invalidate(client->window);
     return 0;
+}
+
+void desktop_user_window_tool(uint32_t pid, ciel_task_info_t *info)
+{
+    gui_client_t *client = client_for(pid);
+    if (client && client->window && client->dialog) {
+        strlcpy(info->tool, client->window->title, sizeof(info->tool));
+        strlcpy(info->icon, client->icon, sizeof(info->icon));
+    }
 }
 
 void desktop_user_window_memory(uint32_t pid, ciel_memory_info_t *info)
