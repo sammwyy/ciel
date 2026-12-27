@@ -263,6 +263,11 @@ ciel_box_t ciel_slider_thumb(int x, int center, int width,
 void ciel_canvas_tabs(ciel_canvas_t *canvas, const int *edges, int y, int height,
                       const char *const *labels, int count, int selected);
 int ciel_tab_at(const int *edges, int count, int x);
+/* Equal-width tab strip. Supply count + 1 edges. Mouse hits and Ctrl+Tab
+ * return a tab index; unhandled events return -1. */
+void ciel_tabs_layout(ciel_box_t box, int *edges, int count);
+int ciel_tabs_event(ciel_box_t box, const int *edges, int count, int selected,
+                    const ciel_gui_event_t *event);
 /* Two side-by-side tabs with a single baseline and an open active edge. */
 void ciel_canvas_sidebar_tabs(ciel_canvas_t *canvas, ciel_box_t box,
                               const char *left, const char *right, bool second);

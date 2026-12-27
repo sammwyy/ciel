@@ -2,6 +2,25 @@
 #include <ciel/document.h>
 #include <ciel/string.h>
 
+static bool shared_arena(void)
+{
+    ciel_document_pool_t pool = {0};
+    ciel_document_slot_t a, b;
+    ciel_document_t left = {0}, right = {0};
+    ciel_doc_attach(&pool, &a, &left);
+    ciel_doc_attach(&pool, &b, &right);
+    if (!ciel_doc_edit(&left, 0, 0, "lr", 2) || !ciel_doc_edit(&left, 1, 0, "eft", 3) ||
+        !ciel_doc_edit(&right, 0, 0, "rg", 2) || !ciel_doc_edit(&right, 1, 0, "i", 1) ||
+        !ciel_doc_reserve(&right, 8193) || ciel_doc_reserve(&right, CIEL_ARENA_MAX) ||
+        memcmp(ciel_doc_flatten(&right), "rig", 3) || !ciel_doc_matches(&left, 0, "leftr", 5))
+        return false;
+    ciel_doc_detach(&b);
+    if (!ciel_doc_reserve(&left, CIEL_ARENA_MAX) || memcmp(ciel_doc_flatten(&left), "leftr", 5))
+        return false;
+    ciel_doc_detach(&a);
+    return !pool.first && !pool.used;
+}
+
 static bool document_index(void)
 {
     static char data[12288];
@@ -87,11 +106,12 @@ int main(int argc, char **argv)
         unsigned at = 0;
         while (at < 160 && copy[at] == 'a')
             at++;
-        return at > 0 && at < 160 && copy[at] == 'x' &&
+        return matches(CIEL_PATH_DOCUMENTS, "other.txt", "second") &&
+               at > 0 && at < 160 && copy[at] == 'x' &&
                !memcmp(copy+at+1, original+at, sizeof(original)-at) ? 75 : 4;
     }
     if (argc > 1 && !strcmp(argv[1], "unicode")) {
-        if (!document_index())
+        if (!shared_arena() || !document_index())
             return 2;
         const char sample[] = "uno uno\r\n\xc3\xb1\xc3\xbc\r\n";
         return ciel_replace_file("/tmp/unicode.txt", -1, sample, sizeof(sample)-1) ? 1 : 0;

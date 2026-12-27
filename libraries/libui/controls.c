@@ -71,6 +71,27 @@ int ciel_tab_at(const int *edges, int count, int x)
     return -1;
 }
 
+void ciel_tabs_layout(ciel_box_t box, int *edges, int count)
+{
+    if (!edges || count <= 0)
+        return;
+    for (int i = 0; i <= count; i++)
+        edges[i] = box.x + scaled(box.width, i, count);
+}
+
+int ciel_tabs_event(ciel_box_t box, const int *edges, int count, int selected,
+                    const ciel_gui_event_t *e)
+{
+    if (!edges || !e || count <= 0)
+        return -1;
+    if (e->type == CIEL_GUI_KEY && e->code == CIEL_KEY_TAB && (e->mods & CIEL_MOD_CTRL))
+        return (selected + count + ((e->mods & CIEL_MOD_SHIFT) ? -1 : 1)) % count;
+    if (e->type == CIEL_GUI_MOUSE && (e->code & CIEL_GUI_MOUSE_LEFT) &&
+        e->y >= box.y && e->y < box.y + box.height)
+        return ciel_tab_at(edges, count, e->x);
+    return -1;
+}
+
 void ciel_canvas_tabs(ciel_canvas_t *c, const int *edges, int top, int height,
                       const char *const *labels, int count, int selected)
 {

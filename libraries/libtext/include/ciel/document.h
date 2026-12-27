@@ -34,6 +34,21 @@ typedef struct {
     ciel_line_index_t *lines;
 } ciel_document_t;
 
+/* Several gap buffers can share one resizable arena. Keep document and
+ * slot addresses stable. Reacquire data pointers after growth or detach. */
+typedef struct ciel_document_slot ciel_document_slot_t;
+typedef struct {
+    ciel_document_slot_t *first;
+    unsigned used;
+} ciel_document_pool_t;
+struct ciel_document_slot {
+    ciel_document_slot_t *next;
+    ciel_document_pool_t *pool;
+    ciel_document_t *document;
+};
+void ciel_doc_attach(ciel_document_pool_t *, ciel_document_slot_t *, ciel_document_t *);
+void ciel_doc_detach(ciel_document_slot_t *);
+
 static inline char ciel_doc_byte(const ciel_document_t *doc, unsigned at)
 {
     return at < doc->length ? doc->data[at < doc->gap ? at : at + (doc->capacity - doc->length)] : 0;

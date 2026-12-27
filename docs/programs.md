@@ -587,6 +587,13 @@ UTF-8 and CRLF movement, literal matching and optional undo/redo. Start
 with a zeroed `ciel_document_t` and provide `.data` and `.capacity` or
 a `.grow` callback. `ciel_doc_reset` adopts an initial byte count;
 `ciel_doc_flatten` returns contiguous bytes, not a NUL-terminated string.
+
+To share the process arena among multiple documents, zero a
+`ciel_document_pool_t` and call `ciel_doc_attach(&pool, &slot, &doc)` on
+each empty document. Keep the slots and document objects at stable
+addresses. Each document can have its own history and line index. Growth
+and `ciel_doc_detach(&slot)` compact the arena, so retain byte offsets,
+not pointers into the text. Do not resize the arena separately.
 Each document may own a `ciel_history_t` (128 changes, 8 KiB payload) and
 a `ciel_line_index_t` (one checkpoint per 4 KiB up to 256 KiB). Larger
 edits clear history. Neither the library nor its index owns the storage.

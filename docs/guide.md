@@ -168,8 +168,12 @@ one-time launch without checking format support. To change a saved choice, open
 **Settings > Defaults**. See [document associations](programs.md#documents-and-defaults).
 
 Text Editor starts with an unnamed document when launched without a path.
-**Ctrl+N** creates another unnamed buffer. **Ctrl+O** opens the system file
-window. **Ctrl+S** asks for a destination on the first save, then updates
+**Ctrl+N**, **Ctrl+T** or **+** creates another tab. Use **Ctrl+Tab** or
+**Ctrl+Shift+Tab** to cycle and **Ctrl+Shift+W** or the small **X** next
+to the tabs to close one. Up to four tabs share the 256 KiB text arena,
+each with its own undo history, cursor, wrap setting and file watch.
+**Ctrl+O** opens the system file window and uses another tab if needed.
+**Ctrl+S** asks for a destination on the first save, then updates
 that document. An explicit `edit file.txt` already supplies a destination.
 **Ctrl+Shift+S** always opens **Save as**. **Ctrl+L** jumps to a line.
 **Ctrl+H** opens Replace: Tab switches fields, Enter replaces one match,
@@ -185,13 +189,14 @@ Toggle line numbers and C syntax colors in View. The editor enables
 highlighting by default for `.c` and `.h` files. If another program changes
 the file, the editor keeps your edits and suggests an unused `copy.txt`
 or numbered copy in Documents. **Ctrl+R** confirms replacement of the
-selected version only. **Esc** cancels. When opening another document or
-closing with unsaved edits, **Ctrl+D** discards them; **Esc** keeps them.
+selected version only. **Esc** cancels. When reopening the current file or
+closing with unsaved edits, **Ctrl+D** discards the displayed tab's edits;
+**Esc** keeps them. Alt+F4 asks separately for each modified tab.
 
 Three seconds after an edit, Text Editor snapshots the unsaved bytes in
 its per-user app data, separately from the original. After an unexpected
-exit, launch `edit` **without a filename** to recover one inactive draft
-as a modified, unnamed document. Ctrl+S asks where to save it. Saving or
+exit, launch `edit` **without a filename** to recover up to four inactive
+drafts as modified, unnamed tabs. Ctrl+S asks where to save each. Saving or
 explicitly discarding an edit clears its draft. Live RAM drafts do not
 survive a reboot; persistent profiles store the text unencrypted. Recovery
 has eight slots and needs 16 bytes of spare document capacity plus space

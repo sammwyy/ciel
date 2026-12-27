@@ -4,15 +4,17 @@
 
 /* The open version is our claim on a slot. Conditional replacement also
  * protects a newer draft if two windows try to recover the same one. */
-static int current = -1;
-static char path[CIEL_PATH_MAX];
+static unsigned claimed;
 typedef struct { char magic[8]; unsigned pid, length; } footer_t;
 
-static int slot(unsigned index, bool create, uint64_t *size)
+static int slot(draft_t *draft, unsigned index, bool create, uint64_t *size)
 {
+    if (claimed & (1u << index))
+        return -1;
     char name[] = "draft-0.bin";
     name[6] += index;
-    if (ciel_path(CIEL_APP_DATA, name, path, sizeof(path)))
+    char *path = draft->path;
+    if (ciel_path(CIEL_APP_DATA, name, path, sizeof(draft->path)))
         return -1;
     int fd = ciel_open(path);
     if (create && fd == CIEL_ERR_NOT_FOUND && !ciel_replace_file(path, -1, NULL, 0))
@@ -24,29 +26,31 @@ static int slot(unsigned index, bool create, uint64_t *size)
     return fd;
 }
 
-static bool snapshot(ciel_document_t *d, int fd)
+static bool snapshot(draft_t *draft, ciel_document_t *d, int fd)
 {
     /* Borrow the gap for the footer, not another document-sized buffer. */
     footer_t footer = {"CielEd1", ciel_getpid(), d->length};
     char *data = ciel_doc_flatten(d);
     memcpy(data + d->length, &footer, sizeof(footer));
-    return !ciel_replace_file(path, fd, data, d->length + sizeof(footer));
+    return !ciel_replace_file(draft->path, fd, data, d->length + sizeof(footer));
 }
 
-bool draft_save(ciel_document_t *d)
+bool draft_save(draft_t *draft, ciel_document_t *d)
 {
     if (d->length > CIEL_ARENA_MAX - sizeof(footer_t) ||
         !ciel_doc_reserve(d, d->length + sizeof(footer_t)))
         return false;
-    if (current >= 0)
-        return snapshot(d, current);
+    if (draft->fd >= 0)
+        return snapshot(draft, d, draft->fd);
     for (unsigned i = 0; i < 8; i++) {
         uint64_t size;
-        int fd = slot(i, true, &size);
+        int fd = slot(draft, i, true, &size);
         if (fd < 0)
             continue;
-        if (!size && snapshot(d, fd)) {
-            current = fd;
+        if (!size && snapshot(draft, d, fd)) {
+            draft->fd = fd;
+            draft->index = i;
+            claimed |= 1u << i;
             return true;
         }
         ciel_close(fd);
@@ -54,13 +58,13 @@ bool draft_save(ciel_document_t *d)
     return false;
 }
 
-bool draft_restore(ciel_document_t *d)
+bool draft_restore(draft_t *draft, ciel_document_t *d)
 {
-    if (current >= 0 || d->length)
+    if (draft->fd >= 0 || d->length)
         return false;
     for (unsigned i = 0; i < 8; i++) {
         uint64_t size;
-        int fd = slot(i, false, &size);
+        int fd = slot(draft, i, false, &size);
         if (fd < 0)
             continue;
         footer_t footer;
@@ -79,8 +83,10 @@ bool draft_restore(ciel_document_t *d)
                 done += n;
             }
             if (done == footer.length && ciel_doc_reset(d, done)) {
-                if (snapshot(d, fd)) {
-                    current = fd;
+                if (snapshot(draft, d, fd)) {
+                    draft->fd = fd;
+                    draft->index = i;
+                    claimed |= 1u << i;
                     return true;
                 }
                 ciel_doc_reset(d, 0);
@@ -91,11 +97,12 @@ bool draft_restore(ciel_document_t *d)
     return false;
 }
 
-void draft_clear(void)
+void draft_clear(draft_t *draft)
 {
-    if (current >= 0) {
-        ciel_replace_file(path, current, NULL, 0);
-        ciel_close(current);
-        current = -1;
+    if (draft->fd >= 0) {
+        ciel_replace_file(draft->path, draft->fd, NULL, 0);
+        ciel_close(draft->fd);
+        claimed &= ~(1u << draft->index);
+        draft->fd = -1;
     }
 }

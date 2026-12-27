@@ -65,7 +65,7 @@ TLS_LINK := $(SHARED)/libtls.so.1 $(LIBGCC)
 HTTP_LINK := $(SHARED)/libhttp.so.1
 endif
 $(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
-$(USER_LIB)/libtext.a: $(USER_OBJ)/libraries/libtext/document.o
+$(USER_LIB)/libtext.a: $(USER_OBJ)/libraries/libtext/document.o $(USER_OBJ)/libraries/libtext/pool.o
 $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libui/chooser.o \
                      $(USER_OBJ)/libraries/libui/input.o $(USER_OBJ)/libraries/libui/file_dialog.o \
                      $(USER_OBJ)/libraries/libui/file_portal.o \
