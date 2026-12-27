@@ -59,14 +59,17 @@ void wm_draw_window(window_t *win, rect_t damage)
     bool cache = whole && wm_surface_resize(win);
     gfx_clip_reset();
     gfx_clip_push(visible_damage);
+    if (whole)
+        gfx_mark_dirty(fx, fy, fw, fh);
     rect_t client = wm_client_rect(win);
     rect_t content = rect_intersect(client, visible_damage);
     if (content.w == visible_damage.w && content.h == visible_damage.h)
         goto draw_content;
 
-    /* Body frame */
-    gfx_fill_rect(fx, fy + TITLEBAR_HEIGHT, fw, fh - TITLEBAR_HEIGHT,
-                  COLOR_WINDOW_BG);
+    /* Retained clients cover their entire content, including empty tiles. */
+    if (!win->retained)
+        gfx_fill_rect(fx, fy + TITLEBAR_HEIGHT, fw, fh - TITLEBAR_HEIGHT,
+                      COLOR_WINDOW_BG);
 
     /* Glossy early-2000s titlebar with subtly rounded top corners */
     int gloss_h = 8;

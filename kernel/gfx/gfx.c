@@ -227,37 +227,29 @@ void gfx_mark_dirty(int x, int y, int w, int h)
     if (rect_empty(r))
         return;
 
-    for (size_t i = 0; i < dirty_count; i++) {
+    for (size_t i = 0; i < dirty_count;) {
         rect_t old = dirty_rects[i];
         if (r.x > old.x + old.w || old.x > r.x + r.w ||
-            r.y > old.y + old.h || old.y > r.y + r.h)
+            r.y > old.y + old.h || old.y > r.y + r.h) {
+            i++;
             continue;
+        }
+        if (old.x <= r.x && old.y <= r.y && old.x + old.w >= r.x + r.w &&
+            old.y + old.h >= r.y + r.h)
+            return;
         int x0 = MIN(old.x, r.x);
         int y0 = MIN(old.y, r.y);
         int x1 = MAX(old.x + old.w, r.x + r.w);
         int y1 = MAX(old.y + old.h, r.y + r.h);
-        dirty_rects[i] = rect_make(x0, y0, x1 - x0, y1 - y0);
-        /* Recheck against earlier rectangles after growing this one. */
-        for (size_t j = 0; j < i; j++) {
-            rect_t prior = dirty_rects[j];
-            if (dirty_rects[i].x > prior.x + prior.w ||
-                prior.x > dirty_rects[i].x + dirty_rects[i].w ||
-                dirty_rects[i].y > prior.y + prior.h ||
-                prior.y > dirty_rects[i].y + dirty_rects[i].h)
-                continue;
-            int ux0 = MIN(prior.x, dirty_rects[i].x);
-            int uy0 = MIN(prior.y, dirty_rects[i].y);
-            int ux1 = MAX(prior.x + prior.w,
-                          dirty_rects[i].x + dirty_rects[i].w);
-            int uy1 = MAX(prior.y + prior.h,
-                          dirty_rects[i].y + dirty_rects[i].h);
-            dirty_rects[j] = rect_make(ux0, uy0, ux1 - ux0, uy1 - uy0);
-            dirty_rects[i] = dirty_rects[--dirty_count];
-            gfx_mark_dirty(dirty_rects[j].x, dirty_rects[j].y,
-                           dirty_rects[j].w, dirty_rects[j].h);
-            return;
+        /* A thin strip touching the taskbar need not upload the entire screen. */
+        int cost = old.w * old.h + r.w * r.h;
+        if ((x1 - x0) * (y1 - y0) > cost + cost / 8 + 256) {
+            i++;
+            continue;
         }
-        return;
+        r = rect_make(x0, y0, x1 - x0, y1 - y0);
+        dirty_rects[i] = dirty_rects[--dirty_count];
+        i = 0;
     }
     if (dirty_count < MAX_DIRTY_RECTS) {
         dirty_rects[dirty_count++] = r;
@@ -299,7 +291,20 @@ uint32_t gfx_present(void)
                 for (int x = 0; x < r.w; x++)
                     dst[x] = rgb565(src[x]);
             } else {
-                memcpy((void *)(row + r.x * 4), src, (size_t)r.w * 4);
+                volatile uint32_t *dst = (volatile uint32_t *)row + r.x;
+                int x = 0;
+                for (; x + 8 <= r.w; x += 8) {
+                    dst[x] = src[x];
+                    dst[x+1] = src[x+1];
+                    dst[x+2] = src[x+2];
+                    dst[x+3] = src[x+3];
+                    dst[x+4] = src[x+4];
+                    dst[x+5] = src[x+5];
+                    dst[x+6] = src[x+6];
+                    dst[x+7] = src[x+7];
+                }
+                for (; x < r.w; x++)
+                    dst[x] = src[x];
             }
         }
         if (adapter && adapter->update)

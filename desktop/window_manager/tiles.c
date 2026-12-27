@@ -130,6 +130,10 @@ static void blit(const image_t *img, unsigned w, unsigned h, rect_t r,
                 color &= 0xffffff;
             }
             unsigned stop = MIN(limit, end);
+            for (; at + 8 <= stop; at += 8, out += 8) {
+                out[0] = out[1] = out[2] = out[3] = color;
+                out[4] = out[5] = out[6] = out[7] = color;
+            }
             for (; at < stop; at++)
                 *out++ = color;
         }
