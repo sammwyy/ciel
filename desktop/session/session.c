@@ -10,7 +10,22 @@
 #include <ciel/window_manager.h>
 
 static uint64_t next_frame, next_tick;
+static unsigned phase;
 static bool pending_paint, pending_move;
+
+/* 16/17/17 ms at 60 Hz. Anchor to the deadline, not the (possibly
+ * late) wakeup, and never replay missed frames in a burst after idle. */
+static uint64_t advance(uint64_t deadline, uint64_t now)
+{
+    if (now >= deadline + FRAME_MS / 2) {
+        deadline = now;
+        phase = 0;
+    }
+    phase += 1000;
+    deadline += phase / 60;
+    phase %= 60;
+    return deadline;
+}
 
 void desktop_start(void)
 {
@@ -21,6 +36,7 @@ void desktop_start(void)
     mouse_set_bounds(gfx_width(), gfx_height());
     compositor_present(true, true);
     next_tick = next_frame = timer_ticks();
+    phase = 0;
     pending_paint = pending_move = false;
 }
 
@@ -52,7 +68,7 @@ bool desktop_step(void *context)
     if (present || now >= next_tick) {
         if (pmm_free_bytes() < 512 * 1024)
             icon_cache_clear();
-        next_tick = now + FRAME_MS;
+        next_tick = advance(present ? next_frame : next_tick, now);
         desktop_frame_tick(now);
     }
     if (present) {
