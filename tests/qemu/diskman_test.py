@@ -241,7 +241,8 @@ def gpt(build):
                 for _ in range(82):
                     part.write(f.read(1 << 20))
             subprocess.run(["e2fsck", "-fn", volume], check=True)
-            assert b"extent" in subprocess.check_output(["dumpe2fs", "-h", volume])
+            features = subprocess.check_output(["dumpe2fs", "-h", volume])
+            assert b"extent" in features and b"has_journal" in features
             assert b"extents" in subprocess.check_output(["debugfs", "-R", "cat data/test", volume])
         print("8 MiB: GPT create, auto-mount, delete, reuse and both CRCs: OK")
 

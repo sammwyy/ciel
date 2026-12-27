@@ -130,6 +130,11 @@ fs_result_t disk_apply(const ciel_disk_request_t *request)
             return FS_ERR_ROFS;
         if (storage_sync(m))
             return FS_ERR_IO;
+        if (request->action == CIEL_DISK_WRITE && m->fs->enable_writes) {
+            fs_result_t r = m->fs->enable_writes(m);
+            if (r)
+                return r;
+        }
         m->writable = request->action == CIEL_DISK_WRITE;
         return FS_OK;
     case CIEL_DISK_REMEMBER:

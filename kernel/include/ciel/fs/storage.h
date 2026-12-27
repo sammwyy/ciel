@@ -43,6 +43,7 @@ struct filesystem {
     fs_result_t (*rename)(fs_node_t *, fs_node_t *, const char *);
     fs_result_t (*swap_contents)(fs_node_t *, fs_node_t *);
     fs_result_t (*sync)(mount_t *);
+    fs_result_t (*enable_writes)(mount_t *);
     bool fold_case;
 };
 

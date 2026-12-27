@@ -1,5 +1,5 @@
-/* Classic ext2 and ext4 with inline extent trees. Modern Linux layouts
- * are read-only: no journal replay or changes to checksummed metadata. */
+/* Classic ext2 and ext4. Never change checksummed metadata. */
+#include "jbd.h"
 #include <ciel/mm/heap.h>
 #include <ciel/fs/storage.h>
 #include <ciel/lib/string.h>
@@ -25,7 +25,7 @@ typedef struct {
 
 enum {
     EXTENTS = 0x80000, FEATURE_EXTENTS = 0x40, DESC64 = 0x80, FLEX_BG = 0x200,
-    CSUM_SEED = 0x2000, METADATA_CSUM = 0x400
+    CSUM_SEED = 0x2000, METADATA_CSUM = 0x400, HAS_JOURNAL = 4, RECOVER = 4
 };
 
 typedef struct {
@@ -39,6 +39,17 @@ typedef struct {
     uint32_t generation;
     extent_t runs[4];
 } inline_tree_t;
+
+typedef struct {
+    uint16_t magic, count, max, depth;
+    uint32_t generation;
+    extent_t runs[];
+} extent_block_t;
+
+typedef struct {
+    uint32_t logical, block;
+    uint16_t high, unused;
+} extent_index_t;
 
 typedef struct {
     uint16_t mode, uid;
@@ -64,6 +75,7 @@ typedef struct {
     uint32_t seed;
     uint64_t descriptors;
     bool dirty;
+    journal_t *journal;
 } ext_t;
 
 _Static_assert(sizeof(inode_t) == 128 && sizeof(group_t) == 32, "ext2 layout");
@@ -72,9 +84,9 @@ _Static_assert(sizeof(inode_t) == 128 && sizeof(group_t) == 32, "ext2 layout");
 
 static fs_result_t get(mount_t *m, uint64_t pos, void *buf, size_t n)
 {
-    if (block_bytes(m->device, pos, buf, n))
-        return FS_OK;
     ext_t *e = m->data;
+    if (e && e->journal ? jbd_read(e->journal, pos, buf, n) : block_bytes(m->device, pos, buf, n))
+        return FS_OK;
     if (e && e->dirty)
         m->failed = true;
     return FS_ERR_IO;
@@ -85,6 +97,8 @@ static fs_result_t put(mount_t *m, uint64_t pos, const void *buf, size_t n)
     ext_t *e = m->data;
     if (!m->writable || m->failed)
         return FS_ERR_ROFS;
+    if (e->journal)
+        return jbd_stage(e->journal, pos, buf, n);
     /* A subsequent boot must not mount an interrupted update writable. */
     if (!e->dirty) {
         uint16_t unclean = 0;
@@ -104,6 +118,8 @@ static fs_result_t sync_ext(mount_t *m)
     ext_t *e = m->data;
     if (m->failed)
         return FS_ERR_IO;
+    if (e->journal)
+        return jbd_checkpoint(e->journal);
     if (!e->dirty)
         return FS_OK;
     if (!block_flush(m->device) || !block_store(m->device, 1024 + 58, &e->sb.state, 2) ||
@@ -202,10 +218,17 @@ static fs_result_t read_inode(mount_t *m, uint32_t ino, inode_t *i)
         return FS_ERR_UNSUPPORTED;
     if (i->flags & EXTENTS) {
         inline_tree_t *tree = &i->tree;
-        if (!(e->sb.incompat & FEATURE_EXTENTS) || tree->depth)
+        if (!(e->sb.incompat & FEATURE_EXTENTS) || tree->depth > 5)
             return FS_ERR_UNSUPPORTED;
         if (tree->magic != 0xf30a || tree->max != 4 || tree->count > 4)
             return FS_ERR_CORRUPT;
+        if (tree->depth) {
+            if (!tree->count)
+                return FS_ERR_CORRUPT;
+            if (m->writable && (tree->depth != 1 || tree->count != 1 || !e->journal))
+                return FS_ERR_UNSUPPORTED;
+            return FS_OK;
+        }
         uint64_t end = 0;
         unsigned blocks = 0;
         for (unsigned j = 0; j < tree->count; j++) {
@@ -246,13 +269,17 @@ static fs_result_t mount_ext(mount_t *m)
     if (s.magic != 0xef53)
         return FS_ERR_FORMAT;
     if (s.rev != 1 || s.log_block > 2 || s.log_frag != s.log_block || s.fpg != s.bpg ||
-        (s.compat & ~0x103cu) || (s.incompat & ~(FEATURE_EXTENTS | DESC64 | FLEX_BG | CSUM_SEED)) != 2 ||
+        (s.compat & ~0x103cu) ||
+        (s.incompat & ~(FEATURE_EXTENTS | DESC64 | FLEX_BG | CSUM_SEED | RECOVER)) != 2 ||
         (s.ro & ~0x46bu) ||
         (s.inode_size != 128 && s.inode_size != 256))
         return FS_ERR_UNSUPPORTED;
-    /* Never replay a journal or modify checksummed metadata. The normal
-     * Linux layout is only a reader, even on a writable block device. */
-    bool modern = (s.compat & ~0x38u) || (s.incompat & ~(FEATURE_EXTENTS | 2)) || (s.ro & ~3u);
+    bool journal = s.compat & HAS_JOURNAL;
+    bool modern = (s.compat & ~0x3cu) || (s.incompat & ~(FEATURE_EXTENTS | RECOVER | 2)) ||
+                  (s.ro & ~3u) || (journal && s.log_block != 2);
+    if (((s.incompat & RECOVER) && (modern || !journal)) ||
+        (journal && (!(s.incompat & FEATURE_EXTENTS) || s.state != 1)))
+        return FS_ERR_UNSUPPORTED;
     if (modern && (!(s.incompat & FEATURE_EXTENTS) || s.state != 1))
         return FS_ERR_UNSUPPORTED;
     if (modern && m->writable)
@@ -300,6 +327,22 @@ static fs_result_t mount_ext(mount_t *m)
     memcpy(m->label, s.label, sizeof(s.label));
     memcpy(m->uuid, s.uuid, sizeof(s.uuid));
     memcpy(&m->serial, s.uuid, sizeof(m->serial));
+    if (journal && !modern) {
+        uint32_t info[3];
+        inode_t log;
+        TRY(get(m, 1024 + 224, info, sizeof(info)));
+        if (info[0] != 8 || info[1] || info[2])
+            return FS_ERR_UNSUPPORTED;
+        TRY(read_inode(m, 8, &log));
+        extent_t *run = log.tree.runs;
+        if (!(log.flags & EXTENTS) || log.tree.depth || log.tree.count != 1 ||
+            run->logical || log.high || log.low != (uint32_t)run->length * size)
+            return FS_ERR_UNSUPPORTED;
+        TRY(jbd_open(m, &e->journal, s.blocks, run->physical, run->length, s.incompat & RECOVER));
+        TRY(get(m, 1024 + 12, &e->sb.free_blocks, 8));
+        if (m->writable)
+            TRY(jbd_checkpoint(e->journal));
+    }
     inode_t root;
     TRY(read_inode(m, 2, &root));
     if ((root.mode & 0xf000) != 0x4000 || !root.low || root.low % size || root.high)
@@ -311,6 +354,9 @@ static fs_result_t mount_ext(mount_t *m)
 
 static void unmount_ext(mount_t *m)
 {
+    ext_t *e = m->data;
+    if (e)
+        jbd_close(e->journal);
     kfree(m->data);
 }
 
@@ -387,11 +433,123 @@ static fs_result_t new_block(mount_t *m, inode_t *i, uint32_t *b)
     return FS_OK;
 }
 
+static fs_result_t load_leaf(mount_t *m, inode_t *i, uint32_t index, extent_block_t *leaf,
+                             uint32_t *where)
+{
+    ext_t *e = m->data;
+    unsigned count = i->tree.count, max = (e->size - 12) / 12;
+    const void *entries = i->tree.runs;
+    for (unsigned depth = i->tree.depth; depth; depth--) {
+        extent_index_t item, chosen = {0};
+        uint32_t last = 0;
+        for (unsigned k = 0; k < count; k++) {
+            memcpy(&item, (const uint8_t *)entries + k * 12, 12);
+            if (item.high || !item.block || item.block >= e->sb.blocks || (k && item.logical <= last))
+                return FS_ERR_CORRUPT;
+            if (!k || item.logical <= index)
+                chosen = item;
+            last = item.logical;
+        }
+        *where = chosen.block;
+        TRY(get(m, block(e, *where), leaf, e->size));
+        if (leaf->magic != 0xf30a || leaf->depth != depth - 1 ||
+            leaf->max != max || !leaf->count || leaf->count > max ||
+            leaf->runs[0].logical != chosen.logical)
+            return FS_ERR_CORRUPT;
+        count = leaf->count;
+        entries = leaf->runs;
+    }
+    uint64_t end = 0, allocated = 1;
+    for (unsigned k = 0; k < count; k++) {
+        extent_t *r = leaf->runs + k;
+        if (!r->length || r->logical < end || !r->physical || r->physical >= e->sb.blocks ||
+            r->length > e->sb.blocks - r->physical || r->length > 32768 || r->high)
+            return FS_ERR_UNSUPPORTED;
+        end = (uint64_t)r->logical + r->length;
+        allocated += r->length;
+        if (m->writable) {
+            if (*where >= r->physical && *where - r->physical < r->length)
+                return FS_ERR_CORRUPT;
+            for (unsigned j = 0; j < k; j++)
+                if (leaf->runs[j].physical < r->physical + r->length &&
+                    r->physical < leaf->runs[j].physical + leaf->runs[j].length)
+                    return FS_ERR_CORRUPT;
+        }
+    }
+    if (m->writable && allocated * (e->size / 512) != i->sectors)
+        return FS_ERR_CORRUPT;
+    return FS_OK;
+}
+
+static fs_result_t external_extent(mount_t *m, inode_t *i, uint32_t index, bool alloc,
+                                   uint32_t *out, extent_block_t *leaf)
+{
+    ext_t *e = m->data;
+    uint32_t where = 0;
+    if (i->tree.depth)
+        TRY(load_leaf(m, i, index, leaf, &where));
+    else {
+        memcpy(leaf, &i->tree, sizeof(i->tree));
+        leaf->max = (e->size - 12) / 12;
+    }
+    unsigned slot = 0;
+    while (slot < leaf->count && index >= leaf->runs[slot].logical) {
+        extent_t *r = leaf->runs + slot++;
+        if (index - r->logical < r->length) {
+            *out = r->physical + index - r->logical;
+            return FS_OK;
+        }
+    }
+    *out = 0;
+    if (!alloc)
+        return FS_OK;
+    if (!e->journal || leaf->count == leaf->max)
+        return FS_ERR_NOSPACE;
+    uint32_t b;
+    TRY(new_block(m, i, &b));
+    extent_t *prev = slot ? leaf->runs + slot - 1 : NULL;
+    if (prev && index - prev->logical == prev->length && prev->length < 32768 &&
+        prev->physical + prev->length == b)
+        prev->length++;
+    else {
+        memmove(leaf->runs + slot + 1, leaf->runs + slot, (leaf->count - slot) * 12);
+        leaf->runs[slot] = (extent_t){index, 1, 0, b};
+        leaf->count++;
+    }
+    if (!where && leaf->count <= 4) {
+        memcpy(i->tree.runs, leaf->runs, sizeof(i->tree.runs));
+    } else {
+        if (!where) {
+            fs_result_t r = new_block(m, i, &where);
+            if (r) {
+                TRY(bitmap(m, false, false, false, &b));
+                i->sectors -= e->size / 512;
+                return r;
+            }
+        }
+        TRY(put(m, block(e, where), leaf, e->size));
+        i->tree = (inline_tree_t){.magic = 0xf30a, .count = 1, .max = 4, .depth = 1};
+        extent_index_t idx = {leaf->runs[0].logical, where, 0, 0};
+        memcpy(i->tree.runs, &idx, sizeof(idx));
+    }
+    *out = b;
+    return FS_OK;
+}
+
 static fs_result_t map_extent(mount_t *m, inode_t *i, uint64_t index, bool alloc, uint32_t *out)
 {
     if (index > UINT32_MAX)
         return FS_ERR_UNSUPPORTED;
     inline_tree_t *t = &i->tree;
+    ext_t *e = m->data;
+    if (t->depth || (alloc && t->count == 4 && e->journal)) {
+        extent_block_t *leaf = kcalloc(1, e->size);
+        if (!leaf)
+            return FS_ERR_NOMEM;
+        fs_result_t r = external_extent(m, i, index, alloc, out, leaf);
+        kfree(leaf);
+        return r;
+    }
     unsigned slot = 0;
     while (slot < t->count && index >= t->runs[slot].logical) {
         extent_t *r = t->runs + slot++;
@@ -570,6 +728,31 @@ static fs_result_t prune(mount_t *m, inode_t *i, uint32_t *pointer, uint64_t spa
     return FS_OK;
 }
 
+static fs_result_t prune_leaf(mount_t *m, inode_t *i, uint64_t keep, extent_block_t *leaf)
+{
+    ext_t *e = m->data;
+    uint32_t where = 0;
+    TRY(load_leaf(m, i, 0, leaf, &where));
+    while (leaf->count) {
+        extent_t *run = leaf->runs + leaf->count - 1;
+        while (run->length && (uint64_t)run->logical + run->length > keep) {
+            uint32_t last = run->physical + run->length - 1;
+            TRY(prune(m, i, &last, 1, 0));
+            run->length--;
+        }
+        if (run->length)
+            break;
+        memset(run, 0, sizeof(*run));
+        leaf->count--;
+    }
+    if (leaf->count > 4)
+        return put(m, block(e, where), leaf, e->size);
+    TRY(prune(m, i, &where, 1, 0));
+    leaf->max = 4;
+    memcpy(&i->tree, leaf, sizeof(i->tree));
+    return FS_OK;
+}
+
 static fs_result_t resize(fs_node_t *node, uint64_t size)
 {
     mount_t *m = node->vnode.mount;
@@ -588,7 +771,14 @@ static fs_result_t resize(fs_node_t *node, uint64_t size)
                 TRY(put(m, block(e, b) + j, zero, e->size - j > 512 ? 512 : e->size - j));
         }
         uint64_t keep = (size + e->size - 1) / e->size, span = 1;
-        if (i.flags & EXTENTS) {
+        if ((i.flags & EXTENTS) && i.tree.depth) {
+            extent_block_t *leaf = kmalloc(e->size);
+            if (!leaf)
+                return FS_ERR_NOMEM;
+            fs_result_t r = prune_leaf(m, &i, keep, leaf);
+            kfree(leaf);
+            TRY(r);
+        } else if (i.flags & EXTENTS) {
             while (i.tree.count) {
                 extent_t *run = &i.tree.runs[i.tree.count - 1];
                 while (run->length && (uint64_t)run->logical + run->length > keep) {
@@ -901,9 +1091,92 @@ const filesystem_t ext2_fs = {
     .link = link_ext, .swap_contents = swap_contents,
 };
 
+/* Commit only at the outer VFS operation. For example, unlink also
+ * truncates the inode and both changes must be in the same transaction. */
+static fs_result_t finish(mount_t *m, fs_result_t r)
+{
+    ext_t *e = m->data;
+    if (!e->journal)
+        return r;
+    r = jbd_finish(e->journal, r);
+    if (r) {
+        e->next_block = 0;
+        if (get(m, 1024 + 12, &e->sb.free_blocks, 8))
+            m->failed = true;
+    }
+    return r;
+}
+
+static int journal_transfer(fs_node_t *n, fs_cursor_t *c, uint64_t off, void *buf,
+                            size_t len, bool write)
+{
+    mount_t *m = n->vnode.mount;
+    ext_t *e = m->data;
+    if (!write || !e->journal)
+        return ext_transfer(n, c, off, buf, len, write);
+    int done = 0;
+    while (len) {
+        uint64_t size = n->size;
+        unsigned part = len > 32768 ? 32768 : len;
+        int ret = ext_transfer(n, c, off, (uint8_t *)buf + done, part, true);
+        fs_result_t r = finish(m, ret < 0 ? -ret : FS_OK);
+        if (r || !ret) {
+            n->size = size;
+            return done ?: -(int)(r ?: FS_ERR_IO);
+        }
+        done += ret;
+        off += ret;
+        len -= ret;
+    }
+    return done;
+}
+
+static fs_result_t journal_create(fs_node_t *dir, fs_node_t *n)
+{
+    return finish(dir->vnode.mount, create_ext(dir, n));
+}
+
+static fs_result_t journal_symlink(fs_node_t *dir, fs_node_t *n, const char *target)
+{
+    return finish(dir->vnode.mount, create_inode(dir, n, target));
+}
+
+static fs_result_t journal_link(fs_node_t *dir, fs_node_t *n, fs_node_t *source)
+{
+    return finish(dir->vnode.mount, link_ext(dir, n, source));
+}
+
+static fs_result_t journal_resize(fs_node_t *n, uint64_t size)
+{
+    uint64_t old = n->size;
+    fs_result_t r = finish(n->vnode.mount, resize(n, size));
+    if (r)
+        n->size = old;
+    return r;
+}
+
+static fs_result_t journal_remove(fs_node_t *n)
+{
+    uint64_t old = n->size;
+    fs_result_t r = finish(n->vnode.mount, remove_ext(n));
+    if (r)
+        n->size = old;
+    return r;
+}
+
+static fs_result_t journal_rename(fs_node_t *n, fs_node_t *dir, const char *name)
+{
+    return finish(n->vnode.mount, rename_ext(n, dir, name));
+}
+
+static fs_result_t journal_swap(fs_node_t *a, fs_node_t *b)
+{
+    return finish(a->vnode.mount, swap_contents(a, b));
+}
+
 const filesystem_t ext4_fs = {
     .name = "ext4", .mount = mount_ext, .unmount = unmount_ext, .sync = sync_ext,
-    .next = next_ext, .transfer = ext_transfer, .truncate = resize,
-    .create = create_ext, .symlink = create_inode, .remove = remove_ext, .rename = rename_ext,
-    .link = link_ext, .swap_contents = swap_contents,
+    .next = next_ext, .transfer = journal_transfer, .truncate = journal_resize,
+    .create = journal_create, .symlink = journal_symlink, .remove = journal_remove, .rename = journal_rename,
+    .link = journal_link, .swap_contents = journal_swap, .enable_writes = sync_ext
 };

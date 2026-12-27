@@ -22,9 +22,15 @@ static bool write_image(block_device_t *d, uint64_t lba, const void *buf, uint32
            fwrite(buf, d->sector_size, count, f) == count;
 }
 
+static int power_cut;
+
 static bool flush(block_device_t *d)
 {
-    return !fflush(d->private_data);
+    if (fflush(d->private_data))
+        return false;
+    if (power_cut && !--power_cut)
+        _Exit(42);
+    return true;
 }
 
 static bool fail_flush(block_device_t *d)
@@ -148,6 +154,35 @@ int main(int argc, char **argv)
         file_close(out);
         assert(!fs_remove_node(node, false));
         assert(!storage_unmount(m));
+    } else if (!strcmp(argv[3], "fragment")) {
+        mount_t *m;
+        fs_node_t *n;
+        assert(!storage_probe(&d, true, &m));
+        assert(!fs_create(m->root, "fragment", &n));
+        for (unsigned i = 0; i < 24; i++)
+            assert(!fs_write_at(n, i * 8192, &i, sizeof(i)));
+        assert(!storage_unmount(m));
+        assert(!storage_probe(&d, true, &m));
+        assert(!fs_resolve(m->root, "fragment", &n));
+        unsigned value;
+        for (unsigned i = 0; i < 24; i++)
+            assert(fs_read_at(n, i * 8192, &value, 4) && value == i);
+        assert(!fs_truncate(n, 10 * 8192));
+        assert(!storage_unmount(m));
+    } else if (!strncmp(argv[3], "cut-", 4)) {
+        mount_t *m;
+        assert(!storage_probe(&d, true, &m));
+        power_cut = atoi(argv[3] + 4);
+        assert(!fs_mkdir(m->root, "committed", NULL));
+        abort();
+    } else if (!strncmp(argv[3], "replay-", 7)) {
+        bool expected = atoi(argv[3] + 7);
+        for (unsigned write = 0; write < 2; write++) {
+            mount_t *m;
+            assert(!storage_probe(&d, write, &m));
+            assert(!!fs_child(m->root, "committed") == expected);
+            assert(!storage_unmount(m));
+        }
     } else if (!strcmp(argv[3], "udf")) {
         mount_t *m;
         assert(storage_probe(&d, true, NULL) == FS_ERR_ROFS);

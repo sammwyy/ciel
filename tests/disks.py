@@ -1,5 +1,6 @@
 """Use disposable regular files only. Never pass a host device to the adapter."""
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -107,6 +108,26 @@ with tempfile.TemporaryDirectory() as tmp:
         f.seek(256 * 2048 + 8)
         f.write(b"xx")
     run(sys.argv[1], dvd, "2048", "reject")
+    journal = Path(tmp) / "jbd.img"
+    run("mkfs.ext4", "-q", "-O", "none,filetype,extent,large_file,has_journal",
+        "-b", "4096", journal, "64M")
+    for barrier in range(1, 8):
+        image = Path(tmp) / f"cut{barrier}.img"
+        shutil.copyfile(journal, image)
+        assert subprocess.run([sys.argv[1], image, "512", f"cut-{barrier}"]).returncode == 42
+        if barrier == 4:
+            linux = Path(tmp) / "linux-replay.img"
+            shutil.copyfile(image, linux)
+            run("e2fsck", "-E", "journal_only", "-p", linux)
+            run("e2fsck", "-fn", linux)
+            assert b"committed" in subprocess.check_output(["debugfs", "-R", "ls /", linux])
+        run(sys.argv[1], image, "512", f"replay-{int(barrier >= 4)}")
+        run("e2fsck", "-fn", image)
+        image.unlink()
+    run(sys.argv[1], journal, "512", "write")
+    run(sys.argv[1], journal, "512", "fragment")
+    assert b"(ETB0)" in subprocess.check_output(["debugfs", "-R", "stat /fragment", journal])
+    run("e2fsck", "-fn", journal)
     small = Path(tmp) / "small.img"
     run("mkfs.ext2", "-q", "-b", "1024", small, "4M")
     run(sys.argv[1], small, "512", "full")

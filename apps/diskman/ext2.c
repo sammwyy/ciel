@@ -29,10 +29,11 @@ bool format_ext(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
     if (mib < 4 || mib > MAX_EXT2_MIB)
         return false;
     unsigned blocks = mib * 256, groups = (blocks + BLOCKS - 1) / BLOCKS;
-    uint8_t sb[136] = {0};
+    unsigned journal = extents && mib >= 16 ? 1024 : 0;
+    uint8_t sb[232] = {0};
     value(sb, groups * INODES);
     value(sb + 4, blocks);
-    value(sb + 12, blocks - groups * ROOT - 1);
+    value(sb + 12, blocks - groups * ROOT - 1 - journal);
     value(sb + 16, groups * INODES - 10);
     value(sb + 24, 2);
     value(sb + 28, 2);
@@ -46,6 +47,10 @@ bool format_ext(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
     value(sb + 76, 1);
     value(sb + 84, 11);
     word(sb + 88, 128);
+    if (journal) {
+        value(sb + 92, 4);
+        value(sb + 224, 8);
+    }
     value(sb + 96, extents ? 0x42 : 2); /* file types and optional ext4 extents */
     value(sb + 100, 2); /* large files */
     if (getrandom(sb + 104, 16, GRND_NONBLOCK) == 16)
@@ -74,7 +79,7 @@ bool format_ext(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
         value(g, start + 2);
         value(g + 4, start + 3);
         value(g + 8, start + TABLE);
-        word(g + 12, length - ROOT - !i);
+        word(g + 12, length - ROOT - (i ? 0 : 1 + journal));
         word(g + 14, INODES - (i ? 0 : 10));
         word(g + 16, !i);
     }
@@ -85,7 +90,7 @@ bool format_ext(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
     /* Write the primary superblock last, after the root and backups. */
     for (unsigned i = groups; i-- > 0;) {
         unsigned start = i * BLOCKS;
-        bitmap(p, ROOT + !i, blocks - start < BLOCKS ? blocks - start : BLOCKS);
+        bitmap(p, ROOT + (i ? 0 : 1 + journal), blocks - start < BLOCKS ? blocks - start : BLOCKS);
         if (!write_block(disk, at, start + 2, p))
             return false;
         bitmap(p, i ? 0 : 10, INODES);
@@ -107,6 +112,19 @@ bool format_ext(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
                 value(inode + 60, ROOT);
             } else
                 value(inode + 40, ROOT);
+            if (journal) {
+                inode = p + 7 * 128;
+                word(inode, 0100600);
+                value(inode + 4, journal * 4096);
+                word(inode + 26, 1);
+                value(inode + 28, journal * 8);
+                value(inode + 32, 0x80000);
+                word(inode + 40, 0xf30a);
+                word(inode + 42, 1);
+                word(inode + 44, 4);
+                word(inode + 56, journal);
+                value(inode + 60, ROOT + 1);
+            }
         }
         for (unsigned b = TABLE; b < ROOT; b++) {
             if (!write_block(disk, at, start + b, p))
@@ -127,6 +145,23 @@ bool format_ext(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
             if (!write_block(disk, at, ROOT, p))
                 return false;
             memset(p, 0, 4096);
+            if (journal) {
+                /* The empty journal has no live transactions. Invalidate
+                 * the first descriptor before publishing its superblock. */
+                if (!write_block(disk, at, ROOT + 2, p))
+                    return false;
+                value(p, __builtin_bswap32(0xc03b3998));
+                value(p + 4, __builtin_bswap32(4));
+                value(p + 12, __builtin_bswap32(4096));
+                value(p + 16, __builtin_bswap32(journal));
+                value(p + 20, __builtin_bswap32(1));
+                value(p + 24, __builtin_bswap32(1));
+                memcpy(p + 48, sb + 104, 16);
+                value(p + 64, __builtin_bswap32(1));
+                if (!write_block(disk, at, ROOT + 1, p))
+                    return false;
+                memset(p, 0, 4096);
+            }
         }
         word(sb + 90, i);
         memcpy(p + (i ? 0 : 1024), sb, sizeof(sb));

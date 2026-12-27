@@ -249,7 +249,7 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
     }
     static const char *const hints[] = {"FAT16: 4 to 2047 MiB", "FAT32: 33 MiB minimum",
                                         "EXT2: 4 MiB to 16 GiB, supports symlinks",
-                                        "EXT4: no journal, 4 extents per inode",
+                                        "EXT4: 4 MiB journal on volumes of 16 MiB or more",
                                         "exFAT: removable media and files over 4 GiB"};
     ciel_canvas_text(c, x + 16, y + height - 74, width - 32, message ? message : create ?
                      hints[format.type] : "Use letters, digits, - or _",
