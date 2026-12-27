@@ -59,7 +59,7 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        INIT_HOST, INIT_COMPANION: EHCI/xHCI before UHCI
        storage_discover(): probe all published disks and mount read-only volumes
        storage_root(): project system trees, seal, load matching verified PCI modules
-       storage_activate(): select profile or retain RAM; catalog_refresh()
+       storage_activate(): require selected profile/login or use Live; catalog_refresh()
        INIT_FALLBACK: Realtek if no working NIC; network + DHCP
        select memory profile and report disabled features
        if ciel.mode=text, root error or low RAM: tty_start(); kernel_loop_run(tty_step)
@@ -267,7 +267,7 @@ can still stall this loop.
   run standalone ELF files from ramfs or a read-only volume. All entry
   points use the same ring-3 loader.
 - Single-instance lookup scans live graphical entries in the current
-  single-user process table by pinned bundle and app ID, before a window
+  single-session process table by pinned bundle and app ID, before a window
   need exist. No persistent PID index survives death or slot reuse.
   `wm_focus` restores existing windows. One copied path per pending
   activation is allocated on demand and delivered ahead of the ordinary
@@ -304,7 +304,10 @@ can still stall this loop.
   Explorer implements navigation history, creation, no-overwrite rename,
   same-window drag-to-folder, deletion confirmation, and typed file
   clipboard data. Editor uses a separate text clipboard type, bounded
-  document snapshots for undo/redo, mouse/Shift selection and saving.
+  operation history (128 edits, 8 KiB of changes), a page-backed gap buffer,
+  mouse/Shift selection and conditional saving. A single edit larger than
+  the history budget clears history. The arena grows to 256 KiB; larger
+  documents or failed growth at open use read-only 4 KiB pages instead.
   The clipboard is a 2048-byte kernel-owned copy; user pointers are
   validated before any bytes cross the ABI.
   File copy/move syscalls use the same VFS protection as the text shell;
@@ -419,7 +422,20 @@ RAM file contents, decoded
 images, process mappings and catalog metadata must fit in available memory.
 Pipeline memory depends on the live stages and rings, not file size.
 CoreBox limits retained text for `sort`, `tail` and `grep` explicitly.
-Explorer pages through 64 entries at a time.
+Explorer retains an open directory and one lookahead entry across
+64-entry pages. Forward traversal is linear. It allocates one adjacent
+page on demand; older backward jumps reopen and skip. Namespace generation
+changes discard stale pages on navigation. A global generation can also
+invalidate the listing after an unrelated write.
+
+**Conditional saves.** `fs_replace` verifies the destination and revision
+in one BSP dispatch. RAMFS reserves growth before mutation. EXT2 stages
+and flushes a new file in the same directory, swaps the block maps while
+retaining the destination inode and permissions, then removes the old
+content and flushes metadata. No destination truncation precedes the data
+write. Failure during a metadata commit can still require offline repair;
+an error after publication does not prove the old bytes are current.
+Unsupported backends reject replacement rather than emulate it by deletion.
 
 **Devices.** ATA, AHCI, VirtIO and USB publish driver-owned physical disks
 with `block_device_register`. Registration does not perform filesystem I/O.
@@ -507,16 +523,35 @@ or lost blocks. Use offline `fsck.fat -n` or `e2fsck -fn` after an unclean
 stop. There is no repair, journal replay or automatic formatting in Ciel.
 
 **Profile selection.** `tools/create_data.py` provisions a new regular file,
-by default 32 MiB, with `.ciel-data` containing `CIEL-DATA-1` plus LF and
-the four profile roots. `make data-iso DATA_UUID=...` embeds the selected
-UUID as `ciel.data=` and 32 hex digits in a separate BIOS loader. Only a
+by default 32 MiB. `--live` explicitly requests legacy `CIEL-DATA-1` plus
+LF and the four profile roots. `make data-iso DATA_UUID=...` embeds the
+UUID as `ciel.data=`. `installed-iso` uses `ciel.auth=` and requires
+`CIEL-DATA-2` plus LF, with a persistent `/shared` as well. Only a
 unique eligible EXT2 mount with matching marker and directory layout is
 projected, before catalog discovery. Its original `/volumes` name disappears.
-`/users`, `/config` and `/data` become writable; `/apps` merges managed
+`/apps` merges managed
 disk bundles with immutable factory directories, preferring factory names.
 Multi-link files on this profile are not writable through aliases. No boot
-copies factory content over user changes. A missing, ambiguous or unusable
-selection leaves the RAM roots in place. See [setup](README.md#storage).
+copies factory content over user changes. An unusable selected profile
+stops startup. See [setup](README.md#storage).
+
+**Accounts.** The v2 volume root is private to the kernel. `.ciel-accounts`
+contains up to 32 little-endian 92-byte UID/GID, username, display-name
+and flags records. `.ciel-auth` is a separate ordered array of matching
+UIDs, random 16-byte salts and 32-byte verifiers. The format fixes PBKDF2
+HMAC-SHA256 at 600,000 rounds. The host uses `secrets` and `hashlib`; the
+kernel reuses the module SHA-256 primitive and checks fixed-length results
+without early exit. The boot console does not echo passwords. Failed
+attempts back off to 16 seconds. Account volumes are hidden from Live
+sessions. Only public records can be enumerated by ring 3.
+
+There is one login per boot. Each process inherits a reference to that
+immutable account; new sessions get an environment projection. Only the
+selected `/users/<name>` is linked into the public tree. `/shared` is
+writable by both groups; global `/config` and `/data` are read-only for
+`users` (101), writable for `admins` (100). These are namespace policies,
+not general per-inode ownership, app sandboxes or concurrent logins.
+The system and profile images must be trusted; selectors are not signatures.
 
 `make storage-test` exercises the above on disposable images. The host
 streams a synthetic 16 MiB FAT file and enumerates 4096 entries with only

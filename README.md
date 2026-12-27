@@ -112,6 +112,8 @@ possibly `libgcc.i686` and `nasm`.
 | `make check` | run host tests and the headless QEMU suite |
 | `make storage-test` | check disposable FAT and EXT2 images, then run the 8 MiB storage scenarios |
 | `make data-iso DATA_UUID=...` | build an ISO that selects one existing Ciel data image |
+| `make installed-iso DATA_UUID=...` | require a password-protected Ciel profile, never a Live account |
+| `make BOOT=fast BOOT_TIMEOUT=0` | omit normal progress and the BIOS countdown; Esc holds the menu if already pending |
 | `make verify-reproducible` | compare two clean kernel and ISO builds |
 | `make clean` | delete `build/` |
 | `make resources` | assemble the bundled Crystal icon atlas |
@@ -266,9 +268,12 @@ scroll. It keeps 96 rows including the visible area. Installed manifests
 export `edit`, `view` and `play`. Explorer browses directories,
 previews unassociated files and opens files in the preferred text editor
 with `E`. It creates, renames, copies, moves and removes
-writable entries through bounded userspace calls. The editor supports
-multiline selection, a shared text clipboard, bounded undo/redo and saving
-with `Ctrl+S`. These are new userspace implementations, not old
+writable entries through bounded userspace calls. The arrows, Page Up/Down
+and wheel cross 64-entry page boundaries; a `+` indicates another page.
+The editor grows on demand to 256 KiB, with selection, clipboard, bounded
+undo/redo and conditional save (`Ctrl+S`). Larger files open read-only;
+Page Up/Down navigates 4 KiB chunks. Incomplete reads never enable saving.
+These are new userspace implementations, not old
 kernel-callback GUI apps.
 `cat` demonstrates interactive input; Ctrl+D on an empty line ends it.
 Full output queues block writers until Terminal drains them.
@@ -374,8 +379,11 @@ status. Errors use descriptor 2, separate from the pipe.
 | `a \|\| b` | run b only if a failed |
 
 Words honour `'single'` and `"double"` quotes and `\` escapes, and a leading
-`~` expands to the current user's directory (the built-in default user is
-`sammy`, whose home is `/users/sammy`). `$NAME` and `$?` expand outside
+`~` expands to the current user's directory (`/users/sammy` on Live).
+`whoami`, `id` and `users` show the login name, current identity and
+account list. `$USER`, `$HOME`, `$DISPLAY_NAME`, `$UID`, `$GROUP` and
+`$GID` are initialized by Ciel. Changing these variables does not change
+identity, permissions or the meaning of `~`. `$NAME` and `$?` expand outside
 single quotes without reparsing or word splitting. `alias show=echo` defines
 a single-word alias; `alias show=` removes it. `source FILE` runs one
 line at a time in this shell; nested source is not supported. `shell -c`
@@ -418,14 +426,15 @@ rm archive.txt
 
 The standard ISO uses a volatile RAM profile. An [explicit data image](#storage)
 persists `/users`, `/config`, `/data` and managed additions to `/apps` without
-changing application paths. `/run`, `/tmp` and `/shared` stay in RAM.
+changing application paths. `/run` and `/tmp` stay in RAM. `/shared`
+persists on an authenticated profile and is visible to all its accounts.
 
 | Location | Purpose |
 |---|---|
 | `/system` | Protected OS: `bin` utilities, `lib` official shared libraries, `docs` embedded help |
 | `/apps` | Managed global `.app` directories, read-only after boot |
 | `/config`, `/data` | Global settings and mutable state, including `apps/<id>` on demand |
-| `/users/<name>` | Home (`~`), currently `/users/sammy`: desktop, documents, downloads, pictures, music and videos |
+| `/users/<name>` | Home (`~`) of the signed-in user: desktop, documents, downloads, pictures, music and videos |
 | `~/.apps`, `~/.bin` | Personal bundles and independent command executables |
 | `~/.config`, `~/.data`, `~/.cache` | Personal settings, data and regenerable cache, each with `apps/<id>` on demand |
 | `/shared` | Shared files |
@@ -471,19 +480,34 @@ VirtIO-blk is available for virtual machines. UHCI, EHCI and xHCI support
 one USB mass-storage device via BOT/SCSI. All of them feed the same partition and
 filesystem layers and mount supported volumes below `/volumes/`.
 
-**Optional persistent profile.** With `mkfs.ext2` installed, create a **new**
+**Accounts and persistent storage.** With `mkfs.ext2` installed, create a **new**
 image once. Keep it outside `build/` so `make clean` cannot erase it. The
 helper refuses an existing path and prints the filesystem UUID. Keep that UUID
 for future ISO builds.
 
 ```sh
-data_uuid=$(python3 tools/create_data.py "$HOME/ciel-data.img") &&
-make -j16 data-iso DATA_UUID="$data_uuid"
-qemu-system-i386 -m 8 -vga std -boot d -cdrom build/ciel-data.iso \
+data_uuid=$(python3 tools/create_data.py "$HOME/ciel-data.img" \
+    --user "alice:admins:Alice Example" --user "bob:users:Bob Example") &&
+make -j16 installed-iso DATA_UUID="$data_uuid"
+qemu-system-i386 -m 8 -vga std -boot d -cdrom build/ciel-installed.iso \
     -drive file="$HOME/ciel-data.img",format=raw,if=ide,index=0
 ```
 
-Reboot using the same ISO and disk. To update Ciel, rebuild `data-iso` with
+Use `--user NAME[:GROUP[:DISPLAY]]` once per account, up to 32. The
+default group is `users`; `admins` may also write `/config` and `/data`.
+All programs started by an administrator inherit those rights. Use a
+regular account for daily work. `--disable NAME` reserves a disabled
+account without a usable password. Names start with a lowercase letter
+and contain up to 31 lowercase letters, digits, hyphens or underscores.
+Display names use up to 47 printable ASCII characters. Passwords are
+prompted twice on a private terminal, never passed on the command line.
+Use 15-127 printable ASCII characters; boot login uses the US keyboard.
+
+This is offline provisioning, **not** a standalone hard-disk installer.
+The ISO still boots the PC. Login protects access through Ciel, not against
+someone reading or changing the disk offline. There is no disk encryption,
+secure boot, in-session account switching or online password change yet.
+Reboot using the same ISO and disk. To update Ciel, rebuild `installed-iso` with
 the **same** UUID; do not rerun the creation helper. `blkid -s UUID -o value`
 can recover the UUID from the offline image. Factory bundles come from the
 ISO, while additional global bundles live on the disk and personal installs
@@ -491,7 +515,11 @@ go in `~/.apps`. A factory bundle wins a directory-name collision without
 overwriting the disk copy. Neither global source is writable by ordinary apps.
 
 Only a unique, clean EXT2 match with the Ciel marker, profile layout and
-write/flush support is activated. Otherwise the session uses RAM. Ciel
+write/flush support is activated. Failure stops profile startup; there is no
+silent fallback to `sammy`. Without an explicit profile the Live ISO still
+auto-starts in RAM. For a disposable **unauthenticated** development
+profile, use `tools/create_data.py IMAGE --live` with `make data-iso`.
+This legacy mode is not appropriate for private data. Ciel
 never formats a detected disk. Use only trusted profile images: UUIDs are
 selectors, not proof of origin. `sync` flushes writes; shut down from Ciel
 before checking the detached image with `e2fsck -fn`. There is no journal,

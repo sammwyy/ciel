@@ -225,8 +225,10 @@ x87. The QEMU matrix does not imply support for arbitrary physical PCs.
 - [ ] Add CI: `make test`, `make check`, `make verify-reproducible`.
 - [ ] Split `README.md` (40 KB) into `docs/`: build, shell reference,
       filesystem, testing. Keep README to overview and quick start.
-- [ ] `CIEL_DEFAULT_USER "sammy"` is hard-coded in
-      `kernel/include/ciel/fs/vfs.h`.
+- [x] Keep `sammy` as a Live seed only. Provision authenticated personal
+      profiles offline and expose runtime identity and paths through libciel.
+- [ ] Add session teardown, password rotation and account maintenance on
+      the target. Keep credentials out of command arguments and ring 3.
 - [ ] `.gitignore` is missing a trailing newline; `tools/__pycache__` exists
       in the tree on disk.
 
@@ -514,7 +516,8 @@ types) so a 64-bit port stays possible.
 - [ ] Support deferred unlink on disk, concurrent VFS execution beyond the
       BSP, and recovery beyond offline filesystem checks.
 - [ ] `devfs` exposing devices as nodes.
-- [ ] Permissions and ownership fields, even if a single user at first.
+- [x] Project the signed-in home and enforce group policy on global state.
+- [ ] Per-inode ownership, supplementary groups and finer access checks.
 - [ ] Remove `FS_NAME_MAX` = 64 from the in-memory node (fixed-size name per node).
 - [x] Import a root-relative initrd into ramfs.
 - [ ] Support pivoting to a persistent root.
@@ -674,8 +677,11 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [ ] Kernel configuration mechanism to enable or disable drivers and
       subsystems at build time.
 - [ ] Stack traces with symbol names in the panic output.
-- [ ] Remove artificial boot delays (`BOOT_STEP_DELAY_MS`, `BOOT_HOLD_MS` in
-      `kernel/main.c`) or put them behind a command-line flag.
+- [x] Keep decorative boot waits in verbose mode only, with separate BIOS timeout.
+- [x] Keep Explorer cursors across pages and make oversized documents read-only.
+- [x] Publish syscall error constants and propagate VFS failures in file operations.
+- [ ] Extend detailed errors to remaining device and process operations without
+      changing the existing job-control or application result conventions.
 - [ ] Hard-coded `SCREEN_WIDTH`/`SCREEN_HEIGHT` 1024x768 in `kernel/main.c`.
 - [ ] Coding style document and a `clang-format` configuration.
 

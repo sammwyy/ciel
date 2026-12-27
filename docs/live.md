@@ -122,6 +122,27 @@ disk. A failed optical transfer marks the device removed. Cached pages
 may continue to run, but uncached reads fail and a failed text fault ends
 the affected process. Reboot to reselect a root; no automatic hot swap.
 
+## Boot timing and accounts
+
+`make BOOT=normal` shows major steps without decorative waits. `BOOT=fast`
+also hides the banner and success lines. `BOOT=verbose` includes diagnostic
+notes, 180 ms between boot stages and a 1200 ms hold before graphics.
+The image builder emits `ciel.boot=normal|fast|verbose`. All modes retain
+warnings, failures, driver waits and serial diagnostics. `[time]` milestones
+use milliseconds since the kernel started the PIT, not since power-on;
+they include time spent signing in. The BIOS menu has a separate
+`BOOT_TIMEOUT=0..30` in approximate seconds (default 3). A pending Escape
+holds the menu. Leave a nonzero timeout to reliably select recovery options.
+
+`make installed-iso DATA_UUID=...` requires the `CIEL-DATA-2` format via
+`ciel.auth=`. See [provisioning](../README.md#storage). One account signs
+in before catalog discovery or any shell or desktop launch. Only that
+home is projected under `/users`. `/shared` is persistent and writable
+across accounts. An installed selector never accepts a legacy Live disk,
+and an unavailable or invalid selected profile stops startup at a locked
+monitor (`mem`, `shutdown`, `reboot`; no shell or `retry`). Boot the
+normal ISO separately for a volatile Live session.
+
 ## Privileged modules
 
 The kernel keeps the complete root path, console, interrupts, timers,

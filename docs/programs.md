@@ -357,7 +357,40 @@ NUL-terminated `NAME=value` entries. Mode 1 replaces the block (1024 bytes
 maximum). `export` and `unset` update the copy for future command children.
 Aliases and history stay in the interactive shell. See [shell usage](../README.md#shell).
 
+`ciel_account(CIEL_CURRENT_USER, &record)` returns 1 for the calling
+process's `ciel_user_t` (UID, primary GID, username, display name, flags).
+Start at index 0 and advance to enumerate accounts until 0; negative means
+failure. `CIEL_ACCOUNT_DISABLED` indicates a disabled account. No API returns
+passwords, salts or verifiers. `ciel_get_user()`, `ciel_get_home()`,
+`ciel_get_config_dir()`, `ciel_get_data_dir()` and `ciel_get_cache_dir()`
+return process-local strings or NULL. Personal state roots are `~/.config`,
+`~/.data` and `~/.cache`; prefer `CIEL_APP_*` for bundle-specific state.
+The user GID is unrelated to a foreground/background job group. Environment
+variables are convenient display values, not credentials.
+
 ## Files and directories
+
+Check `result < 0`, not `result == -1`. Filesystem failures use
+`<ciel/errors.h>` (for example `CIEL_ERR_NOT_FOUND`, `CIEL_ERR_READ_ONLY`,
+`CIEL_ERR_ACCESS`, `CIEL_ERR_BUSY`, `CIEL_ERR_NO_SPACE`, `CIEL_ERR_IO`).
+Pass the negative value directly to `ciel_strerror`. There is no global
+errno. Job control and launch results keep their separate meanings.
+Existing syscall numbers are unchanged; older clients testing for exactly
+`-1` on file errors should be rebuilt with the new checks.
+
+`ciel_replace_file(path, expected, data, size)` writes up to 256 KiB
+in one request. Use `-1` for exclusive creation or keep the descriptor
+used to read the existing file open until saving. A different destination
+or stale version fails rather than overwriting another edit. A successful
+save returns 0; a negative result must not be treated as a completed save.
+Replacement is supported on RAMFS and writable EXT2, not FAT. No filesystem
+guarantees recovery from a power failure during metadata changes.
+
+`ciel_resize_arena(bytes)` grows or shrinks a single application-owned
+region in pages up to `CIEL_ARENA_MAX`. Growth returns a stable address,
+or NULL without losing the existing mapping. Size zero releases it. It
+must fit in unused space at the top of the executable window. This is
+not a general-purpose allocator; libraries must not resize it independently.
 
 `ciel_open` opens for reading. Use `ciel_open_flags` with `CIEL_O_WRONLY`
 or `CIEL_O_RDWR` and optional `CIEL_O_CREAT`, `CIEL_O_TRUNC` or
