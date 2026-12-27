@@ -72,6 +72,7 @@ struct window {
     bool                desktop_hidden; /* minimised by "show desktop" */
     const char         *icon_name;      /* titlebar/taskbar icon, or NULL */
     bool                needs_redraw;
+    bool                awaiting_frame, retained;
     uint32_t           *surface;
     size_t              surface_words;
     bool                surface_valid;
@@ -101,9 +102,11 @@ size_t    wm_take_exposed(rect_t *out, size_t max);
 /* Repaint `r` from the wallpaper up on the next frame, e.g. after an overlay
  * drawn on top of the windows (menu, tooltip) goes away. */
 void      wm_expose_rect(rect_t r);
+void      wm_expose(rect_t r);
 void      wm_draw_window(window_t *win, rect_t damage);
 bool      wm_window_cached(const window_t *win);
 void      wm_blit_window(window_t *win);
+void      wm_drop_cache(window_t *win);
 rect_t    wm_client_rect(const window_t *win);
 void      wm_set_title(window_t *win, const char *title);
 void      wm_cycle_focus(void);

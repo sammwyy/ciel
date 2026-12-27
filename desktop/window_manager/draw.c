@@ -41,7 +41,7 @@ static void draw_maximize_glyph(rect_t r, color_t color)
 
 void wm_draw_window(window_t *win, rect_t damage)
 {
-    if (!win || win->minimized)
+    if (!win || win->minimized || win->awaiting_frame)
         return;
 
     bool    focused = (win == wm_focused());
@@ -54,9 +54,15 @@ void wm_draw_window(window_t *win, rect_t damage)
 
     /* Only a cached window needs a complete new snapshot. Direct rendering
      * must not overwrite higher windows outside the damaged rectangle. */
-    bool cache = wm_surface_resize(win);
+    rect_t visible_damage = rect_intersect(win->frame, damage);
+    bool whole = visible_damage.w == fw && visible_damage.h == fh;
+    bool cache = whole && wm_surface_resize(win);
     gfx_clip_reset();
-    gfx_clip_push(cache ? win->frame : rect_intersect(win->frame, damage));
+    gfx_clip_push(visible_damage);
+    rect_t client = wm_client_rect(win);
+    rect_t content = rect_intersect(client, visible_damage);
+    if (content.w == visible_damage.w && content.h == visible_damage.h)
+        goto draw_content;
 
     /* Body frame */
     gfx_fill_rect(fx, fy + TITLEBAR_HEIGHT, fw, fh - TITLEBAR_HEIGHT,
@@ -122,9 +128,9 @@ void wm_draw_window(window_t *win, rect_t damage)
     draw_button_glyph(mini, false, glyph);
 
     /* Client area */
-    rect_t client = wm_client_rect(win);
+draw_content:
     gfx_clip_push(client);
-    if (win->cls->on_draw)
+    if (!rect_empty(content) && win->cls->on_draw)
         win->cls->on_draw(win, client);
     gfx_clip_pop();
 
@@ -152,5 +158,6 @@ void wm_draw_window(window_t *win, rect_t damage)
         }
         win->surface_valid = true;
     }
-    win->needs_redraw = false;
+    if (whole)
+        win->needs_redraw = false;
 }

@@ -1,0 +1,241 @@
+/* Opaque window backing store. A slot owns its last published image and,
+ * only while it changes, a replacement. The BSP serializes upload and paint. */
+#include "tiles.h"
+#include <ciel/lib/string.h>
+#include <ciel/mm/heap.h>
+
+enum { TW = CIEL_GUI_TILE_MAX_WIDTH, TH = CIEL_GUI_TILE_MAX_HEIGHT };
+
+typedef struct {
+    unsigned words;
+    uint32_t data[];
+} image_t;
+
+typedef struct {
+    image_t *front, *next;
+} slot_t;
+
+struct tile_surface {
+    unsigned width, height, cols, rows;
+    size_t bytes;
+    slot_t slots[];
+};
+
+tile_surface_t *tiles_create(unsigned width, unsigned height)
+{
+    if (!width || !height || width > CIEL_GUI_SURFACE_MAX_WIDTH ||
+        height > CIEL_GUI_SURFACE_MAX_HEIGHT)
+        return NULL;
+    unsigned cols = (width + TW - 1) / TW, rows = (height + TH - 1) / TH;
+    size_t bytes = sizeof(tile_surface_t) + cols * rows * sizeof(slot_t);
+    tile_surface_t *s = kcalloc(1, bytes);
+    if (s)
+        *s = (tile_surface_t){width, height, cols, rows, bytes};
+    return s;
+}
+
+void tiles_free(tile_surface_t *s)
+{
+    if (!s)
+        return;
+    for (unsigned i = 0; i < s->cols * s->rows; i++) {
+        kfree(s->slots[i].front);
+        kfree(s->slots[i].next);
+    }
+    kfree(s);
+}
+
+size_t tiles_bytes(const tile_surface_t *s)
+{
+    return s ? s->bytes : 0;
+}
+
+static size_t bytes(const image_t *img)
+{
+    return img ? sizeof(*img) + img->words * sizeof(uint32_t) : 0;
+}
+
+void tiles_cancel(tile_surface_t *s)
+{
+    for (unsigned i = 0; i < s->cols * s->rows; i++) {
+        slot_t *slot = s->slots + i;
+        s->bytes -= bytes(slot->next);
+        kfree(slot->next);
+        slot->next = NULL;
+    }
+}
+
+/* XRGB leaves the high byte free for run length minus one. Stop counting
+ * early on photographs: raw pixels are cheaper to copy than dense runs. */
+static image_t *pack(const uint32_t *src, unsigned n)
+{
+    unsigned words = 1;
+    for (unsigned i = 1, run = 1; i < n; i++) {
+        if (src[i] == src[i - 1] && run < 256) {
+            run++;
+        } else {
+            run = 1;
+            if (++words >= n / 2) {
+                words = n;
+                break;
+            }
+        }
+    }
+    image_t *img = kmalloc(sizeof(*img) + words * sizeof(uint32_t));
+    if (!img)
+        return NULL;
+    img->words = words;
+    if (words == n) {
+        memcpy(img->data, src, n * sizeof(uint32_t));
+        return img;
+    }
+    unsigned i = 0;
+    for (unsigned j = 0; j < words; j++) {
+        if (i >= n) {
+            kfree(img);
+            return NULL;
+        }
+        unsigned first = i;
+        uint32_t color = src[i++];
+        while (i < n && i - first < 256 && src[i] == color)
+            i++;
+        img->data[j] = (color & 0xffffff) | ((i - first - 1) << 24);
+    }
+    if (i != n) {
+        kfree(img);
+        return NULL;
+    }
+    return img;
+}
+
+/* Decode straight into the clipped back buffer, without a full-window copy. */
+static void blit(const image_t *img, unsigned w, unsigned h, rect_t r,
+                 uint32_t *dst, unsigned pitch)
+{
+    if (img->words == w * h) {
+        const uint32_t *src = img->data + r.y * w + r.x;
+        for (int y = 0; y < r.h; y++)
+            memcpy(dst + y * pitch, src + y * w, r.w * sizeof(uint32_t));
+        return;
+    }
+    unsigned end = 0, index = 0;
+    uint32_t color = 0;
+    for (int y = 0; y < r.h; y++) {
+        unsigned at = (r.y + y) * w + r.x, limit = at + r.w;
+        uint32_t *out = dst + y * pitch;
+        while (at < limit) {
+            while (at >= end) {
+                color = img->data[index++];
+                end += (color >> 24) + 1;
+                color &= 0xffffff;
+            }
+            unsigned stop = MIN(limit, end);
+            for (; at < stop; at++)
+                *out++ = color;
+        }
+    }
+}
+
+static rect_t bounds(const tile_surface_t *s, unsigned x, unsigned y)
+{
+    return rect_make(x * TW, y * TH, MIN(TW, s->width - x * TW), MIN(TH, s->height - y * TH));
+}
+
+bool tiles_put(tile_surface_t *s, const ciel_gui_tile_t *t, const uint32_t *pixels)
+{
+    if (!s || !t || !pixels || !t->width || !t->height || t->width > TW || t->height > TH ||
+        t->x >= s->width || t->y >= s->height || t->width > s->width - t->x ||
+        t->height > s->height - t->y)
+        return false;
+    rect_t update = rect_make(t->x, t->y, t->width, t->height);
+    for (unsigned y = t->y / TH; y * TH < t->y + t->height; y++)
+        for (unsigned x = t->x / TW; x * TW < t->x + t->width; x++) {
+            slot_t *slot = &s->slots[y * s->cols + x];
+            rect_t b = bounds(s, x, y), r = rect_intersect(b, update);
+            const uint32_t *src = pixels;
+            uint32_t *patch = NULL;
+            /* libui sends aligned tiles. Raw ABI clients may also update
+             * arbitrary subrectangles, including across tile boundaries. */
+            if (r.w != b.w || r.h != b.h || r.w != update.w || r.h != update.h) {
+                patch = kcalloc(b.w * b.h, sizeof(uint32_t));
+                if (!patch)
+                    return false;
+                image_t *prior = slot->next ? slot->next : slot->front;
+                if (prior)
+                    blit(prior, b.w, b.h, rect_make(0, 0, b.w, b.h), patch, b.w);
+                for (int i = 0; i < r.h; i++)
+                    memcpy(patch + (r.y - b.y + i) * b.w + (r.x - b.x),
+                           pixels + (r.y - update.y + i) * update.w + (r.x - update.x),
+                           r.w * sizeof(uint32_t));
+                src = patch;
+            }
+            image_t *img = pack(src, b.w * b.h);
+            kfree(patch);
+            if (!img)
+                return false;
+            s->bytes -= bytes(slot->next);
+            kfree(slot->next);
+            if (slot->front && bytes(slot->front) == bytes(img) &&
+                !memcmp(slot->front, img, bytes(img))) {
+                kfree(img);
+                img = NULL;
+            }
+            slot->next = img;
+            s->bytes += bytes(img);
+        }
+    return true;
+}
+
+unsigned tiles_commit(tile_surface_t *s, rect_t client, void (*damage)(rect_t))
+{
+    unsigned changed = 0;
+    for (unsigned y = 0; y < s->rows; y++)
+        for (unsigned x = 0; x < s->cols; x++) {
+            slot_t *slot = &s->slots[y * s->cols + x];
+            if (!slot->next)
+                continue;
+            changed++;
+            s->bytes -= bytes(slot->front);
+            kfree(slot->front);
+            slot->front = slot->next;
+            slot->next = NULL;
+            if (damage) {
+                rect_t r = bounds(s, x, y);
+                r.x += client.x;
+                r.y += client.y;
+                damage(rect_intersect(r, client));
+            }
+        }
+    return changed;
+}
+
+void tiles_draw(const tile_surface_t *s, rect_t client, rect_t clip, const fb_info_t *fb)
+{
+    rect_t area = rect_intersect(client, clip);
+    if (rect_empty(area))
+        return;
+    for (unsigned y = (area.y - client.y) / TH; y < s->rows; y++) {
+        if (client.y + (int)y * TH >= area.y + area.h)
+            break;
+        for (unsigned x = (area.x - client.x) / TW; x < s->cols; x++) {
+            const image_t *img = s->slots[y * s->cols + x].front;
+            rect_t b = bounds(s, x, y);
+            b.x += client.x;
+            b.y += client.y;
+            if (b.x >= area.x + area.w)
+                break;
+            rect_t r = rect_intersect(b, area);
+            if (rect_empty(r))
+                continue;
+            uint32_t *out = fb->back + r.y * fb->width + r.x;
+            if (!img) {
+                for (int i = 0; i < r.h; i++)
+                    memset(out + i * fb->width, 0, r.w * sizeof(uint32_t));
+                continue;
+            }
+            r.x -= b.x;
+            r.y -= b.y;
+            blit(img, b.w, b.h, r, out, fb->width);
+        }
+    }
+}

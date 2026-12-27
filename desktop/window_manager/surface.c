@@ -4,19 +4,23 @@
 #include <ciel/mm/memory.h>
 #include <ciel/lib/string.h>
 
+void wm_drop_cache(window_t *win)
+{
+    kfree(win->surface);
+    win->surface = NULL;
+    win->surface_words = 0;
+    win->surface_valid = false;
+}
+
 bool wm_surface_resize(window_t *win)
 {
-    if (!memory_policy()->cache_windows)
+    if (win->retained || !memory_policy()->cache_windows)
         return false;
     size_t words = (size_t)MAX(0, win->frame.w) *
                    (size_t)MAX(0, win->frame.h);
     if (win->surface && win->surface_words == words)
         return true;
-    if (win->surface)
-        kfree(win->surface);
-    win->surface = NULL;
-    win->surface_words = 0;
-    win->surface_valid = false;
+    wm_drop_cache(win);
     if (!words || pmm_free_bytes() < words * sizeof(uint32_t) + 1024 * 1024)
         return false;
     win->surface = (uint32_t *)kmalloc(words * sizeof(uint32_t));

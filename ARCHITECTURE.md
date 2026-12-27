@@ -292,20 +292,25 @@ can still stall this loop.
   events. The process table wakes only the blocked owner of a window.
   It also accepts one bounded XRGB8888 surface per window, configured against
   the current client rectangle and updated with validated, copied 64x64
-  tiles. The 1024x768 client surface cap bounds the client buffer to 3 MiB;
-  compact clients choose smaller initial windows, and resizing
-  preserves the previous surface when allocation fails. The widget library
-  retries initial window creation at smaller sizes if a first surface cannot
-  be allocated. The compositor
+  tiles. The 1024x768 cap bounds raw pixel data to 3 MiB per generation.
+  `desktop/window_manager/tiles.c` stores flat areas as runs of up to 256
+  identical RGB pixels, using the unused X byte for the run length. Dense
+  tiles stay raw. Only changed tiles get staged replacements. Until commit,
+  overlapping windows and resizes see the last published generation. The
+  BSP runs user syscalls and desktop composition serially; no compositor
+  pointer crosses the ABI. Cancel discards staged tiles. A large repaint of
+  incompressible pixels can temporarily need two generations. Configuration
+  allocates a slot table, not a reservation for future pixel uploads.
+  The compositor
   supplies a size-negotiated semantic palette (old 40-byte callers only
   receive that many bytes). `libraries/libui/widgets.c` handles layout,
   controls, signals and paint callbacks. `libraries/libgfx/` draws into
   the current tile and fetches icons from `resources/icons/atlas.bin`
   through `CIEL_SYS_ICON`. Terminal submits copied text cells and color attributes.
   All application callbacks run inside their owning process.
-  Image Viewer uses `libimage` in its own address space and submits a validated, copied pixel
-  surface (at most 320x192); the compositor owns the resulting buffer.
-  Media Player uses `libaudio` in userspace and sends at most 256
+  Image Viewer uses `libimage` in its own address space and draws scaled
+  images into the same widget tiles.
+  Music Player uses `libaudio` in userspace and sends at most 256
   stereo frames per syscall to a single-owner PCM audio stream. GUI timer
   events pace its playback without busy-waiting in the kernel. The audio
   stream is stopped when its process exits, even on a fault or kill.
@@ -387,10 +392,15 @@ once after drivers, catalog and network startup. Boot uses the remaining
 physical frames to choose a back buffer with a 3 MiB reserve. Without a
 valid system root only the recovery monitor remains available.
 
-Compact mode suppresses the compositor's optional second copy of each
-window, not its client buffer. Uncached windows repaint only the damaged
-area in stacking order. Larger profiles still skip a new cache allocation
-if it would leave less than 1 MiB of free frames. The display layout hint
+Widget tiles and terminal cells are retained content and never get a second
+decorated-window cache. The optional cache for other drawing paths is
+disabled on compact systems and dropped on minimize. The compositor
+repairs disjoint regions in stacking order, skipping the wallpaper and
+lower windows when an opaque window covers the damage. The desktop back
+buffer is presented once after composing windows, overlays and the cursor;
+this is not a hardware page flip or a vertical blank guarantee.
+Empty heap arenas other than the bootstrap arena return to the PMM.
+The display layout hint
 also checks current free frames and screen width when a client starts;
 applications do not need to infer the profile from installed RAM.
 

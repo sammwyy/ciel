@@ -53,6 +53,9 @@ QEMU reporting a 1920x1080 monitor, Ciel selects 800x600 at 8 MiB,
 | 8 to under 24 MiB | Standard | 32 sectors | On demand |
 | 24 MiB or more | Expanded | 128 sectors | On demand |
 
+The optional window cache does not apply to widget surfaces or terminals.
+Their retained tiles or text cells are already sufficient to redraw them.
+
 ## Shell
 
 The text console and Terminal run the same shell. A desktop application

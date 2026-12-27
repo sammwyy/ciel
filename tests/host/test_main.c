@@ -27,6 +27,7 @@
 #include <uapi/ciel/session.h>
 #include <uapi/ciel/watch.h>
 #include "../../kernel/drivers/net/rtl_ring.h"
+#include "../../desktop/window_manager/tiles.h"
 
 #define CIEL_DEFAULT_HOME "/users/sammy" /* Live fixture */
 
@@ -1072,10 +1073,61 @@ static void test_replace(void)
     fs_shutdown();
 }
 
+static unsigned damaged;
+
+static void count_damage(rect_t area)
+{
+    damaged += area.w * area.h;
+}
+
+static void test_frames(void)
+{
+    SUITE("retained tiles, frame isolation and clipped composition");
+    uint32_t pixels[64 * 64] = {0}, screen[68 * 66] = {0};
+    fb_info_t fb = {.back = screen, .width = 68, .height = 66};
+    rect_t client = rect_make(0, 0, fb.width, fb.height);
+    tile_surface_t *s = tiles_create(68, 66);
+    ciel_gui_tile_t tile = {.width = 64, .height = 64};
+    for (unsigned i = 0; i < ARRAY_SIZE(pixels); i++)
+        pixels[i] = i < 3072 ? 0xffee33 : 0xabcdef;
+    CHECK(tiles_put(s, &tile, pixels));
+    CHECK(tiles_bytes(s) < 1024);
+    tiles_draw(s, client, client, &fb);
+    CHECK(!screen[0]);
+    tiles_commit(s, client, count_damage);
+    CHECK(damaged == 4096);
+    tiles_draw(s, client, client, &fb);
+    CHECK(screen[0] == 0xffee33 && screen[63 * 68 + 63] == 0xabcdef);
+    CHECK(tiles_put(s, &tile, pixels));
+    tiles_commit(s, client, count_damage);
+    CHECK(damaged == 4096);
+    for (unsigned i = 0; i < ARRAY_SIZE(pixels); i++)
+        pixels[i] = i * 123 + 1;
+    CHECK(tiles_put(s, &tile, pixels));
+    tiles_draw(s, client, client, &fb);
+    CHECK(screen[0] == 0xffee33);
+    tiles_cancel(s);
+    CHECK(tiles_bytes(s) < 1024);
+    CHECK(tiles_put(s, &tile, pixels));
+    tiles_commit(s, client, count_damage);
+    tiles_draw(s, client, rect_make(6, 2, 3, 51), &fb);
+    CHECK(screen[2 * 68 + 6] == pixels[2 * 64 + 6] && screen[2 * 68 + 5] == 0xffee33);
+    tile = (ciel_gui_tile_t){.x = 62, .y = 62, .width = 6, .height = 4};
+    CHECK(tiles_put(s, &tile, pixels));
+    tiles_commit(s, client, count_damage);
+    tiles_draw(s, client, client, &fb);
+    CHECK(screen[61 * 68 + 62] == pixels[61 * 64 + 62]);
+    CHECK(screen[62 * 68 + 62] == pixels[0] && screen[65 * 68 + 67] == pixels[23]);
+    tile.x++;
+    CHECK(!tiles_put(s, &tile, pixels));
+    tiles_free(s);
+}
+
 int main(void)
 {
     printf("Ciel host unit tests\n\n");
 
+    test_frames();
     test_paths();
     test_fs_basics();
     test_fs_mutation();

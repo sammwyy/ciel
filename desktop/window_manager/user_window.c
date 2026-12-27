@@ -1,15 +1,13 @@
 #include <arch/platform.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/heap.h>
-#include <ciel/mm/memory_policy.h>
-#include <ciel/mm/memory.h>
 #include <ciel/proc/process.h>
 #include <ciel/lib/string.h>
 #include <ciel/window_manager.h>
 #include <ciel/user_window.h>
+#include "tiles.h"
 
 #define GUI_QUEUE 64
-#define SURFACE_RESERVE_PER_COPY (1024u * 1024u)
 
 typedef struct {
     uint32_t pid;
@@ -23,7 +21,7 @@ typedef struct {
 
     uint32_t *pixels;
     uint32_t pixel_width, pixel_height;
-    uint32_t *surface;
+    tile_surface_t *surface, *previous;
     uint32_t surface_width, surface_height;
     bool surface_updating;
     uint32_t timer_interval;
@@ -55,9 +53,10 @@ uint32_t desktop_user_window_pid(const struct window *window)
 
 static void enqueue(gui_client_t *client, ciel_gui_event_t event)
 {
-    if (event.type == CIEL_GUI_HOVER && client->head != client->tail) {
+    if ((event.type == CIEL_GUI_HOVER || event.type == CIEL_GUI_RESIZE) &&
+        client->head != client->tail) {
         unsigned last = (client->tail + GUI_QUEUE - 1) % GUI_QUEUE;
-        if (client->events[last].type == CIEL_GUI_HOVER) {
+        if (client->events[last].type == event.type) {
             client->events[last] = event;
             return;
         }
@@ -133,16 +132,13 @@ void desktop_handlers_changed(void)
 static void user_draw(window_t *window, rect_t area)
 {
     gui_client_t *client = window->priv;
-    if (client->surface_updating && wm_window_cached(window)) {
-        wm_blit_window(window);
-        return;
-    }
     if (client->surface) {
-        /* A surface smaller than the client area (growth refused for lack
-         * of memory) is framed by the window colour, not a black band. */
-        gfx_fill_rect(area.x, area.y, area.w, area.h, COLOR_WINDOW_BG);
-        gfx_blit_opaque(area.x, area.y, client->surface,
-                        client->surface_width, client->surface_height);
+        rect_t clip = gfx_clip_current();
+        if (client->previous || area.w > (int)client->surface_width ||
+            area.h > (int)client->surface_height)
+            gfx_fill_rect(area.x, area.y, area.w, area.h, COLOR_WINDOW_BG);
+        tiles_draw(client->previous ? client->previous : client->surface, area, clip, gfx_info());
+        gfx_mark_dirty(clip.x, clip.y, clip.w, clip.h);
         return;
     }
     gfx_fill_rect(area.x, area.y, area.w, area.h, COLOR_TERMINAL_BG);
@@ -150,8 +146,12 @@ static void user_draw(window_t *window, rect_t area)
         gfx_blit_image(rect_make(area.x + 8, area.y + 2 * FONT_H,
                                 client->pixel_width, client->pixel_height),
                        client->pixels, client->pixel_width, client->pixel_height);
+    rect_t clip = gfx_clip_current();
     for (size_t row = 0; row < client->rows && (int)(row + 1) * FONT_H <= area.h;
          row++) {
+        int top = area.y + (int)row * FONT_H;
+        if (top >= clip.y + clip.h || top + FONT_H <= clip.y)
+            continue;
         char line[CIEL_GUI_COLS + 1];
         size_t columns = MIN(client->columns, (size_t)area.w / FONT_W);
         for (size_t col = 0; col < columns; col++) {
@@ -236,8 +236,9 @@ static void user_close(window_t *window)
     client->colors = NULL;
     kfree(client->pixels);
     client->pixels = NULL;
-    kfree(client->surface);
-    client->surface = NULL;
+    tiles_free(client->surface);
+    tiles_free(client->previous);
+    client->surface = client->previous = NULL;
     client->head = client->tail = 0;
     enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_CLOSE });
 }
@@ -296,6 +297,7 @@ int desktop_user_window_open(uint32_t pid, const char *title, int width, int hei
     }
     client->window = window;
     window->priv = client;
+    window->awaiting_frame = true;
     const app_entry_t *app = catalog_find(process_app_id(pid));
     /* Leave the desktop shortcuts accessible beside a tool launcher.
      * Individual dialogs request their own placement after opening. */
@@ -333,7 +335,8 @@ int desktop_user_window_dialog(uint32_t pid, const char *icon)
             break;
         }
     }
-    wm_invalidate_all();
+    if (!client->window->awaiting_frame)
+        wm_invalidate_all();
     return 0;
 }
 
@@ -346,8 +349,32 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
         !length || length > CIEL_GUI_TEXT_SIZE ||
         length % columns || length / columns > CIEL_GUI_ROWS)
         return -1;
+    window_t *win = client->window;
+    bool full = win->awaiting_frame || client->columns != columns ||
+                client->rows != length / columns || (!client->colors && colors);
     if (colors && !client->colors && !(client->colors = kmalloc(CIEL_GUI_TEXT_SIZE)))
         return -1;
+    if (!win->retained) {
+        win->retained = true;
+        wm_drop_cache(win);
+    }
+    if (!full && !win->minimized) {
+        rect_t area = wm_client_rect(win);
+        for (size_t row = 0; row < client->rows; row++) {
+            size_t start = row * columns, left = columns, right = 0;
+            for (size_t col = 0; col < columns; col++) {
+                size_t i = start + col;
+                if (client->cells[i] == cells[i] &&
+                    (!client->colors || client->colors[i] == (colors ? colors[i] : 7)))
+                    continue;
+                left = MIN(left, col);
+                right = col + 1;
+            }
+            if (left < right)
+                wm_expose(rect_intersect(area, rect_make(area.x + (int)left * FONT_W,
+                          area.y + (int)row * FONT_H, (right - left) * FONT_W, FONT_H)));
+        }
+    }
     if (colors)
         memcpy(client->colors, colors, length);
     else if (client->colors)
@@ -355,7 +382,9 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
     memcpy(client->cells, cells, length);
     client->columns = columns;
     client->rows = length / columns;
-    wm_invalidate(client->window);
+    win->awaiting_frame = false;
+    if (full)
+        wm_invalidate(win);
     return 0;
 }
 
@@ -378,8 +407,7 @@ void desktop_user_window_memory(uint32_t pid, ciel_memory_info_t *info)
         bytes += CIEL_GUI_TEXT_SIZE;
     if (client->pixels)
         bytes += client->pixel_width * client->pixel_height * sizeof(uint32_t);
-    if (client->surface)
-        bytes += client->surface_width * client->surface_height * sizeof(uint32_t);
+    bytes += tiles_bytes(client->surface) + tiles_bytes(client->previous);
     info->graphics_kib = (bytes + 1023) / 1024;
     if (client->window)
         info->cache_kib = (client->window->surface_words * sizeof(uint32_t) + 1023) / 1024;
@@ -426,7 +454,6 @@ void desktop_user_window_release(uint32_t pid)
     if (client->window)
         wm_close(client->window);
     kfree(client->pixels);
-    kfree(client->surface);
     for (size_t i = 0; i < ARRAY_SIZE(clients); i++)
         if (clients[i] == client)
             clients[i] = NULL;
@@ -460,39 +487,20 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
     if (client->surface && client->surface_width == width &&
         client->surface_height == height)
         return 0;
-    size_t bytes = (size_t)width * height * sizeof(uint32_t);
-    size_t old_bytes = (size_t)client->surface_width *
-                       client->surface_height * sizeof(uint32_t);
-    if (client->surface && bytes > old_bytes) {
-        /* Compact mode repaints directly instead of keeping a second copy. */
-        heap_stats_t heap;
-        heap_get_stats(&heap);
-        uint64_t available = pmm_free_bytes() + heap.heap_free;
-        unsigned copies = memory_policy()->cache_windows ? 2 : 1;
-        if (available < copies * ((uint64_t)(bytes - old_bytes) + SURFACE_RESERVE_PER_COPY)) {
-            klog("[gui ] pid %u surface %ux%u refused: %u KiB available\n",
-                 pid, width, height, (uint32_t)(available / 1024));
-            return -1;
-        }
-    }
-    /* krealloc retains the whole block on shrink. Return large surfaces
-     * when switching to a compact layout; a resize repaints every tile. */
-    uint32_t *replacement = NULL;
-    if (bytes <= old_bytes / 2) {
-        replacement = kmalloc(bytes);
-        if (replacement)
-            kfree(client->surface);
-    }
-    if (!replacement)
-        replacement = krealloc(client->surface, bytes);
+    tile_surface_t *replacement = tiles_create(width, height);
     if (!replacement)
         return -1;
-    memset(replacement, 0, bytes);
+    /* During repeated resizes keep only the last published generation. */
+    if (client->previous)
+        tiles_free(client->surface);
+    else
+        client->previous = client->surface;
     client->surface = replacement;
     client->surface_width = width;
     client->surface_height = height;
-    if (!client->surface_updating)
-        wm_invalidate(client->window);
+    window_t *win = client->window;
+    win->retained = true;
+    wm_drop_cache(win);
     return 0;
 }
 
@@ -521,28 +529,32 @@ int desktop_user_window_resize(uint32_t pid, int handle, unsigned width, unsigne
     return 0;
 }
 
+static void publish(gui_client_t *client)
+{
+    window_t *w = client->window;
+    bool full = w->awaiting_frame || client->previous;
+    tiles_commit(client->surface, wm_client_rect(w), full || w->minimized ? NULL : wm_expose);
+    tiles_free(client->previous);
+    client->previous = NULL;
+    w->awaiting_frame = false;
+    if (full)
+        wm_invalidate(w);
+}
+
 int desktop_user_window_surface_tile(uint32_t pid,
                                      const ciel_gui_tile_t *tile,
                                      const uint32_t *pixels)
 {
     gui_client_t *client = client_for(pid);
-    if (!tile || !pixels || tile->handle != 1 || !client ||
-        !client->window || !client->surface ||
-        !tile->width || !tile->height ||
-        tile->width > CIEL_GUI_TILE_MAX_WIDTH ||
-        tile->height > CIEL_GUI_TILE_MAX_HEIGHT ||
-        tile->x >= client->surface_width ||
-        tile->y >= client->surface_height ||
-        tile->width > client->surface_width - tile->x ||
-        tile->height > client->surface_height - tile->y)
+    if (!tile || tile->handle != 1 || !client || !client->window || !client->surface)
         return -1;
-    for (unsigned row = 0; row < tile->height; row++)
-        for (unsigned col = 0; col < tile->width; col++)
-            client->surface[(size_t)(tile->y + row) *
-                            client->surface_width + tile->x + col] =
-                pixels[(size_t)row * tile->width + col] | 0xff000000u;
+    if (!tiles_put(client->surface, tile, pixels)) {
+        if (!client->surface_updating)
+            tiles_cancel(client->surface);
+        return -1;
+    }
     if (!client->surface_updating)
-        wm_invalidate(client->window);
+        publish(client);
     return 0;
 }
 
@@ -551,15 +563,21 @@ int desktop_user_window_surface_update(uint32_t pid, int handle,
 {
     gui_client_t *client = client_for(pid);
     if (handle != 1 || !client || !client->window || !client->surface ||
-        commit > 1)
+        commit > CIEL_FRAME_CANCEL)
         return -1;
-    if (commit) {
-        if (!client->surface_updating)
+    if (commit == CIEL_FRAME_BEGIN) {
+        if (client->surface_updating)
             return -1;
-        client->surface_updating = false;
-        wm_invalidate(client->window);
-    } else {
         client->surface_updating = true;
+        return 0;
+    }
+    if (!client->surface_updating)
+        return -1;
+    client->surface_updating = false;
+    if (commit == CIEL_FRAME_CANCEL) {
+        tiles_cancel(client->surface);
+    } else {
+        publish(client);
     }
     return 0;
 }
@@ -598,6 +616,7 @@ int desktop_user_window_blit(uint32_t pid, int handle, const uint32_t *pixels,
         client->pixel_height = height;
     }
     memcpy(client->pixels, pixels, (size_t)width * height * sizeof(uint32_t));
+    client->window->awaiting_frame = false;
     wm_invalidate(client->window);
     return 0;
 }

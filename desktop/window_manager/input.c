@@ -31,7 +31,7 @@ bool wm_handle_key(const key_event_t *ev)
 static window_t *window_at(int x, int y)
 {
     for (window_t *w = wm_top(); w; w = w->below)
-        if (!w->minimized && rect_contains(w->frame, x, y))
+        if (!w->minimized && !w->awaiting_frame && rect_contains(w->frame, x, y))
             return w;
     return NULL;
 }
@@ -53,11 +53,20 @@ bool wm_handle_mouse(const mouse_event_t *ev)
             rect_t old        = dragging->frame;
             dragging->frame.x = nx;
             dragging->frame.y = ny;
-            wm_expose(old);
-            wm_expose(dragging->frame);
-            wm_invalidate_rect(old);
-            /* The window contents did not change; use its cached surface. */
-            dragging->needs_redraw = false;
+            /* Repair only the uncovered strips; the moving window is opaque
+             * except for its first two rows. */
+            rect_t r = rect_intersect(old, dragging->frame);
+            if (rect_empty(r))
+                wm_expose(old);
+            else {
+                wm_expose(rect_make(old.x, old.y, old.w, r.y - old.y));
+                wm_expose(rect_make(old.x, r.y + r.h, old.w, old.y + old.h - r.y - r.h));
+                wm_expose(rect_make(old.x, r.y, r.x - old.x, r.h));
+                wm_expose(rect_make(r.x + r.w, r.y, old.x + old.w - r.x - r.w, r.h));
+            }
+            wm_expose(rect_make(nx, ny, 2, 2));
+            wm_expose(rect_make(nx + dragging->frame.w - 2, ny, 2, 2));
+            wm_invalidate(dragging);
         }
         return true;
     }

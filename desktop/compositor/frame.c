@@ -78,18 +78,44 @@ static void cursor_restore(void)
     cursor_drawn = false;
 }
 
-static rect_t extend_damage(rect_t a, rect_t b)
+/* Start at the highest opaque window covering the entire damage. Its two
+ * rounded corner rows are not opaque. Most client updates never need to
+ * touch the procedural wallpaper or any other window. */
+static void repair(rect_t damage, window_t *first)
 {
-    if (rect_empty(a))
-        return b;
-    int x0 = MIN(a.x, b.x), y0 = MIN(a.y, b.y);
-    int x1 = MAX(a.x + a.w, b.x + b.w);
-    int y1 = MAX(a.y + a.h, b.y + b.h);
-    return rect_make(x0, y0, x1 - x0, y1 - y0);
+    for (window_t *w = wm_top(); w != first; w = w->below) {
+        if (w->minimized || w->awaiting_frame || damage.y < w->frame.y + 2)
+            continue;
+        rect_t r = rect_intersect(w->frame, damage);
+        if (r.w == damage.w && r.h == damage.h) {
+            first = w;
+            break;
+        }
+    }
+    if (!first) {
+        gfx_clip_push(damage);
+        shell_draw_wallpaper();
+        gfx_clip_pop();
+        first = wm_bottom();
+    }
+    for (window_t *w = first; w; w = w->above) {
+        if (w->minimized || w->awaiting_frame || rect_empty(rect_intersect(w->frame, damage)))
+            continue;
+        if (w->needs_redraw || !wm_window_cached(w))
+            wm_draw_window(w, damage);
+        else {
+            gfx_clip_push(damage);
+            wm_blit_window(w);
+            gfx_clip_pop();
+        }
+    }
+    shell_damage_overlays(damage);
 }
 
 static void composite(bool full)
 {
+    rect_t exposed[16];
+    size_t nexposed = wm_take_exposed(exposed, ARRAY_SIZE(exposed));
     if (full) {
         gfx_clip_reset();
         shell_draw_wallpaper();
@@ -99,35 +125,16 @@ static void composite(bool full)
         return;
     }
 
-    /* Render invalidated windows independently, then compose every cached
-     * surface bottom-to-top.  A lower window can never paint over a higher
-     * one just because it happened to be invalidated later. */
-    rect_t exposed[16];
-    size_t nexposed = wm_take_exposed(exposed, ARRAY_SIZE(exposed));
-    rect_t repaint = rect_make(0, 0, 0, 0);
-    for (size_t i = 0; i < nexposed; i++) {
-        repaint = extend_damage(repaint, exposed[i]);
-        shell_damage_overlays(exposed[i]);
+    for (window_t *w = wm_bottom(); w; w = w->above) {
+        if (w->minimized || w->awaiting_frame || !w->needs_redraw)
+            continue;
+        repair(w->frame, w);
+        /* A fully occluded cached window must rebuild on next exposure. */
+        if (w->needs_redraw)
+            w->surface_valid = w->needs_redraw = false;
     }
-    for (window_t *w = wm_bottom(); w; w = w->above)
-        if (!w->minimized && w->needs_redraw)
-            repaint = extend_damage(repaint, w->frame);
-
-    if (!rect_empty(repaint)) {
-        gfx_clip_push(repaint);
-        shell_draw_wallpaper();
-        gfx_clip_pop();
-        for (window_t *w = wm_bottom(); w; w = w->above) {
-            if (w->minimized || rect_empty(rect_intersect(w->frame, repaint)))
-                continue;
-            if (w->needs_redraw || !wm_window_cached(w))
-                wm_draw_window(w, repaint);
-            gfx_clip_push(repaint);
-            wm_blit_window(w);
-            gfx_clip_pop();
-            shell_damage_overlays(w->frame);
-        }
-    }
+    for (size_t i = 0; i < nexposed; i++)
+        repair(exposed[i], NULL);
     shell_draw_overlays(false);
 }
 

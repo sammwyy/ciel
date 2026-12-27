@@ -40,6 +40,7 @@ void wm_init(void)
     bottom_window = top_window = NULL;
     window_count              = 0;
     next_id                   = 1;
+    exposed_count             = 0;
     any_dirty                 = true;
 }
 
@@ -113,7 +114,7 @@ bool wm_any_dirty(void)
     bool dirty = any_dirty;
     any_dirty  = false;
     for (window_t *w = bottom_window; w; w = w->above)
-        if (w->needs_redraw)
+        if (w->needs_redraw && !w->minimized && !w->awaiting_frame)
             dirty = true;
     return dirty;
 }
@@ -146,6 +147,7 @@ void wm_expose(rect_t r)
 {
     if (rect_empty(r))
         return;
+    any_dirty = true;
     for (size_t i = 0; i < exposed_count; i++) {
         rect_t old = exposed_rects[i];
         if (r.x > old.x + old.w || old.x > r.x + r.w ||
@@ -155,6 +157,10 @@ void wm_expose(rect_t r)
         int y0 = MIN(old.y, r.y);
         int x1 = MAX(old.x + old.w, r.x + r.w);
         int y1 = MAX(old.y + old.h, r.y + r.h);
+        /* Avoid expanding two thin perpendicular strips to a window-sized
+         * repaint, particularly during diagonal drags. */
+        if ((x1 - x0) * (y1 - y0) > old.w * old.h + r.w * r.h)
+            continue;
         exposed_rects[i] = rect_make(x0, y0, x1 - x0, y1 - y0);
         return;
     }
@@ -162,13 +168,11 @@ void wm_expose(rect_t r)
         exposed_rects[exposed_count++] = r;
     else
         full_redraw = true;
-    any_dirty = true;
 }
 
 void wm_expose_rect(rect_t r)
 {
     wm_expose(r);
-    wm_invalidate_rect(r);
 }
 
 size_t wm_take_exposed(rect_t *out, size_t max)
@@ -215,6 +219,7 @@ void wm_toggle_minimize(window_t *win)
     } else {
         rect_t old     = win->frame;
         win->minimized = true;
+        wm_drop_cache(win);
         /* Drop it to the bottom so the next window gets focus. */
         unlink_window(win);
         win->above = bottom_window;
@@ -226,6 +231,7 @@ void wm_toggle_minimize(window_t *win)
             top_window = win;
         wm_expose(old);
         wm_invalidate_rect(old);
+        wm_invalidate(wm_focused());
     }
 }
 
@@ -331,13 +337,14 @@ window_t *wm_open(const app_class_t *cls, int width, int height,
         win->frame.y = MAX(0, space.h - win->frame.h);
     strlcpy(win->title, title, sizeof(win->title));
 
+    wm_invalidate(wm_focused());
     push_to_top(win);
     window_count++;
 
     if (cls->on_open)
         cls->on_open(win, arg);
 
-    wm_invalidate_all();
+    wm_invalidate(win);
     klog("[wm  ] opened window %d '%s' (%dx%d)\n", win->id, win->title,
          win->frame.w, win->frame.h);
     return win;
@@ -353,6 +360,8 @@ void wm_close(window_t *win)
         win->cls->on_close(win);
 
     rect_t old = win->frame;
+    bool focused = win == wm_focused();
+    bool visible = !win->awaiting_frame && !win->minimized;
     unlink_window(win);
     window_count--;
     if (win->surface)
@@ -360,8 +369,10 @@ void wm_close(window_t *win)
     klog("[wm  ] closed window %d '%s'\n", win->id, win->title);
     kfree(win);
 
-    wm_expose(old);
-    wm_invalidate_rect(old);
+    if (visible)
+        wm_expose(old);
+    if (focused)
+        wm_invalidate(wm_focused());
 }
 
 void wm_cycle_focus(void)

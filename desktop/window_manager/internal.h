@@ -7,7 +7,6 @@
 #define BUTTON_GAP  0
 
 void wm_invalidate_rect(rect_t r);
-void wm_expose(rect_t r);
 void wm_forget_window(window_t *win);
 rect_t wm_close_button_rect(const window_t *win);
 rect_t wm_maximize_button_rect(const window_t *win);

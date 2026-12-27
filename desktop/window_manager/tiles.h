@@ -1,0 +1,17 @@
+#ifndef CIEL_WM_TILES_H
+#define CIEL_WM_TILES_H
+
+#include <ciel/gfx/graphics.h>
+#include <uapi/ciel/desktop.h>
+
+typedef struct tile_surface tile_surface_t;
+
+tile_surface_t *tiles_create(unsigned width, unsigned height);
+void tiles_free(tile_surface_t *surface);
+void tiles_cancel(tile_surface_t *surface);
+size_t tiles_bytes(const tile_surface_t *surface);
+bool tiles_put(tile_surface_t *surface, const ciel_gui_tile_t *tile, const uint32_t *pixels);
+unsigned tiles_commit(tile_surface_t *surface, rect_t client, void (*damage)(rect_t));
+void tiles_draw(const tile_surface_t *surface, rect_t client, rect_t clip, const fb_info_t *fb);
+
+#endif

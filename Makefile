@@ -131,6 +131,7 @@ HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
                -Itests/host -I$(BUILD)/generated $(HOST_SAN)
 $(BUILD)/kernel/fs/catalog.c.o: CFLAGS += -DCIEL_TARGET='"$(ARCH)"'
 $(BUILD)/kernel/core/digest.c.o: CFLAGS += -O2
+$(BUILD)/desktop/window_manager/tiles.c.o: CFLAGS += -O2
 HOST_CFLAGS += -DCIEL_TARGET='"$(ARCH)"'
 
 .PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
@@ -272,9 +273,10 @@ HOST_HEADERS := $(wildcard kernel/include/ciel/*.h kernel/include/ciel/*/*.h \
                 system/shell/include/ciel/*.h tests/host/ciel/*.h tests/host/*.h \
                 sdk/include/uapi/ciel/*.h $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) \
                 kernel/drivers/net/rtl_ring.h
-$(HOST_BIN): $(HOST_SRCS) $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
+HOST_GFX := kernel/gfx/rect.c desktop/window_manager/tiles.c
+$(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) -o $@
+	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) $(HOST_GFX) -o $@
 
 test: $(HOST_BIN)
 	@$(HOST_BIN)
