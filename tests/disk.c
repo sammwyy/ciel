@@ -63,6 +63,14 @@ static void exercise(block_device_t *d)
     assert(!fs_write(node, "other", 5));
     assert(!fs_remove_node(node, false));
     if (m->fs == &ext2_fs) {
+        const char *target = "./././././././././././././././././././././././Long shared name.txt";
+        assert(!fs_symlink(dir, "short", "Long shared name.txt"));
+        assert(!fs_symlink(dir, "long", target));
+        assert(!fs_symlink(dir, "discard", target));
+        assert(!fs_remove(dir, "discard", false));
+        assert(!fs_move(dir, "short", "shortcut"));
+        assert(!fs_symlink(dir, "discard", "shortcut"));
+        assert(!fs_remove(dir, "discard", false));
         assert(!fs_resolve(dir, "Long shared name.txt", &node));
         assert(!fs_link(dir, "second", node));
         fs_node_t *alias = fs_child(dir, "second");
@@ -91,6 +99,11 @@ static void exercise(block_device_t *d)
     file_close(watch);
     assert(!storage_probe(d, false, &m));
     assert(!fs_resolve(m->root, "Demo Folder/Long shared name.txt", &node));
+    if (m->fs == &ext2_fs) {
+        fs_node_t *resolved;
+        assert(!fs_walk(m->root, "Demo Folder/shortcut", true, &resolved) && resolved == node);
+        assert(!fs_walk(m->root, "Demo Folder/long", true, &resolved) && resolved == node);
+    }
     assert(fs_read_at(node, 1021, data, 7) && !memcmp(data, "changed", 7));
     assert(fs_write(node, "!", 1) == FS_ERR_ROFS);
     assert(!fs_resolve(m->root, "Demo Folder/M\xc3\xbasica \xf0\x9f\x8e\xb5.txt", &node));

@@ -10,7 +10,7 @@ static int app_info(const regs_t *frame)
     const app_entry_t *app;
     if (key[0] == '/') {
         fs_node_t *dir, *bundle;
-        if (fs_resolve(fs_root(), key, &dir) != FS_OK ||
+        if (fs_walk(fs_root(), key, true, &dir) != FS_OK ||
             !(app = catalog_owner(dir)) ||
             fs_resolve(fs_root(), app->bundle, &bundle) != FS_OK || dir != bundle)
             return -1;

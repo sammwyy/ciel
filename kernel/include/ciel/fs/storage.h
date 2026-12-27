@@ -36,6 +36,7 @@ struct filesystem {
     fs_result_t (*next)(const fs_node_t *, fs_iter_t *);
     int (*transfer)(fs_node_t *, fs_cursor_t *, uint64_t, void *, size_t, bool);
     fs_result_t (*create)(fs_node_t *, fs_node_t *);
+    fs_result_t (*symlink)(fs_node_t *, fs_node_t *, const char *);
     fs_result_t (*link)(fs_node_t *, fs_node_t *, fs_node_t *);
     fs_result_t (*truncate)(fs_node_t *, uint64_t);
     fs_result_t (*remove)(fs_node_t *);

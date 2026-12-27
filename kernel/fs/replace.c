@@ -15,6 +15,13 @@ static fs_result_t replace(fs_node_t *cwd, const char *path, file_t *expected,
     if (r && r != FS_ERR_NOENT)
         return r;
     if (expected) {
+        if (!r && dest->type == FS_SYMLINK) {
+            r = fs_walk(dir, name, true, &dest);
+            if (r)
+                return r;
+            dir = dest->parent;
+            strlcpy(name, dest->name, sizeof(name));
+        }
         if (r || !file_matches(expected, dest))
             return FS_ERR_BUSY;
         if (dest->type != FS_FILE)

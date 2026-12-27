@@ -67,6 +67,14 @@ int ciel_fs_action(unsigned action, const char *path, const char *other)
 {
     return invoke(CIEL_SYS_FS_ACTION, action, (unsigned)path, (unsigned)other);
 }
+int ciel_symlink(const char *target, const char *path)
+{
+    return ciel_fs_action(CIEL_FS_SYMLINK, path, target);
+}
+int ciel_readlink(const char *path, char *target, unsigned capacity)
+{
+    return invoke4(CIEL_SYS_FS_ACTION, CIEL_FS_READLINK, (unsigned)path, (unsigned)target, capacity);
+}
 int ciel_network(unsigned action, const char *host, const char *path, char response[2048])
 {
     return invoke4(CIEL_SYS_NETWORK, action, (unsigned)host, (unsigned)path, (unsigned)response);

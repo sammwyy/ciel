@@ -307,6 +307,36 @@ static bool read_disk(block_device_t *disk, uint64_t sector, void *out, uint32_t
     return true;
 }
 
+static void test_symlinks(void)
+{
+    SUITE("relative and absolute symlinks, loops and no-follow mutations");
+    fs_init();
+    fs_seal();
+    fs_node_t *root = fs_root(), *node, *original;
+    char target[FS_PATH_MAX];
+    CHECK(!fs_create(root, "tmp/original", &original));
+    CHECK(!fs_symlink(root, "/shared/dir", "../tmp"));
+    CHECK(!fs_symlink(root, "/shared/alias", "dir/original"));
+    CHECK(!fs_symlink(root, "/tmp/absolute", "/shared/alias"));
+    CHECK(!fs_walk(root, "/tmp/absolute", true, &node) && node == original);
+    CHECK(!fs_walk(root, "/shared/dir/absolute", false, &node) &&
+          !fs_readlink(node, target) && !strcmp(target, "/shared/alias"));
+    CHECK(!fs_copy(root, "shared/alias", "shared/copy", false));
+    CHECK(!fs_move(root, "shared/copy", "shared/renamed"));
+    CHECK(!fs_walk(root, "shared/renamed", true, &node) && node == original);
+    CHECK(!fs_remove(root, "shared/alias", true));
+    CHECK(fs_walk(root, "tmp/absolute", true, &node) == FS_ERR_NOENT);
+    CHECK(!fs_remove(root, "tmp/absolute", false));
+    CHECK(!fs_symlink(root, "tmp/a", "b"));
+    CHECK(!fs_symlink(root, "tmp/b", "a"));
+    CHECK(fs_walk(root, "tmp/a", true, &node) == FS_ERR_LOOP);
+    CHECK(!fs_symlink(root, "tmp/apps", "/apps"));
+    CHECK(fs_create(root, "tmp/apps/injected", NULL) == FS_ERR_ROFS);
+    CHECK(!fs_remove(root, "shared/dir", true));
+    CHECK(fs_child(fs_child(root, "tmp"), "original") == original);
+    fs_shutdown();
+}
+
 static void test_volumes(void)
 {
     SUITE("distinct read-only volumes with identical FAT labels");
@@ -1470,6 +1500,7 @@ int main(void)
     test_watches();
     test_recent();
     test_accounts();
+    test_symlinks();
     test_volumes();
     test_stream_cache();
     test_writeback();

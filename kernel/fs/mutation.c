@@ -25,8 +25,8 @@ fs_result_t vfs_validate_name(const char *name)
     return FS_OK;
 }
 
-fs_result_t vfs_create_at(fs_node_t *cwd, const char *path, fs_type_t type,
-                          fs_node_t **out)
+static fs_result_t create_at(fs_node_t *cwd, const char *path, fs_type_t type,
+                             fs_node_t **out, const char *target)
 {
     fs_node_t *dir;
     char       name[FS_NAME_MAX];
@@ -50,7 +50,20 @@ fs_result_t vfs_create_at(fs_node_t *cwd, const char *path, fs_type_t type,
     if (!node)
         return FS_ERR_NOMEM;
     mount_t *m = dir->vnode.mount;
-    if (m) {
+    if (type == FS_SYMLINK) {
+        node->vnode.mount = m;
+        if (m)
+            r = m->fs->symlink ? m->fs->symlink(dir, node, target) : FS_ERR_UNSUPPORTED;
+        else {
+            fs_cursor_t cursor = {0};
+            int n = ramfs_fs.transfer(node, &cursor, 0, (void *)target, strlen(target), true);
+            r = n < 0 ? (fs_result_t)-n : FS_OK;
+        }
+        if (r) {
+            vfs_node_free(node);
+            return r;
+        }
+    } else if (m) {
         node->vnode.mount = m;
         r = m->fs->create ? m->fs->create(dir, node) : FS_ERR_UNSUPPORTED;
         if (r != FS_OK) {
@@ -62,6 +75,20 @@ fs_result_t vfs_create_at(fs_node_t *cwd, const char *path, fs_type_t type,
     if (out)
         *out = node;
     return FS_OK;
+}
+
+fs_result_t vfs_create_at(fs_node_t *cwd, const char *path, fs_type_t type, fs_node_t **out)
+{
+    if (type != FS_FILE && type != FS_DIR)
+        return FS_ERR_INVAL;
+    return create_at(cwd, path, type, out, NULL);
+}
+
+fs_result_t fs_symlink(fs_node_t *cwd, const char *path, const char *target)
+{
+    if (!target || !*target || strlen(target) >= FS_PATH_MAX)
+        return FS_ERR_INVAL;
+    return create_at(cwd, path, FS_SYMLINK, NULL, target);
 }
 
 fs_result_t fs_mkdir(fs_node_t *cwd, const char *path, fs_node_t **out)
@@ -101,6 +128,8 @@ fs_result_t fs_mkdir_p(fs_node_t *cwd, const char *path, fs_node_t **out)
 
         fs_node_t *child;
         fs_result_t r = fs_lookup(node, component, &child);
+        if (!r && child->type == FS_SYMLINK)
+            r = fs_walk(node, component, true, &child);
         if (r == FS_ERR_NOENT)
             r = fs_mkdir(node, component, &child);
         if (r != FS_OK)
@@ -115,7 +144,7 @@ fs_result_t fs_mkdir_p(fs_node_t *cwd, const char *path, fs_node_t **out)
 fs_result_t fs_touch(fs_node_t *cwd, const char *path, fs_node_t **out)
 {
     fs_node_t  *node;
-    fs_result_t r = fs_resolve(cwd, path, &node);
+    fs_result_t r = fs_walk(cwd, path, true, &node);
     if (r == FS_OK) {
         if (!fs_writable(node))
             return FS_ERR_ROFS;
@@ -173,7 +202,7 @@ fs_result_t fs_remove_node(fs_node_t *node, bool recursive)
 fs_result_t fs_remove(fs_node_t *cwd, const char *path, bool recursive)
 {
     fs_node_t  *node;
-    fs_result_t r = fs_resolve(cwd, path, &node);
+    fs_result_t r = fs_walk(cwd, path, false, &node);
     if (r != FS_OK)
         return r;
     return fs_remove_node(node, recursive);
@@ -250,7 +279,7 @@ fs_result_t fs_rename(fs_node_t *node, const char *new_name)
 fs_result_t fs_move(fs_node_t *cwd, const char *src, const char *dst)
 {
     fs_node_t  *node;
-    fs_result_t r = fs_resolve(cwd, src, &node);
+    fs_result_t r = fs_walk(cwd, src, false, &node);
     if (r != FS_OK)
         return r;
     if (node == fs_root())
@@ -260,7 +289,7 @@ fs_result_t fs_move(fs_node_t *cwd, const char *src, const char *dst)
     char       new_name[FS_NAME_MAX];
 
     fs_node_t *existing = NULL;
-    if (fs_resolve(cwd, dst, &existing) == FS_OK && existing->type == FS_DIR) {
+    if (fs_walk(cwd, dst, false, &existing) == FS_OK && existing->type == FS_DIR) {
         /* Moving into an existing directory keeps the original name. */
         target_dir = existing;
         strlcpy(new_name, node->name, sizeof(new_name));

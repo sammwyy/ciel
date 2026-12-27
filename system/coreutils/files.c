@@ -37,7 +37,8 @@ static bool details(const char *path, ciel_dirent_t *e, bool human)
         bytes[--n] = '0' + rem;
         size = q;
     } while (size);
-    return out(e->type == CIEL_DIRENT_DIR ? "dir   " : "file  ") &&
+    return out(e->type == CIEL_DIRENT_DIR ? "dir   " :
+               e->type == CIEL_DIRENT_SYMLINK ? "link  " : "file  ") &&
            out(bytes + n) && out(units[unit]) && out("  ") && number(time) && out(" ms  ");
 }
 
@@ -68,6 +69,13 @@ static int list(const char *path, unsigned flags, unsigned depth, bool tree)
             break;
         if (((flags & LONG) && !details(child, &e, flags & HUMAN)) || !out(e.name) || (dir && !out("/")))
             break;
+        if (e.type == CIEL_DIRENT_SYMLINK) {
+            if ((flags & LONG) && ciel_readlink(child, base, sizeof(base)) >= 0) {
+                if (!out(" -> ") || !out(base))
+                    break;
+            } else if (!out("@"))
+                break;
+        }
         if (flags & (LONG | SINGLE) || tree || ++col == 4) {
             if (!out("\n"))
                 break;
@@ -128,7 +136,9 @@ static int transfer(int argc, char **argv, bool copy)
         return error("expected directory", dest);
     int failed = 0;
     for (; i < argc - 1; i++) {
-        if (copy && !(flags & 3) && ciel_stat(argv[i], &entry) == 1 && entry.type == CIEL_DIRENT_DIR)
+        char target[CIEL_PATH_MAX];
+        if (copy && !(flags & 3) && ciel_stat(argv[i], &entry) == 1 &&
+            entry.type == CIEL_DIRENT_DIR && ciel_readlink(argv[i], target, sizeof(target)) < 0)
             failed = error("cp: directory requires -r", argv[i]);
         else if (ciel_fs_action(copy ? CIEL_FS_COPY : CIEL_FS_MOVE, argv[i], dest))
             failed = error(argv[0], argv[i]);
@@ -138,6 +148,23 @@ static int transfer(int argc, char **argv, bool copy)
 
 int cmd_cp(int argc, char **argv) { return transfer(argc, argv, true); }
 int cmd_mv(int argc, char **argv) { return transfer(argc, argv, false); }
+
+int cmd_ln(int argc, char **argv)
+{
+    if (argc != 4 || strcmp(argv[1], "-s"))
+        return 2;
+    int r = ciel_symlink(argv[2], argv[3]);
+    return r ? error("ln", ciel_strerror(r)) : 0;
+}
+
+int cmd_readlink(int argc, char **argv)
+{
+    char target[CIEL_PATH_MAX];
+    if (argc != 2)
+        return 2;
+    int n = ciel_readlink(argv[1], target, sizeof(target));
+    return n < 0 ? error("readlink", ciel_strerror(n)) : !out(target) || !out("\n");
+}
 
 int cmd_rm(int argc, char **argv)
 {
@@ -150,21 +177,24 @@ int cmd_rm(int argc, char **argv)
         return error("rm", "cannot determine current directory");
     int failed = 0;
     for (; i < argc; i++) {
-        ciel_dirent_t e;
-        if ((flags & 4) && ciel_stat(argv[i], &e) < 0)
-            continue;
         char path[CIEL_PATH_MAX];
         if (ciel_path(CIEL_PATH_CWD, argv[i], path, sizeof(path))) {
             failed = error("rm", argv[i]);
             continue;
         }
+        ciel_dirent_t e;
+        char target[CIEL_PATH_MAX];
         size_t n = strlen(path);
         if (!strncmp(cwd, path, n) && (!cwd[n] || cwd[n] == '/'))
             failed = error("rm", "cannot remove current directory or its ancestor");
-        else if (!(flags & 3) && ciel_stat(path, &e) == 1 && e.type == CIEL_DIRENT_DIR)
+        else if (!(flags & 3) && ciel_stat(path, &e) == 1 && e.type == CIEL_DIRENT_DIR &&
+                 ciel_readlink(path, target, sizeof(target)) < 0)
             failed = error("rm: directory requires -r", path);
-        else if ((flags & 3) ? ciel_fs_action(CIEL_FS_REMOVE_TREE, path, NULL) : ciel_unlink(path))
-            failed = error("rm", argv[i]);
+        else {
+            int r = flags & 3 ? ciel_fs_action(CIEL_FS_REMOVE_TREE, path, NULL) : ciel_unlink(path);
+            if (r && !((flags & 4) && r == CIEL_ERR_NOT_FOUND))
+                failed = error("rm", argv[i]);
+        }
     }
     return failed;
 }

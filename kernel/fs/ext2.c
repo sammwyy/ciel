@@ -328,6 +328,16 @@ static int ext_transfer(fs_node_t *n, fs_cursor_t *c, uint64_t off, void *buf,
     fs_result_t r = read_inode(m, n->vnode.id, &i);
     if (r)
         return -(int)r;
+    if (n->type == FS_SYMLINK) {
+        if (write || (i.mode & 0xf000) != 0xa000 || i.low != n->size)
+            return -FS_ERR_INVAL;
+        if (!i.sectors) {
+            if (i.low >= sizeof(i.ptr) || off + len > i.low)
+                return -FS_ERR_CORRUPT;
+            memcpy(buf, (uint8_t *)i.ptr + off, len);
+            return len;
+        }
+    }
     if (write && off + len > 0x7fffffff && !(e->sb.ro & 2))
         return -FS_ERR_UNSUPPORTED;
     int done = 0;
@@ -470,13 +480,13 @@ static fs_result_t next_ext(const fs_node_t *dir, fs_iter_t *it)
         inode_t child;
         TRY(read_inode(m, h.ino, &child));
         unsigned type = child.mode & 0xf000;
-        if (type != 0x4000 && type != 0x8000)
+        if (type != 0x4000 && type != 0x8000 && type != 0xa000)
             return FS_ERR_UNSUPPORTED;
         if (type == 0x4000 && (!child.low || child.high || child.low % ((ext_t *)m->data)->size))
             return FS_ERR_CORRUPT;
         n->vnode.id = h.ino;
-        n->type = type == 0x4000 ? FS_DIR : FS_FILE;
-        n->vnode.multiple_links = n->type == FS_FILE && child.links > 1;
+        n->type = type == 0x4000 ? FS_DIR : type == 0xa000 ? FS_SYMLINK : FS_FILE;
+        n->vnode.multiple_links = n->type != FS_DIR && child.links > 1;
         n->size = child.low | ((uint64_t)child.high << 32);
         n->revision = child.generation;
         it->recorded_date = child.mtime ? fs_date_from_days(child.mtime / 86400) : 0;
@@ -487,9 +497,9 @@ static fs_result_t next_ext(const fs_node_t *dir, fs_iter_t *it)
 }
 
 static fs_result_t put_entry(mount_t *m, uint64_t at, unsigned len, uint32_t ino,
-                             const char *name, bool directory)
+                             const char *name, fs_type_t type)
 {
-    header_t h = { ino, len, strlen(name), directory ? 2 : 1 };
+    header_t h = { ino, len, strlen(name), type == FS_DIR ? 2 : type == FS_SYMLINK ? 7 : 1 };
     TRY(put(m, at + 8, name, h.chars));
     return put(m, at, &h, sizeof(h));
 }
@@ -513,7 +523,7 @@ static fs_result_t insert(fs_node_t *dir, fs_node_t *node, const char *name)
         unsigned used = h.ino ? (h.chars + 11) & ~3u : 0;
         if (h.len - used >= required) {
             node->location = at + used;
-            TRY(put_entry(m, at + used, h.len - used, node->vnode.id, name, folder));
+            TRY(put_entry(m, at + used, h.len - used, node->vnode.id, name, node->type));
             if (used) {
                 h.len = used;
                 TRY(put(m, at, &h, sizeof(h)));
@@ -528,7 +538,7 @@ static fs_result_t insert(fs_node_t *dir, fs_node_t *node, const char *name)
             return FS_ERR_NOSPACE;
         TRY(map(m, &i, pos / e->size, true, &b));
         node->location = block(e, b);
-        TRY(put_entry(m, node->location, e->size, node->vnode.id, name, folder));
+        TRY(put_entry(m, node->location, e->size, node->vnode.id, name, node->type));
         dir->size = i.low += e->size;
     }
     if (folder)
@@ -536,7 +546,7 @@ static fs_result_t insert(fs_node_t *dir, fs_node_t *node, const char *name)
     return save(m, dir->vnode.id, &i);
 }
 
-static fs_result_t create_ext(fs_node_t *dir, fs_node_t *node)
+static fs_result_t create_inode(fs_node_t *dir, fs_node_t *node, const char *target)
 {
     mount_t *m = dir->vnode.mount;
     ext_t *e = m->data;
@@ -550,16 +560,28 @@ static fs_result_t create_ext(fs_node_t *dir, fs_node_t *node)
     inode_t i = { .mode = folder ? 0040755 : 0100644, .links = folder ? 2 : 1,
                   .generation = fs_generation() + 1 };
     node->vnode.id = ino;
-    if (folder) {
+    if (target) {
+        i.mode = 0120777;
+        node->size = i.low = strlen(target);
+    }
+    bool allocate = folder || (target && i.low >= sizeof(i.ptr));
+    if (allocate) {
         fs_result_t r = new_block(m, &i, &i.ptr[0]);
         if (r) {
-            bitmap(m, true, true, false, &ino);
+            bitmap(m, true, folder, false, &ino);
             return r;
         }
+    }
+    if (folder) {
         node->size = i.low = e->size;
         uint64_t pos = block(e, i.ptr[0]);
-        TRY(put_entry(m, pos, 12, ino, ".", true));
-        TRY(put_entry(m, pos + 12, e->size - 12, dir->vnode.id, "..", true));
+        TRY(put_entry(m, pos, 12, ino, ".", FS_DIR));
+        TRY(put_entry(m, pos + 12, e->size - 12, dir->vnode.id, "..", FS_DIR));
+    } else if (target) {
+        if (allocate)
+            TRY(put(m, block(e, i.ptr[0]), target, i.low));
+        else
+            memcpy(i.ptr, target, i.low);
     }
     TRY(save(m, ino, &i));
     fs_result_t r = insert(dir, node, node->name);
@@ -567,11 +589,16 @@ static fs_result_t create_ext(fs_node_t *dir, fs_node_t *node)
         uint32_t node_block = i.ptr[0];
         i = (inode_t){0};
         TRY(save(m, ino, &i));
-        if (folder)
+        if (allocate)
             TRY(bitmap(m, false, false, false, &node_block));
         TRY(bitmap(m, true, folder, false, &ino));
     }
     return r;
+}
+
+static fs_result_t create_ext(fs_node_t *dir, fs_node_t *node)
+{
+    return create_inode(dir, node, NULL);
 }
 
 static fs_result_t erase(fs_node_t *node)
@@ -607,7 +634,9 @@ static fs_result_t remove_ext(fs_node_t *n)
         i.links--;
         return save(m, ino, &i);
     }
-    TRY(resize(n, 0));
+    /* Fast symlink bytes occupy the inode's block pointer array. */
+    if (n->type != FS_SYMLINK || i.sectors)
+        TRY(resize(n, 0));
     i = (inode_t){0};
     TRY(save(m, ino, &i));
     return bitmap(m, true, folder, false, &ino);
@@ -687,6 +716,6 @@ static fs_result_t swap_contents(fs_node_t *dest, fs_node_t *staged)
 const filesystem_t ext2_fs = {
     .name = "ext2", .mount = mount_ext, .unmount = unmount_ext, .sync = sync_ext,
     .next = next_ext, .transfer = ext_transfer, .truncate = resize,
-    .create = create_ext, .remove = remove_ext, .rename = rename_ext,
+    .create = create_ext, .symlink = create_inode, .remove = remove_ext, .rename = rename_ext,
     .link = link_ext, .swap_contents = swap_contents,
 };

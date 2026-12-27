@@ -83,6 +83,8 @@ const char *ciel_get_data_dir(void);
 const char *ciel_get_cache_dir(void);
 int ciel_session(unsigned action, unsigned value);
 int ciel_fs_action(unsigned action, const char *path, const char *other);
+int ciel_symlink(const char *target, const char *path);
+int ciel_readlink(const char *path, char *target, unsigned capacity);
 int ciel_network(unsigned action, const char *host, const char *path, char response[2048]);
 /* Default IPv4 stream. Use CIEL_NET_READ/CLOSE for input and teardown. */
 int ciel_tcp_connect(const char *host_port);

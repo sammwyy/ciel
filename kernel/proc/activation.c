@@ -152,7 +152,9 @@ int process_open(const char *cwd, unsigned kind, const char *key,
             return CIEL_APP_INVALID;
         argument = key = path;
         fs_node_t *dir;
-        if (!id && !fs_resolve(fs_root(), path, &dir) && dir->type == FS_DIR) {
+        if (fs_walk(fs_root(), path, true, &dir) || !fs_path(dir, path, sizeof(path)))
+            return CIEL_APP_IO;
+        if (!id && dir->type == FS_DIR) {
             const app_entry_t *app = catalog_owner(dir);
             if (app && app->exec && !strcmp(app->bundle, path))
                 return process_launch(app->id, cwd, NULL);

@@ -1,6 +1,15 @@
 #include "internal.h"
 #include <ciel/mm/heap.h>
 
+static fs_result_t copy_link(fs_node_t *src, fs_node_t *dir, const char *name, fs_node_t **out)
+{
+    char target[FS_PATH_MAX];
+    fs_result_t r = fs_readlink(src, target);
+    if (!r)
+        r = fs_symlink(dir, name, target);
+    return !r && out ? fs_lookup(dir, name, out) : r;
+}
+
 static fs_result_t copy_node(fs_node_t *src, fs_node_t *dst_dir,
                              const char *new_name, bool recursive,
                              fs_node_t **out, unsigned depth)
@@ -19,6 +28,8 @@ static fs_result_t copy_node(fs_node_t *src, fs_node_t *dst_dir,
     if (src->type == FS_DIR && fs_is_ancestor(src, dst_dir))
         return FS_ERR_LOOP;
 
+    if (src->type == FS_SYMLINK)
+        return copy_link(src, dst_dir, new_name, out);
     fs_node_t *clash = fs_child(dst_dir, new_name);
     if (clash) {
         if (clash == src)
@@ -86,7 +97,7 @@ fs_result_t fs_copy(fs_node_t *cwd, const char *src, const char *dst,
                     bool recursive)
 {
     fs_node_t  *node;
-    fs_result_t r = fs_resolve(cwd, src, &node);
+    fs_result_t r = fs_walk(cwd, src, false, &node);
     if (r != FS_OK)
         return r;
     if (node == fs_root())
@@ -96,7 +107,7 @@ fs_result_t fs_copy(fs_node_t *cwd, const char *src, const char *dst,
     char       new_name[FS_NAME_MAX];
     fs_node_t *existing = NULL;
 
-    if (fs_resolve(cwd, dst, &existing) == FS_OK && existing->type == FS_DIR) {
+    if (fs_walk(cwd, dst, false, &existing) == FS_OK && existing->type == FS_DIR) {
         target_dir = existing;
         strlcpy(new_name, node->name, sizeof(new_name));
     } else {

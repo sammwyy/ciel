@@ -89,7 +89,7 @@ static int target(unsigned kind, const char *key, target_t *t)
         return CIEL_APP_INVALID;
     if (kind == CIEL_DOCUMENT) {
         fs_node_t *file;
-        if (fs_resolve(fs_root(), key, &file))
+        if (fs_walk(fs_root(), key, true, &file))
             return CIEL_APP_IO;
         if (file->type == FS_DIR) {
             strcpy(t->role, "file_manager");

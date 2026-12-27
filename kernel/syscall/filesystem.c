@@ -12,7 +12,7 @@ static int location(const regs_t *frame)
     return length <= frame->esi && copy_to_user(frame->edx, path, length) ? 0 : -1;
 }
 
-static int fs_action(unsigned op, uintptr_t arg, uintptr_t other)
+static int fs_action(unsigned op, uintptr_t arg, uintptr_t other, unsigned capacity)
 {
     char name[FS_PATH_MAX], path[FS_PATH_MAX], dest[FS_PATH_MAX];
     fs_node_t *node;
@@ -22,6 +22,19 @@ static int fs_action(unsigned op, uintptr_t arg, uintptr_t other)
         !process_location(CIEL_PATH_CWD, name, path))
         return -1;
     switch (op) {
+    case CIEL_FS_SYMLINK:
+        if (!copy_string(other, dest, sizeof(dest)))
+            return CIEL_ERR_INVALID;
+        return fs_public_error(fs_symlink(fs_root(), path, dest));
+    case CIEL_FS_READLINK: {
+        fs_result_t r = fs_walk(fs_root(), path, false, &node);
+        if (r || (r = fs_readlink(node, dest)))
+            return fs_public_error(r);
+        unsigned n = strlen(dest);
+        if (n >= capacity)
+            return CIEL_ERR_NAME_TOO_LONG;
+        return copy_to_user(other, dest, n + 1) ? (int)n : CIEL_ERR_INVALID;
+    }
     case CIEL_FS_TOUCH: return fs_public_error(fs_touch(fs_root(), path, NULL));
     case CIEL_FS_MKDIRS: return fs_public_error(fs_mkdir_p(fs_root(), path, NULL));
     case CIEL_FS_REMOVE_TREE: return fs_public_error(fs_remove(fs_root(), path, true));
@@ -33,7 +46,7 @@ static int fs_action(unsigned op, uintptr_t arg, uintptr_t other)
         return fs_public_error(op == CIEL_FS_COPY ? fs_copy(fs_root(), path, dest, true) :
                                                    fs_move(fs_root(), path, dest));
     case CIEL_FS_MODIFIED:
-        return fs_resolve(fs_root(), path, &node) ? -1 : (int)node->modified;
+        return fs_walk(fs_root(), path, false, &node) ? -1 : (int)node->modified;
     case CIEL_FS_UNMOUNT:
         return CIEL_ERR_ACCESS; /* Legacy path-only API cannot establish disk authority. */
     default: return -1;
@@ -47,7 +60,7 @@ static int stat_user_path(const regs_t *frame)
     if (!copy_user_path(frame->ebx, frame->ecx, path))
         return -1;
     fs_node_t *node;
-    fs_result_t r = fs_resolve(fs_root(), path, &node);
+    fs_result_t r = fs_walk(fs_root(), path, true, &node);
     if (r)
         return fs_public_error(r);
     ciel_dirent_t entry = {
@@ -72,7 +85,7 @@ void sys_location(regs_t *frame)
 
 void sys_fs_action(regs_t *frame)
 {
-    frame->eax = fs_action(frame->ebx, frame->ecx, frame->edx);
+    frame->eax = fs_action(frame->ebx, frame->ecx, frame->edx, frame->esi);
 }
 
 void sys_opendir(regs_t *frame)

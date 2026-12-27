@@ -12,6 +12,7 @@
 typedef enum {
     FS_FILE = 1,
     FS_DIR  = 2,
+    FS_SYMLINK = 3,
 } fs_type_t;
 
 typedef enum {
@@ -159,6 +160,11 @@ int fs_public_error(fs_result_t err);
 
 /* Lookup */
 fs_result_t fs_resolve(fs_node_t *cwd, const char *path, fs_node_t **out);
+/* Trusted lookups above never traverse links. User paths follow links in
+ * parents, and optionally the last component (not for rename/unlink). */
+fs_result_t fs_walk(fs_node_t *cwd, const char *path, bool follow_last, fs_node_t **out);
+fs_result_t fs_readlink(const fs_node_t *node, char target[FS_PATH_MAX]);
+fs_result_t fs_symlink(fs_node_t *cwd, const char *path, const char *target);
 fs_result_t fs_resolve_parent(fs_node_t *cwd, const char *path,
                               fs_node_t **parent, char *name, size_t name_size);
 fs_node_t  *fs_child(const fs_node_t *dir, const char *name);

@@ -118,7 +118,7 @@ const char *fs_strerror(fs_result_t err)
     case FS_ERR_INVAL:       return "invalid argument";
     case FS_ERR_NOMEM:       return "out of memory";
     case FS_ERR_NAMETOOLONG: return "name too long";
-    case FS_ERR_LOOP:        return "cannot move a directory into itself";
+    case FS_ERR_LOOP:        return "directory or symbolic link cycle";
     case FS_ERR_ROOT:        return "operation not permitted on the root";
     case FS_ERR_ROFS:        return "read-only filesystem";
     case FS_ERR_IO:          return "I/O error";

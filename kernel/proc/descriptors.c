@@ -34,7 +34,7 @@ int process_file_open(const char *path, uint32_t flags)
     if (available < 0)
         return CIEL_ERR_NO_DESCRIPTORS;
     fs_node_t *node;
-    fs_result_t result = fs_resolve(fs_root(), path, &node);
+    fs_result_t result = fs_walk(fs_root(), path, !staged, &node);
     if (staged && !result)
         return CIEL_ERR_EXISTS;
     if (result == FS_ERR_NOENT && ((flags & CIEL_O_CREAT) || staged))
@@ -187,7 +187,7 @@ static void watch_wake(file_t *file)
 int process_opendir(const char *path, bool watch)
 {
     fs_node_t *dir;
-    fs_result_t r = fs_resolve(fs_root(), path, &dir);
+    fs_result_t r = fs_walk(fs_root(), path, true, &dir);
     if (r)
         return fs_public_error(r);
     int fd = proc_free_fd();
@@ -249,10 +249,10 @@ int process_file_transfer(const char *source, const char *destination,
         !destination || destination[0] != '/')
         return -1;
     fs_node_t *node, *existing;
-    fs_result_t r = fs_resolve(fs_root(), source, &node);
+    fs_result_t r = fs_walk(fs_root(), source, false, &node);
     if (r || node == fs_root())
         return r ? fs_public_error(r) : CIEL_ERR_ACCESS;
-    r = fs_resolve(fs_root(), destination, &existing);
+    r = fs_walk(fs_root(), destination, false, &existing);
     if (r != FS_ERR_NOENT)
         return r ? fs_public_error(r) : CIEL_ERR_EXISTS;
     fs_result_t result = copy ?
@@ -292,7 +292,7 @@ int process_file_current(const char *path, int expected)
     if (expected != -1 && (!file || !file->node || file->directory))
         return CIEL_ERR_BAD_DESCRIPTOR;
     fs_node_t *node;
-    fs_result_t r = fs_resolve(fs_root(), path, &node);
+    fs_result_t r = fs_walk(fs_root(), path, true, &node);
     if (r == FS_ERR_NOENT)
         return expected == -1;
     return r ? fs_public_error(r) : file_matches(file, node);

@@ -8,6 +8,8 @@ LOCAL(mv, mv, Files, "[-f] SOURCE... DEST", "Move or rename files and directorie
 LOCAL(rm, rm, Files, "[-rRf] PATH...", "Remove files. Use -- before names starting with '-'.\n  -r, -R, --recursive  include directory contents\n  -f, --force          ignore missing files")
 LOCAL(mkdir, mkdir, Files, "[-p] DIR...", "Create directories. -p, --parents creates parents too.")
 LOCAL(touch, touch, Files, "FILE...", "Create files or update modification times.")
+LOCAL(ln, ln, Files, "-s TARGET LINK", "Create a symbolic link. Relative targets start in the link's folder.")
+LOCAL(readlink, readlink, Files, "LINK", "Print the stored target of a symbolic link.")
 LOCAL(cat, cat, Text, "[FILE]...", "Copy files to standard output. Use - for stdin.")
 LOCAL(echo, echo, Text, "[-n] [TEXT]...", "Print arguments. -n omits the final newline.")
 LOCAL(grep, grep, Text, "[-invc] PATTERN [FILE]...", "Print lines matching a regular expression.\n  -i, --ignore-case    ignore case\n  -n, --line-number    prefix each line with its number\n  -v, --invert-match   select nonmatching lines\n  -c, --count          print only the match count\n\n  grep -in shell /system/docs/help.txt | head -n5")

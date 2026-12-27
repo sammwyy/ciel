@@ -24,7 +24,7 @@ const char *ciel_strerror(int error)
     case CIEL_ERR_CORRUPT: return "Damaged filesystem";
     case CIEL_ERR_NAME_TOO_LONG: return "Name too long";
     case CIEL_ERR_CROSS_DEVICE: return "Different volumes";
-    case CIEL_ERR_LOOP: return "Directory cycle";
+    case CIEL_ERR_LOOP: return "Directory or symbolic link cycle";
     case CIEL_ERR_NO_DESCRIPTORS: return "Too many open files";
     case CIEL_ERR_FORMAT: return "Invalid format";
     default: return "Unknown error";

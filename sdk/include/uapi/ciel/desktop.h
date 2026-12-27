@@ -120,6 +120,7 @@ typedef struct {
 
 #define CIEL_DIRENT_FILE 1u
 #define CIEL_DIRENT_DIR  2u
+#define CIEL_DIRENT_SYMLINK 3u
 
 typedef struct {
     char name[64];

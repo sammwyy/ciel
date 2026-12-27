@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/core/accounts.h>
+#include <ciel/mm/heap.h>
 
 fs_node_t *fs_next(const fs_node_t *dir, fs_iter_t *it)
 {
@@ -153,7 +154,25 @@ const char *vfs_next_component(const char *p, char *out, size_t out_size,
     return p;
 }
 
-fs_result_t fs_resolve(fs_node_t *cwd, const char *path, fs_node_t **out)
+fs_result_t fs_readlink(const fs_node_t *node, char target[FS_PATH_MAX])
+{
+    if (!node || node->type != FS_SYMLINK || !node->size)
+        return FS_ERR_INVAL;
+    if (node->size >= FS_PATH_MAX)
+        return FS_ERR_NAMETOOLONG;
+    if (!storage_online(node->vnode.mount))
+        return FS_ERR_REMOVED;
+    const filesystem_t *driver = node->vnode.mount ? node->vnode.mount->fs : &ramfs_fs;
+    fs_cursor_t cursor = {0};
+    int n = driver->transfer((fs_node_t *)node, &cursor, 0, target, node->size, false);
+    if (n < 0 || (unsigned)n != node->size)
+        return FS_ERR_IO;
+    target[n] = 0;
+    return strlen(target) == (size_t)n ? FS_OK : FS_ERR_CORRUPT;
+}
+
+static fs_result_t resolve(fs_node_t *cwd, const char *path, fs_node_t **out,
+                           bool follow_last, char **scratch)
 {
     if (!path || !fs_root())
         return FS_ERR_INVAL;
@@ -164,6 +183,7 @@ fs_result_t fs_resolve(fs_node_t *cwd, const char *path, fs_node_t **out)
         p++;
 
     char component[FS_NAME_MAX];
+    unsigned links = 0;
     while (*p) {
         bool too_long;
         p = vfs_next_component(p, component, sizeof(component), &too_long);
@@ -180,11 +200,46 @@ fs_result_t fs_resolve(fs_node_t *cwd, const char *path, fs_node_t **out)
         fs_result_t r = fs_lookup(node, component, &node);
         if (r != FS_OK)
             return r;
+        if (node->type == FS_SYMLINK && scratch && (*p || follow_last)) {
+            if (++links > 16)
+                return FS_ERR_LOOP;
+            if (!*scratch && !(*scratch = kmalloc(FS_PATH_MAX)))
+                return FS_ERR_NOMEM;
+            /* Save the suffix at the far end before replacing the target.
+             * The suffix may already point into this same scratch buffer. */
+            size_t tail = strlen(p), len = node->size;
+            if (node->size >= FS_PATH_MAX || len + (tail ? 1 + tail : 0) >= FS_PATH_MAX)
+                return FS_ERR_NAMETOOLONG;
+            if (tail)
+                memmove(*scratch + len + 1, p, tail + 1);
+            r = fs_readlink(node, *scratch);
+            if (r)
+                return r;
+            if (tail)
+                (*scratch)[len] = '/';
+            p = *scratch;
+            node = *p == '/' ? fs_root() : node->parent;
+            while (*p == '/')
+                p++;
+        }
     }
 
     if (out)
         *out = node;
     return FS_OK;
+}
+
+fs_result_t fs_resolve(fs_node_t *cwd, const char *path, fs_node_t **out)
+{
+    return resolve(cwd, path, out, false, NULL);
+}
+
+fs_result_t fs_walk(fs_node_t *cwd, const char *path, bool follow_last, fs_node_t **out)
+{
+    char *scratch = NULL;
+    fs_result_t r = resolve(cwd, path, out, follow_last, &scratch);
+    kfree(scratch);
+    return r;
 }
 
 fs_result_t fs_resolve_parent(fs_node_t *cwd, const char *path,
@@ -226,7 +281,7 @@ fs_result_t fs_resolve_parent(fs_node_t *cwd, const char *path,
             return FS_ERR_NAMETOOLONG;
         memcpy(prefix, path, plen);
         prefix[plen] = '\0';
-        fs_result_t r = fs_resolve(cwd, prefix, &dir);
+        fs_result_t r = fs_walk(cwd, prefix, true, &dir);
         if (r != FS_OK)
             return r;
     }

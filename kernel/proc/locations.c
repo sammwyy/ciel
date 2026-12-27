@@ -15,9 +15,11 @@ int process_chdir(const char *path)
     path_join(process_cwd(), path, absolute, sizeof(absolute));
     if (!proc_current || !*absolute)
         return CIEL_ERR_INVALID;
-    fs_result_t r = fs_resolve(fs_root(), absolute, &dir);
+    fs_result_t r = fs_walk(fs_root(), absolute, true, &dir);
     if (r || dir->type != FS_DIR)
         return r ? fs_public_error(r) : CIEL_ERR_NOT_DIRECTORY;
+    if (!fs_path(dir, absolute, sizeof(absolute)))
+        return CIEL_ERR_NAME_TOO_LONG;
     char *copy = kstrdup(absolute);
     if (!copy)
         return CIEL_ERR_NO_MEMORY;
