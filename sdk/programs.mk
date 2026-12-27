@@ -73,7 +73,7 @@ $(UTIL_ELFS) $(APP_ELFS): private USER_LDFLAGS += --gc-sections
 $(STAGE)/system/bin/corebox.elf: $(patsubst %.c,$(USER_OBJ)/%.o,$(wildcard system/coreutils/*.c)) \
                                   $(USER_OBJ)/system/shell/regex.o
 $(STAGE)/system/bin/netutils.elf: $(USER_OBJ)/system/netutils/main.o $(USER_OBJ)/system/netutils/http.o \
-                                 $(USER_LIB)/libtls.a $(USER_LIB)/libcrypto.a $(LIBGCC)
+                                 $(TLS_LINK)
 $(STAGE)/system/bin/file_dialog.elf: $(USER_OBJ)/system/file_dialog.o $(UI_LIBS)
 $(STAGE)/system/bin/shell.elf: $(addprefix $(USER_OBJ)/system/shell/,shell.o parse.o commands.o stream.o)
 $(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
@@ -102,7 +102,7 @@ $(SHARED_LIBS): $(USER_RULES)
 	@mkdir -p $(@D)
 	$(LD) $(USER_LDFLAGS) -shared -z now -z defs --hash-style=$(HASH_STYLE) \
 		-soname $(@F) $(addprefix --version-script=,$(filter %.map,$^)) \
-		-o $@ $(filter %.o,$^) $(shared_inputs)
+		-o $@ $(filter %.o,$^) $(shared_inputs) $(filter %.a,$^)
 	$(save_debug)
 
 .PHONY: programs

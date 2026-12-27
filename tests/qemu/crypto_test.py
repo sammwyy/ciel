@@ -13,6 +13,8 @@ def probe(iso, cpu, label, extra=(), expected=""):
         if "-device" in extra:
             assert "VirtIO entropy source ready" in vm.serial(), vm.serial()
         vm.run_program("cryptoprobe", args=expected)
+        log = vm.run_program("sharedcrypto")
+        assert "libcrypto.so.1" in log and "libtls.so.1" not in log, log
         print(f"8 MiB libcrypto: {label}: OK")
     finally:
         vm.stop()

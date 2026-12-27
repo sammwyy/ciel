@@ -7,13 +7,35 @@ BEAR_OBJ := $(patsubst %.c,$(USER_OBJ)/%.o,$(BEAR_SRC))
 SSL_OBJ := $(filter $(USER_OBJ)/$(BEAR)/src/ssl/%,$(BEAR_OBJ))
 SHA_OBJ := $(USER_OBJ)/third_party/sha-intrinsics/sha256-x86.o
 CRYPTO_OBJ := $(addprefix $(USER_OBJ)/libraries/libcrypto/,random.o memory.o hash.o features.o kdf.o aead.o) $(SHA_OBJ)
-$(SHA_OBJ): private USER_CFLAGS += -msse4.1 -msha -mstackrealign
-$(BEAR_OBJ) $(CRYPTO_OBJ) $(USER_OBJ)/libraries/libtls/client.o: private USER_CFLAGS += \
+CRYPTO_CORE := $(CRYPTO_OBJ) $(filter-out $(SSL_OBJ),$(BEAR_OBJ))
+CRYPTO_PIC := $(CRYPTO_CORE:$(USER_OBJ)/%=$(USER_OBJ)/pic/%)
+$(SHA_OBJ) $(USER_OBJ)/pic/third_party/sha-intrinsics/sha256-x86.o: private USER_CFLAGS += -msse4.1 -msha -mstackrealign
+$(BEAR_OBJ) $(CRYPTO_OBJ) $(CRYPTO_PIC) $(USER_OBJ)/libraries/libtls/client.o: private USER_CFLAGS += \
     -Os -ffunction-sections -fdata-sections -I$(BEAR)/inc -I$(BEAR)/src \
     -Ilibraries/libtls/compat -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 \
     -DBR_USE_UNIX_TIME=0 -DBR_AES_X86NI=1 -DBR_SSE2=0 -DBR_RDRAND=0 -DCIEL_SHA_DISPATCH
-$(USER_LIB)/libcrypto.a: $(CRYPTO_OBJ) $(filter-out $(SSL_OBJ),$(BEAR_OBJ))
+$(USER_LIB)/libcrypto.a: $(CRYPTO_CORE)
+$(SHARED)/libcrypto.so.1: $(CRYPTO_PIC) $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 libraries/libcrypto/exports.map
+$(SHARED)/libcrypto.so.1 $(SHARED)/libtls.so.1: private USER_LDFLAGS += --gc-sections --exclude-libs ALL
+ifeq ($(PROFILE),minimal)
 $(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client.o $(SSL_OBJ)
+TLS_LINK := $(USER_LIB)/libtls.a $(USER_LIB)/libcrypto.a $(LIBGCC)
+else
+MBED := third_party/mbedtls
+TLS_PIC := $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(wildcard $(MBED)/library/*.c) libraries/libtls/modern.c)
+CC_HEADERS := $(shell $(CC) -print-file-name=include)
+$(TLS_PIC): private USER_CFLAGS += -Os -ffunction-sections -fdata-sections -nostdinc \
+    -isystem $(CC_HEADERS) -Ilibraries/libtls/port -Ilibraries/libtls/compat \
+    -I$(MBED)/include -I$(MBED)/library -I$(BUILD)/generated -DMBEDTLS_CONFIG_FILE='"config.h"'
+$(BUILD)/generated/tls_roots.h: tools/tls_roots.py libraries/libtls/cacert.pem
+	@mkdir -p $(@D)
+	python3 $^ > $@.tmp && mv $@.tmp $@
+$(USER_OBJ)/pic/libraries/libtls/modern.o: $(BUILD)/generated/tls_roots.h
+$(USER_LIB)/libtls.a: $(TLS_PIC)
+$(SHARED)/libtls.so.1: $(TLS_PIC) $(SHARED)/libcrypto.so.1 $(SHARED)/libciel.so.1 \
+                        $(SHARED)/libc.so.1 libraries/libtls/exports.map $(LIBGCC)
+TLS_LINK := $(SHARED)/libtls.so.1 $(LIBGCC)
+endif
 $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libui/chooser.o \
                      $(USER_OBJ)/libraries/libui/input.o $(USER_OBJ)/libraries/libui/file_dialog.o \
                      $(USER_OBJ)/libraries/libui/file_portal.o \
@@ -40,10 +62,10 @@ $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a: libraries/libraries.mk
 	$(AR) rcsD $@ $(filter %.o,$^)
 
 AUDIO_CODECS := wav
-PUBLIC := c ciel math media image audio cielbmp
+PUBLIC := c ciel math media image audio cielbmp crypto
 ifneq ($(PROFILE),minimal)
 AUDIO_CODECS += vorbis mp3 flac
-PUBLIC += cielstb cielwebp
+PUBLIC += cielstb cielwebp tls
 endif
 PUBLIC += $(addprefix ciel,$(AUDIO_CODECS))
 MEDIA_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(PUBLIC)))

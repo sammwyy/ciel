@@ -1,0 +1,4 @@
+{
+    global: ciel_tls_*;
+    local: *;
+};

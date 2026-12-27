@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 size_t strlen(const char *s);
+char *strstr(const char *s, const char *needle);
+char *strchr(const char *s, int c);
 int strcmp(const char *a, const char *b);
 int strncmp(const char *a, const char *b, size_t n);
 int memcmp(const void *a, const void *b, size_t n);

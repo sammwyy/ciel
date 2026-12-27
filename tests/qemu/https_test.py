@@ -31,6 +31,8 @@ def certificates(root):
 def run(iso, root, *, cpu, rng=False):
     requests = []
     context = certificates(root)
+    version = ssl.TLSVersion.TLSv1_2 if cpu == "pentium" else ssl.TLSVersion.TLSv1_3
+    context.minimum_version = context.maximum_version = version
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -91,7 +93,7 @@ def run(iso, root, *, cpu, rng=False):
         command(f"wget --ca-certificate /tmp/ca {route} -O /tmp/copy {origin}/upgrade")
         assert [agent.split('/')[0] for _, agent in requests] == ["curl", "wget"], requests
         vm.run_program("sessionprobe", args="https", status=66)
-        print(f"8 MiB {cpu} TLS: trust, DNS identity, redirects and multi-record downloads: OK")
+        print(f"8 MiB {cpu} {version.name}: trust, DNS identity, redirects and multi-record downloads: OK")
     finally:
         vm.stop()
         vm.cleanup()

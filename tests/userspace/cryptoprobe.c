@@ -80,6 +80,11 @@ int main(int argc, char **argv)
         result = records();
     if (result)
         return result;
+#ifdef SHARED_CRYPTO
+    (void)argc;
+    (void)argv;
+    return 0;
+#else
     if (argc == 3 && ciel_crypto_features() != (unsigned)(argv[2][0] - '0'))
         return 10;
     uint8_t bytes[33], previous[33];
@@ -131,4 +136,5 @@ int main(int argc, char **argv)
         n >= 0x80000001u)
         return 9;
     return 0;
+#endif
 }

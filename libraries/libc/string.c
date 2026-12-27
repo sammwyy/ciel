@@ -8,6 +8,24 @@ size_t strlen(const char *s)
     return length;
 }
 
+char *strchr(const char *s, int c)
+{
+    while (*s && *s != (char)c)
+        s++;
+    return *s == (char)c ? (char *)s : NULL;
+}
+
+char *strstr(const char *s, const char *needle)
+{
+    size_t n = strlen(needle);
+    if (!n)
+        return (char *)s;
+    for (; *s; s++)
+        if (!strncmp(s, needle, n))
+            return (char *)s;
+    return NULL;
+}
+
 int strcmp(const char *a, const char *b)
 {
     while (*a && *a == *b) {

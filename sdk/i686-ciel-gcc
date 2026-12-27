@@ -15,7 +15,7 @@ for arg; do
     case "$arg" in
         -E|-S|-c) exec gcc "${flags[@]}" "${includes[@]}" "$@" ;;
         -static) static=1 ;;
-        -lui|-lgfx|-lciel|-lc|-ldl|-ltls|-lcrypto) ;;
+        -lui|-lgfx|-lciel|-lc|-ldl) ;;
         -l*|*.so|*.so.*) script=$root/sdk/linker/x86.ld ;;
     esac
 done
