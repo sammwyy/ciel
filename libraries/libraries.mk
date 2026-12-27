@@ -22,7 +22,9 @@ $(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client.o $(SSL_OBJ)
 TLS_LINK := $(USER_LIB)/libtls.a $(USER_LIB)/libcrypto.a $(LIBGCC)
 else
 MBED := third_party/mbedtls
-TLS_PIC := $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(wildcard $(MBED)/library/*.c) libraries/libtls/modern.c)
+TLS_UNUSED := psa_crypto_aead aes gcm chachapoly chacha20 poly1305
+TLS_SRC := $(filter-out $(addprefix $(MBED)/library/,$(addsuffix .c,$(TLS_UNUSED))),$(wildcard $(MBED)/library/*.c))
+TLS_PIC := $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(TLS_SRC) libraries/libtls/modern.c libraries/libtls/provider.c)
 CC_HEADERS := $(shell $(CC) -print-file-name=include)
 $(TLS_PIC): private USER_CFLAGS += -Os -ffunction-sections -fdata-sections -nostdinc \
     -isystem $(CC_HEADERS) -Ilibraries/libtls/port -Ilibraries/libtls/compat \
@@ -31,7 +33,15 @@ $(BUILD)/generated/tls_roots.h: tools/tls_roots.py libraries/libtls/cacert.pem
 	@mkdir -p $(@D)
 	python3 $^ > $@.tmp && mv $@.tmp $@
 $(USER_OBJ)/pic/libraries/libtls/modern.o: $(BUILD)/generated/tls_roots.h
-$(USER_LIB)/libtls.a: $(TLS_PIC)
+# Retain only the TLS API and its dependencies, even when an SDK caller
+# links without section GC. The private PSA driver supports records only.
+$(USER_OBJ)/libraries/libtls/client-static.o: $(TLS_PIC) libraries/libraries.mk
+	@mkdir -p $(@D)
+	$(LD) $(USER_LDFLAGS) -r --gc-sections $(addprefix -uciel_tls_,open read write close error) \
+		-o $@.tmp $(TLS_PIC)
+	$(OBJCOPY) --strip-unneeded $@.tmp $@
+	$(RM) $@.tmp
+$(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client-static.o
 $(SHARED)/libtls.so.1: $(TLS_PIC) $(SHARED)/libcrypto.so.1 $(SHARED)/libciel.so.1 \
                         $(SHARED)/libc.so.1 libraries/libtls/exports.map $(LIBGCC)
 TLS_LINK := $(SHARED)/libtls.so.1 $(LIBGCC)

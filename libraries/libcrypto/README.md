@@ -36,7 +36,10 @@ error on failure. Check the result before consuming the output.
   rather than biased modulo reduction. A zero bound is invalid.
 - `ciel_sha256(data, n, digest)` and `ciel_hmac_sha256(key, key_bytes, data, n, tag)`
   write 32 bytes. An empty message is allowed; HMAC requires a nonempty key.
-  For incremental hashing use the static BearSSL contexts in `<bearssl.h>`.
+- `ciel_sha384` and `ciel_sha512` write 48 and 64 bytes respectively.
+  For incremental SHA-2 use `ciel_hash_init(&ctx, bits)` with 256, 384 or 512,
+  `ciel_hash_update(&ctx, data, n)` and `ciel_hash_finish(&ctx, out, capacity)`.
+  A `ciel_hash_t` can be copied before finishing; success clears that copy.
 - `ciel_crypto_equal(a, b, n)` reads all `n` bytes of both buffers and returns
   one on equality, zero on mismatch. Use a fixed public length for tags.
 - `ciel_secret_clear(data, n)` overwrites the specified buffer using volatile
@@ -83,8 +86,9 @@ Hashing and HMAC with a supplied key work independently of hardware entropy.
   nonempty output. Bound the cost of untrusted parameters before calling.
   Both KDFs require output storage separate from their inputs.
 - `ciel_aead_seal` and `ciel_aead_open` operate in place with
-  `CIEL_AES_256_GCM` or `CIEL_CHACHA20_POLY1305`. Both use a 32-byte key,
-  unique 12-byte nonce per key, optional authenticated data and a separate
+  `CIEL_AES_256_GCM` or `CIEL_CHACHA20_POLY1305` (32-byte key), or
+  `CIEL_AES_128_GCM` (16-byte key). Use a unique 12-byte nonce per key,
+  optional authenticated data and a separate
   16-byte tag. The application owns nonce allocation and persistence.
   Do not share the working buffer while opening. Only consume it on success;
   authentication failure clears it and returns `CIEL_ERR_ACCESS`.

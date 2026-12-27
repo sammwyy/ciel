@@ -9,8 +9,11 @@ selects the archives. No host SSL library is required at runtime.
 | Release, debug, test | [Mbed TLS 3.6.6](../../third_party/mbedtls/) | 1.3 and 1.2 | Subject-indexed DER roots |
 | Minimal | [BearSSL](../../third_party/bearssl/) | 1.2 only, static | BearSSL trust anchors |
 
-The normal client uses the Mbed TLS implementation of record encryption,
-not the CPU feature flags of the public `libcrypto` AEAD wrappers. Its
+Mbed TLS provides the handshake, public-key operations and X.509. Its
+private PSA record driver calls `libcrypto` for AES-128/256-GCM and
+ChaCha20-Poly1305; SHA-256/384/512 use the same incremental API as apps.
+The shared and static clients use Ciel's AES-NI, PCLMUL and SHA-NI
+dispatch with portable fallbacks. The port does not expose PSA to apps. Its
 private allocator has a 96 KiB budget. It parses candidate roots on
 demand instead of retaining a parsed CA store in every process. A custom
 CA file replaces the system roots; supply a single PEM CA (up to 8192

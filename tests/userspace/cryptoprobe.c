@@ -30,6 +30,14 @@ static int vectors(void)
 
 static int records(void)
 {
+    /* NIST GCM empty message, all-zero AES-128 key and 96-bit IV. */
+    static const uint8_t empty[16] = {
+        0x58,0xe2,0xfc,0xce,0xfa,0x7e,0x30,0x61,0x36,0x7f,0x1d,0x57,0xa4,0xe7,0x45,0x5a
+    };
+    uint8_t sealed[16];
+    if (ciel_aead_seal(CIEL_AES_128_GCM, (uint8_t[16]){0}, (uint8_t[12]){0},
+                       NULL, 0, NULL, 0, sealed) || memcmp(sealed, empty, 16))
+        return 31;
     /* RFC 5869 case 1, and multi-block PBKDF2 and AEAD reference outputs
      * cross-checked with Python hashlib and cryptography. */
     static const uint8_t hkdf[] =
@@ -73,9 +81,29 @@ static int records(void)
     return 0;
 }
 
+static int incremental(void)
+{
+    static const uint8_t expected[64] = {
+        0xdd,0xaf,0x35,0xa1,0x93,0x61,0x7a,0xba,0xcc,0x41,0x73,0x49,0xae,0x20,0x41,0x31,
+        0x12,0xe6,0xfa,0x4e,0x89,0xa9,0x7e,0xa2,0x0a,0x9e,0xee,0xe6,0x4b,0x55,0xd3,0x9a,
+        0x21,0x92,0x99,0x2a,0x27,0x4f,0xc1,0xa8,0x36,0xba,0x3c,0x23,0xa3,0xfe,0xeb,0xbd,
+        0x45,0x4d,0x44,0x23,0x64,0x3c,0xe8,0x0e,0x2a,0x9a,0xc9,0x4f,0xa5,0x4c,0xa4,0x9f
+    };
+    uint8_t out[64];
+    ciel_hash_t ctx;
+    if (ciel_hash_init(&ctx, 512) || ciel_hash_update(&ctx, "a", 1) ||
+        ciel_hash_update(&ctx, "bc", 2) || !ciel_hash_finish(&ctx, out, 63) ||
+        ciel_hash_finish(&ctx, out, sizeof(out)) || memcmp(out, expected, 64) ||
+        !ciel_hash_update(&ctx, "x", 1))
+        return 32;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int result = vectors();
+    if (!result)
+        result = incremental();
     if (!result)
         result = records();
     if (result)

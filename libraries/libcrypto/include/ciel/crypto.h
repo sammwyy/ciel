@@ -15,6 +15,13 @@ int ciel_tpm_unseal(const uint8_t auth[32], const ciel_sealed_key_t *blob, uint8
 int ciel_random_bytes(void *out, size_t length);
 int ciel_random_uniform(uint32_t upper_exclusive, uint32_t *out);
 int ciel_sha256(const void *data, size_t length, uint8_t out[32]);
+int ciel_sha384(const void *data, size_t length, uint8_t out[48]);
+int ciel_sha512(const void *data, size_t length, uint8_t out[64]);
+/* Copyable SHA-2 state. Finish consumes the context on success. */
+typedef struct { uint64_t opaque[26]; unsigned bits; } ciel_hash_t;
+int ciel_hash_init(ciel_hash_t *ctx, unsigned bits);
+int ciel_hash_update(ciel_hash_t *ctx, const void *data, size_t length);
+int ciel_hash_finish(ciel_hash_t *ctx, void *out, size_t capacity);
 int ciel_hmac_sha256(const void *key, size_t key_length, const void *data,
                      size_t length, uint8_t out[32]);
 int ciel_hkdf_sha256(const void *key, size_t key_len, const void *salt, size_t salt_len,
@@ -24,10 +31,11 @@ int ciel_pbkdf2_sha256(const void *password, size_t password_len, const void *sa
 
 /* In place, separate buffers for key, nonce, AAD and tag. Never repeat a
  * nonce under one key. An authentication failure clears the data buffer. */
-enum { CIEL_AES_256_GCM = 1, CIEL_CHACHA20_POLY1305 = 2 };
-int ciel_aead_seal(unsigned algorithm, const uint8_t key[32], const uint8_t nonce[12],
+/* AES-128 takes 16 key bytes; the others take 32. */
+enum { CIEL_AES_256_GCM = 1, CIEL_CHACHA20_POLY1305 = 2, CIEL_AES_128_GCM = 3 };
+int ciel_aead_seal(unsigned algorithm, const uint8_t *key, const uint8_t nonce[12],
                    const void *aad, size_t aad_len, void *data, size_t length, uint8_t tag[16]);
-int ciel_aead_open(unsigned algorithm, const uint8_t key[32], const uint8_t nonce[12],
+int ciel_aead_open(unsigned algorithm, const uint8_t *key, const uint8_t nonce[12],
                    const void *aad, size_t aad_len, void *data, size_t length, const uint8_t tag[16]);
 
 /* Compare fixed-length values without exiting on the first mismatch. */

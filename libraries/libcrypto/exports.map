@@ -1,5 +1,6 @@
 {
     global: ciel_crypto_*; ciel_random_*; ciel_secret_clear; ciel_sha256;
+            ciel_sha384; ciel_sha512; ciel_hash_*;
             ciel_hmac_sha256; ciel_hkdf_sha256; ciel_pbkdf2_sha256; ciel_aead_*; ciel_tpm_*;
     local: *;
 };

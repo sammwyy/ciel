@@ -41,7 +41,7 @@ the active accelerator.
 | SSE2 | Copy and fill 32-bit pixel rows at least 64 pixels wide | Scalar for short rows or when SIMD state is unavailable |
 | XSAVE + AVX2 | Check AVX, AVX2 and the CPUID.0D YMM layout, enable XCR0=7 and use 256-bit rows | FXSAVE or x87 on older processors; no AVX-512 state |
 | ERMS | Enhanced `REP MOVSB` / `STOSB` for kernel copies and fills of at least 128 bytes | Ordinary byte and word operations |
-| AES-NI | `libcrypto` AES-256-GCM, BearSSL CTR backend | CPUID.1:ECX bit 25 plus SSE4.1 and SSSE3; portable AES-CT otherwise |
+| AES-NI | `libcrypto` AES-128/256-GCM, including TLS records | CPUID.1:ECX bit 25 plus SSE4.1 and SSSE3; portable AES-CT otherwise |
 | PCLMULQDQ | `libcrypto` GHASH, selected independently of AES-NI | CPUID.1:ECX bit 1 plus SSSE3; portable GHASH otherwise |
 | SHA-NI | SHA-224/256 compression in user-space BearSSL, including HMAC and KDFs | CPUID.7.0:EBX bit 29 plus SSSE3 and SSE4.1; scalar otherwise |
 | RDSEED | Preferred CPU seed source, CPUID leaf 7 subleaf 0 EBX bit 18 | Bounded retries on carry clear, then try a complete RDRAND sample |
