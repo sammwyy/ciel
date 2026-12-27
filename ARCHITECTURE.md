@@ -38,7 +38,7 @@ exit without blocking the boot processor.
 | Interrupts          | 8259 PIC, PIT or calibrated BSP LAPIC timer                   |
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
 | Filesystem          | RAM namespace, ISO9660 or EXT2 system, FAT16/FAT32, optional EXT2 profile |
-| Network             | Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel, TLS 1.2 in user space |
+| Network             | Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel, TLS 1.3/1.2 in user space (1.2 only on minimal) |
 | Graphics            | VirtIO VGA, DISPI, SVGA II or firmware; optional VirGL copies and hardware cursors |
 
 ### 1.2 Boot flow
@@ -852,9 +852,9 @@ libraries/
   libimage/           image API and BMP, PNG/JPEG and WebP providers
   libaudio/           automatic audio selection and compatibility API
   codecs/             independent WAV, Vorbis, MP3 and FLAC providers
-  libcrypto/          hardware-seeded random bytes, SHA-256, HMAC and secret handling
-  libtls/             verified TLS client and CA roots; uses libcrypto's system seeder
-  media/              provider index, direct decoder API and shared stream lifecycle
+  libcrypto/          kernel random API, SHA-256, HMAC, KDFs, AEAD and TPM key sealing
+  libtls/             verified Mbed TLS client, CA roots and minimal BearSSL client
+  media/              provider index, direct decoders, track tags and picture readers
 sdk/
   include/uapi/       public headers shared with the kernel
   crt/                process entry, constructors and destructors

@@ -81,7 +81,8 @@ main.elf  manifest
 Run `help` for the command list, or see the [shell reference](docs/guide.md#shell)
 for pipelines, redirection and job control.
 `curl` and `wget` support [verified HTTPS](docs/guide.md#network-tools)
-with TLS 1.2 using [RDSEED, RDRAND or VirtIO-RNG](docs/hardware.md#cpu-and-platform).
+with TLS 1.3 or 1.2 (1.2 only on minimal), using
+[RDSEED, RDRAND, VirtIO-RNG or TPM 2.0](docs/hardware.md#cpu-and-platform).
 
 ## Storage
 
@@ -112,7 +113,8 @@ make storage-test  # Disposable disk images and USB devices
 
 Run the [QEMU suites](docs/guide.md#testing) one at a time. Both use port `4455`. The account
 tests need `e2fsprogs`, the local HTTPS test needs `openssl`, and storage
-tests also need `dosfstools` and `mtools`.
+tests also need `dosfstools` and `mtools`. Install `swtpm` for the optional
+TPM FIFO integration test; it creates a disposable software TPM.
 See [boot diagnostics](docs/live.md), [build profiles](docs/live.md#profiles)
 and the [roadmap](TODO.md).
 
@@ -122,4 +124,7 @@ The desktop uses [Crystal SVG icons](resources/icons/NOTICE) by Everaldo.com
 Design Studio and the KDE Artists. The [bitmap font](resources/font8x16.c)
 derives from Liberation Mono. Media decoders use [stb_image](third_party/stb/),
 [stb_vorbis](third_party/stb_vorbis/), [simplewebp](third_party/simplewebp/),
-[minimp3](third_party/minimp3/) and [dr_flac](third_party/dr_libs/dr_flac.h).
+[minimp3](third_party/minimp3/), [TJpgDec](third_party/tjpgd/) and
+[dr_flac](third_party/dr_libs/dr_flac.h). Cryptography and TLS use
+[BearSSL](third_party/bearssl/), [SHA-Intrinsics](third_party/sha-intrinsics/)
+and [Mbed TLS](third_party/mbedtls/).

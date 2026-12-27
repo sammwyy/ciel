@@ -306,8 +306,9 @@ argument is the expected DNS identity, even when routing to an IP address.
 `ciel_tls_write` sends the entire buffer on success (zero); `ciel_tls_read`
 returns bytes, zero on authenticated EOF, or a negative error. Use
 `ciel_tls_error` for diagnostics and `ciel_tls_close` to release the mapping
-and transport. The TLS 1.2 client uses UTC from `ciel_wall_time(&unix_seconds)`
-and shares libcrypto's system seeder (RDSEED, RDRAND or trusted VirtIO-RNG).
+and transport. The TLS 1.3/1.2 client uses UTC from `ciel_wall_time(&unix_seconds)`
+and shares libcrypto's kernel generator (RDSEED, RDRAND, trusted VirtIO-RNG
+or TPM 2.0 FIFO). The minimal profile supports only TLS 1.2 via static BearSSL.
 The client does not perform online revocation checks.
 
 To publish a new file only on success, open a fresh temporary name in the
@@ -912,6 +913,32 @@ and the loader's `ciel_audio_codec_v1` return the same provider table.
 Third-party decoder symbols and memory helpers are private. The older
 VFS-based test adapters in `tests/host/legacy_audio/` are not installed.
 
+### Audio metadata
+
+Link `-lmedia` and include `<ciel/media.h>`. `ciel_audio_metadata(fd, &tags,
+NULL, NULL)` reads a `ciel_audio_tags_t` without instantiating an audio
+decoder. Missing fields are empty, and malformed or unsupported tags may
+give partial results. Use a separate open file description: it seeks and
+rewinds to zero. Text is shortened and mapped to the desktop's ASCII font.
+
+| Container | Metadata | Embedded picture |
+|---|---|---|
+| MP3 | ID3v2.3/2.4 ordinary text frames; ID3v1 fallback for untagged headers | APIC |
+| FLAC | Vorbis comments | Native PICTURE or METADATA_BLOCK_PICTURE |
+| Ogg Vorbis | Comment packet, including continuation pages | Base64 METADATA_BLOCK_PICTURE |
+| WAV | RIFF LIST/INFO, embedded ID3v2.3/2.4 | APIC in ID3 chunks |
+
+To extract pictures, pass a `ciel_picture_fn` and a context instead of
+the two NULLs. The callback borrows a bounded reader for that call only.
+Return zero to accept a picture; a front cover can supersede another type.
+No linked images are fetched. Encrypted, compressed and unsynchronized ID3
+frames are not supported. Indexing reads up to 512 entries per list.
+
+`ciel_image_thumbnail` in `-limage` scales baseline JPEG during decode
+by 1, 2, 4 or 8 into at most 192 x 192 pixels, with a 6 KiB work buffer
+and a 2 MiB input budget. PNG, WebP and BMP use the regular image limits
+and installed providers. See `apps/media_player/library.c` for the callback.
+
 ### Provider declarations
 
 `libraries/media/providers.txt` lists family, format, MIME, SONAME,
@@ -938,8 +965,9 @@ stb_image build. WebP buffers a file smaller than 128 KiB because
 simplewebp needs random access. `ciel_sound_open`
 retains its handle until `ciel_sound_close`; keep the stream object at
 the same address throughout. Read stereo PCM16 frames incrementally.
-Vorbis uses stb pushdata, one active stream per process, a 64 KiB input
-window and 384 KiB workspace. MP3 uses scalar minimp3 with an 8 KiB input
+Vorbis uses stb pushdata for callbacks and bounded pull reads for files,
+one active stream per process, a 64 KiB input window and 384 KiB workspace.
+File reads skip large artwork comments without allocating them. MP3 uses scalar minimp3 with an 8 KiB input
 window and skips ID3v2 tags. Native FLAC uses dr_flac and a 128 KiB scratch
 arena; unusually large blocks may not fit. Both providers stream one track
 per process and convert to stereo PCM16. Use `ciel_sound_open_file(fd, &sound)`

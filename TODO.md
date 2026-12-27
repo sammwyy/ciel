@@ -143,6 +143,7 @@ in ring 0 and its migration requires runtime changes.
       report child exit, and allow a parent to kill its own child with Ctrl+C.
 - [x] Load PNG/JPEG/WebP and Ogg/Vorbis, MP3 and native FLAC decoders in userspace.
 - [x] Link WAV, MP3, Vorbis and FLAC directly through one SDK decoder contract.
+- [x] Stream embedded audio tags and covers into Music Player, including large JPEG thumbnails.
 - [x] Show duration and remaining time and seek in MP3 and FLAC files.
 - [x] Seek Vorbis files by granule position and accelerate cold jumps in CBR Info MP3s.
 - [ ] Improve first seeks in unindexed VBR tracks, playlist formats and video thumbnails.
@@ -581,7 +582,9 @@ types) so a 64-bit port stays possible.
 - [x] Add a process-owned TCP stream, libcrypto, libtls and verified HTTPS downloads.
 - [x] Supply VirtIO entropy to TLS on pre-RDRAND CPUs.
 - [x] Share RDSEED, RDRAND and VirtIO seeds between libcrypto and TLS.
-- [ ] Add TLS 1.3, IP SAN support and additional physical entropy sources.
+- [x] Add TLS 1.3, shared crypto/TLS, x86 crypto dispatch, KDFs and AEAD.
+- [x] Back getrandom and /dev/urandom with a kernel DRBG; add TPM 2.0 FIFO seeding and sealing.
+- [ ] Add IP SAN support, TPM CRB and encrypted TPM sessions.
 - [x] Use paged RAM files and offer a UUID-bound disposable EXT2 home for QEMU.
 - [x] Commands that reach into kernel internals (`crash`, network
       configuration, desktop control) become syscalls, device ioctls, or
@@ -632,6 +635,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Share a paged file picker for open, multi-select, folders and save targets in libui.
 - [x] Move selection into an IPC-backed system window for Music Player, Text Editor
       and Image Viewer; keep editor conflict checks in the caller.
+- [x] Start Text Editor unnamed, browse on first save, and add menus, line numbers and search.
 - [ ] Expose notifications and support multiple windows per process.
       Resolve handles by PID and window, route events, waits, surfaces
       and timers per handle, and let dialogs close independently while

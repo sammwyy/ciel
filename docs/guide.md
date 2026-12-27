@@ -167,8 +167,14 @@ Press **Ctrl+O** to choose an application for a document. Select
 one-time launch without checking format support. To change a saved choice, open
 **Settings > Defaults**. See [document associations](programs.md#documents-and-defaults).
 
-Text Editor opens a separate file window with **Ctrl+O** and saves with
-**Ctrl+S**. **Ctrl+Shift+S** opens **Save as**. If another program changes
+Text Editor starts with an unnamed document when launched without a path.
+**Ctrl+N** creates another unnamed buffer. **Ctrl+O** opens the system file
+window. **Ctrl+S** asks for a destination on the first save, then updates
+that document. An explicit `edit file.txt` already supplies a destination.
+**Ctrl+Shift+S** always opens **Save as**. **Ctrl+F** opens Find; use
+Enter or Shift+Enter to search forward or backward, Esc to return to
+the match and Ctrl+G to repeat. Search is literal, case sensitive and wraps
+within the loaded text. Toggle line numbers in View. If another program changes
 the file, the editor keeps your edits and suggests an unused `copy.txt`
 or numbered copy in Documents. **Ctrl+R** confirms replacement of the
 selected version only. **Esc** cancels. When opening another document or
@@ -202,8 +208,13 @@ native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
   Albums and Genres order the list by tag. Use Edit to mark favorites or
   queue tracks. Remove never deletes the underlying file.
 - The session holds up to 64 tracks across 12 folders, without descending
-  into subfolders. Cover art comes from `cover.jpg`, `cover.png`, `cover.bmp`
-  or `cover.webp` in the track folder, within the system decoder's limits.
+  into subfolders. **Ctrl+I**, Tools > Track info or a click on the mini
+  cover shows the current title, artist, album, genre, date, track, length,
+  sample rate and artwork. Multiple file picks queue in selection order.
+  Embedded artwork takes precedence over `cover.jpg`, `cover.png`,
+  `cover.bmp` or `cover.webp` in the track folder. A missing title falls
+  back to the filename. Unsupported art never prevents playback.
+  See [tag and image limits](programs.md#audio-metadata).
 
 ## Shell
 
@@ -274,13 +285,14 @@ use `make run DATA=disk` or a [persistent profile](#storage) and save under
 
 Requests use `curl/<version> (Ciel)`, `wget/<version> (Ciel)` or
 `httpget/<version> (Ciel)`, with Ciel's version, including on redirects.
-One IPv4 stream can run at once. HTTPS uses TLS 1.2 with the bundled
+One IPv4 stream can run at once. HTTPS negotiates TLS 1.3 or TLS 1.2 with the bundled
 Mozilla roots. It verifies a DNS hostname, certificate chain and validity
-dates. Use a UTC hardware clock and either a CPU with RDSEED or RDRAND, or a trusted
+dates. Use a UTC hardware clock and RDSEED, RDRAND, a TPM 2.0 FIFO or a trusted
 VirtIO entropy device (`-device virtio-rng-pci,disable-modern=on` in QEMU,
 included in `make run`).
-Numeric HTTPS URLs, TLS 1.3-only sites and redirects from HTTPS to HTTP
-are not supported. Plain HTTP remains available without hardware entropy.
+Numeric HTTPS URLs and redirects from HTTPS to HTTP are not supported.
+The minimal image uses BearSSL and TLS 1.2 only. Plain HTTP remains
+available without hardware entropy.
 
 For a private server, supply one trusted PEM CA with `curl --cacert FILE`
 or `wget --ca-certificate FILE`. Obtain that file through a trusted channel.

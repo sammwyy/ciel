@@ -44,7 +44,9 @@ Network
   curl -I URL      show HTTP headers
   curl -fsSL URL   follow redirects, print the HTTP body
   wget -O FILE URL download to a new file (- for stdout)
-  HTTP only, no TLS. Use Ctrl+C to cancel or append & for background.
+  HTTPS verifies the server name, CA and UTC date. It needs RDSEED,
+  RDRAND, VirtIO-RNG or a supported TPM. No downgrade to HTTP.
+  Use Ctrl+C to cancel or append & for background.
 
 Terminal window
   PageUp/PageDown  scroll through recent output
@@ -64,3 +66,17 @@ Files
 
 Settings
   Ctrl+D           change or reset default applications
+
+Text Editor
+  Ctrl+N / Ctrl+O  new document / open with the file picker
+  Ctrl+S           save, choosing a path for unnamed documents
+  Ctrl+Shift+S     save as
+  Ctrl+F / Ctrl+G  find / find next; Shift+Enter searches backward
+  Ctrl+Z / Ctrl+Y  undo / redo
+
+Music Player
+  Ctrl+O           add files or a folder
+  Ctrl+M           switch between library and mini player
+  Ctrl+I           show track details and cover art
+  Space            pause or resume
+  Left / Right     seek five seconds

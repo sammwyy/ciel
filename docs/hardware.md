@@ -41,9 +41,13 @@ the active accelerator.
 | SSE2 | Copy and fill 32-bit pixel rows at least 64 pixels wide | Scalar for short rows or when SIMD state is unavailable |
 | XSAVE + AVX2 | Check AVX, AVX2 and the CPUID.0D YMM layout, enable XCR0=7 and use 256-bit rows | FXSAVE or x87 on older processors; no AVX-512 state |
 | ERMS | Enhanced `REP MOVSB` / `STOSB` for kernel copies and fills of at least 128 bytes | Ordinary byte and word operations |
+| AES-NI | `libcrypto` AES-256-GCM, BearSSL CTR backend | CPUID.1:ECX bit 25 plus SSE4.1 and SSSE3; portable AES-CT otherwise |
+| PCLMULQDQ | `libcrypto` GHASH, selected independently of AES-NI | CPUID.1:ECX bit 1 plus SSSE3; portable GHASH otherwise |
+| SHA-NI | SHA-224/256 compression in user-space BearSSL, including HMAC and KDFs | CPUID.7.0:EBX bit 29 plus SSSE3 and SSE4.1; scalar otherwise |
 | RDSEED | Preferred CPU seed source, CPUID leaf 7 subleaf 0 EBX bit 18 | Bounded retries on carry clear, then try a complete RDRAND sample |
 | RDRAND | CPU-generated random words, CPUID leaf 1 ECX bit 30 | Never executed if absent. Stuck output is rejected, including all ones after resume |
 | VirtIO-RNG | Transitional PCI `1af4:1005`, one posted DMA buffer; `make run` attaches the device | Trusted hypervisor required. Can seed a Pentium on its own; short completions accumulate |
+| TPM 2.0 | ACPI TPM2 start method 6, PC Client FIFO at `0xfed40000`, locality zero | Last-resort GetRandom and optional ECC storage parent. No CRB, TPM 1.2 or firmware provisioning |
 | RTC | UTC wall clock for X.509 validity checks | Invalid dates stop TLS; monotonic timers remain independent |
 | TSC | Measure loader, linker, page-in and optical read costs | Cycle timings report zero without TSC; the PIT still keeps time |
 | MSR + PAT | Enable write combining on eligible firmware framebuffer pages | Also needs SSE, SSE2 and memory for page tables; otherwise keep default caching |
@@ -53,11 +57,18 @@ the active accelerator.
 | PCI INTx | UHCI input completions and staged VirtIO uploads wake the BSP | Polling for EHCI/xHCI, missing IRQ routing or direct DMA |
 
 The [kernel entropy collector](../kernel/core/entropy.c) combines complete
-CPU and VirtIO samples with SHA-256. Random generation and HTTPS fail
-if no source succeeds. Run `python3 tests/qemu/crypto_test.py build/ciel-test.iso`
+CPU and VirtIO samples with SHA-256. If neither succeeds, it tries TPM
+GetRandom. The BSP seeds and periodically reseeds a private HMAC_DRBG;
+it never initializes from the clock. Random generation and HTTPS fail
+when a required seed cannot be obtained. Run `python3 tests/qemu/crypto_test.py build/ciel-test.iso`
 to exercise the two CPU paths separately, short VirtIO reads, a stuck device
 and a machine without hardware entropy. TCG tests the virtual CPU interface,
-not the physical host generator.
+not the physical host generator. `ciel_crypto_features()` exposes the
+user-space crypto fast paths, not the algorithms negotiated for TLS.
+The kernel uses integer-only SHA-256 and DRBG code on every CPU.
+`python3 tests/qemu/tpm_test.py build/ciel-test.iso` uses `swtpm` with
+`-device tpm-tis` and checks key protection and TPM-only entropy. This
+does not establish compatibility with a particular physical TPM.
 
 Up to three idle CPUs can help decode and scale independent tile rows and
 render wallpaper stripes. The BSP retains filesystem, application and desktop

@@ -338,7 +338,7 @@ policy. `make run` passes the chosen ISO to `tools/run.sh`.
 |---|---|---|
 | `make` or `PROFILE=release` | `build` | `ciel.iso` |
 | `make PROFILE=debug` | `build/debug` | `ciel.iso`, `-Og`, external user symbols in `symbols/` |
-| `make PROFILE=minimal` | `build/minimal` | `ciel.iso`, BMP and WAV only |
+| `make PROFILE=minimal` | `build/minimal` | `ciel.iso`, BMP and WAV providers, static TLS 1.2 |
 | `make PROFILE=test` | `build/test` | `ciel-test.iso`, fixtures and probes |
 
 `E1000=builtin` adds a `builtin/` subdirectory. `make build/ciel-test.iso`

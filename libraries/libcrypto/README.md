@@ -1,10 +1,12 @@
 # Ciel libcrypto
 
-`libcrypto.a` is a Ciel static library, not OpenSSL's ABI. It packages
-the portable primitives from [BearSSL](../../third_party/bearssl/README.md)
+`libcrypto.so.1` and `libcrypto.a` implement Ciel's API, not OpenSSL's ABI.
+They package primitives from [BearSSL](../../third_party/bearssl/README.md)
 ([MIT license](../../third_party/bearssl/LICENSE.txt)) with a Ciel system
-seeder and [public helpers](include/ciel/crypto.h). The vendored sources
-are unchanged. The SDK builds the library without the TLS engine or roots.
+seeder and [public helpers](include/ciel/crypto.h). `-lcrypto` uses the
+shared library without the TLS engine or roots. `-static -lcrypto` also
+provides the raw BearSSL interfaces. Do not rely on `br_*` exports from
+the shared object. For CPU dispatch see [hardware](../../docs/hardware.md#cpu-and-platform).
 
 ```c
 #include <ciel/crypto.h>
@@ -34,7 +36,7 @@ error on failure. Check the result before consuming the output.
   rather than biased modulo reduction. A zero bound is invalid.
 - `ciel_sha256(data, n, digest)` and `ciel_hmac_sha256(key, key_bytes, data, n, tag)`
   write 32 bytes. An empty message is allowed; HMAC requires a nonempty key.
-  For incremental hashing use the BearSSL contexts in `<bearssl.h>`.
+  For incremental hashing use the static BearSSL contexts in `<bearssl.h>`.
 - `ciel_crypto_equal(a, b, n)` reads all `n` bytes of both buffers and returns
   one on equality, zero on mismatch. Use a fixed public length for tags.
 - `ciel_secret_clear(data, n)` overwrites the specified buffer using volatile
@@ -49,12 +51,57 @@ inputs. At least one full sample is required. A block of identical 32-bit
 words is rejected. This catches stuck devices, not arbitrary bad generators;
 the CPU and hypervisor must be trustworthy.
 
-Each random call starts a local BearSSL HMAC_DRBG with SHA-256 and a fresh
-seed, then clears the context. Prefer one buffer request to a loop of
-single-byte calls. TLS uses the same seed acquisition through BearSSL's
-`br_prng_seeder_system` callback. No time, PID or fixed seed fallback exists.
+When neither fast source provides a seed, a compatible TPM 2.0 FIFO
+can supply it. The BSP keeps a SHA-256 HMAC_DRBG in RAM, initialized on
+first use. It requires a fresh seed before exceeding 64 KiB per seed.
+No generator state is written to disk. There is no time, PID or fixed
+seed fallback. Do not clone a running VM and assume its generator state
+is independent: Ciel has no VM generation-ID notification yet.
 
-`libcrypto` retries `CIEL_AGAIN` with bounded sleeps (1 to 32 ms). It returns
+`<sys/random.h>` exposes `getrandom(buf, len, flags)` through libciel.
+Use flags 0 or `GRND_NONBLOCK`. The result is a byte count (up to 256)
+or a negative Ciel status, **not** Linux `errno`. `/dev/urandom` is
+a read-only stream, not a seekable file. Reads can be short (at most
+1024 bytes) and fail if the generator lacks a required seed.
+
+`ciel_random_bytes` handles small requests directly and larger ones with
+a temporary HMAC_DRBG seeded from the kernel. Both TLS clients use this
+kernel generator. The raw seed syscall remains available for diagnostics.
+
+Blocking `getrandom` retries `CIEL_AGAIN` with bounded sleeps (1 to 32 ms). It returns
 `CIEL_ERR_TIMEOUT` if still pending, `CIEL_ERR_UNSUPPORTED` if no source
 exists, or `CIEL_ERR_IO` if a device fails and no other source succeeds.
 Hashing and HMAC with a supplied key work independently of hardware entropy.
+
+## Derivation and records
+
+- `ciel_hkdf_sha256` implements RFC 5869 extract and expand, with optional
+  salt and context information. Request 1 through 8160 bytes. Use it for
+  high-entropy input, not directly for passwords.
+- `ciel_pbkdf2_sha256` implements RFC 8018 including multiple output blocks.
+  Use a unique random salt, a calibrated nonzero iteration count and a
+  nonempty output. Bound the cost of untrusted parameters before calling.
+  Both KDFs require output storage separate from their inputs.
+- `ciel_aead_seal` and `ciel_aead_open` operate in place with
+  `CIEL_AES_256_GCM` or `CIEL_CHACHA20_POLY1305`. Both use a 32-byte key,
+  unique 12-byte nonce per key, optional authenticated data and a separate
+  16-byte tag. The application owns nonce allocation and persistence.
+  Do not share the working buffer while opening. Only consume it on success;
+  authentication failure clears it and returns `CIEL_ERR_ACCESS`.
+
+## TPM key storage
+
+`ciel_tpm_seal(auth, key, &blob)` wraps a 32-byte key in an opaque
+`ciel_sealed_key_t`. Store that blob as ordinary bytes. To recover the key,
+call `ciel_tpm_unseal(auth, &blob, key)` with the same TPM and an independent
+32-byte random authorization kept separately. A password is not appropriate:
+the sealed object uses `noDA`, without TPM dictionary-attack counters.
+
+The driver recreates a transient P-256 storage parent under an owner hierarchy
+with empty owner authorization. It does not take ownership, write TPM NV,
+evict existing persistent objects or clear a device. Clearing the TPM or
+losing the authorization can make recovery impossible. This is not PCR-bound
+boot attestation or a non-exportable signing key. Password sessions assume a
+trusted TPM bus and hypervisor: parameters are **not encrypted in transit**.
+Do not use this interface against an observer of that bus. Unsupported
+hardware returns an error, never a software replacement for a protected key.
