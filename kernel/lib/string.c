@@ -6,9 +6,12 @@
  */
 
 #include <ciel/lib/string.h>
+#include <arch/memory.h>
 
 void *memcpy(void *dst, const void *src, size_t n)
 {
+    if (arch_bulk_copy(dst, src, n))
+        return dst;
     uint8_t       *d = dst;
     const uint8_t *s = src;
 
@@ -39,7 +42,7 @@ void *memmove(void *dst, const void *src, size_t n)
 
     if (d == s || n == 0)
         return dst;
-    if (d < s)
+    if (d < s || (uintptr_t)d - (uintptr_t)s >= n)
         return memcpy(dst, src, n);
 
     /* Overlapping and destination is above the source: copy backwards. */
@@ -52,6 +55,8 @@ void *memmove(void *dst, const void *src, size_t n)
 
 void *memset(void *dst, int c, size_t n)
 {
+    if (arch_bulk_set(dst, c, n))
+        return dst;
     uint8_t *d = dst;
     uint8_t  v = (uint8_t)c;
 

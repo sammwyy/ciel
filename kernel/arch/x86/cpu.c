@@ -2,6 +2,7 @@
 
 #include <arch/platform.h>
 #include <arch/io.h>
+#include <arch/memory.h>
 #include <ciel/lib/string.h>
 
 static inline void cpuid(uint32_t leaf, uint32_t *a, uint32_t *b, uint32_t *c,
@@ -58,6 +59,7 @@ enum {
 };
 
 static uint32_t features;
+bool arch_erms;
 
 /* Short BSP profiling intervals can include time with PIT interrupts masked. */
 uint32_t arch_cycle_sample(void)
@@ -108,6 +110,16 @@ static bool use_fxsave(void)
     return (features & (CPU_FXSR | CPU_SSE)) == (CPU_FXSR | CPU_SSE);
 }
 
+bool arch_pixel_simd(void)
+{
+    if (!use_fxsave() || !(features & CPU_SSE2))
+        return false;
+    /* A display ioctl can arrive with lazy FPU switching still armed. */
+    uint32_t cr0;
+    __asm__ volatile("mov %%cr0,%0" : "=r"(cr0));
+    return !(cr0 & (1u << 3));
+}
+
 bool arch_cpu_init(bool bootstrap)
 {
     uint32_t a, b, c, d;
@@ -116,6 +128,10 @@ bool arch_cpu_init(bool bootstrap)
     cpuid(0, &a, &b, &c, &d);
     if (a < 1)
         return false;
+    if (bootstrap && a >= 7) {
+        cpuid(7, &a, &b, &c, &d);
+        arch_erms = (b & (1u << 9)) != 0;
+    }
     cpuid(1, &a, &b, &c, &d);
     if ((d & (CPU_FPU | CPU_PSE)) != (CPU_FPU | CPU_PSE))
         return false;

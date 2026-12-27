@@ -51,8 +51,37 @@ static void check_str(const char *actual, const char *expected,
     }
 }
 
+static void test_pixels(void)
+{
+    if (!arch_pixel_simd())
+        return;
+    uint32_t row[96];
+    for (unsigned n = 64; n < 80; n++) {
+        for (unsigned i = 0; i < ARRAY_SIZE(row); i++)
+            row[i] = i;
+        arch_copy_pixels(row + 1, row + 3, n);
+        bool ok = row[0] == 0 && row[n + 1] == n + 1;
+        for (unsigned i = 1; i <= n; i++)
+            ok &= row[i] == i + 2;
+        check(ok, "unaligned overlapping SSE2 pixel copy");
+        arch_fill_pixels(row + 1, 0x123456, n);
+        ok = row[0] == 0 && row[n + 1] == n + 1;
+        for (unsigned i = 1; i <= n; i++)
+            ok &= row[i] == 0x123456;
+        check(ok, "clipped SSE2 fill");
+    }
+}
+
 static void test_heap(void)
 {
+    uint8_t sample[320];
+    for (unsigned i = 0; i < ARRAY_SIZE(sample); i++)
+        sample[i] = i;
+    memmove(sample + 1, sample + 9, 255);
+    bool intact = sample[0] == 0 && sample[256] == 0;
+    for (unsigned i = 1; i <= 255; i++)
+        intact &= sample[i] == (uint8_t)(i + 8);
+    check(intact, "forward unaligned bulk memory move");
     uint8_t *run = pmm_alloc_contig(4);
     check(run != NULL, "reserve a contiguous run");
     if (run) {
@@ -360,6 +389,7 @@ int selftest_run(unsigned cpus)
     klog("[test] ---- Ciel kernel self-test ----\n");
     uint64_t start = timer_ticks();
 
+    test_pixels();
     test_heap();
     test_threads();
     if (cpus > 1)

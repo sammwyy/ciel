@@ -8,6 +8,7 @@
  */
 
 #include <arch/platform.h>
+#include <arch/memory.h>
 #include <ciel/core/accounts.h>
 #include <ciel/core/async.h>
 #include <ciel/fs/block.h>
@@ -230,6 +231,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
     cpu_brand_string(cpu, sizeof(cpu));
     boot_step("Processor", "%s", cpu);
     boot_note("FPU: %s", arch_fpu_name());
+    klog("[cpu ] pixel rows: %s, memory: %s\n",
+         arch_pixel_simd() ? "SSE2" : "scalar", arch_erms ? "ERMS" : "scalar");
     boot_note("Paging: identity mapping");
     pause_ms(BOOT_STEP_DELAY_MS);
 

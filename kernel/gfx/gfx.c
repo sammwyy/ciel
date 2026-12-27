@@ -12,6 +12,7 @@
 #include <ciel/core/bus.h>
 #include <ciel/mm/memory.h>
 #include <arch/io.h>
+#include <arch/platform.h>
 #include <ciel/kernel.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/user_vm.h>
@@ -283,7 +284,7 @@ static void copy_row(volatile uint32_t *dst, const uint32_t *src, int width)
         dst[x] = src[x];
 }
 
-    /* Move only clean pixels. Mirror the device copy in ordinary RAM so later
+/* Move only clean pixels. Mirror the device copy in ordinary RAM so later
  * partial repaints and cursor restoration still see the canonical frame. */
 bool gfx_move_rect(rect_t src, int x, int y)
 {
@@ -294,6 +295,7 @@ bool gfx_move_rect(rect_t src, int x, int y)
         !(scanout ? scanout->copy(dst, src) : adapter->accel(dst, &src, 0)))
         return false;
     scanout_stats.copies++;
+    bool simd = src.w >= 64 && arch_pixel_simd();
     for (int i = 0; i < src.h; i++) {
         int row = y > src.y ? src.h - 1 - i : i;
         uint32_t *from = fb.back + (src.y + row) * fb.width + src.x;
@@ -310,6 +312,8 @@ bool gfx_move_rect(rect_t src, int x, int y)
                 j--;
                 to[j] = from[j];
             }
+        } else if (simd) {
+            arch_copy_pixels(to, from, src.w);
         } else {
             copy_row(to, from, src.w);
         }
@@ -387,6 +391,7 @@ void gfx_mark_all_dirty(void)
 static void upload(rect_t r)
 {
     volatile uint8_t *lfb = (volatile uint8_t *)fb.phys;
+    bool simd = r.w >= 64 && fb.bpp == 32 && arch_pixel_simd();
     for (int y = r.y; y < r.y + r.h; y++) {
         volatile uint8_t *row = lfb + (size_t)y * fb.pitch;
         const uint32_t *src = fb.back + (size_t)y * fb.width + r.x;
@@ -394,6 +399,8 @@ static void upload(rect_t r)
             volatile uint16_t *dst = (volatile uint16_t *)row + r.x;
             for (int x = 0; x < r.w; x++)
                 dst[x] = rgb565(src[x]);
+        } else if (simd) {
+            arch_copy_pixels((volatile uint32_t *)row + r.x, src, r.w);
         } else {
             copy_row((volatile uint32_t *)row + r.x, src, r.w);
         }
@@ -524,10 +531,14 @@ void gfx_fill_rect(int x, int y, int w, int h, color_t color)
     if (rect_empty(r))
         return;
 
+    bool simd = r.w >= 64 && arch_pixel_simd();
     for (int row = r.y; row < r.y + r.h; row++) {
         uint32_t *p = fb.back + (size_t)row * fb.width + r.x;
-        for (int col = 0; col < r.w; col++)
-            p[col] = color;
+        if (simd)
+            arch_fill_pixels(p, color, r.w);
+        else
+            for (int col = 0; col < r.w; col++)
+                p[col] = color;
     }
     gfx_mark_dirty(r.x, r.y, r.w, r.h);
 }
