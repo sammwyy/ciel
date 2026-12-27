@@ -201,6 +201,12 @@ $(SAMPLES):
 
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS) $(REGISTRY)
+ifneq ($(PROFILE),minimal)
+$(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
+	@mkdir -p $(@D)
+	cp $< $@
+LIVE_FILES += $(STAGE)/apps/media_player.app/assets/cover.jpg
+endif
 LIVE_FILES += $(NIC_MODULE) $(DRIVER_INDEX)
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)

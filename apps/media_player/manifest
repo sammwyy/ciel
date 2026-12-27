@@ -1,8 +1,8 @@
 [app]
 id=org.ciel.media_player
-name=Media Player
+name=Music Player
 version=1.0.0
-summary=Play audio
+summary=Browse music and play audio in library or mini mode
 
 [desktop]
 exec=main.elf

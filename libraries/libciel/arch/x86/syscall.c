@@ -235,6 +235,11 @@ int ciel_gui_blit(int handle, const uint32_t *pixels,
                    width, height);
 }
 
+int ciel_gui_resize(int handle, unsigned width, unsigned height)
+{
+    return invoke(CIEL_SYS_GUI_RESIZE, handle, width, height);
+}
+
 int ciel_gui_surface_size(int handle, ciel_gui_size_t *size)
 {
     return invoke(CIEL_SYS_GUI_SURFACE_SIZE, (unsigned)handle,

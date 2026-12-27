@@ -132,10 +132,23 @@ read-only. Page Up/Down moves through 4 KiB sections.
 
 ### Images and audio
 
-Run `view` or `play` in Terminal to open the bundled samples. Image Viewer
-supports BMP, PNG, JPEG and WebP. Media Player plays PCM16 WAV and Ogg
-Vorbis. Use **Space** to pause, **R** to restart and the timeline to seek
-in a WAV file. Ogg playback is forward-only.
+Run `view` to open the bundled picture. Image Viewer supports BMP, PNG,
+JPEG and WebP. **Music Player** plays PCM16 WAV and Ogg Vorbis.
+
+- `play` opens the library with the sample and tracks in your music folder.
+  `play music` opens a folder. Opening a file in Files or running
+  `play music/song.wav` starts in mini mode with its neighboring tracks.
+- **Ctrl+M** or the lower-right button switches layouts without restarting
+  playback. **Space** pauses or resumes, **R** restarts and **[** / **]**
+  change tracks. Click the timeline or use Left/Right to seek in WAV files.
+  Ogg playback is forward-only. **EQ** toggles bass boost.
+- In the library, select with a click, play with Enter or a double click,
+  search with **Ctrl+F** and add a file or folder with **Ctrl+O**. Artists,
+  Albums and Genres order the list by tag. Use Edit to mark favorites or
+  queue tracks. Remove never deletes the underlying file.
+- The session holds up to 64 tracks across 12 folders, without descending
+  into subfolders. Cover art comes from `cover.jpg`, `cover.png`, `cover.bmp`
+  or `cover.webp` in the track folder, within the system decoder's limits.
 
 ## Shell
 

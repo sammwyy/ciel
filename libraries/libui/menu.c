@@ -72,6 +72,11 @@ static void paint_menu(ciel_widget_view_t *v, ciel_canvas_t *c)
 
 int ciel_widget_menus(ciel_widget_view_t *v, const ciel_menu_t *menus, unsigned count)
 {
+    if (v && !menus && !count) {
+        v->menu = (ciel_menubar_t){.hot = -1, .open = -1, .item = -1};
+        v->dirty = true;
+        return ciel_gui_hover(v->handle, 0);
+    }
     if (!v || !menus || !count)
         return -1;
     unsigned height = 0;

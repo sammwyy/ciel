@@ -579,6 +579,15 @@ events in the top strip, including `(-1,-1)` on leave and `CIEL_GUI_BLUR`
 on focus loss or an outside press. Zero disables tracking.
 Fetch icons through `ciel_canvas_icon` so the kernel keeps the only atlas.
 
+`ciel_gui_resize(handle, width, height)` requests outer window dimensions,
+using the same bounds as `ciel_gui_open`. A successful resize retains the
+handle and timer and sends `CIEL_GUI_RESIZE`. Query the actual client size
+after workspace clipping. A refused allocation leaves the old window intact.
+Call outside surface updates. `ciel_widget_menus(&view, NULL, 0)` removes
+the menu bar for a compact layout. For a live status strip, set
+`view.dirty_footer` to the strip height before flushing instead of repainting
+the whole view.
+
 Shared libraries are declared in [libraries/libraries.mk](../libraries/libraries.mk).
 Declare the required shared object as a prerequisite of its executable
 in `sdk/programs.mk`, as Image Viewer does for `libimage.so.1`. The

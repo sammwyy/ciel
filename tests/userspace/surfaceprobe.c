@@ -36,6 +36,10 @@ int main(void)
     uint32_t pixel = 0x00335577;
     int ok = ciel_gui_surface_size(handle, &size) == 0 &&
              result == 0 && found_audio &&
+             ciel_gui_resize(handle + 1, 320, 200) < 0 &&
+             ciel_gui_resize(handle, 0xffffffffu, 200) < 0 &&
+             ciel_gui_resize(handle, 320, 200) == 0 &&
+             ciel_gui_surface_size(handle, &size) == 0 && size.width > 240 &&
              ciel_pci_info(0, NULL) < 0 &&
              ciel_gui_hover(handle + 1, 24) < 0 &&
              ciel_gui_hover(handle, CIEL_GUI_SURFACE_MAX_HEIGHT + 1) < 0 &&
@@ -59,6 +63,7 @@ int main(void)
              ciel_gui_surface_update(handle, 2) == -1 &&
              ciel_gui_surface_update(handle, 1) == -1 &&
              ciel_gui_surface_update(handle, 0) == 0 &&
+             ciel_gui_resize(handle, 400, 300) < 0 &&
              ciel_gui_surface_tile(handle, 0, 0, 1, 1,
                                    (const uint32_t *)0x00100000u) == -1 &&
              ciel_gui_surface_tile(handle, 32, 0, 1, 1, &pixel) == -1 &&

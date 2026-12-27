@@ -180,7 +180,7 @@ int ciel_widget_open(ciel_widget_view_t *view, const char *title,
         return -1;
     view->handle = -1;
     view->menu = (ciel_menubar_t){0};
-    view->dirty_header = 0;
+    view->dirty_header = view->dirty_footer = 0;
     unsigned configured_width = 0, configured_height = 0;
     for (unsigned attempt = 0; attempt < 3; attempt++) {
         int handle = ciel_gui_open(title, width, height);
@@ -283,7 +283,8 @@ int ciel_widget_flush(ciel_widget_view_t *view)
     unsigned height = minimum(size.height, CIEL_GUI_SURFACE_MAX_HEIGHT);
     if (!width || !height)
         return -1;
-    if (!view->dirty && !view->dirty_header && view->width == width && view->height == height)
+    if (!view->dirty && !view->dirty_header && !view->dirty_footer &&
+        view->width == width && view->height == height)
         return 0;
     if (ciel_gui_surface_update(view->handle, 0) < 0)
         return -1;
@@ -304,9 +305,12 @@ int ciel_widget_flush(ciel_widget_view_t *view)
     view->nodes[0].width = width;
     view->nodes[0].height = height;
     layout(view, 0, 0);
-    /* Hover changes need only the strip occupied by the bar and its popup. */
-    unsigned bottom = view->dirty || view->dirty_header > height ? height : view->dirty_header;
-    for (unsigned y = 0; y < bottom; y += CIEL_GUI_TILE_MAX_HEIGHT)
+    /* Menu hover and live status strips need not repaint the content. */
+    unsigned top = !view->dirty && !view->dirty_header && view->dirty_footer < height ?
+                   height - view->dirty_footer : 0;
+    unsigned bottom = view->dirty || view->dirty_footer || view->dirty_header > height ?
+                      height : view->dirty_header;
+    for (unsigned y = top; y < bottom; y += CIEL_GUI_TILE_MAX_HEIGHT)
         for (unsigned x = 0; x < width; x += CIEL_GUI_TILE_MAX_WIDTH) {
             unsigned tw = minimum(width - x, CIEL_GUI_TILE_MAX_WIDTH);
             unsigned th = minimum(bottom - y, CIEL_GUI_TILE_MAX_HEIGHT);
@@ -318,7 +322,7 @@ int ciel_widget_flush(ciel_widget_view_t *view)
     if (ciel_gui_surface_update(view->handle, 1) < 0)
         return -1;
     view->dirty = false;
-    view->dirty_header = 0;
+    view->dirty_header = view->dirty_footer = 0;
     return 0;
 }
 

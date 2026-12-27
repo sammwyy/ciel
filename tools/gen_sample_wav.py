@@ -13,7 +13,13 @@ for note in notes:
         level = 8000 if (index // max(1, rate // note // 2)) & 1 else -8000
         samples.extend(struct.pack("<h", level))
 
-riff = struct.pack("<4sI4s", b"RIFF", 36 + len(samples), b"WAVE")
+info = bytearray(b"INFO")
+for key, value in [(b"INAM", b"Do Re Mi"), (b"IART", b"Ciel"), (b"IPRD", b"System Sounds")]:
+    info.extend(struct.pack("<4sI", key, len(value) + 1) + value + b"\0")
+    if len(info) % 2:
+        info.append(0)
+tags = struct.pack("<4sI", b"LIST", len(info)) + info
+riff = struct.pack("<4sI4s", b"RIFF", 36 + len(samples) + len(tags), b"WAVE")
 fmt = struct.pack("<4sIHHIIHH", b"fmt ", 16, 1, 1, rate, rate * 2, 2, 16)
 data = struct.pack("<4sI", b"data", len(samples))
-Path(sys.argv[1]).write_bytes(riff + fmt + data + samples)
+Path(sys.argv[1]).write_bytes(riff + fmt + data + samples + tags)

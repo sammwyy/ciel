@@ -10,6 +10,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import wave
 
 # --- character -> QEMU qcode ----------------------------------------------
 BASE_KEYS = {
@@ -56,7 +57,7 @@ class Ciel:
         self.cpus = cpus
 
     # -- lifecycle ---------------------------------------------------------
-    def start(self, disks=(), *, virtio=None, extra=()):
+    def start(self, disks=(), *, virtio=None, extra=(), capture=None):
         cmd = [
             "qemu-system-i386",
             "-cdrom", self.iso,
@@ -64,7 +65,7 @@ class Ciel:
             "-smp", str(self.cpus),
             "-vga", self.vga,
             "-machine", "pc,pcspk-audiodev=ciel-audio",
-            "-audiodev", "driver=none,id=ciel-audio",
+            "-audiodev", f"wav,id=ciel-audio,path={capture}" if capture else "driver=none,id=ciel-audio",
             "-device", "AC97,audiodev=ciel-audio",
             "-display", "none",
             "-serial", "file:" + self.serial_path,
@@ -256,6 +257,62 @@ def main():
         vm.cleanup()
     if args.probes:
         documents(args.iso, args.mem)
+        audio_layouts(args.iso, args.mem)
+
+
+def audio_layouts(iso, mem):
+    vm = Ciel(iso, mem=mem, verbose=False)
+    output = os.path.join(vm.tmp, "player.wav")
+    try:
+        vm.start(capture=output)
+        assert vm.wait_for_serial("[mem ] desktop:")
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("[page] shell.elf")
+        # Keep both Terminal and Files open: compact mode must still have
+        # enough headroom for the larger surface and a running decoder.
+        vm.key("meta_l", "e")
+        assert vm.wait_for_serial("'File Explorer'")
+        vm.key("ctrl", "l")
+        vm.key("ctrl", "a")
+        vm.line("/apps/media_player.app/assets")
+        vm.key("end")
+        start = len(vm.serial())
+        vm.key("ret")
+        assert vm.wait_for_serial("opened stereo PCM", start=start), vm.serial()[start:]
+        match = re.search(r"opened window (\d+) 'Music Player' \((\d+)x(\d+)\)", vm.serial()[start:])
+        assert match, vm.serial()[start:]
+        window, mini_w, mini_h = match.groups()
+        time.sleep(.2)
+        for expand in (True, False):
+            pos = len(vm.serial())
+            vm.key("ctrl", "m")
+            marker = f"resized window {window} 'Music Player'"
+            assert vm.wait_for_serial(marker, start=pos, timeout=4), vm.serial()[start:]
+            size = re.search(rf"{marker} \((\d+)x(\d+)\)", vm.serial()[pos:])
+            assert size, vm.serial()[pos:]
+            if expand:
+                assert int(size[2]) > int(mini_h)
+            else:
+                assert size.groups() == (mini_w, mini_h)
+            time.sleep(.15)
+        time.sleep(2)  # Let the two-second scale drain to the capture device.
+        vm.key("esc")
+        assert vm.wait_for_serial(f"closed window {window} 'Music Player'", start=start)
+        assert vm.serial()[start:].count("opened stereo PCM") == 1
+        vm.stop()
+        with wave.open(output, "rb") as wav:
+            rate = wav.getframerate()
+            samples = memoryview(wav.readframes(wav.getnframes())).cast("h")[::wav.getnchannels()]
+            # The sample is a continuous square wave. Resampling can produce
+            # zero crossings but must not introduce silence at either resize.
+            active = [i for i, value in enumerate(samples) if abs(value) > 50]
+            assert len(active) > rate * 1.8, len(active)
+            assert max(b - a for a, b in zip(active, active[1:])) < rate // 100
+        print("Music Player mini/library round trip on one continuous PCM stream: OK")
+    finally:
+        if vm.proc and vm.proc.poll() is None:
+            vm.stop()
+        vm.cleanup()
 
 
 def documents(iso, mem):

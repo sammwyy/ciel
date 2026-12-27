@@ -105,6 +105,8 @@ int ciel_gui_timer(int handle, unsigned interval_ms);
 /* Track motion in the first `height` client rows; zero disables tracking. */
 int ciel_gui_hover(int handle, unsigned height);
 int ciel_gui_surface_size(int handle, ciel_gui_size_t *size);
+/* Outer dimensions as in ciel_gui_open. The existing handle stays live. */
+int ciel_gui_resize(int handle, unsigned width, unsigned height);
 int ciel_gui_surface_config(int handle, unsigned width, unsigned height);
 int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
                            unsigned width, unsigned height,

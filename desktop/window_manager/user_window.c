@@ -9,7 +9,7 @@
 #include <ciel/user_window.h>
 
 #define GUI_QUEUE 64
-#define SURFACE_RESERVE (2u * 1024u * 1024u)
+#define SURFACE_RESERVE_PER_COPY (1024u * 1024u)
 
 typedef struct {
     uint32_t pid;
@@ -469,13 +469,22 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
         heap_get_stats(&heap);
         uint64_t available = pmm_free_bytes() + heap.heap_free;
         unsigned copies = memory_policy()->cache_windows ? 2 : 1;
-        if (available < copies * (uint64_t)(bytes - old_bytes) + SURFACE_RESERVE) {
+        if (available < copies * ((uint64_t)(bytes - old_bytes) + SURFACE_RESERVE_PER_COPY)) {
             klog("[gui ] pid %u surface %ux%u refused: %u KiB available\n",
                  pid, width, height, (uint32_t)(available / 1024));
             return -1;
         }
     }
-    uint32_t *replacement = krealloc(client->surface, bytes);
+    /* krealloc retains the whole block on shrink. Return large surfaces
+     * when switching to a compact layout; a resize repaints every tile. */
+    uint32_t *replacement = NULL;
+    if (bytes <= old_bytes / 2) {
+        replacement = kmalloc(bytes);
+        if (replacement)
+            kfree(client->surface);
+    }
+    if (!replacement)
+        replacement = krealloc(client->surface, bytes);
     if (!replacement)
         return -1;
     memset(replacement, 0, bytes);
@@ -484,6 +493,31 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
     client->surface_height = height;
     if (!client->surface_updating)
         wm_invalidate(client->window);
+    return 0;
+}
+
+int desktop_user_window_resize(uint32_t pid, int handle, unsigned width, unsigned height)
+{
+    gui_client_t *client = client_for(pid);
+    if (handle != 1 || !client || !client->window || client->surface_updating ||
+        width < WINDOW_MIN_W || width > 800 || height < WINDOW_MIN_H || height > 600)
+        return -1;
+    window_t *win = client->window;
+    rect_t old = win->frame, space = wm_workspace();
+    int w = MIN((int)width, space.w), h = MIN((int)height, space.h);
+    win->frame = rect_make(CLAMP(old.x, 0, space.w - w), CLAMP(old.y, 0, space.h - h), w, h);
+    rect_t area = wm_client_rect(win);
+    /* Do not publish a new frame unless its backing store also fits. */
+    if (client->surface && desktop_user_window_surface_config(pid, handle, area.w, area.h)) {
+        win->frame = old;
+        return -1;
+    }
+    win->maximized = false;
+    win->restore_frame = win->frame;
+    wm_expose_rect(old);
+    wm_invalidate(win);
+    user_resize(win, area);
+    klog("[wm  ] resized window %d '%s' (%dx%d)\n", win->id, win->title, w, h);
     return 0;
 }
 

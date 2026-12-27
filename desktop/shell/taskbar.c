@@ -15,7 +15,7 @@ typedef struct {
 static const quick_item_t quick_items[QUICK_COUNT] = {
     { "file_manager", "folder",   "Files" },
     { "terminal",     "terminal", "Terminal" },
-    { "media_player", "music",    "Media Player" },
+    { "media_player", "music",    "Music Player" },
 };
 
 /* Taskbar */

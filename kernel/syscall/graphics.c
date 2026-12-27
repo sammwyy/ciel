@@ -153,6 +153,12 @@ void sys_gui_theme(regs_t *frame)
     frame->eax = copy_to_user(frame->ebx, &theme, bytes) ? 0 : -1;
 }
 
+void sys_gui_resize(regs_t *frame)
+{
+    frame->eax = desktop_user_window_resize(process_current_pid(), frame->ebx,
+                                             frame->ecx, frame->edx);
+}
+
 void sys_gui_hover(regs_t *frame)
 {
     frame->eax = desktop_user_window_hover(process_current_pid(), frame->ebx, frame->ecx);

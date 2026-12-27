@@ -66,7 +66,7 @@ struct ciel_widget_view {
     unsigned count;
     int focused;
     bool dirty;
-    unsigned dirty_header;
+    unsigned dirty_header, dirty_footer;
     ciel_menubar_t menu;
     ciel_gui_theme_t theme;
     ciel_widget_t nodes[CIEL_WIDGET_LIMIT];
@@ -79,7 +79,8 @@ struct ciel_widget_view {
 
 bool ciel_widget_roomy(void);
 /* The caller retains the menu descriptors. Pass events through
- * ciel_widget_event; selected actions are delivered to view->on_action. */
+ * ciel_widget_event; selected actions are delivered to view->on_action.
+ * Pass NULL, 0 to remove the bar and stop tracking hover. */
 int ciel_widget_menus(ciel_widget_view_t *view, const ciel_menu_t *menus, unsigned count);
 int ciel_widget_open(ciel_widget_view_t *view, const char *title,
                       unsigned width, unsigned height);

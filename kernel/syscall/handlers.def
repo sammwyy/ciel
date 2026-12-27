@@ -76,6 +76,7 @@ SYSCALL(CLIPBOARD_GET, sys_clipboard_get)
 /* graphics */
 SYSCALL(GUI_OPEN, sys_gui_open)
 SYSCALL(GUI_HOVER, sys_gui_hover)
+SYSCALL(GUI_RESIZE, sys_gui_resize)
 SYSCALL(GUI_CELLS, sys_gui_cells)
 SYSCALL(GUI_PRESENT, sys_gui_present)
 SYSCALL(GUI_EVENT, sys_gui_event)
