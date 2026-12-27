@@ -233,14 +233,16 @@ static int parse(app_entry_t *app, fs_node_t *dir, const char *base)
         return 0;
     if (((seen & FILES) && (!app->exec || (!app->extensions && !app->mime))) ||
         ((seen & REQUIRES) && !arch && !system) ||
-        (single && strcmp(single, "true") && strcmp(single, "false")))
+        (single && strcmp(single, "true") && strcmp(single, "false") &&
+         (strcmp(single, "argument") || (seen & FILES))))
         return 0;
     if (seen & DESKTOP) {
         int valid = app->exec ? member(dir, bundle, app->exec, true) : 0;
         if (valid != 1)
             return valid;
     }
-    app->single_instance = single && !strcmp(single, "true");
+    app->instance_by_argument = single && !strcmp(single, "argument");
+    app->single_instance = app->instance_by_argument || (single && !strcmp(single, "true"));
     if (system) {
         unsigned need[3] = {0}, have[3] = {0};
         if (!version(system, need) || !version(CIEL_VERSION, have))

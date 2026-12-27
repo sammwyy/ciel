@@ -93,8 +93,8 @@ exclude the whole bundle.
   `category` defaults to Programs; `shortcut=1` requests a desktop icon.
   Use `system:<name>` from [the atlas](../desktop/icons.h) or a relative
   path to a square, uncompressed, bottom-up 24/32-bit BMP up to 64x64.
-  `roles` lists actions, not defaults. `single_instance` is `true` or
-  `false` (default). Neither key belongs on a CLI-only bundle.
+  `roles` lists actions, not defaults. `single_instance` is `true`,
+  `argument` or `false` (default). Neither key belongs on a CLI-only bundle.
 - `[files]` requires a desktop entry and at least one of `extensions` or
   `mime`. The lists are independent. Use commas without whitespace, no
   duplicates, empty items or wildcards. Each key is at most 63 bytes.
@@ -212,6 +212,16 @@ negative error. Only wait for a positive PID. The entry's `single_instance`
 policy applies even to an executable path targeting that entry, not to
 different helper binaries. Settings, Task Manager, About and System
 Information opt in. Terminal and Text Editor allow multiple processes.
+
+`single_instance=argument` gives the main window and each named tool
+their own process. The optional argument is a literal, case-sensitive,
+nonempty key shorter than 64 bytes, not a path or a document. This mode
+cannot be combined with `[files]`. For instance,
+`ciel_app_launch("org.ciel.control_panel", "display")` opens or refocuses
+Display without opening Settings. The same key works with `settings display`.
+After opening its window, a tool can pass a system icon name to
+`CIEL_IOCTL_WINDOW_DIALOG` to place its window beside another visible
+window of the same app, or in the center of the workspace if opened alone.
 
 With `single_instance=true`, declaring `[files]` commits the application
 to handling `CIEL_GUI_ACTIVATE`. The first document arrives via `argv`;

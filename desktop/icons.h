@@ -7,7 +7,7 @@
  * one byte per pixel, top row first. */
 extern const struct {
     uint32_t palette[256];
-    uint8_t pixels[512][256];
+    uint8_t pixels[608][256];
 } icon_atlas;
 
 typedef struct {
@@ -17,6 +17,16 @@ typedef struct {
 
 /* Keep variants of a name together, smallest first. */
 static const custom_icon_t custom_icons[] = {
+    { "accounts", 144, 560, 48 },
+    { "connections", 96, 560, 48 },
+    { "datetime", 192, 560, 48 },
+    { "defaults", 96, 512, 48 },
+    { "disk", 48, 560, 48 },
+    { "keys", 0, 560, 48 },
+    { "monitor", 0, 512, 48 },
+    { "mouse", 192, 512, 48 },
+    { "palette", 48, 512, 48 },
+    { "sounds", 144, 512, 48 },
     { "app", 224, 416, 16 },
     { "app", 144, 144, 32 },
     { "audio_file", 240, 416, 16 },

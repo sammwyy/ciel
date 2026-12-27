@@ -222,6 +222,7 @@ bool desktop_activate(uint32_t pid)
         return false;
     client->window->desktop_hidden = false;
     wm_focus(client->window);
+    klog("[wm  ] activated window %d '%s'\n", client->window->id, client->window->title);
     return true;
 }
 
@@ -251,10 +252,43 @@ int desktop_user_window_open(uint32_t pid, const char *title, int width, int hei
     client->window = window;
     window->priv = client;
     const app_entry_t *app = catalog_find(process_app_id(pid));
+    /* Leave the desktop shortcuts accessible beside a tool launcher.
+     * Individual dialogs request their own placement after opening. */
+    if (app && app->instance_by_argument && !window->below && gfx_width() >= 960) {
+        window->frame.x = MIN(gfx_width() / 10, gfx_width() - window->frame.w);
+        window->frame.y = MIN(gfx_height() / 10, wm_workspace().h - window->frame.h);
+    }
     strlcpy(client->icon, app ? app->icon_name : "app", sizeof(client->icon));
     window->icon_name = client->icon;
     wm_invalidate(window);
     return 1;
+}
+
+int desktop_user_window_dialog(uint32_t pid, const char *icon)
+{
+    gui_client_t *client = client_for(pid);
+    const char *id = process_app_id(pid);
+    uint32_t sample;
+    if (!client || !client->window || !id || !*id || *icon == '@' ||
+        !icon_render(icon, 1, &sample))
+        return -1;
+    strlcpy(client->icon, icon, sizeof(client->icon));
+    rect_t *r = &client->window->frame;
+    rect_t space = wm_workspace();
+    r->x = (space.w - r->w) / 2;
+    r->y = (space.h - r->h) / 2;
+    for (window_t *w = wm_bottom(); w; w = w->above) {
+        if (w == client->window || w->minimized)
+            continue;
+        const char *owner = process_app_id(desktop_user_window_pid(w));
+        if (owner && !strcmp(id, owner)) {
+            r->x = CLAMP(w->frame.x + w->frame.w - 12, 0, space.w - r->w);
+            r->y = CLAMP(w->frame.y + w->frame.h - r->h, 0, space.h - r->h);
+            break;
+        }
+    }
+    wm_invalidate_all();
+    return 0;
 }
 
 int desktop_user_window_present(uint32_t pid, int handle, const char *cells,

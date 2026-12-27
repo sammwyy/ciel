@@ -6,6 +6,6 @@
 icon_atlas:
     .incbin "resources/icons/atlas.bin"
 .size icon_atlas, . - icon_atlas
-.if (. - icon_atlas) != (256 * 4 + 512 * 256)
+.if (. - icon_atlas) != (256 * 4 + 608 * 256)
     .error "Invalid icon atlas size"
 .endif

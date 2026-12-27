@@ -324,8 +324,11 @@ can still stall this loop.
   validated before any bytes cross the ABI.
   File copy/move syscalls use the same VFS protection as the text shell;
   recursive copy is bounded to 16 levels and streams in 1 KiB chunks.
-  Control Panel uses fixed-size settings requests for network status/manual
-  IPv4, audio volume/mute, wallpaper and supported display modes. Values
+  Settings runs one copy of the same ELF per named tool. The launcher,
+  shell and desktop menus use the same argument keys. A launch without
+  a key focuses the grid; reopening a key focuses its existing dialog.
+  Fixed-size settings requests cover network status/manual IPv4, mouse
+  speed, audio volume/mute, wallpaper and supported display modes. Values
   and user buffers are validated, but there is no per-app authorization for
   changing global settings yet. Its network diagnostics and DHCP request
   are currently synchronous and bounded; moving those operations to an

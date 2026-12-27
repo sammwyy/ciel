@@ -76,5 +76,7 @@ bool mouse_poll(mouse_event_t *out);
 void mouse_get_position(int *x, int *y);
 uint8_t mouse_buttons(void);
 void mouse_set_bounds(int width, int height);
+unsigned mouse_speed(void);
+void mouse_set_speed(unsigned speed);
 
 #endif /* CIEL_INPUT_H */

@@ -125,10 +125,11 @@ def main():
             log = vm.run_program("displayprobe")
             assert "applied 640x480x32" in log, log
             assert ("applied 640x480x16" in log) == (vga == "std"), log
-            vm.line("run /apps/control_panel.app/main.elf")
-            assert vm.wait_for_serial("'Control Panel'"), vm.serial()
+            vm.line("settings")
+            assert vm.wait_for_serial("'Settings'"), vm.serial()
             start = len(vm.serial())
             vm.key("ctrl", "r")
+            assert vm.wait_for_serial("'Display'", start=start), vm.serial()
             for key in ("ret", "end", "ret", "tab"):
                 vm.key(key)
             if vga == "std":
@@ -136,12 +137,24 @@ def main():
                 vm.key("end")
                 vm.key("ret")
                 vm.key("tab")
+            # Switching focus must not lose the original pending selection.
+            vm.key("meta_l", "i")
+            assert vm.wait_for_serial("activated window 2 'Settings'", start=start), vm.serial()
+            vm.key("ctrl", "r")
+            assert vm.wait_for_serial("activated window 3 'Display'", start=start), vm.serial()
             assert "applied" not in vm.serial()[start:]
             vm.key("ret")
             bpp = 16 if vga == "std" else 32
             assert vm.wait_for_serial(f"[gfx ] applied 640x480x{bpp}", start=start), vm.serial()
             vm.key("esc")
-            assert vm.wait_for_serial("closed window 2 'Control Panel'", start=start), vm.serial()
+            assert vm.wait_for_serial("closed window 3 'Display'", start=start), vm.serial()
+            assert vm.serial()[start:].count("opened window") == 1, vm.serial()
+            vm.key("esc")
+            assert vm.wait_for_serial("closed window 2 'Settings'", start=start), vm.serial()
+            vm.line("settings network")
+            assert vm.wait_for_serial("opened window 4 'Network'", start=start), vm.serial()
+            vm.key("esc")
+            assert vm.wait_for_serial("closed window 4 'Network'", start=start), vm.serial()
             vm.run_program("cat", args="/system/live.id")
         finally:
             vm.stop()

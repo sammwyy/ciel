@@ -26,6 +26,8 @@ static int     packet_index;
 static int     packet_size = 3;
 static bool    has_wheel;
 static int     cursor_x, cursor_y;
+static unsigned speed = 2;
+static int remainder_x, remainder_y;
 static int     bound_w = 1024, bound_h = 768;
 static uint8_t buttons;
 static uint8_t ps2_buttons, usb_buttons;
@@ -140,11 +142,26 @@ void mouse_hid_report(int dx, int dy, int wheel, uint8_t state)
     irq_restore(saved);
 }
 
+unsigned mouse_speed(void) { return speed; }
+
+void mouse_set_speed(unsigned value)
+{
+    bool saved = irq_save();
+    speed = CLAMP(value, 1u, 4u);
+    remainder_x = remainder_y = 0;
+    irq_restore(saved);
+}
+
 static void motion(int dx, int dy, int wheel)
 {
     int old_x = cursor_x, old_y = cursor_y;
-    cursor_x += dx;
-    cursor_y += dy;
+    /* Retain subpixel motion at half speed for precise positioning. */
+    remainder_x += dx * (int)speed;
+    remainder_y += dy * (int)speed;
+    cursor_x += remainder_x / 2;
+    cursor_y += remainder_y / 2;
+    remainder_x %= 2;
+    remainder_y %= 2;
     cursor_x = CLAMP(cursor_x, 0, bound_w - 1);
     cursor_y = CLAMP(cursor_y, 0, bound_h - 1);
 

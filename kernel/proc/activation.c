@@ -65,7 +65,12 @@ static int start(fs_node_t *file, const char *cwd, int argc, const char *const a
         return app->compatibility;
     bool graphical = app && app->single_instance && catalog_desktop(app) == file;
     if (graphical) {
-        if (argc > 1 && (argc != 2 || (!app->extensions && !app->mime)))
+        const char *key = NULL;
+        if (app->instance_by_argument && argc > 1) {
+            if (argc != 2 || !argv[1] || !*argv[1] || strlen(argv[1]) >= FS_NAME_MAX)
+                return CIEL_APP_REFUSED;
+            key = argv[1];
+        } else if (argc > 1 && (argc != 2 || (!app->extensions && !app->mime)))
             return CIEL_APP_REFUSED;
         fs_node_t *bundle;
         if (fs_resolve(fs_root(), app->bundle, &bundle))
@@ -75,8 +80,9 @@ static int start(fs_node_t *file, const char *cwd, int argc, const char *const a
         for (unsigned i = 0; i < PROCESS_MAX; i++) {
             process_t *p = &proc_table[i];
             if (p->state != PROCESS_UNUSED && p->state != PROCESS_EXITED &&
-                p->graphical_entry && p->bundle == bundle && !strcmp(p->app_id, app->id))
-                return reactivate(p, app, cwd, argc, argv);
+                p->graphical_entry && p->bundle == bundle && !strcmp(p->app_id, app->id) &&
+                !strcmp(p->instance_key ? p->instance_key : "", key ? key : ""))
+                return reactivate(p, app, cwd, key ? 1 : argc, argv);
         }
     }
     fs_hold(file);

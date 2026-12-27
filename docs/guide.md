@@ -35,10 +35,23 @@ bind to all interfaces by default. Plain VNC does not require a password.
 
 ## Desktop
 
-Open **Settings > Display > Resolution** or press **Ctrl+R** in Settings.
+**Win+I** opens Settings. Click an icon or use the arrow keys and Enter.
+Each section opens independently. Opening it again focuses the existing
+window; closing Settings leaves the other windows open. Right-click the
+desktop for **Display settings** and **Appearance**. The tray menu offers
+**Sound settings** and **Network settings**.
+
+In Terminal, run `settings` by itself or with a section name:
+`display`, `appearance`, `defaults`, `sounds`, `mouse`, `keyboard`,
+`hardware`, `drives`, `network`, `users`, `datetime`, or `about`.
+For example, `settings network` opens just the Network window.
+
+Open **Settings > Display > Screen** or press **Ctrl+R** in Settings.
 The **Current** line shows the active mode. Choose a resolution, then a
-color depth where available. Only **Apply** changes the display. **Reset**
-discards pending choices. Use the arrow keys and Enter to choose, Tab to
+color depth where available. **Apply** commits changes and keeps the
+dialog open. **OK** applies and closes. **Cancel** discards pending changes
+and closes; **Reset** restores the current screen selection without closing.
+Use the arrow keys and Enter to choose, Tab to
 move between controls, and Esc to close an open list. A read-only value
 means the driver has no alternative for that setting. **Automatic** refresh
 means the adapter controls the timing. Rebooting selects a mode again.

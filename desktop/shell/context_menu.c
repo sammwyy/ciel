@@ -8,6 +8,7 @@
 typedef enum {
     ACT_NONE,
     ACT_LAUNCH,        /* arg: application ID */
+    ACT_SETTINGS,      /* arg: section name */
     ACT_ROLE,
     ACT_SHOW_DESKTOP,
     ACT_WIN_RESTORE,
@@ -98,6 +99,9 @@ void shell_open_desktop_menu(int x, int y)
     popup_add("Terminal", "terminal", ACT_ROLE, "terminal");
     popup_add("Files", "folder", ACT_ROLE, "file_manager");
     popup_add(NULL, NULL, ACT_NONE, NULL);
+    popup_add("Display settings", "display", ACT_SETTINGS, "display");
+    popup_add("Appearance", "wallpaper", ACT_SETTINGS, "appearance");
+    popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
     popup_add("Settings", "settings", ACT_LAUNCH, APP_SETTINGS);
     popup_add(NULL, NULL, ACT_NONE, NULL);
@@ -139,6 +143,8 @@ void shell_open_tray_menu(int x, int y)
     popup_add(audio_is_muted() ? "Unmute sound" : "Mute sound",
               audio_is_muted() ? "volume" : "volume_mute", ACT_TOGGLE_MUTE,
               NULL);
+    popup_add("Sound settings", "volume", ACT_SETTINGS, "sounds");
+    popup_add("Network settings", "network", ACT_SETTINGS, "network");
     popup_add("Settings", "settings", ACT_LAUNCH, APP_SETTINGS);
     popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
     popup_show_menu(x, y);
@@ -172,6 +178,9 @@ static void run_action(action_t action, const char *arg, window_t *win)
     switch (action) {
     case ACT_LAUNCH:
         shell_launch_id(arg);
+        break;
+    case ACT_SETTINGS:
+        shell_launch_settings(arg);
         break;
     case ACT_ROLE:
         shell_launch_role(arg);

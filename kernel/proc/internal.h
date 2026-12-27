@@ -55,7 +55,7 @@ typedef struct {
     char executable[FS_NAME_MAX], app_id[FS_NAME_MAX];
     fs_node_t *bundle;
     bool graphical_entry, activation_notified;
-    char *activation;
+    char *activation, *instance_key;
     char *cwd;
 } process_t;
 

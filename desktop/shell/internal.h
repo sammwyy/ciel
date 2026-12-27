@@ -65,6 +65,7 @@ bool shell_menu_mouse(const mouse_event_t *ev);
 bool shell_menu_key(const key_event_t *ev);
 bool shell_menu_visible(void);
 void shell_launch_id(const char *id);
+void shell_launch_settings(const char *section);
 void shell_launch_role(const char *role);
 void shell_launch_program(const app_entry_t *app);
 void shell_draw_notification(void);

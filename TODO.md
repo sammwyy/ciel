@@ -616,6 +616,9 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 - [ ] Share a paged file picker and open/save dialogs across `libui` apps.
 - [ ] Expose notifications and support multiple windows per process.
+      Resolve handles by PID and window, route events, waits, surfaces
+      and timers per handle, and let dialogs close independently while
+      preserving existing one-window clients.
 - [ ] Share typed clipboard offers and drag-and-drop across applications.
 - [ ] Add proportional fonts, scaling and live theme changes.
 - [ ] `desktop/` builds to a standalone system binary.

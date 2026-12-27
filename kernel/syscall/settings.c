@@ -5,6 +5,7 @@
 #include <ciel/mm/memory_policy.h>
 #include <ciel/mm/memory.h>
 #include <ciel/window_manager.h>
+#include <ciel/user_window.h>
 #include <uapi/ciel/settings.h>
 
 void sys_ioctl(regs_t *frame)
@@ -14,6 +15,22 @@ void sys_ioctl(regs_t *frame)
         return;
     }
     switch (frame->ecx) {
+    case CIEL_IOCTL_WINDOW_DIALOG: {
+        char icon[CIEL_ICON_KEY_MAX];
+        if (!copy_string(frame->edx, icon, sizeof(icon)))
+            break;
+        frame->eax = desktop_user_window_dialog(process_current_pid(), icon);
+        return;
+    }
+    case CIEL_IOCTL_MOUSE_SPEED_GET:
+        frame->eax = mouse_speed();
+        return;
+    case CIEL_IOCTL_MOUSE_SPEED_SET:
+        if (frame->edx < 1 || frame->edx > 4)
+            break;
+        mouse_set_speed(frame->edx);
+        frame->eax = 0;
+        return;
     case CIEL_IOCTL_KBD_GET_LAYOUT:
         frame->eax = keyboard_get_layout();
         return;

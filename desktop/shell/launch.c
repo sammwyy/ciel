@@ -22,6 +22,11 @@ void shell_launch_id(const char *id)
     launch_result(result);
 }
 
+void shell_launch_settings(const char *section)
+{
+    launch_result(process_launch(APP_SETTINGS, "/", section));
+}
+
 void shell_launch_role(const char *role)
 {
     launch_result(process_open("/", CIEL_ROLE, role, NULL, NULL));

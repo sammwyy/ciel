@@ -2,15 +2,22 @@
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 #include "display.h"
+#include "panel.h"
 
 static ciel_widget_view_t ui;
-static int category, page = -1, keyboard_layout;
+static enum section current;
+static const char *heading, *symbol;
+static int value, saved;
+static ciel_audio_settings_t original_audio;
+static ciel_system_info_t system_info;
+static ciel_user_t user;
+static unsigned user_index;
+static bool more_users;
+static int page, active_field = -1;
 static ciel_net_settings_t network;
 static ciel_audio_settings_t audio;
-static int wallpaper, active_field = -1;
 static bool field_select_all;
 static char fields[4][16], message[96];
-enum { DEFAULTS = 4 };
 static const struct { const char *role, *label; } roles[] = {
     { "text_editor", "Text" }, { "image_viewer", "Images" },
     { "media_player", "Audio" }, { "terminal", "Terminal" },
@@ -69,53 +76,6 @@ static void status(const char *text)
 {
     ciel_strlcpy(message, text, sizeof(message));
     ui.dirty = true;
-}
-
-typedef struct {
-    const char *name, *summary, *icon;
-} panel_page_t;
-
-static const panel_page_t network_pages[] = {
-    { "Status", "Current address and adapter state", "network" },
-    { "IP Configuration", "DHCP or a manual address", "settings" },
-    { "Connectivity", "DNS resolution and ping", "search" },
-};
-static const panel_page_t display[] = {
-    { "Resolution", "Resolution, color depth and refresh rate", "display" },
-    { "Appearance", "Desktop colours and wallpaper", "wallpaper" },
-};
-static const panel_page_t sound[] = {
-    { "Output", "Audio device and playback settings", "volume" },
-};
-static const panel_page_t keyboard[] = {
-    { "Layout", "Keyboard language and keymap", "keyboard" },
-};
-static const struct {
-    const char *name, *summary, *icon;
-    const panel_page_t *pages;
-    unsigned count;
-} categories[] = {
-    { "Network", "Connections, IP and diagnostics", "network", network_pages, 3 },
-    { "Display", "Resolution and desktop presentation", "display", display, 2 },
-    { "Sound", "Audio output and volume", "volume", sound, 1 },
-    { "Keyboard", "Layout and input behaviour", "keyboard", keyboard, 1 },
-    { "Defaults", "Choose an app or reset your choice", "app", NULL, 0 },
-};
-
-static int sidebar_width(void)
-{
-    return ui.width >= 620 ? 210 : 140;
-}
-
-static int category_step(void) { return ui.height < 380 ? 24 : 32; }
-static int page_step(void) { return ui.height < 380 ? 18 : 24; }
-
-static int category_y(unsigned index)
-{
-    int y = ui.height < 380 ? 32 : 40;
-    for (unsigned i = 0; i < index; i++)
-        y += category_step() + (int)categories[i].count * page_step();
-    return y;
 }
 
 static void value_row(ciel_canvas_t *canvas, int x, int y, int width,
@@ -216,92 +176,10 @@ static void defaults_click(int x, int y, int w)
     }
 }
 
-static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
-                  void *context)
+static void paint_network(ciel_canvas_t *canvas, int x, int content, int h)
 {
-    (void)context;
-    const ciel_gui_theme_t *theme = &view->theme;
-    int w = (int)view->width, h = (int)view->height;
-    int sidebar = sidebar_width(), content = w - sidebar;
-    ciel_canvas_fill(canvas, 0, 0, w, h, theme->background);
-    ciel_canvas_fill(canvas, 0, 0, sidebar, h, 0xe1e0e7u);
-    ciel_canvas_fill(canvas, sidebar, 0, 1, h, theme->border);
-    ciel_canvas_text(canvas, 16, 10, sidebar - 28,
-                      "Control Panel", theme->foreground);
-
-    for (unsigned i = 0; i < sizeof(categories) / sizeof(categories[0]); i++) {
-        int y = category_y(i);
-        if (y + category_step() > h)
-            break;
-        if ((int)i == category)
-            ciel_canvas_fill(canvas, 8, y, sidebar - 16, category_step(),
-                              theme->selection);
-        ciel_canvas_icon(canvas, categories[i].icon, 16, y + 5, 18);
-        ciel_canvas_text(canvas, 42, y + 6, sidebar - 50,
-                          categories[i].name,
-                          (int)i == category ? 0xffffffu :
-                                               theme->foreground);
-        for (unsigned j = 0; j < categories[i].count; j++) {
-            int sy = y + category_step() + (int)j * page_step();
-            if (sy + page_step() - 2 > h)
-                break;
-            if ((int)i == category && (int)j == page)
-                ciel_canvas_fill(canvas, 24, sy, sidebar - 32,
-                                  page_step() - 2,
-                                  theme->accent);
-            ciel_canvas_icon(canvas, categories[i].pages[j].icon,
-                              28, sy + 3, 16);
-            ciel_canvas_text(canvas, 49, sy + 3, sidebar - 54,
-                              categories[i].pages[j].name,
-                              (int)i == category && (int)j == page ?
-                              0xffffffu : theme->muted);
-        }
-    }
-
-    const char *title = page < 0 ? categories[category].name :
-                        categories[category].pages[page].name;
-    const char *summary = page < 0 ? categories[category].summary :
-                          categories[category].pages[page].summary;
-    int x = sidebar + 22;
-    ciel_canvas_text(canvas, x, 16, content - 44, title, theme->foreground);
-    ciel_canvas_text(canvas, x, 36, content - 44, summary, theme->muted);
-    ciel_canvas_fill(canvas, sidebar + 18, 54, content - 36, 1,
-                      theme->border);
-    if (category == DEFAULTS) {
-        paint_defaults(canvas, x, content - 44);
-    } else if (page < 0) {
-        unsigned cards = categories[category].count;
-        int cols = content >= 500 ? 2 : 1;
-        int cw = cols == 2 ? (content - 62) / 2 : content - 48;
-        int ch = content >= 500 ? 76 : 65;
-        for (unsigned i = 0; i < cards; i++) {
-            int cx = sidebar + 24 + (i % cols) * (cw + 14);
-            int cy = 76 + (i / cols) * (ch + 12);
-            if (cy + ch > h)
-                break;
-            ciel_canvas_fill(canvas, cx, cy, cw, ch, theme->panel_light);
-            ciel_canvas_frame(canvas, cx, cy, cw, ch, theme->border);
-            ciel_canvas_icon(canvas, categories[category].pages[i].icon,
-                              cx + 14, cy + 16, 32);
-            ciel_canvas_text(canvas, cx + 56, cy + 14, cw - 62,
-                              categories[category].pages[i].name,
-                              theme->foreground);
-            ciel_canvas_text(canvas, cx + 56, cy + 34, cw - 62,
-                              categories[category].pages[i].summary,
-                              theme->muted);
-        }
-    } else if (category == 3) {
-        ciel_canvas_icon(canvas, "keyboard", x, 78, 32);
-        ciel_canvas_text(canvas, x + 44, 83, content - 72,
-                          "Keyboard layout", theme->foreground);
-        ciel_canvas_text(canvas, x, 130, content - 44,
-                          keyboard_layout == CIEL_KBD_ES ?
-                          "Spanish (ES)" : "English (US)", theme->foreground);
-        ciel_canvas_button(canvas, x, 162, 116, 30, "English", false);
-        ciel_canvas_button(canvas, x + 126, 162, 116, 30, "Spanish", false);
-        ciel_canvas_text(canvas, x, 211, content - 44,
-                          "Press 1 for US or 2 for ES", theme->muted);
-    } else if (category == 0 && page == 0) {
+    const ciel_gui_theme_t *theme = &ui.theme;
+    if (page == 0) {
         ciel_canvas_text(canvas, x, 84, content - 44,
                           network.available ? "Adapter available" :
                                               "Adapter unavailable",
@@ -319,7 +197,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         value_row(canvas, x, 192, content - 44, "DNS", address, theme);
         value_row(canvas, x, 216, content - 44, "mode",
                   network.configured ? "configured" : "offline", theme);
-    } else if (category == 0 && page == 1) {
+    } else if (page == 1) {
         bool compact = h < 320;
         ciel_canvas_button(canvas, x, compact ? 58 : 72, 115,
                             compact ? 24 : 30, "DHCP", false);
@@ -358,61 +236,17 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         ciel_canvas_button(canvas, x + 118, buttons_y, 108,
                             compact ? 24 : 28,
                             "Auto DHCP", false);
-    } else if (category == 0 && page == 2) {
+    } else if (page == 2) {
         ciel_canvas_text(canvas, x, 90, content - 44,
                           "DNS example.com and ping gateway", theme->foreground);
         ciel_canvas_button(canvas, x, 124, 150, 32,
                             "Run diagnostics", false);
-    } else if (category == 1 && page == 0) {
-        display_paint(canvas, x, content - 44, h);
-    } else if (category == 1 && page == 1) {
-        ciel_canvas_text(canvas, x, 90, content - 44,
-                          "Desktop wallpaper", theme->foreground);
-        ciel_canvas_button(canvas, x, 130, 96, 32, "Default",
-                            wallpaper == CIEL_WALLPAPER_DEFAULT);
-        ciel_canvas_button(canvas, x + 106, 130, 86, 32, "Solid",
-                            wallpaper == CIEL_WALLPAPER_SOLID);
-        ciel_canvas_button(canvas, x + 202, 130, 96, 32, "Gradient",
-                            wallpaper == CIEL_WALLPAPER_GRADIENT);
-    } else if (category == 2 && page == 0) {
-        char level[11];
-        ciel_u32(level, audio.volume);
-        ciel_canvas_text(canvas, x, 90, content - 44,
-                          "Output volume", theme->foreground);
-        ciel_canvas_text(canvas, x + 142, 90, 80, level,
-                          theme->foreground);
-        ciel_canvas_button(canvas, x, 146, 64, 32, "-", false);
-        ciel_canvas_button(canvas, x + 74, 146, 64, 32, "+", false);
-        ciel_canvas_button(canvas, x + 148, 146, 92, 32,
-                            audio.muted ? "Unmute" : "Mute", false);
-        ciel_canvas_fill(canvas, x, 198, content - 64, 14, theme->border);
-        ciel_canvas_fill(canvas, x + 2, 200,
-                          (content - 68) * (int)audio.volume / 100,
-                          10, theme->accent_light);
-        ciel_canvas_frame(canvas, x, 198, content - 64, 14, theme->border);
-    } else {
-        ciel_canvas_text(canvas, x, 92, content - 44,
-                          "Select an action on the left.", theme->muted);
     }
-    if (message[0])
-        ciel_canvas_text(canvas, x,
-                          category == 0 && page == 1 && h < 320 ?
-                          h - 18 : h - 25, content - 44,
-                          message, theme->muted);
-    if (choosing)
-        ciel_chooser_paint(&chooser, view, canvas);
 }
 
-static void show_settings(void)
+static void refresh_network(void)
 {
-    if (category == DEFAULTS && !choosing)
-        load_defaults();
-    keyboard_layout = ciel_ioctl(0, CIEL_IOCTL_KBD_GET_LAYOUT, 0);
     ciel_ioctl(0, CIEL_IOCTL_NET_GET, (unsigned)(uintptr_t)&network);
-    ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET, (unsigned)(uintptr_t)&audio);
-    wallpaper = ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0);
-    ui.dirty = true;
-    ciel_widget_flush(&ui);
 }
 
 static void apply_manual(void)
@@ -432,7 +266,7 @@ static void apply_manual(void)
         status("Network unavailable or invalid netmask");
     else {
         status("Manual network configuration applied");
-        show_settings();
+        refresh_network();
     }
 }
 
@@ -442,7 +276,7 @@ static void request_dhcp(void)
         status("DHCP request failed");
     else {
         status("DHCP lease acquired");
-        show_settings();
+        refresh_network();
         load_network_fields();
     }
 }
@@ -460,259 +294,408 @@ static void diagnostics(void)
                        "DNS and gateway ping failed");
 }
 
-static void change_audio(int step, bool toggle_mute)
+static void network_click(ciel_gui_event_t event, int x)
 {
-    if (ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET,
-                    (unsigned)(uintptr_t)&audio) < 0)
-        return;
-    int level = (int)audio.volume + step;
-    audio.volume = (unsigned)(level < 0 ? 0 : level > 100 ? 100 : level);
-    if (toggle_mute)
-        audio.muted = !audio.muted;
-    if (ciel_ioctl(0, CIEL_IOCTL_AUDIO_SET,
-                    (unsigned)(uintptr_t)&audio) < 0)
-        status("Audio device unavailable");
-    show_settings();
+    bool compact = ui.height < 320;
+    int gap = compact ? 24 :
+                              ui.height < 380 ? 34 : 42;
+    if (event.y >= (compact ? 58 : 72) &&
+        event.y < (compact ? 82 : 102)) {
+        if (event.x >= x && event.x < x + 115)
+            request_dhcp();
+        else if (event.x >= x + 125 && event.x < x + 240)
+            status("Enter IPv4 values, then Apply");
+    }
+    for (int i = 0; i < 4; i++)
+        if (event.x >= x + (compact ? 68 : 102) &&
+            event.x < (int)ui.width - 12 &&
+            event.y >= (compact ? 86 : 112) + i * gap &&
+            event.y < (compact ? 108 : 142) + i * gap) {
+            active_field = i;
+            field_select_all = true;
+        }
+    int buttons_y = (compact ? 86 : 112) + gap * 4 + 4;
+    if (event.y >= buttons_y &&
+        event.y < buttons_y + (compact ? 24 : 28)) {
+        if (event.x >= x && event.x < x + 108)
+            apply_manual();
+        else if (event.x >= x + 118 && event.x < x + 226)
+            request_dhcp();
+    }
 }
 
-int main(void)
+static void edit_address(ciel_gui_event_t event)
 {
-    bool roomy = ciel_widget_roomy();
-    if (ciel_widget_open(&ui, "Control Panel",
-                          roomy ? 720 : 480, roomy ? 470 : 350) < 0)
-        return 1;
-    ui.on_paint = paint;
-    show_settings();
-    load_network_fields();
-    ui.dirty = true;
-    ciel_widget_flush(&ui);
-    ciel_gui_event_t event;
-    while (ciel_gui_event(ui.handle, &event) == 1) {
-        if (event.type == CIEL_GUI_HANDLERS_CHANGED && category == DEFAULTS) {
-            if (choosing)
-                status("Applications changed. Choose again.");
+    if (event.code == CIEL_KEY_ESCAPE)
+        active_field = -1;
+    else if (event.code == CIEL_KEY_TAB) {
+        active_field = (active_field + 1) % 4;
+        field_select_all = true;
+    } else if ((event.mods & CIEL_MOD_CTRL) &&
+               (event.ch == 'a' || event.ch == 'A')) {
+        field_select_all = true;
+    } else if (event.code == CIEL_KEY_ENTER)
+        apply_manual();
+    else if (event.code == CIEL_KEY_BACKSPACE) {
+        size_t len = strlen(fields[active_field]);
+        if (field_select_all)
+            fields[active_field][0] = '\0';
+        else if (len)
+            fields[active_field][len - 1] = '\0';
+        field_select_all = false;
+    } else if ((event.ch >= '0' && event.ch <= '9') ||
+               event.ch == '.') {
+        if (field_select_all)
+            fields[active_field][0] = '\0';
+        field_select_all = false;
+        size_t len = strlen(fields[active_field]);
+        if (len + 1 < sizeof(fields[0])) {
+            fields[active_field][len] = event.ch;
+            fields[active_field][len + 1] = '\0';
+        }
+    }
+}
+
+static bool screen(void) { return current == DISPLAY || current == APPEARANCE; }
+
+static bool editable(void)
+{
+    return screen() || current == SOUNDS || current == KEYBOARD || current == MOUSE;
+}
+
+static bool changed(void)
+{
+    if (current == SOUNDS)
+        return audio.volume != original_audio.volume || audio.muted != original_audio.muted;
+    return value != saved || (screen() && display_changed());
+}
+
+static bool apply(void)
+{
+    if (!changed())
+        return true;
+    if (screen() && !display_apply())
+        return false;
+    if (current == SOUNDS) {
+        if (ciel_ioctl(0, CIEL_IOCTL_AUDIO_SET, (unsigned)(uintptr_t)&audio) < 0) {
+            status("Audio device unavailable");
+            return false;
+        }
+        original_audio = audio;
+    } else if (value != saved) {
+        unsigned request = screen() ? CIEL_IOCTL_WALLPAPER :
+                           current == MOUSE ? CIEL_IOCTL_MOUSE_SPEED_SET : CIEL_IOCTL_KBD_SET_LAYOUT;
+        if (ciel_ioctl(0, request, value) < 0) {
+            status("Could not apply settings");
+            return false;
+        }
+        saved = value;
+    }
+    status("");
+    return true;
+}
+
+static void read_user(unsigned index)
+{
+    ciel_user_t account;
+    if (ciel_account(index, &account) != 1)
+        return;
+    user = account;
+    user_index = index;
+    more_users = ciel_account(index + 1, &account) == 1;
+}
+
+static int tab_count(void) { return current == NETWORK ? 3 : screen() ? 2 : 1; }
+
+static void draw_tabs(ciel_canvas_t *c, int w, int h)
+{
+    static const char *const network_tabs[] = {"Status", "IP settings", "Diagnostics"};
+    static const char *const screen_tabs[] = {"Screen", "Background"};
+    const ciel_gui_theme_t *t = c->theme;
+    ciel_canvas_fill(c, 0, 0, w, h, t->panel);
+    ciel_canvas_frame(c, 6, 34, w - 12, h - 77, t->border);
+    ciel_canvas_frame(c, 7, 35, w - 14, h - 79, 0xffffff);
+    for (int i = 0; i < tab_count(); i++) {
+        const char *title = screen() ? screen_tabs[i] :
+                            current == NETWORK ? network_tabs[i] : heading;
+        int x = 9 + 106 * i, y = i == page ? 8 : 10;
+        ciel_canvas_gradient(c, x, y, 106, 35 - y, i == page ? t->background : t->panel,
+                             i == page ? t->panel : 0xc0cee4);
+        ciel_canvas_frame(c, x, y, 106, 35 - y, t->border);
+        ciel_canvas_fill(c, x + 1, y + 1, 104, 1, 0xffffff);
+        if (i == page)
+            ciel_canvas_fill(c, x + 1, 33, 104, 4, t->panel);
+        ciel_canvas_text(c, x + 53 - (int)strlen(title) * 4, y + 5, 100, title, t->foreground);
+    }
+    if (editable()) {
+        ciel_canvas_button(c, w - 256, h - 34, 76, 28, "OK", false);
+        ciel_canvas_button(c, w - 172, h - 34, 76, 28, "Cancel", false);
+        ciel_canvas_button(c, w - 88, h - 34, 76, 28, changed() ? "Apply" : "", changed());
+        if (!changed())
+            ciel_canvas_text(c, w - 70, h - 28, 42, "Apply", t->border);
+    } else
+        ciel_canvas_button(c, w - 88, h - 34, 76, 28, "Close", false);
+}
+
+static void preview(ciel_canvas_t *c, int w, int h)
+{
+    int size = h >= 380 ? 110 : 78, cx = w / 2;
+    int y = 43 + (h - 260 - size) / 2;
+    if (y < 38)
+        return;
+    /* Scale the atlas artwork only for tiles containing the preview. */
+    if (c->tx < cx + size / 2 && c->tx + c->width > cx - size / 2 &&
+        c->ty < y + size && c->ty + c->height > y) {
+        static uint32_t pixels[48 * 48];
+        static bool ready;
+        if (!ready)
+            ready = ciel_icon("monitor", 48, pixels) == 0;
+        if (ready)
+            ciel_canvas_image(c, cx - size / 2, y, size, size, pixels, 48, 48);
+        int left = cx - size * 28 / 100, top = y + size * 24 / 100;
+        int width = size * 45 / 100, height = size * 39 / 100;
+        if (value == CIEL_WALLPAPER_DEFAULT) {
+            ciel_canvas_gradient(c, left, top, width, height, 0x11327b, 0x70a6e8);
+            for (int i = 0; i < width; i++) {
+                int d = i - width / 2;
+                int wave = top + height * 4 / 5 - d * d / (2 * width);
+                ciel_canvas_fill(c, left + i, wave, 1, 1, 0xd7eafa);
+                ciel_canvas_fill(c, left + i, wave + 3 - i * 4 / width, 1, 1, 0x9fc3ef);
+            }
+        } else
+            ciel_canvas_gradient(c, left, top, width, height,
+                                 value == CIEL_WALLPAPER_SOLID ? 0x243552 : 0x482f70,
+                                 value == CIEL_WALLPAPER_SOLID ? 0x243552 : 0x161b30);
+    }
+    ciel_canvas_text(c, cx - 60, y + size + 3, 124, "Default Monitor", c->theme->foreground);
+}
+
+static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
+{
+    (void)context;
+    int w = v->width, h = v->height, x = 22;
+    const ciel_gui_theme_t *t = c->theme;
+    draw_tabs(c, w, h);
+    if (screen()) {
+        preview(c, w, h);
+        if (!page)
+            display_paint(c, x, w - 44, h);
+        else {
+            static const char *const names[] = {"Default", "Solid", "Gradient"};
+            ciel_canvas_text(c, x, h - 181, w - 44, "Desktop background", t->foreground);
+            for (int i = 0; i < 3; i++)
+                ciel_canvas_button(c, x + i * 100, h - 150, 94, 28, names[i], value == i);
+        }
+    } else if (current == NETWORK)
+        paint_network(c, x, w, h);
+    else if (current == DEFAULTS)
+        paint_defaults(c, x, w - 44);
+    else {
+        ciel_canvas_icon(c, symbol, x, 51, 48);
+        const char *title = current == SOUNDS ? "Output volume" :
+                            current == MOUSE ? "Pointer speed" :
+                            current == KEYBOARD ? "Keyboard layout" :
+                            current == USERS ? "Local accounts" : "System clock";
+        ciel_canvas_text(c, x + 64, 67, w - 104, title, t->foreground);
+        if (current == KEYBOARD) {
+            ciel_canvas_button(c, x, 123, 132, 29, "English (US)", value == CIEL_KBD_US);
+            ciel_canvas_button(c, x + 144, 123, 132, 29, "Spanish (ES)", value == CIEL_KBD_ES);
+            ciel_canvas_text(c, x, 168, w - 44, "Press 1 for US or 2 for ES.", t->muted);
+        } else if (current == MOUSE) {
+            static const char *const speeds[] = {"0.5x", "1x", "1.5x", "2x"};
+            for (int i = 0; i < 4; i++)
+                ciel_canvas_button(c, x + i * 74, 123, 68, 29, speeds[i], value == i + 1);
+            ciel_canvas_text(c, x, 168, w - 44, "1x is the default speed.", t->muted);
+        } else if (current == SOUNDS) {
+            char level[12];
+            ciel_u32(level, audio.volume);
+            ciel_strlcpy(level + strlen(level), "%", 2);
+            ciel_canvas_text(c, w - 70, 67, 48, level, t->foreground);
+            ciel_canvas_fill(c, x, 115, w - 44, 16, t->surface);
+            ciel_canvas_fill(c, x, 115, (w - 44) * audio.volume / 100, 16, t->accent_light);
+            ciel_canvas_frame(c, x, 115, w - 44, 16, t->border);
+            ciel_canvas_button(c, x, 149, 60, 28, "-", false);
+            ciel_canvas_button(c, x + 66, 149, 60, 28, "+", false);
+            ciel_canvas_button(c, x + 132, 149, 100, 28, audio.muted ? "Unmute" : "Mute", audio.muted);
+        } else if (current == USERS) {
+            value_row(c, x, 112, w - 44, "Name", user.display_name, t);
+            value_row(c, x, 136, w - 44, "User", user.username, t);
+            value_row(c, x, 160, w - 44, "Group", user.gid == CIEL_GROUP_ADMINS ? "Admins" : "Users", t);
+            if (user_index)
+                ciel_canvas_button(c, x, 190, 96, 26, "Previous", false);
+            if (more_users)
+                ciel_canvas_button(c, x + 106, 190, 96, 26, "Next", false);
+        } else if (current == DATETIME) {
+            char seconds[11];
+            ciel_u32(seconds, system_info.uptime_ms / 1000);
+            value_row(c, x, 117, w - 44, "Local time", system_info.clock, t);
+            value_row(c, x, 146, w - 44, "Uptime (s)", seconds, t);
+        }
+    }
+    if (*message)
+        ciel_canvas_text(c, x, h - 66, w - 44, message, t->muted);
+    if (choosing)
+        ciel_chooser_paint(&chooser, v, c);
+}
+
+static void volume(int level)
+{
+    audio.volume = level < 0 ? 0 : level > 100 ? 100 : level;
+}
+
+static void click(ciel_gui_event_t e)
+{
+    int x = e.x - 22, y = e.y, w = (int)ui.width - 44, h = ui.height;
+    if (x < 0 || x >= w)
+        return;
+    if (current == DEFAULTS) {
+        defaults_click(x, y, w);
+        if (!choosing)
+            load_defaults();
+    } else if (current == NETWORK) {
+        if (page == 1)
+            network_click(e, 22);
+        if (page == 2 && y >= 124 && y < 156 && x < 150)
+            diagnostics();
+    } else if (screen() && page == 1 && y >= h - 150 && y < h - 122 &&
+               x < 300 && x % 100 < 94)
+        value = x / 100;
+    else if (current == MOUSE && y >= 123 && y < 152 && x < 296 && x % 74 < 68)
+        value = x / 74 + 1;
+    else if (current == KEYBOARD && y >= 123 && y < 152 && x < 276 && x % 144 < 132)
+        value = x < 144 ? CIEL_KBD_US : CIEL_KBD_ES;
+    else if (current == SOUNDS) {
+        if (y >= 115 && y < 131)
+            volume(x * 100 / (w - 1));
+        if (y >= 149 && y < 177) {
+            if (x < 60) volume((int)audio.volume - 10);
+            if (x >= 66 && x < 126) volume(audio.volume + 10);
+            if (x >= 132 && x < 232) audio.muted = !audio.muted;
+        }
+    } else if (current == USERS && y >= 190 && y < 216) {
+        if (x < 96 && user_index) read_user(user_index - 1);
+        if (x >= 106 && x < 202 && more_users) read_user(user_index + 1);
+    }
+}
+
+static bool handle(ciel_gui_event_t e)
+{
+    if (e.type == CIEL_GUI_CLOSE)
+        return false;
+    if (e.type == CIEL_GUI_HANDLERS_CHANGED && current == DEFAULTS) {
+        if (choosing)
+            status("Applications changed. Choose again.");
+        choosing = false;
+        load_defaults();
+    } else if (choosing) {
+        int action = ciel_chooser_event(&chooser, &ui, &e);
+        if (action != CIEL_CHOOSING) {
             choosing = false;
-            show_settings();
-            continue;
+            if (action == CIEL_REMEMBER) {
+                const char *id = chooser.items[chooser.selected].app.id;
+                int result = ciel_set_default(chooser.kind, chooser.key, id);
+                status(result ? ciel_launch_message(result) : "Default saved");
+            } else if (action < 0)
+                status(ciel_launch_message(action));
+            load_defaults();
         }
-        if (choosing && event.type != CIEL_GUI_CLOSE) {
-            int action = ciel_chooser_event(&chooser, &ui, &event);
-            if (action != CIEL_CHOOSING) {
-                choosing = false;
-                if (action == CIEL_REMEMBER) {
-                    const char *id = chooser.items[chooser.selected].app.id;
-                    int result = ciel_set_default(chooser.kind, chooser.key, id);
-                    status(result ? ciel_launch_message(result) : "Default saved");
-                } else if (action < 0)
-                    status(ciel_launch_message(action));
-                show_settings();
-            } else
-                ciel_widget_flush(&ui);
-            continue;
-        }
-        if (event.type == CIEL_GUI_KEY && (event.mods & CIEL_MOD_CTRL) &&
-            (event.ch == 'r' || event.ch == 'R')) {
-            category = 1;
-            page = 0;
+        return true;
+    } else if (e.type == CIEL_GUI_TIMER && current == DATETIME)
+        ciel_sysinfo(&system_info);
+    else if (e.type == CIEL_GUI_MOUSE && e.code == CIEL_GUI_MOUSE_LEFT) {
+        int x = e.x, y = e.y, w = ui.width, h = ui.height;
+        if (y >= 8 && y < 35 && x >= 9 && x < 9 + 106 * tab_count()) {
+            page = (x - 9) / 106;
             active_field = -1;
-            message[0] = 0;
-            display_load();
-            show_settings();
-            continue;
+            display_collapse();
+            status("");
+            if (current == NETWORK && !page)
+                refresh_network();
+        } else if (y >= h - 34 && y < h - 6) {
+            if (x >= w - 88 && x < w - 12) {
+                if (!editable())
+                    return false;
+                display_collapse();
+                apply();
+            } else if (editable() && x >= w - 172 && x < w - 96)
+                return false;
+            else if (editable() && x >= w - 256 && x < w - 180)
+                return !apply();
+        } else if (screen() && !page)
+            display_event(&e, 22, w - 44, h);
+        else
+            click(e);
+    } else if (screen() && !page) {
+        enum display_action action = display_event(&e, 22, (int)ui.width - 44, ui.height);
+        if (action == DISPLAY_APPLY)
+            apply();
+        if (action != DISPLAY_PASS)
+            return true;
+    }
+    if (e.type == CIEL_GUI_KEY) {
+        if (active_field >= 0)
+            edit_address(e);
+        else if (e.code == CIEL_KEY_ESCAPE)
+            return false;
+        else if (e.code == CIEL_KEY_ENTER)
+            return editable() && !apply();
+        else if (current == KEYBOARD && (e.ch == '1' || e.ch == '2'))
+            value = e.ch == '1' ? CIEL_KBD_US : CIEL_KBD_ES;
+        else if (current == SOUNDS) {
+            if (e.ch == '+') volume(audio.volume + 10);
+            if (e.ch == '-') volume((int)audio.volume - 10);
+            if (e.ch == 'm' || e.ch == 'M') audio.muted = !audio.muted;
         }
-        if (category == 1 && page == 0 &&
-            display_event(&event, sidebar_width() + 22,
-                          (int)ui.width - sidebar_width() - 44, ui.height)) {
-            ui.dirty = true;
-            ciel_widget_flush(&ui);
-            continue;
-        }
-        if (event.type == CIEL_GUI_CLOSE ||
-            (event.type == CIEL_GUI_KEY &&
-             event.code == CIEL_KEY_ESCAPE && active_field < 0))
+    }
+    return true;
+}
+
+int settings_dialog(enum section section, const char *title, const char *icon)
+{
+    current = section;
+    heading = title;
+    symbol = icon;
+    int w = 368, h = 286;
+    if (screen()) {
+        h = ciel_widget_roomy() ? 438 : 394;
+        page = current == APPEARANCE;
+        value = ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0);
+        display_load();
+    } else if (current == DEFAULTS) {
+        w = 436;
+        h = 372;
+    } else if (current == NETWORK) {
+        w = 406;
+        h = 392;
+        refresh_network();
+        load_network_fields();
+    } else if (current == MOUSE)
+        value = ciel_ioctl(0, CIEL_IOCTL_MOUSE_SPEED_GET, 0);
+    else if (current == KEYBOARD)
+        value = ciel_ioctl(0, CIEL_IOCTL_KBD_GET_LAYOUT, 0);
+    else if (current == SOUNDS) {
+        ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET, (unsigned)(uintptr_t)&audio);
+        original_audio = audio;
+    } else if (current == USERS) {
+        h = 324;
+        read_user(0);
+    }
+    saved = value;
+    if (ciel_widget_open(&ui, title, w, h) < 0)
+        return 1;
+    ciel_ioctl(0, CIEL_IOCTL_WINDOW_DIALOG, (unsigned)(uintptr_t)icon);
+    if (current == DEFAULTS)
+        load_defaults();
+    if (current == DATETIME) {
+        ciel_sysinfo(&system_info);
+        ciel_gui_timer(ui.handle, 1000);
+    }
+    ui.on_paint = paint;
+    ciel_gui_event_t e;
+    while (ciel_widget_flush(&ui) == 0 && ciel_gui_event(ui.handle, &e) == 1) {
+        if (!handle(e))
             break;
-        if (event.type == CIEL_GUI_RESIZE)
-            show_settings();
-        if (event.type == CIEL_GUI_KEY && (event.mods & CIEL_MOD_CTRL) &&
-            (event.ch == 'd' || event.ch == 'D')) {
-            category = DEFAULTS;
-            page = active_field = -1;
-            message[0] = 0;
-            show_settings();
-            continue;
-        }
-        if (event.type == CIEL_GUI_MOUSE && event.code == 1) {
-            int sidebar = sidebar_width();
-            if (event.x < sidebar) {
-                for (unsigned i = 0; i < sizeof(categories) / sizeof(categories[0]); i++) {
-                    int y = category_y(i);
-                    if (event.y >= y && event.y < y + category_step()) {
-                        category = (int)i;
-                        page = -1;
-                        active_field = -1;
-                        message[0] = '\0';
-                        show_settings();
-                        break;
-                    }
-                    if (event.y >= y + category_step() &&
-                        event.y < y + category_step() +
-                                  (int)categories[i].count * page_step()) {
-                        category = (int)i;
-                        page = (event.y - y - category_step()) / page_step();
-                        active_field = -1;
-                        message[0] = '\0';
-                        if (category == 1 && page == 0)
-                            display_load();
-                        show_settings();
-                        if (category == 0 && page == 1)
-                            load_network_fields();
-                        ui.dirty = true;
-                        break;
-                    }
-                }
-            } else if (category == DEFAULTS) {
-                defaults_click(event.x - sidebar - 22, event.y, ui.width - sidebar - 44);
-                show_settings();
-            } else if (page < 0 && event.y >= 76) {
-                int content = ui.width - sidebar;
-                int cols = content >= 500 ? 2 : 1;
-                int cw = cols == 2 ? (content - 62) / 2 : content - 48;
-                int ch = content >= 500 ? 76 : 65;
-                int col = cols == 2 && event.x >= sidebar + 24 + cw + 14;
-                int row = (event.y - 76) / (ch + 12);
-                int item = row * cols + col;
-                if (item >= 0 && item < (int)categories[category].count) {
-                    page = item;
-                    active_field = -1;
-                    message[0] = '\0';
-                    if (category == 1 && page == 0)
-                        display_load();
-                    show_settings();
-                    if (category == 0 && page == 1)
-                        load_network_fields();
-                    ui.dirty = true;
-                }
-            } else if (category == 0 && page == 1) {
-                bool compact = ui.height < 320;
-                int x = sidebar + 22, gap = compact ? 24 :
-                                          ui.height < 380 ? 34 : 42;
-                if (event.y >= (compact ? 58 : 72) &&
-                    event.y < (compact ? 82 : 102)) {
-                    if (event.x >= x && event.x < x + 115)
-                        request_dhcp();
-                    else if (event.x >= x + 125 && event.x < x + 240)
-                        status("Enter IPv4 values, then Apply");
-                }
-                for (int i = 0; i < 4; i++)
-                    if (event.x >= x + (compact ? 68 : 102) &&
-                        event.x < (int)ui.width - 12 &&
-                        event.y >= (compact ? 86 : 112) + i * gap &&
-                        event.y < (compact ? 108 : 142) + i * gap) {
-                        active_field = i;
-                        field_select_all = true;
-                    }
-                int buttons_y = (compact ? 86 : 112) + gap * 4 + 4;
-                if (event.y >= buttons_y &&
-                    event.y < buttons_y + (compact ? 24 : 28)) {
-                    if (event.x >= x && event.x < x + 108)
-                        apply_manual();
-                    else if (event.x >= x + 118 && event.x < x + 226)
-                        request_dhcp();
-                }
-                show_settings();
-            } else if (category == 0 && page == 2 &&
-                       event.x >= sidebar + 22 &&
-                       event.x < sidebar + 172 &&
-                       event.y >= 124 && event.y < 156) {
-                diagnostics();
-                show_settings();
-            } else if (category == 1 && page == 1 &&
-                       event.y >= 130 && event.y < 162) {
-                unsigned mode = event.x >= sidebar + 22 + 202 ?
-                    CIEL_WALLPAPER_GRADIENT :
-                    event.x >= sidebar + 22 + 106 ?
-                    CIEL_WALLPAPER_SOLID : CIEL_WALLPAPER_DEFAULT;
-                if (ciel_ioctl(0, CIEL_IOCTL_WALLPAPER, mode) < 0)
-                    status("Wallpaper unavailable");
-                else
-                    status("Wallpaper applied");
-                show_settings();
-            } else if (category == 2 && page == 0) {
-                int x = sidebar + 22;
-                if (event.y >= 146 && event.y < 178) {
-                    if (event.x >= x && event.x < x + 64)
-                        change_audio(-10, false);
-                    else if (event.x >= x + 74 && event.x < x + 138)
-                        change_audio(10, false);
-                    else if (event.x >= x + 148 && event.x < x + 240)
-                        change_audio(0, true);
-                } else if (event.y >= 198 && event.y < 212 &&
-                           event.x >= x && event.x < (int)ui.width - 42) {
-                    if (ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET,
-                                    (unsigned)(uintptr_t)&audio) == 0) {
-                        audio.volume = (event.x - x) * 100 /
-                                       (ui.width - sidebar - 64);
-                        ciel_ioctl(0, CIEL_IOCTL_AUDIO_SET,
-                                    (unsigned)(uintptr_t)&audio);
-                        show_settings();
-                    }
-                }
-            } else if (category == 3 && page == 0 &&
-                       event.y >= 162 && event.y < 192) {
-                int key = event.x >= sidebar + 22 + 126 ?
-                          CIEL_KBD_ES : CIEL_KBD_US;
-                ciel_ioctl(0, CIEL_IOCTL_KBD_SET_LAYOUT, key);
-                show_settings();
-            }
-        }
-        if (event.type == CIEL_GUI_KEY && active_field >= 0) {
-            if (event.code == CIEL_KEY_ESCAPE)
-                active_field = -1;
-            else if (event.code == CIEL_KEY_TAB) {
-                active_field = (active_field + 1) % 4;
-                field_select_all = true;
-            } else if ((event.mods & CIEL_MOD_CTRL) &&
-                       (event.ch == 'a' || event.ch == 'A')) {
-                field_select_all = true;
-            } else if (event.code == CIEL_KEY_ENTER)
-                apply_manual();
-            else if (event.code == CIEL_KEY_BACKSPACE) {
-                size_t len = strlen(fields[active_field]);
-                if (field_select_all)
-                    fields[active_field][0] = '\0';
-                else if (len)
-                    fields[active_field][len - 1] = '\0';
-                field_select_all = false;
-            } else if ((event.ch >= '0' && event.ch <= '9') ||
-                       event.ch == '.') {
-                if (field_select_all)
-                    fields[active_field][0] = '\0';
-                field_select_all = false;
-                size_t len = strlen(fields[active_field]);
-                if (len + 1 < sizeof(fields[0])) {
-                    fields[active_field][len] = event.ch;
-                    fields[active_field][len + 1] = '\0';
-                }
-            }
-            show_settings();
-            continue;
-        }
-        if (event.type == CIEL_GUI_KEY && category == 2 && page == 0) {
-            if (event.ch == '+')
-                change_audio(10, false);
-            else if (event.ch == '-')
-                change_audio(-10, false);
-            else if (event.ch == 'm' || event.ch == 'M')
-                change_audio(0, true);
-        }
-        if (event.type == CIEL_GUI_KEY &&
-            (event.ch == '1' || event.ch == '2')) {
-            ciel_ioctl(0, CIEL_IOCTL_KBD_SET_LAYOUT,
-                        event.ch == '1' ? CIEL_KBD_US : CIEL_KBD_ES);
-            category = 3;
-            page = 0;
-            show_settings();
-        }
+        ui.dirty = true;
     }
     ciel_widget_close(&ui);
     return 0;

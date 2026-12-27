@@ -105,6 +105,13 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
                         fs_same_object(file, trusted);
     }
     p->graphical_entry = graphical;
+    if (graphical && app->instance_by_argument && argc == 2) {
+        p->instance_key = kstrdup(argv[1]);
+        if (!p->instance_key) {
+            proc_release(p);
+            return -1;
+        }
+    }
     if (app) {
         strlcpy(p->app_id, app->id, sizeof(p->app_id));
         if (fs_resolve(fs_root(), app->bundle, &p->bundle)) {

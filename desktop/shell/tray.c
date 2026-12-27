@@ -116,7 +116,7 @@ void shell_handle_tray_click(const mouse_event_t *ev, tray_item_t item)
         return;
     switch (item) {
     case TRAY_NETWORK:
-        shell_launch_id(APP_SETTINGS);
+        shell_launch_settings("network");
         break;
     case TRAY_VOLUME:
         if (audio_available())

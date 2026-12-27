@@ -110,6 +110,8 @@ void proc_release(process_t *p)
     kfree(p->cwd);
     kfree(p->activation);
     p->activation = NULL;
+    kfree(p->instance_key);
+    p->instance_key = NULL;
     kfree(p->fpu);
     p->fpu = NULL;
     if (p->libraries) {
