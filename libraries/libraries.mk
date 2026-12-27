@@ -5,7 +5,7 @@ BEAR := third_party/bearssl
 BEAR_SRC := $(filter-out $(BEAR)/src/rand/sysrng.c,$(wildcard $(BEAR)/src/*/*.c))
 BEAR_OBJ := $(patsubst %.c,$(USER_OBJ)/%.o,$(BEAR_SRC))
 SSL_OBJ := $(filter $(USER_OBJ)/$(BEAR)/src/ssl/%,$(BEAR_OBJ))
-CRYPTO_OBJ := $(USER_OBJ)/libraries/libcrypto/random.o $(USER_OBJ)/libraries/libcrypto/memory.o
+CRYPTO_OBJ := $(addprefix $(USER_OBJ)/libraries/libcrypto/,random.o memory.o hash.o)
 $(BEAR_OBJ) $(CRYPTO_OBJ) $(USER_OBJ)/libraries/libtls/client.o: private USER_CFLAGS += \
     -Os -ffunction-sections -fdata-sections -I$(BEAR)/inc -I$(BEAR)/src \
     -Ilibraries/libtls/compat -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 \

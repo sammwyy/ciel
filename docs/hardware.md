@@ -41,8 +41,9 @@ the active accelerator.
 | SSE2 | Copy and fill 32-bit pixel rows at least 64 pixels wide | Scalar for short rows or when SIMD state is unavailable |
 | XSAVE + AVX2 | Check AVX, AVX2 and the CPUID.0D YMM layout, enable XCR0=7 and use 256-bit rows | FXSAVE or x87 on older processors; no AVX-512 state |
 | ERMS | Enhanced `REP MOVSB` / `STOSB` for kernel copies and fills of at least 128 bytes | Ordinary byte and word operations |
-| RDRAND | BearSSL checks CPUID and seeds the TLS client from hardware randomness | HTTPS also accepts VirtIO entropy; without either source it fails closed |
-| VirtIO-RNG | Transitional PCI `1af4:1005`, one posted DMA buffer; `make run` attaches the device | Trusted hypervisor required. The HTTPS test covers Pentium without RDRAND |
+| RDSEED | Preferred CPU seed source, CPUID leaf 7 subleaf 0 EBX bit 18 | Bounded retries on carry clear, then try a complete RDRAND sample |
+| RDRAND | CPU-generated random words, CPUID leaf 1 ECX bit 30 | Never executed if absent. Stuck output is rejected, including all ones after resume |
+| VirtIO-RNG | Transitional PCI `1af4:1005`, one posted DMA buffer; `make run` attaches the device | Trusted hypervisor required. Can seed a Pentium on its own; short completions accumulate |
 | RTC | UTC wall clock for X.509 validity checks | Invalid dates stop TLS; monotonic timers remain independent |
 | TSC | Measure loader, linker, page-in and optical read costs | Cycle timings report zero without TSC; the PIT still keeps time |
 | MSR + PAT | Enable write combining on eligible firmware framebuffer pages | Also needs SSE, SSE2 and memory for page tables; otherwise keep default caching |
@@ -50,6 +51,13 @@ the active accelerator.
 | ACPI MADT | Enumerate processors and locate the local APIC | Boot CPU only without a usable table |
 | PIT / LAPIC + `HLT` | Calibrate an always-running local timer against IRQ0; use one-shots up to 50 ms when idle | PIT if ARAT or calibration fails. Active preemption at 1 kHz; polled HID caps sleep at 4 ms |
 | PCI INTx | UHCI input completions and staged VirtIO uploads wake the BSP | Polling for EHCI/xHCI, missing IRQ routing or direct DMA |
+
+The [kernel entropy collector](../kernel/core/entropy.c) combines complete
+CPU and VirtIO samples with SHA-256. Random generation and HTTPS fail
+if no source succeeds. Run `python3 tests/qemu/crypto_test.py build/ciel-test.iso`
+to exercise the two CPU paths separately, short VirtIO reads, a stuck device
+and a machine without hardware entropy. TCG tests the virtual CPU interface,
+not the physical host generator.
 
 Up to three idle CPUs can help decode and scale independent tile rows and
 render wallpaper stripes. The BSP retains filesystem, application and desktop

@@ -852,7 +852,8 @@ libraries/
   libimage/           image API and BMP, PNG/JPEG and WebP providers
   libaudio/           automatic audio selection and compatibility API
   codecs/             independent WAV, Vorbis, MP3 and FLAC providers
-  libtls/             verified TLS client, CA roots and freestanding BearSSL port
+  libcrypto/          hardware-seeded random bytes, SHA-256, HMAC and secret handling
+  libtls/             verified TLS client and CA roots; uses libcrypto's system seeder
   media/              provider index, direct decoder API and shared stream lifecycle
 sdk/
   include/uapi/       public headers shared with the kernel

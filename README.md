@@ -81,7 +81,7 @@ main.elf  manifest
 Run `help` for the command list, or see the [shell reference](docs/guide.md#shell)
 for pipelines, redirection and job control.
 `curl` and `wget` support [verified HTTPS](docs/guide.md#network-tools)
-with TLS 1.2 using VirtIO-RNG or RDRAND.
+with TLS 1.2 using [RDSEED, RDRAND or VirtIO-RNG](docs/hardware.md#cpu-and-platform).
 
 ## Storage
 

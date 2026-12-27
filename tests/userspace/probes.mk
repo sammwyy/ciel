@@ -21,7 +21,12 @@ $(SDK_PROBES): tests/userspace/mathprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libdl.a
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -o $@ -ldl $(if $(findstring staticmath,$@),-static -lmath,-lm)
 
 DIRECT_PROBES := $(addprefix $(TEST_STAGE)/direct_,$(addsuffix .elf,$(AUDIO_CODECS)))
-SDK_PROBES += $(DIRECT_PROBES)
+SDK_PROBES += $(DIRECT_PROBES) $(TEST_STAGE)/cryptoprobe.elf
+$(TEST_STAGE)/cryptoprobe.elf: tests/userspace/cryptoprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libcrypto.a \
+        libraries/libcrypto/include/ciel/crypto.h $(STATIC_SCRIPT) $(STATIC_LIBS) $(CRT)
+	@mkdir -p $(@D)
+	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -o $@ -lcrypto
+
 $(DIRECT_PROBES): $(TEST_STAGE)/direct_%.elf: tests/userspace/directcodec.c $(USER_LIB)/lib%.so \
         sdk/i686-ciel-gcc libraries/media/include/ciel/decoder.h $(USER_SCRIPT) $(STATIC_LIBS) $(CRT)
 	@mkdir -p $(@D)

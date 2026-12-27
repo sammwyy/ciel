@@ -580,6 +580,7 @@ types) so a 64-bit port stays possible.
 - [x] Stream staged HTTP files with publication barriers and versioned User-Agent headers.
 - [x] Add a process-owned TCP stream, libcrypto, libtls and verified HTTPS downloads.
 - [x] Supply VirtIO entropy to TLS on pre-RDRAND CPUs.
+- [x] Share RDSEED, RDRAND and VirtIO seeds between libcrypto and TLS.
 - [ ] Add TLS 1.3, IP SAN support and additional physical entropy sources.
 - [x] Use paged RAM files and offer a UUID-bound disposable EXT2 home for QEMU.
 - [x] Commands that reach into kernel internals (`crash`, network

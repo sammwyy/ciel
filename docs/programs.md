@@ -292,7 +292,13 @@ single process-owned stream. Loop on `ciel_tcp_send(bytes, length)` for
 short sends. Use `CIEL_NET_READ` and `CIEL_NET_CLOSE` as above. The kernel
 copies outgoing segments before suspending the caller.
 
-For TLS, include `<ciel/tls_client.h>` and link [libtls and libcrypto](../libraries/libtls/README.md).
+For random bytes, uniform integers, SHA-256, HMAC and secret handling,
+include `<ciel/crypto.h>` and link `-lcrypto`. See the
+[libcrypto example and error contract](../libraries/libcrypto/README.md).
+No TLS client, certificates or network connection are required.
+
+For TLS, include `<ciel/tls_client.h>` and link `-ltls -lcrypto`
+([build and CA details](../libraries/libtls/README.md)).
 `ciel_tls_open(&tls, "files.test", "files.test:443", NULL)` verifies the
 peer against system roots before returning success. A non-null last argument
 names a single private PEM CA **instead of** the public roots. The second
@@ -301,10 +307,8 @@ argument is the expected DNS identity, even when routing to an IP address.
 returns bytes, zero on authenticated EOF, or a negative error. Use
 `ciel_tls_error` for diagnostics and `ciel_tls_close` to release the mapping
 and transport. The TLS 1.2 client uses UTC from `ciel_wall_time(&unix_seconds)`
-and needs RDRAND or a trusted VirtIO-RNG device. `ciel_device_entropy(seed)`
-returns zero after copying 32 fresh bytes, `CIEL_AGAIN` while pending or a
-negative error. Do not use a partial or failed result. The client does not
-perform online revocation checks.
+and shares libcrypto's system seeder (RDSEED, RDRAND or trusted VirtIO-RNG).
+The client does not perform online revocation checks.
 
 To publish a new file only on success, open a fresh temporary name in the
 destination directory with `CIEL_O_WRONLY | CIEL_O_STAGED`. Write in blocks.
