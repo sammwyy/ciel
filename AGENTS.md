@@ -1,5 +1,13 @@
 # Ciel agent notes
 
+## Commits
+- Keep commits atomic. Use short English subjects in Conventional Commits
+  format: `type: description`, e.g. `perf: reduce framebuffer uploads`.
+- Choose a lowercase type such as `feat`, `fix`, `perf`, `refactor`, `docs`,
+  `test`, `build`, `ci`, `style` or `chore`. Start the description with an
+  imperative verb and omit the final period.
+- Do not add `Co-authored-by` trailers.
+
 ## Build and verify
 - `make -j16` builds the kernel, libraries, programs and `build/ciel.iso`.
 - `make -j16 build/ciel-test.iso` adds the kernel self-test, SDK examples,
