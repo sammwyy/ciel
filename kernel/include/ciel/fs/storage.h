@@ -52,5 +52,6 @@ fs_result_t storage_activate(const char *command_line, int (*login)(fs_node_t *)
 void storage_hide_profiles(void);
 fs_result_t storage_sync_all(void);
 fs_result_t fs_project(mount_t *m);
+fs_result_t fs_relogin(int (*login)(fs_node_t *));
 
 #endif /* CIEL_STORAGE_H */

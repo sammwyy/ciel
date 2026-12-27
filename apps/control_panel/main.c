@@ -13,6 +13,9 @@ static ciel_system_info_t system_info;
 static ciel_user_t user;
 static unsigned user_index;
 static bool more_users;
+static char tip_path[CIEL_PATH_MAX], tip[CIEL_LOGIN_TIP_MAX + 1], saved_tip[sizeof(tip)];
+static int tip_fd = -1;
+static bool tip_selected;
 static int page, active_field = -1;
 static ciel_net_settings_t network;
 static unsigned network_request;
@@ -369,13 +372,55 @@ static void edit_address(ciel_gui_event_t event)
 
 static bool screen(void) { return current == DISPLAY || current == APPEARANCE; }
 
+static void load_tip(void)
+{
+    if (ciel_path(CIEL_PATH_USER_CONFIG, CIEL_LOGIN_TIP_FILE, tip_path, sizeof(tip_path)))
+        return;
+    tip_fd = ciel_open(tip_path);
+    if (tip_fd == CIEL_ERR_NOT_FOUND)
+        tip_fd = -1;
+    if (tip_fd >= 0) {
+        int n = ciel_read(tip_fd, tip, sizeof(tip));
+        if (n < 0 || n > CIEL_LOGIN_TIP_MAX)
+            n = 0;
+        for (int i = 0; i < n; i++)
+            if (tip[i] < 32 || tip[i] > 126)
+                n = 0;
+        tip[n] = 0;
+        ciel_strlcpy(saved_tip, tip, sizeof(saved_tip));
+    }
+}
+
+static void edit_tip(ciel_gui_event_t e)
+{
+    if (e.mods & CIEL_MOD_CTRL) {
+        if (e.ch == 'a' || e.ch == 'A')
+            tip_selected = true;
+        return;
+    }
+    if (e.code != CIEL_KEY_BACKSPACE && (e.ch < 32 || e.ch > 126))
+        return;
+    size_t n = tip_selected ? 0 : strlen(tip);
+    tip_selected = false;
+    if (e.code == CIEL_KEY_BACKSPACE) {
+        if (n)
+            n--;
+    } else if (n < CIEL_LOGIN_TIP_MAX)
+        tip[n++] = e.ch;
+    tip[n] = 0;
+    status("");
+}
+
 static bool editable(void)
 {
-    return screen() || current == SOUNDS || current == KEYBOARD || current == MOUSE;
+    return screen() || current == SOUNDS || current == KEYBOARD || current == MOUSE ||
+           (current == USERS && *tip_path);
 }
 
 static bool changed(void)
 {
+    if (current == USERS)
+        return strcmp(tip, saved_tip) != 0;
     if (current == SOUNDS)
         return audio.volume != original_audio.volume || audio.muted != original_audio.muted;
     return value != saved || (screen() && display_changed());
@@ -387,6 +432,17 @@ static bool apply(void)
         return true;
     if (screen() && !display_apply())
         return false;
+    if (current == USERS) {
+        if (ciel_replace_file(tip_path, tip_fd, tip, strlen(tip))) {
+            status("Cannot save tip. Reopen Users and try again.");
+            return false;
+        }
+        if (tip_fd < 0)
+            tip_fd = ciel_open(tip_path);
+        ciel_strlcpy(saved_tip, tip, sizeof(saved_tip));
+        status(*tip ? "Password tip saved" : "Password tip removed");
+        return true;
+    }
     if (current == SOUNDS) {
         if (ciel_ioctl(0, CIEL_IOCTL_AUDIO_SET, (unsigned)(uintptr_t)&audio) < 0) {
             status("Audio device unavailable");
@@ -416,7 +472,12 @@ static void read_user(unsigned index)
     more_users = ciel_account(index + 1, &account) == 1;
 }
 
-static int tab_count(void) { return current == NETWORK ? 3 : screen() ? 2 : 1; }
+static const int tab_edges[] = {9, 115, 221, 327};
+
+static int tab_count(void)
+{
+    return current == NETWORK ? 3 : screen() || (current == USERS && *tip_path) ? 2 : 1;
+}
 
 static void draw_tabs(ciel_canvas_t *c, int w, int h)
 {
@@ -426,18 +487,9 @@ static void draw_tabs(ciel_canvas_t *c, int w, int h)
     ciel_canvas_fill(c, 0, 0, w, h, t->panel);
     ciel_canvas_frame(c, 6, 34, w - 12, h - 77, t->border);
     ciel_canvas_frame(c, 7, 35, w - 14, h - 79, 0xffffff);
-    for (int i = 0; i < tab_count(); i++) {
-        const char *title = screen() ? screen_tabs[i] :
-                            current == NETWORK ? network_tabs[i] : heading;
-        int x = 9 + 106 * i, y = i == page ? 8 : 10;
-        ciel_canvas_gradient(c, x, y, 106, 35 - y, i == page ? t->background : t->panel,
-                             i == page ? t->panel : 0xc0cee4);
-        ciel_canvas_frame(c, x, y, 106, 35 - y, t->border);
-        ciel_canvas_fill(c, x + 1, y + 1, 104, 1, 0xffffff);
-        if (i == page)
-            ciel_canvas_fill(c, x + 1, 33, 104, 4, t->panel);
-        ciel_canvas_text(c, x + 53 - (int)strlen(title) * 4, y + 5, 100, title, t->foreground);
-    }
+    const char *other[] = {heading, "My tip"};
+    ciel_canvas_tabs(c, tab_edges, 8, 27, screen() ? screen_tabs :
+                     current == NETWORK ? network_tabs : other, tab_count(), page);
     if (editable()) {
         ciel_canvas_button(c, w - 256, h - 34, 76, 28, "OK", false);
         ciel_canvas_button(c, w - 172, h - 34, 76, 28, "Cancel", false);
@@ -487,7 +539,22 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         paint_network(c, x, w, h);
     else if (current == DEFAULTS)
         paint_defaults(c, x, w - 44);
-    else {
+    else if (current == USERS && page) {
+        ciel_canvas_icon(c, "lock", x, 56, 32);
+        ciel_canvas_text(c, x + 42, 55, w - 90, "Password tip", t->foreground);
+        ciel_canvas_text(c, x + 42, 74, w - 90, ciel_get_user(), t->muted);
+        ciel_canvas_text(c, x, 111, w - 44, "Anyone who fails to log in can see this tip.", t->foreground);
+        ciel_canvas_text(c, x, 131, w - 44, "Never include your password.", t->foreground);
+        ciel_canvas_fill(c, x, 166, w - 44, 28, 0xffffff);
+        ciel_canvas_frame(c, x, 166, w - 44, 28, t->border);
+        int n = strlen(tip) * 8;
+        if (tip_selected)
+            ciel_canvas_fill(c, x + 6, 171, n, 18, 0x395f9e);
+        else
+            ciel_canvas_fill(c, x + 6 + n, 171, 1, 18, t->foreground);
+        ciel_canvas_text(c, x + 6, 172, w - 56, tip, tip_selected ? 0xffffff : t->foreground);
+        ciel_canvas_text(c, x, 204, w - 44, "Up to 48 characters. Leave blank to remove.", t->muted);
+    } else {
         ciel_canvas_icon(c, symbol, x, 51, 48);
         const char *title = current == SOUNDS ? "Output volume" :
                             current == MOUSE ? "Pointer speed" :
@@ -520,6 +587,8 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
                 ciel_canvas_button(c, x, 190, 96, 26, "Previous", false);
             if (more_users)
                 ciel_canvas_button(c, x + 106, 190, 96, 26, "Next", false);
+            if (user.flags & CIEL_ACCOUNT_DEMO)
+                ciel_canvas_text(c, x, 192, w - 44, "Live session - public demo account", t->muted);
         } else if (current == DATETIME) {
             char seconds[11];
             ciel_u32(seconds, system_info.uptime_ms / 1000);
@@ -567,7 +636,7 @@ static void click(ciel_gui_event_t e)
             if (x >= 66 && x < 126) volume(audio.volume + 10);
             if (x >= 132 && x < 232) audio.muted = !audio.muted;
         }
-    } else if (current == USERS && y >= 190 && y < 216) {
+    } else if (current == USERS && !page && y >= 190 && y < 216) {
         if (x < 96 && user_index) read_user(user_index - 1);
         if (x >= 106 && x < 202 && more_users) read_user(user_index + 1);
     }
@@ -601,8 +670,9 @@ static bool handle(ciel_gui_event_t e)
         poll_network();
     else if (e.type == CIEL_GUI_MOUSE && e.code == CIEL_GUI_MOUSE_LEFT) {
         int x = e.x, y = e.y, w = ui.width, h = ui.height;
-        if (y >= 8 && y < 35 && x >= 9 && x < 9 + 106 * tab_count()) {
-            page = (x - 9) / 106;
+        int tab = ciel_tab_at(tab_edges, tab_count(), x);
+        if (y >= 8 && y < 35 && tab >= 0) {
+            page = tab;
             active_field = -1;
             display_collapse();
             status("");
@@ -636,6 +706,12 @@ static bool handle(ciel_gui_event_t e)
             return false;
         else if (e.code == CIEL_KEY_ENTER)
             return editable() && !apply();
+        else if (current == USERS && *tip_path) {
+            if (e.code == CIEL_KEY_TAB)
+                page = !page;
+            else if (page)
+                edit_tip(e);
+        }
         else if (current == KEYBOARD && (e.ch == '1' || e.ch == '2'))
             value = e.ch == '1' ? CIEL_KBD_US : CIEL_KBD_ES;
         else if (current == SOUNDS) {
@@ -676,6 +752,10 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     } else if (current == USERS) {
         h = 324;
         read_user(0);
+        if (!(user.flags & CIEL_ACCOUNT_DEMO)) {
+            w = 454;
+            load_tip();
+        }
     }
     saved = value;
     if (ciel_widget_open(&ui, title, w, h) < 0)
@@ -709,6 +789,8 @@ int settings_dialog(enum section section, const char *title, const char *icon)
             break;
         ui.dirty = true;
     }
+    if (tip_fd >= 0)
+        ciel_close(tip_fd);
     ciel_widget_close(&ui);
     return 0;
 }

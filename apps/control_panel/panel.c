@@ -14,7 +14,7 @@ static const struct {
     [HARDWARE] = {"hardware", "Hardware", "computer", "View hardware and memory information."},
     [DRIVES] = {"drives", "Drives", "disk", "Browse mounted volumes in Files."},
     [NETWORK] = {"network", "Network", "connections", "Configure IP, DNS and network connectivity."},
-    [USERS] = {"users", "Users", "accounts", "View local accounts and groups."},
+    [USERS] = {"users", "Users", "accounts", "View accounts and manage your password tip."},
     [DATETIME] = {"datetime", "Date & Time", "datetime", "View the system clock and uptime."},
     [ABOUT] = {"about", "About Ciel", "ciel", "View Ciel version and credits."},
 };

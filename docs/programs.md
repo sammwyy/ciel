@@ -473,7 +473,8 @@ Aliases and history stay in the interactive shell. See [shell usage](guide.md#sh
 `ciel_account(CIEL_CURRENT_USER, &record)` returns 1 for the calling
 process's `ciel_user_t` (UID, primary GID, username, display name, flags).
 Start at index 0 and advance to enumerate accounts until 0; negative means
-failure. `CIEL_ACCOUNT_DISABLED` indicates a disabled account. No API returns
+failure. `CIEL_ACCOUNT_DISABLED` indicates a disabled account and
+`CIEL_ACCOUNT_DEMO` identifies the built-in Live user. No API returns
 passwords, salts or verifiers. `ciel_get_user()`, `ciel_get_home()`,
 `ciel_get_config_dir()`, `ciel_get_data_dir()` and `ciel_get_cache_dir()`
 return process-local strings or NULL. Personal state roots are `~/.config`,

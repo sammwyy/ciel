@@ -7,6 +7,13 @@ static char   notification[96];
 static rect_t notification_rect;
 static uint64_t notification_until;
 
+void shell_clear_notification(void)
+{
+    if (notification[0])
+        wm_expose_rect(notification_rect);
+    notification[0] = 0;
+}
+
 /* Notifications */
 
 static void desktop_notify_str(const char *text)

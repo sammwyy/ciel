@@ -37,6 +37,7 @@ void shell_draw_overlays(bool full)
         shell_draw_popup();
     shell_draw_notification();
     shell_draw_tooltip();
+    shell_draw_power();
 }
 
 static size_t last_window_count;
@@ -46,6 +47,10 @@ static uint32_t catalog_version;
 
 void shell_build_desktop(void)
 {
+    last_focused = NULL;
+    last_window_count = 0;
+    shell_clear_notification();
+    shell_tooltip_hide();
     catalog_version = catalog_generation();
     size_t categories = shell_build_menu();
     size_t icons = shell_build_desktop_icons();

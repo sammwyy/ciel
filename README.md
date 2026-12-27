@@ -22,6 +22,7 @@ qemu-system-i386 -m 16 -vga std -boot d -cdrom build/ciel.iso
 Press **Enter** for the desktop or select **Text console** with the arrow
 keys. **Esc** stops the three-second timer. Keep the ISO attached: Ciel
 reads programs, libraries and assets from the CD as it needs them.
+At **Log in**, use `sammy` with the public demo password `1234`.
 
 On the desktop, **Ctrl+Alt+T** opens Terminal, **Ctrl+Alt+F** opens Files
 and **F12** opens the start menu.
@@ -74,7 +75,7 @@ for pipelines, redirection and job control.
 
 ## Storage
 
-**The live session is temporary.** Ciel signs in as `sammy` and keeps
+**The live session is temporary.** Sign in as `sammy`. Ciel keeps
 changes in RAM. To keep files between boots, [create a persistent
 profile](docs/guide.md#storage) on a separate EXT2 image. The CD still
 boots the system.

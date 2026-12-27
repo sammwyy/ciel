@@ -5,6 +5,8 @@
 #include <ciel/kernel.h>
 #include <ciel/types.h>
 
+struct fs_node;
+int desktop_login(struct fs_node *auth);
 void desktop_start(void);
 bool desktop_step(void *context);
 

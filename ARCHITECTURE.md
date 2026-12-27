@@ -59,14 +59,12 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        INIT_HOST, INIT_COMPANION: EHCI/xHCI before UHCI
        storage_discover(): probe all published disks and mount read-only volumes
        storage_root(): project system trees, seal, load matching verified PCI modules
-       storage_activate(): require selected profile/login or use Live; catalog_refresh()
        INIT_FALLBACK: Realtek if no working NIC; network + DHCP
        select memory profile and report disabled features
-       if ciel.mode=text, root error or low RAM: tty_start(); kernel_loop_run(tty_step)
-       desktop command resumes kmain
-       recheck free RAM and use the firmware framebuffer or ranked DISPI modes
-       if no supported mode or not enough RAM: tty_start(); kernel_loop_run(tty_step)
-       otherwise: VGA text disabled; desktop_start(); kernel_loop_run(desktop_step)
+       if graphical: try firmware framebuffer or ranked DISPI modes
+       start_session(): activate profile, authenticate via graphics or TTY, refresh catalog
+       if text: tty_start(); kernel_loop_run(tty_step); desktop command resumes kmain
+       graphical session: desktop_start(); kernel_loop_run(desktop_step)
 ```
 
 `tty_start` launches the protected shell on the text console. `desktop`
@@ -582,9 +580,20 @@ HMAC-SHA256 at 600,000 rounds. The host uses `secrets` and `hashlib`; the
 kernel reuses the module SHA-256 primitive and checks fixed-length results
 without early exit. The boot console does not echo passwords. Failed
 attempts back off to 16 seconds. Account volumes are hidden from Live
-sessions. Only public records can be enumerated by ring 3.
+sessions. Only public records can be enumerated by ring 3. The graphical
+login runs before the desktop and uses a pinned verifier thread while
+the input loop continues. A passwordless account has a normal verifier
+for the empty string. Optional public hints in `~/.config/login.tip`
+are read on failure from the selected home before namespace projection.
+Live uses a separate public demo credential and never consults these records.
 
-There is one login per boot. Each process inherits a reference to that
+There is one active login at a time. Confirming Log Out syncs storage
+and returns the desktop loop to the BSP. It tears down all processes,
+releases idle libraries and clears the clipboard before replacing the
+installed home projection. A new authenticated login and successful
+catalog refresh are required before desktop dispatch resumes. The Live
+account keeps its RAM-backed files until power-off.
+Each process inherits a reference to its
 immutable account; new sessions get an environment projection. Only the
 selected `/users/<name>` is linked into the public tree. `/shared` is
 writable by both groups; global `/config` and `/data` are read-only for

@@ -55,6 +55,7 @@ class Ciel:
         self.verbose = verbose
         self.vga = vga
         self.cpus = cpus
+        self.demo_entered = False
 
     # -- lifecycle ---------------------------------------------------------
     def start(self, disks=(), *, virtio=None, extra=(), capture=None):
@@ -182,6 +183,13 @@ class Ciel:
                 raise AssertionError(log)
             if needle in log:
                 return True
+            # Boot scenarios use the public Live prompt, never an installed
+            # profile. Exercise the same keyboard path as a real session.
+            if not self.demo_entered and "[login] demo password prompt" in log and (
+                    "text console ready" in needle or "desktop starting" in needle or
+                    needle == "[mem ] desktop:"):
+                self.demo_entered = True
+                self.type("1234\n")
             time.sleep(0.1)
         return False
 

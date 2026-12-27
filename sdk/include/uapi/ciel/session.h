@@ -45,6 +45,9 @@ enum { CIEL_MAP_READ = 1, CIEL_MAP_WRITE = 2 };
 #define CIEL_GROUP_ADMINS 100u
 #define CIEL_GROUP_USERS 101u
 #define CIEL_ACCOUNT_DISABLED 1u
+#define CIEL_ACCOUNT_DEMO 2u /* runtime only, never accepted on a profile disk */
+#define CIEL_LOGIN_TIP_MAX 48
+#define CIEL_LOGIN_TIP_FILE "login.tip"
 typedef struct {
     unsigned uid, gid;
     char username[32], display_name[48];

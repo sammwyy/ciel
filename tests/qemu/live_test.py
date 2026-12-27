@@ -8,11 +8,14 @@ import tempfile
 from qemu_test import Ciel
 
 
-def boot(iso, extra=(), recovery=False):
+def boot(iso, extra=(), recovery=False, dhcp=False):
     vm = Ciel(str(iso), mem=8, verbose=False)
     try:
         vm.start(extra=extra)
         assert vm.wait_for_serial("text console ready" if recovery else "desktop starting"), vm.serial()
+        if dhcp:
+            # A delayed link must still acquire a lease after desktop startup.
+            assert vm.wait_for_serial("(DHCP)", 7), vm.serial()
         log = vm.serial()
         assert ("[root]" in log) != recovery, log
         return log
@@ -56,10 +59,10 @@ def main():
         assert "System root unavailable" in boot(bad, second, recovery=True)
     # A built-in fallback earlier in PCI order must not preempt the module.
     log = boot(iso, ("-device", "rtl8139", "-netdev", "user,id=primary",
-                     "-device", "e1000,netdev=primary"))
+                     "-device", "e1000,netdev=primary"), dhcp=True)
     assert "realtek bound" not in log, log
     assert "[mod ] loaded network/e1000.ko" in log and "(DHCP)" in log, log
-    log = boot(iso, ("-nic", "user,model=e1000-82545em,restrict=on"))
+    log = boot(iso, ("-nic", "user,model=e1000-82545em,restrict=on"), dhcp=True)
     assert "8086:100f" in log and "(DHCP)" in log, log
     print("Live root identity, recovery and PCI module integrity: OK")
 

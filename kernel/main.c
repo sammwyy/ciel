@@ -8,6 +8,7 @@
  */
 
 #include <arch/platform.h>
+#include <ciel/core/accounts.h>
 #include <ciel/core/async.h>
 #include <ciel/fs/block.h>
 #include <ciel/core/bus.h>
@@ -24,6 +25,7 @@
 #include <ciel/core/module.h>
 #include <ciel/mm/memory.h>
 #include <ciel/net/net.h>
+#include <ciel/proc/process.h>
 #include <ciel/boot_info.h>
 #include <ciel/lib/printf.h>
 #include <ciel/sched/runloop.h>
@@ -156,6 +158,34 @@ static void boot_warn(const char *message)
     klog("[boot] WARN %s\n", message);
 }
 
+/* The display is available to the login prompt, but the desktop and
+ * application catalog must not see a home until authentication succeeds. */
+static void start_session(bool relogin)
+{
+    int (*login)(fs_node_t *) = gfx_active() ? desktop_login : tty_login;
+    fs_result_t profile = relogin ? fs_relogin(login) : storage_activate(boot_cmdline, login);
+    if (!relogin)
+        storage_hide_profiles();
+    if (!profile && !relogin && !account_installed() && login(NULL) != 0)
+        profile = FS_ERR_ACCESS;
+    /* A failed refresh keeps the previous index. Never reuse it across users. */
+    if (!profile && !catalog_refresh())
+        profile = FS_ERR_NOMEM;
+    if (profile) {
+        if (gfx_active()) {
+            const fb_info_t *fb = gfx_info();
+            static boot_framebuffer_t recovery;
+            recovery = (boot_framebuffer_t){ .address = fb->phys, .width = fb->width,
+                .height = fb->height, .pitch = fb->pitch, .bpp = fb->bpp };
+            console_init(&recovery);
+        }
+        boot_fail("User volume: %s", fs_strerror(profile));
+        tty_locked_recovery();
+        kernel_loop_run(tty_step, NULL);
+        panic("locked recovery exited");
+    }
+}
+
 void kmain(uint32_t magic, uint32_t info_addr)
 {
     const boot_info_t *info = (const boot_info_t *)(uintptr_t)info_addr;
@@ -267,16 +297,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
     if (!root_status)
         module_discover(info->driver_index_hash);
 #endif
-    fs_result_t profile = root_status ? FS_OK : storage_activate(boot_cmdline, tty_login);
-    storage_hide_profiles();
-    if (profile) {
-        boot_fail("User volume: %s", fs_strerror(profile));
-        tty_locked_recovery();
-        kernel_loop_run(tty_step, NULL);
-        panic("locked recovery exited");
-    }
-    if (!root_status && !catalog_refresh())
-        boot_warn("Insufficient memory to load the application catalog.");
+    if (root_status)
+        storage_hide_profiles();
     driver_init_phase(INIT_FALLBACK);
     boot_adapter("Audio", 4);
     boot_adapter("Ethernet", 2);
@@ -315,7 +337,12 @@ void kmain(uint32_t magic, uint32_t info_addr)
         boot_warn(warning);
 
     bool graphical = !root_status && pmm_free_bytes() >= 4 * 1024 * 1024;
+    bool signed_in = false;
     if (!graphical || strstr(boot_cmdline, "ciel.mode=text")) {
+        if (!root_status) {
+            start_session(false);
+            signed_in = true;
+        }
         tty_start(warning, graphical);
         milestone("Text console ready");
         kernel_loop_run(tty_step, NULL);
@@ -327,7 +354,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     /* Graphics is optional: preserve the text console if no adapter or
      * sufficient contiguous RAM is available for a back buffer. */
     for (;;) {
-        boot_step("Session", "Starting desktop");
+        boot_step("Session", "%s", signed_in ? "Starting desktop" : "Starting login");
         pause_ms(BOOT_HOLD_MS);
 
         bool graphics = false;
@@ -364,17 +391,25 @@ void kmain(uint32_t magic, uint32_t info_addr)
         const char *fallback = fits ? "No supported display mode. Using the text console." :
                                       "Insufficient video buffer memory. Using the text console.";
         boot_warn(fallback);
+        if (!signed_in) {
+            start_session(false);
+            signed_in = true;
+        }
         tty_start(fallback, true);
         kernel_loop_run(tty_step, NULL);
     }
     console_disable(); /* text console memory is no longer displayed */
+    if (!signed_in)
+        start_session(false);
 
-    /* Desktop */
-    desktop_start();
-    milestone("Desktop ready");
-    klog("[mem ] desktop: %u KiB free, %u KiB peak\n",
-         (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
-    kernel_loop_run(desktop_step, NULL);
-
-    panic("desktop loop returned unexpectedly");
+    for (;;) {
+        desktop_start();
+        milestone("Desktop ready");
+        klog("[mem ] desktop: %u KiB free, %u KiB peak\n",
+             (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
+        kernel_loop_run(desktop_step, NULL);
+        process_end_session();
+        klog("[desk] session ended\n");
+        start_session(true);
+    }
 }

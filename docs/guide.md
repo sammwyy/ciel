@@ -29,6 +29,14 @@ it. **F2** through **F7** select [firmware display modes](live.md#display-select
 From the text console, run `desktop` to start graphics. Returning to
 the text console requires a reboot.
 
+At **Log in**, the Live ISO selects `sammy`. Enter `1234` and press
+**Enter**. This public demo password is not a security boundary. An
+installed system lists only its own enabled accounts. Click the username
+or press **Up** from the password field to open the list. Select with the
+arrow keys and **Enter**. **Tab** cycles through the controls, including
+shutdown/restart and the US/ES keyboard selector. The text console uses
+the same account verification and does not echo the password.
+
 For remote display on the local machine, use `make runvnc VNC=127.0.0.1:100`
 or `make vncweb VNC_WEB_HOST=127.0.0.1` (HTTP port `6080`). Both launchers
 bind to all interfaces by default. Plain VNC does not require a password.
@@ -317,12 +325,14 @@ Use a new filename outside `build/` so `make clean` cannot erase your data.
 The [creation tool](../tools/create_data.py) refuses existing paths.
 
 Create the disk once. The tool prompts for each password and prints the
-filesystem UUID. Enter 15 to 127 printable ASCII characters. The sign-in
-screen uses the US keyboard layout.
+filesystem UUID. Enter 15 to 127 printable ASCII characters, or leave
+both password prompts empty to allow anyone to log in to that account
+with an empty field. This never bypasses another account's password.
 
 ```sh
 data_uuid=$(python3 tools/create_data.py "$HOME/ciel-data.img" \
-    --user "alice:admins:Alice Example" --user "bob:users:Bob Example")
+    --user "alice:admins:Alice Example" --user "bob:users:Bob Example" \
+    --tip "alice:Our first campsite")
 ```
 
 Build an ISO for that UUID and attach both images to QEMU:
@@ -341,6 +351,12 @@ account without a usable password. Names start with a lowercase letter
 and contain up to 31 lowercase letters, digits, hyphens or underscores.
 Display names use up to 47 printable ASCII characters. To change users,
 reboot. Account creation and password changes are not available in Ciel.
+
+On an installed account, use **Settings > Users > My tip** to edit your
+own password hint. Choose **Apply** to save, or clear the field and apply
+to remove it. The optional `--tip "NAME:TEXT"` sets the initial hint.
+Hints are public after a failed attempt. Use up to 48 printable ASCII
+characters and never include your password.
 
 ### Reuse or update a profile
 
@@ -362,7 +378,7 @@ Run `sync` and shut down from Ciel before detaching the disk. After an
 unclean stop, check it offline with `e2fsck -fn`. Ciel has no journal or
 automatic repair.
 
-For a disposable profile **without authentication**, use
+For a disposable profile **with the public Live login**, use
 `python3 tools/create_data.py IMAGE --live` and pass the printed UUID
 to `make data-iso DATA_UUID=...`. This produces `build/ciel-data.iso`.
 

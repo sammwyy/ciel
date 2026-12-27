@@ -3,6 +3,12 @@
 static uint8_t clipboard[CIEL_CLIPBOARD_MAX];
 static uint32_t clipboard_size, clipboard_kind;
 
+void clipboard_clear(void)
+{
+    memset(clipboard, 0, sizeof(clipboard));
+    clipboard_size = clipboard_kind = 0;
+}
+
 void sys_clipboard_set(regs_t *frame)
 {
     if (!frame->ecx || frame->ecx > sizeof(clipboard) ||

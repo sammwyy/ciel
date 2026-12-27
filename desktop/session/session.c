@@ -27,6 +27,8 @@ bool desktop_step(void *context)
     UNUSED(context);
     bool moved;
     bool dirty = shell_poll_desktop(&moved);
+    if (shell_logout_requested())
+        return true;
 
     /* Polling consumes input and damage flags even on a skipped frame. */
     pending_full |= wm_take_full_redraw();

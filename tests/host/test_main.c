@@ -931,6 +931,11 @@ static void test_accounts(void)
 {
     SUITE("account validation and password verification");
     fs_init();
+    char tip[CIEL_LOGIN_TIP_MAX + 1];
+    CHECK(!account_authenticate(NULL, 0, ""));
+    CHECK(account_authenticate(NULL, 0, "1234") == 1);
+    account_tip(NULL, 0, tip);
+    CHECK_STR(tip, "Demo password is '1234'");
     CHECK_STR(known_path(CIEL_PATH_HOME), CIEL_DEFAULT_HOME);
     fs_node_t *root = fs_root();
     CHECK(fs_mkdir(root, "/users/alice", NULL) == FS_OK);
@@ -953,6 +958,17 @@ static void test_accounts(void)
     users[1].flags = 0;
     CHECK(!fs_write_path(root, ".ciel-accounts", users, sizeof(users), false));
     CHECK(!account_load(root, choose_second));
+    CHECK(account_authenticate(NULL, 0, "1234") < 0);
+    fs_node_t *credentials = fs_child(root, ".ciel-auth");
+    CHECK(!fs_mkdir(root, "/users/alice/.config", NULL));
+    CHECK(!fs_write_path(root, "/users/alice/.config/login.tip", "Campsite", 8, false));
+    account_tip(credentials, 0, tip);
+    CHECK_STR(tip, "Campsite");
+    account_tip(credentials, 1, tip);
+    CHECK_STR(tip, "");
+    CHECK(!fs_write_path(root, "/users/alice/.config/login.tip", "bad\nhint", 8, false));
+    account_tip(credentials, 0, tip);
+    CHECK_STR(tip, "");
     CHECK(account_current()->uid == 1001 && !account_at(2));
     CHECK_STR(known_path(CIEL_PATH_USER_APPS), "/users/bob/.apps");
     CHECK_STR(known_path(CIEL_PATH_USER_CACHE), "/users/bob/.cache");

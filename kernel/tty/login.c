@@ -42,56 +42,52 @@ static bool read_field(char *out, unsigned capacity, bool echo)
 int tty_login(fs_node_t *auth)
 {
     unsigned delay = 1;
-    fs_hold(auth);
     console_clear();
     console_set_color(CONSOLE_LCYAN, CONSOLE_BLACK);
     console_write("\n    " CIEL_NAME " " CIEL_VERSION "   /   Sign in\n\n");
     console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
     for (unsigned i = 0; account_at(i); i++) {
         const ciel_user_t *user = account_at(i);
-        if (!user->flags)
+        if (!(user->flags & CIEL_ACCOUNT_DISABLED))
             console_printf("    %-16s  %.42s\n", user->username,
                            strcmp(user->username, user->display_name) ? user->display_name : "");
     }
     console_write("\n    Keyboard: US\n");
     for (;;) {
         char name[32], password[128];
-        struct { unsigned uid; uint8_t salt[16], hash[32]; } record;
-        console_write("\n    Username: ");
-        klog("[login] user prompt\n");
-        bool valid = read_field(name, sizeof(name), true);
+        bool valid = true;
+        if (auth) {
+            console_write("\n    Username: ");
+            klog("[login] user prompt\n");
+            valid = read_field(name, sizeof(name), true);
+        } else {
+            strcpy(name, account_at(0)->username);
+            console_printf("\n    Username: %s\n", name);
+        }
         console_write("    Password: ");
-        klog("[login] password prompt\n");
+        klog("[login] %spassword prompt\n", auth ? "" : "demo ");
         valid &= read_field(password, sizeof(password), false);
         unsigned index = 0;
         while (account_at(index) && strcmp(account_at(index)->username, name))
             index++;
-        if (!account_at(index)) {
-            valid = false;
-            index = 0;
-        }
-        if (!fs_read_at(auth, index * sizeof(record), &record, sizeof(record)) ||
-            record.uid != account_at(index)->uid) {
-            secret_clear(password, sizeof(password));
-            secret_clear(&record, sizeof(record));
-            fs_drop(auth);
-            return -1;
-        }
         console_write("    Verifying credentials...\n");
-        valid &= !account_at(index)->flags;
-        valid &= account_verify(password, record.salt, record.hash);
+        int result = account_authenticate(auth, index, password);
         secret_clear(password, sizeof(password));
-        secret_clear(&record, sizeof(record));
+        if (result < 0)
+            return -1;
         key_event_t key;
         while (keyboard_poll(&key))
             ;
-        if (valid) {
-            fs_drop(auth);
+        if (valid && result) {
             console_clear();
             klog("[login] authenticated uid=%u\n", account_at(index)->uid);
             return index;
         }
         console_printf("    Sign-in failed. Retry in %u s.\n", delay);
+        char tip[CIEL_LOGIN_TIP_MAX + 1];
+        account_tip(auth, index, tip);
+        if (*tip)
+            console_printf("    Tip: %s\n", tip);
         klog("[login] denied\n");
         timer_sleep(delay * 1000);
         delay = MIN(delay * 2, 16u);

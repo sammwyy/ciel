@@ -134,7 +134,7 @@ static void draw_wallpaper_logo(rect_t space)
         gfx_mark_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
 }
 
-static void draw_wallpaper_art(rect_t space)
+void shell_draw_wallpaper_art(rect_t space)
 {
     const fb_info_t *fb = gfx_info();
     rect_t area = rect_intersect(space, gfx_clip_current());
@@ -264,7 +264,7 @@ void shell_draw_wallpaper(void)
         gfx_gradient_v(0, 0, space.w, space.h, wallpaper_top,
                        wallpaper_bottom);
     else
-        draw_wallpaper_art(space);
+        shell_draw_wallpaper_art(space);
     shell_draw_desktop_icons();
 }
 

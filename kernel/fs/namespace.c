@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/core/accounts.h>
+#include <ciel/kernel.h>
 
 /* Shared namespace. RAM directories own their children; mounted directories
  * cache only resolved names, not the complete contents of a volume. */
@@ -30,6 +31,44 @@ bool vfs_is_data_root(const fs_node_t *node)
 bool vfs_is_app_overlay(const fs_node_t *node)
 {
     return node == global_apps;
+}
+
+/* Called only after the last process, descriptor and library cache are gone.
+ * Keep the system and shared mounts; discard the old home vnode cache, not
+ * its disk contents. The private volume is never published under /volumes. */
+fs_result_t fs_relogin(int (*login)(fs_node_t *))
+{
+    if (!account_installed())
+        return login(NULL) == 0 ? FS_OK : FS_ERR_ACCESS;
+    if (!data_root || data_root->vnode.mount->refs != 1)
+        return FS_ERR_BUSY;
+    fs_node_t *users = fs_child(fs_root(), "users");
+    fs_node_t *config = fs_child(fs_root(), "config");
+    fs_node_t *data = fs_child(fs_root(), "data");
+    if (!users || !users->children || !config || !data)
+        return FS_ERR_CORRUPT;
+    fs_detach(users->children);
+    const char *volatile_dirs[] = {"tmp", "run"};
+    for (unsigned i = 0; i < ARRAY_SIZE(volatile_dirs); i++) {
+        fs_node_t *dir = fs_child(fs_root(), volatile_dirs[i]);
+        if (dir && !dir->vnode.mount)
+            while (dir->children)
+                fs_detach(dir->children);
+    }
+    account_reset();
+    fs_result_t r = account_load(data_root, login);
+    if (r)
+        return r;
+    const ciel_user_t *user = account_current();
+    fs_node_t *home = fs_child(fs_child(data_root, "users"), user->username);
+    fs_node_t *apps = fs_child(home, ".apps");
+    if (!apps || apps->type != FS_DIR)
+        return FS_ERR_CORRUPT;
+    vfs_node_unlink(home);
+    home->mountpoint = true;
+    vfs_node_link(users, home);
+    config->readonly = data->readonly = user->gid != CIEL_GROUP_ADMINS;
+    return FS_OK;
 }
 
 /* Populate off-tree so a yielding disk import never exposes writable nodes. */

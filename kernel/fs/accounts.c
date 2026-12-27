@@ -5,7 +5,10 @@
 #include <ciel/lib/string.h>
 #include <ciel/mm/heap.h>
 
-static const ciel_user_t live = {1000, CIEL_GROUP_ADMINS, "sammy", "sammy", 0};
+#define DEMO_PASSWORD "1234"
+static const ciel_user_t live = {1000, CIEL_GROUP_ADMINS, "sammy", "sammy", CIEL_ACCOUNT_DEMO};
+typedef struct { unsigned uid; uint8_t salt[16], hash[32]; } credential_t;
+_Static_assert(sizeof(credential_t) == 52, "Ciel data v2 credential layout");
 static ciel_user_t *accounts;
 static unsigned count, active;
 
@@ -28,6 +31,52 @@ const ciel_user_t *account_at(unsigned index)
 bool account_installed(void)
 {
     return accounts != NULL;
+}
+
+int account_authenticate(fs_node_t *auth, unsigned index, const char *password)
+{
+    if (!accounts)
+        return !auth && !index && !strcmp(password, DEMO_PASSWORD);
+    if (!auth)
+        return -1;
+    /* Check a real verifier even for an unknown name in the text console. */
+    unsigned slot = index < count ? index : 0;
+    credential_t record;
+    int result = -1;
+    if (fs_read_at(auth, slot * sizeof(record), &record, sizeof(record)) &&
+        record.uid == accounts[slot].uid)
+        result = account_verify(password, record.salt, record.hash) &&
+                 index < count && !(accounts[slot].flags & CIEL_ACCOUNT_DISABLED);
+    secret_clear(&record, sizeof(record));
+    return result;
+}
+
+void account_tip(fs_node_t *auth, unsigned index, char tip[CIEL_LOGIN_TIP_MAX + 1])
+{
+    tip[0] = 0;
+    if (!accounts) {
+        if (!auth && !index)
+            strcpy(tip, "Demo password is '" DEMO_PASSWORD "'");
+        return;
+    }
+    if (!auth || index >= count || accounts[index].flags)
+        return;
+    /* Before projection, only the private volume contains the user's home.
+     * Treat the hint as untrusted text, never as a path or terminal control. */
+    fs_node_t *users = fs_child(auth->parent, "users");
+    fs_node_t *home = fs_child(users, accounts[index].username);
+    fs_node_t *file = fs_child(fs_child(home, ".config"), CIEL_LOGIN_TIP_FILE);
+    if (!file || file->type != FS_FILE || file->vnode.multiple_links ||
+        !file->size || file->size > CIEL_LOGIN_TIP_MAX)
+        return;
+    char buf[CIEL_LOGIN_TIP_MAX];
+    if (!fs_read_at(file, 0, buf, file->size))
+        return;
+    for (unsigned i = 0; i < file->size; i++)
+        if (buf[i] < 32 || buf[i] > 126)
+            return;
+    memcpy(tip, buf, file->size);
+    tip[file->size] = 0;
 }
 
 static const char *const suffixes[] = {
@@ -93,7 +142,7 @@ fs_result_t account_load(fs_node_t *volume, int (*login)(fs_node_t *))
     if (accounts || !login || !list || !auth || !users || !list->size ||
         list->vnode.multiple_links || auth->vnode.multiple_links ||
         list->size > 32 * sizeof(*accounts) || list->size % sizeof(*accounts) ||
-        auth->size != list->size / sizeof(*accounts) * 52)
+        auth->size != list->size / sizeof(*accounts) * sizeof(credential_t))
         return FS_ERR_CORRUPT;
     accounts = kmalloc(list->size);
     if (!accounts)
@@ -105,7 +154,7 @@ fs_result_t account_load(fs_node_t *volume, int (*login)(fs_node_t *))
     for (unsigned i = 0; i < count; i++) {
         const ciel_user_t *user = &accounts[i];
         unsigned uid;
-        if (!valid(user) || !fs_read_at(auth, i * 52, &uid, sizeof(uid)) || uid != user->uid)
+        if (!valid(user) || !fs_read_at(auth, i * sizeof(credential_t), &uid, sizeof(uid)) || uid != user->uid)
             goto fail;
         for (unsigned j = 0; j < i; j++)
             if (user->uid == accounts[j].uid || !strcmp(user->username, accounts[j].username))
@@ -117,7 +166,9 @@ fs_result_t account_load(fs_node_t *volume, int (*login)(fs_node_t *))
     }
     if (!enabled)
         goto fail;
+    fs_hold(auth);
     int index = login(auth);
+    fs_drop(auth);
     if ((unsigned)index >= count || accounts[index].flags)
         goto fail;
     active = index;

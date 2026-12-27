@@ -75,6 +75,8 @@ bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]
 /* Milliseconds of CPU time consumed by processes that have exited. */
 uint32_t process_retired_ms(void);
 bool process_kill(uint32_t pid);
+void process_end_session(void);
+void clipboard_clear(void);
 bool process_reap(uint32_t pid, int *status);
 NORETURN void process_block_audio(regs_t *frame, uint32_t maximum);
 void process_audio_wake(void);

@@ -199,6 +199,19 @@ bool process_kill(uint32_t pid)
     return false;
 }
 
+void process_end_session(void)
+{
+    KASSERT(!proc_current);
+    for (unsigned i = 0; i < PROCESS_MAX; i++)
+        if (proc_table[i].state != PROCESS_UNUSED && proc_table[i].state != PROCESS_EXITED)
+            process_kill(proc_table[i].pid);
+    for (unsigned i = 0; i < PROCESS_MAX; i++)
+        KASSERT(proc_table[i].state == PROCESS_UNUSED || proc_table[i].state == PROCESS_EXITED);
+    memset(proc_table, 0, sizeof(proc_table));
+    dynlink_reclaim();
+    clipboard_clear();
+}
+
 bool process_reap(uint32_t pid, int *status)
 {
     for (size_t i = 0; i < PROCESS_MAX; i++) {

@@ -12,7 +12,8 @@ int main(int argc, char **argv)
     ciel_user_t me, entry;
     ciel_dirent_t dir;
     char env[CIEL_ENV_MAX], cwd[CIEL_PATH_MAX];
-    if (argc != 3 || ciel_account(CIEL_CURRENT_USER, &me) != 1 ||
+    bool returning = argc == 4 && !strcmp(argv[3], "return");
+    if ((!returning && argc != 3) || ciel_account(CIEL_CURRENT_USER, &me) != 1 ||
         strcmp(me.username, argv[1]) || strcmp(ciel_get_user(), argv[1]) ||
         strcmp(ciel_get_home(), argv[2]) || !expect(ciel_get_data_dir(), argv[2], "/.data") ||
         !expect(ciel_get_config_dir(), argv[2], "/.config") ||
@@ -52,6 +53,16 @@ int main(int argc, char **argv)
     if (fd < 0 || ciel_readdir(fd, &dir) != 1 || strcmp(dir.name, argv[1]) ||
         ciel_readdir(fd, &dir) != 0 || ciel_close(fd))
         return 7;
+    if (returning) {
+        char name[32];
+        int saved = ciel_open("mine");
+        int n = saved < 0 ? -1 : ciel_read(saved, name, sizeof(name));
+        if (!admin || n != (int)strlen(me.username) || memcmp(name, me.username, n) ||
+            ciel_close(saved) || ciel_stat(".config/recent-files", &dir) != CIEL_ERR_NOT_FOUND ||
+            ciel_stat("/tmp/old-session", &dir) != CIEL_ERR_NOT_FOUND)
+            return 11;
+        return ciel_replace_file("/config/after-login", -1, "ok", 2);
+    }
     if (ciel_replace_file("mine", -1, me.username, strlen(me.username)))
         return 8;
     if (admin) {
