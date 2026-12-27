@@ -71,7 +71,7 @@ const char *disk_state(const disk_t *disk)
     if (d->flags & CIEL_DISK_WRITABLE) return "Read / write";
     if (*d->mount) return "Read-only";
     if (disk->blank) return "No table";
-    if (!d->start && disk->managed) return "Ciel MBR";
+    if (!d->start && disk->managed) return disk->gpt ? "Ciel GPT" : "Ciel MBR";
     if (d->flags & CIEL_DISK_PARTITIONED) return "Partitioned";
     return "Not mounted";
 }
@@ -178,6 +178,8 @@ static ciel_box_t input(unsigned index)
 
 static ciel_radios_t choice(unsigned index)
 {
+    if (index == 3)
+        return (ciel_radios_t){{(int)ui.width / 2 - 98, (int)ui.height / 2 - 131, 140, 26}, 2, 6};
     return (ciel_radios_t){{(int)ui.width / 2 - 98, (int)ui.height / 2 - 32 +
                              (int)index * 32, 300, 26}, index ? 2 : FORMAT_COUNT, 6};
 }
@@ -186,6 +188,13 @@ static ciel_dialog_t warning(void)
 {
     return (ciel_dialog_t){{(int)ui.width / 2 - 202, (int)ui.height / 2 - 78, 404, 156},
                            "Quick format?", "Format", "Cancel"};
+}
+
+static unsigned usable_mib(void)
+{
+    if (format.gpt && rows[selected].blank)
+        return (current()->disk_sectors - 33) / 2048 - 1;
+    return gap_length ?: rows[selected].free_mib;
 }
 
 static void paint_form(ciel_canvas_t *c, int x, int y)
@@ -201,11 +210,15 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
     ciel_canvas_input(c, input(0), name, &edit[0], !field);
     if (create) {
         char capacity[28], mount[48] = "Mount at /volumes/";
-        ciel_u32(capacity, gap_length ?: rows[selected].free_mib);
+        ciel_u32(capacity, usable_mib());
         ciel_strlcpy(capacity + strlen(capacity), " MiB free", 10);
         ciel_canvas_text(c, x + 16, y + 39, 100, current()->name, t->accent);
-        ciel_canvas_text(c, x + 124, y + 39, 126, "MBR / Primary", t->muted);
-        ciel_canvas_text(c, x + 266, y + 39, 164, capacity, t->muted);
+        if (rows[selected].blank) {
+            static const char *const tables[] = {"MBR", "GPT"};
+            ciel_canvas_radios(c, choice(3), tables, format.gpt);
+        } else
+            ciel_canvas_text(c, x + 124, y + 39, 126, format.gpt ? "GPT" : "MBR / Primary", t->muted);
+        ciel_canvas_text(c, x + 272, y + 39, 158, capacity, t->muted);
         ciel_canvas_text(c, x + 16, y + 103, 94, "Size (MiB)", t->foreground);
         ciel_canvas_input(c, input(1), size, &edit[1], field == 1);
         static const char *const names[] = {"FAT16", "FAT32", "EXT2"};
@@ -214,7 +227,7 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
         ciel_canvas_text(c, x + 16, y + 169, 94, "Format", t->foreground);
         ciel_canvas_radios(c, choice(0), names, format.type);
         ciel_canvas_radios(c, choice(1), modes, format.quick);
-        if (field == 2 || field == 3) {
+        if (field == 2 || field == 3 || field == 5) {
             ciel_box_t b = choice(field - 2).box;
             ciel_canvas_frame(c, b.x - 2, b.y, b.width + 4, b.height, t->accent);
         }
@@ -318,7 +331,7 @@ static bool check_progress(unsigned done, unsigned mib)
 
 static unsigned max_volume(void)
 {
-    unsigned n = gap_length ?: rows[selected].free_mib;
+    unsigned n = usable_mib();
     unsigned limit = format.type == FORMAT_EXT2 ? MAX_EXT2_MIB :
                      format.type == FORMAT_FAT16 ? MAX_FAT16_MIB : n;
     return n < limit ? n : limit;
@@ -351,7 +364,13 @@ static void request(unsigned action)
                 }
                 mib = mib * 10 + size[i] - '0';
             }
-            if (mib < (format.type == FORMAT_FAT32 ? MIN_FAT32_MIB : 4) || mib > max_volume()) {
+            if (!size[0] || mib > max_volume()) {
+                mib = max_volume();
+                ciel_u32(size, mib);
+                message = "Size adjusted to maximum. Review and confirm.";
+                return;
+            }
+            if (mib < (format.type == FORMAT_FAT32 ? MIN_FAT32_MIB : 4)) {
                 message = format.type == FORMAT_FAT32 ? "Need 33 MiB up to available space." :
                           format.type == FORMAT_EXT2 ? "Need 4-16384 MiB within free space." :
                           "Need 4-2047 MiB within free space.";
@@ -402,7 +421,7 @@ static void activate(unsigned action)
     else if (action == CREATE || action == CIEL_DISK_REMEMBER) {
         form = action;
         format = (format_t){.type = (gap_length ?: rows[selected].free_mib) > MAX_FAT16_MIB ?
-                                    FORMAT_FAT32 : FORMAT_FAT16};
+                                    FORMAT_FAT32 : FORMAT_FAT16, .gpt = rows[selected].gpt};
         ciel_strlcpy(name, form == CREATE ? "DATA" : current()->mount, sizeof(name));
         ciel_u32(size, max_volume());
         focus(0);
@@ -483,9 +502,12 @@ static bool handle(ciel_gui_event_t e)
         else if (button && x >= width - 232 && x < width - 134) {
             form = 0;
             message = NULL;
-        } else if (form == CREATE && key && e.code == CIEL_KEY_TAB)
-            focus((field + (e.mods & CIEL_MOD_SHIFT ? 4 : 1)) % 5);
-        else {
+        } else if (form == CREATE && key && e.code == CIEL_KEY_TAB) {
+            unsigned fields = rows[selected].blank ? 6 : 5;
+            focus((field + (e.mods & CIEL_MOD_SHIFT ? fields - 1 : 1)) % fields);
+        } else {
+            if (form == CREATE && rows[selected].blank && click && ciel_radio_at(choice(3), e.x, e.y) >= 0)
+                focus(5);
             if (click && x >= 116 && x < width - 16 && y >= 53 && y < (form == CREATE ? 125 : 81))
                 focus(y >= 98);
             if (form == CREATE && ((key && field == 4 && e.ch == ' ') ||
@@ -501,7 +523,7 @@ static bool handle(ciel_gui_event_t e)
             if (field == 4)
                 return true;
             if (field >= 2) {
-                int value = field == 2 ? format.type : format.quick;
+                int value = field == 2 ? format.type : field == 5 ? format.gpt : format.quick;
                 int choices = choice(field - 2).count;
                 int pick = click ? ciel_radio_at(choice(field - 2), e.x, e.y) : -1;
                 if (key && (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_RIGHT || e.ch == ' '))
@@ -511,9 +533,11 @@ static bool handle(ciel_gui_event_t e)
                     ciel_u32(previous, max_volume());
                     if (field == 2)
                         format.type = pick;
+                    else if (field == 5)
+                        format.gpt = pick;
                     else
                         format.quick = pick;
-                    if (field == 2 && !strcmp(previous, size))
+                    if ((field == 2 || field == 5) && !strcmp(previous, size))
                         ciel_u32(size, max_volume());
                     message = NULL;
                 }

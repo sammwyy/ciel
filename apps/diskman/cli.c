@@ -11,7 +11,7 @@ static void help(void)
         "  mount | unmount | rw | ro | forget | delete\n"
         "  remember DEVICE NAME\n"
         "  media ask | ro | ignore\n"
-        "  create DEVICE MIB LABEL [fat16|fat32|ext2] [full|quick] [--no-mount]\n"
+        "  create DEVICE MIB LABEL [fat16|fat32|ext2] [full|quick] [mbr|gpt] [--no-mount]\n"
         "  Use device names from list. Unmount all partitions before edits.\n"
         "  FAT16: 4-2047 MiB. FAT32: 33+ MiB. EXT2: 4-16384 MiB.\n"
         "  Defaults: FAT16, full check, mount read-only under /volumes.\n"
@@ -52,7 +52,7 @@ static int command(int argc, char **argv, bool authorized)
     while (action < sizeof(names) / sizeof(*names) && strcmp(argv[0], names[action]))
         action++;
     if (action == sizeof(names) / sizeof(*names) ||
-        (action == CREATE ? (argc < 4 || argc > 7) :
+        (action == CREATE ? (argc < 4 || argc > 8) :
          argc != (!action ? 1 : action == CIEL_DISK_REMEMBER ? 3 : 2)))
         return CIEL_ERR_INVALID;
     if (action && !authorized)
@@ -103,6 +103,12 @@ static int command(int argc, char **argv, bool authorized)
         if (i < argc && (!strcmp(argv[i], "quick") || !strcmp(argv[i], "full"))) {
             format.quick = !strcmp(argv[i], "quick");
             i++;
+        }
+        format.gpt = disk.gpt;
+        if (i < argc && (!strcmp(argv[i], "mbr") || !strcmp(argv[i], "gpt"))) {
+            format.gpt = !strcmp(argv[i++], "gpt");
+            if (!disk.blank && format.gpt != disk.gpt)
+                return CIEL_ERR_INVALID;
         }
         if (i < argc && !strcmp(argv[i], "--no-mount")) {
             format.skip_mount = true;
@@ -161,12 +167,12 @@ int disk_cli(int argc, char **argv)
     out(r ? "Disk Manager - view only\n" : "Disk Manager - disk access until exit\n");
     help();
     for (;;) {
-        char buf[128], *args[8];
+        char buf[128], *args[9];
         unsigned count = 0;
         out("diskman> ");
         if (line(buf, sizeof(buf)) < 0)
             return 0;
-        for (char *p = buf; *p && count < 8;) {
+        for (char *p = buf; *p && count < 9;) {
             if (*p == ' ') {
                 p++;
                 continue;

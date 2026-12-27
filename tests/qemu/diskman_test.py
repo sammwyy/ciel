@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import time
+import zlib
 
 from accounts_test import create, image
 from preferences_test import login, relogin
@@ -176,7 +177,64 @@ def formats(build):
     print("8 MiB: quick FAT32 and EXT2, consent, auto-mount and write: OK")
 
 
+def gpt(build):
+    with tempfile.TemporaryDirectory() as tmp:
+        disk = Path(tmp) / "gpt.img"
+        with disk.open("xb") as f:
+            f.truncate(96 << 20)
+        vm = Ciel(str(build / "ciel.iso"), mem=8, verbose=False)
+        try:
+            vm.start([disk])
+            vm.select_boot_mode("text")
+            assert vm.wait_for_serial("text console ready")
+            start_manager(vm, "diskman shell")
+            for cmd, confirm in [
+                ("create ata0 12 TEST fat16 quick gpt", "ata0"),
+                ("unmount ata0p1", ""),
+                ("create ata0 82 WORK ext2 quick", "ata0"),
+                ("unmount ata0p2", ""),
+                ("delete ata0p1", "ata0p1"),
+                ("create ata0 12 NEW fat16 quick", "ata0"),
+            ]:
+                start = len(vm.serial())
+                vm.line(cmd)
+                if confirm:
+                    assert vm.wait_for_serial("confirm:" if cmd.startswith("create") else
+                                              "to delete ata0p1:", 5, start), vm.serial()[start:]
+                    vm.line(confirm)
+                assert vm.wait_for_serial("Done:", 10, start), (cmd, vm.serial()[start:])
+            vm.line("exit")
+            vm.line("shutdown")
+            assert vm.proc.wait(timeout=15) == 0
+        finally:
+            vm.stop()
+            vm.cleanup()
+        with disk.open("rb") as f:
+            assert f.read(512)[450] == 0xee
+            last = (96 << 11) - 1
+            copies = []
+            for block in (1, last):
+                f.seek(block * 512)
+                header = bytearray(f.read(92))
+                assert header[:8] == b"EFI PART"
+                expected = struct.unpack_from("<I", header, 16)[0]
+                header[16:20] = bytes(4)
+                assert zlib.crc32(header) == expected
+                assert struct.unpack_from("<QQ", header, 24) == (block, last + 1 - block)
+                table, count, stride, crc = struct.unpack_from("<QIII", header, 72)
+                f.seek(table * 512)
+                copies.append(f.read(count * stride))
+                assert zlib.crc32(copies[-1]) == crc
+            assert copies[0] == copies[1]
+            for i, (start, end, label) in enumerate(((1, 13, "NEW"), (13, 95, "WORK"))):
+                entry = copies[0][i * 128:(i + 1) * 128]
+                assert struct.unpack_from("<QQ", entry, 32) == (start << 11, (end << 11) - 1)
+                assert entry[56:].decode("utf-16-le").rstrip("\0") == label
+        print("8 MiB: GPT create, auto-mount, delete, reuse and both CRCs: OK")
+
+
 def run(build):
+    gpt(build)
     formats(build)
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)

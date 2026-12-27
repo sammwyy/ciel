@@ -12,13 +12,13 @@ enum { MAX_FAT16_MIB = 2047, MIN_FAT32_MIB = 33, MAX_EXT2_MIB = 16384 };
 enum { FORMAT_FAT16, FORMAT_FAT32, FORMAT_EXT2, FORMAT_COUNT };
 typedef struct {
     unsigned mib, type;
-    bool quick, skip_mount;
+    bool quick, skip_mount, gpt;
 } format_t;
 
 typedef struct {
     ciel_disk_info_t info;
     unsigned free_mib, signature, gap_start;
-    bool managed, blank;
+    bool managed, blank, gpt;
 } disk_t;
 
 int disk_list(unsigned index, disk_t *disk, bool authorized);

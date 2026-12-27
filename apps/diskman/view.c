@@ -26,7 +26,7 @@ static const char *title(const disk_t *disk)
     if (d->flags & CIEL_DISK_PROTECTED) return "System disk";
     if (disk->blank) return "Uninitialized";
     if (d->start) return d->name;
-    return disk->managed ? "Basic (MBR)" : (d->flags & CIEL_DISK_PARTITIONED) ?
+    return disk->managed ? (disk->gpt ? "Basic (GPT)" : "Basic (MBR)") : (d->flags & CIEL_DISK_PARTITIONED) ?
            "Partitioned" : "Whole disk";
 }
 
@@ -84,10 +84,11 @@ static void track(disk_view_t *v, int y, const disk_t *rows, int base, int end, 
         order[j] = i;
     }
     uint64_t start = rows[base].managed ? 2048 : 0;
-    uint64_t total = d->disk_sectors - start, cursor = start;
+    uint64_t limit = d->disk_sectors - (rows[base].gpt ? 33 : 0);
+    uint64_t total = limit - start, cursor = start;
     bool gaps = rows[base].managed && !partial && !d->start;
     for (int i = 0; i <= n; i++) {
-        uint64_t next = i == n ? d->disk_sectors : rows[order[i]].info.start;
+        uint64_t next = i == n ? limit : rows[order[i]].info.start;
         int x = offset(next - start, total, span);
         if (gaps && next - cursor >= 2048) {
             int left = offset(cursor - start, total, span);
@@ -157,7 +158,7 @@ static void paint_track(ciel_canvas_t *c, const segment_t *s, const disk_t *row,
         capacity(text, (d->disk_sectors * d->sector_size) >> 20);
         ciel_canvas_text(c, x + 9, y + 28, w - 14, text, t->foreground);
         ciel_canvas_text(c, x + 9, y + 47, w - 14, d->flags & CIEL_DISK_PROTECTED ?
-                         "Protected" : row->managed ? "Basic MBR" : "Online", t->muted);
+                         "Protected" : row->gpt ? "Basic GPT" : row->managed ? "Basic MBR" : "Online", t->muted);
         return;
     }
     unsigned color = kinds[s->gap_mib ? FREE : role(row)].color;
