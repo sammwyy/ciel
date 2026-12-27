@@ -1,0 +1,301 @@
+/* Modern PCI VirtIO GPU on virtio-vga. The VGA BAR remains usable after
+ * reset; only the compositor's contiguous back buffer is shared with DMA. */
+#include "virtio_gpu.h"
+#include <ciel/lib/string.h>
+#include <ciel/mm/dma.h>
+
+enum {
+    CAP_COMMON = 1, CAP_NOTIFY = 2, ACK = 1, DRIVER = 2, DRIVER_OK = 4, FEATURES_OK = 8,
+    CREATE_2D = 0x101, SET_SCANOUT = 0x103, FLUSH = 0x104, TRANSFER = 0x105,
+    ATTACH = 0x106, UPDATE_CURSOR = 0x300, MOVE_CURSOR = 0x301, OK_NODATA = 0x1100,
+    BGRA = 1, BGRX = 2, SCREEN = 1, CURSOR = 2, SIDE = 64,
+    NEXT = 1, WRITE = 2, QUEUE_SIZE = 8, SPINS = 2000000
+};
+
+typedef struct {
+    uint32_t device_select, device_features, driver_select, driver_features;
+    uint16_t msix, num_queues;
+    uint8_t status, generation;
+    uint16_t select, size, vector, enable, notify_off;
+    uint32_t desc, desc_hi, avail, avail_hi, used, used_hi;
+} common_t;
+
+typedef struct {
+    uint64_t address;
+    uint32_t length;
+    uint16_t flags, next;
+} descriptor_t;
+
+typedef struct {
+    uint32_t type, flags;
+    uint64_t fence;
+    uint32_t context, padding;
+} header_t;
+
+/* One outstanding chain per queue. Command memory stays device-owned
+ * through completion, including when the caller's stack is unwound. */
+typedef struct {
+    descriptor_t desc[QUEUE_SIZE];
+    struct { uint16_t flags, index, ring[QUEUE_SIZE]; } avail;
+    struct {
+        uint16_t flags, index;
+        struct { uint32_t id, length; } ring[QUEUE_SIZE];
+    } used;
+    uint32_t request[32];
+    header_t response;
+} ring_t;
+
+typedef struct {
+    ring_t *ring;
+    volatile uint16_t *notify;
+    uint16_t index, number;
+} queue_t;
+
+_Static_assert(sizeof(common_t) == 56 && sizeof(header_t) == 24, "VirtIO wire layout");
+
+static volatile common_t *common;
+static volatile uint8_t *notifications;
+static uint32_t notify_length, multiplier;
+static dma_buffer_t rings, sprite;
+static queue_t control, pointer;
+static uint32_t gpu_frames, gpu_pixels, gpu_cursor_moves;
+static int cursor_x, cursor_y;
+static bool cursor_ready;
+
+static bool capabilities(const pci_device_t *p)
+{
+    uint8_t bus = p->bus, slot = p->slot, fn = p->func;
+    unsigned cap = pci_config_read8(bus, slot, fn, 0x34);
+    common = NULL;
+    notifications = NULL;
+    for (unsigned n = 0; n < 48 && cap >= 0x40 && !(cap & 3); n++) {
+        uint32_t head = pci_config_read32(bus, slot, fn, cap);
+        unsigned type = head >> 24, size = (head >> 16) & 255;
+        if ((head & 255) == 9 && (type == CAP_COMMON || type == CAP_NOTIFY)) {
+            if (size < (type == CAP_COMMON ? 16u : 20u) || size > 256 - cap)
+                return false;
+            unsigned bar = pci_config_read8(bus, slot, fn, cap + 4);
+            uint32_t off = pci_config_read32(bus, slot, fn, cap + 8);
+            uint32_t len = pci_config_read32(bus, slot, fn, cap + 12);
+            if (bar == 0 || (off & 3) || off > 65536 || len > 65536 - off ||
+                len < (type == CAP_COMMON ? sizeof(common_t) : 2u))
+                return false;
+            volatile uint8_t *base = pci_mmio(p, bar, off + len);
+            if (!base)
+                return false;
+            if (type == CAP_COMMON)
+                common = (volatile common_t *)(base + off);
+            else {
+                notifications = base + off;
+                notify_length = len;
+                multiplier = pci_config_read32(bus, slot, fn, cap + 16);
+            }
+        }
+        cap = (head >> 8) & 255;
+    }
+    return !cap && common && notifications;
+}
+
+static bool reset(void)
+{
+    common->status = 0;
+    for (unsigned i = 0; i < SPINS; i++) {
+        if (!common->status)
+            return true;
+        __asm__ volatile("pause");
+    }
+    return false;
+}
+
+static void stop(void)
+{
+    if (!rings.virt)
+        return;
+    if (!reset())
+        panic("VirtIO GPU reset failed with live DMA");
+    cursor_ready = false;
+    dma_free(&sprite);
+    dma_free(&rings);
+}
+
+static bool setup_queue(queue_t *q, unsigned number)
+{
+    if (number >= common->num_queues)
+        return false;
+    common->select = number;
+    if (common->enable || common->size < QUEUE_SIZE)
+        return false;
+    uint64_t off = (uint64_t)common->notify_off * multiplier;
+    if ((off & 1) || off > notify_length - 2)
+        return false;
+    *q = (queue_t){ .ring = (ring_t *)rings.virt + number, .number = number,
+                     .notify = (volatile uint16_t *)(notifications + (size_t)off) };
+    ring_t *r = q->ring;
+    r->avail.flags = 1; /* Poll completions without raising interrupts. */
+    common->size = QUEUE_SIZE;
+    common->desc = (uintptr_t)r->desc;
+    common->desc_hi = 0;
+    common->avail = (uintptr_t)&r->avail;
+    common->avail_hi = 0;
+    common->used = (uintptr_t)&r->used;
+    common->used_hi = 0;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    common->enable = 1;
+    return common->enable == 1;
+}
+
+static bool submit(queue_t *q, const void *request, size_t bytes)
+{
+    ring_t *r = q->ring;
+    if (bytes > sizeof(r->request))
+        return false;
+    memcpy(r->request, request, bytes);
+    r->response.type = 0;
+    /* The cursor queue has no writable response descriptor. */
+    bool reply = q == &control;
+    r->desc[0] = (descriptor_t){(uintptr_t)r->request, bytes, reply ? NEXT : 0, 1};
+    r->desc[1] = (descriptor_t){(uintptr_t)&r->response, sizeof(header_t), WRITE, 0};
+    unsigned slot = q->index % QUEUE_SIZE;
+    r->avail.ring[slot] = 0;
+    __atomic_store_n(&r->avail.index, (uint16_t)(q->index + 1), __ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    *q->notify = q->number;
+    for (unsigned i = 0; i < SPINS; i++) {
+        uint16_t used = __atomic_load_n(&r->used.index, __ATOMIC_ACQUIRE);
+        if (used != q->index) {
+            q->index++;
+            if (used != q->index || r->used.ring[slot].id)
+                return false;
+            return reply ? r->used.ring[slot].length == sizeof(header_t) &&
+                           r->response.type == OK_NODATA : !r->used.ring[slot].length;
+        }
+        __asm__ volatile("pause");
+    }
+    klog("[vgpu] queue %u timeout, command %x\n", q->number, r->request[0]);
+    return false;
+}
+
+static bool resource(unsigned id, unsigned format, unsigned w, unsigned h, const void *pixels)
+{
+    struct { header_t header; uint32_t id, format, w, h; } create =
+        { {.type = CREATE_2D}, id, format, w, h };
+    struct {
+        header_t header;
+        uint32_t id, count;
+        uint64_t address;
+        uint32_t length, padding;
+    } attach = { {.type = ATTACH}, id, 1, (uintptr_t)pixels, w * h * 4, 0 };
+    return submit(&control, &create, sizeof(create)) && submit(&control, &attach, sizeof(attach));
+}
+
+static bool transfer(unsigned id, rect_t area, unsigned width)
+{
+    struct { header_t header; rect_t r; uint64_t offset; uint32_t id, padding; } cmd =
+        { {.type = TRANSFER}, area, (area.y * width + area.x) * 4, id, 0 };
+    return submit(&control, &cmd, sizeof(cmd));
+}
+
+static bool start(const fb_info_t *fb)
+{
+    if (!reset() || !dma_alloc(&rings, 2 * sizeof(ring_t)))
+        return false;
+    dma_zero(&rings);
+    common->status = ACK;
+    common->status = ACK | DRIVER;
+    common->device_select = 1;
+    if (!(common->device_features & 1)) /* VIRTIO_F_VERSION_1 */
+        return false;
+    common->driver_select = 0;
+    common->driver_features = 0;
+    common->driver_select = 1;
+    common->driver_features = 1;
+    common->status = ACK | DRIVER | FEATURES_OK;
+    if (!(common->status & FEATURES_OK) || !setup_queue(&control, 0))
+        return false;
+    cursor_ready = setup_queue(&pointer, 1);
+    common->status = ACK | DRIVER | FEATURES_OK | DRIVER_OK;
+    rect_t full = rect_make(0, 0, fb->width, fb->height);
+    struct { header_t header; rect_t r; uint32_t output, id; } set =
+        { {.type = SET_SCANOUT}, full, 0, SCREEN };
+    if (!resource(SCREEN, BGRX, full.w, full.h, fb->back) ||
+        !submit(&control, &set, sizeof(set)))
+        return false;
+    klog("[vgpu] 2D scanout %dx%d, shared back buffer\n", full.w, full.h);
+    return true;
+}
+
+static bool cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
+{
+    if (!cursor_ready || w > SIDE || h > SIDE)
+        return false;
+    bool first = !sprite.virt;
+    if (first) {
+        if (!dma_alloc(&sprite, SIDE * SIDE * 4))
+            goto failed;
+        dma_zero(&sprite);
+        for (unsigned row = 0; row < h; row++)
+            for (unsigned col = 0; col < w; col++)
+                ((uint32_t *)sprite.virt)[row * SIDE + col] = pixel(col, row);
+        if (!resource(CURSOR, BGRA, SIDE, SIDE, sprite.virt) ||
+            !transfer(CURSOR, rect_make(0, 0, SIDE, SIDE), SIDE))
+            goto failed;
+    } else if (x == cursor_x && y == cursor_y)
+        return true;
+    struct {
+        header_t header;
+        uint32_t output, x, y, reserved, id, hot_x, hot_y, padding;
+    } cmd = { {.type = first ? UPDATE_CURSOR : MOVE_CURSOR}, 0, x, y, 0, CURSOR, 0, 0, 0 };
+    if (!submit(&pointer, &cmd, sizeof(cmd)))
+        goto failed;
+    if (first)
+        klog("[vgpu] hardware cursor enabled\n");
+    cursor_x = x;
+    cursor_y = y;
+    gpu_cursor_moves++;
+    return true;
+failed:
+    cursor_ready = false;
+    klog("[vgpu] using software cursor\n");
+    return false;
+}
+
+static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
+{
+    if (!rings.virt && !start(fb))
+        return false;
+    /* Expose the finished frame once, not a succession of partial strips. */
+    rect_t r = areas[0];
+    unsigned pixels = r.w * r.h;
+    for (size_t i = 1; i < count; i++) {
+        rect_t b = areas[i];
+        pixels += b.w * b.h;
+        int right = MAX(r.x + r.w, b.x + b.w), bottom = MAX(r.y + r.h, b.y + b.h);
+        r.x = MIN(r.x, b.x);
+        r.y = MIN(r.y, b.y);
+        r.w = right - r.x;
+        r.h = bottom - r.y;
+    }
+    struct { header_t header; rect_t r; uint32_t id, padding; } flush =
+        { {.type = FLUSH}, r, SCREEN, 0 };
+    /* Do not upload the space between an isolated clock and a window. */
+    if (count <= 8 && (unsigned)(r.w * r.h) > 2 * pixels) {
+        for (size_t i = 0; i < count; i++)
+            if (!transfer(SCREEN, areas[i], fb->width))
+                return false;
+    } else {
+        if (!transfer(SCREEN, r, fb->width))
+            return false;
+        pixels = r.w * r.h;
+    }
+    if (!submit(&control, &flush, sizeof(flush)))
+        return false;
+    gpu_frames++;
+    gpu_pixels += pixels;
+    return true;
+}
+
+const display_scanout_t *virtio_gpu_probe(const pci_device_t *pci)
+{
+    static const display_scanout_t gpu = {.present = present, .cursor = cursor, .stop = stop};
+    return capabilities(pci) && pci_enable_bus_master(pci) ? &gpu : NULL;
+}

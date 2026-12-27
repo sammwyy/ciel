@@ -333,6 +333,14 @@ choose_display:
     jc .firmware
     cmp ecx, 0x11111234        ; Bochs / QEMU standard VGA
     je .native
+    cmp ecx, 0x10501af4        ; VirtIO VGA has a DISPI fallback at BAR0
+    jne .not_virtio
+    ; Without DDC use the default VirtIO display geometry, not the
+    ; largest VBE canvas that happens to fit the VGA compatibility BAR.
+    mov dword [max_width], 1280
+    mov dword [max_height], 800
+    jmp .native
+.not_virtio:
     cmp ecx, 0xbeef80ee        ; VirtualBox VGA
     je .native
     cmp cx, 0x15ad

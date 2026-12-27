@@ -73,6 +73,13 @@ def drag(vm, symbols, repeats, full_hd):
             return image.crop((0, 0, image.width, image.height - 30)).tobytes()
 
     original = desktop()
+    if vm.vga == "virtio":
+        assert "hardware cursor enabled" in vm.serial(), vm.serial()
+        before = counters_at(vm, symbols, "gpu_cursor_moves", 1)
+        travel(12, 12)
+        time.sleep(.08)
+        assert changes(counters_at(vm, symbols, "gpu_cursor_moves", 1), before)[0]
+        travel(-12, -12)
     vm.key("ctrl", "shift", "esc")
     assert vm.wait_for_serial("opened window 1 'Task Manager'")
     match = re.search(r"opened window 1 'Task Manager' \((\d+)x(\d+)\)", vm.serial())
@@ -112,6 +119,8 @@ def drag(vm, symbols, repeats, full_hd):
     time.sleep(.15)
     for _ in range(repeats):
         before = frame_stats(vm, symbols)
+        if vm.vga == "virtio":
+            dma = counters_at(vm, symbols, "gpu_pixels", 1)
         start = time.monotonic()
         for i in range(160):
             move(5 if (i + 10) % 40 < 20 else -5, 2 if i % 40 < 20 else -2)
@@ -120,9 +129,14 @@ def drag(vm, symbols, repeats, full_hd):
         delta = changes(after, before)
         seconds = time.monotonic() - start
         n = delta[0]
-        assert n and delta[5], delta
+        if vm.vga == "virtio":
+            uploaded, = changes(counters_at(vm, symbols, "gpu_pixels", 1), dma)
+            assert n and uploaded and not delta[5], delta
+            print(f"VirtIO: {uploaded//n} DMA pixels/frame")
+        else:
+            assert n and delta[5], delta
         print(f"{n/seconds:.1f} fps, compose {delta[3]/n:.1f} ms, present {delta[4]/n:.1f} ms, "
-              f"{delta[5]//n} pixels/frame, slow {delta[2]}/{n}, full {delta[1]}, "
+              f"{delta[5]//n} CPU pixels/frame, slow {delta[2]}/{n}, full {delta[1]}, "
               f"merged {delta[11]}, WC {after[13]}")
     button(False)
     vm.key("alt", "f4")
@@ -240,14 +254,17 @@ if __name__ == "__main__":
     scenario.add_argument("--playback", action="store_true", help="sample demo track redraws")
     scenario.add_argument("--app", choices=APPS, help="measure one application after fresh boot")
     parser.add_argument("--full-hd", action="store_true", help="drag a 1600x900 client at 1920x1080")
-    parser.add_argument("--svga", action="store_true", help="exercise QEMU's VMware SVGA II FIFO")
+    adapter = parser.add_mutually_exclusive_group()
+    adapter.add_argument("--svga", action="store_true", help="exercise QEMU's VMware SVGA II FIFO")
+    adapter.add_argument("--virtio", action="store_true", help="exercise VirtIO GPU scanout")
     args = parser.parse_args()
     if args.full_hd and (not args.drag or args.mem < 64):
         parser.error("--full-hd requires --drag and --mem 64 or more")
-    if args.svga and args.full_hd:
+    if (args.svga or args.virtio) and args.full_hd:
         parser.error("--full-hd uses a standard VGA monitor profile")
     machine = Ciel(str(args.iso), mem=args.mem, verbose=False,
-                   vga="none" if args.full_hd else "vmware" if args.svga else "std")
+                   vga="none" if args.full_hd else "vmware" if args.svga else
+                       "virtio" if args.virtio else "std")
     try:
         measure(machine, args.iso.with_suffix(".elf"), args.repeats,
                 "Music Player" if args.playback else args.app, args.drag, args.full_hd,

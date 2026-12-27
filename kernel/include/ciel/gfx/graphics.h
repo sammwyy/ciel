@@ -44,6 +44,17 @@ typedef struct {
 extern const uint8_t font8x16[256][16];
 
 /* Mode setting */
+typedef uint32_t (*cursor_pixel_fn)(unsigned x, unsigned y);
+typedef bool (*display_cursor_fn)(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h);
+
+/* Optional DMA presentation over a working linear framebuffer fallback.
+ * Stop must release the device's reference before the back buffer changes. */
+typedef struct {
+    bool (*present)(const fb_info_t *fb, const rect_t *areas, size_t count);
+    display_cursor_fn cursor;
+    void (*stop)(void);
+} display_scanout_t;
+
 typedef struct {
     bool (*probe)(uintptr_t *address);
     bool (*supports)(uint16_t width, uint16_t height, uint16_t bpp);
@@ -53,6 +64,7 @@ typedef struct {
     /* Optional synchronous scanout operations. NULL source means fill. */
     bool (*accel)(rect_t dst, const rect_t *src, color_t color);
     bool (*adopt)(const boot_framebuffer_t *mode);
+    const display_scanout_t *scanout;
 } display_driver_t;
 void gfx_register_display(const display_driver_t *driver);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
@@ -66,6 +78,8 @@ int              gfx_height(void);
 
 /* Presentation */
 uint32_t gfx_present(void);
+void gfx_stop_scanout(void);
+bool gfx_cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h);
 void gfx_enable_wc(void);
 bool gfx_uses_wc(void);
 void gfx_mark_dirty(int x, int y, int w, int h);

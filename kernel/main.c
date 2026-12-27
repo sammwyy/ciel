@@ -173,6 +173,7 @@ static void start_session(bool relogin)
         profile = FS_ERR_NOMEM;
     if (profile) {
         if (gfx_active()) {
+            gfx_stop_scanout();
             const fb_info_t *fb = gfx_info();
             static boot_framebuffer_t recovery;
             recovery = (boot_framebuffer_t){ .address = fb->phys, .width = fb->width,

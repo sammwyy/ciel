@@ -22,6 +22,7 @@ static fb_info_t fb;
 static const boot_info_t *firmware;
 static size_t back_pages;
 static const display_driver_t *adapter;
+static const display_scanout_t *scanout;
 static rect_t    clip_stack[CLIP_STACK_DEPTH];
 static int       clip_depth;
 static rect_t    clip;
@@ -39,7 +40,7 @@ void gfx_enable_wc(void)
 
 bool gfx_uses_wc(void)
 {
-    return wc && fb.active && fb.phys == firmware->framebuffer.address;
+    return wc && fb.active && !scanout && fb.phys == firmware->framebuffer.address;
 }
 
 /* Mode setting */
@@ -112,6 +113,8 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     fb.pitch  = pitch;
     fb.back   = back;
     fb.active = true;
+    if (adapter && fb.bpp == 32)
+        scanout = adapter->scanout;
 
     gfx_clip_reset();
     memset(fb.back, 0, (size_t)width * (size_t)height * 4);
@@ -187,6 +190,7 @@ bool gfx_resize(ciel_display_mode_t mode)
         if (!back)
             return false;
     }
+    gfx_stop_scanout();
     unsigned pitch;
     if (!adapter->set_mode(width, height, mode.bpp, &pitch)) {
         if (back != fb.back)
@@ -195,6 +199,8 @@ bool gfx_resize(ciel_display_mode_t mode)
             pmm_free_contig((uint8_t *)back + back_pages * PAGE_SIZE, pages - back_pages);
         if (adapter->set_mode(fb.width, fb.height, fb.bpp, &pitch)) {
             fb.pitch = pitch;
+            if (fb.bpp == 32)
+                scanout = adapter->scanout;
             gfx_mark_all_dirty();
             gfx_present();
         } else
@@ -211,6 +217,8 @@ bool gfx_resize(ciel_display_mode_t mode)
     fb.pitch = pitch;
     fb.bpp = mode.bpp;
     fb.back = back;
+    if (fb.bpp == 32)
+        scanout = adapter->scanout;
     memset(fb.back, 0, (size_t)width * (size_t)height * 4);
     gfx_clip_reset();
     gfx_mark_all_dirty();
@@ -381,11 +389,32 @@ static void upload(rect_t r)
     }
 }
 
+void gfx_stop_scanout(void)
+{
+    if (scanout)
+        scanout->stop();
+    scanout = NULL;
+}
+
+bool gfx_cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
+{
+    return scanout && scanout->cursor && scanout->cursor(x, y, pixel, w, h);
+}
+
 uint32_t gfx_present(void)
 {
     if (!fb.active || dirty_count == 0)
         return 0;
 
+    if (scanout) {
+        if (scanout->present(&fb, dirty_rects, dirty_count)) {
+            dirty_count = 0;
+            return 0; /* No CPU upload to the linear framebuffer. */
+        }
+        gfx_stop_scanout();
+        klog("[gfx ] scanout failed, restoring linear framebuffer\n");
+        gfx_mark_all_dirty();
+    }
     uint32_t pixels = 0;
     rect_t skip = {0};
     if (solid.w && gfx_can_accel() &&

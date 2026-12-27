@@ -92,6 +92,18 @@ def main():
             vm.cleanup()
     print("Automatic display selection: VMware SVGA, Cirrus and standard VGA: OK")
 
+    # Force a rejected 800x600 resource without limiting the legacy VGA BAR.
+    vm = Ciel(args.iso, mem=8, vga="none", verbose=False)
+    try:
+        vm.start(extra=("-device", "virtio-vga,max_hostmem=1M"))
+        assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+        assert "scanout failed, restoring linear framebuffer" in vm.serial(), vm.serial()
+        vm.key("ctrl", "shift", "esc")
+        assert vm.wait_for_serial("'Task Manager'"), vm.serial()
+    finally:
+        vm.stop()
+        vm.cleanup()
+
     # Vary the preferred timing, RAM and video memory independently.
     for mem, monitor, vram, expected in (
         (64, (1920, 1080), 16, "1920x1080"),
@@ -116,7 +128,7 @@ def main():
 
     # Check the profile round trip, rejection of unlisted timings, and
     # Settings keeping a selection pending until Apply is activated.
-    for vga, mem in (("std", 8), ("vmware", 256)):
+    for vga, mem in (("std", 8), ("virtio", 8), ("vmware", 256)):
         vm = Ciel(args.test_iso, mem=mem, vga=vga, verbose=False)
         try:
             vm.start()
@@ -125,7 +137,10 @@ def main():
             assert vm.wait_for_serial("[page] shell.elf"), vm.serial()
             log = vm.run_program("displayprobe")
             assert "applied 640x480x32" in log, log
-            assert ("applied 640x480x16" in log) == (vga == "std"), log
+            assert ("applied 640x480x16" in log) == (vga != "vmware"), log
+            if vga == "virtio":
+                assert "[vgpu] 2D scanout 640x480" in log and "[vgpu] 2D scanout 800x600" in log, log
+                assert "scanout failed" not in vm.serial(), vm.serial()
             vm.line("settings")
             assert vm.wait_for_serial("'Settings'"), vm.serial()
             start = len(vm.serial())
@@ -133,7 +148,7 @@ def main():
             assert vm.wait_for_serial("'Display'", start=start), vm.serial()
             for key in ("ret", "end", "ret", "tab"):
                 vm.key(key)
-            if vga == "std":
+            if vga != "vmware":
                 vm.key("ret")
                 vm.key("end")
                 vm.key("ret")
@@ -145,7 +160,7 @@ def main():
             assert vm.wait_for_serial("activated window 3 'Display'", start=start), vm.serial()
             assert "applied" not in vm.serial()[start:]
             vm.key("ret")
-            bpp = 16 if vga == "std" else 32
+            bpp = 32 if vga == "vmware" else 16
             assert vm.wait_for_serial(f"[gfx ] applied 640x480x{bpp}", start=start), vm.serial()
             vm.key("esc")
             assert vm.wait_for_serial("closed window 3 'Display'", start=start), vm.serial()
@@ -160,7 +175,7 @@ def main():
         finally:
             vm.stop()
             vm.cleanup()
-    print("Live display profiles and Settings Apply on DISPI and SVGA II: OK")
+    print("Live display profiles and Settings Apply on DISPI, VirtIO GPU and SVGA II: OK")
 
     for mem, vga in ((4, "std"), (16, "none")):
         vm = Ciel(args.iso, mem=mem, vga=vga, verbose=False)

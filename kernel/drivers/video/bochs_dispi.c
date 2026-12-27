@@ -11,6 +11,7 @@
  */
 
 #include "bochs_dispi.h"
+#include "virtio_gpu.h"
 #include <ciel/device/driver.h>
 #include <ciel/gfx/graphics.h>
 #include <arch/io.h>
@@ -30,6 +31,7 @@ static uint16_t dispi_read(uint16_t index)
 }
 
 static uint32_t vram_bytes;
+static display_driver_t driver;
 
 static bool bochs_dispi_probe(uintptr_t *address)
 {
@@ -39,7 +41,8 @@ static bool bochs_dispi_probe(uintptr_t *address)
         return false;
     }
 
-    if (!(dev.vendor_id == 0x1234 && dev.device_id == 0x1111) &&
+    bool virtio = dev.vendor_id == 0x1af4 && dev.device_id == 0x1050;
+    if (!virtio && !(dev.vendor_id == 0x1234 && dev.device_id == 0x1111) &&
         !(dev.vendor_id == 0x80ee && dev.device_id == 0xbeef))
         return false;
     uint16_t id = dispi_read(VBE_DISPI_INDEX_ID);
@@ -66,6 +69,7 @@ static bool bochs_dispi_probe(uintptr_t *address)
     }
 
     *address = lfb;
+    driver.scanout = virtio ? virtio_gpu_probe(&dev) : NULL;
     klog("[dispi] DISPI 0x%04x on %04x:%04x, framebuffer at 0x%08x, %u KiB VRAM\n",
          id, dev.vendor_id, dev.device_id, lfb, vram_bytes / 1024);
     return true;
@@ -117,7 +121,7 @@ static void bochs_dispi_disable(void)
 
 static void register_dispi(void)
 {
-    static const display_driver_t driver = {
+    driver = (display_driver_t){
         .probe = bochs_dispi_probe, .supports = supports, .set_mode = bochs_dispi_set_mode,
         .disable = bochs_dispi_disable
     };

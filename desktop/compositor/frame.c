@@ -59,8 +59,18 @@ rect_t compositor_move_client(rect_t src, int dx, int dy)
     return rect_make(src.x + dx, src.y + dy, src.w, src.h);
 }
 
+static uint32_t cursor_pixel(unsigned x, unsigned y)
+{
+    char c = cursor_shape[y][x];
+    return c == '#' ? 0xff101212 : c == '.' ? 0xffffffff : 0;
+}
+
 static void cursor_save_and_draw(int cx, int cy)
 {
+    if (gfx_cursor(cx, cy, cursor_pixel, CURSOR_W, CURSOR_H)) {
+        cursor_rect = (rect_t){0};
+        return;
+    }
     const fb_info_t *fb = gfx_info();
     rect_t area = rect_intersect(rect_make(cx, cy, CURSOR_W, CURSOR_H),
                                  rect_make(0, 0, fb->width, fb->height));
@@ -76,13 +86,12 @@ static void cursor_save_and_draw(int cx, int cy)
                 fb->back[(size_t)(area.y + y) * fb->width + area.x + x];
 
     for (int y = 0; y < area.h; y++) {
-        const char *row = cursor_shape[area.y + y - cy];
         for (int x = 0; x < area.w; x++) {
-            char c = row[area.x + x - cx];
-            if (c == ' ')
+            uint32_t color = cursor_pixel(area.x + x - cx, area.y + y - cy);
+            if (!color)
                 continue;
             fb->back[(size_t)(area.y + y) * fb->width + area.x + x] =
-                (c == '#') ? RGB(0x10, 0x12, 0x18) : RGB(0xff, 0xff, 0xff);
+                color & 0xffffff;
         }
     }
     gfx_mark_dirty(area.x, area.y, area.w, area.h);
