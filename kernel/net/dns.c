@@ -12,8 +12,12 @@ void net_dns_receive(const uint8_t *payload, size_t length)
         return;
     uint16_t id = (uint16_t)((payload[0] << 8) | payload[1]);
     uint16_t answers = (uint16_t)((payload[6] << 8) | payload[7]);
-    if (id != net.dns_id || !answers)
+    if (id != net.dns_id || !(payload[2] & 0x80))
         return;
+    if (!answers || (payload[3] & 15)) {
+        net.dns_waiting = false;
+        return;
+    }
     const uint8_t *p = payload + 12;
     while (p < payload + length && *p)
         p += *p + 1;
@@ -78,9 +82,10 @@ bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
     bool sent = net_send_udp(net.config.dns, 49152, DNS_PORT, query,
                              (size_t)(p - query));
     uint64_t deadline = timer_ticks() + timeout_ms;
-    while (sent && timer_ticks() < deadline && !net.dns_received) {
+    while (sent && timer_ticks() < deadline && net.dns_waiting && !net.dns_received) {
         net_poll();
-        arch_idle();
+        if (!net.dns_received && !net_pause())
+            break;
     }
     net.dns_waiting = false;
     if (!sent || !net.dns_received)

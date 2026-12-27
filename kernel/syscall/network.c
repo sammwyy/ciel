@@ -2,9 +2,10 @@
 #include <ciel/net/net.h>
 #include <uapi/ciel/settings.h>
 
-uint32_t network_settings(unsigned request, uintptr_t arg)
+uint32_t network_settings(regs_t *frame)
 {
-    switch (request) {
+    uintptr_t arg = frame->edx;
+    switch (frame->ecx) {
     case CIEL_IOCTL_NET_GET: {
         const net_config_t *config = net_config();
         ciel_net_settings_t settings = {
@@ -24,10 +25,18 @@ uint32_t network_settings(unsigned request, uintptr_t arg)
                                     settings.gateway, settings.dns) ? 0 : -1;
     }
     case CIEL_IOCTL_NET_DHCP:
-        return net_request_dhcp() ? 0 : -1;
+        return process_network(frame, NET_JOB_DHCP, "eth0", NULL);
+    case CIEL_IOCTL_NET_START:
+        if (arg != CIEL_IOCTL_NET_DHCP && arg != CIEL_IOCTL_NET_DNS)
+            return -1;
+        return process_network(NULL, arg == CIEL_IOCTL_NET_DHCP ? NET_JOB_DHCP : NET_JOB_CHECK,
+                               "eth0", NULL);
+    case CIEL_IOCTL_NET_POLL:
+        return process_network_poll();
     case CIEL_IOCTL_NET_PING: {
-        uint32_t elapsed = 0;
-        return arg && net_ping(arg, 250, &elapsed) ? elapsed : (uint32_t)-1;
+        char host[16];
+        net_format_address(arg, host, sizeof(host));
+        return arg ? process_network(frame, NET_JOB_PING, host, NULL) : -1;
     }
     case CIEL_IOCTL_NET_DNS: {
         ciel_dns_probe_t probe;
@@ -40,9 +49,7 @@ uint32_t network_settings(unsigned request, uintptr_t arg)
                 valid = true;
                 break;
             }
-        probe.address = 0;
-        bool ok = valid && net_dns_lookup(probe.host, &probe.address, 500);
-        return copy_to_user(arg, &probe, sizeof(probe)) && ok ? 0 : -1;
+        return valid ? process_network(frame, NET_JOB_DNS, probe.host, NULL) : -1;
     }
     default:
         return -1;
@@ -52,9 +59,9 @@ uint32_t network_settings(unsigned request, uintptr_t arg)
 void sys_network(regs_t *frame)
 {
     char host[128], path[256];
-    frame->eax = frame->ebx <= NET_JOB_HTTP &&
+    frame->eax = frame->ebx <= CIEL_NET_CLOSE &&
                  copy_string(frame->ecx, host, sizeof(host)) &&
                  copy_string(frame->edx, path, sizeof(path)) &&
-                 process_user_buffer(frame->esi, 2048, true) ?
-                 process_network(frame, host, path) : -1;
+                 process_user_buffer(frame->esi, CIEL_NET_BLOCK, true) ?
+                 process_network(frame, frame->ebx, host, path) : -1;
 }

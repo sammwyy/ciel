@@ -281,8 +281,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     boot_adapter("Audio", 4);
     boot_adapter("Ethernet", 2);
     bool network = net_init();
-    if (net_available())
-        net_async_init();
+    bool worker_ready = net_available() && net_async_init();
     size_t bound = 0;
     for (size_t i = 0; i < device_count(); i++)
         bound += device_at(i)->bound;
@@ -292,7 +291,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
         net_format_address(net_config()->address, address, sizeof(address));
         boot_step("Network", "%s (DHCP)", address);
     } else {
-        boot_step("Network", "%s", net_available() ? "No DHCP lease" : "No interface");
+        boot_step("Network", "%s", worker_ready ? "DHCP pending" :
+                  net_available() ? "No DHCP lease" : "No interface");
     }
 
     memory_policy_init(pmm_free_bytes());

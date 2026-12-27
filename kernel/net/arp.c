@@ -39,7 +39,8 @@ static bool wait_for(uint32_t address, uint32_t timeout)
         net_poll();
         if (net.arp_valid && net.arp_ip == address)
             return true;
-        arch_idle();
+        if (!net_pause())
+            break;
     }
     return false;
 }

@@ -2,6 +2,7 @@
 #include <ciel/mm/heap.h>
 #include <ciel/audio/user_audio.h>
 #include <ciel/user_window.h>
+#include <uapi/ciel/settings.h>
 
 NORETURN void process_block_audio(regs_t *frame, uint32_t maximum)
 {
@@ -29,22 +30,40 @@ void process_audio_wake(void)
     }
 }
 
-int process_network(regs_t *frame, const char *host, const char *path)
+int process_network(regs_t *frame, unsigned kind, const char *host, const char *path)
 {
-    if (!net_available() || !net_config()->configured)
+    if (proc_current->reply || !net_available() ||
+        (kind != NET_JOB_DHCP && !net_config()->configured))
         return -1;
     proc_current->reply = kmalloc(sizeof(*proc_current->reply));
     if (!proc_current->reply)
         return -1;
-    proc_current->network = net_async_submit(frame->ebx, host, path);
+    proc_current->network = net_async_submit(proc_current->pid, kind, host, path);
     if (!proc_current->network) {
         kfree(proc_current->reply);
         proc_current->reply = NULL;
         return -1;
     }
+    proc_current->network_async = !frame;
+    if (!frame)
+        return 0;
     proc_current->frame = *frame;
     proc_current->state = PROCESS_BLOCKED;
     arch_leave_user(0);
+}
+
+int process_network_poll(void)
+{
+    process_t *p = proc_current;
+    if (!p->network_async || !p->reply)
+        return -1;
+    if (p->network)
+        return CIEL_AGAIN;
+    int value = p->reply->success ? p->reply->value : -1;
+    kfree(p->reply);
+    p->reply = NULL;
+    p->network_async = false;
+    return value;
 }
 
 void proc_network_wake(void)
@@ -53,9 +72,12 @@ void proc_network_wake(void)
     while (net_async_take_result(&result))
         for (unsigned i = 0; i < PROCESS_MAX; i++) {
             process_t *p = proc_table + i;
-            if (p->state == PROCESS_BLOCKED && p->network == result.id) {
+            if (p->state != PROCESS_UNUSED && p->state != PROCESS_EXITED &&
+                p->network == result.id && p->reply) {
                 *p->reply = result;
-                p->state = PROCESS_READY;
+                p->network = 0;
+                if (!p->network_async)
+                    p->state = PROCESS_READY;
                 break;
             }
         }
@@ -124,10 +146,21 @@ void proc_finish_wait(process_t *p)
         kfree(p->wait_set);
         p->wait_set = NULL;
     }
-    if (p->reply) {
-        strcpy((char *)p->frame.esi, p->reply->text);
-        p->frame.eax = p->reply->success ? 0 : 1;
-        p->network = 0;
+    if (p->reply && !p->network_async) {
+        net_job_result_t *reply = p->reply;
+        if (p->frame.eax == CIEL_SYS_IOCTL) {
+            if (p->frame.ecx == CIEL_IOCTL_NET_DNS)
+                ((ciel_dns_probe_t *)p->frame.edx)->address = reply->value;
+            p->frame.eax = !reply->success ? -1 :
+                           p->frame.ecx == CIEL_IOCTL_NET_PING ? reply->value : 0;
+        } else if (p->frame.ebx >= CIEL_NET_GET) {
+            if (reply->value > 0)
+                memcpy((void *)p->frame.esi, reply->text, reply->value);
+            p->frame.eax = reply->value;
+        } else {
+            strcpy((char *)p->frame.esi, reply->text);
+            p->frame.eax = reply->success ? 0 : 1;
+        }
         kfree(p->reply);
         p->reply = NULL;
     }

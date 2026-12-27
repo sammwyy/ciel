@@ -113,6 +113,8 @@ static bool parse_dhcp(const uint8_t *payload, size_t length, uint8_t wanted,
 
 void net_dhcp_receive(const uint8_t *payload, size_t length)
 {
+    if (!net.dhcp_waiting)
+        return;
     uint32_t address = 0, mask = 0, gateway = 0, dns = 0, server = 0;
     if (parse_dhcp(payload, length, 2, &address, &mask, &gateway, &dns,
                    &server)) {
@@ -122,42 +124,47 @@ void net_dhcp_receive(const uint8_t *payload, size_t length)
         net.dhcp_gateway = net_be32(gateway);
         net.dhcp_dns = net_be32(dns);
         net.dhcp_server = net_be32(server);
-    } else if (parse_dhcp(payload, length, 5, &address, &mask, &gateway,
-                          &dns, &server)) {
+    } else if (net.dhcp_offer_received &&
+               parse_dhcp(payload, length, 5, &address, &mask, &gateway,
+                          &dns, &server) && address) {
         net.config.address = net_be32(address);
         net.config.netmask = net_be32(mask);
         net.config.gateway = net_be32(gateway);
         net.config.dns = net_be32(dns);
         net.config.configured = true;
+        net.arp_valid = false;
+        net.dhcp_ack = true;
     }
 }
 
-static bool exchange_step(uint8_t message, uint32_t requested, uint32_t server)
+static bool exchange_step(uint8_t message, uint32_t requested, uint32_t server, bool boot)
 {
-    /* A virtual switch can finish connecting after the NIC is ready. */
-    for (unsigned attempt = 0; attempt < 3; attempt++) {
+    /* Only give a fast local server a chance on the boot path. Retry
+     * delayed links on the worker once the desktop/TTY loop is running. */
+    for (unsigned attempt = 0; attempt < (boot ? 1u : 3u); attempt++) {
         send_dhcp(message, requested, server);
-        uint64_t deadline = timer_ticks() + 1000;
+        uint64_t deadline = timer_ticks() + (boot ? 150 : 1000);
         while (timer_ticks() < deadline) {
             net_poll();
-            if (message == 1 ? net.dhcp_offer_received : net.config.configured)
+            if (message == 1 ? net.dhcp_offer_received : net.dhcp_ack)
                 return true;
-            arch_idle();
+            if (!net_pause())
+                return false;
         }
     }
     return false;
 }
 
-bool net_dhcp_exchange(void)
+bool net_dhcp_exchange(bool boot)
 {
     net.xid = 0x4349454Cu ^ (uint32_t)timer_ticks();
-    net.config.address = net.config.netmask = net.config.gateway = 0;
-    net.config.dns = 0;
-    net.config.configured = false;
-    net.dhcp_offer_received = false;
-    if (!exchange_step(1, 0, 0)) {
+    /* A failed renewal must not discard the working configuration. */
+    net.dhcp_waiting = true;
+    net.dhcp_offer_received = net.dhcp_ack = false;
+    bool offered = exchange_step(1, 0, 0, boot);
+    bool ok = offered && exchange_step(3, net.dhcp_offer, net.dhcp_server, boot);
+    net.dhcp_waiting = false;
+    if (!boot && !offered && !net_cancelled())
         klog("[net ] DHCP offer timeout\n");
-        return false;
-    }
-    return exchange_step(3, net.dhcp_offer, net.dhcp_server);
+    return ok;
 }

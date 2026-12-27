@@ -62,7 +62,9 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_NET_DHCP:
     case CIEL_IOCTL_NET_PING:
     case CIEL_IOCTL_NET_DNS:
-        frame->eax = network_settings(frame->ecx, frame->edx);
+    case CIEL_IOCTL_NET_START:
+    case CIEL_IOCTL_NET_POLL:
+        frame->eax = network_settings(frame);
         return;
     case CIEL_IOCTL_WALLPAPER_GET:
         frame->eax = desktop_wallpaper_mode();

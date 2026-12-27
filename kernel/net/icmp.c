@@ -39,7 +39,8 @@ bool net_ping(uint32_t address, uint32_t timeout_ms, uint32_t *elapsed_ms)
     uint64_t deadline = timer_ticks() + timeout_ms;
     while (sent && timer_ticks() < deadline && !net.ping_received) {
         net_poll();
-        arch_idle();
+        if (!net.ping_received && !net_pause())
+            break;
     }
     net.ping_waiting = false;
     if (elapsed_ms)

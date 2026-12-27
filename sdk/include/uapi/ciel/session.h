@@ -8,6 +8,13 @@
 #define CIEL_BROKEN_PIPE (-4)
 #define CIEL_CHILD_CHANGED (-5)
 
+/* HTTP reads return a byte count, zero at EOF or a negative error. */
+enum {
+    CIEL_NET_PING, CIEL_NET_DNS, CIEL_NET_HTTP, CIEL_NET_DHCP,
+    CIEL_NET_GET, CIEL_NET_HEAD, CIEL_NET_READ, CIEL_NET_CLOSE
+};
+#define CIEL_NET_BLOCK 2048u
+
 #define CIEL_WAIT_MAX 16u
 #define CIEL_WAIT_FOREVER (-1)
 enum { CIEL_WAIT_FD = 1, CIEL_WAIT_PROCESS, CIEL_WAIT_WINDOW, CIEL_WAIT_TIMER };

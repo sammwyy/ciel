@@ -94,6 +94,17 @@ int main(void)
                       (unsigned)(uintptr_t)&after_network) == 0 &&
           memcmp(&after_network, &network, sizeof(network)) == 0;
     ok &= ciel_ioctl(0, CIEL_IOCTL_NET_GET, 0xfffffffcu) == -1;
+    if (network.configured && network.gateway) {
+        ok &= ciel_ioctl(0, CIEL_IOCTL_NET_PING, network.gateway) >= 0;
+        ok &= ciel_ioctl(0, CIEL_IOCTL_NET_START, CIEL_IOCTL_NET_DHCP) == 0 &&
+              ciel_ioctl(0, CIEL_IOCTL_NET_START, CIEL_IOCTL_NET_DHCP) < 0;
+        int result = CIEL_AGAIN;
+        for (unsigned i = 0; result == CIEL_AGAIN && i < 100; i++) {
+            ciel_wait_many(NULL, 0, 20);
+            result = ciel_ioctl(0, CIEL_IOCTL_NET_POLL, 0);
+        }
+        ok &= result == 0 && ciel_ioctl(0, CIEL_IOCTL_NET_POLL, 0) == -1;
+    }
     ok &= ciel_ioctl(0, CIEL_IOCTL_WALLPAPER, 99) == -1;
     ok &= ciel_ioctl(0, CIEL_IOCTL_DISPLAY_MODE, 0) == -1;
     ciel_unlink(sample);

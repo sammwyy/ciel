@@ -3,6 +3,7 @@
 #define CIEL_NET_H
 
 #include <ciel/types.h>
+#include <uapi/ciel/session.h>
 
 typedef struct {
     uint32_t address;
@@ -13,15 +14,22 @@ typedef struct {
 } net_config_t;
 
 typedef enum {
-    NET_JOB_PING,
-    NET_JOB_DNS,
-    NET_JOB_HTTP,
+    NET_JOB_PING = CIEL_NET_PING,
+    NET_JOB_DNS = CIEL_NET_DNS,
+    NET_JOB_HTTP = CIEL_NET_HTTP,
+    NET_JOB_DHCP = CIEL_NET_DHCP,
+    NET_JOB_GET = CIEL_NET_GET,
+    NET_JOB_HEAD = CIEL_NET_HEAD,
+    NET_JOB_READ = CIEL_NET_READ,
+    NET_JOB_CLOSE = CIEL_NET_CLOSE,
+    NET_JOB_CHECK,
 } net_job_kind_t;
 
 typedef struct {
     uint32_t id;
     bool success;
-    char text[2048];
+    int value;
+    char text[CIEL_NET_BLOCK];
 } net_job_result_t;
 
 bool net_init(void);
@@ -35,11 +43,11 @@ void net_format_address(uint32_t address, char *out, size_t size);
 bool net_parse_address(const char *text, uint32_t *out);
 bool net_ping(uint32_t address, uint32_t timeout_ms, uint32_t *elapsed_ms);
 bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms);
-bool net_http_get(const char *host, const char *path, char *response,
-                  size_t capacity, uint32_t timeout_ms);
 bool net_async_init(void);
-uint32_t net_async_submit(net_job_kind_t kind, const char *target,
+uint32_t net_async_submit(uint32_t pid, net_job_kind_t kind, const char *target,
                           const char *path);
+void net_async_cancel(uint32_t pid);
+bool net_async_busy(void);
 bool net_async_take_result(net_job_result_t *result);
 
 #endif /* CIEL_NET_H */

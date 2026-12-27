@@ -31,6 +31,7 @@ typedef struct {
     char *environment;
     const ciel_user_t *user;
     unsigned env_size, network;
+    bool network_async;
     net_job_result_t *reply;
     regs_t frame;
     void *kernel_stack;

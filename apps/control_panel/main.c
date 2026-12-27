@@ -15,6 +15,7 @@ static unsigned user_index;
 static bool more_users;
 static int page, active_field = -1;
 static ciel_net_settings_t network;
+static unsigned network_request;
 static ciel_audio_settings_t audio;
 static bool field_select_all;
 static char fields[4][16], message[96];
@@ -270,28 +271,38 @@ static void apply_manual(void)
     }
 }
 
-static void request_dhcp(void)
+static void start_network(unsigned request)
 {
-    if (ciel_ioctl(0, CIEL_IOCTL_NET_DHCP, 0) < 0)
+    if (network_request)
+        return;
+    if (ciel_gui_timer(ui.handle, 100) < 0 || ciel_ioctl(0, CIEL_IOCTL_NET_START, request) < 0) {
+        ciel_gui_timer(ui.handle, 0);
+        status("Network unavailable");
+        return;
+    }
+    network_request = request;
+    status(request == CIEL_IOCTL_NET_DHCP ? "Requesting DHCP lease..." : "Checking DNS and gateway...");
+}
+
+static void poll_network(void)
+{
+    int result = ciel_ioctl(0, CIEL_IOCTL_NET_POLL, 0);
+    if (result == CIEL_AGAIN)
+        return;
+    ciel_gui_timer(ui.handle, 0);
+    unsigned request = network_request;
+    network_request = 0;
+    if (request == CIEL_IOCTL_NET_DNS)
+        status(result == 3 ? "DNS OK, gateway ping OK" :
+               result == 1 ? "DNS OK, gateway ping failed" :
+               result == 2 ? "DNS failed, gateway ping OK" : "DNS and gateway ping failed");
+    else if (result < 0)
         status("DHCP request failed");
     else {
         status("DHCP lease acquired");
         refresh_network();
         load_network_fields();
     }
-}
-
-static void diagnostics(void)
-{
-    ciel_dns_probe_t probe = { .host = "example.com" };
-    bool dns = ciel_ioctl(0, CIEL_IOCTL_NET_DNS,
-                           (unsigned)(uintptr_t)&probe) == 0;
-    int ping = network.gateway ?
-        ciel_ioctl(0, CIEL_IOCTL_NET_PING, network.gateway) : -1;
-    status(dns && ping >= 0 ? "DNS OK, gateway ping OK" :
-           dns ? "DNS OK, gateway ping failed" :
-           ping >= 0 ? "DNS failed, gateway ping OK" :
-                       "DNS and gateway ping failed");
 }
 
 static void network_click(ciel_gui_event_t event, int x)
@@ -302,7 +313,7 @@ static void network_click(ciel_gui_event_t event, int x)
     if (event.y >= (compact ? 58 : 72) &&
         event.y < (compact ? 82 : 102)) {
         if (event.x >= x && event.x < x + 115)
-            request_dhcp();
+            start_network(CIEL_IOCTL_NET_DHCP);
         else if (event.x >= x + 125 && event.x < x + 240)
             status("Enter IPv4 values, then Apply");
     }
@@ -320,7 +331,7 @@ static void network_click(ciel_gui_event_t event, int x)
         if (event.x >= x && event.x < x + 108)
             apply_manual();
         else if (event.x >= x + 118 && event.x < x + 226)
-            request_dhcp();
+            start_network(CIEL_IOCTL_NET_DHCP);
     }
 }
 
@@ -542,7 +553,7 @@ static void click(ciel_gui_event_t e)
         if (page == 1)
             network_click(e, 22);
         if (page == 2 && y >= 124 && y < 156 && x < 150)
-            diagnostics();
+            start_network(CIEL_IOCTL_NET_DNS);
     } else if (screen() && page == 1 && y >= h - 150 && y < h - 122 &&
                x < 300 && x % 100 < 94)
         value = x / 100;
@@ -588,6 +599,8 @@ static bool handle(ciel_gui_event_t e)
         return true;
     } else if (e.type == CIEL_GUI_TIMER && current == DATETIME)
         ciel_sysinfo(&system_info);
+    else if (e.type == CIEL_GUI_TIMER && network_request)
+        poll_network();
     else if (e.type == CIEL_GUI_MOUSE && e.code == CIEL_GUI_MOUSE_LEFT) {
         int x = e.x, y = e.y, w = ui.width, h = ui.height;
         if (y >= 8 && y < 35 && x >= 9 && x < 9 + 106 * tab_count()) {

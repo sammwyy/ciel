@@ -78,16 +78,16 @@ typedef struct {
     bool dns_waiting, dns_received;
     uint16_t dns_id;
     uint32_t dns_answer;
-    bool tcp_waiting, tcp_connected, tcp_closed;
-    uint32_t tcp_ip, tcp_seq, tcp_ack;
-    uint16_t tcp_local, tcp_remote;
-    uint8_t *tcp_buffer;
-    size_t tcp_length, tcp_capacity;
-    bool dhcp_offer_received;
+    bool dhcp_waiting, dhcp_offer_received, dhcp_ack;
     uint32_t dhcp_offer, dhcp_mask, dhcp_gateway, dhcp_dns, dhcp_server;
 } net_state_t;
 
 extern net_state_t net;
+bool net_pause(void);
+bool net_cancelled(void);
+int net_http_read(uint32_t pid, net_job_kind_t kind, const char *host,
+                  const char *path, char *response);
+void net_http_release(uint32_t pid);
 
 uint16_t net_be16(uint16_t value);
 uint32_t net_be32(uint32_t value);
@@ -110,7 +110,7 @@ bool net_send_tcp(uint32_t destination, uint16_t source_port,
                   uint16_t destination_port, uint32_t sequence,
                   uint32_t acknowledgment, uint8_t flags,
                   const void *payload, size_t length);
-bool net_dhcp_exchange(void);
+bool net_dhcp_exchange(bool boot);
 void net_dhcp_receive(const uint8_t *payload, size_t length);
 void net_dns_receive(const uint8_t *payload, size_t length);
 

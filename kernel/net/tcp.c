@@ -4,8 +4,20 @@
 #include <ciel/lib/string.h>
 #include <ciel/sched/timer.h>
 #include <ciel/lib/printf.h>
+#include <uapi/ciel/errors.h>
 
 #include "net_internal.h"
+
+/* One advertised receive window, independent of the document size. Only
+ * the worker sends ACKs, outside net_poll (ARP can itself poll for input). */
+static struct {
+    uint32_t owner, ip, seq, ack;
+    uint64_t expires;
+    uint16_t local, remote;
+    bool connected, closed, failed, pending;
+    unsigned used;
+    uint8_t data[2 * CIEL_NET_BLOCK];
+} stream;
 
 static uint16_t tcp_checksum(uint32_t source, uint32_t destination,
                              const tcp_hdr_t *tcp, const void *payload,
@@ -41,8 +53,9 @@ bool net_send_tcp(uint32_t destination, uint16_t source_port,
     tcp->ack = net_be32(acknowledgment);
     tcp->offset = 0x50;
     tcp->flags = flags;
-    tcp->window = net_be16(4096);
-    memcpy(data + TCP_HDR, payload, length);
+    tcp->window = net_be16(sizeof(stream.data) - stream.used);
+    if (length)
+        memcpy(data + TCP_HDR, payload, length);
     tcp->checksum = tcp_checksum(net_be32(net.config.address),
                                  net_be32(destination), tcp, payload, length);
     return net_send_ipv4(destination, 6, data, TCP_HDR + length);
@@ -50,11 +63,11 @@ bool net_send_tcp(uint32_t destination, uint16_t source_port,
 
 void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
 {
-    if (!net.tcp_waiting || length < TCP_HDR)
+    if (!stream.owner || stream.closed || stream.failed || length < TCP_HDR ||
+        net_be32(ip->src) != stream.ip)
         return;
     const tcp_hdr_t *tcp = (const tcp_hdr_t *)data;
-    if (net_be16(tcp->src) != net.tcp_remote ||
-        net_be16(tcp->dst) != net.tcp_local)
+    if (net_be16(tcp->src) != stream.remote || net_be16(tcp->dst) != stream.local)
         return;
     uint32_t sequence = net_be32(tcp->seq);
     uint8_t flags = tcp->flags;
@@ -62,90 +75,148 @@ void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
     if (header < TCP_HDR || header > length)
         return;
     size_t payload_length = length - header;
-    if (!net.tcp_connected &&
-        (flags & (TCP_FLAG_SYN | TCP_FLAG_ACK)) ==
-            (TCP_FLAG_SYN | TCP_FLAG_ACK)) {
-        net.tcp_ack = sequence + 1;
-        net.tcp_seq++;
-        net_send_tcp(net.tcp_ip, net.tcp_local, net.tcp_remote, net.tcp_seq,
-                     net.tcp_ack, TCP_FLAG_ACK, NULL, 0);
-        net.tcp_connected = true;
+    if (flags & TCP_FLAG_RST) {
+        stream.failed = true;
         return;
     }
-    if (!net.tcp_connected || sequence != net.tcp_ack)
+    if (!stream.connected) {
+        if ((flags & (TCP_FLAG_SYN | TCP_FLAG_ACK)) == (TCP_FLAG_SYN | TCP_FLAG_ACK) &&
+            net_be32(tcp->ack) == stream.seq) {
+            stream.ack = sequence + 1;
+            stream.connected = true;
+        }
         return;
-    if (payload_length && net.tcp_buffer) {
-        size_t room = net.tcp_capacity - net.tcp_length;
-        size_t copied = MIN(room, payload_length);
-        memcpy(net.tcp_buffer + net.tcp_length, data + header, copied);
-        net.tcp_length += copied;
-        net.tcp_ack += (uint32_t)payload_length;
-        net_send_tcp(net.tcp_ip, net.tcp_local, net.tcp_remote, net.tcp_seq,
-                     net.tcp_ack, TCP_FLAG_ACK, NULL, 0);
     }
+    if (!payload_length && !(flags & TCP_FLAG_FIN))
+        return;
+    stream.pending = true;
+    if (sequence != stream.ack || payload_length > sizeof(stream.data) - stream.used)
+        return;
+    memcpy(stream.data + stream.used, data + header, payload_length);
+    stream.used += payload_length;
+    stream.ack += payload_length;
     if (flags & TCP_FLAG_FIN) {
-        net.tcp_ack++;
-        net_send_tcp(net.tcp_ip, net.tcp_local, net.tcp_remote, net.tcp_seq,
-                     net.tcp_ack, TCP_FLAG_ACK, NULL, 0);
-        net.tcp_closed = true;
+        stream.ack++;
+        stream.closed = true;
     }
-    UNUSED(ip);
 }
 
-bool net_http_get(const char *host, const char *path, char *response,
-                  size_t capacity, uint32_t timeout_ms)
+void net_http_release(uint32_t pid)
 {
-    if (!host || !path || !response || capacity < 2 ||
-        !net.config.configured)
+    if (stream.owner == pid)
+        stream.owner = 0;
+}
+
+static bool send_segment(unsigned flags, const char *bytes, unsigned n)
+{
+    if (!net_send_tcp(stream.ip, stream.local, stream.remote, stream.seq,
+                      stream.ack, flags, bytes, n))
         return false;
+    stream.seq += n + !!(flags & (TCP_FLAG_SYN | TCP_FLAG_FIN));
+    return true;
+}
+
+static bool begin(uint32_t pid, const char *host, const char *path, bool head)
+{
+    char name[128], request[512];
+    strlcpy(name, host, sizeof(name));
+    unsigned port = 80;
+    for (char *p = name; *p; p++) {
+        if (*p == ':') {
+            *p++ = 0;
+            port = 0;
+            while (*p) {
+                if (*p < '0' || *p > '9' || (port = port * 10 + *p++ - '0') > 65535)
+                    return false;
+            }
+            break;
+        }
+        if (*p <= ' ' || *p == '/' || *p == '@')
+            return false;
+    }
+    if (!port || !*name || *path != '/')
+        return false;
+    for (const char *p = path; *p; p++)
+        if ((unsigned char)*p <= ' ')
+            return false;
     uint32_t address;
-    if (!net_parse_address(host, &address) &&
-        !net_dns_lookup(host, &address, timeout_ms))
+    if (!net_parse_address(name, &address) && !net_dns_lookup(name, &address, 3000))
         return false;
     static uint16_t next_port = 49153;
-    net.tcp_ip = address;
-    net.tcp_local = next_port++;
-    net.tcp_remote = 80;
-    net.tcp_seq = timer_ticks() ^ 0x54435031u;
-    net.tcp_ack = 0;
-    net.tcp_connected = false;
-    net.tcp_closed = false;
-    net.tcp_waiting = true;
-    net.tcp_buffer = (uint8_t *)response;
-    net.tcp_length = 0;
-    net.tcp_capacity = capacity - 1;
-    if (!net_send_tcp(address, net.tcp_local, net.tcp_remote, net.tcp_seq, 0,
-                      TCP_FLAG_SYN, NULL, 0)) {
-        net.tcp_waiting = false;
+    if (!next_port)
+        next_port = 49153;
+    memset(&stream, 0, sizeof(stream));
+    stream.owner = pid;
+    stream.ip = address;
+    stream.local = next_port++;
+    stream.remote = port;
+    stream.seq = timer_ticks() ^ 0x54435031u;
+    if (!send_segment(TCP_FLAG_SYN, NULL, 0))
         return false;
-    }
-    net.tcp_seq++;
-    uint64_t deadline = timer_ticks() + timeout_ms;
-    while (timer_ticks() < deadline && !net.tcp_connected) {
+    uint64_t until = timer_ticks() + 5000;
+    while (!stream.connected) {
         net_poll();
-        arch_idle();
+        if (stream.failed || timer_ticks() >= until || (!stream.connected && !net_pause()))
+            return false;
     }
-    if (!net.tcp_connected) {
-        net.tcp_waiting = false;
-        return false;
+    int n = ksnprintf(request, sizeof(request),
+                      "%s %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n",
+                      head ? "HEAD" : "GET", path, host);
+    return n > 0 && (size_t)n < sizeof(request) && send_segment(TCP_FLAG_ACK, request, n);
+}
+
+int net_http_read(uint32_t pid, net_job_kind_t kind, const char *host,
+                  const char *path, char *response)
+{
+    bool legacy = kind == NET_JOB_HTTP;
+    if (kind == NET_JOB_CLOSE) {
+        if (stream.owner == pid && !stream.closed)
+            send_segment(TCP_FLAG_RST | TCP_FLAG_ACK, NULL, 0);
+        net_http_release(pid);
+        return 0;
     }
-    char request[256];
-    int written = ksnprintf(request, sizeof(request),
-                            "GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n",
-                            path[0] ? path : "/", host);
-    if (written < 0 || (size_t)written >= sizeof(request) ||
-        !net_send_tcp(address, net.tcp_local, net.tcp_remote, net.tcp_seq,
-                      net.tcp_ack, TCP_FLAG_ACK, request, (size_t)written)) {
-        net.tcp_waiting = false;
-        return false;
+    if (kind == NET_JOB_READ) {
+        if (stream.owner != pid)
+            return -1;
+    } else {
+        if (stream.owner && stream.owner != pid && timer_ticks() < stream.expires)
+            return CIEL_ERR_BUSY;
+        if (!begin(pid, host, path, kind == NET_JOB_HEAD))
+            goto fail;
     }
-    net.tcp_seq += (uint32_t)written;
-    deadline = timer_ticks() + timeout_ms;
-    while (timer_ticks() < deadline && !net.tcp_closed) {
+    /* Time out only periods without progress, not the whole transfer. */
+    uint64_t until = timer_ticks() + 5000;
+    while (!stream.closed && (!stream.used || legacy)) {
         net_poll();
-        arch_idle();
+        if (stream.failed || timer_ticks() >= until || net_cancelled() ||
+            (legacy && stream.used >= CIEL_NET_BLOCK))
+            goto fail;
+        if (stream.closed || (stream.used && !legacy))
+            break;
+        if (stream.pending && !send_segment(TCP_FLAG_ACK, NULL, 0))
+            goto fail;
+        stream.pending = false;
+        if (!net_pause())
+            goto fail;
     }
-    response[net.tcp_length] = 0;
-    net.tcp_waiting = false;
-    return net.tcp_length != 0;
+    unsigned n = MIN(stream.used, CIEL_NET_BLOCK);
+    memcpy(response, stream.data, n);
+    stream.used -= n;
+    memmove(stream.data, stream.data + n, stream.used);
+    if ((stream.pending || (n && !stream.closed)) &&
+        !send_segment(TCP_FLAG_ACK | (stream.closed ? TCP_FLAG_FIN : 0), NULL, 0))
+        goto fail;
+    stream.pending = false;
+    stream.expires = timer_ticks() + 10000;
+    if (legacy) {
+        if (!n || n == CIEL_NET_BLOCK)
+            goto fail;
+        response[n] = 0;
+    }
+    if (legacy || !n)
+        net_http_release(pid);
+    return n;
+fail:
+    net_http_release(pid);
+    return -1;
 }

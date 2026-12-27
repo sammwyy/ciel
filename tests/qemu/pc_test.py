@@ -28,7 +28,7 @@ def check(iso, controller, codec, nic="rtl8139"):
         assert vm.wait_for_serial("text console ready", 15)
         assert ("intel-hda bound" if controller else "audiopci bound") in vm.serial()
         assert ("PCnet" if nic == "pcnet" else "RTL8139") in vm.serial()
-        assert "(DHCP)" in vm.serial()
+        assert vm.wait_for_serial("(DHCP)", 5), vm.serial()
         vm.line("ifconfig")
         assert vm.wait_for_serial("ip 10.0.2.15", 5)
         if nic == "pcnet":

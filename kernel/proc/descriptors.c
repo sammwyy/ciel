@@ -4,8 +4,23 @@
 #include <ciel/tty/console.h>
 #include <ciel/mm/heap.h>
 
+/* The open description owns the staging node, not its path. Cancellation
+ * must never remove a different file subsequently created at that path. */
+static void discard_stage(file_t *file)
+{
+    fs_node_t *node = file->node;
+    bool remove = !node->unlinked && node->refs == 1;
+    fs_drop(node);
+    if (remove)
+        fs_remove_node(node, false);
+}
+
 int process_file_open(const char *path, uint32_t flags)
 {
+    bool staged = flags & CIEL_O_STAGED;
+    flags &= ~CIEL_O_STAGED;
+    if (staged && flags != CIEL_O_WRONLY)
+        return CIEL_ERR_INVALID;
     bool writable = (flags & 3u) != CIEL_O_RDONLY;
     if (!proc_current || path[0] != '/' ||
         (flags & ~(CIEL_O_WRONLY | CIEL_O_RDWR | CIEL_O_CREAT |
@@ -19,10 +34,17 @@ int process_file_open(const char *path, uint32_t flags)
         return CIEL_ERR_NO_DESCRIPTORS;
     fs_node_t *node;
     fs_result_t result = fs_resolve(fs_root(), path, &node);
-    if (result == FS_ERR_NOENT && (flags & CIEL_O_CREAT))
+    if (staged && !result)
+        return CIEL_ERR_EXISTS;
+    if (result == FS_ERR_NOENT && ((flags & CIEL_O_CREAT) || staged))
         result = fs_create(fs_root(), path, &node);
-    if (!result)
+    if (!result) {
         result = file_open(node, flags, &proc_current->files[available]);
+        if (staged && result)
+            fs_remove_node(node, false);
+        else if (staged)
+            proc_current->files[available]->release = discard_stage;
+    }
     return result ? fs_public_error(result) : available;
 }
 
@@ -225,6 +247,12 @@ int process_file_transfer(const char *source, const char *destination,
     fs_result_t result = copy ?
         fs_copy(fs_root(), source, destination, true) :
         fs_move(fs_root(), source, destination);
+    if (!result && !copy)
+        for (unsigned i = 0; i < CIEL_FDS; i++) {
+            file_t *f = proc_current->files[i];
+            if (f && f->node == node && f->release == discard_stage)
+                f->release = NULL;
+        }
     return fs_public_error(result);
 }
 

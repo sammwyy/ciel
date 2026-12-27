@@ -44,7 +44,7 @@ void net_poll(void)
 {
     uint8_t frame[NET_MTU + 64];
     size_t length;
-    while ((length = ethernet_receive(frame, sizeof(frame))) != 0) {
+    for (unsigned budget = 16; budget && (length = ethernet_receive(frame, sizeof(frame))); budget--) {
         if (length < ETH_HDR)
             continue;
         const eth_hdr_t *eth = (const eth_hdr_t *)frame;
@@ -59,9 +59,12 @@ void net_poll(void)
             continue;
         const ip_hdr_t *ip = (const ip_hdr_t *)payload;
         size_t header = (size_t)(ip->version_ihl & 0x0F) * 4;
-        if (header < IP_HDR || header > payload_length)
+        size_t total = net_be16(ip->length);
+        if (header < IP_HDR || header > total || total > payload_length ||
+            (ip->version_ihl >> 4) != 4 || (net_be16(ip->flags_offset) & 0x3fff))
             continue;
-        if (!net.config.configured) {
+        payload_length = total;
+        if (net.dhcp_waiting || !net.config.configured) {
             /* NAT DHCP servers can unicast the offer to the proposed IP.
              * Only pass lease packets to the transaction/MAC checks. */
             if (ip->protocol != 17 || payload_length - header < UDP_HDR)
@@ -82,7 +85,7 @@ bool net_init(void)
         return false;
     memcpy(net.mac, ethernet_mac(), 6);
     net.initialized = true;
-    return net_dhcp_exchange();
+    return net_dhcp_exchange(true);
 }
 
 bool net_available(void) { return net.initialized && ethernet_available(); }
@@ -92,7 +95,7 @@ bool net_request_dhcp(void)
 {
     if (!net_available())
         return false;
-    bool result = net_dhcp_exchange();
+    bool result = net_dhcp_exchange(false);
     if (result)
         bus_publish(&(bus_event_t){ BUS_NETWORK_CHANGED, 1, 0, 0 });
     return result;
@@ -101,7 +104,7 @@ bool net_request_dhcp(void)
 bool net_configure_manual(uint32_t address, uint32_t netmask,
                           uint32_t gateway, uint32_t dns)
 {
-    if (!net_available() || !address || !netmask)
+    if (!net_available() || !address || !netmask || net_async_busy())
         return false;
     net.config.address = address;
     net.config.netmask = netmask;
