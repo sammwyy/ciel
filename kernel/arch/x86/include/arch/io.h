@@ -28,6 +28,11 @@ static inline uint16_t inw(uint16_t port)
     return ret;
 }
 
+static inline void insw(uint16_t port, void *destination, size_t words)
+{
+    __asm__ volatile("cld; rep insw" : "+D"(destination), "+c"(words) : "d"(port) : "memory");
+}
+
 static inline void outl(uint16_t port, uint32_t val)
 {
     __asm__ volatile("outl %0, %1" : : "a"(val), "Nd"(port));

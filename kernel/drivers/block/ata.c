@@ -84,8 +84,7 @@ static bool ata_identify(ata_disk_t *disk)
     if (!ata_wait(disk, true))
         return false;
 
-    for (size_t i = 0; i < ARRAY_SIZE(disk->identify); i++)
-        disk->identify[i] = inw(io + ATA_REG_DATA);
+    insw(io + ATA_REG_DATA, disk->identify, ARRAY_SIZE(disk->identify));
 
     /* QEMU and real ATA disks expose LBA28 support in word 49. */
     if (!(disk->identify[49] & (1u << 9)))
@@ -126,11 +125,8 @@ static bool packet(ata_disk_t *disk, uint8_t opcode, uint32_t lba,
         if (!n || n > length || n % 2)
             return false;
         length -= n;
-        for (unsigned i = 0; i < n; i += 2) {
-            uint16_t word = inw(io);
-            *out++ = word;
-            *out++ = word >> 8;
-        }
+        insw(io, out, n / 2);
+        out += n;
     }
     return ata_wait(disk, false) && !(ata_status(disk) & ATA_STATUS_DRQ);
 }
@@ -197,8 +193,7 @@ static bool ata_read(block_device_t *device, uint64_t lba, void *buffer,
         outb((uint16_t)(io + ATA_REG_COMMAND), ATA_CMD_READ_PIO);
         if (!ata_wait(disk, true))
             return false;
-        for (size_t i = 0; i < BLOCK_SECTOR_SIZE / 2; i++)
-            ((uint16_t *)out)[i] = inw(io + ATA_REG_DATA);
+        insw(io + ATA_REG_DATA, out, BLOCK_SECTOR_SIZE / 2);
         out += BLOCK_SECTOR_SIZE;
     }
     return true;
