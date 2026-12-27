@@ -109,18 +109,27 @@ bool block_reclaim(void)
     return released;
 }
 
-static uint8_t *sector(block_device_t *disk, uint64_t lba)
+static uint8_t *sector(block_device_t *disk, uint64_t lba, uint32_t *hint)
 {
+    /* A cursor stores a one-based slot, never a borrowed cache pointer.
+     * Recheck its identity after eviction, media changes or cache growth. */
+    cache_entry_t *prior = hint && *hint && *hint <= capacity ? &cache[*hint - 1] : NULL;
+    if (prior && prior->disk == disk && prior->lba == lba)
+        return prior->bytes;
     for (unsigned i = 0; i < capacity; i++)
         if (cache[i].disk == disk && cache[i].lba == lba)
             return cache[i].bytes;
-    /* A different disk may be waiting for its transfer to complete. */
     unsigned i, scanned = 0;
-    do {
-        if (scanned++ == capacity)
-            return NULL;
-        i = hand++ % capacity;
-    } while (cache[i].disk && cache[i].disk != disk && cache[i].disk->busy);
+    if (prior && prior->disk == disk && lba && prior->lba == lba - 1)
+        i = *hint - 1;
+    else {
+        /* A different disk may be waiting for its transfer to complete. */
+        do {
+            if (scanned++ == capacity)
+                return NULL;
+            i = hand++ % capacity;
+        } while (cache[i].disk && cache[i].disk != disk && cache[i].disk->busy);
+    }
     cache[i].disk = NULL;
     if (cache[i].size < disk->sector_size) {
         void *p = krealloc(cache[i].bytes, disk->sector_size);
@@ -135,6 +144,8 @@ static uint8_t *sector(block_device_t *disk, uint64_t lba)
         return NULL;
     }
     cache[i].lba = lba;
+    if (hint)
+        *hint = i + 1;
     return cache[i].bytes;
 }
 
@@ -147,7 +158,7 @@ bool block_read(block_device_t *device, uint64_t lba, void *buffer,
     d->busy = true;
     bool ok;
     if (sectors == 1) {
-        uint8_t *p = sector(d, lba);
+        uint8_t *p = sector(d, lba, NULL);
         ok = p != NULL;
         if (ok)
             memcpy(buffer, p, d->sector_size);
@@ -173,7 +184,8 @@ bool block_write(block_device_t *device, uint64_t lba, const void *buffer,
     return ok && !d->removed;
 }
 
-static bool bytes_io(block_device_t *dev, uint64_t off, void *buf, size_t len, bool write)
+static bool bytes_io(block_device_t *dev, uint64_t off, void *buf, size_t len, bool write,
+                     uint32_t *hint)
 {
     if (!dev || !dev->sector_size || !buf || off + len < off)
         return false;
@@ -189,7 +201,7 @@ static bool bytes_io(block_device_t *dev, uint64_t off, void *buf, size_t len, b
         if (!d || d->busy || (write && !d->write))
             return false;
         d->busy = true;
-        uint8_t *p = sector(d, lba);
+        uint8_t *p = sector(d, lba, hint);
         bool ok = p != NULL;
         if (p && write) {
             memcpy(p + start, buf, n);
@@ -211,12 +223,17 @@ static bool bytes_io(block_device_t *dev, uint64_t off, void *buf, size_t len, b
 
 bool block_bytes(block_device_t *d, uint64_t off, void *buf, size_t len)
 {
-    return bytes_io(d, off, buf, len, false);
+    return bytes_io(d, off, buf, len, false, NULL);
+}
+
+bool block_stream_bytes(block_device_t *d, uint64_t off, void *buf, size_t len, uint32_t *hint)
+{
+    return bytes_io(d, off, buf, len, false, hint);
 }
 
 bool block_store(block_device_t *d, uint64_t off, const void *buf, size_t len)
 {
-    return bytes_io(d, off, (void *)buf, len, true);
+    return bytes_io(d, off, (void *)buf, len, true, NULL);
 }
 
 bool block_flush(block_device_t *device)

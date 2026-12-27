@@ -347,6 +347,41 @@ static void test_volumes(void)
     CHECK(!block_device_first());
 }
 
+static bool stream_read(block_device_t *d, uint64_t lba, void *out, uint32_t count)
+{
+    unsigned *reads = d->private_data;
+    (*reads)++;
+    memset(out, (uint8_t)lba, d->sector_size * count);
+    return true;
+}
+
+static void test_stream_cache(void)
+{
+    SUITE("sequential reads preserve hot sectors and tolerate stale hints");
+    unsigned reads = 0;
+    block_device_t cd = {.sector_size = 2048, .sector_count = 512, .read = stream_read,
+                         .read_only = true, .private_data = &reads};
+    uint8_t data[2048];
+    uint32_t hint = 0, other = 0;
+    CHECK(block_bytes(&cd, 2048, data, 1) && data[0] == 1);
+    bool intact = true;
+    for (unsigned i = 2; i < 130; i++) {
+        intact &= block_stream_bytes(&cd, i * 2048 + 17, data, 1024, &hint) &&
+                  data[0] == i && data[1023] == i;
+        intact &= block_stream_bytes(&cd, i * 2048 + 1041, data, 1007, &hint) &&
+                  data[1006] == i;
+    }
+    CHECK(intact && reads == 129);
+    CHECK(block_bytes(&cd, 2048, data, 1) && reads == 129 && data[0] == 1);
+    CHECK(block_stream_bytes(&cd, 201 * 2048 - 1, data, 2, &other) &&
+          data[0] == 200 && data[1] == 201);
+    CHECK(block_stream_bytes(&cd, 129 * 2048, data, 1, &hint) && reads == 131);
+    block_invalidate(&cd);
+    CHECK(block_stream_bytes(&cd, 129 * 2048, data, 1, &hint) && reads == 132 && data[0] == 129);
+    block_remove(&cd);
+    CHECK(!block_stream_bytes(&cd, 129 * 2048, data, 1, &hint));
+}
+
 /* A generated FAT32 disk with no resident file payload or directory tree. */
 static bool generated_read(block_device_t *d, uint64_t lba, void *out, uint32_t count)
 {
@@ -1238,6 +1273,7 @@ int main(void)
     test_recent();
     test_accounts();
     test_volumes();
+    test_stream_cache();
     test_lazy_io();
     test_tar_memory();
     test_catalog();

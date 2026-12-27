@@ -103,8 +103,11 @@ static int transfer_iso(fs_node_t *node, fs_cursor_t *cursor, uint64_t off,
 {
     if (write)
         return -FS_ERR_ROFS;
-    return block_bytes(node->vnode.mount->device, (uint64_t)node->vnode.id * 2048 + off,
-                       buf, len) ? (int)len : -FS_ERR_IO;
+    /* Keep small files hot, but do not evict the catalog and directories
+     * while streaming a long track. ISO extents need no FAT chain cursor. */
+    uint32_t *hint = cursor && node->size >= 32 * 1024 ? &cursor->index : NULL;
+    return block_stream_bytes(node->vnode.mount->device, (uint64_t)node->vnode.id * 2048 + off,
+                              buf, len, hint) ? (int)len : -FS_ERR_IO;
 }
 
 const filesystem_t iso9660_fs = {

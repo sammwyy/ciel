@@ -291,8 +291,9 @@ can still stall this loop.
   It also accepts one bounded XRGB8888 surface per window, configured against
   the current client rectangle and updated with validated, copied 64x64
   tiles. The 1024x768 cap bounds raw pixel data to 3 MiB per generation.
-  `desktop/window_manager/tiles.c` stores flat areas as runs of up to 256
-  identical RGB pixels, using the unused X byte for the run length. Dense
+  `desktop/window_manager/tiles.c` stores a uniform tile as one color.
+  Other compressible tiles use runs of up to 256 identical RGB pixels,
+  using the unused X byte for the run length. Dense
   tiles stay raw. Only changed tiles get staged replacements. Until commit,
   overlapping windows and resizes see the last published generation. The
   BSP runs user syscalls and desktop composition serially; no compositor
@@ -394,10 +395,17 @@ Widget tiles and terminal cells are retained content and never get a second
 decorated-window cache. The optional cache for other drawing paths is
 disabled on compact systems and dropped on minimize. The compositor
 repairs disjoint regions in stacking order, skipping the wallpaper and
-lower windows when an opaque window covers the damage. The desktop back
+lower windows when an opaque window covers the damage. Moving a clean
+top window can preserve the overlap of a solid client region at its old
+and new coordinates. The region comes from committed tiles, never from
+unpublished updates or a framebuffer readback. Pending damage falls back
+to drawing the whole moved window. The desktop back
 buffer is presented once after composing windows, overlays and the cursor;
 this is not a hardware page flip or a vertical blank guarantee.
-Empty heap arenas other than the bootstrap arena return to the PMM.
+The heap starts with a 256 KiB arena and normally grows in increments
+of at least 64 KiB. Both can fall back to smaller contiguous runs under
+pressure. Empty arenas other than the bootstrap arena return to the PMM.
+The desktop back buffer owns page frames directly, outside the heap.
 The display layout hint
 also checks current free frames and screen width when a client starts;
 applications do not need to infer the profile from installed RAM.
@@ -479,6 +487,10 @@ the backing object while a mount can still reference it.
 The clean, round-robin cache starts with eight slots. After device discovery
 it can grow to 32 or 128 slots, retaining the existing entries. Sector data
 is allocated on demand (4 to 64 KiB total at 512 bytes per sector).
+For ISO files of at least 32 KiB a sequential file cursor can recycle
+the last sector it loaded. A cursor keeps only a slot number. A hit
+requires the same disk and absolute LBA, and reuse for the next sector
+requires that the slot still contains the preceding LBA on that disk.
 Writes go to the driver immediately; partition and parent share cache keys.
 The kernel reclaims buffers below 128 KiB free physical memory. The block
 layer accepts 512, 2048 (ATAPI) and 4096 bytes. ATA

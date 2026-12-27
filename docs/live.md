@@ -73,11 +73,17 @@ driver limits and available buffer space. `CIEL_IOCTL_DISPLAY_APPLY`
 rechecks the full tuple, including depth and timing, before programming
 the device. The old buffer stays allocated until the driver confirms
 the change. A rejected mode triggers a restore attempt. Smaller modes
-reuse the existing allocation. The compositor redraws the workspace
+release whole pages beyond the new end of the back buffer. Larger modes
+try to extend it in place before allocating a replacement; a listed mode
+may still fail if the free frames are fragmented. Changing only the output
+depth does not resize the 32-bit back buffer. The compositor redraws the workspace
 and the window manager brings off-screen windows back into view.
 
 Workstation can track framebuffer writes directly. QEMU's SVGA II model
-uses FIFO update commands and only accepts 32-bit runtime modes. Both
+uses FIFO update commands and only accepts 32-bit runtime modes. One
+batch describes all dirty regions in a frame. If there is insufficient
+room, the driver requests one full refresh instead, retrying on the next
+presentation when even a single command cannot fit. Both
 virtual adapters control their own refresh timings (`hz = 0`); this is
 not a request for a particular refresh rate on the host monitor.
 

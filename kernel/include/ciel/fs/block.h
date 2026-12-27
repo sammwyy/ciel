@@ -41,6 +41,9 @@ bool block_read(block_device_t *device, uint64_t lba, void *buffer,
 bool block_write(block_device_t *device, uint64_t lba, const void *buffer,
                  uint32_t sectors);
 bool block_bytes(block_device_t *device, uint64_t offset, void *buffer, size_t size);
+/* Sequential reads may recycle the previous cache slot. Start with hint = 0. */
+bool block_stream_bytes(block_device_t *device, uint64_t offset, void *buffer, size_t size,
+                        uint32_t *hint);
 bool block_store(block_device_t *device, uint64_t offset, const void *buffer, size_t size);
 bool block_flush(block_device_t *device);
 void block_invalidate(block_device_t *device);
