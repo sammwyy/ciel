@@ -77,7 +77,24 @@ fs_result_t fs_lookup(const fs_node_t *dir, const char *name, fs_node_t **out)
     if (!dir->vnode.mount)
         return FS_ERR_NOENT;
     fs_iter_t it = {0};
-    for (fs_node_t *c; (c = fs_next(dir, &it)); ) {
+    mount_t *m = dir->vnode.mount;
+    bool hinted = m->hint.pos && m->hint.directory == dir->vnode.id &&
+                  m->hint.generation == fs_generation() && !strcmp(name, m->hint.name) &&
+                  !vfs_is_app_overlay(dir);
+    if (hinted) {
+        it.pos = m->hint.pos;
+        it.cursor = m->hint.cursor;
+        it.generation = dir->revision;
+    }
+    for (;;) {
+        fs_node_t *c = fs_next(dir, &it);
+        if (hinted && (!c || !matches(c, name))) {
+            hinted = false;
+            it = (fs_iter_t){0};
+            continue;
+        }
+        if (!c)
+            return it.error;
         if (!matches(c, name))
             continue;
         fs_node_t *cached = vfs_node_alloc(c->name, c->type);
@@ -89,7 +106,6 @@ fs_result_t fs_lookup(const fs_node_t *dir, const char *name, fs_node_t **out)
         *out = cached;
         return FS_OK;
     }
-    return it.error;
 }
 
 fs_node_t *fs_child(const fs_node_t *dir, const char *name)

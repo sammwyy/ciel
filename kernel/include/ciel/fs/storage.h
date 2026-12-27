@@ -19,6 +19,14 @@ struct mount {
     uint8_t uuid[16];
     char label[FS_NAME_MAX];
     bool writable, failed, needs_recovery, private_profile;
+    /* Resume an immediate lookup at the directory record just enumerated.
+     * Only cursor values survive across dispatches, never borrowed nodes. */
+    struct {
+        uint64_t directory, pos;
+        uint32_t generation;
+        fs_cursor_t cursor;
+        char name[FS_NAME_MAX];
+    } hint;
 };
 
 struct filesystem {

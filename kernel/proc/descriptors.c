@@ -203,9 +203,19 @@ int process_readdir(int fd, ciel_dirent_t *entry, uint32_t *date)
     file_t *file = proc_descriptor(fd);
     if (!file || !file->directory)
         return CIEL_ERR_BAD_DESCRIPTOR;
+    uint64_t pos = file->directory->pos;
+    fs_cursor_t cursor = file->directory->cursor;
     fs_node_t *node = fs_next(file->node, file->directory);
     if (!node)
         return file->directory->error == FS_ERR_NOENT ? 0 : fs_public_error(file->directory->error);
+    mount_t *m = file->node->vnode.mount;
+    if (m && pos && node == &file->directory->entry && node->type == FS_FILE && !m->fs->fold_case) {
+        m->hint.directory = file->node->vnode.id;
+        m->hint.generation = fs_generation();
+        m->hint.pos = pos;
+        m->hint.cursor = cursor;
+        strlcpy(m->hint.name, node->name, sizeof(m->hint.name));
+    }
     *entry = (ciel_dirent_t){ .type = node->type, .size = fs_size(node) };
     strlcpy(entry->name, node->name, sizeof(entry->name));
     if (date)
