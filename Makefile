@@ -115,7 +115,7 @@ $(BUILD)/kernel/fs/vfs.c.o: CFLAGS += -I$(BUILD)/generated
 # --- host unit tests --------------------------------------------------
 HOST_CODECS := tests/host/legacy_audio libraries/libimage/decoders
 HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) system/shell/parse.c system/shell/regex.c \
-                      kernel/proc/elf/loader.c kernel/mm/policy.c kernel/core/digest.c \
+                      kernel/proc/elf/loader.c kernel/mm/policy.c kernel/core/digest.c kernel/core/entropy.c \
                       $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \
                       kernel/lib/printf.c \
                       $(wildcard tests/host/*.c))
@@ -285,7 +285,8 @@ $(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h $(ROOTFS_HE
 test: $(HOST_BIN)
 	@$(HOST_BIN)
 
-$(BUILD)/tests/disk: tests/disk.c $(filter-out tests/host/test_main.c,$(HOST_SRCS)) $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
+$(BUILD)/tests/disk: tests/disk.c $(filter-out tests/host/test_main.c kernel/core/entropy.c,$(HOST_SRCS)) \
+                     $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
 

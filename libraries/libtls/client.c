@@ -1,6 +1,7 @@
 #include <bearssl.h>
 #include <stdbool.h>
 #include <ciel/api.h>
+#include <ciel/crypto.h>
 #include <ciel/string.h>
 #include <ciel/tls_client.h>
 #include "anchors.h"
@@ -125,19 +126,24 @@ const char *ciel_tls_error(int status)
     case BAD_CA: return "Cannot read PEM trust anchor";
     case BAD_TIME: return "TLS requires a valid UTC clock";
     case BAD_NAME: return "TLS requires a DNS hostname";
-    case NO_ENTROPY: return "TLS needs a secure random source (VirtIO-RNG or RDRAND)";
+    case NO_ENTROPY: return "TLS needs a secure random source (RDSEED, RDRAND or VirtIO-RNG)";
     case BAD_CERT: return "TLS certificate verification failed";
     case HANDSHAKE: return "TLS handshake failed";
     default: return ciel_strerror(status);
     }
 }
 
+static void release_client(ciel_tls_t *t)
+{
+    ciel_secret_clear(t, sizeof(*t));
+    ciel_shared_unmap(t);
+}
+
 void ciel_tls_close(ciel_tls_t *t)
 {
     if (t) {
         ciel_network(CIEL_NET_CLOSE, "tcp", "/", t->input);
-        memset(t, 0, sizeof(*t));
-        ciel_shared_unmap(t);
+        release_client(t);
     }
 }
 
@@ -172,7 +178,7 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
         if (fd >= 0)
             ciel_close(fd);
         if (!ok) {
-            ciel_shared_unmap(t);
+            release_client(t);
             return BAD_CA;
         }
     }
@@ -184,21 +190,14 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
     br_ssl_engine_add_flags(engine, BR_OPT_NO_RENEGOTIATION);
     br_x509_minimal_set_time(&t->validator, 719528 + now / 86400, now % 86400);
     br_ssl_engine_set_buffer(engine, t->records, sizeof(t->records), 0);
-    /* BearSSL also attempts its hardware seeder on reset. Do not mark
-     * the DRBG seeded unless the device delivered all 32 bytes. */
-    uint8_t seed[32];
-    if (!ciel_device_entropy(seed)) {
-        br_ssl_engine_inject_entropy(engine, seed, sizeof(seed));
-        memset(seed, 0, sizeof(seed));
-    }
     if (!br_ssl_client_reset(&t->client, name, 0)) {
         int error = br_ssl_engine_last_error(engine);
-        ciel_shared_unmap(t);
+        release_client(t);
         return error == BR_ERR_NO_RANDOM ? NO_ENTROPY : HANDSHAKE;
     }
     int r = ciel_tcp_connect(endpoint);
     if (r) {
-        ciel_shared_unmap(t);
+        release_client(t);
         return r;
     }
     br_sslio_init(&t->io, engine, receive, t, transmit, t);

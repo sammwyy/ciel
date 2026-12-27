@@ -3,3 +3,4 @@
 
 /* Nonblocking. Returns a complete seed, never a partial DMA result. */
 int device_entropy(uint8_t seed[32]);
+int virtio_entropy(uint8_t seed[32]);

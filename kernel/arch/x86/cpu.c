@@ -4,6 +4,8 @@
 #include <arch/io.h>
 #include <arch/memory.h>
 #include <ciel/lib/string.h>
+#include <uapi/ciel/errors.h>
+#include <uapi/ciel/session.h>
 
 static inline void cpuid(uint32_t leaf, uint32_t *a, uint32_t *b, uint32_t *c,
                          uint32_t *d)
@@ -59,6 +61,7 @@ enum {
 };
 
 static uint32_t features;
+static bool has_rdseed, has_rdrand;
 bool arch_erms;
 bool arch_avx2;
 
@@ -130,6 +133,33 @@ bool arch_has_lapic(void)
     return (features & CPU_APIC) != 0;
 }
 
+/* Only the BSP services entropy requests. Never execute an unsupported
+ * instruction or spin indefinitely waiting for the CPU seed pool. */
+int arch_entropy(uint32_t words[8], bool seed)
+{
+    if (!(seed ? has_rdseed : has_rdrand))
+        return CIEL_ERR_UNSUPPORTED;
+    for (unsigned i = 0; i < 8; i++) {
+        unsigned tries = seed ? 32 : 10;
+        for (;;) {
+            uint32_t word;
+            unsigned char valid;
+            if (seed)
+                __asm__ volatile("rdseed %0; setc %1" : "=r"(word), "=qm"(valid) :: "cc");
+            else
+                __asm__ volatile("rdrand %0; setc %1" : "=r"(word), "=qm"(valid) :: "cc");
+            if (valid) {
+                words[i] = word;
+                break;
+            }
+            if (!--tries)
+                return CIEL_AGAIN;
+            __asm__ volatile("pause");
+        }
+    }
+    return 0;
+}
+
 bool arch_lapic_always_running(void)
 {
     uint32_t a, b, c, d;
@@ -162,13 +192,15 @@ bool arch_cpu_init(bool bootstrap)
     if (bootstrap && a >= 7) {
         cpuid(7, &a, &b, &c, &d);
         arch_erms = (b & (1u << 9)) != 0;
+        has_rdseed = (b & (1u << 18)) != 0;
     }
     cpuid(1, &a, &b, &c, &d);
     if ((d & (CPU_FPU | CPU_PSE)) != (CPU_FPU | CPU_PSE))
         return false;
-    if (bootstrap)
+    if (bootstrap) {
         features = d;
-    else if ((features ^ d) & (CPU_FXSR | CPU_SSE | CPU_SSE2 | CPU_APIC | CPU_MSR | CPU_PAT))
+        has_rdrand = (c & (1u << 30)) != 0;
+    } else if ((features ^ d) & (CPU_FXSR | CPU_SSE | CPU_SSE2 | CPU_APIC | CPU_MSR | CPU_PAT))
         return false;
 
     if (bootstrap)

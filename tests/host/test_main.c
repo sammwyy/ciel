@@ -13,6 +13,7 @@
 
 #include <ciel/fs/vfs.h>
 #include <ciel/core/accounts.h>
+#include <ciel/device/entropy.h>
 #include <ciel/fs/catalog.h>
 #include <ciel/fs/recent.h>
 #include <ciel/codec.h>
@@ -25,6 +26,7 @@
 #include <ciel/fs/storage.h>
 #include <ciel/fs/tar.h>
 #include <uapi/ciel/syscall.h>
+#include <uapi/ciel/errors.h>
 #include <uapi/ciel/session.h>
 #include <uapi/ciel/watch.h>
 #include "../../kernel/drivers/net/rtl_ring.h"
@@ -868,6 +870,49 @@ static void test_image_codecs(void)
     CHECK(image_decode(invalid, sizeof(invalid), "webp", &image) == IMAGE_ERR_INVALID);
 }
 
+static int seed_status, rand_status, virtio_status;
+static uint8_t seed_input[32], rand_input[32], virtio_input[32];
+
+int arch_entropy(uint32_t words[8], bool seed)
+{
+    memcpy(words, seed ? seed_input : rand_input, 32);
+    return seed ? seed_status : rand_status;
+}
+
+int virtio_entropy(uint8_t seed[32])
+{
+    memcpy(seed, virtio_input, 32);
+    return virtio_status;
+}
+
+static void test_entropy(void)
+{
+    SUITE("hardware entropy selection, failed samples and mixed sources");
+    uint8_t out[32] = {42}, previous[32];
+    seed_status = rand_status = virtio_status = CIEL_ERR_UNSUPPORTED;
+    CHECK(device_entropy(out) == CIEL_ERR_UNSUPPORTED && out[0] == 42);
+    memset(seed_input, 0xff, sizeof(seed_input));
+    seed_status = 0;
+    CHECK(device_entropy(out) == CIEL_ERR_IO && out[0] == 42);
+    rand_input[9] = 1;
+    rand_status = 0;
+    CHECK(!device_entropy(previous));
+    seed_input[1] = 2;
+    CHECK(!device_entropy(out) && memcmp(out, previous, 32));
+    seed_status = CIEL_AGAIN;
+    CHECK(!device_entropy(out) && !memcmp(out, previous, 32));
+    virtio_input[3] = 3;
+    virtio_status = 0;
+    CHECK(!device_entropy(out) && memcmp(out, previous, 32));
+    rand_status = CIEL_AGAIN;
+    CHECK(!device_entropy(previous) && memcmp(out, previous, 32));
+    seed_input[5]++;
+    rand_input[8]++;
+    CHECK(!device_entropy(out) && !memcmp(out, previous, 32));
+    virtio_status = CIEL_AGAIN;
+    CHECK(device_entropy(out) == CIEL_AGAIN && !memcmp(out, previous, 32));
+}
+
 static void test_audio_codecs(void)
 {
     SUITE("audio codecs");
@@ -1402,6 +1447,7 @@ int main(void)
     test_parser();
     test_robustness();
     test_image_codecs();
+    test_entropy();
     test_audio_codecs();
     test_elf_loader();
     test_realtek();

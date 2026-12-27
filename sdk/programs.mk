@@ -15,7 +15,7 @@ USER_CFLAGS := -m32 -march=i586 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -Isdk/include/uapi -Ilibraries/libc/include -Ilibraries/libciel/include \
                -Ilibraries/libgfx/include -Ilibraries/libui/include \
                -Ilibraries/libimage/include -Ilibraries/libaudio/include -Ilibraries/media/include \
-               -Ilibraries/libtls/include
+               -Ilibraries/libtls/include -Ilibraries/libcrypto/include
 USER_LDFLAGS := -m elf_i386 -nostdlib -z noexecstack --build-id=none
 ifeq ($(PROFILE),debug)
 USER_CFLAGS += -g -Og

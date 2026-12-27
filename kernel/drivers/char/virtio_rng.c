@@ -32,13 +32,18 @@ enum { POOL = 256 };
 
 static void request(void)
 {
+    /* Rate-limited hosts may complete fewer than 32 bytes. Preserve the
+     * unused prefix and post only the free suffix for the next transfer. */
+    descriptor_t *desc = rng.dma.virt;
+    uintptr_t offset = rng.data - (uint8_t *)rng.dma.virt + rng.ready;
+    *desc = (descriptor_t){rng.dma.phys + offset, POOL - rng.ready, 2, 0};
     /* Every available ring slot contains head zero. */
     __atomic_store_n(rng.avail + 1, (uint16_t)(rng.next + 1), __ATOMIC_RELEASE);
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
     outw(rng.port + 16, 0);
 }
 
-int device_entropy(uint8_t seed[32])
+int virtio_entropy(uint8_t seed[32])
 {
     if (!rng.port)
         return CIEL_ERR_UNSUPPORTED;
@@ -48,11 +53,12 @@ int device_entropy(uint8_t seed[32])
             return CIEL_AGAIN;
         unsigned slot = rng.next % rng.size;
         unsigned length = rng.used->entries[slot].length;
-        if (done != (uint16_t)(rng.next + 1) || rng.used->entries[slot].id || length > POOL)
+        if (done != (uint16_t)(rng.next + 1) || rng.used->entries[slot].id ||
+            !length || length > POOL - rng.ready)
             return CIEL_ERR_IO;
         rng.next = done;
-        rng.ready = length;
-        if (length < 32) {
+        rng.ready += length;
+        if (rng.ready < 32) {
             request();
             return CIEL_AGAIN;
         }
@@ -100,8 +106,6 @@ static bool probe(kernel_device_t *device)
     rng.avail[0] = 1; /* no interrupts */
     rng.used = (void *)(base + used);
     rng.data = base + data;
-    descriptor_t *desc = rng.dma.virt;
-    *desc = (descriptor_t){rng.dma.phys + data, POOL, 2, 0};
     __atomic_thread_fence(__ATOMIC_RELEASE);
     outl(port + 8, rng.dma.phys >> 12);
     outb(port + 18, 7);

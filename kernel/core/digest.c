@@ -1,5 +1,4 @@
-/* SHA-256 (FIPS 180-4) for bounded boot artifacts. The expected index
- * digest comes from the boot handoff, never from the selected volume. */
+/* SHA-256 (FIPS 180-4) for boot artifacts, accounts and device seeds. */
 #include <ciel/core/module.h>
 #include <ciel/core/accounts.h>
 #include <ciel/lib/string.h>
@@ -49,7 +48,7 @@ static const uint32_t initial[] = {
     0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19
 };
 
-static void sha256(const void *data, size_t length, void *result)
+void sha256(const void *data, size_t length, void *result)
 {
     uint32_t h[8];
     memcpy(h, initial, sizeof(h));
@@ -70,6 +69,7 @@ static void sha256(const void *data, size_t length, void *result)
     for (unsigned i = 0; i < 8; i++)
         h[i] = __builtin_bswap32(h[i]);
     memcpy(result, h, 32);
+    secret_clear(h, sizeof(h));
     secret_clear(tail, sizeof(tail));
 }
 

@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <arch/platform.h>
+#include <ciel/core/digest.h>
 #include <ciel/core/sysinfo.h>
 #include <ciel/device/driver.h>
 #include <ciel/device/entropy.h>
@@ -13,7 +14,7 @@ void sys_device_entropy(regs_t *frame)
     int result = device_entropy(seed);
     if (!result && !copy_to_user(frame->ebx, seed, sizeof(seed)))
         result = CIEL_ERR_INVALID;
-    memset(seed, 0, sizeof(seed));
+    secret_clear(seed, sizeof(seed));
     frame->eax = result;
 }
 
