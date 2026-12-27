@@ -28,9 +28,56 @@ static int vectors(void)
     return memcmp(key, (uint8_t[20]){0}, sizeof(key)) ? 3 : 0;
 }
 
+static int records(void)
+{
+    /* RFC 5869 case 1, and multi-block PBKDF2 and AEAD reference outputs
+     * cross-checked with Python hashlib and cryptography. */
+    static const uint8_t hkdf[] =
+        "\x3c\xb2\x5f\x25\xfa\xac\xd5\x7a\x90\x43\x4f\x64\xd0\x36\x2f\x2a"
+        "\x2d\x2d\x0a\x90\xcf\x1a\x5a\x4c\x5d\xb0\x2d\x56\xec\xc4\xc5\xbf"
+        "\x34\x00\x72\x08\xd5\xb8\x87\x18\x58\x65";
+    static const uint8_t derived[] =
+        "\xae\x4d\x0c\x95\xaf\x6b\x46\xd3\x2d\x0a\xdf\xf9\x28\xf0\x6d\xd0"
+        "\x2a\x30\x3f\x8e\xf3\xc2\x51\xdf\xd6\xe2\xd8\x5a\x95\x47\x4c\x43"
+        "\x83\x06\x51\xaf\xcb\x5c\x86\x2f";
+    uint8_t key[32], salt[13], info[10], out[42];
+    memset(key, 11, 22);
+    for (unsigned i = 0; i < sizeof(salt); i++) salt[i] = i;
+    for (unsigned i = 0; i < sizeof(info); i++) info[i] = 240+i;
+    if (ciel_hkdf_sha256(key, 22, salt, 13, info, 10, out, 42) || memcmp(out, hkdf, 42) ||
+        !ciel_hkdf_sha256(key, 22, NULL, 0, NULL, 0, out, 8161))
+        return 14;
+    if (ciel_pbkdf2_sha256("password", 8, "salt", 4, 2, out, 40) || memcmp(out, derived, 40) ||
+        !ciel_pbkdf2_sha256("password", 8, "salt", 4, 0, out, 40))
+        return 15;
+    static const uint8_t expected[][37] = {
+        "\xce\xa7\x40\x3d\x4d\x60\x6b\x6e\x07\x4e\xc5\xd3\xba\xf3\x9d\x18"
+        "\x72\x60\x03\xca\x37\x38\x07\x48\x1d\x2c\x63\x24\x2a\xc2\x74\x03\x88\xfd\xe1\x11\x3a",
+        "\x9f\x07\xe7\xbe\x55\x51\x38\x7a\x98\xba\x97\x7c\x73\x2d\x08\x0d"
+        "\xcb\x0f\x29\xa0\x48\x04\x22\xaf\x2a\x0e\x07\xed\x1e\x30\x3f\xbb\x00\xea\xd9\x3d\x5b"
+    };
+    uint8_t nonce[12] = {0}, zero[21] = {0};
+    memset(key, 0, sizeof(key));
+    for (unsigned alg = 1; alg <= 2; alg++) {
+        memset(out, 0, 21);
+        if (ciel_aead_seal(alg, key, nonce, "ciel", 4, out, 21, out+21) ||
+            memcmp(out, expected[alg-1], 37) ||
+            ciel_aead_open(alg, key, nonce, "ciel", 4, out, 21, out+21) || memcmp(out, zero, 21))
+            return 16 + alg;
+        memcpy(out, expected[alg-1], 37);
+        out[0] ^= 1;
+        if (ciel_aead_open(alg, key, nonce, "ciel", 4, out, 21, out+21) != CIEL_ERR_ACCESS ||
+            memcmp(out, zero, 21))
+            return 18 + alg;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int result = vectors();
+    if (!result)
+        result = records();
     if (result)
         return result;
     if (argc == 3 && ciel_crypto_features() != (unsigned)(argv[2][0] - '0'))
