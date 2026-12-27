@@ -9,6 +9,9 @@ int main(int argc, char **argv)
         return 1;
     if (!strcmp(argv[1], "ram") || !strcmp(argv[1], "disk"))
         return ciel_ioctl(0, CIEL_IOCTL_PROFILE_PERSISTENT, 0) != !strcmp(argv[1], "disk");
+    if (!strcmp(argv[1], "picture"))
+        return ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0) != CIEL_THEME_LAVANDA ||
+               ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0) != CIEL_WALLPAPER_PICTURE;
     char path[CIEL_PATH_MAX];
     if (ciel_path(CIEL_PATH_USER_CONFIG, "desktop.conf", path, sizeof(path)))
         return 2;

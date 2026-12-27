@@ -18,7 +18,7 @@ static const struct {
     unsigned min, max;
 } keys[PREF_COUNT] = {
     [PREF_THEME] = {"theme", 0, CIEL_THEME_COUNT - 1},
-    [PREF_BACKGROUND] = {"background", 0, CIEL_WALLPAPER_GRADIENT},
+    [PREF_BACKGROUND] = {"background", 0, CIEL_WALLPAPER_PICTURE},
     [PREF_KEYBOARD] = {"keyboard", KEYBOARD_LAYOUT_US, KEYBOARD_LAYOUT_ES},
     [PREF_MOUSE] = {"mouse", 1, 4},
     [PREF_VOLUME] = {"volume", 0, 100},
@@ -221,7 +221,8 @@ void preferences_load(void)
         klog("[prefs] using defaults: %s\n", fs_strerror(r));
     shell_flags = p.value[PREF_SHELL];
     desktop_colors = &desktop_palettes[p.value[PREF_THEME]];
-    desktop_set_wallpaper(p.value[PREF_BACKGROUND]);
+    if (!desktop_set_wallpaper(p.value[PREF_BACKGROUND]))
+        desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT);
     if (p.present & (1u << PREF_KEYBOARD))
         keyboard_set_layout(p.value[PREF_KEYBOARD]);
     if (p.present & (1u << PREF_MOUSE))
@@ -247,6 +248,7 @@ void preferences_logout(void)
     pending.present = 0;
     audio_due = 0;
     desktop_colors = &desktop_palettes[CIEL_THEME_SKY];
+    desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT);
     keyboard_set_layout(KEYBOARD_LAYOUT_US);
     mouse_set_speed(initial_mouse);
     audio_set_volume(initial_volume);

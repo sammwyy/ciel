@@ -1,10 +1,13 @@
 #include "internal.h"
 #include <ciel/core/bus.h>
+#include <ciel/fs/path.h>
+#include <ciel/mm/heap.h>
 #include <ciel/sched/parallel.h>
 
 static desktop_wallpaper_mode_t wallpaper_mode = DESKTOP_WALLPAPER_DEFAULT;
 static color_t wallpaper_top = COLOR_DESKTOP_TOP;
 static color_t wallpaper_bottom = COLOR_DESKTOP_BOTTOM;
+static ciel_wallpaper_t *picture;
 
 /* Wallpaper */
 
@@ -279,7 +282,9 @@ void shell_draw_wallpaper(void)
 {
     rect_t space = wm_workspace();
 
-    if (wallpaper_mode == DESKTOP_WALLPAPER_SOLID)
+    if (picture)
+        gfx_cover_image(space, picture->pixels, picture->width, picture->height);
+    else if (wallpaper_mode == DESKTOP_WALLPAPER_SOLID)
         gfx_fill_rect(0, 0, space.w, space.h, wallpaper_top);
     else if (wallpaper_mode == DESKTOP_WALLPAPER_GRADIENT)
         gfx_gradient_v(0, 0, space.w, space.h, wallpaper_top,
@@ -289,10 +294,10 @@ void shell_draw_wallpaper(void)
     shell_draw_desktop_icons();
 }
 
-void desktop_set_wallpaper(desktop_wallpaper_mode_t mode)
+static void install(desktop_wallpaper_mode_t mode, ciel_wallpaper_t *next)
 {
-    if (mode == wallpaper_mode)
-        return;
+    kfree(picture);
+    picture = next;
     color_t top = mode == DESKTOP_WALLPAPER_SOLID ? 0x243552 :
                   mode == DESKTOP_WALLPAPER_GRADIENT ? 0x482f70 : COLOR_DESKTOP_TOP;
     color_t bottom = mode == DESKTOP_WALLPAPER_SOLID ? top :
@@ -302,6 +307,58 @@ void desktop_set_wallpaper(desktop_wallpaper_mode_t mode)
     wallpaper_bottom = bottom;
     bus_publish(&(bus_event_t){ BUS_WALLPAPER_CHANGED, mode, top, bottom });
     wm_invalidate_all();
+}
+
+static fs_result_t picture_file(char path[FS_PATH_MAX], fs_node_t **node)
+{
+    path_join(known_path(CIEL_PATH_USER_CONFIG), CIEL_WALLPAPER_FILE, path, FS_PATH_MAX);
+    fs_result_t r = fs_walk(fs_root(), path, false, node);
+    if (!r && ((*node)->type != FS_FILE || (*node)->vnode.multiple_links))
+        return FS_ERR_ACCESS;
+    return r;
+}
+
+fs_result_t desktop_save_picture(ciel_wallpaper_t *next)
+{
+    char path[FS_PATH_MAX];
+    fs_node_t *node;
+    file_t *expected = NULL;
+    fs_result_t r = picture_file(path, &node);
+    if (!r)
+        r = file_open(node, 0, &expected);
+    else if (r == FS_ERR_NOENT)
+        r = FS_OK;
+    if (r)
+        return r;
+    r = fs_replace(path, expected, next, sizeof(*next) + next->width * next->height * 4);
+    file_close(expected);
+    if (!r)
+        install(DESKTOP_WALLPAPER_PICTURE, next);
+    return r;
+}
+
+bool desktop_set_wallpaper(desktop_wallpaper_mode_t mode)
+{
+    if (mode == wallpaper_mode)
+        return true;
+    ciel_wallpaper_t *next = NULL;
+    if (mode == DESKTOP_WALLPAPER_PICTURE) {
+        char path[FS_PATH_MAX];
+        fs_node_t *node;
+        if (picture_file(path, &node) || node->size < sizeof(*next) ||
+            node->size > sizeof(*next) + CIEL_GUI_IMAGE_WIDTH * CIEL_GUI_IMAGE_HEIGHT * 4)
+            return false;
+        next = kmalloc(node->size);
+        if (!next || !fs_read_at(node, 0, next, node->size) ||
+            !next->width || next->width > CIEL_GUI_IMAGE_WIDTH ||
+            !next->height || next->height > CIEL_GUI_IMAGE_HEIGHT ||
+            node->size != sizeof(*next) + next->width * next->height * 4) {
+            kfree(next);
+            return false;
+        }
+    }
+    install(mode, next);
+    return true;
 }
 
 desktop_wallpaper_mode_t desktop_wallpaper_mode(void)

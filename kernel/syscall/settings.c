@@ -182,10 +182,35 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_WALLPAPER_GET:
         frame->eax = desktop_wallpaper_mode();
         return;
-    case CIEL_IOCTL_WALLPAPER:
-        if (frame->edx > CIEL_WALLPAPER_GRADIENT)
+    case CIEL_IOCTL_WALLPAPER_IMAGE: {
+        const char *id = process_app_id(process_current_pid());
+        ciel_wallpaper_t header;
+        if (!id || strcmp(id, "org.ciel.control_panel") ||
+            !copy_from_user(&header, frame->edx, sizeof(header)) ||
+            !header.width || header.width > CIEL_GUI_IMAGE_WIDTH ||
+            !header.height || header.height > CIEL_GUI_IMAGE_HEIGHT)
             break;
-        desktop_set_wallpaper(frame->edx);
+        unsigned bytes = header.width * header.height * 4;
+        ciel_wallpaper_t *image = kmalloc(sizeof(header) + bytes);
+        if (!image) {
+            frame->eax = CIEL_ERR_NO_MEMORY;
+            return;
+        }
+        *image = header;
+        if (!copy_from_user(image->pixels, frame->edx + sizeof(header), bytes)) {
+            kfree(image);
+            break;
+        }
+        frame->eax = fs_public_error(desktop_save_picture(image));
+        if (frame->eax)
+            kfree(image);
+        else
+            preferences_set(PREF_BACKGROUND, CIEL_WALLPAPER_PICTURE);
+        return;
+    }
+    case CIEL_IOCTL_WALLPAPER:
+        if (frame->edx > CIEL_WALLPAPER_PICTURE || !desktop_set_wallpaper(frame->edx))
+            break;
         preferences_set(PREF_BACKGROUND, frame->edx);
         frame->eax = 0;
         return;

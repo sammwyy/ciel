@@ -41,6 +41,15 @@ typedef struct {
 #define CIEL_WALLPAPER_DEFAULT  0u
 #define CIEL_WALLPAPER_SOLID    1u
 #define CIEL_WALLPAPER_GRADIENT 2u
+#define CIEL_WALLPAPER_PICTURE  3u
+#define CIEL_WALLPAPER_FILE "wallpaper.bin"
+
+/* Uncompressed, opaque XRGB. Encoded images stay in ring 3. */
+typedef struct {
+    uint32_t width, height;
+    char name[64];
+    uint32_t pixels[];
+} ciel_wallpaper_t;
 
 enum { CIEL_THEME_SKY, CIEL_THEME_PINE, CIEL_THEME_SAND, CIEL_THEME_LAVANDA, CIEL_THEME_COUNT };
 

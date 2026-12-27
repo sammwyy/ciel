@@ -700,6 +700,36 @@ void gfx_blit_opaque(int x, int y, const uint32_t *pixels, int width, int height
     gfx_mark_dirty(r.x, r.y, r.w, r.h);
 }
 
+static uint32_t blend_rgb(uint32_t a, uint32_t b, unsigned t)
+{
+    unsigned rb = ((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >> 8;
+    unsigned g = ((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >> 8;
+    return (rb & 0xff00ff) | (g & 0xff00);
+}
+
+/* Center-crop an opaque image. Use the same fixed-point sampling grid
+ * for every damage rectangle so a window move cannot leave seams. */
+void gfx_cover_image(rect_t dst, const uint32_t *pixels, unsigned width, unsigned height)
+{
+    rect_t r = rect_intersect(dst, clip);
+    if (!fb.active || !pixels || !width || !height || rect_empty(r))
+        return;
+    unsigned step = MIN((width << 16) / dst.w, (height << 16) / dst.h);
+    unsigned x0 = ((width << 16) - step * dst.w) / 2 + step * (r.x - dst.x);
+    unsigned v = ((height << 16) - step * dst.h) / 2 + step * (r.y - dst.y);
+    for (int y = r.y; y < r.y + r.h; y++, v += step) {
+        const uint32_t *a = pixels + (v >> 16) * width;
+        const uint32_t *b = (v >> 16) + 1 < height ? a + width : a;
+        uint32_t *out = fb.back + (size_t)y * fb.width + r.x;
+        unsigned u = x0;
+        for (int x = 0; x < r.w; x++, u += step) {
+            unsigned i = u >> 16, j = MIN(i + 1, width - 1), t = (u >> 8) & 255;
+            out[x] = blend_rgb(blend_rgb(a[i], a[j], t), blend_rgb(b[i], b[j], t), (v >> 8) & 255);
+        }
+    }
+    gfx_mark_dirty(r.x, r.y, r.w, r.h);
+}
+
 void gfx_blit_image(rect_t dst, const uint32_t *pixels, int width, int height)
 {
     if (!fb.active || !pixels || width <= 0 || height <= 0 || dst.w <= 0 ||

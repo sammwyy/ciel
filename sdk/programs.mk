@@ -65,7 +65,8 @@ endif
 
 $(APP_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
-                                         $(USER_OBJ)/apps/control_panel/panel.o
+                                         $(USER_OBJ)/apps/control_panel/panel.o \
+                                         $(USER_OBJ)/apps/control_panel/background.o $(SHARED)/libimage.so.1
 $(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o ext2.o cli.o view.o)
 $(STAGE)/apps/taskmgr.app/main.elf: $(USER_OBJ)/apps/taskmgr/stats.o $(USER_OBJ)/apps/taskmgr/view.o
 $(STAGE)/apps/explorer.app/main.elf: $(USER_OBJ)/apps/explorer/view.o $(USER_OBJ)/apps/explorer/details.o

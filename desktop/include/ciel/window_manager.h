@@ -175,9 +175,11 @@ typedef enum {
     DESKTOP_WALLPAPER_DEFAULT,
     DESKTOP_WALLPAPER_SOLID,
     DESKTOP_WALLPAPER_GRADIENT,
+    DESKTOP_WALLPAPER_PICTURE,
 } desktop_wallpaper_mode_t;
 
-void desktop_set_wallpaper(desktop_wallpaper_mode_t mode);
+bool desktop_set_wallpaper(desktop_wallpaper_mode_t mode);
+fs_result_t desktop_save_picture(ciel_wallpaper_t *picture);
 desktop_wallpaper_mode_t desktop_wallpaper_mode(void);
 
 /* Used by applications to raise a transient message on the desktop. */

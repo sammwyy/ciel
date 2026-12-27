@@ -1,6 +1,7 @@
 #include <ciel/chooser.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
+#include "background.h"
 #include "display.h"
 #include "panel.h"
 
@@ -444,7 +445,8 @@ static bool changed(void)
         return strcmp(tip, saved_tip) != 0;
     if (current == SOUNDS)
         return audio.volume != original_audio.volume || audio.muted != original_audio.muted;
-    return value != saved || (screen() && (display_changed() || palette != saved_palette));
+    return value != saved || (screen() && (display_changed() || palette != saved_palette ||
+                                           background_changed(value)));
 }
 
 static bool apply(void)
@@ -487,10 +489,9 @@ static bool apply(void)
             return false;
         }
         original_audio = audio;
-    } else if (value != saved) {
-        unsigned request = screen() ? CIEL_IOCTL_WALLPAPER :
-                           current == MOUSE ? CIEL_IOCTL_MOUSE_SPEED_SET : CIEL_IOCTL_KBD_SET_LAYOUT;
-        if (ciel_ioctl(0, request, value) < 0) {
+    } else if (value != saved || (screen() && background_changed(value))) {
+        unsigned request = current == MOUSE ? CIEL_IOCTL_MOUSE_SPEED_SET : CIEL_IOCTL_KBD_SET_LAYOUT;
+        if ((screen() ? background_apply(value) : ciel_ioctl(0, request, value)) < 0) {
             status("Could not apply settings");
             return false;
         }
@@ -629,16 +630,11 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     if (screen()) {
         if (page == 2)
             preview_palette(c, w, h);
-        else
+        else if (page == 1)
+            background_paint(c, w, h, value);
+        else {
             preview(c, w, h);
-        if (!page)
             display_paint(c, x, w - 44, h);
-        else if (page == 1) {
-            static const char *const names[] = {"Default", "Solid", "Gradient"};
-            ciel_canvas_text(c, x, h - 181, w - 44, "Desktop background", t->foreground);
-            for (int i = 0; i < 3; i++)
-                ciel_canvas_button(c, x + i * 100, h - 150, 94, 28, names[i], value == i);
-            ciel_canvas_text(c, x, h - 105, w - 44, "1-3: select a background", t->muted);
         }
     } else if (current >= SHORTCUTS) {
         int i = current - SHORTCUTS;
@@ -746,9 +742,6 @@ static void click(ciel_gui_event_t e)
         int step = (w + 8) / CIEL_THEME_COUNT;
         if (x % step < step - 8 && x / step < CIEL_THEME_COUNT)
             palette = x / step;
-    } else if (screen() && page == 1 && y >= h - 150 && y < h - 122 &&
-               x < 300 && x % 100 < 94) {
-        value = x / 100;
     } else if (current == MOUSE && y >= 123 && y < 152 && x < 296 && x % 74 < 68)
         value = x / 74 + 1;
     else if (current == KEYBOARD) {
@@ -773,6 +766,8 @@ static bool handle(ciel_gui_event_t e)
 {
     if (e.type == CIEL_GUI_CLOSE)
         return false;
+    if (screen() && page == 1 && background_event(e, ui.width, ui.height, &value))
+        return true;
     if (screen() && e.type == CIEL_GUI_THEME_CHANGED) {
         bool pending = palette != saved_palette;
         saved_palette = ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0);
@@ -849,8 +844,6 @@ static bool handle(ciel_gui_event_t e)
             value ^= shell_bit(e.ch - '1');
         else if (screen() && page == 2 && (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_RIGHT))
             palette = (palette + (e.code == CIEL_KEY_RIGHT ? 1 : CIEL_THEME_COUNT - 1)) % CIEL_THEME_COUNT;
-        else if (screen() && page == 1 && e.ch >= '1' && e.ch <= '3')
-            value = e.ch - '1';
         else if (current == USERS && *tip_path) {
             if (e.code == CIEL_KEY_TAB)
                 page = !page;
@@ -884,6 +877,7 @@ int settings_dialog(enum section section, const char *title, const char *icon)
         h = ciel_widget_roomy() ? 438 : 394;
         page = current == APPEARANCE;
         value = ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0);
+        background_load();
         saved_palette = ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0);
         palette = saved_palette;
         load_palettes();
@@ -945,6 +939,7 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     }
     if (tip_fd >= 0)
         ciel_close(tip_fd);
+    background_close();
     ciel_widget_close(&ui);
     return 0;
 }

@@ -80,12 +80,19 @@ In Terminal, run `settings` by itself or with a section name:
 `hardware`, `drives`, `network`, `users`, `datetime`, or `about`.
 For example, `settings network` opens just the Network window.
 
-**Settings > Appearance > Theme** changes your desktop colors. Use
-Ctrl+Tab to cycle display tabs, then 1, 2 or 3 to preview Sky, Pine or Sand.
+**Settings > Appearance > Theme** changes your desktop colors. Click a
+swatch or use the arrows to preview Sky, Pine, Sand or Lavanda.
 Apply updates the taskbar, Start menu, window frames, graphical Terminal,
 dialogs and open system-themed applications. The wallpaper, icon artwork
 and text-mode console are independent. Previewing a color and pressing
 Esc leaves your saved choice unchanged.
+
+**Background > Browse** opens the file picker in Pictures. Choose a
+baseline JPEG up to 4096 x 4096 (8 MiB input budget), or a BMP, PNG,
+WebP or progressive JPEG within the installed image codec's normal limits
+(up to 320 x 192). Settings saves a reduced copy in `~/.config/wallpaper.bin`
+when applied. The desktop fills the workspace, cropping around the center.
+Removing the source drive does not remove your background.
 
 **Apply** and **OK** save your theme, background, display mode, keyboard
 layout, mouse speed and sound settings in your own `~/.config/desktop.conf`.
@@ -97,8 +104,8 @@ the same file survives reboots. The network configuration is separate.
 
 To customize the file directly, use one decimal `key=value` per line
 (up to 255 bytes total) and sign in again. Settings manages this file and
-rewrites recognized values when saving. `theme` is 0/1/2 for Sky/Pine/Sand,
-`background` is 0/1/2 for Default/Solid/Gradient, `keyboard` is 0/1 for
+rewrites recognized values when saving. `theme` is 0/1/2/3 for Sky/Pine/Sand/Lavanda,
+`background` is 0/1/2/3 for Ciel/Midnight/Dusk/Picture, `keyboard` is 0/1 for
 US/ES, `mouse` is 1 through 4, `volume` is 0 through 100 and `muted` is
 0 or 1. Set `width`, `height` and `depth` together for a display preference.
 
