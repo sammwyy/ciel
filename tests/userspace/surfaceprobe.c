@@ -111,6 +111,45 @@ static int file_dialog(void)
            !ciel_file_result(&d, 0, a, sizeof(a)) && !strcmp(a, "/tmp/doc.txt");
 }
 
+static int outlines(void)
+{
+    /* Single rectangular outline, short loca offsets and a format-12 cmap. */
+    static const uint8_t ttf[246] = {
+        [1] = 1, [5] = 6,
+        [12] = 'h','e','a','d', [23] = 108, [27] = 54,
+        [28] = 'h','h','e','a', [39] = 162, [43] = 8,
+        [44] = 'm','a','x','p', [55] = 170, [59] = 6,
+        [60] = 'c','m','a','p', [71] = 176, [75] = 40,
+        [76] = 'l','o','c','a', [87] = 216, [91] = 6,
+        [92] = 'g','l','y','f', [103] = 222, [107] = 24,
+        [167] = 16, [175] = 2,
+        [179] = 1, [181] = 3, [183] = 10, [187] = 12,
+        [189] = 12, [195] = 28, [203] = 1, [207] = 'A', [211] = 'A', [215] = 1,
+        [221] = 12, [223] = 1, [229] = 7, [231] = 16, [233] = 3,
+        [236] = 49, 51, 53, 35, 7, 7, 16
+    };
+    const char *path = "/tmp/outline.ttf";
+    ciel_truetype_t face;
+    ciel_glyph_cache_t cache[1];
+    ciel_font_t font;
+    if (ciel_replace_file(path, -1, ttf, sizeof(ttf)))
+        return 0;
+    int fd = ciel_open(path);
+    if (fd < 0 || ciel_font_truetype(&font, &face, fd, cache, 1))
+        return 0;
+    const uint8_t *rows = ciel_font_glyph(&font, 'A');
+    if (rows != cache->rows || rows[0] != 0xfe || rows[15] != 0xfe ||
+        ciel_seek(fd, 0) || ciel_font_glyph(&font, 'A') != rows)
+        return 0;
+    uint8_t first[2];
+    return ciel_read(fd, first, 2) == 2 && first[0] == 0 && first[1] == 1 &&
+           ciel_font_glyph(&font, 'B') == ciel_font_glyph(NULL, 'B') &&
+           ciel_font_glyph(&font, 'A') == rows &&
+           !ciel_replace_file(path, fd, ttf, sizeof(ttf)-1) &&
+           ciel_font_truetype(&font, &face, fd, cache, 1) == CIEL_ERR_INVALID &&
+           !ciel_close(fd) && !ciel_unlink(path);
+}
+
 static int fonts(void)
 {
     ciel_utf8_stream_t s = {0};
@@ -164,7 +203,7 @@ static int views(void)
 
 static int controls(void)
 {
-    if (!fonts() || !views() || !input() || !file_dialog())
+    if (!fonts() || !outlines() || !views() || !input() || !file_dialog())
         return 0;
     ciel_box_t thumb = ciel_slider_thumb(10, 30, 210, 2000000000u, 4000000000u, 10);
     if (thumb.x != 110 || thumb.y != 23 || thumb.width != 10 ||

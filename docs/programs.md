@@ -1013,6 +1013,16 @@ probe chain longer than 32 returns `CIEL_ERR_NO_MEMORY`. Without a table,
 glyph indices are scalar values. Multi-scalar sequences are skipped, not
 shaped. Missing glyphs fall back to the built-in font and then `?`.
 
+`ciel_font_truetype(&font, &face, fd, cache, slots)` borrows a dedicated
+seekable descriptor, a `ciel_truetype_t` and an array of `ciel_glyph_cache_t`.
+Keep them alive for the font's lifetime. Glyph pointers are borrowed until
+the next lookup. Each slot costs 20 bytes. Unicode cmap formats 4 and 12,
+quadratic outlines and translated composites are supported, without hinting.
+Outlines larger than 2048 bytes or 256 points per component, excessive
+recursion and unsupported transforms fall back to bitmap text.
+`ciel_font_monospace()` loads the profile's optional `mono.ttf` once per
+process with 128 slots. Assign its result to `canvas->font` for fixed cells.
+
 | Container | Metadata | Embedded picture |
 |---|---|---|
 | MP3 | ID3v2.3/2.4 ordinary text frames; ID3v1 fallback for untagged headers | APIC |

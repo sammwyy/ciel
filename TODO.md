@@ -712,6 +712,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Preserve UTF-8 tags and navigate by scalar in the editor and libui inputs.
 - [x] Decode UTF-8 in Terminal and the boot console, including split writes.
 - [x] Support optional Unicode PSF2 8x16 fonts with bitmap fallback on canvases.
+- [x] Rasterize optional TrueType outlines on demand with a bounded glyph cache.
 - [ ] Add TrueType, shaping, wider terminal cells and non-ASCII keyboard layouts.
 - [ ] Second architecture to validate the `arch/` split.
 

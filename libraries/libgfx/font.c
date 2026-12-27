@@ -76,6 +76,11 @@ int ciel_font_psf2(ciel_font_t *out, const void *data, size_t bytes,
 
 const uint8_t *ciel_font_glyph(const ciel_font_t *font, uint32_t scalar)
 {
+    if (font && font->render) {
+        const uint8_t *rows = font->render(font->context, scalar);
+        if (rows)
+            return rows;
+    }
     if (font && font->glyphs) {
         if (!font->map) {
             if (scalar < font->count)

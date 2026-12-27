@@ -23,6 +23,7 @@ static ciel_document_pool_t pool;
 static tab_t first_tab, *tabs[TAB_LIMIT], *active;
 static int tab_count, selected;
 static ciel_widget_view_t ui;
+static const ciel_font_t *text_font;
 static bool dragging, closing;
 static ciel_file_portal_t picker;
 static char target[CIEL_PATH_MAX];
@@ -560,6 +561,8 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
         ciel_canvas_fill(canvas, x0-6, DOC-4, 1, h-DOC, theme->border);
     }
     char line[CIEL_GUI_SURFACE_MAX_WIDTH / 2 + 1];
+    const ciel_font_t *original_font = canvas->font;
+    canvas->font = text_font;
     for (unsigned y = 0; y < visible_count; y++) {
         int py = DOC + (int)y * 16;
         if (py >= canvas->ty + canvas->height || py + 16 <= canvas->ty)
@@ -596,6 +599,7 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
             ciel_canvas_text(canvas, x, py, width, line + (first - start), theme->accent_text);
         }
     }
+    canvas->font = original_font;
     if (cursor_line >= active->top_line && cursor_line < active->top_line + visible_count &&
         columns)
         ciel_canvas_fill(canvas, x0 + (int)(cursor_x < columns || active->wrap ? cursor_x : columns - 1) * 8,
@@ -1015,6 +1019,7 @@ static void shortcut(const ciel_gui_event_t *event)
 int main(int argc, char **argv)
 {
     new_tab();
+    text_font = ciel_font_monospace();
     if (argc > 1) {
         if (ciel_path(CIEL_PATH_CWD, argv[1], target, sizeof(target)) < 0)
             return 1;

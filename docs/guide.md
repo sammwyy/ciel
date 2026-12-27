@@ -186,7 +186,10 @@ within the loaded text. **View > Wrap lines** or **Ctrl+W** wraps long
 lines at character boundaries without inserting newlines. Up/Down follow
 visual rows; Home, End, line numbers and Ctrl+L still use file lines.
 Toggle line numbers and C syntax colors in View. The editor enables
-highlighting by default for `.c` and `.h` files. If another program changes
+highlighting by default for `.c` and `.h` files. For an optional document
+font, put a TrueType font in `~/.config/mono.ttf` and reopen the editor.
+Characters still occupy 8x16 cells. Missing or unsupported glyphs use
+the built-in bitmap. If another program changes
 the file, the editor keeps your edits and suggests an unused `copy.txt`
 or numbered copy in Documents. **Ctrl+R** confirms replacement of the
 selected version only. **Esc** cancels. When reopening the current file or
