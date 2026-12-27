@@ -50,6 +50,7 @@ uint32_t net_async_submit(uint32_t pid, unsigned channel, net_job_kind_t kind, c
                           const char *path, const char *agent, unsigned bytes);
 void net_async_cancel(uint32_t pid);
 bool net_async_busy(void);
+unsigned net_stream_buffered(uint32_t pid, unsigned channel, void *out);
 bool net_async_take_result(net_job_result_t *result);
 
 #endif /* CIEL_NET_H */

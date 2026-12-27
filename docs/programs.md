@@ -342,7 +342,11 @@ Use `ciel_tcp_dial(channel, endpoint)`, `ciel_tcp_write(channel, data, n)`,
 IPv4 streams. Channels 0-3 are process-local, not file descriptors. Zero is
 also used by the HTTP and TLS helpers. Each read needs `CIEL_NET_BLOCK`
 bytes; writes may return short counts. Close before reusing a channel.
-Eight live streams share one worker; each allocates a 4 KiB receive window.
+Eight live streams share one worker. Each allocates a 16 KiB receive ring
+with a 4 KiB fallback under memory pressure. A read may drain buffered
+data on the BSP while the worker is idle. The worker handles TCP state,
+including the final drain and receive-window update. The caller still
+provides only `CIEL_NET_BLOCK` bytes.
 Waiting reads yield to other jobs. DNS, connect and send still run serially.
 DNS caches four positive A answers for the shorter of five minutes and
 the minimum TTL along the matching CNAME chain, keyed by resolver and name.

@@ -11,13 +11,13 @@
 
 /* One advertised receive window, independent of the document size. Only
  * the worker sends ACKs, outside net_poll (ARP can itself poll for input). */
-enum { WINDOW = 2 * CIEL_NET_BLOCK };
+enum { WINDOW = 8 * CIEL_NET_BLOCK, SMALL_WINDOW = 2 * CIEL_NET_BLOCK };
 typedef struct {
     uint32_t owner, channel, ip, seq, ack, confirmed;
     uint64_t deadline;
     uint16_t local, remote;
     bool connected, closed, failed, pending;
-    unsigned used;
+    unsigned capacity, head, used;
     uint8_t *data;
 } stream_t;
 
@@ -55,7 +55,12 @@ static stream_t *allocate(uint32_t pid, unsigned channel)
         stream_t *s = streams + i;
         if (s->owner || s->data)
             continue;
-        uint8_t *data = kmalloc(WINDOW);
+        unsigned capacity = WINDOW;
+        uint8_t *data = kmalloc(capacity);
+        if (!data) {
+            capacity = SMALL_WINDOW;
+            data = kmalloc(capacity);
+        }
         if (!data)
             return NULL;
         bool used;
@@ -69,7 +74,7 @@ static stream_t *allocate(uint32_t pid, unsigned channel)
             if (used)
                 next_port++;
         } while (used);
-        *s = (stream_t){.owner=pid, .channel=channel, .data=data, .local=next_port++};
+        *s = (stream_t){.owner=pid, .channel=channel, .data=data, .capacity=capacity, .local=next_port++};
         return s;
     }
     return NULL;
@@ -107,7 +112,7 @@ static bool net_send_tcp(stream_t *s, uint32_t sequence, uint8_t flags,
     tcp->ack = net_be32(s->ack);
     tcp->offset = 0x50;
     tcp->flags = flags;
-    tcp->window = net_be16(WINDOW - s->used);
+    tcp->window = net_be16(s->capacity - s->used);
     if (length)
         memcpy(data + TCP_HDR, payload, length);
     tcp->checksum = tcp_checksum(net_be32(net.config.address),
@@ -152,15 +157,41 @@ void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
     if (!payload_length && !(flags & TCP_FLAG_FIN))
         return;
     s->pending = true;
-    if (sequence != s->ack || payload_length > WINDOW - s->used)
+    if (sequence != s->ack || payload_length > s->capacity - s->used)
         return;
-    memcpy(s->data + s->used, data + header, payload_length);
+    unsigned tail = (s->head + s->used) % s->capacity;
+    unsigned first = MIN(payload_length, s->capacity - tail);
+    memcpy(s->data + tail, data + header, first);
+    if (first < payload_length)
+        memcpy(s->data, data + header + first, payload_length - first);
     s->used += payload_length;
     s->ack += payload_length;
     if (flags & TCP_FLAG_FIN) {
         s->ack++;
         s->closed = true;
     }
+}
+
+static unsigned drain(stream_t *s, uint8_t *out)
+{
+    unsigned n = MIN(s->used, CIEL_NET_BLOCK);
+    unsigned first = MIN(n, s->capacity - s->head);
+    memcpy(out, s->data + s->head, first);
+    if (first < n)
+        memcpy(out + first, s->data, n - first);
+    s->head = (s->head + n) % s->capacity;
+    s->used -= n;
+    return n;
+}
+
+/* BSP syscall, with the worker idle. Leave the last block for the worker
+ * to advertise the reopened window, deliver FIN and handle cancellation. */
+unsigned net_stream_buffered(uint32_t pid, unsigned channel, void *out)
+{
+    if (!pid || net_async_busy())
+        return 0;
+    stream_t *s = lookup(pid, channel);
+    return s && !s->pending && !s->failed && s->used > CIEL_NET_BLOCK ? drain(s, out) : 0;
 }
 
 static bool send_segment(stream_t *s, unsigned flags, const char *bytes, unsigned n)
@@ -272,6 +303,11 @@ int net_http_read(uint32_t pid, unsigned channel, net_job_kind_t kind, const cha
     }
     if (!s->deadline)
         s->deadline = timer_ticks() + 5000;
+    if (!legacy && s->used && !s->closed) {
+        net_poll();
+        if (s->failed || net_cancelled())
+            goto fail;
+    }
     while (!s->closed && (!s->used || legacy)) {
         net_poll();
         if (s->failed || timer_ticks() >= s->deadline || net_cancelled() ||
@@ -287,10 +323,7 @@ int net_http_read(uint32_t pid, unsigned channel, net_job_kind_t kind, const cha
         if (!legacy)
             return CIEL_AGAIN;
     }
-    unsigned n = MIN(s->used, CIEL_NET_BLOCK);
-    memcpy(response, s->data, n);
-    s->used -= n;
-    memmove(s->data, s->data + n, s->used);
+    unsigned n = drain(s, (uint8_t *)response);
     if ((s->pending || (n && !s->closed)) &&
         !send_segment(s, TCP_FLAG_ACK | (s->closed ? TCP_FLAG_FIN : 0), NULL, 0))
         goto fail;

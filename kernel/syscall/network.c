@@ -97,9 +97,17 @@ void sys_network(regs_t *frame)
         kind = request.method;
         target = (uintptr_t)request.path;
     }
-    frame->eax = kind <= CIEL_NET_CLOSE &&
-                 copy_string(frame->ecx, host, sizeof(host)) &&
-                 copy_string(target, path, sizeof(path)) &&
-                 process_user_buffer(frame->esi, CIEL_NET_BLOCK, true) ?
-                 process_network(frame, kind, host, path, agent) : -1;
+    if (kind > CIEL_NET_CLOSE || !copy_string(frame->ecx, host, sizeof(host)) ||
+        !copy_string(target, path, sizeof(path)) || !process_user_buffer(frame->esi, CIEL_NET_BLOCK, true)) {
+        frame->eax = CIEL_ERR_INVALID;
+        return;
+    }
+    if (kind == CIEL_NET_READ) {
+        unsigned n = net_stream_buffered(process_current_pid(), channel, (void *)frame->esi);
+        if (n) {
+            frame->eax = n;
+            return;
+        }
+    }
+    frame->eax = process_network(frame, kind, host, path, agent);
 }
