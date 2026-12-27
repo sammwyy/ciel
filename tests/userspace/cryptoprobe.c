@@ -17,10 +17,11 @@ static int vectors(void)
     };
     uint8_t key[20], digest[32];
     memset(key, 0x0b, sizeof(key));
-    if (ciel_sha256("abc", 3, digest) || !ciel_crypto_equal(abc, digest, 32) ||
-        ciel_hmac_sha256(key, sizeof(key), "Hi There", 8, digest) ||
-        !ciel_crypto_equal(tag, digest, 32))
+    if (ciel_sha256("abc", 3, digest) || !ciel_crypto_equal(abc, digest, 32))
         return 1;
+    if (ciel_hmac_sha256(key, sizeof(key), "Hi There", 8, digest) ||
+        !ciel_crypto_equal(tag, digest, 32))
+        return 33;
     digest[31] ^= 1;
     if (ciel_crypto_equal(tag, digest, 32))
         return 2;
@@ -101,6 +102,14 @@ static int incremental(void)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "preempt")) {
+        for (unsigned i = 0; i < 4096; i++) {
+            int status = vectors();
+            if (status)
+                return status;
+        }
+        return 0;
+    }
     int result = vectors();
     if (!result)
         result = incremental();

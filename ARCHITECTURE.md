@@ -119,7 +119,9 @@ images with XCR0 limited to x87, SSE and YMM. Otherwise CPUs with both
 FXSR and SSE use FXSAVE/FXRSTOR (512 bytes). Older CPUs use
 the 108-byte FNSAVE/FRSTOR format with a full x87 tag word. All scheduled
 cores must agree on the context format. SSE2 is not a prerequisite.
-The first user FP instruction per dispatch traps to switch that state.
+The first user FP instruction traps to allocate the process image. Later
+dispatches restore that image before returning to user mode, even if the
+interrupted instruction was in the middle of a SIMD compression round.
 Kernel C uses general registers only. Wide XRGB rows can use two x86
 assembly routines when SSE2 and OSFXSR are available and CR0.TS is clear.
 They save and restore the only vector register they touch (XMM0 or YMM0). The

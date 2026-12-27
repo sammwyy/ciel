@@ -15,8 +15,16 @@ static bool user_fx_active;
 
 static size_t next_slot;
 
-/* The BSP alone enters ring 3. TS defers both allocation and register
- * switching until the first floating point instruction of a slice. */
+/* Allocate on first use, but resume a live SIMD context before iret. A
+ * preempted instruction stream can depend on every saved XMM register. */
+static void enter_fpu(process_t *p)
+{
+    arch_user_fpu_enable();
+    arch_fpu_save(kernel_fx);
+    arch_fpu_restore((void *)ALIGN_UP((uintptr_t)p->fpu, FPU_ALIGNMENT));
+    user_fx_active = true;
+}
+
 bool process_fpu_fault(void)
 {
     if (!proc_current || user_fx_active)
@@ -27,10 +35,7 @@ bool process_fpu_fault(void)
             return false;
         arch_fpu_reset_image((void *)ALIGN_UP((uintptr_t)proc_current->fpu, FPU_ALIGNMENT));
     }
-    arch_user_fpu_enable();
-    arch_fpu_save(kernel_fx);
-    arch_fpu_restore((void *)ALIGN_UP((uintptr_t)proc_current->fpu, FPU_ALIGNMENT));
-    user_fx_active = true;
+    enter_fpu(proc_current);
     return true;
 }
 
@@ -116,7 +121,10 @@ void process_schedule(void)
     gdt_set_kernel_stack((uintptr_t)p->kernel_stack +
                          PROCESS_KERNEL_STACK_FRAMES * 4096);
     gdt_set_user_tls(USER_TLS_TOP);
-    arch_user_fpu_disable();
+    if (p->fpu)
+        enter_fpu(p);
+    else
+        arch_user_fpu_disable();
     int status;
     if (!p->started) {
         p->started = true;

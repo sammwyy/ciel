@@ -15,6 +15,10 @@ def probe(iso, cpu, label, extra=(), expected=""):
         vm.run_program("cryptoprobe", args=expected)
         log = vm.run_program("sharedcrypto")
         assert "libcrypto.so.1" in log and "libtls.so.1" not in log, log
+        if expected == "features 7":
+            # A single vector need not cross a timer preemption mid-round.
+            for program in ("cryptoprobe", "sharedcrypto"):
+                vm.run_program(program, args="preempt")
         print(f"8 MiB libcrypto: {label}: OK")
     finally:
         vm.stop()
@@ -27,6 +31,7 @@ if __name__ == "__main__":
     probe(iso, "max,-rdrand", "RDSEED only")
     probe(iso, "max,-rdseed", "RDRAND only")
     probe(iso, "max,+sha-ni", "AES-NI, PCLMUL and SHA-NI", expected="features 7")
+    probe(iso, "max,+sha-ni,-avx2", "SHA-NI with FXSAVE", expected="features 7")
     probe(iso, "max,+sha-ni,-ssse3", "masked SSSE3", expected="features 0")
     probe(iso, "max,+sha-ni,-sse4.1", "PCLMUL only", expected="features 2")
     probe(iso, "max,-aes,-pclmulqdq,-sha-ni", "portable crypto", expected="features 0")
