@@ -23,6 +23,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.agents.append((self.command, self.path, self.headers.get_all("User-Agent")))
+        if self.path in ("/first", "/second"):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(self.path[1:].encode())
+            return
         if self.path == "/slow":
             self.send_response(200)
             self.send_header("Content-Length", "12000")
@@ -93,7 +98,10 @@ def run(iso):
         assert Handler.stalled.wait(4), vm.serial()[-1000:]
         pid = re.search(r"spawned pid (\d+)", vm.serial()[start:])[1]
         command("/tests/hello.elf", 17)
+        vm.run_program("sessionprobe", args=f"channels 10.0.2.2:{server.server_port}", status=75)
+        command(f"curl -I {url}/head")
         assert not Handler.ended.is_set()
+        print("8 MiB independent TCP channels and HTTP during a stalled download: OK")
         vm.kill_job(pid)
         command("stat /tmp/cancelled", 1)
         command(f"stat /tmp/.download-{pid}", 1)

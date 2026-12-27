@@ -46,7 +46,7 @@ bool net_parse_address(const char *text, uint32_t *out);
 bool net_ping(uint32_t address, uint32_t timeout_ms, uint32_t *elapsed_ms);
 bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms);
 bool net_async_init(void);
-uint32_t net_async_submit(uint32_t pid, net_job_kind_t kind, const char *target,
+uint32_t net_async_submit(uint32_t pid, unsigned channel, net_job_kind_t kind, const char *target,
                           const char *path, const char *agent, unsigned bytes);
 void net_async_cancel(uint32_t pid);
 bool net_async_busy(void);

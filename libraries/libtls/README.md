@@ -19,7 +19,7 @@ demand instead of retaining a parsed CA store in every process. A custom
 CA file replaces the system roots; supply a single PEM CA (up to 8192
 bytes on the normal profile). Both clients require an accurate UTC clock,
 verified DNS identity and a [seeded kernel generator](../libcrypto/README.md).
-There is one TCP stream, no online revocation check, no numeric IP SAN
+TLS uses the process's default TCP channel. There is no online revocation check, no numeric IP SAN
 support and no fallback to plaintext. Unexpected transport EOF is not
 an authenticated close notification.
 

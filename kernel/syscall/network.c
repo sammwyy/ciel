@@ -59,7 +59,16 @@ uint32_t network_settings(regs_t *frame)
 void sys_network(regs_t *frame)
 {
     char host[128], path[256], agent[CIEL_HTTP_AGENT_MAX] = "";
-    unsigned kind = frame->ebx;
+    unsigned kind = frame->ebx & 255, channel = frame->ebx >> CIEL_NET_CHANNEL_SHIFT;
+    if (channel >= CIEL_TCP_CHANNELS || (channel && kind != CIEL_NET_SEND &&
+        kind != CIEL_NET_READ && kind != CIEL_NET_CONNECT && kind != CIEL_NET_CLOSE)) {
+        frame->eax = CIEL_ERR_INVALID;
+        return;
+    }
+    if (kind == CIEL_NET_CLOSE) {
+        frame->eax = process_network(frame, NET_JOB_CLOSE, "tcp", NULL, NULL);
+        return;
+    }
     uintptr_t target = frame->edx;
     if (kind == CIEL_NET_SEND) {
         frame->eax = frame->edx && frame->edx <= CIEL_TCP_CHUNK &&

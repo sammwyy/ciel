@@ -19,7 +19,7 @@
 #define NET_JOB_PATH  256
 
 typedef struct {
-    uint32_t id, pid;
+    uint32_t id, pid, channel;
     net_job_kind_t kind;
     char target[NET_JOB_TEXT];
     char path[NET_JOB_PATH];
@@ -68,8 +68,11 @@ void net_async_cancel(uint32_t pid)
             jobs[i % NET_JOB_QUEUE].pid = 0;
     if (owner == pid)
         cancelled = true;
-    else
+    else {
         net_http_release(pid);
+        if (worker)
+            thread_wake(worker);
+    }
 }
 
 static void process_job(const net_job_t *job)
@@ -122,10 +125,11 @@ static void process_job(const net_job_t *job)
                       job->target);
         }
     } else if (job->kind == NET_JOB_SEND) {
-        result.value = net_stream_send(job->pid, job->path, job->bytes);
+        result.value = net_stream_send(job->pid, job->channel, job->path, job->bytes);
         success = result.value >= 0;
     } else {
-        result.value = net_http_read(job->pid, job->kind, job->target, job->path, job->agent, text);
+        result.value = net_http_read(job->pid, job->channel, job->kind, job->target,
+                                     job->path, job->agent, text);
         success = result.value >= 0;
         if (job->kind == NET_JOB_HTTP && !success)
             strlcpy(text, "httpget: request failed or response too large\n", CIEL_NET_BLOCK);
@@ -145,6 +149,7 @@ static void net_worker(void *arg)
             klog("[net ] No DHCP lease\n");
     }
     for (;;) {
+        net_stream_reap();
         net_job_t job;
         bool have_job = false;
         bool saved = irq_save();
@@ -157,11 +162,19 @@ static void net_worker(void *arg)
         irq_restore(saved);
         if (have_job) {
             process_job(&job);
+            saved = irq_save();
             if (cancelled)
                 net_http_release(owner);
-            else
+            else if (result.value == CIEL_AGAIN && (job.kind == NET_JOB_GET ||
+                     job.kind == NET_JOB_HEAD || job.kind == NET_JOB_READ)) {
+                /* Resume the same read, never resend the request. A quiet peer
+                 * must not monopolize DNS or another process's connection. */
+                job.kind = NET_JOB_READ;
+                jobs[job_head++ % NET_JOB_QUEUE] = job;
+            } else
                 result.id = job.id;
             owner = 0;
+            irq_restore(saved);
         }
         /* Both submit and completion run on the BSP. Keep the empty
          * check and handoff indivisible with respect to preemption. */
@@ -182,12 +195,12 @@ bool net_async_init(void)
     return worker != NULL;
 }
 
-uint32_t net_async_submit(uint32_t pid, net_job_kind_t kind, const char *target,
+uint32_t net_async_submit(uint32_t pid, unsigned channel, net_job_kind_t kind, const char *target,
                           const char *path, const char *agent, unsigned bytes)
 {
     if (!worker || !pid || !target || !target[0] || bytes > NET_JOB_PATH) return 0;
     bool saved = irq_save();
-    if (ring_full(job_head, job_tail)) {
+    if (ring_full(job_head + (owner != 0), job_tail)) {
         irq_restore(saved);
         return 0;
     }
@@ -197,6 +210,7 @@ uint32_t net_async_submit(uint32_t pid, net_job_kind_t kind, const char *target,
     if (!job->id) job->id = next_id++;
     job->kind = kind;
     job->pid = pid;
+    job->channel = channel;
     strlcpy(job->target, target, sizeof(job->target));
     if (kind == NET_JOB_SEND) {
         job->bytes = bytes;

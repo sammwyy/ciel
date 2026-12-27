@@ -81,9 +81,14 @@ const char *ciel_get_cache_dir(void);
 int ciel_session(unsigned action, unsigned value);
 int ciel_fs_action(unsigned action, const char *path, const char *other);
 int ciel_network(unsigned action, const char *host, const char *path, char response[2048]);
-/* Single process-owned IPv4 stream. Use CIEL_NET_READ/CLOSE for input and teardown. */
+/* Default IPv4 stream. Use CIEL_NET_READ/CLOSE for input and teardown. */
 int ciel_tcp_connect(const char *host_port);
 int ciel_tcp_send(const void *bytes, unsigned length);
+/* Process-local TCP channels. Channel zero is shared with legacy HTTP/TLS. */
+int ciel_tcp_dial(unsigned channel, const char *host_port);
+int ciel_tcp_write(unsigned channel, const void *bytes, unsigned length);
+int ciel_tcp_read(unsigned channel, void *block); /* CIEL_NET_BLOCK bytes */
+int ciel_tcp_close(unsigned channel);
 int ciel_http_request(unsigned method, const char *host, const char *path, const char *agent,
                       char response[CIEL_NET_BLOCK]);
 int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,

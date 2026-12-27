@@ -4,20 +4,76 @@
 #include <ciel/lib/string.h>
 #include <ciel/sched/timer.h>
 #include <ciel/lib/printf.h>
+#include <ciel/mm/heap.h>
 #include <uapi/ciel/errors.h>
 
 #include "net_internal.h"
 
 /* One advertised receive window, independent of the document size. Only
  * the worker sends ACKs, outside net_poll (ARP can itself poll for input). */
-static struct {
-    uint32_t owner, ip, seq, ack, confirmed;
-    uint64_t expires;
+enum { WINDOW = 2 * CIEL_NET_BLOCK };
+typedef struct {
+    uint32_t owner, channel, ip, seq, ack, confirmed;
+    uint64_t deadline;
     uint16_t local, remote;
     bool connected, closed, failed, pending;
     unsigned used;
-    uint8_t data[2 * CIEL_NET_BLOCK];
-} stream;
+    uint8_t *data;
+} stream_t;
+
+static stream_t streams[8];
+
+static stream_t *lookup(uint32_t pid, unsigned channel)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(streams); i++)
+        if (streams[i].owner == pid && streams[i].channel == channel)
+            return streams + i;
+    return NULL;
+}
+
+/* Exit can interrupt the worker. Only the worker frees receive buffers. */
+void net_http_release(uint32_t pid)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(streams); i++)
+        if (streams[i].owner == pid)
+            streams[i].owner = 0;
+}
+
+void net_stream_reap(void)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(streams); i++)
+        if (!streams[i].owner && streams[i].data) {
+            kfree(streams[i].data);
+            streams[i].data = NULL;
+        }
+}
+
+static stream_t *allocate(uint32_t pid, unsigned channel)
+{
+    static uint16_t next_port = 49153;
+    for (unsigned i = 0; i < ARRAY_SIZE(streams); i++) {
+        stream_t *s = streams + i;
+        if (s->owner || s->data)
+            continue;
+        uint8_t *data = kmalloc(WINDOW);
+        if (!data)
+            return NULL;
+        bool used;
+        do {
+            if (!next_port)
+                next_port = 49153;
+            used = false;
+            for (unsigned j = 0; j < ARRAY_SIZE(streams); j++)
+                if (streams[j].owner && streams[j].local == next_port)
+                    used = true;
+            if (used)
+                next_port++;
+        } while (used);
+        *s = (stream_t){.owner=pid, .channel=channel, .data=data, .local=next_port++};
+        return s;
+    }
+    return NULL;
+}
 
 static uint16_t tcp_checksum(uint32_t source, uint32_t destination,
                              const tcp_hdr_t *tcp, const void *payload,
@@ -37,37 +93,41 @@ static uint16_t tcp_checksum(uint32_t source, uint32_t destination,
     return net_be16(net_checksum(pseudo, 12 + TCP_HDR + length));
 }
 
-bool net_send_tcp(uint32_t destination, uint16_t source_port,
-                  uint16_t destination_port, uint32_t sequence,
-                  uint32_t acknowledgment, uint8_t flags,
-                  const void *payload, size_t length)
+static bool net_send_tcp(stream_t *s, uint32_t sequence, uint8_t flags,
+                         const void *payload, size_t length)
 {
     if (length > NET_MTU - TCP_HDR)
         return false;
     uint8_t data[TCP_HDR + NET_MTU];
     tcp_hdr_t *tcp = (tcp_hdr_t *)data;
     memset(data, 0, TCP_HDR + length);
-    tcp->src = net_be16(source_port);
-    tcp->dst = net_be16(destination_port);
+    tcp->src = net_be16(s->local);
+    tcp->dst = net_be16(s->remote);
     tcp->seq = net_be32(sequence);
-    tcp->ack = net_be32(acknowledgment);
+    tcp->ack = net_be32(s->ack);
     tcp->offset = 0x50;
     tcp->flags = flags;
-    tcp->window = net_be16(sizeof(stream.data) - stream.used);
+    tcp->window = net_be16(WINDOW - s->used);
     if (length)
         memcpy(data + TCP_HDR, payload, length);
     tcp->checksum = tcp_checksum(net_be32(net.config.address),
-                                 net_be32(destination), tcp, payload, length);
-    return net_send_ipv4(destination, 6, data, TCP_HDR + length);
+                                 net_be32(s->ip), tcp, payload, length);
+    return net_send_ipv4(s->ip, 6, data, TCP_HDR + length);
 }
 
 void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
 {
-    if (!stream.owner || stream.closed || stream.failed || length < TCP_HDR ||
-        net_be32(ip->src) != stream.ip)
+    if (length < TCP_HDR || net_be32(ip->dst) != net.config.address)
         return;
     const tcp_hdr_t *tcp = (const tcp_hdr_t *)data;
-    if (net_be16(tcp->src) != stream.remote || net_be16(tcp->dst) != stream.local)
+    stream_t *s = NULL;
+    for (unsigned i = 0; i < ARRAY_SIZE(streams); i++)
+        if (streams[i].owner && streams[i].local == net_be16(tcp->dst)) {
+            s = streams + i;
+            break;
+        }
+    if (!s || s->closed || s->failed || net_be32(ip->src) != s->ip ||
+        net_be16(tcp->src) != s->remote)
         return;
     uint32_t sequence = net_be32(tcp->seq);
     uint8_t flags = tcp->flags;
@@ -76,78 +136,70 @@ void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
         return;
     size_t payload_length = length - header;
     if (flags & TCP_FLAG_RST) {
-        stream.failed = true;
+        s->failed = true;
         return;
     }
-    if (!stream.connected) {
+    if (!s->connected) {
         if ((flags & (TCP_FLAG_SYN | TCP_FLAG_ACK)) == (TCP_FLAG_SYN | TCP_FLAG_ACK) &&
-            net_be32(tcp->ack) == stream.seq) {
-            stream.ack = sequence + 1;
-            stream.connected = true;
+            net_be32(tcp->ack) == s->seq) {
+            s->ack = sequence + 1;
+            s->connected = true;
         }
         return;
     }
-    if ((flags & TCP_FLAG_ACK) && net_be32(tcp->ack) == stream.seq)
-        stream.confirmed = stream.seq;
+    if ((flags & TCP_FLAG_ACK) && net_be32(tcp->ack) == s->seq)
+        s->confirmed = s->seq;
     if (!payload_length && !(flags & TCP_FLAG_FIN))
         return;
-    stream.pending = true;
-    if (sequence != stream.ack || payload_length > sizeof(stream.data) - stream.used)
+    s->pending = true;
+    if (sequence != s->ack || payload_length > WINDOW - s->used)
         return;
-    memcpy(stream.data + stream.used, data + header, payload_length);
-    stream.used += payload_length;
-    stream.ack += payload_length;
+    memcpy(s->data + s->used, data + header, payload_length);
+    s->used += payload_length;
+    s->ack += payload_length;
     if (flags & TCP_FLAG_FIN) {
-        stream.ack++;
-        stream.closed = true;
+        s->ack++;
+        s->closed = true;
     }
 }
 
-void net_http_release(uint32_t pid)
+static bool send_segment(stream_t *s, unsigned flags, const char *bytes, unsigned n)
 {
-    if (stream.owner == pid)
-        stream.owner = 0;
-}
-
-static bool send_segment(unsigned flags, const char *bytes, unsigned n)
-{
-    if (!net_send_tcp(stream.ip, stream.local, stream.remote, stream.seq,
-                      stream.ack, flags, bytes, n))
+    if (!net_send_tcp(s, s->seq, flags, bytes, n))
         return false;
-    stream.seq += n + !!(flags & (TCP_FLAG_SYN | TCP_FLAG_FIN));
+    s->seq += n + !!(flags & (TCP_FLAG_SYN | TCP_FLAG_FIN));
     return true;
 }
 
-int net_stream_send(uint32_t pid, const char *data, unsigned bytes)
+int net_stream_send(uint32_t pid, unsigned channel, const char *data, unsigned bytes)
 {
-    if (pid != stream.owner || stream.closed || stream.failed || !bytes || bytes > CIEL_TCP_CHUNK)
+    stream_t *s = lookup(pid, channel);
+    if (!s || s->closed || s->failed || !bytes || bytes > CIEL_TCP_CHUNK)
         return -1;
-    uint32_t start = stream.seq;
-    stream.confirmed = start;
+    uint32_t start = s->seq;
+    s->confirmed = start;
     /* One outstanding segment. Never retain a user buffer across a yield. */
     for (unsigned attempt = 0; attempt < 4; attempt++) {
-        if (!net_send_tcp(stream.ip, stream.local, stream.remote, start, stream.ack,
-                          TCP_FLAG_ACK, data, bytes))
+        if (!net_send_tcp(s, start, TCP_FLAG_ACK, data, bytes))
             break;
-        stream.seq = start + bytes;
+        s->seq = start + bytes;
         uint64_t deadline = timer_ticks() + (500u << attempt);
         while (timer_ticks() < deadline) {
             net_poll();
-            if (stream.failed || net_cancelled())
+            if (s->failed || net_cancelled())
                 return -1;
-            if (stream.confirmed == stream.seq) {
-                stream.expires = timer_ticks() + 10000;
+            if (s->confirmed == s->seq) {
                 return bytes;
             }
             if (!net_pause())
                 return -1;
         }
     }
-    stream.failed = true;
+    s->failed = true;
     return -1;
 }
 
-static bool begin(uint32_t pid, const char *host, const char *path, net_job_kind_t kind,
+static bool begin(stream_t *s, const char *host, const char *path, net_job_kind_t kind,
                   const char *agent)
 {
     char name[128], request[512 + CIEL_HTTP_AGENT_MAX];
@@ -174,88 +226,85 @@ static bool begin(uint32_t pid, const char *host, const char *path, net_job_kind
     uint32_t address;
     if (!net_parse_address(name, &address) && !net_dns_lookup(name, &address, 3000))
         return false;
-    static uint16_t next_port = 49153;
-    if (!next_port)
-        next_port = 49153;
-    memset(&stream, 0, sizeof(stream));
-    stream.owner = pid;
-    stream.ip = address;
-    stream.local = next_port++;
-    stream.remote = port;
-    stream.seq = timer_ticks() ^ 0x54435031u;
-    if (!send_segment(TCP_FLAG_SYN, NULL, 0))
+    s->ip = address;
+    s->remote = port;
+    s->seq = timer_ticks() ^ 0x54435031u;
+    if (!send_segment(s, TCP_FLAG_SYN, NULL, 0))
         return false;
     uint64_t until = timer_ticks() + 5000;
-    while (!stream.connected) {
+    while (!s->connected) {
         net_poll();
-        if (stream.failed || timer_ticks() >= until || (!stream.connected && !net_pause()))
+        if (s->failed || timer_ticks() >= until || (!s->connected && !net_pause()))
             return false;
     }
     if (kind == NET_JOB_CONNECT)
-        return send_segment(TCP_FLAG_ACK, NULL, 0);
+        return send_segment(s, TCP_FLAG_ACK, NULL, 0);
     int n = ksnprintf(request, sizeof(request),
                       "%s %s HTTP/1.0\r\nHost: %s\r\n%s%s%sConnection: close\r\n\r\n",
                       kind == NET_JOB_HEAD ? "HEAD" : "GET", path, host,
                       *agent ? "User-Agent: " : "", agent, *agent ? "\r\n" : "");
-    return n > 0 && (size_t)n < sizeof(request) && send_segment(TCP_FLAG_ACK, request, n);
+    return n > 0 && (size_t)n < sizeof(request) && send_segment(s, TCP_FLAG_ACK, request, n);
 }
 
-int net_http_read(uint32_t pid, net_job_kind_t kind, const char *host,
+int net_http_read(uint32_t pid, unsigned channel, net_job_kind_t kind, const char *host,
                   const char *path, const char *agent, char *response)
 {
     bool legacy = kind == NET_JOB_HTTP;
+    stream_t *s = lookup(pid, channel);
     if (kind == NET_JOB_CLOSE) {
-        if (stream.owner == pid && !stream.closed)
-            send_segment(TCP_FLAG_RST | TCP_FLAG_ACK, NULL, 0);
-        net_http_release(pid);
+        if (s) {
+            if (!s->closed)
+                send_segment(s, TCP_FLAG_RST | TCP_FLAG_ACK, NULL, 0);
+            s->owner = 0;
+        }
         return 0;
     }
     if (kind == NET_JOB_READ) {
-        if (stream.owner != pid)
+        if (!s)
             return -1;
     } else {
-        if (stream.owner && stream.owner != pid && timer_ticks() < stream.expires)
+        if (s || !(s = allocate(pid, channel)))
             return CIEL_ERR_BUSY;
-        if (!begin(pid, host, path, kind, agent))
+        if (!begin(s, host, path, kind, agent))
             goto fail;
-        if (kind == NET_JOB_CONNECT) {
-            stream.expires = timer_ticks() + 10000;
+        if (kind == NET_JOB_CONNECT)
             return 0;
-        }
     }
-    /* Time out only periods without progress, not the whole transfer. */
-    uint64_t until = timer_ticks() + 5000;
-    while (!stream.closed && (!stream.used || legacy)) {
+    if (!s->deadline)
+        s->deadline = timer_ticks() + 5000;
+    while (!s->closed && (!s->used || legacy)) {
         net_poll();
-        if (stream.failed || timer_ticks() >= until || net_cancelled() ||
-            (legacy && stream.used >= CIEL_NET_BLOCK))
+        if (s->failed || timer_ticks() >= s->deadline || net_cancelled() ||
+            (legacy && s->used >= CIEL_NET_BLOCK))
             goto fail;
-        if (stream.closed || (stream.used && !legacy))
+        if (s->closed || (s->used && !legacy))
             break;
-        if (stream.pending && !send_segment(TCP_FLAG_ACK, NULL, 0))
+        if (s->pending && !send_segment(s, TCP_FLAG_ACK, NULL, 0))
             goto fail;
-        stream.pending = false;
+        s->pending = false;
         if (!net_pause())
             goto fail;
+        if (!legacy)
+            return CIEL_AGAIN;
     }
-    unsigned n = MIN(stream.used, CIEL_NET_BLOCK);
-    memcpy(response, stream.data, n);
-    stream.used -= n;
-    memmove(stream.data, stream.data + n, stream.used);
-    if ((stream.pending || (n && !stream.closed)) &&
-        !send_segment(TCP_FLAG_ACK | (stream.closed ? TCP_FLAG_FIN : 0), NULL, 0))
+    unsigned n = MIN(s->used, CIEL_NET_BLOCK);
+    memcpy(response, s->data, n);
+    s->used -= n;
+    memmove(s->data, s->data + n, s->used);
+    if ((s->pending || (n && !s->closed)) &&
+        !send_segment(s, TCP_FLAG_ACK | (s->closed ? TCP_FLAG_FIN : 0), NULL, 0))
         goto fail;
-    stream.pending = false;
-    stream.expires = timer_ticks() + 10000;
+    s->pending = false;
+    s->deadline = 0;
     if (legacy) {
         if (!n || n == CIEL_NET_BLOCK)
             goto fail;
         response[n] = 0;
     }
     if (legacy || !n)
-        net_http_release(pid);
+        s->owner = 0;
     return n;
 fail:
-    net_http_release(pid);
+    s->owner = 0;
     return -1;
 }

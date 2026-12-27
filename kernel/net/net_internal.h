@@ -85,10 +85,11 @@ typedef struct {
 extern net_state_t net;
 bool net_pause(void);
 bool net_cancelled(void);
-int net_http_read(uint32_t pid, net_job_kind_t kind, const char *host,
+int net_http_read(uint32_t pid, unsigned channel, net_job_kind_t kind, const char *host,
                   const char *path, const char *agent, char *response);
 void net_http_release(uint32_t pid);
-int net_stream_send(uint32_t pid, const char *data, unsigned bytes);
+void net_stream_reap(void);
+int net_stream_send(uint32_t pid, unsigned channel, const char *data, unsigned bytes);
 
 uint16_t net_be16(uint16_t value);
 uint32_t net_be32(uint32_t value);
@@ -107,10 +108,6 @@ bool net_resolve_mac(uint32_t destination, uint8_t *mac);
 bool net_send_udp(uint32_t destination, uint16_t source_port,
                   uint16_t destination_port, const void *payload,
                   size_t length);
-bool net_send_tcp(uint32_t destination, uint16_t source_port,
-                  uint16_t destination_port, uint32_t sequence,
-                  uint32_t acknowledgment, uint8_t flags,
-                  const void *payload, size_t length);
 bool net_dhcp_exchange(bool boot);
 void net_dhcp_receive(const uint8_t *payload, size_t length);
 void net_dns_receive(const uint8_t *payload, size_t length);

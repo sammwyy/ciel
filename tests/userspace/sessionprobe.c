@@ -108,8 +108,32 @@ static int descriptors(void)
     return 0;
 }
 
+static int channels(const char *endpoint)
+{
+    const char *requests[] = {"GET /first HTTP/1.0\r\n\r\n", "GET /second HTTP/1.0\r\n\r\n"};
+    for (unsigned i = 0; i < 2; i++) {
+        unsigned n = strlen(requests[i]);
+        if (ciel_tcp_dial(i, endpoint) || ciel_tcp_write(i, requests[i], n) != (int)n)
+            return 1;
+    }
+    for (int i = 1; i >= 0; i--) {
+        char data[CIEL_NET_BLOCK * 2 + 1];
+        int n;
+        unsigned used = 0;
+        while (used <= CIEL_NET_BLOCK && (n = ciel_tcp_read(i, data + used)) > 0)
+            used += n;
+        data[used] = 0;
+        if (used > CIEL_NET_BLOCK || n || !strstr(data, i ? "\r\n\r\nsecond" : "\r\n\r\nfirst") ||
+            ciel_tcp_close(i))
+            return 2;
+    }
+    return 75;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "channels"))
+        return channels(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "https")) {
         static const char pattern[] = "verified stream\n";
         char block[512];

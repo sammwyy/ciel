@@ -73,12 +73,37 @@ int ciel_network(unsigned action, const char *host, const char *path, char respo
 }
 int ciel_tcp_connect(const char *host_port)
 {
-    return invoke(CIEL_SYS_NETWORK, CIEL_NET_CONNECT, (unsigned)host_port, 0);
+    return ciel_tcp_dial(0, host_port);
 }
 int ciel_tcp_send(const void *bytes, unsigned length)
 {
-    return invoke(CIEL_SYS_NETWORK, CIEL_NET_SEND, (unsigned)bytes,
+    return ciel_tcp_write(0, bytes, length);
+}
+int ciel_tcp_dial(unsigned channel, const char *host_port)
+{
+    if (channel >= CIEL_TCP_CHANNELS)
+        return CIEL_ERR_INVALID;
+    return invoke(CIEL_SYS_NETWORK, CIEL_NET_CONNECT | (channel << CIEL_NET_CHANNEL_SHIFT),
+                  (unsigned)host_port, 0);
+}
+int ciel_tcp_write(unsigned channel, const void *bytes, unsigned length)
+{
+    if (channel >= CIEL_TCP_CHANNELS)
+        return CIEL_ERR_INVALID;
+    return invoke(CIEL_SYS_NETWORK, CIEL_NET_SEND | (channel << CIEL_NET_CHANNEL_SHIFT), (unsigned)bytes,
                   length > CIEL_TCP_CHUNK ? CIEL_TCP_CHUNK : length);
+}
+int ciel_tcp_read(unsigned channel, void *block)
+{
+    if (channel >= CIEL_TCP_CHANNELS)
+        return CIEL_ERR_INVALID;
+    return ciel_network(CIEL_NET_READ | (channel << CIEL_NET_CHANNEL_SHIFT), "tcp", "/", block);
+}
+int ciel_tcp_close(unsigned channel)
+{
+    if (channel >= CIEL_TCP_CHANNELS)
+        return CIEL_ERR_INVALID;
+    return invoke(CIEL_SYS_NETWORK, CIEL_NET_CLOSE | (channel << CIEL_NET_CHANNEL_SHIFT), 0, 0);
 }
 int ciel_http_request(unsigned method, const char *host, const char *path, const char *agent,
                       char response[CIEL_NET_BLOCK])
