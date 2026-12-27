@@ -1,10 +1,11 @@
+#include <ciel/api.h>
 #include <ciel/media.h>
 #include "../../third_party/tjpgd/tjpgd.h"
 
 typedef struct {
     ciel_input_t input;
     uint32_t *pixels;
-    unsigned width, height, remaining;
+    unsigned width, height, remaining, source_w, source_h;
 } thumbnail_t;
 
 static size_t pull(JDEC *jpg, uint8_t *dst, size_t count)
@@ -37,6 +38,80 @@ static int tile(JDEC *jpg, void *rgb, JRECT *rect)
         for (unsigned x = rect->left; x <= rect->right; x++, p += 3)
             t->pixels[y * t->width + x] = 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
     return 1;
+}
+
+/* Map MCU boundaries to disjoint destination rectangles. Even a 4K
+ * source needs just the decoder workspace and the caller's small output. */
+static int fit_tile(JDEC *jpg, void *rgb, JRECT *r)
+{
+    thumbnail_t *t = jpg->device;
+    if (r->right >= t->source_w || r->bottom >= t->source_h)
+        return 0;
+    unsigned x0 = (r->left * t->width + t->source_w - 1) / t->source_w;
+    unsigned y0 = (r->top * t->height + t->source_h - 1) / t->source_h;
+    unsigned x1 = ((r->right + 1) * t->width + t->source_w - 1) / t->source_w;
+    unsigned y1 = ((r->bottom + 1) * t->height + t->source_h - 1) / t->source_h;
+    for (unsigned y = y0; y < y1; y++) {
+        unsigned row = (y * t->source_h / t->height - r->top) * (r->right - r->left + 1);
+        for (unsigned x = x0; x < x1; x++) {
+            unsigned col = x * t->source_w / t->width - r->left;
+            uint8_t *p = (uint8_t *)rgb + 3 * (row + col);
+            t->pixels[y * t->width + x] = 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
+        }
+    }
+    return 1;
+}
+
+static int read_file(void *ctx, void *dst, unsigned count)
+{
+    return ciel_read(*(int *)ctx, dst, count);
+}
+
+int ciel_image_fit(int fd, uint32_t *pixels, unsigned max_w, unsigned max_h,
+                   unsigned *width, unsigned *height)
+{
+    if (!pixels || !width || !height || !max_w || !max_h || max_w > 4096 || max_h > 4096 ||
+        ciel_seek(fd, 0))
+        return -1;
+    thumbnail_t t = {.input = {.read = read_file, .context = &fd}, .pixels = pixels,
+                     .remaining = 8 * 1024 * 1024};
+    JDEC jpg;
+    uint32_t workspace[1536];
+    if (read_file(&fd, t.input.prefix, 2) != 2)
+        return -1;
+    t.input.size = 2;
+    if (memcmp(t.input.prefix, "\xff\xd8", 2) ||
+        jd_prepare(&jpg, pull, workspace, sizeof(workspace), &t)) {
+        if (ciel_seek(fd, 0) || ciel_image_decode(read_file, &fd, pixels, max_w * max_h, width, height))
+            return -1;
+        return *width <= max_w && *height <= max_h ? 0 : -1;
+    }
+    if (jpg.width > 4096 || jpg.height > 4096)
+        return -1;
+    t.width = jpg.width;
+    t.height = jpg.height;
+    if (t.width > max_w || t.height > max_h) {
+        if (t.width * max_h > t.height * max_w) {
+            t.height = t.height * max_w / t.width;
+            t.width = max_w;
+        } else {
+            t.width = t.width * max_h / t.height;
+            t.height = max_h;
+        }
+    }
+    if (!t.width || !t.height)
+        return -1;
+    unsigned scale = 0;
+    while (scale < 3 && ((unsigned)jpg.width >> (scale + 1)) >= t.width &&
+           ((unsigned)jpg.height >> (scale + 1)) >= t.height)
+        scale++;
+    t.source_w = jpg.width >> scale;
+    t.source_h = jpg.height >> scale;
+    if (jd_decomp(&jpg, fit_tile, scale))
+        return -1;
+    *width = t.width;
+    *height = t.height;
+    return 0;
 }
 
 int ciel_image_thumbnail(media_read_fn read, void *ctx, uint32_t *pixels,
