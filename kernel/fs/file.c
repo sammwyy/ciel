@@ -31,7 +31,7 @@ fs_result_t file_open(fs_node_t *node, unsigned flags, file_t **out)
     fs_hold(node);
     file->refs = 1;
     file->flags = flags;
-    file->revision = node->revision;
+    file->revision = file->opened_revision = node->revision;
     file->node = node;
     *out = file;
     return FS_OK;

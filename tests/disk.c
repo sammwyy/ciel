@@ -113,6 +113,15 @@ int main(int argc, char **argv)
         assert(n == -FS_ERR_NOSPACE && size && node->size == size);
         assert(fs_remove_node(node, false) == FS_ERR_BUSY);
         file_close(out);
+        char path[FS_PATH_MAX];
+        assert(fs_path(node, path, sizeof(path)));
+        assert(!file_open(node, CIEL_O_RDONLY, &out));
+        fs_result_t result = fs_replace(path, out, chunk, sizeof(chunk));
+        assert(result == (m->fs == &ext2_fs ? FS_ERR_NOSPACE : FS_ERR_UNSUPPORTED));
+        uint8_t original[4096];
+        assert(node->size == size && fs_read_at(node, 0, original, sizeof(original)));
+        assert(!memcmp(original, chunk, sizeof(chunk)));
+        file_close(out);
         assert(!fs_remove_node(node, false));
         assert(!storage_unmount(m));
     } else if (!strcmp(argv[3], "dirty")) {

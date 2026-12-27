@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include <ciel/fs/vfs.h>
+#include <ciel/core/accounts.h>
 #include <ciel/fs/catalog.h>
 #include <ciel/codec.h>
 #include <ciel/image.h>
@@ -24,6 +25,8 @@
 #include <ciel/fs/tar.h>
 #include <uapi/ciel/syscall.h>
 #include "../../kernel/drivers/net/rtl_ring.h"
+
+#define CIEL_DEFAULT_HOME "/users/sammy" /* Live fixture */
 
 static int checks;
 static int failures;
@@ -899,6 +902,87 @@ static void test_realtek(void)
     CHECK(!rtl_transmit(tx, &pos, data, output, 60) && data[0] == 0xaf);
 }
 
+static int choose_second(fs_node_t *auth)
+{
+    return 1;
+}
+
+static void test_accounts(void)
+{
+    SUITE("account validation and password verification");
+    fs_init();
+    CHECK_STR(known_path(CIEL_PATH_HOME), CIEL_DEFAULT_HOME);
+    fs_node_t *root = fs_root();
+    CHECK(fs_mkdir(root, "/users/alice", NULL) == FS_OK);
+    CHECK(fs_mkdir(root, "/users/bob", NULL) == FS_OK);
+    ciel_user_t users[] = {{1000, 100, "alice", "Alice Admin", 0}, {1001, 101, "bob", "Bob", 0}};
+    unsigned auth[26] = {[0] = 1000, [13] = 1001};
+    CHECK(!fs_write_path(root, ".ciel-auth", auth, sizeof(auth), false));
+    CHECK(!fs_write_path(root, ".ciel-accounts", users, sizeof(users) - 1, false));
+    CHECK(account_load(root, choose_second) == FS_ERR_CORRUPT);
+    strcpy(users[1].username, "../bob");
+    CHECK(!fs_write_path(root, ".ciel-accounts", users, sizeof(users), false));
+    CHECK(account_load(root, choose_second) == FS_ERR_CORRUPT);
+    strcpy(users[1].username, "alice");
+    CHECK(!fs_write_path(root, ".ciel-accounts", users, sizeof(users), false));
+    CHECK(account_load(root, choose_second) == FS_ERR_CORRUPT);
+    strcpy(users[1].username, "bob");
+    users[1].flags = CIEL_ACCOUNT_DISABLED;
+    CHECK(!fs_write_path(root, ".ciel-accounts", users, sizeof(users), false));
+    CHECK(account_load(root, choose_second) == FS_ERR_CORRUPT);
+    users[1].flags = 0;
+    CHECK(!fs_write_path(root, ".ciel-accounts", users, sizeof(users), false));
+    CHECK(!account_load(root, choose_second));
+    CHECK(account_current()->uid == 1001 && !account_at(2));
+    CHECK_STR(known_path(CIEL_PATH_USER_APPS), "/users/bob/.apps");
+    CHECK_STR(known_path(CIEL_PATH_USER_CACHE), "/users/bob/.cache");
+    fs_shutdown();
+    CHECK(!account_installed());
+    /* Independent hashlib.pbkdf2_hmac vector, key longer than a SHA-256 block. */
+    static const uint8_t expected[] = {
+        0xf5,0x4f,0xcd,0xa9,0x4b,0x34,0x1f,0x3a,0x28,0xba,0x2d,0xc6,0x9d,0x33,0x13,0x6e,
+        0x82,0xc1,0x03,0x77,0x55,0x57,0xe8,0x8d,0x4f,0x9b,0xc2,0x16,0x12,0x5f,0x26,0xb9,
+    };
+    uint8_t salt[16];
+    for (unsigned i = 0; i < sizeof(salt); i++)
+        salt[i] = i;
+    char password[101];
+    memset(password, 'a', 100);
+    password[100] = 0;
+    CHECK(account_verify(password, salt, expected));
+    password[99] = 'b';
+    CHECK(!account_verify(password, salt, expected));
+}
+
+static void test_pages(void)
+{
+    SUITE("multi-page iteration, invalidation and public errors");
+    fs_init();
+    fs_node_t *root = fs_root(), *dir = fs_child(root, "tmp");
+    fs_iter_t it = {0};
+    bool ordered = true;
+    char name[24];
+    for (int i = 0; i < 193; i++) {
+        snprintf(name, sizeof(name), "entry%03d", i);
+        ordered &= fs_create(dir, name, NULL) == FS_OK;
+    }
+    for (int i = 0; i < 193; i++) {
+        snprintf(name, sizeof(name), "entry%03d", i);
+        fs_node_t *node = fs_next(dir, &it);
+        ordered &= node && !strcmp(node->name, name);
+    }
+    CHECK(ordered && !fs_next(dir, &it) && it.error == FS_ERR_NOENT);
+    it = (fs_iter_t){0};
+    CHECK(fs_next(dir, &it) != NULL);
+    CHECK(!fs_remove(dir, "entry000", false));
+    CHECK(!fs_next(dir, &it) && fs_public_error(it.error) == CIEL_ERR_BUSY);
+    CHECK(fs_public_error(FS_ERR_NOENT) == CIEL_ERR_NOT_FOUND);
+    CHECK(fs_public_error(FS_ERR_NOSPACE) == CIEL_ERR_NO_SPACE);
+    CHECK(fs_public_error(FS_ERR_NOMEM) == CIEL_ERR_NO_MEMORY);
+    CHECK(fs_public_error(FS_ERR_REMOVED) == CIEL_ERR_DEVICE_REMOVED);
+    fs_shutdown();
+}
+
 static void test_replace(void)
 {
     SUITE("conditional document replacement");
@@ -911,6 +995,8 @@ static void test_replace(void)
     CHECK(!fs_resolve(fs_root(), path, &node));
     CHECK(!file_open(node, 0, &a) && !file_open(node, 0, &b));
     CHECK(fs_replace(path, a, "short", 5) == FS_OK);
+    char byte;
+    CHECK(file_read(b, &byte, 1) == 1 && byte == 's');
     CHECK(fs_replace(path, b, "stale", 5) == FS_ERR_BUSY);
     CHECK(fs_replace(path, NULL, "", 0) == FS_ERR_EXIST);
     CHECK(fs_size(node) == 5 && !memcmp(fs_data(node), "short", 5));
@@ -931,6 +1017,8 @@ int main(void)
     test_fs_basics();
     test_fs_mutation();
     test_replace();
+    test_pages();
+    test_accounts();
     test_volumes();
     test_lazy_io();
     test_tar_memory();
