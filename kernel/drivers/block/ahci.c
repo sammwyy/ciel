@@ -187,18 +187,19 @@ static void probe_port(volatile uint32_t *p)
     p[CMD] |= FIS_ENABLE;
     disk->packet = p[SIG] == 0xeb140101;
     p[CMD] |= START | (disk->packet ? 1u << 24 : 0);
-    if ((!disk->packet && p[SIG] != 0x101) || !identify(disk)) {
+    block_device_t *dev = &disk->device;
+    ksnprintf(dev->name, sizeof(dev->name), "ahci%u", next);
+    if ((!disk->packet && p[SIG] != 0x101) || !identify(disk) ||
+        !block_device_register(dev)) {
         klog("[ahci] unsupported or empty port, signature %08x\n", p[SIG]);
         if (stop(p))
             dma_free(&disk->dma);
         kfree(disk);
         return;
     }
-    block_device_t *dev = &disk->device;
-    ksnprintf(dev->name, sizeof(dev->name), "ahci%u", next++);
+    next++;
     klog("[ahci] %s %s: %llu x %u\n", dev->name, disk->packet ? "ATAPI" : "SATA",
          dev->sector_count, dev->sector_size);
-    block_device_register(dev);
 }
 
 static bool match(const kernel_device_t *dev)

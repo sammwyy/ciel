@@ -177,6 +177,8 @@ static bool virtio_flush(block_device_t *device)
     return virtio_request(false, 0, NULL);
 }
 
+static void virtio_remove(kernel_device_t *device);
+
 static bool virtio_probe(kernel_device_t *device)
 {
     if (state.ready || state.block.refs)
@@ -243,9 +245,13 @@ static bool virtio_probe(kernel_device_t *device)
     state.ready = true;
     virtio_status(VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER |
                   VIRTIO_STATUS_DRIVER_OK);
+    if (!block_device_register(&state.block)) {
+        virtio_remove(device);
+        return false;
+    }
     klog("[virt] %s ready: queue=%u sectors=%llu\n", state.block.name,
          (unsigned)queue_size, (unsigned long long)capacity);
-    return block_device_register(&state.block);
+    return true;
 }
 
 static void virtio_remove(kernel_device_t *device)

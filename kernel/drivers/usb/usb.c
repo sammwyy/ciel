@@ -100,13 +100,13 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
             .context = d, .bulk_in = bulk_in, .bulk_out = bulk_out,
             .reset = reset, .block_size = BLOCK_SECTOR_SIZE
         };
-        if (!reset(d) || !usb_msc_probe(&disk, &transport, "usb0")) {
+        if (!reset(d) || !usb_msc_probe(&disk, &transport, "usb0") ||
+            !block_device_register(&disk)) {
             klog("[%s] mass storage probe failed\n", ops->name);
             return false;
         }
         storage = d;
         klog("[%s] USB mass storage ready\n", ops->name);
-        block_device_register(&disk);
     }
     d->next = devices;
     devices = d;

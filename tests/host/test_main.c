@@ -287,12 +287,20 @@ static void test_volumes(void)
                          .sector_count = 8193, .read = read_disk };
     block_device_t b = a;
     b.name[0] = 'b';
-    CHECK(storage_mount_device(&a) == 1);
     fs_node_t *dir = fs_child(fs_root(), "volumes");
+    block_device_t removed = a, partition = a;
+    partition.parent = &a;
+    CHECK(block_device_register(&a));
+    CHECK(block_device_register(&removed));
+    CHECK(block_device_register(&b));
+    CHECK(!block_device_register(&a) && !block_device_register(&partition));
+    block_remove(&removed);
+    CHECK(!block_device_register(&removed));
+    CHECK(fs_child_count(dir) == 0);
+    storage_discover();
     fs_node_t *first = fs_child(fs_child(dir, "Backup"), "VALUE.TXT");
     char value;
     CHECK(fs_read_at(first, 0, &value, 1) && value == 'a');
-    CHECK(storage_mount_device(&b) == 1);
     CHECK(fs_child_count(dir) == 2);
     fs_node_t *second = fs_child(fs_child(dir, "Backup-00000062"), "VALUE.TXT");
     CHECK(fs_read_at(second, 0, &value, 1) && value == 'b');
@@ -305,6 +313,7 @@ static void test_volumes(void)
     CHECK(storage_unmount(mount) == FS_ERR_BUSY);
     CHECK(file_read(open, &value, 1) == 1 && value == 'a');
     block_remove(&a);
+    CHECK(block_device_first() == &b);
     CHECK(file_seek(open, 0) == 0 && file_read(open, &value, 1) < 0);
     file_close(open);
     CHECK(storage_unmount(mount) == FS_OK && !a.refs);
@@ -314,6 +323,8 @@ static void test_volumes(void)
     CHECK(b.refs && fs_read_at(second, 0, &value, 1) && value == 'b');
     fs_drop(second);
     CHECK(!b.refs && !fs_node_count());
+    block_remove(&b);
+    CHECK(!block_device_first());
 }
 
 /* A generated FAT32 disk with no resident file payload or directory tree. */
