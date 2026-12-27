@@ -105,8 +105,14 @@ static int check_art(char **argv)
     int fd = ciel_open(argv[2]);
     ciel_audio_tags_t tags;
     unsigned width = 0;
-    if (fd < 0 || ciel_audio_metadata(fd, &tags, thumbnail, &width))
+    int gain;
+    ciel_replaygain_t levels;
+    if (fd < 0 || ciel_audio_metadata_replaygain(fd, &tags, thumbnail, &width, &levels))
         return 30;
+    if (levels.track != -625 || levels.album != 850 || levels.track_peak != 651234 ||
+        levels.album_peak != 800000 || levels.present != (CIEL_GAIN_TRACK | CIEL_GAIN_ALBUM) ||
+        ciel_audio_metadata_gain(fd, &tags, NULL, NULL, &gain) || gain != -625)
+        return 34;
     if (strcmp(tags.artist, argv[3]) || strcmp(tags.title, "M\xc3\xbasica") || !tags.album[0])
         return 31;
     if (!width)
@@ -149,6 +155,42 @@ static int playlists(void)
     return 0;
 }
 
+static int equalizer(void)
+{
+    ciel_eq_t eq = {0};
+    ciel_replaygain_t levels = {.track = -625, .album = 850, .album_peak = 800000,
+                                .track_peak = 500000, .present = CIEL_GAIN_TRACK};
+    if (ciel_replaygain_db(&levels, 0) || ciel_replaygain_db(&levels, CIEL_GAIN_ALBUM) != -625)
+        return 94;
+    levels.present |= CIEL_GAIN_ALBUM;
+    int album = ciel_replaygain_db(&levels, CIEL_GAIN_ALBUM);
+    int16_t peak[] = {26214, -26214};
+    ciel_audio_equalize(&eq, peak, 1, 44100, album, 0, 0, 0);
+    if (album < 190 || album > 194 || peak[0] < 32600 || peak[1] != -peak[0])
+        return 95;
+    levels.album = 0;
+    if (ciel_replaygain_db(&levels, CIEL_GAIN_ALBUM) || ciel_replaygain_db(&levels, CIEL_GAIN_TRACK) != -625)
+        return 96;
+    int16_t pair[] = {32767, -32768};
+    ciel_audio_equalize(&eq, pair, 1, 44100, 0, 0, 0, 0);
+    if (pair[0] != 32767 || pair[1] != -32768)
+        return 90;
+    ciel_audio_equalize(&eq, pair, 1, 44100, -625, 0, 0, 0);
+    if (pair[0] < 15900 || pair[0] > 16000 || pair[1] != -pair[0]-1)
+        return 91;
+    ciel_audio_equalize(&eq, pair, 1, 44100, 1800, 0, 0, 0);
+    if (pair[0] != 32767 || pair[1] != -32768)
+        return 92;
+    int16_t signal[512];
+    for (int i = 0; i < 256; i++) {
+        signal[2*i] = 1000;
+        signal[2*i+1] = i % 2 ? -1000 : 1000;
+    }
+    ciel_audio_equalize(&eq, signal, 128, 48000, 0, 6, 0, -6);
+    ciel_audio_equalize(&eq, signal + 256, 128, 48000, 0, 6, 0, -6);
+    return signal[510] > 1950 && signal[511] < -500 && signal[511] > -650 ? 0 : 93;
+}
+
 static int previews(int publish)
 {
     const char *path = "/tmp/preview.bin";
@@ -173,6 +215,8 @@ static int previews(int publish)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "eq"))
+        return equalizer();
     if (argc == 2 && !strcmp(argv[1], "publish"))
         return previews(1);
     if (argc == 2 && !strcmp(argv[1], "consume"))

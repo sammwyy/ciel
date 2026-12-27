@@ -21,7 +21,8 @@ static ciel_menu_item_t view_menu[] = {
     ITEM("Mini player  Ctrl+M", SWITCH), ITEM("Library", LIBRARY), ITEM("Folders", DIRECTORY)
 };
 static ciel_menu_item_t tools_menu[] = {
-    ITEM("Bass boost", EQ), ITEM("Mute", MUTE), ITEM("Track info   Ctrl+I", INFO)
+    ITEM("Bass", BASS), ITEM("Mid", MID), ITEM("Treble", TREBLE),
+    ITEM("ReplayGain: Off", REPLAYGAIN), ITEM("Mute", MUTE), ITEM("Track info   Ctrl+I", INFO)
 };
 static const ciel_menu_item_t help_menu[] = {ITEM("Keyboard help", HELP)};
 static const ciel_menu_t menus[] = {
@@ -39,9 +40,17 @@ static void update_menus(void)
     edit_menu[2].label = t && t->queued ? "Remove from queue" : "Add to queue";
     playback_menu[5].checked = player.shuffle;
     playback_menu[6].checked = player.repeat;
-    tools_menu[0].checked = player.bass;
-    tools_menu[1].checked = player.volume.muted;
-    tools_menu[2].disabled = player.current < 0;
+    static const char *const labels[3][5] = {
+        {"Bass     -6 dB", "Bass     -3 dB", "Bass      0 dB", "Bass     +3 dB", "Bass     +6 dB"},
+        {"Mid      -6 dB", "Mid      -3 dB", "Mid       0 dB", "Mid      +3 dB", "Mid      +6 dB"},
+        {"Treble   -6 dB", "Treble   -3 dB", "Treble    0 dB", "Treble   +3 dB", "Treble   +6 dB"}
+    };
+    for (int i = 0; i < 3; i++)
+        tools_menu[i].label = labels[i][2 + player.bands[i] / 3];
+    static const char *const modes[] = {"ReplayGain: Off", "ReplayGain: Track", "ReplayGain: Album"};
+    tools_menu[3].label = modes[player.replaygain];
+    tools_menu[4].checked = player.volume.muted;
+    tools_menu[5].disabled = player.current < 0;
     view_menu[1].checked = player.category != FOLDERS;
     view_menu[2].checked = player.category == FOLDERS;
 }
@@ -139,7 +148,23 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
     case PREVIOUS: skip_track(id == NEXT ? 1 : -1, false); break;
     case SHUFFLE: player.shuffle = !player.shuffle; break;
     case REPEAT: player.repeat = !player.repeat; break;
-    case EQ: player.bass = !player.bass; break;
+    case EQ:
+        if (player.bands[0] || player.bands[1] || player.bands[2])
+            memset(player.bands, 0, sizeof(player.bands));
+        else
+            player.bands[0] = 3;
+        break;
+    case BASS:
+    case MID:
+    case TREBLE: {
+        int *band = &player.bands[id - BASS];
+        *band = *band == 6 ? -6 : *band + 3;
+        break;
+    }
+    case REPLAYGAIN:
+        player.replaygain = (player.replaygain + 1) % 3;
+        player.gain_db = ciel_replaygain_db(&player.levels, player.replaygain);
+        break;
     case MUTE:
         player.volume.muted = !player.volume.muted;
         ciel_ioctl(0, CIEL_IOCTL_AUDIO_SET, (unsigned)&player.volume);

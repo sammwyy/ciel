@@ -9,7 +9,8 @@ enum { MAX_TRACKS = 512, MAX_FOLDERS = 12, BAR = CIEL_MENU_HEIGHT,
 enum { ALL, ARTISTS, ALBUMS, GENRES, QUEUE, FAVORITES, FOLDERS };
 enum { TITLE, ARTIST, ALBUM, TIME, GENRE };
 enum { PREVIOUS = 1, PLAY, STOP, NEXT, SHUFFLE, REPEAT, EQ, MUTE, SWITCH,
-       ADD, REMOVE, SEARCH, FAVORITE, ENQUEUE, LIBRARY, DIRECTORY, HELP, QUIT, RESTART, INFO };
+       ADD, REMOVE, SEARCH, FAVORITE, ENQUEUE, LIBRARY, DIRECTORY, HELP, QUIT, RESTART, INFO,
+       BASS, MID, TREBLE, REPLAYGAIN };
 enum { BROWSE, FIND, SHORTCUTS, DETAILS };
 
 typedef struct {
@@ -26,7 +27,10 @@ typedef struct {
     int count, folder_count, current, selected, scroll;
     uint16_t rows[MAX_TRACKS];
     int shown, category, folder, sort;
-    bool descending, mini, shuffle, repeat, bass, paused, finished;
+    bool descending, mini, shuffle, repeat, paused, finished;
+    unsigned replaygain;
+    int bands[3], gain_db;
+    ciel_replaygain_t levels;
     int mode;
     char query[CIEL_NAME_MAX];
     ciel_input_edit_t search;

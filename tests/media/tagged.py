@@ -37,7 +37,13 @@ def chunk(name, data):
 
 def tagged(ext, data, image):
     apic = frame(b"APIC", b"\x03image/jpeg\0\x03\0" + image)
+    gain = "replaygain_track_gain\0-6.25 dB"
+    levels = {b"ReplayGain_Album_Gain": b"+8.50 dB", b"REPLAYGAIN_ALBUM_PEAK": b"0.800000",
+              b"replaygain_track_peak": b"0.651234", b"ReplayGain_Track_Peak": b"-5"}
+    for key, value in levels.items():
+        apic += frame(b"TXXX", b"\x03" + key + b"\0" + value)
     if ext == "wav":
+        apic += frame(b"TXXX", b"\x01" + gain.encode("utf-16"))
         info = (b"INFO" + chunk(b"INAM", b"M\xfasica\0") + chunk(b"IART", b"Artist\0") +
                 chunk(b"IPRD", b"Album\0"))
         art = b"ID3\x04\0\0" + synchsafe(len(apic)) + apic
@@ -49,12 +55,14 @@ def tagged(ext, data, image):
         assert data[:3] == b"ID3" and not any(data[6:9])
         body = (frame(b"TIT2", b"\x02" + "M\u00fasica".encode("utf-16-be")) +
                 frame(b"TPE1", b"\x01" + "Artist".encode("utf-16")) +
-                apic + frame(b"TALB", b"\x03Album"))
+                apic + frame(b"TALB", b"\x03Album") + frame(b"TXXX", b"\x03" + gain.encode()))
         return b"ID3\x04\0\0" + synchsafe(len(body)) + body + data[10+data[9]:]
     description = b"X" * (50000 if ext == "ogg" else 0)
     picture = (struct.pack(">II", 3, 10) + b"image/jpeg" + struct.pack(">I", len(description)) +
                description + struct.pack(">IIIII", 0, 0, 0, 0, len(image)) + image)
     fields = {b"title": b"M\xc3\xbasica", b"ARTIST": b"Artist", b"AlBuM": b"Album"}
+    fields[b"replaygain_track_gain"] = b"-6.25 dB"
+    fields.update(levels)
     if ext == "flac":
         assert data[:8] == b"fLaC\0\0\0\x22"
         end = 42

@@ -9,7 +9,7 @@ static ciel_sound_t wav;
 static int16_t samples[256 * 2];
 static unsigned pending, pending_at;
 static int draining;
-static int low[2];
+static ciel_eq_t eq;
 
 void close_track(void)
 {
@@ -34,7 +34,7 @@ void start_track(int index)
     player.error = player.notice = NULL;
     pending = pending_at = submitted = player.played_frames = 0;
     player.total_frames = player.rate = 0;
-    low[0] = low[1] = 0;
+    eq = (ciel_eq_t){0};
     player.paused = player.finished = false;
     draining = 0;
     fd = ciel_open(track);
@@ -105,20 +105,6 @@ void skip_track(int direction, bool automatic)
     start_track(next);
 }
 
-/* A one-pole low shelf; leave the flat path bit-exact. */
-static void equalize(unsigned frames)
-{
-    if (!player.bass)
-        return;
-    int coefficient = 1024 * 900 / (int)player.rate;
-    for (unsigned i = 0; i < frames * 2; i++) {
-        int *state = &low[i % 2];
-        *state += (samples[i] - *state) * coefficient / 1024;
-        int v = samples[i] + *state / 2;
-        samples[i] = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
-    }
-}
-
 void seek_to(unsigned frame)
 {
     if (fd < 0 || !wav.channels || frame > player.total_frames || !player.total_frames)
@@ -143,7 +129,7 @@ void seek_to(unsigned frame)
     submitted = frame;
     player.played_frames = frame;
     pending = pending_at = draining = 0;
-    low[0] = low[1] = 0;
+    eq = (ciel_eq_t){0};
     player.finished = false;
     player.paused = was_paused;
     if (player.paused)
@@ -173,7 +159,9 @@ void send_samples(void)
             }
             pending = (unsigned)frames;
             pending_at = 0;
-            equalize(pending);
+            ciel_audio_equalize(&eq, samples, pending, player.rate,
+                                player.gain_db,
+                                player.bands[0], player.bands[1], player.bands[2]);
         }
         if (!pending)
             break;

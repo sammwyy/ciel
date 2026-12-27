@@ -362,8 +362,10 @@ void load_cover(int folder, int track)
     if (player.cover)
         ciel_resize_arena(slots * sizeof(track_t));
     player.cover = NULL;
+    player.levels = (ciel_replaygain_t){0};
     if (track >= 0)
-        ciel_audio_metadata(track, &tags, decode_cover, NULL);
+        ciel_audio_metadata_replaygain(track, &tags, decode_cover, NULL, &player.levels);
+    player.gain_db = ciel_replaygain_db(&player.levels, player.replaygain);
     if (player.cover)
         return;
     static const char *const names[] = {"cover.jpg", "cover.png", "cover.bmp", "cover.webp"};

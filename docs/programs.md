@@ -997,6 +997,22 @@ Return zero to accept a picture; a front cover can supersede another type.
 No linked images are fetched. Encrypted, compressed and unsynchronized ID3
 frames are not supported. Indexing reads up to 512 entries per list.
 
+`ciel_audio_metadata_gain` adds an optional final `int *` for
+`REPLAYGAIN_TRACK_GAIN` (Vorbis comments or ID3 TXXX). The result is in
+hundredths of a dB, zero if absent. For both track and album values,
+`ciel_audio_metadata_replaygain` returns a separate `ciel_replaygain_t`
+without growing each track's metadata record. The `present` bits distinguish
+zero gain from missing gain. Peaks are millionths of full scale (zero means
+unknown). Call `ciel_replaygain_db` in `-laudio` at track or mode changes
+to select gain, falling back from album to track and capping it using the
+matching peak or, if absent for an album, the track peak. This is a static
+gain adjustment, not a limiter for subsequent EQ or untagged audio.
+`ciel_audio_equalize` in `-laudio` applies that value plus separate bass,
+mid and treble offsets in whole dB to interleaved stereo S16 at 8-48 kHz.
+Keep a zero-initialized `ciel_eq_t` per stream; reset it after a seek.
+Combined gains saturate at -36 and +18 dB and samples clip to S16.
+The flat path leaves samples unchanged. No floating point or SIMD required.
+
 `ciel_image_thumbnail` in `-limage` scales baseline JPEG during decode
 by 1, 2, 4 or 8 into at most 192 x 192 pixels, with a 6 KiB work buffer
 and a 2 MiB input budget. PNG, WebP and BMP use the regular image limits

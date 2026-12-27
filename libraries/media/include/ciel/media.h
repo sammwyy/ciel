@@ -58,6 +58,17 @@ typedef struct {
  * The descriptor is rewound on return; use a separate open for live playback. */
 typedef int (*ciel_picture_fn)(void *, media_read_fn, void *);
 int ciel_audio_metadata(int fd, ciel_audio_tags_t *, ciel_picture_fn, void *);
+/* Same pass as metadata; optional track gain in hundredths of a dB,
+ * zero for missing or malformed tags. Does not extend the v1 tags struct. */
+int ciel_audio_metadata_gain(int fd, ciel_audio_tags_t *, ciel_picture_fn, void *, int *gain);
+enum { CIEL_GAIN_TRACK = 1, CIEL_GAIN_ALBUM = 2 };
+typedef struct {
+    int track, album; /* hundredths of a dB; check present even for zero */
+    unsigned present, track_peak, album_peak; /* peaks in millionths of full scale */
+} ciel_replaygain_t;
+int ciel_audio_metadata_replaygain(int fd, ciel_audio_tags_t *, ciel_picture_fn, void *, ciel_replaygain_t *);
+/* Album mode falls back to track gain. The peak cap precedes any manual EQ. */
+int ciel_replaygain_db(const ciel_replaygain_t *, unsigned mode);
 /* Local M3U/M3U8 and PLS entries, in file order. Paths are borrowed.
  * A nonzero callback return stops the scan. No recursion or URL requests. */
 typedef int (*ciel_playlist_fn)(void *, const char *);
@@ -68,6 +79,12 @@ int ciel_sound_open_file(int fd, ciel_sound_t *);
 int ciel_sound_read(ciel_sound_t *, int16_t *, unsigned);
 int ciel_sound_seek(ciel_sound_t *, int fd, unsigned frame);
 void ciel_sound_close(ciel_sound_t *);
+
+/* In-place interleaved S16 stereo. Zero the state on track change or seek.
+ * Band adjustments are whole dB; track gain is in hundredths of a dB. */
+typedef struct { int low[2], upper[2]; } ciel_eq_t;
+void ciel_audio_equalize(ciel_eq_t *eq, int16_t *samples, unsigned frames, unsigned rate,
+                         int track_gain, int bass, int mid, int treble);
 
 int ciel_media_read(void *, void *, unsigned);
 int ciel_media_descriptor(const ciel_input_t *input);

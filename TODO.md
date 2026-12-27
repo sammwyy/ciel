@@ -148,6 +148,10 @@ in ring 0 and its migration requires runtime changes.
 - [x] Show duration and remaining time and seek in MP3 and FLAC files.
 - [x] Seek Vorbis files by granule position and accelerate cold jumps in CBR Info MP3s.
 - [x] Load local M3U, M3U8 and PLS playlists, persist favorites and scan folders in batches.
+- [x] Share three-band PCM equalization and ReplayGain track tag handling.
+- [x] Select ReplayGain track or album gain and cap it using tagged peaks.
+- [ ] Add library restoration and Internet radio.
+- [ ] Add Opus, AAC/M4A, MIDI and tracker module providers.
 - [ ] Improve first seeks in unindexed VBR tracks, on-disk indexing and video thumbnails.
 - [ ] Add heap canaries / redzones and a `heap_check()` callable from the
       self-test and from the panic path (`kernel/mm/heap.c`).

@@ -10,6 +10,7 @@ typedef struct {
     uint8_t buf[1024];
     int ogg, continued, rank;
     ciel_audio_tags_t *tags;
+    ciel_replaygain_t *gain;
     ciel_picture_fn show;
     void *ctx;
 } reader_t;
@@ -109,8 +110,95 @@ static int jump(reader_t *r, unsigned at)
     return 1;
 }
 
+static void replaygain(reader_t *r, const char *key, unsigned n, unsigned encoding)
+{
+    if (!r->gain || !n || n > 96)
+        return;
+    uint8_t data[96];
+    if (!take(r, data, n))
+        return;
+    unsigned wide = encoding == 1 || encoding == 2;
+    int big = encoding == 2 || (n >= 2 && data[0] == 0xfe && data[1] == 0xff);
+    char value[97];
+    unsigned length = 0;
+    if (wide && (n & 1))
+        return;
+    for (unsigned i = 0; i < n; i += 1 + wide) {
+        unsigned c = data[i];
+        if (wide) {
+            c = big ? c << 8 | data[i+1] : c | data[i+1] << 8;
+            if (c == 0xfeff)
+                continue;
+        }
+        if (c > 127)
+            return;
+        value[length++] = c >= 'a' && c <= 'z' ? c - 32 : c;
+    }
+    value[length] = 0;
+    const char *s = value;
+    if (!strcmp(key, "TXXX")) {
+        unsigned skip = strlen(value) + 1;
+        if (skip >= length)
+            return;
+        key = value;
+        s += skip;
+    }
+    int album = !strcmp(key, "REPLAYGAIN_ALBUM_GAIN") || !strcmp(key, "REPLAYGAIN_ALBUM_PEAK");
+    int peak = !strcmp(key, "REPLAYGAIN_TRACK_PEAK") || !strcmp(key, "REPLAYGAIN_ALBUM_PEAK");
+    if (!album && !peak && strcmp(key, "REPLAYGAIN_TRACK_GAIN"))
+        return;
+    while (*s == ' ')
+        s++;
+    int sign = *s == '-' ? -1 : 1;
+    if (*s == '-' || *s == '+')
+        s++;
+    if (*s < '0' || *s > '9')
+        return;
+    int gain = 0;
+    while (*s >= '0' && *s <= '9') {
+        gain = gain * 10 + *s++ - '0';
+        if (gain > 99)
+            return;
+    }
+    int unit = peak ? 1000000 : 100;
+    gain *= unit;
+    if (*s == '.') {
+        s++;
+        if (*s < '0' || *s > '9')
+            return;
+        for (int scale = unit / 10; *s >= '0' && *s <= '9'; scale /= 10)
+            gain += (*s++ - '0') * scale;
+    }
+    while (*s == ' ')
+        s++;
+    if (!peak && !strncmp(s, "DB", 2))
+        s += 2;
+    while (*s == ' ')
+        s++;
+    if (*s || (s != value + length && s + 1 != value + length))
+        return;
+    if (peak) {
+        if (sign > 0 && gain && gain <= 32000000) {
+            if (album)
+                r->gain->album_peak = gain;
+            else
+                r->gain->track_peak = gain;
+        }
+    } else {
+        r->gain->present |= album ? CIEL_GAIN_ALBUM : CIEL_GAIN_TRACK;
+        if (album)
+            r->gain->album = sign * gain;
+        else
+            r->gain->track = sign * gain;
+    }
+}
+
 static void text(reader_t *r, const char *key, unsigned n, unsigned encoding)
 {
+    if (!strcmp(key, "TXXX") || !strncmp(key, "REPLAYGAIN_", 11)) {
+        replaygain(r, key, n, encoding);
+        return;
+    }
     ciel_audio_tags_t *t = r->tags;
     char *out;
     unsigned cap;
@@ -339,14 +427,17 @@ static void chunks(reader_t *r, unsigned end, int info)
     }
 }
 
-int ciel_audio_metadata(int fd, ciel_audio_tags_t *tags, ciel_picture_fn fn, void *ctx)
+int ciel_audio_metadata_replaygain(int fd, ciel_audio_tags_t *tags, ciel_picture_fn fn, void *ctx,
+                                   ciel_replaygain_t *gain)
 {
     uint64_t length;
+    if (gain)
+        *gain = (ciel_replaygain_t){0};
     if (!tags || ciel_file_size(fd, &length) || ciel_seek(fd, 0) < 0)
         return -1;
     *tags = (ciel_audio_tags_t){0};
     reader_t r = {.fd=fd, .limit=length > INT32_MAX ? INT32_MAX : (unsigned)length,
-                  .tags=tags, .show=fn, .ctx=ctx};
+                  .tags=tags, .gain=gain, .show=fn, .ctx=ctx};
     uint8_t h[128];
     if (take(&r, h, 10)) {
         if (!memcmp(h, "ID3", 3))
@@ -383,4 +474,18 @@ int ciel_audio_metadata(int fd, ciel_audio_tags_t *tags, ciel_picture_fn fn, voi
         }
     }
     return ciel_seek(fd, 0) < 0 ? -1 : 0;
+}
+
+int ciel_audio_metadata_gain(int fd, ciel_audio_tags_t *tags, ciel_picture_fn fn, void *ctx, int *gain)
+{
+    ciel_replaygain_t levels;
+    int result = ciel_audio_metadata_replaygain(fd, tags, fn, ctx, gain ? &levels : NULL);
+    if (gain)
+        *gain = levels.track;
+    return result;
+}
+
+int ciel_audio_metadata(int fd, ciel_audio_tags_t *tags, ciel_picture_fn fn, void *ctx)
+{
+    return ciel_audio_metadata_replaygain(fd, tags, fn, ctx, NULL);
 }

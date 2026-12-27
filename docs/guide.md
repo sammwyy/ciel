@@ -202,7 +202,13 @@ native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
   the timeline, or use Left/Right to seek five seconds. The negative time
   is time remaining. MP3 files without Xing/Info counts may take longer
   to open. Constant-rate MP3s with an Info header can jump directly to
-  distant positions. **EQ** toggles bass boost.
+  distant positions. **EQ** boosts bass by 3 dB when flat, or resets all
+  bands. In **Tools**, click Bass, Mid or Treble to cycle that band through
+  0, +3, +6, -6 and -3 dB. **ReplayGain** cycles through Off, Track
+  and Album. Album uses the same gain across a tagged album and falls back
+  to Track if there is no album gain. The player caps the gain using a
+  declared peak when available. Manual EQ boosts can still clip. These
+  controls start off, affect newly queued audio and leave master volume alone.
 - In the library, select with a click, play with Enter or a double click,
   search with **Ctrl+F** and add tracks with **+ Add**. **Ctrl+O** opens
   a separate selection window in either layout while playback continues.

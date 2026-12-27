@@ -296,7 +296,7 @@ static void controls(ciel_canvas_t *c, int w, int h)
         if (a != MUTE)
             ciel_canvas_button(c, x, y, w < 330 ? 28 : 33, 23, a == EQ ? "EQ" : NULL,
                                (a == SHUFFLE && player.shuffle) || (a == REPEAT && player.repeat) ||
-                               (a == EQ && player.bass));
+                               (a == EQ && (player.bands[0] || player.bands[1] || player.bands[2])));
         if (icons[a])
             ciel_canvas_icon(c, icons[a], x + (a == MUTE ? 0 : 8), y + 4, 16);
         if (a == MUTE)
@@ -368,7 +368,7 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     ciel_canvas_frame(c, x, y, width, height, EDGE);
     const char *lines[] = {"Music Player", "Ctrl+M   Mini player / Library", "Space    Pause / Resume",
         "[ / ]    Previous / Next", "Arrows   Seek 5 sec / select track",
-        "Ctrl+F   Search     Ctrl+O   Add", "EQ       Bass boost    Esc   Close help"};
+        "Ctrl+F   Search     Ctrl+O   Add", "Tools    EQ / ReplayGain    Esc   Close help"};
     for (int i = 0; i < 7; i++)
         ciel_canvas_text(c, x + 12, y + 12 + 22 * i, width - 24, lines[i], INK);
 }
