@@ -399,7 +399,10 @@ void gfx_stop_scanout(void)
 
 bool gfx_cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
 {
-    return scanout && scanout->cursor && scanout->cursor(x, y, pixel, w, h);
+    if (!adapter)
+        return false;
+    display_cursor_fn cursor = scanout ? scanout->cursor : adapter->cursor;
+    return cursor && cursor(x, y, pixel, w, h);
 }
 
 uint32_t gfx_present(void)

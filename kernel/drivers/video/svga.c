@@ -9,7 +9,8 @@ enum {
     ID = 0, ENABLE = 1, WIDTH = 2, HEIGHT = 3, MAX_WIDTH = 4, MAX_HEIGHT = 5,
     BPP = 7, PITCH = 12, OFFSET = 14, VRAM = 15, CAPS = 17, FIFO_BYTES = 19,
     CONFIG_DONE = 20, SYNC = 21, BUSY = 22, TRACES = 45,
-    CAP_FILL = 1, CAP_COPY = 2,
+    CURSOR_ID = 24, CURSOR_X = 25, CURSOR_Y = 26, CURSOR_ON = 27,
+    CAP_FILL = 1, CAP_COPY = 2, CAP_CURSOR = 1 << 5, CAP_BYPASS_2 = 1 << 7,
     CAP_TRACES = 0x00200000, CAP_EXTENDED_FIFO = 0x8000,
     FIFO_SIZE = 65536
 };
@@ -19,6 +20,8 @@ static uintptr_t base;
 static unsigned max_width, max_height, memory;
 static volatile uint32_t *fifo;
 static bool online, retry_full;
+static bool cursor_capable, cursor_defined, cursor_moved;
+static int cursor_x, cursor_y;
 static unsigned accel_caps;
 static uint32_t svga_copies, svga_fills;
 static display_driver_t driver;
@@ -53,11 +56,64 @@ static bool supports(uint16_t width, uint16_t height, uint16_t bpp)
 
 static void disable(void)
 {
+    if (cursor_defined) {
+        write_reg(CURSOR_ON, 0);
+        cursor_defined = cursor_moved = false;
+    }
     if (fifo && online)
         write_reg(CONFIG_DONE, 0);
     write_reg(ENABLE, 0);
     online = false;
     driver.accel = NULL;
+}
+
+static bool cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
+{
+    if (!online || !cursor_capable || w > 32 || h > 32)
+        return false;
+    if (cursor_defined && x == cursor_x && y == cursor_y)
+        return true;
+    /* The frontend can replace the initial sprite when the USB tablet
+     * becomes active. Publish it again on the first actual motion. */
+    if (!cursor_moved) {
+        /* DEFINE_CURSOR: DWORD-aligned monochrome AND and XOR planes,
+         * most significant bit first within each byte. */
+        const uint32_t header[] = {19, 1, 0, 0, 32, h, 1, 1};
+        unsigned pos = fifo[FIFO_NEXT];
+        if (!svga_fifo_room(fifo, FIFO_SIZE, pos, ARRAY_SIZE(header) + 2 * h))
+            return false;
+        pos = svga_emit(fifo, FIFO_SIZE, pos, header, ARRAY_SIZE(header));
+        for (unsigned plane = 0; plane < 2; plane++)
+            for (unsigned row = 0; row < h; row++) {
+                uint32_t bits = plane ? 0 : UINT32_MAX;
+                for (unsigned col = 0; col < w; col++) {
+                    uint32_t c = pixel(col, row);
+                    if (plane ? (c & 128) : (c >> 24))
+                        bits ^= 1u << (col ^ 7);
+                }
+                pos = svga_emit(fifo, FIFO_SIZE, pos, &bits, 1);
+            }
+        svga_publish(fifo, pos);
+        write_reg(SYNC, 1);
+        unsigned tries = 10000;
+        while (tries && (read_reg(BUSY) || fifo[FIFO_STOP] != fifo[FIFO_NEXT]))
+            tries--;
+        if (!tries) {
+            cursor_capable = false;
+            return false;
+        }
+        write_reg(CURSOR_ID, 1);
+        cursor_moved = cursor_defined;
+        if (!cursor_defined)
+            klog("[svga] hardware cursor enabled\n");
+        cursor_defined = true;
+    }
+    cursor_x = x;
+    cursor_y = y;
+    write_reg(CURSOR_X, x);
+    write_reg(CURSOR_Y, y);
+    write_reg(CURSOR_ON, 1);
+    return true;
 }
 
 static bool set_mode(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pitch)
@@ -155,7 +211,7 @@ static bool bind(kernel_device_t *dev)
 {
     driver = (display_driver_t){
         .probe = probe, .supports = supports, .set_mode = set_mode,
-        .disable = disable, .update = update, .adopt = adopt
+        .disable = disable, .update = update, .adopt = adopt, .cursor = cursor
     };
     const pci_device_t *pci = dev->bus_data;
     if (base || !(io = pci_io_bar(pci, 0, 16)))
@@ -179,6 +235,7 @@ static bool bind(kernel_device_t *dev)
         if (!fifo)
             return false;
         accel_caps = caps & (CAP_COPY | CAP_FILL);
+        cursor_capable = (caps & CAP_CURSOR) && (caps & CAP_BYPASS_2);
     }
     base = (uintptr_t)pci_mmio(pci, 1, memory);
     if (!base)
