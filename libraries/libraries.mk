@@ -2,6 +2,8 @@
 UI_LIBS := $(USER_LIB)/libui.a $(USER_LIB)/libgfx.a
 STATIC_LIBS := $(USER_LIB)/libciel.a $(USER_LIB)/libc.a
 BEAR := third_party/bearssl
+MBED := third_party/mbedtls
+CC_HEADERS := $(shell $(CC) -print-file-name=include)
 BEAR_SRC := $(filter-out $(BEAR)/src/rand/sysrng.c,$(wildcard $(BEAR)/src/*/*.c))
 BEAR_OBJ := $(patsubst %.c,$(USER_OBJ)/%.o,$(BEAR_SRC))
 SSL_OBJ := $(filter $(USER_OBJ)/$(BEAR)/src/ssl/%,$(BEAR_OBJ))
@@ -14,22 +16,36 @@ $(BEAR_OBJ) $(CRYPTO_OBJ) $(CRYPTO_PIC) $(USER_OBJ)/libraries/libtls/client.o: p
     -Os -ffunction-sections -fdata-sections -I$(BEAR)/inc -I$(BEAR)/src \
     -Ilibraries/libtls/compat -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 \
     -DBR_USE_UNIX_TIME=0 -DBR_AES_X86NI=1 -DBR_SSE2=0 -DBR_RDRAND=0 -DCIEL_SHA_DISPATCH
-$(USER_LIB)/libcrypto.a: $(CRYPTO_CORE)
-$(SHARED)/libcrypto.so.1: $(CRYPTO_PIC) $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 libraries/libcrypto/exports.map
+# Both link modes use the same small PIC providers. Trim unused Monocypher
+# algorithms even when an SDK client does not request section GC.
+MONO_OBJ := $(addprefix $(USER_OBJ)/pic/,libraries/libcrypto/monocypher.o \
+             third_party/monocypher/monocypher.o third_party/monocypher/monocypher-ed25519.o)
+MONO_LIB := $(USER_OBJ)/libraries/libcrypto/curve-kdf.o
+$(MONO_OBJ): private USER_CFLAGS += -Ithird_party -Os -ffunction-sections -fdata-sections
+$(MONO_LIB): $(MONO_OBJ)
+	@mkdir -p $(@D)
+	$(LD) $(USER_LDFLAGS) -r --gc-sections \
+	    $(addprefix -uciel_,blake2b argon2id ed25519_public ed25519_sign ed25519_verify x25519_public x25519) \
+	    -o $@.tmp $^
+	$(OBJCOPY) --strip-unneeded --wildcard --localize-symbol='crypto_*' $@.tmp $@
+	$(RM) $@.tmp
+SHA3_OBJ := $(USER_OBJ)/pic/$(MBED)/library/sha3.o $(USER_OBJ)/pic/libraries/libcrypto/sha3.o
+MBED_FLAGS := -Os -nostdinc -isystem $(CC_HEADERS) -Ilibraries/libtls/port -Ilibraries/libtls/compat \
+    -I$(MBED)/include -I$(MBED)/library -DMBEDTLS_CONFIG_FILE='"config.h"'
+$(SHA3_OBJ): private USER_CFLAGS += $(MBED_FLAGS) -DMBEDTLS_SHA3_C \
+    -Dmbedtls_platform_zeroize=ciel_secret_clear -DMBEDTLS_SHA3_PI_UNROLL=0 -DMBEDTLS_SHA3_RHO_UNROLL=0
+$(USER_LIB)/libcrypto.a: $(CRYPTO_CORE) $(SHA3_OBJ) $(MONO_LIB)
+$(SHARED)/libcrypto.so.1: $(CRYPTO_PIC) $(SHA3_OBJ) $(MONO_LIB) $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 libraries/libcrypto/exports.map $(LIBGCC)
 $(SHARED)/libcrypto.so.1 $(SHARED)/libtls.so.1: private USER_LDFLAGS += --gc-sections --exclude-libs ALL
 ifeq ($(PROFILE),minimal)
 $(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client.o $(SSL_OBJ)
 TLS_LINK := $(USER_LIB)/libtls.a $(USER_LIB)/libcrypto.a $(LIBGCC)
 HTTP_LINK := $(USER_LIB)/libhttp.a $(TLS_LINK)
 else
-MBED := third_party/mbedtls
-TLS_UNUSED := psa_crypto_aead aes gcm chachapoly chacha20 poly1305
+TLS_UNUSED := psa_crypto_aead aes gcm chachapoly chacha20 poly1305 sha3
 TLS_SRC := $(filter-out $(addprefix $(MBED)/library/,$(addsuffix .c,$(TLS_UNUSED))),$(wildcard $(MBED)/library/*.c))
 TLS_PIC := $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(TLS_SRC) libraries/libtls/modern.c libraries/libtls/provider.c)
-CC_HEADERS := $(shell $(CC) -print-file-name=include)
-$(TLS_PIC): private USER_CFLAGS += -Os -ffunction-sections -fdata-sections -nostdinc \
-    -isystem $(CC_HEADERS) -Ilibraries/libtls/port -Ilibraries/libtls/compat \
-    -I$(MBED)/include -I$(MBED)/library -I$(BUILD)/generated -DMBEDTLS_CONFIG_FILE='"config.h"'
+$(TLS_PIC): private USER_CFLAGS += $(MBED_FLAGS) -ffunction-sections -fdata-sections -I$(BUILD)/generated
 $(BUILD)/generated/tls_roots.h: tools/tls_roots.py libraries/libtls/cacert.pem
 	@mkdir -p $(@D)
 	python3 $^ > $@.tmp && mv $@.tmp $@

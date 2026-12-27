@@ -40,6 +40,11 @@ error on failure. Check the result before consuming the output.
   For incremental SHA-2 use `ciel_hash_init(&ctx, bits)` with 256, 384 or 512,
   `ciel_hash_update(&ctx, data, n)` and `ciel_hash_finish(&ctx, out, capacity)`.
   A `ciel_hash_t` can be copied before finishing; success clears that copy.
+- `ciel_sha3(data, n, out, bytes)` selects SHA3-224, -256, -384 or -512
+  with 28, 32, 48 or 64 bytes. This is FIPS 202, not legacy Keccak.
+- `ciel_blake2b(data, n, key, key_bytes, out, bytes)` uses a 1..64 byte
+  digest and an optional 1..64 byte key. Pass NULL, 0 for ordinary hashes.
+  The digest size is a parameter, not truncation of BLAKE2b-512.
 - `ciel_crypto_equal(a, b, n)` reads all `n` bytes of both buffers and returns
   one on equality, zero on mismatch. Use a fixed public length for tags.
 - `ciel_secret_clear(data, n)` overwrites the specified buffer using volatile
@@ -78,6 +83,15 @@ Hashing and HMAC with a supplied key work independently of hardware entropy.
 
 ## Derivation and records
 
+- `ciel_argon2id(password, length, salt, salt_len, kib, passes, lanes,
+  work, work_len, out)` returns 32 bytes using Argon2id v1.3. Supply at
+  least `kib * 1024` separate, 8-byte aligned writable bytes, at least
+  `8 * lanes` KiB and one pass. Use a fresh 16-byte salt (minimum 8).
+  Workers run serially; the lane count still affects the result. The
+  implementation clears used blocks. Cap untrusted costs before calling.
+  The SDK does not choose a password-storage profile: the small test
+  vectors and the 256 KiB process arena are not recommended password
+  costs. Do not silently reduce stored parameters when RAM is scarce.
 - `ciel_hkdf_sha256` implements RFC 5869 extract and expand, with optional
   salt and context information. Request 1 through 8160 bytes. Use it for
   high-entropy input, not directly for passwords.
@@ -92,6 +106,21 @@ Hashing and HMAC with a supplied key work independently of hardware entropy.
   16-byte tag. The application owns nonce allocation and persistence.
   Do not share the working buffer while opening. Only consume it on success;
   authentication failure clears it and returns `CIEL_ERR_ACCESS`.
+
+## Signatures and key agreement
+
+Use independent random 32-byte seeds for `ciel_ed25519_public` and
+`ciel_ed25519_sign`, and private keys for `ciel_x25519_public` and
+`ciel_x25519`. Keep outputs separate from inputs and erase secrets after
+use. The Ed25519 API takes a seed, not a caller-assembled key pair.
+`ciel_ed25519_verify` checks a 64-byte pure Ed25519 signature against a
+trusted public key, rejecting noncanonical and small-order point encodings.
+`ciel_x25519` returns `CIEL_ERR_ACCESS` on an all-zero result. Authenticate
+the peer and pass the raw secret to a KDF binding both keys and the protocol.
+
+These operations and Argon2id/BLAKE2b use [Monocypher](../../third_party/monocypher/),
+with Ed25519 encoding checks from libsodium and the existing SHA-512 backend.
+SHA-3 uses the Mbed TLS implementation in both profiles, without linking TLS.
 
 ## TPM key storage
 

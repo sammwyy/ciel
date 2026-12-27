@@ -100,8 +100,85 @@ static int incremental(void)
     return 0;
 }
 
+static int more_hashes(void)
+{
+    static const uint8_t sha3[] =
+        "\x3a\x98\x5d\xa7\x4f\xe2\x25\xb2\x04\x5c\x17\x2d\x6b\xd3\x90\xbd"
+        "\x85\x5f\x08\x6e\x3e\x9d\x52\x5b\x46\xbf\xe2\x45\x11\x43\x15\x32";
+    /* Cross-checked against hashlib and libargon2. */
+    static const uint8_t blake[] =
+        "\x03\x30\x53\x1d\x09\x73\x55\xa3\xf7\x2e\x80\xd5\x5c\x12\x45\xcc"
+        "\xf7\x9f\x17\x04\x43\x1c\x6e\x38\x87\x93\x83\x20\x44\x2c\x23\xc0";
+    static const uint8_t argon[] =
+        "\xa5\x0e\x21\x8e\xe6\x4d\x2c\x5d\x71\x31\x4d\x41\x3f\xd2\x88\x61"
+        "\x9b\x7a\xa2\x31\x02\xb6\x29\xae\x2b\xf8\x9f\xe7\x03\x7f\x32\x56";
+    uint8_t out[32];
+    if (ciel_sha3("abc", 3, out, 32) || memcmp(out, sha3, 32) ||
+        ciel_sha3(NULL, 0, out, 31) != CIEL_ERR_INVALID ||
+        ciel_blake2b("abc", 3, "key", 3, out, 32) || memcmp(out, blake, 32) ||
+        ciel_blake2b(NULL, 0, NULL, 1, out, 32) != CIEL_ERR_INVALID)
+        return 34;
+    unsigned size = 31 * 1024;
+    uint8_t *work = ciel_resize_arena(size);
+    if (!work || ciel_argon2id("password", 8, "somesalt", 8, 31, 2, 2, work, size-1, out)
+                 != CIEL_ERR_NO_MEMORY || memcmp(out, blake, 32) ||
+        ciel_argon2id("password", 8, "somesalt", 8, 31, 2, 2, work, size, out) ||
+        memcmp(out, argon, 32))
+        return 35;
+    for (unsigned i = 0; i < 24 * 1024; i++)
+        if (work[i])
+            return 36;
+    ciel_resize_arena(0);
+    return 0;
+}
+
+static int curves(void)
+{
+    /* RFC 8032 section 7.1, test 1. */
+    static const uint8_t seed[] =
+        "\x9d\x61\xb1\x9d\xef\xfd\x5a\x60\xba\x84\x4a\xf4\x92\xec\x2c\xc4"
+        "\x44\x49\xc5\x69\x7b\x32\x69\x19\x70\x3b\xac\x03\x1c\xae\x7f\x60";
+    static const uint8_t pk[] =
+        "\xd7\x5a\x98\x01\x82\xb1\x0a\xb7\xd5\x4b\xfe\xd3\xc9\x64\x07\x3a"
+        "\x0e\xe1\x72\xf3\xda\xa6\x23\x25\xaf\x02\x1a\x68\xf7\x07\x51\x1a";
+    static const uint8_t sig[] =
+        "\xe5\x56\x43\x00\xc3\x60\xac\x72\x90\x86\xe2\xcc\x80\x6e\x82\x8a"
+        "\x84\x87\x7f\x1e\xb8\xe5\xd9\x74\xd8\x73\xe0\x65\x22\x49\x01\x55"
+        "\x5f\xb8\x82\x15\x90\xa3\x3b\xac\xc6\x1e\x39\x70\x1c\xf9\xb4\x6b"
+        "\xd2\x5b\xf5\xf0\x59\x5b\xbe\x24\x65\x51\x41\x43\x8e\x7a\x10\x0b";
+    uint8_t key[32], s[64];
+    if (ciel_ed25519_public(seed, key) || memcmp(key, pk, 32) ||
+        ciel_ed25519_sign(seed, NULL, 0, s) || memcmp(s, sig, 64) ||
+        ciel_ed25519_verify(pk, NULL, 0, sig) ||
+        ciel_ed25519_verify(pk, "x", 1, sig) != CIEL_ERR_ACCESS ||
+        ciel_ed25519_verify((uint8_t[32]){1}, NULL, 0, sig) != CIEL_ERR_ACCESS)
+        return 37;
+    /* RFC 7748 section 6.1. */
+    static const uint8_t alice[] =
+        "\x77\x07\x6d\x0a\x73\x18\xa5\x7d\x3c\x16\xc1\x72\x51\xb2\x66\x45"
+        "\xdf\x4c\x2f\x87\xeb\xc0\x99\x2a\xb1\x77\xfb\xa5\x1d\xb9\x2c\x2a";
+    static const uint8_t alice_public[] =
+        "\x85\x20\xf0\x09\x89\x30\xa7\x54\x74\x8b\x7d\xdc\xb4\x3e\xf7\x5a"
+        "\x0d\xbf\x3a\x0d\x26\x38\x1a\xf4\xeb\xa4\xa9\x8e\xaa\x9b\x4e\x6a";
+    static const uint8_t bob_public[] =
+        "\xde\x9e\xdb\x7d\x7b\x7d\xc1\xb4\xd3\x5b\x61\xc2\xec\xe4\x35\x37"
+        "\x3f\x83\x43\xc8\x5b\x78\x67\x4d\xad\xfc\x7e\x14\x6f\x88\x2b\x4f";
+    static const uint8_t shared[] =
+        "\x4a\x5d\x9d\x5b\xa4\xce\x2d\xe1\x72\x8e\x3b\xf4\x80\x35\x0f\x25"
+        "\xe0\x7e\x21\xc9\x47\xd1\x9e\x33\x76\xf0\x9b\x3c\x1e\x16\x17\x42";
+    if (ciel_x25519_public(alice, key) || memcmp(key, alice_public, 32) ||
+        ciel_x25519(alice, bob_public, key) || memcmp(key, shared, 32) ||
+        ciel_x25519(alice, (uint8_t[32]){0}, key) != CIEL_ERR_ACCESS || memcmp(key, shared, 32))
+        return 38;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "extended")) {
+        int status = more_hashes();
+        return status ? status : curves();
+    }
     if (argc == 2 && !strcmp(argv[1], "preempt")) {
         for (unsigned i = 0; i < 4096; i++) {
             int status = vectors();

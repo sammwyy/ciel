@@ -17,6 +17,25 @@ int ciel_random_uniform(uint32_t upper_exclusive, uint32_t *out);
 int ciel_sha256(const void *data, size_t length, uint8_t out[32]);
 int ciel_sha384(const void *data, size_t length, uint8_t out[48]);
 int ciel_sha512(const void *data, size_t length, uint8_t out[64]);
+/* SHA3-224/256/384/512: select by output length in bytes. */
+int ciel_sha3(const void *data, size_t length, void *out, size_t out_len);
+/* 1..64 output bytes. Pass NULL, 0 for unkeyed hashing. */
+int ciel_blake2b(const void *data, size_t length, const void *key, size_t key_len,
+                 void *out, size_t out_len);
+/* Argon2id v1.3. Separate, 8-byte aligned scratch space; never silently
+ * reduce the requested cost. Bound parameters before accepting stored values. */
+int ciel_argon2id(const void *password, size_t length, const void *salt, size_t salt_len,
+                  unsigned kib, unsigned passes, unsigned lanes, void *work, size_t work_len,
+                  uint8_t out[32]);
+/* Independent 32-byte Ed25519 seeds and X25519 private keys. */
+int ciel_ed25519_public(const uint8_t seed[32], uint8_t public_key[32]);
+int ciel_ed25519_sign(const uint8_t seed[32], const void *message, size_t length,
+                      uint8_t signature[64]);
+int ciel_ed25519_verify(const uint8_t public_key[32], const void *message, size_t length,
+                        const uint8_t signature[64]);
+int ciel_x25519_public(const uint8_t private_key[32], uint8_t public_key[32]);
+/* Raw shared secret, not an application key. Feed it to HKDF with context. */
+int ciel_x25519(const uint8_t private_key[32], const uint8_t peer[32], uint8_t secret[32]);
 /* Copyable SHA-2 state. Finish consumes the context on success. */
 typedef struct { uint64_t opaque[26]; unsigned bits; } ciel_hash_t;
 int ciel_hash_init(ciel_hash_t *ctx, unsigned bits);

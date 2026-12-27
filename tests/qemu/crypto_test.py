@@ -19,6 +19,10 @@ def probe(iso, cpu, label, extra=(), expected=""):
             # A single vector need not cross a timer preemption mid-round.
             for program in ("cryptoprobe", "sharedcrypto"):
                 vm.run_program(program, args="preempt")
+        if expected == "none" or cpu == "max,+sha-ni":
+            for program in ("cryptoprobe", "sharedcrypto"):
+                vm.run_program(program, args="extended")
+            print(f"8 MiB {cpu}: SHA-3, BLAKE2b, Argon2id, Ed25519 and X25519: OK")
         print(f"8 MiB libcrypto: {label}: OK")
     finally:
         vm.stop()
