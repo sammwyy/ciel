@@ -1,5 +1,66 @@
 #include <ciel/widgets.h>
 
+static int clamp_extent(ciel_split_layout_t l, int wanted)
+{
+    int span = l.stacked ? l.bounds.height : l.bounds.width;
+    if (l.minimum < 1 || l.remaining < 1 || span <= l.remaining ||
+        span - l.remaining < l.minimum)
+        return 0;
+    if (wanted < l.minimum)
+        return l.minimum;
+    return wanted > span - l.remaining ? span - l.remaining : wanted;
+}
+
+int ciel_split_extent(const ciel_split_t *s, ciel_split_layout_t l)
+{
+    return clamp_extent(l, s->preferred ? s->preferred : l.initial);
+}
+
+bool ciel_split_event(ciel_split_t *s, ciel_split_layout_t l, const ciel_gui_event_t *e)
+{
+    int extent = ciel_split_extent(s, l);
+    if (!extent || e->type == CIEL_GUI_BLUR || e->type == CIEL_GUI_RESIZE ||
+        e->type == CIEL_GUI_KEY) {
+        s->dragging = false;
+        return false;
+    }
+    if (e->type != CIEL_GUI_MOUSE)
+        return false;
+    int x = e->x - l.bounds.x, y = e->y - l.bounds.y;
+    int along = l.stacked ? y : x;
+    if (s->dragging) {
+        bool release = (e->mods >> 8) & CIEL_GUI_MOUSE_LEFT;
+        if (release || (e->mods & CIEL_GUI_MOUSE_LEFT))
+            s->preferred = clamp_extent(l, along - s->grab);
+        s->dragging = !release && (e->mods & CIEL_GUI_MOUSE_LEFT);
+        return true;
+    }
+    if (!(e->code & CIEL_GUI_MOUSE_LEFT) || e->ch || x < 0 || y < 0 ||
+        x >= l.bounds.width || y >= l.bounds.height || along < extent - 3 || along >= extent + 2)
+        return false;
+    s->grab = along - extent;
+    s->dragging = true;
+    return true;
+}
+
+void ciel_canvas_split(ciel_canvas_t *c, const ciel_split_t *s, ciel_split_layout_t l)
+{
+    int extent = ciel_split_extent(s, l);
+    if (!extent)
+        return;
+    ciel_box_t b = l.bounds;
+    uint32_t color = s->dragging ? c->theme->accent : c->theme->border;
+    if (l.stacked)
+        ciel_canvas_fill(c, b.x, b.y + extent - 1, b.width, 1, color);
+    else
+        ciel_canvas_fill(c, b.x + extent - 1, b.y, 1, b.height, color);
+}
+
+void ciel_canvas_selection(ciel_canvas_t *c, ciel_box_t b)
+{
+    ciel_canvas_gradient(c, b.x, b.y, b.width, b.height, c->theme->selection, c->theme->accent);
+}
+
 static int visible(ciel_rows_t r)
 {
     if (r.step <= 0 || r.first < 0 || r.first >= r.count || r.visible <= 0)
@@ -28,6 +89,27 @@ int ciel_row_at(ciel_rows_t r, int y)
     return i < visible(r) ? r.first + i : -1;
 }
 
+int ciel_grid_column(ciel_grid_t grid, int x)
+{
+    return grid.edges ? ciel_tab_at(grid.edges, grid.columns, x) : -1;
+}
+
+static ciel_cell_t grid_cell(ciel_grid_t g, int row, int col)
+{
+    int left = g.edges[col];
+    return (ciel_cell_t){row, col, left, g.rows.top + (row - g.rows.first) * g.rows.step,
+                         g.edges[col+1] - left, g.rows.step, row == g.selected};
+}
+
+bool ciel_grid_hit(ciel_grid_t grid, int x, int y, ciel_cell_t *cell)
+{
+    int row = ciel_row_at(grid.rows, y), col = ciel_grid_column(grid, x);
+    if (row < 0 || col < 0 || !cell)
+        return false;
+    *cell = grid_cell(grid, row, col);
+    return true;
+}
+
 void ciel_canvas_grid(ciel_canvas_t *c, ciel_grid_t grid, ciel_cell_paint_t paint,
                       const void *context)
 {
@@ -40,13 +122,11 @@ void ciel_canvas_grid(ciel_canvas_t *c, ciel_grid_t grid, ciel_cell_paint_t pain
     for (int i = range.begin; i < range.end; i++) {
         int y = rows.top + (i - rows.first) * rows.step;
         if (i == grid.selected)
-            ciel_canvas_gradient(c, edges[0] + 1, y, edges[grid.columns] - edges[0] - 2,
-                                 rows.step, 0x305fb6, 0x1f4f9e);
+            ciel_canvas_selection(c, (ciel_box_t){edges[0], y, edges[grid.columns] - edges[0], rows.step});
         for (int col = 0; col < grid.columns && edges[col] < c->tx + c->width; col++) {
             int width = edges[col + 1] - edges[col];
             if (width > 0 && edges[col + 1] > c->tx)
-                paint(c, (ciel_cell_t){i, col, edges[col], y, width, rows.step,
-                                       i == grid.selected}, context);
+                paint(c, grid_cell(grid, i, col), context);
         }
     }
 }

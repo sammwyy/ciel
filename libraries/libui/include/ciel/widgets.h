@@ -47,6 +47,9 @@ typedef struct { int row, column, x, y, width, height; bool selected; } ciel_cel
 typedef void (*ciel_cell_paint_t)(ciel_canvas_t *, ciel_cell_t, const void *);
 void ciel_canvas_grid(ciel_canvas_t *c, ciel_grid_t grid, ciel_cell_paint_t paint,
                       const void *context);
+/* Duplicate edges hide a column. A header hit only needs the x coordinate. */
+int ciel_grid_column(ciel_grid_t grid, int x);
+bool ciel_grid_hit(ciel_grid_t grid, int x, int y, ciel_cell_t *cell);
 
 /* Flattened visible branches: the model owns expansion and child loading. */
 typedef struct {
@@ -64,6 +67,17 @@ int ciel_tree_at(ciel_tree_t tree, int x, int y);
 void ciel_canvas_tree(ciel_canvas_t *c, ciel_tree_t tree);
 
 typedef struct { int x, y, width, height; } ciel_box_t;
+/* The divider belongs to the first pane; a zero extent hides that pane. */
+typedef struct { int preferred, grab; bool dragging; } ciel_split_t;
+typedef struct {
+    ciel_box_t bounds;
+    int initial, minimum, remaining;
+    bool stacked;
+} ciel_split_layout_t;
+int ciel_split_extent(const ciel_split_t *split, ciel_split_layout_t layout);
+bool ciel_split_event(ciel_split_t *split, ciel_split_layout_t layout, const ciel_gui_event_t *event);
+void ciel_canvas_split(ciel_canvas_t *c, const ciel_split_t *split, ciel_split_layout_t layout);
+void ciel_canvas_selection(ciel_canvas_t *c, ciel_box_t box);
 /* Single-line edit state for widget fields and custom canvas layouts.
  * The caller owns the NUL-terminated buffer. */
 typedef struct {

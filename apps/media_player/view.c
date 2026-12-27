@@ -3,9 +3,14 @@
 
 enum { INK = 0x10151e, EDGE = 0x899db9, WHITE = 0xffffff, PALE = 0xdbe4f1 };
 
+ciel_split_layout_t player_split(int w, int h)
+{
+    return (ciel_split_layout_t){{0, BAR, w, h - BAR - FOOT}, w < 660 ? 142 : 180, 142, 313, false};
+}
+
 int side_width(int w)
 {
-    return w < 455 ? 0 : w < 660 ? 142 : 180;
+    return ciel_split_extent(&player.split, player_split(w, 0));
 }
 
 int visible_rows(int h)
@@ -13,16 +18,22 @@ int visible_rows(int h)
     return h > LIST_Y + FOOT + ROW ? (h - LIST_Y - FOOT) / ROW : 1;
 }
 
-int column(int w, int col)
+ciel_grid_t track_grid(int w, int h, int edges[TIME + 2])
 {
     int x = side_width(w), end = w - 17, room = end - x - 64;
-    if (col == TITLE)
-        return x;
-    if (col == ARTIST && room >= 220)
-        return x + room * (room >= 410 ? 41 : room >= 320 ? 38 : 60) / 100;
-    if (col == ALBUM && room >= 320)
-        return x + room * (room >= 410 ? 69 : 62) / 100;
-    return end - 64;
+    edges[TITLE] = x;
+    edges[ARTIST] = room >= 220 ? x + room * (room >= 410 ? 41 : room >= 320 ? 38 : 60) / 100 : end-64;
+    edges[ALBUM] = room >= 320 ? x + room * (room >= 410 ? 69 : 62) / 100 : end-64;
+    edges[TIME] = end - 64;
+    edges[TIME+1] = end;
+    ciel_rows_t rows = {LIST_Y, ROW, player.scroll, visible_rows(h), player.shown};
+    int selected = -1;
+    for (int i = rows.first; i < rows.count && i < rows.first + rows.visible; i++)
+        if (player.rows[i] == player.selected) {
+            selected = i;
+            break;
+        }
+    return (ciel_grid_t){rows, edges, TIME+1, selected};
 }
 
 int sidebar_y(int index)
@@ -61,7 +72,7 @@ static void sidebar(ciel_canvas_t *c, int side, int bottom)
     int top = BAR + 30;
     ciel_canvas_gradient(c, 0, top, side - 1, bottom - top, c->theme->panel, 0xd1ddec);
     ciel_canvas_sidebar_tabs(c, (ciel_box_t){0, BAR, side, top - BAR}, "Library", "Folders", folders);
-    ciel_canvas_fill(c, side - 1, BAR, 1, bottom - BAR, EDGE);
+    ciel_canvas_split(c, &player.split, player_split(c->surface_width, bottom + FOOT));
     int y = BAR + 38, count = folders ? player.folder_count : FOLDERS;
     for (int i = 0; i < count; i++) {
         y = sidebar_y(i);
@@ -110,6 +121,34 @@ ciel_scrollbar_t track_scrollbar(int w, int h)
                               player.scroll, visible_rows(h), player.shown};
 }
 
+static void track_cell(ciel_canvas_t *c, ciel_cell_t cell, const void *context)
+{
+    (void)context;
+    int id = player.rows[cell.row];
+    const track_t *t = &player.tracks[id];
+    const char *text;
+    char time[16] = "--:--";
+    switch (cell.column) {
+    case TITLE:
+        if (id == player.current || t->favorite || t->queued)
+            ciel_canvas_icon(c, id == player.current ? (player.paused ? "pause" :
+                             player.finished ? "stop" : "volume") : t->favorite ? "star" : "play",
+                             cell.x + 7, cell.y + 2, 16);
+        text = t->tags.title;
+        break;
+    case ARTIST: text = t->tags.artist; break;
+    case ALBUM: text = player.category == GENRES ? t->tags.genre : t->tags.album; break;
+    default:
+        if (t->tags.seconds)
+            time_text(time, t->tags.seconds);
+        text = time;
+        break;
+    }
+    int pad = cell.column == TITLE ? 31 : 9;
+    ciel_canvas_text(c, cell.x + pad, cell.y + 3, cell.width - pad - 4, *text ? text : "-",
+                     cell.selected ? c->theme->accent_text : c->theme->foreground);
+}
+
 static void table(ciel_canvas_t *c, int w, int bottom)
 {
     int side = side_width(w), right = w - 17, top = LIST_Y - 24;
@@ -117,6 +156,8 @@ static void table(ciel_canvas_t *c, int w, int bottom)
         sidebar(c, side, bottom);
     if (c->tx + c->width <= side)
         return;
+    int edges[TIME+2];
+    ciel_grid_t grid = track_grid(w, bottom + FOOT, edges);
     ciel_canvas_fill(c, side, LIST_Y, right - side, bottom - LIST_Y, WHITE);
     if (c->ty < LIST_Y) {
         ciel_canvas_gradient(c, side, BAR, w - side, top - BAR, 0xeaf0f9, PALE);
@@ -132,7 +173,7 @@ static void table(ciel_canvas_t *c, int w, int bottom)
         ciel_canvas_gradient(c, side, top, right - side, 24, 0xf4f8ff, 0xcad7ea);
         ciel_canvas_fill(c, side, LIST_Y - 1, right - side, 1, EDGE);
         for (int i = TITLE; i <= TIME; i++) {
-            int left = column(w, i), end = i == TIME ? right : column(w, i + 1);
+            int left = edges[i], end = edges[i+1];
             if (end <= left)
                 continue;
             if (left > side)
@@ -140,28 +181,7 @@ static void table(ciel_canvas_t *c, int w, int bottom)
             ciel_canvas_text(c, left + (i ? 9 : 31), LIST_Y - 20, end - left - 10, labels[i], INK);
         }
     }
-    ciel_rows_t view = {LIST_Y, ROW, player.scroll, visible_rows(bottom + FOOT), player.shown};
-    ciel_range_t range = ciel_canvas_rows(c, view);
-    for (int j = range.begin; j < range.end; j++) {
-        int y = LIST_Y + (j - view.first) * ROW;
-        int id = player.rows[j];
-        track_t *t = &player.tracks[id];
-        bool selected = id == player.selected;
-        if (selected)
-            ciel_canvas_gradient(c, side, y, right - side, ROW, 0x285cb4, 0x204a95);
-        if (id == player.current || t->favorite || t->queued)
-            ciel_canvas_icon(c, id == player.current ? (player.paused ? "pause" :
-                             player.finished ? "stop" : "volume") : t->favorite ? "star" : "play",
-                             side + 7, y + 2, 16);
-        char time[16] = "--:--";
-        if (t->tags.seconds)
-            time_text(time, t->tags.seconds);
-        const char *cells[] = {t->tags.title, t->tags.artist, player.category == GENRES ? t->tags.genre : t->tags.album, time};
-        for (int i = TITLE; i <= TIME; i++) {
-            int x = column(w, i) + (i ? 9 : 31), end = i == TIME ? right : column(w, i + 1);
-            ciel_canvas_text(c, x, y + 3, end - x - 4, *cells[i] ? cells[i] : "-", selected ? WHITE : INK);
-        }
-    }
+    ciel_canvas_grid(c, grid, track_cell, NULL);
     if (!player.shown)
         ciel_canvas_text(c, side + 15, LIST_Y + 12, right - side - 20,
                          *player.query ? "No matching tracks" : "No tracks in this view", c->theme->muted);

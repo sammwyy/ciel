@@ -51,6 +51,7 @@ static void layout(bool mini)
     player.mini = mini;
     player.mode = BROWSE;
     volume_drag = seek_drag = false;
+    player.split.dragging = false;
     ciel_widget_menus(&ui, mini ? NULL : menus, mini ? 0 : sizeof(menus) / sizeof(*menus));
     if (!mini)
         ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
@@ -359,6 +360,7 @@ static void mouse(const ciel_gui_event_t *e)
     }
     if (player.mini)
         return;
+    int edges[TIME+2];
     if (x < side) {
         if (y < BAR + 32)
             action(&ui, x < side / 2 ? LIBRARY : DIRECTORY, NULL);
@@ -386,9 +388,9 @@ static void mouse(const ciel_gui_event_t *e)
         scroll_to(ciel_scrollbar_position(track_scrollbar(w, h), y));
         ui.dirty = true;
     } else if (y < LIST_Y) {
-        int col = TITLE;
-        while (col < TIME && x >= column(w, col + 1))
-            col++;
+        int col = ciel_grid_column(track_grid(w, h, edges), x);
+        if (col < 0)
+            return;
         if (col == ALBUM && player.category == GENRES)
             col = GENRE;
         player.descending = player.sort == col && !player.descending;
@@ -397,10 +399,10 @@ static void mouse(const ciel_gui_event_t *e)
         reveal();
         ui.dirty = true;
     } else {
-        int row = player.scroll + (y - LIST_Y) / ROW;
-        if (row >= player.shown || row >= player.scroll + visible_rows(h))
+        ciel_cell_t cell;
+        if (!ciel_grid_hit(track_grid(w, h, edges), x, y, &cell))
             return;
-        player.selected = player.rows[row];
+        player.selected = player.rows[cell.row];
         ciel_load_info_t clock = {0};
         ciel_loadinfo(&clock);
         if (player.selected == last_click && clock.uptime_ms - last_time < 450) {
@@ -497,6 +499,9 @@ int main(int argc, char **argv)
                     invalidate_volume();
             } else if (!ui.dirty && !ui.partial)
                 continue;
+        } else if (!player.mini && player.mode == BROWSE && ui.menu.open < 0 && !ui.popup.count &&
+                   ciel_split_event(&player.split, player_split(ui.width, ui.height), &e)) {
+            ui.dirty = true;
         } else if (e.type == CIEL_GUI_RESIZE) {
             ui.popup.count = 0;
             ciel_gui_size_t size;

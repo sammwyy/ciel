@@ -137,7 +137,7 @@ static void header(ciel_canvas_t *c, int x, int w, const char *label, bool sorte
 static void process_cell(ciel_canvas_t *c, ciel_cell_t cell, const void *context)
 {
     const row_t *row = &((const row_t *)context)[cell.row];
-    uint32_t ink = cell.selected ? 0xffffff : 0x101620;
+    uint32_t ink = cell.selected ? c->theme->accent_text : c->theme->foreground;
     int x = cell.x, y = cell.y + 4, w = cell.width;
     char text[32];
     switch (cell.column) {

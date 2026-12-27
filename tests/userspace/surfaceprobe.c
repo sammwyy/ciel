@@ -110,9 +110,34 @@ static int file_dialog(void)
            !ciel_file_result(&d, 0, a, sizeof(a)) && !strcmp(a, "/tmp/doc.txt");
 }
 
+static int views(void)
+{
+    ciel_split_t split = {0};
+    ciel_split_layout_t l = {{10, 20, 500, 160}, 140, 100, 220, false};
+    ciel_gui_event_t e = {.type = CIEL_GUI_MOUSE, .code = CIEL_GUI_MOUSE_LEFT, .x = 148, .y = 32};
+    if (!ciel_split_event(&split, l, &e))
+        return 0;
+    e.code = 0;
+    e.mods = CIEL_GUI_MOUSE_LEFT << 8;
+    e.x = 600;
+    if (!ciel_split_event(&split, l, &e) || split.dragging || ciel_split_extent(&split, l) != 280)
+        return 0;
+    l.bounds.width = 300;
+    if (ciel_split_extent(&split, l))
+        return 0;
+    l.bounds.width = 500;
+    int edges[] = {10, 50, 50, 110};
+    ciel_grid_t grid = {{20, 16, 998, 5, 1000}, edges, 3, 999};
+    ciel_cell_t cell;
+    return ciel_split_extent(&split, l) == 280 &&
+           ciel_grid_hit(grid, 50, 36, &cell) && cell.column == 2 && cell.row == 999 &&
+           cell.selected && cell.width == 60 && !ciel_grid_hit(grid, 110, 36, &cell) &&
+           !ciel_grid_hit(grid, 10, 52, &cell);
+}
+
 static int controls(void)
 {
-    if (!input() || !file_dialog())
+    if (!views() || !input() || !file_dialog())
         return 0;
     ciel_box_t thumb = ciel_slider_thumb(10, 30, 210, 2000000000u, 4000000000u, 10);
     if (thumb.x != 110 || thumb.y != 23 || thumb.width != 10 ||

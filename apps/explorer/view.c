@@ -1,15 +1,19 @@
 #include "explorer.h"
 #include <ciel/string.h>
+#include <ciel/text.h>
 
 enum { INK = 0x101622, EDGE = 0x8fa3c0, PAPER = 0xffffff };
 
-int sidebar_width(int width)
+ciel_split_layout_t browser_split(int width, int height)
 {
-    if (width < 400)
-        return 0;
-    if (width < 630)
-        return 128;
-    return width > 800 ? 196 : width / 4;
+    int y = BAR + TOOLBAR;
+    int initial = width < 630 ? 128 : width > 800 ? 196 : width / 4;
+    return (ciel_split_layout_t){{0, y, width, height - STATUS_H - y}, initial, 128, 272, false};
+}
+
+int sidebar_width(const browser_t *b, int width)
+{
+    return ciel_split_extent(&b->split, browser_split(width, 0));
 }
 
 int address_end(int width)
@@ -22,9 +26,10 @@ ciel_box_t address_box(int width)
     return (ciel_box_t){ADDRESS_X, BAR + 7, address_end(width) - ADDRESS_X - 41, 24};
 }
 
-int column_x(int width, int column, bool simple)
+int column_x(const browser_t *b, int width, int column)
 {
-    int start = sidebar_width(width), end = width - TRACK;
+    int start = sidebar_width(b, width), end = width - TRACK;
+    bool simple = b->simple;
     int area = end - start;
     int date = !simple && area >= 450 ? 105 : 0;
     int type = !simple && area >= 310 ? (area >= 490 ? 122 : 104) : 0;
@@ -66,15 +71,16 @@ static void toolbar(ciel_canvas_t *c, browser_t *b, int w)
         ciel_canvas_fill(c, ADDRESS_X, y - 4, pw, 24, PAPER);
         ciel_canvas_frame(c, ADDRESS_X, y - 4, pw, 24, b->editing ? c->theme->accent : EDGE);
         int chars = (pw - 45) / 8;
-        int skip = (int)strlen(b->path) - chars;
-        const char *display = b->path + (skip > 0 ? skip : 0);
+        size_t bytes = strlen(b->path);
+        int skip = (int)ciel_utf8_cells(b->path, bytes) - chars;
         if (b->editing)
             ciel_canvas_input(c, address_box(w), b->path, &b->edit, true);
         else if (skip > 0 && chars > 3) {
             ciel_canvas_text(c, ADDRESS_X + 6, y, 24, "...", INK);
-            ciel_canvas_text(c, ADDRESS_X + 30, y, (chars - 3) * 8, display + 3, INK);
+            size_t start = ciel_utf8_offset(b->path, bytes, skip + 3);
+            ciel_canvas_text(c, ADDRESS_X + 30, y, (chars - 3) * 8, b->path + start, INK);
         } else
-            ciel_canvas_text(c, ADDRESS_X + 6, y, chars * 8, display, INK);
+            ciel_canvas_text(c, ADDRESS_X + 6, y, chars * 8, b->path, INK);
         ciel_canvas_icon(c, "folder", end - 39, y, 16);
         arrow(c, end - 11, y + 6, true);
     }
@@ -93,7 +99,7 @@ static void toolbar(ciel_canvas_t *c, browser_t *b, int w)
 ciel_tree_t sidebar_tree(const browser_t *b, int width, int height)
 {
     return (ciel_tree_t){b->places, b->place_count, b->place_scroll,
-                         7, LIST_Y + 8, sidebar_width(width) - 15,
+                         7, LIST_Y + 8, sidebar_width(b, width) - 15,
                          sidebar_limit(b, width, height), ROW_H, !b->tree};
 }
 
@@ -103,7 +109,7 @@ int sidebar_limit(const browser_t *b, int width, int height)
     if (b->tree || b->selected >= b->count ||
         (!b->pixels && strcmp(b->entries[b->selected].icon, "audio_file")))
         return bottom;
-    int card = sidebar_width(width) * 2 / 3 + 55;
+    int card = sidebar_width(b, width) * 2 / 3 + 55;
     if (bottom - card >= LIST_Y + 2 * ROW_H + 8)
         return bottom - card;
     return bottom;
@@ -148,11 +154,11 @@ static void preview_card(ciel_canvas_t *c, const browser_t *b, int side, int top
 
 static void sidebar(ciel_canvas_t *c, const browser_t *b, int w, int h)
 {
-    int side = sidebar_width(w), y = BAR + TOOLBAR, bottom = h - STATUS_H;
+    int side = sidebar_width(b, w), y = BAR + TOOLBAR, bottom = h - STATUS_H;
     if (!side || c->tx >= side || c->ty + c->height <= y)
         return;
     ciel_canvas_gradient(c, 0, LIST_Y, side, bottom - LIST_Y, c->theme->panel, 0xd3ddec);
-    ciel_canvas_fill(c, side - 1, y, 1, bottom - y, EDGE);
+    ciel_canvas_split(c, &b->split, browser_split(w, h));
     ciel_canvas_sidebar_tabs(c, (ciel_box_t){0, y, side, HEADER}, "Places", "Tree", b->tree);
     int limit = sidebar_limit(b, w, h);
     ciel_canvas_tree(c, sidebar_tree(b, w, h));
@@ -186,9 +192,9 @@ static void draw_row(ciel_canvas_t *c, const browser_t *b, unsigned i, int y, in
     int start = col[0], width = col[COL_END] - start;
     const entry_t *e = &b->entries[i];
     bool active = b->marked ? (b->marked & (1ull << i)) != 0 : b->selected == i;
-    uint32_t ink = active ? PAPER : INK;
+    uint32_t ink = active ? c->theme->accent_text : c->theme->foreground;
     if (active)
-        ciel_canvas_gradient(c, start + 6, y, width - 7, ROW_H, 0x3061b6, 0x204d9b);
+        ciel_canvas_selection(c, (ciel_box_t){start + 6, y, width - 7, ROW_H});
     if (c->tx < col[COL_SIZE] && c->tx + c->width > start) {
         ciel_canvas_icon(c, display_icon(e), start + 10, y + 3, 16);
         ciel_canvas_text(c, start + 32, y + 3, col[COL_SIZE] - start - 37,
@@ -266,7 +272,7 @@ void paint_browser(ciel_canvas_t *c, browser_t *b)
         toolbar(c, b, w);
     int col[COL_END + 1];
     for (int i = 0; i <= COL_END; i++)
-        col[i] = column_x(w, i, b->simple);
+        col[i] = column_x(b, w, i);
     sidebar(c, b, w, h);
     if (c->tx + c->width > col[0]) {
         ciel_canvas_fill(c, col[0], LIST_Y, w - col[0], h - LIST_Y - STATUS_H, PAPER);

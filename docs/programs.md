@@ -780,6 +780,16 @@ expanded branches. The application owns sorting, expansion and loading.
 See Task Manager for a grid and confirmation dialog, Explorer for tree
 navigation and Settings for combo boxes and radio groups.
 
+Use `ciel_grid_column` for headers and `ciel_grid_hit` for body cells.
+Their edges and absolute row indices match `ciel_canvas_grid`; repeated
+edges hide a column. `ciel_canvas_selection` uses the desktop theme.
+For resizable panes keep a zero-initialized `ciel_split_t` per divider.
+Pass mouse, blur, key and resize events to `ciel_split_event` before pane
+input. Use `ciel_split_extent` for both layout and hit tests, and draw
+`ciel_canvas_split` once at the end of the first pane. When the two
+minimum sizes cannot fit, the first pane collapses without forgetting
+its preferred size. Set `stacked` for a top/bottom split.
+
 Raw clients call `ciel_gui_surface_update` with `CIEL_FRAME_BEGIN`, send
 tiles, then `CIEL_FRAME_COMMIT`. On upload failure send `CIEL_FRAME_CANCEL`
 and retry or close. Use aligned full tiles (clipped at the right/bottom

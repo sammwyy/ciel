@@ -547,7 +547,7 @@ static int flush(void)
             browser.place_scroll = 0;
         char path[PATH_CAP] = "";
         bool audio = selected < count && !strcmp(entries[selected].icon, "audio_file");
-        if (!browser.tree && selected < count && sidebar_width(ui.width) &&
+        if (!browser.tree && selected < count && sidebar_width(&browser, ui.width) &&
             (audio || !strcmp(entries[selected].icon, "image_file")))
             join_path(entries[selected].file.name, path);
         if (strcmp(path, picture) || (!path[0] && (browser.pixels || browser.audio[0]))) {
@@ -1089,7 +1089,7 @@ static void mouse(const ciel_gui_event_t *e)
 {
     int x = e->x, y = e->y, w = ui.width, h = ui.height;
     if (e->ch) {
-        if (x < sidebar_width(w) && y >= LIST_Y && y < h - STATUS_H) {
+        if (x < sidebar_width(&browser, w) && y >= LIST_Y && y < h - STATUS_H) {
             int limit = sidebar_limit(&browser, w, h);
             if ((int32_t)e->ch > 0 && browser.place_scroll)
                 browser.place_scroll--;
@@ -1118,11 +1118,11 @@ static void mouse(const ciel_gui_event_t *e)
         }
         return;
     }
-    if (x < sidebar_width(w)) {
+    if (x < sidebar_width(&browser, w)) {
         if (!left)
             return;
         if (y < LIST_Y)
-            on_action(&ui, x < sidebar_width(w) / 2 ? ACTION_PLACES : ACTION_TREE, NULL);
+            on_action(&ui, x < sidebar_width(&browser, w) / 2 ? ACTION_PLACES : ACTION_TREE, NULL);
         else {
             int i = ciel_tree_at(sidebar_tree(&browser, w, h), x, y);
             if (i >= 0)
@@ -1140,7 +1140,7 @@ static void mouse(const ciel_gui_event_t *e)
         if (!left || !count)
             return;
         for (int i = 0; i < COL_END; i++) {
-            if (x >= column_x(w, i + 1, browser.simple))
+            if (x >= column_x(&browser, w, i + 1))
                 continue;
             char name[CIEL_NAME_MAX];
             ciel_strlcpy(name, entries[selected].file.name, sizeof(name));
@@ -1287,6 +1287,15 @@ int main(int argc, char **argv)
             mode = MODE_BROWSE;
             set_notice("Applications changed. Choose again.");
         }
+        if (mode == MODE_BROWSE && ui.menu.open < 0 && !ui.popup.count &&
+            ciel_split_event(&browser.split, browser_split(ui.width, ui.height), &event)) {
+            dragging = 0;
+            last_click = MAX_ENTRIES;
+            ui.dirty = true;
+            if (flush() < 0)
+                break;
+            continue;
+        }
         if (mode == MODE_BROWSE && ciel_widget_event(&ui, &event)) {
             if (flush() < 0)
                 break;
@@ -1325,7 +1334,7 @@ int main(int argc, char **argv)
         if (event.type == CIEL_GUI_MOUSE && dragging &&
             (event.mods >> 8 & CIEL_GUI_MOUSE_LEFT)) {
             dragging = 0;
-            int sidebar = sidebar_width(ui.width);
+            int sidebar = sidebar_width(&browser, ui.width);
             if (drag_moved && drag_source < count &&
                 event.x >= sidebar && event.x < (int)ui.width - TRACK &&
                 event.y >= LIST_Y &&
