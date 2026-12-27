@@ -29,6 +29,12 @@ static int dated_listing(void)
 /* Exercise both sides of the editor's editable size boundary. */
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "unicode")) {
+        const char sample[] = "uno uno\r\n\xc3\xb1\xc3\xbc\r\n";
+        return ciel_replace_file("/tmp/unicode.txt", -1, sample, sizeof(sample)-1) ? 1 : 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "verify-unicode"))
+        return matches(CIEL_PATH_TEMP, "unicode.txt", "double double\r\n\xc3\xbc\r\nx\r\n") ? 74 : 1;
     if (argc > 1 && !strcmp(argv[1], "picker"))
         return matches(CIEL_PATH_DOCUMENTS, "first.txt", "one two three") &&
                matches(CIEL_PATH_TEMP, "original.txt", "external\n") &&

@@ -455,10 +455,34 @@ def documents(iso, mem):
         print(f"{mem} MiB editor undo/redo, full save and large read-only file: OK")
         external_edit(vm)
         editor_dialogs(vm)
+        editor_unicode(vm)
         browse_image(vm)
     finally:
         vm.stop()
         vm.cleanup()
+
+
+def editor_unicode(vm):
+    vm.run_program("documents", args="unicode")
+    start = len(vm.serial())
+    vm.line("edit /tmp/unicode.txt")
+    assert vm.wait_for_serial("'Text Editor'", start=start)
+    vm.key("ctrl", "h")
+    vm.type("uno")
+    vm.key("tab")
+    vm.type("double")
+    vm.key("shift", "ret")
+    vm.key("esc")
+    vm.key("ctrl", "l")
+    vm.line("2")
+    for key in ("right", "backspace", "end", "ret", "x"):
+        vm.key(key)
+    vm.key("ctrl", "s")
+    time.sleep(.3)
+    vm.key("alt", "f4")
+    assert vm.wait_for_serial("ring 3 exit status 0\n", 5, start), vm.serial()[start:]
+    vm.run_program("documents", args="verify-unicode", status=74)
+    print("Editor replace all, go to line, UTF-8 deletion and CRLF round trip: OK")
 
 
 def external_edit(vm):

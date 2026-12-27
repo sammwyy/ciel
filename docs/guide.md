@@ -171,7 +171,11 @@ Text Editor starts with an unnamed document when launched without a path.
 **Ctrl+N** creates another unnamed buffer. **Ctrl+O** opens the system file
 window. **Ctrl+S** asks for a destination on the first save, then updates
 that document. An explicit `edit file.txt` already supplies a destination.
-**Ctrl+Shift+S** always opens **Save as**. **Ctrl+F** opens Find; use
+**Ctrl+Shift+S** always opens **Save as**. **Ctrl+L** jumps to a line.
+**Ctrl+H** opens Replace: Tab switches fields, Enter replaces one match,
+Shift+Enter replaces all non-overlapping matches. Each change uses the
+bounded undo history. Enter in the document follows its first LF or CRLF
+line ending. **Ctrl+F** opens Find; use
 Enter or Shift+Enter to search forward or backward, Esc to return to
 the match and Ctrl+G to repeat. Search is literal, case sensitive and wraps
 within the loaded text. Toggle line numbers in View. If another program changes
