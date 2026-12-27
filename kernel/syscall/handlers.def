@@ -42,6 +42,7 @@ SYSCALL(DUP, sys_dup)
 SYSCALL(TTY, sys_tty)
 SYSCALL(JOB, sys_job)
 SYSCALL(ENV, sys_env)
+SYSCALL(ACCOUNT, sys_account)
 SYSCALL(SESSION, sys_session)
 
 /* network */

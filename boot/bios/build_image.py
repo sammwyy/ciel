@@ -27,12 +27,15 @@ def main():
     parser.add_argument("loader", type=pathlib.Path)
     parser.add_argument("image", type=pathlib.Path)
     parser.add_argument("--data-uuid", type=uuid.UUID)
+    parser.add_argument("--installed", action="store_true", help="require an authenticated profile")
     parser.add_argument("--root", default="live")
     parser.add_argument("--boot", choices=("fast", "normal", "verbose"), default="normal")
     parser.add_argument("--timeout", type=int, choices=range(31), default=3)
     parser.add_argument("--iso", required=True)
     parser.add_argument("--tree", type=pathlib.Path)
     args = parser.parse_args()
+    if args.installed and not args.data_uuid:
+        parser.error("--installed requires --data-uuid")
 
     addresses = symbols(args.kernel)
     assert addresses["__kernel_start"] == 0x100000
@@ -62,7 +65,7 @@ def main():
         "UUID=" + uuid.UUID(args.root.removeprefix("UUID=")).hex)
     cmd = "root=" + selector
     if args.data_uuid:
-        cmd += " ciel.data=" + args.data_uuid.hex
+        cmd += (" ciel.auth=" if args.installed else " ciel.data=") + args.data_uuid.hex
     cmd += " ciel.boot=" + args.boot
     assert len(cmd) + len("ciel.mode=text ") < 128
     trampoline = sector_pad(ap_binary.read_bytes())

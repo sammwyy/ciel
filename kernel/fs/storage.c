@@ -2,6 +2,7 @@
  * views therefore live as long as the mount, not just the probe. */
 
 #include <ciel/fs/vfs.h>
+#include <ciel/core/accounts.h>
 #include <ciel/mm/heap.h>
 #include <ciel/fs/partition.h>
 #include <ciel/lib/printf.h>
@@ -24,8 +25,8 @@ static bool valid_label(char *label)
 static const filesystem_t *const drivers[] = { &iso9660_fs, &fat_fs, &ext2_fs };
 fs_result_t storage_sync_all(void)
 {
-    fs_node_t *users = fs_child(fs_root(), "users");
-    fs_result_t r = storage_sync(users ? users->vnode.mount : NULL);
+    fs_node_t *config = fs_child(fs_root(), "config");
+    fs_result_t r = storage_sync(config ? config->vnode.mount : NULL);
     fs_iter_t it = {0};
     fs_node_t *volumes = fs_child(fs_root(), "volumes");
     for (fs_node_t *d; (d = fs_next(volumes, &it)); )
@@ -61,7 +62,7 @@ fs_result_t storage_root(const char *cmd, bool tests)
     fs_node_t *volumes = fs_child(fs_root(), "volumes");
     for (fs_node_t *d; (d = fs_next(volumes, &it)); ) {
         mount_t *m = d->vnode.mount;
-        if (!m)
+        if (!m || m->private_profile)
             continue;
         if (live) {
             char marker[32];
@@ -86,9 +87,21 @@ fs_result_t storage_root(const char *cmd, bool tests)
     return r;
 }
 
-fs_result_t storage_activate(const char *cmd)
+void storage_hide_profiles(void)
 {
-    const char *hex = strstr(cmd, "ciel.data=");
+    /* Unselected account volumes must not be exposed by a Live boot. */
+    fs_node_t *volumes = fs_child(fs_root(), "volumes");
+    for (fs_node_t *d = volumes->children, *next; d; d = next) {
+        next = d->next;
+        if (d->vnode.mount && d->vnode.mount->private_profile)
+            fs_detach(d);
+    }
+}
+
+fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *))
+{
+    const char *required = strstr(cmd, "ciel.auth=");
+    const char *hex = required ? required : strstr(cmd, "ciel.data=");
     if (!hex)
         return FS_OK;
     hex += strlen("ciel.data=");
@@ -123,7 +136,14 @@ fs_result_t storage_activate(const char *cmd)
     fs_node_t *marker = fs_child(selected->root, ".ciel-data");
     char magic[12];
     if (!marker || marker->size != sizeof(magic) ||
-        !fs_read_at(marker, 0, magic, sizeof(magic)) || memcmp(magic, "CIEL-DATA-1\n", sizeof(magic)))
+        !fs_read_at(marker, 0, magic, sizeof(magic)))
+        return FS_ERR_INVAL;
+    if (!memcmp(magic, "CIEL-DATA-2\n", sizeof(magic))) {
+        fs_result_t status = account_load(selected->root, login);
+        if (status)
+            return status;
+    } else if (required || selected->private_profile ||
+               memcmp(magic, "CIEL-DATA-1\n", sizeof(magic)))
         return FS_ERR_INVAL;
     fs_result_t r = fs_project(selected);
     if (r)
@@ -195,6 +215,18 @@ fs_result_t storage_probe(block_device_t *device, bool writable, mount_t **out)
     }
     if (result)
         goto fail;
+
+    if (v->fs == &ext2_fs) {
+        fs_node_t *node;
+        fs_result_t status = fs_lookup(mount, ".ciel-auth", &node);
+        if (status == FS_ERR_NOENT)
+            status = fs_lookup(mount, ".ciel-accounts", &node);
+        if (status != FS_OK && status != FS_ERR_NOENT) {
+            result = status;
+            goto fail;
+        }
+        v->private_profile = status == FS_OK;
+    }
 
     const char *label = valid_label(v->label) ? v->label :
         valid_label(device->partition_name) ? device->partition_name : "Storage";

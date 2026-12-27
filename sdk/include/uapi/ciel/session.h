@@ -8,6 +8,16 @@
 #define CIEL_BROKEN_PIPE (-4)
 #define CIEL_CHILD_CHANGED (-5)
 
+#define CIEL_CURRENT_USER (~0u)
+#define CIEL_GROUP_ADMINS 100u
+#define CIEL_GROUP_USERS 101u
+#define CIEL_ACCOUNT_DISABLED 1u
+typedef struct {
+    unsigned uid, gid;
+    char username[32], display_name[48];
+    unsigned flags;
+} ciel_user_t;
+
 /* Simultaneous source descriptors for child's 0/1/2. -1 closes a slot.
  * group -1 inherits; 0 creates a job; positive joins a held sibling job. */
 typedef struct {

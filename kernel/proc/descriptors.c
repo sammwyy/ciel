@@ -1,4 +1,6 @@
 #include "internal.h"
+#include <ciel/core/accounts.h>
+#include <ciel/lib/printf.h>
 #include <ciel/tty/console.h>
 #include <ciel/mm/heap.h>
 
@@ -213,7 +215,19 @@ int process_file_close(int fd)
 
 bool proc_inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io, bool separate)
 {
+    p->user = parent ? parent->user : account_current();
     if (!parent || separate) {
+        char vars[256];
+        const ciel_user_t *u = p->user;
+        int length = ksnprintf(vars, sizeof(vars),
+            "USER=%s%cHOME=%s%cDISPLAY_NAME=%s%cUID=%u%cGID=%u%cGROUP=%s",
+            u->username, 0, known_path(CIEL_PATH_HOME), 0, u->display_name, 0,
+            u->uid, 0, u->gid, 0, u->gid == CIEL_GROUP_ADMINS ? "admins" : "users");
+        if (length < 0 || (unsigned)length >= sizeof(vars) ||
+            !(p->environment = kmalloc(length + 1)))
+            return false;
+        p->env_size = length + 1;
+        memcpy(p->environment, vars, p->env_size);
         p->files[0] = channel_console(!parent && console_active());
         p->files[1] = file_share(p->files[0]);
         p->files[2] = file_share(p->files[0]);

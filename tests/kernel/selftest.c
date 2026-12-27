@@ -11,6 +11,7 @@
 
 #include <arch/platform.h>
 #include <ciel/fs/vfs.h>
+#include <ciel/fs/catalog.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/heap.h>
 #include <arch/io.h>
@@ -229,8 +230,8 @@ static void test_filesystem(void)
 {
     fs_node_t *node = NULL;
 
-    check(fs_resolve(fs_root(), CIEL_DEFAULT_HOME, &node) == FS_OK,
-          CIEL_DEFAULT_HOME " exists");
+    check(fs_resolve(fs_root(), known_path(CIEL_PATH_HOME), &node) == FS_OK,
+          "Live home exists");
     check(fs_resolve(fs_root(), "/system/docs/motd.txt", &node) == FS_OK,
           "/system/docs/motd.txt exists");
     check(fs_resolve(fs_root(), "/nope", &node) == FS_ERR_NOENT,

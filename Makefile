@@ -95,7 +95,7 @@ SRCS_C := $(sort kernel/main.c resources/font8x16.c \
                   $(addprefix kernel/drivers/,$(ARCH_DRIVERS)) \
                   $(shell find kernel/arch/$(ARCH) -name '*.c'))
 ifeq ($(E1000),builtin)
-SRCS_C := $(filter-out kernel/core/module.c kernel/core/digest.c,$(SRCS_C))
+SRCS_C := $(filter-out kernel/core/module.c,$(SRCS_C))
 endif
 SRCS_S := $(sort $(shell find kernel/arch/$(ARCH) -name '*.S')) desktop/icons.S
 OBJS   := $(patsubst %.c,$(BUILD)/%.c.o,$(SRCS_C)) \
@@ -115,7 +115,7 @@ $(BUILD)/kernel/fs/vfs.c.o: CFLAGS += -I$(BUILD)/generated
 # --- host unit tests --------------------------------------------------
 HOST_CODECS := libraries/libaudio/decoders libraries/libimage/decoders
 HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) system/shell/parse.c system/shell/regex.c \
-                      kernel/proc/elf/loader.c kernel/mm/policy.c \
+                      kernel/proc/elf/loader.c kernel/mm/policy.c kernel/core/digest.c \
                       $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \
                       kernel/lib/printf.c \
                       $(wildcard tests/host/*.c))
@@ -130,6 +130,7 @@ HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
                $(addprefix -I,$(addsuffix /include,$(HOST_CODECS))) \
                -Itests/host -I$(BUILD)/generated $(HOST_SAN)
 $(BUILD)/kernel/fs/catalog.c.o: CFLAGS += -DCIEL_TARGET='"$(ARCH)"'
+$(BUILD)/kernel/core/digest.c.o: CFLAGS += -O2
 HOST_CFLAGS += -DCIEL_TARGET='"$(ARCH)"'
 
 .PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
@@ -214,12 +215,14 @@ $(BUILD)/boot.options: boot-options
 	@mkdir -p $(@D)
 	@printf '%s\n' "$(BOOT)" "$(BOOT_TIMEOUT)" > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
-.PHONY: data-iso root-iso storage-test live-memory
+.PHONY: data-iso root-iso installed-iso storage-test live-memory
 live-memory: $(TEST_ISO)
 	python3 tests/qemu/live_memory.py $(BUILD)
-data-iso root-iso: $(KERNEL) $(MEMBERS)
+data-iso root-iso installed-iso: $(KERNEL) $(MEMBERS)
 	python3 boot/bios/build_image.py $^ boot/bios/loader.asm $(BUILD)/$@.img \
-	    --iso $(BUILD)/ciel-$(subst -iso,,$@).iso $(BOOT_OPTIONS) $(if $(filter data-iso,$@),--data-uuid "$(DATA_UUID)",--root "$(ROOT)")
+	    --iso $(BUILD)/ciel-$(subst -iso,,$@).iso $(BOOT_OPTIONS) \
+	    $(if $(filter installed-iso,$@),--installed) \
+	    $(if $(filter data-iso installed-iso,$@),--data-uuid "$(DATA_UUID)",--root "$(ROOT)")
 $(ISO): $(KERNEL) $(MEMBERS)
 $(TEST_ISO): $(TEST_KERNEL) $(TEST_MEMBERS)
 $(ISO) $(TEST_ISO): boot/bios/loader.asm boot/bios/build_image.py Makefile $(BUILD)/boot.options
@@ -286,6 +289,7 @@ check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/live_test.py $(BUILD)
 	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
 	python3 tests/qemu/session_test.py $(BUILD)
+	python3 tests/qemu/accounts_test.py $(BUILD)
 	python3 tests/qemu/user_process_test.py --iso $(TEST_ISO)
 	python3 tests/qemu/process_preemption_test.py --iso $(TEST_ISO) --mem 64 --cpus 2
 	python3 tests/qemu/user_spawn_test.py --iso $(TEST_ISO) --mem 8

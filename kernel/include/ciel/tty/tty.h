@@ -2,6 +2,9 @@
 #define CIEL_TTY_H
 
 #include <ciel/types.h>
+struct fs_node;
+int tty_login(struct fs_node *auth);
+void tty_locked_recovery(void);
 
 void tty_start(const char *warning, bool allow_desktop);
 int tty_action(unsigned op, unsigned value);

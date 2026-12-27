@@ -92,6 +92,11 @@ bool process_session_authorized(void)
     return proc_current->control && proc_current->authorized;
 }
 
+const ciel_user_t *process_user(void)
+{
+    return proc_current->user;
+}
+
 int process_environment(char *block, unsigned length, bool set)
 {
     if (length > CIEL_ENV_MAX || !process_user_buffer((uintptr_t)block, length, !set))

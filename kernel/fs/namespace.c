@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/core/accounts.h>
 
 /* Shared namespace. RAM directories own their children; mounted directories
  * cache only resolved names, not the complete contents of a volume. */
@@ -83,11 +84,13 @@ fs_result_t fs_system_root(mount_t *m, bool tests)
  * underlying volume is hidden: no second path can bypass /apps policy. */
 fs_result_t fs_project(mount_t *m)
 {
-    const char *const roots[] = { "users", "config", "data", "apps" };
-    fs_node_t *old[4], *dirs[4], *home;
+    const char *const roots[] = { "users", "config", "data", "apps", "shared" };
+    fs_node_t *old[5], *dirs[5], *home;
+    const ciel_user_t *user = account_current();
+    unsigned count = account_installed() ? 5 : 4;
     if (data_root || m->refs)
         return FS_ERR_BUSY;
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; i < count; i++) {
         old[i] = fs_child(fs_root(), roots[i]);
         dirs[i] = fs_child(m->root, roots[i]);
         if (!old[i] || !dirs[i] || dirs[i]->type != FS_DIR)
@@ -96,7 +99,9 @@ fs_result_t fs_project(mount_t *m)
             if (fs_same_object(dirs[i], dirs[j]))
                 return FS_ERR_CORRUPT;
     }
-    if (fs_resolve(dirs[0], CIEL_DEFAULT_USER "/.apps", &home) || home->type != FS_DIR)
+    home = fs_child(dirs[0], user->username);
+    fs_node_t *apps = home ? fs_child(home, ".apps") : NULL;
+    if (!apps || apps->type != FS_DIR)
         return FS_ERR_INVAL;
     /* The merged applications directory needs only factory bundle names. */
     if (old[3]->vnode.mount) {
@@ -111,7 +116,18 @@ fs_result_t fs_project(mount_t *m)
     vfs_node_unlink(data_root);
     m->refs++;
     global_apps = dirs[3];
-    for (unsigned i = 0; i < 4; i++) {
+    if (account_installed()) {
+        /* Never project the physical users directory. Only this home is
+         * reachable, even by commands or loaders that bypass file_open. */
+        while (old[0]->children)
+            fs_detach(old[0]->children);
+        vfs_node_unlink(home);
+        home->mountpoint = old[0]->readonly = true;
+        vfs_node_link(old[0], home);
+        if (user->gid != CIEL_GROUP_ADMINS)
+            dirs[1]->readonly = dirs[2]->readonly = true;
+    }
+    for (unsigned i = account_installed() ? 1 : 0; i < count; i++) {
         vfs_node_unlink(dirs[i]);
         dirs[i]->mountpoint = true;
         if (dirs[i] == global_apps) {

@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/core/accounts.h>
 #include <ciel/tty/tty.h>
 
 void sys_pair(regs_t *frame)
@@ -20,6 +21,12 @@ void sys_tty(regs_t *frame)
 void sys_job(regs_t *frame)
 {
     frame->eax = process_job(frame->ebx, frame->ecx);
+}
+
+void sys_account(regs_t *frame)
+{
+    const ciel_user_t *u = frame->ebx == CIEL_CURRENT_USER ? process_user() : account_at(frame->ebx);
+    frame->eax = !u ? 0 : copy_to_user(frame->ecx, u, sizeof(*u)) ? 1 : CIEL_ERR_INVALID;
 }
 
 void sys_env(regs_t *frame)

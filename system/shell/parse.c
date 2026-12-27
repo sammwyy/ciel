@@ -7,7 +7,7 @@
  *   command  := word+ ('>' word | '>>' word | '<' word)*
  *
  * Words honour single and double quotes plus backslash escapes, and a
- * leading '~' expands to the default user's home.  Each word is copied into an arena owned by
+ * leading '~' expands to the session home. Each word is copied into an arena owned by
  * the parsed line (line->storage), so argv entries stay valid until
  * the next parse into the same line.
  */
@@ -15,7 +15,7 @@
 #include <ciel/sh.h>
 #include <ciel/string.h>
 #ifdef CIEL_HOST
-#include <ciel/fs/vfs.h>
+#include <ciel/fs/catalog.h>
 #endif
 
 #define MAX_TOKENS 256
@@ -232,6 +232,6 @@ bool sh_parse_home(const char *input, const char *home, sh_line_t *line)
 #ifdef CIEL_HOST
 bool sh_parse(const char *input, sh_line_t *line)
 {
-    return sh_parse_home(input, CIEL_DEFAULT_HOME, line);
+    return sh_parse_home(input, known_path(CIEL_PATH_HOME), line);
 }
 #endif

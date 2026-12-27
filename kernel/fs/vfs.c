@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/core/accounts.h>
 #include <ciel/kernel.h>
 #include <uapi/ciel/errors.h>
 
@@ -43,7 +44,7 @@ void fs_init(void)
     seed_dir(root, "run");
     seed_dir(root, "tmp");
     seed_dir(root, "shared");
-    fs_node_t *user = seed_dir(seed_dir(root, "users"), CIEL_DEFAULT_USER);
+    fs_node_t *user = seed_dir(seed_dir(root, "users"), account_current()->username);
     static const char *const profile[] = {
         "desktop", "documents", "downloads", "pictures", "music", "videos",
         ".apps", ".bin", ".config", ".data", ".cache"
@@ -80,6 +81,7 @@ int fs_public_error(fs_result_t err)
         [FS_ERR_UNSUPPORTED] = CIEL_ERR_UNSUPPORTED, [FS_ERR_BUSY] = CIEL_ERR_BUSY,
         [FS_ERR_CROSSDEV] = CIEL_ERR_CROSS_DEVICE, [FS_ERR_NOSPACE] = CIEL_ERR_NO_SPACE,
         [FS_ERR_REMOVED] = CIEL_ERR_DEVICE_REMOVED,
+        [FS_ERR_ACCESS] = CIEL_ERR_ACCESS,
     };
     if (err == FS_OK)
         return 0;
@@ -114,6 +116,7 @@ const char *fs_strerror(fs_result_t err)
     case FS_ERR_CROSSDEV:    return "different mounts";
     case FS_ERR_NOSPACE:     return "volume full";
     case FS_ERR_REMOVED:     return "device removed";
+    case FS_ERR_ACCESS:      return "access denied";
     default:                 return "unknown error";
     }
 }
@@ -123,5 +126,6 @@ void fs_shutdown(void)
     if (root)
         vfs_node_free_tree(root);
     vfs_release_mounts();
+    account_reset();
     root = NULL;
 }

@@ -60,8 +60,8 @@ bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]
         } else {
             switch (kind) {
             case CIEL_APP_CONFIG: base = known_path(CIEL_PATH_USER_CONFIG); break;
-            case CIEL_APP_DATA: base = CIEL_DEFAULT_HOME "/.data"; break;
-            case CIEL_APP_CACHE: base = CIEL_DEFAULT_HOME "/.cache"; break;
+            case CIEL_APP_DATA: base = known_path(CIEL_PATH_USER_DATA); break;
+            case CIEL_APP_CACHE: base = known_path(CIEL_PATH_USER_CACHE); break;
             case CIEL_APP_GLOBAL_CONFIG: base = known_path(CIEL_PATH_CONFIG); break;
             case CIEL_APP_GLOBAL_DATA: base = "/data"; break;
             default: return false;

@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/core/accounts.h>
 
 fs_node_t *fs_next(const fs_node_t *dir, fs_iter_t *it)
 {
@@ -64,6 +65,9 @@ fs_result_t fs_lookup(const fs_node_t *dir, const char *name, fs_node_t **out)
         return FS_ERR_NOTDIR;
     if (!storage_online(dir->vnode.mount))
         return FS_ERR_REMOVED;
+    if (account_installed() && dir->readonly && dir->parent == fs_root() && !strcmp(dir->name, "users") &&
+        strcmp(name, account_current()->username))
+        return FS_ERR_ACCESS;
     for (fs_node_t *c = dir->children; c; c = c->next)
         if (matches(c, name)) {
             *out = c;

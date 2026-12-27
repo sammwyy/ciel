@@ -1,6 +1,46 @@
 #include <ciel/api.h>
 #include <ciel/string.h>
 
+const char *ciel_get_user(void)
+{
+    static ciel_user_t user;
+    if (!user.username[0] && ciel_account(CIEL_CURRENT_USER, &user) != 1)
+        return NULL;
+    return user.username;
+}
+
+/* The session identity cannot change during the process lifetime. */
+static const char *personal(unsigned kind, char path[64])
+{
+    if (!*path && ciel_path(kind, NULL, path, 64))
+        return NULL;
+    return path;
+}
+
+const char *ciel_get_home(void)
+{
+    static char path[64];
+    return personal(CIEL_PATH_HOME, path);
+}
+
+const char *ciel_get_config_dir(void)
+{
+    static char path[64];
+    return personal(CIEL_PATH_USER_CONFIG, path);
+}
+
+const char *ciel_get_data_dir(void)
+{
+    static char path[64];
+    return personal(CIEL_PATH_USER_DATA, path);
+}
+
+const char *ciel_get_cache_dir(void)
+{
+    static char path[64];
+    return personal(CIEL_PATH_USER_CACHE, path);
+}
+
 /* Join onto a canonical directory. Never return a usable truncated prefix. */
 int ciel_path_join(const char *base, const char *path, char *out, unsigned capacity)
 {

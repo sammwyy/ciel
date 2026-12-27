@@ -58,6 +58,13 @@ int ciel_job(unsigned op, int group);
 int ciel_wait_poll(int pid, int *status);
 /* Packed NAME=value strings, each including its own NUL. */
 int ciel_environment(char *block, unsigned length, int set);
+/* Account records contain no verifier. 1 = returned, 0 = end, <0 = error. */
+int ciel_account(unsigned index, ciel_user_t *user);
+const char *ciel_get_user(void);
+const char *ciel_get_home(void);
+const char *ciel_get_config_dir(void);
+const char *ciel_get_data_dir(void);
+const char *ciel_get_cache_dir(void);
 int ciel_session(unsigned action, unsigned value);
 int ciel_fs_action(unsigned action, const char *path, const char *other);
 int ciel_network(unsigned action, const char *host, const char *path, char response[2048]);

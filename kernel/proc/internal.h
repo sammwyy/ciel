@@ -21,6 +21,7 @@ typedef struct {
     unsigned session, group, foreground;
     bool stopped, held, hungup, authorized;
     char *environment;
+    const ciel_user_t *user;
     unsigned env_size, network;
     net_job_result_t *reply;
     regs_t frame;

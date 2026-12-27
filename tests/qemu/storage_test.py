@@ -128,7 +128,7 @@ def check_root(work, build):
 
 def check_profile(work, build):
     disk = work / "data.img"
-    identity = subprocess.check_output(["python3", "tools/create_data.py", disk],
+    identity = subprocess.check_output(["python3", "tools/create_data.py", disk, "--live"],
                                        text=True).strip()
     image, iso = work / "data-boot.img", work / "data.iso"
     subprocess.run(["python3", "boot/bios/build_image.py", build / "ciel-test.elf",

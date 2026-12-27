@@ -8,8 +8,6 @@
 
 #define FS_NAME_MAX CIEL_NAME_MAX
 #define FS_PATH_MAX CIEL_PATH_MAX
-#define CIEL_DEFAULT_USER "sammy"
-#define CIEL_DEFAULT_HOME "/users/" CIEL_DEFAULT_USER
 
 typedef enum {
     FS_FILE = 1,
@@ -31,6 +29,7 @@ typedef enum {
     FS_ERR_ROFS,
     FS_ERR_IO, FS_ERR_CORRUPT, FS_ERR_FORMAT, FS_ERR_UNSUPPORTED,
     FS_ERR_BUSY, FS_ERR_CROSSDEV, FS_ERR_NOSPACE, FS_ERR_REMOVED,
+    FS_ERR_ACCESS,
 } fs_result_t;
 
 typedef struct fs_node fs_node_t;
@@ -107,7 +106,7 @@ typedef struct file {
     uint32_t flags, refs;
     fs_cursor_t cursor;
     fs_iter_t *directory;
-    uint32_t revision;
+    uint32_t revision, opened_revision;
 } file_t;
 
 void fs_hold(fs_node_t *node);

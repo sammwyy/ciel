@@ -18,6 +18,11 @@ int ciel_session(unsigned action, unsigned value)
 {
     return invoke(CIEL_SYS_SESSION, action, value, 0);
 }
+int ciel_account(unsigned index, ciel_user_t *user)
+{
+    return invoke(CIEL_SYS_ACCOUNT, index, (unsigned)user, 0);
+}
+
 int ciel_fs_action(unsigned action, const char *path, const char *other)
 {
     return invoke(CIEL_SYS_FS_ACTION, action, (unsigned)path, (unsigned)other);

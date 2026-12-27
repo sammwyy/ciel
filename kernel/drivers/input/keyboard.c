@@ -301,6 +301,7 @@ bool keyboard_poll(key_event_t *out)
     bool got   = false;
     if (q_tail != q_head) {
         *out   = queue[q_tail];
+        queue[q_tail] = (key_event_t){0};
         q_tail = (q_tail + 1) % QUEUE_SIZE;
         got    = true;
     }

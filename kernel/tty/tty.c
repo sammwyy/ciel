@@ -12,7 +12,7 @@
 #include <ciel/tty/tty.h>
 
 static int shell;
-static bool graphical, transition;
+static bool graphical, transition, locked;
 static volatile bool playing;
 static void (*diagnostic)(unsigned);
 
@@ -79,13 +79,21 @@ void tty_start(const char *warning, bool allow_desktop)
         console_printf("[WARN] %s\n", warning);
     const char *argv[] = { "/system/bin/shell.elf" };
     fs_node_t *file = command_resolve(fs_root(), argv[0]);
-    shell = process_spawn(file, CIEL_DEFAULT_HOME, 1, argv);
+    shell = process_spawn(file, known_path(CIEL_PATH_HOME), 1, argv);
     if (shell <= 0)
         console_write("Recovery: mem, retry, reboot, shutdown\nrecovery> ");
     klog("[tty] text console ready\n");
 }
 
-/* No mounted system image: never resolve commands from removable media. */
+void tty_locked_recovery(void)
+{
+    locked = true;
+    console_write("Profile unavailable. Recovery: mem, reboot, shutdown\nrecovery> ");
+    klog("[tty] refusing unauthenticated fallback; locked recovery\n");
+}
+
+/* This monitor cannot run commands from removable media, or start a
+ * system shell after authentication or profile selection failed. */
 static void monitor(char c)
 {
     static char line[16];
@@ -94,7 +102,7 @@ static void monitor(char c)
         line[length] = 0;
         length = 0;
         console_putc(c);
-        if (!strcmp(line, "retry")) {
+        if (!locked && !strcmp(line, "retry")) {
             tty_start(NULL, graphical);
             return;
         }
@@ -103,7 +111,7 @@ static void monitor(char c)
         else if (!strcmp(line, "mem"))
             console_printf("%u KiB free\n", (unsigned)(pmm_free_bytes() / 1024));
         else
-            console_write("mem, retry, reboot, shutdown\n");
+            console_write(locked ? "mem, reboot, shutdown\n" : "mem, retry, reboot, shutdown\n");
         console_write("recovery> ");
     } else if (c == '\b' && length) {
         length--;

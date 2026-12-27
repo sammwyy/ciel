@@ -47,7 +47,7 @@ static void prompt(void)
     bool color = ciel_tty(0, CIEL_TTY_COLOR, 0) == 1;
     if (color)
         out("\033[92m");
-    out(leaf(home));
+    out(ciel_get_user());
     out("@ciel");
     if (color)
         out("\033[0m");

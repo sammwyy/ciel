@@ -75,6 +75,7 @@ void process_maybe_preempt(regs_t *frame);
 bool process_active(void);
 bool process_user_buffer(uintptr_t address, size_t length, bool writable);
 uintptr_t process_arena(unsigned bytes);
+const ciel_user_t *process_user(void);
 int process_replace(const char *path, int expected, const void *data, unsigned size);
 int process_file_open(const char *path, uint32_t flags);
 int64_t process_file_seek(int fd, uint64_t offset);

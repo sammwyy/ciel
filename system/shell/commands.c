@@ -7,6 +7,7 @@ static bool sourcing, diagnostics;
 const char *const builtins[] = {
     "cd",      "exit",    "export",   "unset",  "alias",   "history", "source", "jobs", "fg",
     "bg",      "help",    "which",    "run",    "refresh", "kill",    "reap",   "open", "about",
+    "whoami", "users", "id",
     "sysinfo", "desktop", "shutdown", "reboot", "beep",    "doremi",  NULL};
 
 bool internal(const char *name)
@@ -72,7 +73,7 @@ void variables(void)
     int n = ciel_environment(env, sizeof(env), 0);
     used = n > 0 ? n : 0;
     if (!lookup("USER", false))
-        assign("USER", leaf(home), false);
+        assign("USER", ciel_get_user(), false);
     if (!lookup("HOSTNAME", false))
         assign("HOSTNAME", "ciel", false);
     if (!lookup("HOME", false))
@@ -229,6 +230,29 @@ static int open_document(int argc, char **argv)
 int builtin(int argc, char **argv)
 {
     char *name = argv[0], *a = argc > 1 ? argv[1] : NULL;
+    if (eq(name, "whoami") || eq(name, "users") || eq(name, "id")) {
+        if (argc != 1)
+            return error(name, "no arguments expected");
+        bool all = eq(name, "users");
+        ciel_user_t u;
+        for (unsigned i = 0; ; i++) {
+            int r = ciel_account(all ? i : CIEL_CURRENT_USER, &u);
+            if (r != 1)
+                return r < 0 ? error(name, ciel_strerror(r)) : 0;
+            out(u.username);
+            if (!eq(name, "whoami")) {
+                out("  uid="); number(u.uid);
+                out("  gid="); number(u.gid);
+                out(u.gid == CIEL_GROUP_ADMINS ? " (admins)  " : " (users)  ");
+                out(u.display_name);
+                if (u.flags & CIEL_ACCOUNT_DISABLED)
+                    out("  [disabled]");
+            }
+            out("\n");
+            if (!all)
+                return 0;
+        }
+    }
     if (eq(name, "cd")) {
         char here[CIEL_PATH_MAX];
         const char *to = !a ? home : eq(a, "-") ? previous : a;

@@ -11,26 +11,6 @@ static app_entry_t *entries;
 static size_t count;
 static uint32_t generation;
 
-const char *known_path(unsigned kind)
-{
-    static const char *const paths[] = {
-        [CIEL_PATH_HOME] = CIEL_DEFAULT_HOME,
-        [CIEL_PATH_DESKTOP] = CIEL_DEFAULT_HOME "/desktop",
-        [CIEL_PATH_DOCUMENTS] = CIEL_DEFAULT_HOME "/documents",
-        [CIEL_PATH_DOWNLOADS] = CIEL_DEFAULT_HOME "/downloads",
-        [CIEL_PATH_PICTURES] = CIEL_DEFAULT_HOME "/pictures",
-        [CIEL_PATH_MUSIC] = CIEL_DEFAULT_HOME "/music",
-        [CIEL_PATH_VIDEOS] = CIEL_DEFAULT_HOME "/videos",
-        [CIEL_PATH_TEMP] = "/tmp", [CIEL_PATH_RUN] = "/run",
-        [CIEL_PATH_SHARED] = "/shared", [CIEL_PATH_VOLUMES] = "/volumes",
-        [CIEL_PATH_USER_APPS] = CIEL_DEFAULT_HOME "/.apps",
-        [CIEL_PATH_USER_BIN] = CIEL_DEFAULT_HOME "/.bin",
-        [CIEL_PATH_USER_CONFIG] = CIEL_DEFAULT_HOME "/.config",
-        [CIEL_PATH_CONFIG] = "/config",
-    };
-    return kind < ARRAY_SIZE(paths) ? paths[kind] : NULL;
-}
-
 static void dispose(app_entry_t *app)
 {
     while (app->commands) {

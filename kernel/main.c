@@ -259,9 +259,14 @@ void kmain(uint32_t magic, uint32_t info_addr)
     if (!root_status)
         module_discover(info->driver_index_hash);
 #endif
-    fs_result_t profile = root_status ? FS_OK : storage_activate(boot_cmdline);
-    if (profile)
-        boot_note("using ramfs profile: %s", fs_strerror(profile));
+    fs_result_t profile = root_status ? FS_OK : storage_activate(boot_cmdline, tty_login);
+    storage_hide_profiles();
+    if (profile) {
+        boot_fail("profile: %s", fs_strerror(profile));
+        tty_locked_recovery();
+        kernel_loop_run(tty_step, NULL);
+        panic("locked recovery exited");
+    }
     if (!root_status && !catalog_refresh())
         boot_note("software catalog: insufficient memory");
     driver_init_phase(INIT_FALLBACK);

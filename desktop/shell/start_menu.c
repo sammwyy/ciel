@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/core/accounts.h>
 #include <ciel/lib/printf.h>
 
 #define MENU_WIDTH      160
@@ -258,7 +259,7 @@ void shell_draw_menu(void)
     gfx_hline(r.x + 1, r.y + MENU_HEADER_H - 1, r.w - 2,
               RGB(0x2e, 0x4b, 0x80));
     widget_icon(r.x + 8, r.y + 3, 32, ICON_USER);
-    gfx_text(r.x + 48, r.y + 4, CIEL_DEFAULT_USER,
+    gfx_text(r.x + 48, r.y + 4, account_current()->display_name,
              RGB(0xff, 0xff, 0xff));
     gfx_text(r.x + 48, r.y + 19, CIEL_NAME " " CIEL_VERSION,
              RGB(0xd2, 0xe2, 0xf8));
