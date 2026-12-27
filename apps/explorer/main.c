@@ -548,13 +548,17 @@ static int flush(void)
         if (browser.place_scroll >= browser.place_count)
             browser.place_scroll = 0;
         char path[PATH_CAP] = "";
+        bool audio = selected < count && !strcmp(entries[selected].icon, "audio_file");
         if (!browser.tree && selected < count && sidebar_width(ui.width) &&
-            !strcmp(entries[selected].icon, "image_file"))
+            (audio || !strcmp(entries[selected].icon, "image_file")))
             join_path(entries[selected].file.name, path);
-        if (strcmp(path, picture) || (!path[0] && browser.pixels)) {
+        if (strcmp(path, picture) || (!path[0] && (browser.pixels || browser.audio[0]))) {
             ciel_strlcpy(picture, path, sizeof(picture));
-            thumbnail(&browser, path[0] ? path : NULL,
-                      path[0] || cached ? sizeof(first_page) : 0);
+            browser.audio[0] = 0;
+            thumbnail(&browser, path[0] && !audio ? path : NULL,
+                      (path[0] && !audio) || cached ? sizeof(first_page) : 0);
+            if (audio && path[0])
+                audio_summary(&browser, path);
         }
     }
     return ciel_widget_flush(&ui);

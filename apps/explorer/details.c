@@ -61,6 +61,44 @@ static int read_image(void *context, void *dst, unsigned length)
     return ciel_read(*(int *)context, dst, length);
 }
 
+/* Selection must not start a PCM stream or load a decoder. Read at most
+ * one short header plus the start of the first frame after an ID3 tag. */
+void audio_summary(browser_t *b, const char *path)
+{
+    uint8_t p[64];
+    int fd = ciel_open(path);
+    if (fd < 0)
+        return;
+    int n = ciel_read(fd, p, sizeof(p));
+    if (n >= 10 && !memcmp(p, "ID3", 3) && !((p[6] | p[7] | p[8] | p[9]) & 0x80)) {
+        unsigned skip = 10 + ((p[6] << 21) | (p[7] << 14) | (p[8] << 7) | p[9]);
+        if (p[3] == 4 && (p[5] & 16))
+            skip += 10;
+        n = ciel_seek(fd, skip) < 0 ? -1 : ciel_read(fd, p, sizeof(p));
+    }
+    ciel_close(fd);
+    unsigned hz = 0, channels = 0;
+    if (n >= 22 && !memcmp(p, "fLaC", 4) && !(p[4] & 127)) {
+        hz = p[18] << 12 | p[19] << 4 | p[20] >> 4;
+        channels = 1 + ((p[20] >> 1) & 7);
+    } else if (n >= 28 && !memcmp(p, "RIFF", 4) && !memcmp(p + 8, "WAVEfmt ", 8)) {
+        channels = p[22] | p[23] << 8;
+        hz = p[24] | p[25] << 8 | p[26] << 16 | (unsigned)p[27] << 24;
+    } else if (n >= 44 && !memcmp(p, "OggS", 4) && !memcmp(p + 28, "\1vorbis", 7)) {
+        channels = p[39];
+        hz = p[40] | p[41] << 8 | p[42] << 16 | (unsigned)p[43] << 24;
+    } else if (n >= 4 && p[0] == 255 && (p[1] & 0xe6) == 0xe2 && (p[1] & 24) != 8) {
+        static const unsigned rates[] = {44100, 48000, 32000, 0};
+        hz = rates[(p[2] >> 2) & 3] >> ((p[1] & 16) ? (p[1] & 8 ? 0 : 1) : 2);
+        channels = p[3] >= 192 ? 1 : 2;
+    }
+    if (hz >= 8000 && hz <= 48000 && (channels == 1 || channels == 2)) {
+        ciel_u32(b->audio, hz);
+        ciel_strlcpy(b->audio + strlen(b->audio), channels == 1 ? " Hz mono" : " Hz 2ch",
+                     sizeof(b->audio) - strlen(b->audio));
+    }
+}
+
 void thumbnail(browser_t *b, const char *path, unsigned cache_bytes)
 {
     /* The page cache occupies the start of the resizable arena. Keep the

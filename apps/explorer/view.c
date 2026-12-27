@@ -139,8 +139,9 @@ static void preview_card(ciel_canvas_t *c, const browser_t *b, int side, int top
         if (size_x > 14 + (int)strlen(dim) * 8)
             ciel_canvas_text(c, size_x, bottom - 21, w, size, INK);
     } else {
-        ciel_canvas_icon(c, display_icon(e), (side - 48) / 2, top + 9 + (h - 48) / 2, 48);
-        ciel_canvas_text(c, 10, bottom - 21, w, e->type, INK);
+        ciel_canvas_icon(c, display_icon(e), (side - 48) / 2, top + 8, 48);
+        ciel_canvas_text(c, 10, bottom - 61, w, e->type, c->theme->muted);
+        ciel_canvas_text(c, 6, bottom - 21, side - 10, *b->audio ? b->audio : size, INK);
     }
     ciel_canvas_text(c, 10, bottom - 41, w, display_name(e), INK);
 }

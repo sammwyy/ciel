@@ -151,7 +151,8 @@ Ctrl+C/X/V copy, cut and paste the selection. A duplicate copy gets a new
 name before its extension; a move never overwrites. The clipboard holds up to
 2048 bytes of paths or text. In text fields, drag or use Shift+arrows to select.
 
-The Places corner shows an audio file's name and format, without playing it.
+The Places corner shows an audio file's name, format and, when recognized,
+sample rate and channels, without playing it.
 It loads supported images on demand, within the system
 decoder's 320 x 192 limit. Larger or unsupported images retain their file
 icon. **Modified** shows the recorded date or `-` if unavailable. ISO

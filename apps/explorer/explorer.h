@@ -30,6 +30,7 @@ typedef struct {
     ciel_input_edit_t edit;
     const uint32_t *pixels;
     unsigned image_w, image_h;
+    char audio[28];
 } browser_t;
 
 bool has_suffix(const char *name, const char *suffix);
@@ -45,6 +46,7 @@ static inline const char *display_icon(const entry_t *e)
 void describe_entry(entry_t *entry);
 void file_size(char out[24], uint64_t bytes);
 void thumbnail(browser_t *b, const char *path, unsigned cache_bytes);
+void audio_summary(browser_t *b, const char *path);
 int sidebar_width(int width);
 ciel_scrollbar_t list_scrollbar(const browser_t *b, int w, int h);
 int column_x(int width, int column, bool simple);
