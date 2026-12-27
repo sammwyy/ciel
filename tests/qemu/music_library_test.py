@@ -29,7 +29,59 @@ def boot(iso, disk):
 def close_player(vm):
     start = len(vm.serial())
     vm.key("alt", "f4")
-    assert vm.wait_for_serial("ring 3 exit status 0\n", 10, start), vm.serial()[start:]
+    assert vm.wait_for_serial("ring 3 exit status 0\n", 30, start), vm.serial()[start:]
+
+
+def state(disk, name):
+    return subprocess.check_output(["debugfs", "-R",
+                                    f"cat /users/sammy/.data/apps/org.ciel.media_player/{name}", disk])
+
+
+def library(work, disk, iso):
+    # The last record is distinguishable by its PCM rate. Don't put the
+    # folder under Music: without a saved index it would never be scanned.
+    wav = work / "short.wav"
+    with wave.open(str(wav), "wb") as out:
+        out.setparams((1, 2, 22050, 0, "NONE", ""))
+        out.writeframes(b"\x00\x01" * 1000)
+    commands = ["mkdir /users/sammy/records"]
+    commands += [f"write {wav} /users/sammy/records/t{i:04}.wav" for i in range(1087)]
+    commands.append(f"write {work / 'long.wav'} /users/sammy/records/t1087.wav")
+    subprocess.run(["debugfs", "-w", "-f", "-", disk], input="\n".join(commands) + "\n",
+                   text=True, stdout=subprocess.DEVNULL, check=True)
+    with boot(iso, disk) as vm:
+        vm.start_jobs("play records", "opened stereo PCM at 22050 Hz")
+        vm.key("spc")
+        vm.key("ctrl", "s")  # queue the save while discovery is running
+        close_player(vm)
+        vm.line("shutdown")
+        assert vm.proc.wait(timeout=10) == 0
+    data = state(disk, "library.idx")
+    magic, stride, folders, tracks = struct.unpack_from("<8sIII", data)
+    assert magic == b"CielLib\0" and folders == 1 and tracks == 1088, (folders, tracks)
+    assert data[20:532].split(b"\0")[0] == b"/users/sammy/records"
+    assert len(data) == 532 + stride * tracks > 256 * 1024
+    names = [data[i:i+64].split(b"\0")[0] for i in range(532, len(data), stride)]
+    assert sorted(names) == [f"t{i:04}.wav".encode() for i in range(1088)]
+    with boot(iso, disk) as vm:
+        vm.start_jobs("play", "opened stereo PCM at 22050 Hz")
+        time.sleep(6)
+        start = len(vm.serial())
+        vm.key("end")
+        vm.key("ret")
+        assert vm.wait_for_serial("opened stereo PCM at 16000 Hz", 5, start), vm.serial()[start:]
+        vm.key("spc")
+        vm.key("home")
+        vm.key("delete")
+        vm.key("ctrl", "s")
+        close_player(vm)
+        vm.line("shutdown")
+        assert vm.proc.wait(timeout=10) == 0
+    updated = state(disk, "library.idx")
+    assert len(updated) == len(data) - stride and b"t0000.wav" not in updated
+    assert b"t1087.wav" in state(disk, "playback")
+    subprocess.run(["e2fsck", "-fn", disk], check=True)
+    print("8 MiB: save, reboot, play track 1088 and remove a row from the disk index: OK")
 
 
 def run(work, build):
@@ -55,14 +107,14 @@ def run(work, build):
             close_player(vm)
             vm.line("shutdown")
             assert vm.proc.wait(timeout=10) == 0
-        data = subprocess.check_output(["debugfs", "-R",
-                                        "cat /users/sammy/.data/apps/org.ciel.media_player/playback", disk])
+        data = state(disk, "playback")
         magic, rate, total, frame, paused, path = struct.unpack("<8s4I512s", data)
         assert magic == b"CielPos1" and rate == 16000 and total == 320000 and paused == 1
         assert path.split(b"\0")[0] == b"/users/sammy/long.wav" and 80000 <= frame < 160000
         assert previous is None or frame == previous, (frame, previous)
         previous = frame
     print("8 MiB: track, paused state and exact PCM frame restored after reboot: OK")
+    library(work, disk, iso)
 
 
 if __name__ == "__main__":

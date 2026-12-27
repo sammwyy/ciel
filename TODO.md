@@ -150,9 +150,11 @@ in ring 0 and its migration requires runtime changes.
 - [x] Load local M3U, M3U8 and PLS playlists, persist favorites and scan folders in batches.
 - [x] Share three-band PCM equalization and ReplayGain track tag handling.
 - [x] Select ReplayGain track or album gain and cap it using tagged peaks.
-- [ ] Add library restoration and Internet radio.
+- [x] Restore the music library, folders, paused state and PCM position.
+- [x] Page music metadata through a bounded cache and persist the index on disk.
+- [ ] Add Internet radio.
 - [ ] Add Opus, AAC/M4A, MIDI and tracker module providers.
-- [ ] Improve first seeks in unindexed VBR tracks, on-disk indexing and video thumbnails.
+- [ ] Improve first seeks in unindexed VBR tracks and video thumbnails.
 - [ ] Add heap canaries / redzones and a `heap_check()` callable from the
       self-test and from the panic path (`kernel/mm/heap.c`).
 - [ ] Add stack guard words to thread stacks and check them on context switch

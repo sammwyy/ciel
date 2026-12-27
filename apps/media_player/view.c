@@ -100,7 +100,7 @@ static void sidebar(ciel_canvas_t *c, int side, int bottom)
         }
         return;
     }
-    track_t *t = &player.tracks[player.current];
+    const ciel_track_record_t *t = &player.playing;
     ciel_canvas_fill(c, 8, bottom - size - 58, side - 16, 1, EDGE);
     cover(c, (side - size) / 2, bottom - size - 47, size);
     ciel_canvas_text(c, 11, bottom - 41, side - 20, *t->tags.album ? t->tags.album : t->tags.title, INK);
@@ -125,14 +125,15 @@ static void track_cell(ciel_canvas_t *c, ciel_cell_t cell, const void *context)
 {
     (void)context;
     int id = player.rows[cell.row];
-    const track_t *t = &player.tracks[id];
+    const track_t *ref = &player.tracks[id];
+    const ciel_track_record_t *t = id == player.current ? &player.playing : track_record(id);
     const char *text;
     char time[16] = "--:--";
     switch (cell.column) {
     case TITLE:
-        if (id == player.current || t->favorite || t->queued)
+        if (id == player.current || ref->favorite || ref->queued)
             ciel_canvas_icon(c, id == player.current ? (player.paused ? "pause" :
-                             player.finished ? "stop" : "volume") : t->favorite ? "star" : "play",
+                             player.finished ? "stop" : "volume") : ref->favorite ? "star" : "play",
                              cell.x + 7, cell.y + 2, 16);
         text = t->tags.title;
         break;
@@ -230,7 +231,7 @@ void invalidate_position(ciel_widget_view_t *v, unsigned previous)
 
 static void controls(ciel_canvas_t *c, int w, int h)
 {
-    const track_t *t = player.current < 0 ? NULL : &player.tracks[player.current];
+    const ciel_track_record_t *t = player.current < 0 ? NULL : &player.playing;
     const char *title = player.notice ? player.notice : player.error ? player.error :
                         t ? t->tags.title : "No track";
     char elapsed[16], duration[16] = "--:--", info[128] = "";
@@ -320,7 +321,7 @@ static void controls(ciel_canvas_t *c, int w, int h)
 
 static void details(ciel_canvas_t *c, int w, int h)
 {
-    const track_t *t = &player.tracks[player.current];
+    const ciel_track_record_t *t = &player.playing;
     const ciel_audio_tags_t *tags = &t->tags;
     int width = w > 538 ? 514 : w - 16, height = 204;
     int x = (w-width)/2, y = BAR + (h-BAR-height)/2;

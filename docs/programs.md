@@ -1019,6 +1019,15 @@ Return zero to accept a picture; a front cover can supersede another type.
 No linked images are fetched. Encrypted, compressed and unsynchronized ID3
 frames are not supported. Indexing reads up to 512 entries per list.
 
+For larger catalogs, zero a `ciel_track_index_t` and call
+`ciel_track_append(index, &record, scratch_path)` with a private, unused
+path in `CIEL_APP_CACHE`. It returns an immutable record ID or a negative
+error. Up to 64 records need no file. Beyond that the index uses a
+temporary file discarded on close, retaining a fixed-size cache. Copy
+the result of `ciel_track_get(index, id)` before the next operation; NULL
+means unavailable. `ciel_track_close` releases the file and resets the
+cache. Save a persistent snapshot separately with `ciel_publish_file`.
+
 `ciel_audio_metadata_gain` adds an optional final `int *` for
 `REPLAYGAIN_TRACK_GAIN` (Vorbis comments or ID3 TXXX). The result is in
 hundredths of a dB, zero if absent. For both track and album values,

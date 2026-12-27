@@ -4,20 +4,18 @@
 #include <ciel/file_dialog.h>
 #include <ciel/media.h>
 
-enum { MAX_TRACKS = 512, MAX_FOLDERS = 12, BAR = CIEL_MENU_HEIGHT,
+enum { MAX_TRACKS = 4096, MAX_FOLDERS = 12, BAR = CIEL_MENU_HEIGHT,
        LIST_Y = BAR + 60, ROW = 21, FOOT = 60, MINI_W = 412, MINI_H = 142, SEEK_KNOB = 18 };
 enum { ALL, ARTISTS, ALBUMS, GENRES, QUEUE, FAVORITES, FOLDERS };
 enum { TITLE, ARTIST, ALBUM, TIME, GENRE };
 enum { PREVIOUS = 1, PLAY, STOP, NEXT, SHUFFLE, REPEAT, EQ, MUTE, SWITCH,
        ADD, REMOVE, SEARCH, FAVORITE, ENQUEUE, LIBRARY, DIRECTORY, HELP, QUIT, RESTART, INFO,
-       BASS, MID, TREBLE, REPLAYGAIN };
+       BASS, MID, TREBLE, REPLAYGAIN, SAVE_LIBRARY };
 enum { BROWSE, FIND, SHORTCUTS, DETAILS };
 
 typedef struct {
-    char name[CIEL_NAME_MAX];
-    ciel_audio_tags_t tags;
-    int folder;
-    unsigned queued;
+    uint16_t record, hash, queued;
+    uint8_t folder;
     bool favorite;
 } track_t;
 
@@ -25,7 +23,8 @@ typedef struct {
     track_t *tracks;
     char folders[MAX_FOLDERS][CIEL_PATH_MAX];
     int count, folder_count, current, selected, scroll;
-    uint16_t rows[MAX_TRACKS];
+    uint16_t *rows;
+    ciel_track_record_t playing;
     int shown, category, folder, sort;
     bool descending, mini, shuffle, repeat, paused, finished;
     unsigned replaygain;
@@ -50,6 +49,11 @@ void scan_folder(int folder);
 bool scan_pending(void);
 bool scan_next(void);
 void restore_favorites(void);
+const ciel_track_record_t *track_record(int index);
+void extend_rows(int from);
+void open_library(bool restore);
+bool save_library(void);
+void close_library(void);
 bool toggle_favorite(track_t *track);
 int add_selection(const char *path, bool direct, unsigned *queue);
 void load_cover(int folder, int fd);

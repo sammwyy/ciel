@@ -2,10 +2,20 @@
 #include <ciel/media.h>
 #include <ciel/string.h>
 
-/* The page-backed arena holds a growing track prefix and only the current
- * cover. Never reserve a full library, or full-resolution artwork, at boot. */
+/* Arena layout: bounded tag cache, compact references, row order, cover. */
+static ciel_track_index_t *index;
+static char scratch[CIEL_PATH_MAX];
 static unsigned slots;
 static int scanning = -1, scanning_folder;
+static int saved = -1;
+static char library[CIEL_PATH_MAX];
+static unsigned remaining, saved_folders;
+static bool incomplete;
+
+static unsigned base_size(unsigned count)
+{
+    return sizeof(*index) + count * (sizeof(track_t) + sizeof(*player.rows));
+}
 
 static bool reserve_track(void)
 {
@@ -15,16 +25,171 @@ static bool reserve_track(void)
         return false;
     unsigned next = slots + 16;
     unsigned bytes = player.cover ? player.image_w * player.image_h * 4 : 0;
-    track_t *tracks = ciel_resize_arena(next * sizeof(track_t) + bytes);
-    if (!tracks)
+    ciel_track_index_t *arena = ciel_resize_arena(base_size(next) + bytes);
+    if (!arena)
         return false;
+    index = arena;
+    track_t *tracks = (track_t *)(index + 1);
     if (bytes) {
-        memmove(tracks + next, player.cover, bytes);
-        player.cover = (uint32_t *)(tracks + next);
+        void *cover = (char *)arena + base_size(next);
+        memmove(cover, player.cover, bytes);
+        player.cover = cover;
     }
+    if (player.shown)
+        memmove(tracks + next, player.rows, player.shown * sizeof(*player.rows));
+    player.rows = (uint16_t *)(tracks + next);
     player.tracks = tracks;
     slots = next;
     return true;
+}
+
+const ciel_track_record_t *track_record(int i)
+{
+    static const ciel_track_record_t missing = {.tags.title = "Index unavailable"};
+    const ciel_track_record_t *r = ciel_track_get(index, player.tracks[i].record);
+    if (r && r->folder == player.tracks[i].folder)
+        return r;
+    player.notice = "Index unavailable";
+    return &missing;
+}
+
+static uint16_t name_hash(const char *name)
+{
+    unsigned hash = 5381;
+    while (*name)
+        hash = hash * 33 + (unsigned char)*name++;
+    return hash;
+}
+
+static int lookup(int folder, const char *name)
+{
+    uint16_t hash = name_hash(name);
+    for (int i = 0; i < player.count; i++)
+        if (player.tracks[i].folder == folder && player.tracks[i].hash == hash &&
+            !strcmp(track_record(i)->name, name))
+            return i;
+    return -1;
+}
+
+static int append(const ciel_track_record_t *r)
+{
+    if (!reserve_track() || index->count > UINT16_MAX) {
+        incomplete = true;
+        player.notice = "Library full";
+        return -1;
+    }
+    int id = ciel_track_append(index, r, scratch);
+    if (id < 0) {
+        incomplete = true;
+        player.notice = "Cannot grow music index";
+        return -1;
+    }
+    player.tracks[player.count] = (track_t){.record = id, .folder = r->folder, .hash = name_hash(r->name)};
+    return player.count++;
+}
+
+typedef struct {
+    char magic[8];
+    unsigned record_size, folders, tracks;
+} header_t;
+
+static void restore_batch(void)
+{
+    for (int n = 0; n < 16 && remaining; n++) {
+        ciel_track_record_t r;
+        if (ciel_read(saved, &r, sizeof(r)) != sizeof(r) || !ciel_track_valid(&r) ||
+            r.folder >= saved_folders || ciel_file_current(library, saved) != 1 ||
+            (lookup(r.folder, r.name) < 0 && append(&r) < 0)) {
+            incomplete = true;
+            remaining = 0;
+            player.notice = "Incomplete index";
+            break;
+        }
+        remaining--;
+    }
+}
+
+static bool private_path(unsigned kind, const char *prefix, char *out)
+{
+    char name[48];
+    unsigned n = ciel_strlcpy(name, prefix, sizeof(name));
+    ciel_u32(name + n, ciel_getpid());
+    return !ciel_path(kind, name, out, CIEL_PATH_MAX);
+}
+
+void open_library(bool restore)
+{
+    private_path(CIEL_APP_CACHE, "tracks-", scratch);
+    if (ciel_path(CIEL_APP_DATA, "library.idx", library, sizeof(library)))
+        return;
+    saved = ciel_open(library);
+    if (saved == CIEL_ERR_NOT_FOUND)
+        saved = -1;
+    if (!restore || saved < 0)
+        return;
+    header_t h;
+    uint64_t bytes;
+    if (ciel_file_size(saved, &bytes) || ciel_read(saved, &h, sizeof(h)) != sizeof(h) ||
+        memcmp(h.magic, "CielLib", 8) || h.record_size != sizeof(ciel_track_record_t) ||
+        h.folders > MAX_FOLDERS || h.tracks > MAX_TRACKS ||
+        bytes != sizeof(h) + h.folders * CIEL_PATH_MAX + h.tracks * h.record_size)
+        goto invalid;
+    for (unsigned i = 0; i < h.folders; i++) {
+        char *dir = player.folders[i], normalized[CIEL_PATH_MAX];
+        if (ciel_read(saved, dir, CIEL_PATH_MAX) != CIEL_PATH_MAX || dir[0] != '/' ||
+            dir[CIEL_PATH_MAX-1] || ciel_path_join("/", dir, normalized, sizeof(normalized)) ||
+            strcmp(dir, normalized))
+            goto invalid;
+        for (unsigned j = 0; j < i; j++)
+            if (!strcmp(dir, player.folders[j]))
+                goto invalid;
+    }
+    saved_folders = player.folder_count = h.folders;
+    remaining = h.tracks;
+    restore_batch();
+    return;
+invalid:
+    memset(player.folders, 0, sizeof(player.folders));
+    incomplete = true;
+    player.notice = "Invalid index";
+}
+
+bool save_library(void)
+{
+    char temp[CIEL_PATH_MAX];
+    if (scan_pending() || incomplete || saved < -1 || !*library ||
+        ciel_file_current(library, saved) != 1 ||
+        !private_path(CIEL_APP_DATA, ".library-", temp))
+        return false;
+    int out = ciel_open_flags(temp, CIEL_O_WRONLY | CIEL_O_STAGED);
+    if (out < 0)
+        return false;
+    header_t h = {"CielLib", sizeof(ciel_track_record_t), player.folder_count, player.count};
+    if (ciel_write(out, &h, sizeof(h)) != sizeof(h))
+        goto failed;
+    for (int i = 0; i < player.folder_count; i++)
+        if (ciel_write(out, player.folders[i], CIEL_PATH_MAX) != CIEL_PATH_MAX)
+            goto failed;
+    for (int i = 0; i < player.count; i++) {
+        const ciel_track_record_t *r = track_record(i);
+        if (!*r->name || ciel_write(out, r, sizeof(*r)) != sizeof(*r))
+            goto failed;
+    }
+    if (ciel_publish_file(library, saved, out))
+        goto failed;
+    if (saved < 0)
+        saved = ciel_open(library);
+    return saved >= 0 && !ciel_sync();
+failed:
+    ciel_close(out);
+    return false;
+}
+
+void close_library(void)
+{
+    if (saved >= 0)
+        ciel_close(saved);
+    ciel_track_close(index);
 }
 
 const char *filename(const char *path)
@@ -65,26 +230,25 @@ static int add_file(int folder, const char *name, bool direct)
                 starts(name + len - 4, ".ogg") || starts(name + len - 4, ".mp3")));
     if (!direct && !known)
         return -1;
-    for (int i = 0; i < player.count; i++)
-        if (player.tracks[i].folder == folder && !strcmp(player.tracks[i].name, name))
-            return i;
+    int existing = lookup(folder, name);
+    if (existing >= 0)
+        return existing;
     char path[CIEL_PATH_MAX];
-    if (ciel_path_join(player.folders[folder], name, path, sizeof(path)) || !reserve_track())
+    if (ciel_path_join(player.folders[folder], name, path, sizeof(path)))
         return -1;
-    track_t *t = &player.tracks[player.count];
-    *t = (track_t){.folder = folder};
-    ciel_strlcpy(t->name, name, sizeof(t->name));
+    ciel_track_record_t t = {.folder = folder};
+    ciel_strlcpy(t.name, name, sizeof(t.name));
     int fd = ciel_open(path);
     if (fd >= 0) {
-        ciel_audio_metadata(fd, &t->tags, NULL, NULL);
+        ciel_audio_metadata(fd, &t.tags, NULL, NULL);
         ciel_close(fd);
     }
-    if (!*t->tags.title) {
-        ciel_strlcpy(t->tags.title, name, sizeof(t->tags.title));
-        if (known && len < sizeof(t->tags.title))
-            t->tags.title[len - (flac ? 5 : 4)] = 0;
+    if (!*t.tags.title) {
+        ciel_strlcpy(t.tags.title, name, sizeof(t.tags.title));
+        if (known && len < sizeof(t.tags.title))
+            t.tags.title[len - (flac ? 5 : 4)] = 0;
     }
-    return player.count++;
+    return append(&t);
 }
 
 void scan_folder(int folder)
@@ -97,15 +261,24 @@ void scan_folder(int folder)
 
 bool scan_pending(void)
 {
-    return scanning >= 0;
+    return scanning >= 0 || remaining;
 }
 
 bool scan_next(void)
 {
     int before = player.count;
+    if (remaining) {
+        restore_batch();
+        return player.count != before;
+    }
     ciel_dirent_t e;
-    for (unsigned i = 0; i < 4 && scanning >= 0; i++) {
-        if (player.count == MAX_TRACKS || ciel_readdir(scanning, &e) != 1) {
+    for (unsigned i = 0; i < 8 && scanning >= 0; i++) {
+        int found = ciel_readdir(scanning, &e);
+        if (found != 1 || player.count == MAX_TRACKS) {
+            if (found != 0) {
+                incomplete = true;
+                player.notice = found < 0 ? "Scan failed" : "Library full";
+            }
             ciel_close(scanning);
             scanning = -1;
             break;
@@ -136,10 +309,13 @@ int add_path(const char *path, bool direct)
     if (e.type == CIEL_DIRENT_FILE)
         return add_file(folder, name, direct);
     scan_folder(folder);
-    while (scan_pending() && !scan_next()) {
+    while (scanning >= 0) {
         for (int i = 0; i < player.count; i++)
             if (player.tracks[i].folder == folder)
                 return i;
+        if (remaining)
+            return -1;
+        scan_next();
     }
     for (int i = 0; i < player.count; i++)
         if (player.tracks[i].folder == folder)
@@ -206,8 +382,9 @@ void restore_favorites(void)
 bool toggle_favorite(track_t *track)
 {
     char path[CIEL_PATH_MAX], name[CIEL_PATH_MAX];
-    if (ciel_path(CIEL_APP_DATA, "favorites.m3u8", path, sizeof(path)) ||
-        ciel_path_join(player.folders[track->folder], track->name, name, sizeof(name)) ||
+    const char *leaf = track_record(track - player.tracks)->name;
+    if (!*leaf || ciel_path(CIEL_APP_DATA, "favorites.m3u8", path, sizeof(path)) ||
+        ciel_path_join(player.folders[track->folder], leaf, name, sizeof(name)) ||
         strchr(name, '\n') || strchr(name, '\r'))
         return false;
     int fd = ciel_open(path);
@@ -265,11 +442,12 @@ done:
     return ok;
 }
 
-static int compare(const track_t *a, const track_t *b)
+static int compare(int id, int target, const ciel_track_record_t *b)
 {
     int cmp = 0;
     if (player.category == QUEUE)
-        return a->queued > b->queued ? 1 : -1;
+        return player.tracks[id].queued > player.tracks[target].queued ? 1 : -1;
+    const ciel_track_record_t *a = track_record(id);
     switch (player.sort) {
     case ARTIST: cmp = strcmp(a->tags.artist, b->tags.artist); break;
     case ALBUM: cmp = strcmp(a->tags.album, b->tags.album); break;
@@ -281,29 +459,43 @@ static int compare(const track_t *a, const track_t *b)
     return player.descending ? -cmp : cmp;
 }
 
-void rebuild(void)
+void extend_rows(int from)
 {
-    bool found = false;
-    player.shown = 0;
-    for (int i = 0; i < player.count; i++) {
+    bool found = from && player.selected >= 0;
+    for (int i = from; i < player.count; i++) {
         track_t *t = &player.tracks[i];
         if ((player.category == QUEUE && !t->queued) ||
             (player.category == FAVORITES && !t->favorite) ||
             (player.category == FOLDERS && t->folder != player.folder))
             continue;
-        if (*player.query && !contains(t->tags.title) && !contains(t->tags.artist) &&
-            !contains(t->tags.album) && !contains(t->tags.genre) && !contains(t->name))
+        /* Binary search can evict this cache slot, so retain the key. */
+        ciel_track_record_t key = *track_record(i);
+        if (*player.query && !contains(key.tags.title) && !contains(key.tags.artist) &&
+            !contains(key.tags.album) && !contains(key.tags.genre) && !contains(key.name))
             continue;
-        int j = player.shown++;
-        while (j && compare(&player.tracks[player.rows[j - 1]], t) > 0) {
-            player.rows[j] = player.rows[j - 1];
-            j--;
+        int j = 0, end = player.shown;
+        if (end && compare(player.rows[end - 1], i, &key) <= 0)
+            j = end;
+        while (j < end) {
+            int mid = (j + end) / 2;
+            if (compare(player.rows[mid], i, &key) > 0)
+                end = mid;
+            else
+                j = mid + 1;
         }
+        memmove(player.rows + j + 1, player.rows + j, (player.shown - j) * sizeof(*player.rows));
+        player.shown++;
         player.rows[j] = i;
         found |= player.selected == i;
     }
     if (!found)
         player.selected = player.shown ? player.rows[0] : -1;
+}
+
+void rebuild(void)
+{
+    player.shown = 0;
+    extend_rows(0);
     player.scroll = 0;
 }
 
@@ -335,12 +527,12 @@ void remove_track(void)
 
 static int decode_cover(void *ctx, media_read_fn read, void *source)
 {
-    unsigned base = slots * sizeof(track_t);
+    unsigned base = base_size(slots);
     unsigned max = CIEL_GUI_IMAGE_WIDTH * CIEL_GUI_IMAGE_HEIGHT;
     if (max > (CIEL_ARENA_MAX - base) / 4)
         max = (CIEL_ARENA_MAX - base) / 4;
-    track_t *arena = ciel_resize_arena(base + max * 4);
-    uint32_t *pixels = arena ? (uint32_t *)(arena + slots) : NULL;
+    char *arena = ciel_resize_arena(base + max * 4);
+    uint32_t *pixels = arena ? (uint32_t *)(arena + base) : NULL;
     int result = -1;
     if (pixels && read)
         result = ciel_image_thumbnail(read, source, pixels, max, &player.image_w, &player.image_h);
@@ -360,7 +552,7 @@ void load_cover(int folder, int track)
 {
     ciel_audio_tags_t tags;
     if (player.cover)
-        ciel_resize_arena(slots * sizeof(track_t));
+        ciel_resize_arena(base_size(slots));
     player.cover = NULL;
     player.levels = (ciel_replaygain_t){0};
     if (track >= 0)

@@ -4,11 +4,14 @@
 static ciel_widget_view_t ui;
 player_t player;
 static bool running = true, seek_drag, volume_drag;
+static bool save_pending, library_changed;
 static int last_click = -1;
 static unsigned last_time, queue_position;
 
 #define ITEM(label, action) {label, action, false, false}
-static ciel_menu_item_t file_menu[] = {ITEM("Add file or folder...", ADD), ITEM("Close", QUIT)};
+static ciel_menu_item_t file_menu[] = {
+    ITEM("Add file or folder...", ADD), ITEM("Save library  Ctrl+S", SAVE_LIBRARY), ITEM("Close", QUIT)
+};
 static ciel_menu_item_t edit_menu[] = {
     ITEM("Search", SEARCH), ITEM("Add to favorites", FAVORITE),
     ITEM("Add to queue", ENQUEUE), ITEM("Remove from view", REMOVE)
@@ -201,7 +204,21 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
             t->queued = t->queued ? 0 : ++queue_position;
         rebuild();
         break;
-    case REMOVE: remove_track(); break;
+    case REMOVE:
+        if (t && player.category != QUEUE && player.category != FAVORITES)
+            library_changed = true;
+        remove_track();
+        break;
+    case SAVE_LIBRARY:
+        save_pending = scan_pending();
+        if (save_pending)
+            player.notice = "Save queued";
+        else if (save_library()) {
+            library_changed = false;
+            player.notice = "Saved";
+        } else
+            player.notice = "Save failed";
+        break;
     case HELP: player.mode = SHORTCUTS; break;
     case INFO:
         if (player.current >= 0) {
@@ -243,6 +260,7 @@ static void pick(void)
         player.notice = "No supported tracks found or library full";
     else {
         const char *notice = player.notice;
+        library_changed = true;
         start_track(first);
         player.notice = notice;
         category(ALL);
@@ -261,6 +279,8 @@ static void key(const ciel_gui_event_t *e)
         ui.dirty = true;
     } else if ((e->mods & CIEL_MOD_CTRL) && ch == 'm')
         action(&ui, SWITCH, NULL);
+    else if ((e->mods & CIEL_MOD_CTRL) && ch == 's')
+        action(&ui, SAVE_LIBRARY, NULL);
     else if ((e->mods & CIEL_MOD_CTRL) && ch == 'i')
         action(&ui, INFO, NULL);
     else if (player.mode == FIND) {
@@ -458,18 +478,20 @@ int main(int argc, char **argv)
     ui.on_action = action;
     ui.on_paint = paint;
     layout(mini);
+    open_library(argc == 1);
+    bool restored = player.count > 0;
     int first = resume_track(argc == 1);
     if (first < 0) {
-        first = add_selection(path, true, &queue_position);
+        first = restored ? 0 : add_selection(path, true, &queue_position);
         if (first >= 0)
             start_track(first);
     }
     if (argc == 1) {
         restore_favorites();
-        if (!ciel_path(CIEL_PATH_MUSIC, NULL, path, sizeof(path)))
+        if (!restored && !ciel_path(CIEL_PATH_MUSIC, NULL, path, sizeof(path)))
             add_path(path, false);
     }
-    if (first < 0)
+    if (first < 0 && !player.notice)
         player.notice = "No audio found";
     send_samples();
     if (mini && first >= 0 && !queue_position)
@@ -502,12 +524,16 @@ int main(int argc, char **argv)
             int current = player.current;
             unsigned total = player.total_frames;
             send_samples();
-            if (scan_pending() && scan_next()) {
-                int previous = player.scroll;
-                rebuild();
-                scroll_to(previous);
-                ui.dirty = true;
+            int before = player.count;
+            if (scan_pending()) {
+                if (scan_next()) {
+                    extend_rows(before);
+                    ui.dirty = true;
+                } else if (!scan_pending())
+                    ui.dirty = true;
             }
+            if (save_pending && !scan_pending())
+                action(&ui, SAVE_LIBRARY, NULL);
             if (current != player.current || error != player.error ||
                 total != player.total_frames) {
                 ui.dirty = true;
@@ -566,6 +592,12 @@ int main(int argc, char **argv)
     }
     remember_track();
     close_track();
+    bool save = save_pending || (argc == 1 && library_changed);
+    if (save)
+        while (scan_pending())
+            scan_next();
+    bool ok = !save || save_library();
+    close_library();
     ciel_widget_close(&ui);
-    return 0;
+    return ok ? 0 : 1;
 }

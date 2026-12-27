@@ -238,8 +238,15 @@ native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
   deletes the underlying track.
 - Open M3U, M3U8 and PLS files with local paths in file order. The player
   queues additional distinct tracks and ignores URLs and nested playlists.
-- The library grows in batches of 16 up to 512 tracks across 12 folders,
-  subject to available memory. Folder scanning continues during playback without descending
+- **Ctrl+S** or **File > Save library** saves the current track list,
+  folders and tags. A save requested during a scan waits for it to finish.
+  `play` without arguments restores that index; adding or removing tracks
+  in this mode also saves the library on exit. Opening an explicit path
+  starts a separate list: only Ctrl+S replaces the saved library.
+- The library holds up to 4096 tracks across 12 folders. Only 64 metadata
+  records stay in the cache; the rest need writable profile space. A
+  diskless profile uses RAM for its files. To refresh a saved snapshot,
+  reopen the folder and save it again. Scanning continues during playback without descending
   into subfolders. **Ctrl+I**, Tools > Track info or a click on the mini
   cover shows the current title, artist, album, genre, date, track, length,
   sample rate and artwork. Multiple file picks queue in selection order.

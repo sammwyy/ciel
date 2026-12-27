@@ -60,7 +60,7 @@ void remember_track(void)
 {
     if (player.current < 0 || !player.rate || player.error || !*resume_path || resume_fd < -1)
         return;
-    track_t *t = &player.tracks[player.current];
+    const ciel_track_record_t *t = &player.playing;
     bookmark_t b = {.rate = player.rate, .total = player.total_frames,
                     .frame = player.finished ? 0 : player.played_frames, .paused = player.paused};
     memcpy(b.magic, "CielPos1", sizeof(b.magic));
@@ -82,10 +82,12 @@ void start_track(int index)
 {
     if (index < 0 || index >= player.count)
         return;
-    track_t *t = &player.tracks[index];
+    const ciel_track_record_t *record = track_record(index);
     char track[CIEL_PATH_MAX];
-    if (ciel_path_join(player.folders[t->folder], t->name, track, sizeof(track)))
+    if (!*record->name || ciel_path_join(player.folders[record->folder], record->name, track, sizeof(track)))
         return;
+    player.playing = *record;
+    ciel_track_record_t *t = &player.playing;
     close_track();
     player.current = player.selected = index;
     player.error = player.notice = NULL;

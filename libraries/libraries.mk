@@ -125,7 +125,7 @@ $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arc
                        $(PIC)/libciel/arch/$(ARCH)/session.o $(PIC)/libciel/paths.o \
                        $(PIC)/libciel/errors.o $(SHARED)/libc.so.1
 $(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(PIC)/media/decoder.o $(PIC)/media/metadata.o \
-                         $(PIC)/media/playlist.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+                         $(PIC)/media/playlist.o $(PIC)/media/index.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o: USER_CFLAGS += -Os -fvisibility=hidden
 $(SHARED)/libimage.so.1: $(PIC)/libimage/thumbnail.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o
 $(SHARED)/libimage.so.1: $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1

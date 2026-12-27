@@ -1,6 +1,7 @@
 #ifndef CIEL_MEDIA_H
 #define CIEL_MEDIA_H
 #include <ciel/formats.h>
+#include <ciel/apps.h>
 
 enum { CIEL_IMAGE = 1, CIEL_AUDIO = 2, CIEL_DECODE = 1, CIEL_ENCODE = 2 };
 typedef int (*media_read_fn)(void *, void *, unsigned);
@@ -54,6 +55,25 @@ typedef struct {
     char title[64], artist[40], album[40], genre[24], date[12], track[12];
     unsigned seconds;
 } ciel_audio_tags_t;
+
+/* Immutable records, indexed from zero. The cache belongs to the caller;
+ * zero it before use. The scratch file is created only on overflow. */
+typedef struct {
+    char name[CIEL_NAME_MAX];
+    ciel_audio_tags_t tags;
+    unsigned folder;
+} ciel_track_record_t;
+enum { CIEL_TRACK_CACHE = 64 };
+typedef struct {
+    ciel_track_record_t entries[CIEL_TRACK_CACHE];
+    unsigned keys[CIEL_TRACK_CACHE], count;
+    int backing;
+} ciel_track_index_t;
+int ciel_track_append(ciel_track_index_t *, const ciel_track_record_t *, const char *scratch);
+/* Borrowed until the next index operation. */
+const ciel_track_record_t *ciel_track_get(ciel_track_index_t *, unsigned id);
+void ciel_track_close(ciel_track_index_t *);
+int ciel_track_valid(const ciel_track_record_t *);
 /* Picture readers are borrowed only for the callback. Return zero on success.
  * The descriptor is rewound on return; use a separate open for live playback. */
 typedef int (*ciel_picture_fn)(void *, media_read_fn, void *);
