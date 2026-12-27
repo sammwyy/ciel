@@ -27,6 +27,7 @@ typedef struct {
     uint32_t       sectors;
     unsigned       multiple;
     uint16_t       identify[256];
+    block_monitor_t monitor;
 } ata_disk_t;
 
 static const ata_position_t positions[ATA_MAX_DEVICES] = {
@@ -121,6 +122,8 @@ static bool packet(ata_disk_t *disk, uint8_t opcode, uint32_t lba,
     uint8_t cmd[12] = { opcode, 0, lba >> 24, lba >> 16, lba >> 8, lba };
     if (opcode == 0x28)
         cmd[8] = length / 2048;
+    if (opcode == 3)
+        cmd[4] = length;
     outb(io + 6, 0xa0 | (disk->position.slave << 4));
     for (unsigned i = 0; i < 4; i++)
         inb(disk->position.control);
@@ -170,13 +173,13 @@ static bool optical_read(block_device_t *dev, uint64_t lba, void *buffer, uint32
 
 static bool optical_probe(ata_disk_t *disk, block_device_t *dev, unsigned index)
 {
-    unsigned io = disk->position.io;
-    if (inb(io + 4) != 0x14 || inb(io + 5) != 0xeb)
-        return false;
     uint8_t cap[8];
     for (unsigned i = 0; i < 3; i++) {
-        if (!packet(disk, 0x25, 0, cap, sizeof(cap)))
+        if (!packet(disk, 0x25, 0, cap, sizeof(cap))) {
+            uint8_t sense[18];
+            packet(disk, 3, 0, sense, sizeof(sense));
             continue;
+        }
         if (cap[4] || cap[5] || cap[6] != 8 || cap[7])
             return false;
         dev->sector_count = 1ULL + ((uint32_t)cap[0] << 24 | cap[1] << 16 |
@@ -189,6 +192,26 @@ static bool optical_probe(ata_disk_t *disk, block_device_t *dev, unsigned index)
         return true;
     }
     return false;
+}
+
+static void poll_optical(void *context)
+{
+    ata_disk_t *disk = context;
+    unsigned i = disk - disks;
+    block_device_t *dev = devices + i;
+    if (dev->protected_disk || dev->busy || devices[i ^ 1].busy)
+        return;
+    if (dev->registration && !dev->removed) {
+        uint8_t cap[8];
+        if (!packet(disk, 0x25, 0, cap, sizeof(cap)))
+            block_remove(dev);
+        return;
+    }
+    if (dev->refs)
+        return;
+    *dev = (block_device_t){.media_pending = true};
+    if (optical_probe(disk, dev, i))
+        block_device_register(dev);
 }
 
 static bool ata_bounds(const ata_disk_t *disk, uint64_t lba, uint32_t sectors)
@@ -278,6 +301,11 @@ static void ata_pio_init(void)
         disk->position = positions[i];
         block_device_t *device = &devices[i];
         if (!ata_identify(disk)) {
+            unsigned io = disk->position.io;
+            if (inb(io + 4) != 0x14 || inb(io + 5) != 0xeb)
+                continue;
+            block_monitor(&disk->monitor, poll_optical, disk);
+            klog("[ata ] optical drive atapi%u\n", (unsigned)i);
             if (optical_probe(disk, device, i) && block_device_register(device))
                 count++;
             continue;

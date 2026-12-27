@@ -12,6 +12,7 @@ typedef struct {
     volatile uint32_t *regs;
     dma_buffer_t dma;
     block_device_t device;
+    block_monitor_t monitor;
     bool packet;
 } port_t;
 
@@ -54,6 +55,8 @@ static bool command(port_t *disk, uint8_t opcode, uint64_t lba, unsigned bytes, 
         fis[3] = 1; /* PACKET with DMA */
         uint8_t *cdb = fis + 64;
         cdb[0] = opcode;
+        if (opcode == 3)
+            cdb[4] = bytes;
         if (opcode == 0x28) {
             for (unsigned i = 0; i < 4; i++)
                 cdb[2 + i] = lba >> (24 - i * 8);
@@ -143,8 +146,10 @@ static bool identify(port_t *disk)
     dev->read = read_blocks;
     if (disk->packet) {
         for (unsigned i = 0; i < 3; i++) {
-            if (!command(disk, 0x25, 0, 8, false))
+            if (!command(disk, 0x25, 0, 8, false)) {
+                command(disk, 3, 0, 18, false);
                 continue;
+            }
             uint32_t capacity[2];
             memcpy(capacity, id, 8);
             dev->sector_count = 1ULL + __builtin_bswap32(capacity[0]);
@@ -168,6 +173,26 @@ static bool identify(port_t *disk)
     return dev->sector_count && dev->sector_count <= (1ULL << 48);
 }
 
+static void poll_optical(void *context)
+{
+    port_t *disk = context;
+    block_device_t *dev = &disk->device;
+    if (dev->protected_disk || dev->busy || !(disk->regs[CMD] & START))
+        return;
+    if (dev->registration && !dev->removed) {
+        if (!command(disk, 0x25, 0, 8, false) && !dev->removed)
+            block_remove(dev);
+        return;
+    }
+    if (dev->refs)
+        return;
+    dev->removed = false;
+    dev->media_pending = true;
+    dev->registration = 0;
+    if (identify(disk))
+        block_device_register(dev);
+}
+
 static void probe_port(volatile uint32_t *p)
 {
     static unsigned next;
@@ -189,7 +214,15 @@ static void probe_port(volatile uint32_t *p)
     p[CMD] |= START | (disk->packet ? 1u << 24 : 0);
     block_device_t *dev = &disk->device;
     ksnprintf(dev->name, sizeof(dev->name), "ahci%u", next);
-    if ((!disk->packet && p[SIG] != 0x101) || !identify(disk) ||
+    if (disk->packet) {
+        next++;
+        block_monitor(&disk->monitor, poll_optical, disk);
+        klog("[ahci] optical drive %s\n", dev->name);
+        if (identify(disk) && block_device_register(dev))
+            klog("[ahci] %s ATAPI: %llu x %u\n", dev->name, dev->sector_count, dev->sector_size);
+        return;
+    }
+    if (p[SIG] != 0x101 || !identify(disk) ||
         !block_device_register(dev)) {
         klog("[ahci] unsupported or empty port, signature %08x\n", p[SIG]);
         if (stop(p))
@@ -198,8 +231,7 @@ static void probe_port(volatile uint32_t *p)
         return;
     }
     next++;
-    klog("[ahci] %s %s: %llu x %u\n", dev->name, disk->packet ? "ATAPI" : "SATA",
-         dev->sector_count, dev->sector_size);
+    klog("[ahci] %s SATA: %llu x %u\n", dev->name, dev->sector_count, dev->sector_size);
 }
 
 static bool match(const kernel_device_t *dev)

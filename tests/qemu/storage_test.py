@@ -7,9 +7,11 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 
 from qemu_test import Ciel
+from diskman_test import start_manager
 
 
 def check_launcher(iso, work):
@@ -97,6 +99,60 @@ def check_reads(iso, work):
         vm.stop()
         vm.cleanup()
     print("8 MiB: Q35 AHCI Live CD and FAT16: OK")
+
+
+def removable(iso, work):
+    disk = fat_image(work, 16)
+    proof = work / "PROOF.TXT"
+    proof.write_text("optical-data\n")
+    optical = work / "media.iso"
+    subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-V", "OPTICAL",
+                    "-o", optical, proof], check=True)
+    for machine in ("pc", "q35"):
+        vm = Ciel(iso, mem=8, verbose=False)
+        try:
+            vm.start(extra=["-boot", "d", "-machine", machine,
+                            "-drive", "if=ide,index=3,media=cdrom,id=tray",
+                            "-device", "sdhci-pci", "-drive", f"if=none,id=sd,file={disk},format=raw",
+                            "-device", "sd-card,drive=sd"])
+            vm.select_boot_mode("text")
+            assert vm.wait_for_serial("text console ready", 15)
+            assert "disk-16-payload" in vm.run_program("cat", args="/volumes/VOL16/VALUE.TXT")
+            if machine == "pc":
+                start_manager(vm, "diskman rw sd0")
+                vm.start_jobs("cp /volumes/VOL16/VALUE.TXT /volumes/VOL16/COPY.TXT", "ring 3 exit status 0")
+                start_manager(vm, "diskman unmount sd0")
+            vm.cmd("blockdev-change-medium", device="tray", filename=str(optical), format="raw")
+            assert vm.wait_for_serial("[media] Mount ", 6)
+            time.sleep(.5)
+            vm.key("ctrl", "ret")
+            assert vm.wait_for_serial("/volumes/OPTICAL", 6)
+            assert "optical-data" in vm.run_program("cat", args="/volumes/OPTICAL/PROOF.TXT")
+            start_manager(vm, "diskman media ignore")
+            vm.cmd("eject", device="tray")
+            vm.cmd("eject", device="sd")
+            time.sleep(1)
+            start = len(vm.serial())
+            vm.start_jobs("diskman list", "ring 3 exit status 0")
+            assert "sd0 " not in vm.serial()[start:] and "/volumes/OPTICAL" not in vm.serial()[start:]
+            for device, path in (("sd", disk), ("tray", optical)):
+                start = len(vm.serial())
+                vm.cmd("blockdev-change-medium", device=device, filename=str(path), format="raw")
+                assert vm.wait_for_serial("Left unmounted", 6, start)
+                assert "[media] Mount " not in vm.serial()[start:]
+            start_manager(vm, "diskman mount sd0")
+            assert "disk-16-payload" in vm.run_program("cat", args="/volumes/VOL16/COPY.TXT")
+            vm.line("shutdown")
+            assert vm.proc.wait(timeout=15) == 0
+        except Exception:
+            print(vm.serial()[-1700:])
+            raise
+        finally:
+            vm.stop()
+            vm.cleanup()
+        assert subprocess.check_output(["mtype", "-i", disk, "::COPY.TXT"]) == b"disk-16-payload\n"
+    subprocess.run(["fsck.fat", "-n", disk], check=True)
+    print("8 MiB: SDHCI writeback, IDE and AHCI disc changes, ignore policy and remount: OK")
 
 
 def check_root(work, build):
@@ -205,5 +261,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         check_launcher(args.production, Path(tmp))
         check_reads(args.iso, Path(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        removable(args.iso, Path(tmp))
         check_root(Path(tmp), Path(args.production).parent)
         check_profile(Path(tmp), Path(args.iso).parent)

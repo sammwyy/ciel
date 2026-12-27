@@ -1,4 +1,4 @@
-/* ISO 9660 with a Joliet supplementary descriptor. One extent per file.
+/* ISO 9660 with an optional Joliet supplementary descriptor. One extent per file.
  * Only a directory record and the shared sector cache are needed to walk it. */
 #include <ciel/fs/storage.h>
 #include <ciel/lib/string.h>
@@ -30,22 +30,35 @@ static fs_result_t mount_iso(mount_t *m)
         return FS_ERR_FORMAT;
     if (m->writable)
         return FS_ERR_ROFS;
+    uint8_t primary[190] = {0};
     for (unsigned i = 16; i < 80 && i < m->device->sector_count; i++) {
         uint8_t d[190];
         if (!block_bytes(m->device, i * 2048, d, sizeof(d)))
             return FS_ERR_IO;
         if (memcmp(d + 1, "CD001\1", 6))
             return i == 16 ? FS_ERR_FORMAT : FS_ERR_CORRUPT;
-        if (d[0] == 255)
-            break;
-        if (d[0] != 2 || memcmp(d + 88, "%/E", 3))
+        if (d[0] == 1) {
+            memcpy(primary, d, sizeof(primary));
+            continue;
+        }
+        if (d[0] == 255) {
+            if (!primary[0])
+                break;
+            memcpy(d, primary, sizeof(primary));
+        } else if (d[0] != 2 || memcmp(d + 88, "%/", 2) ||
+                   (d[90] != '@' && d[90] != 'C' && d[90] != 'E'))
             continue;
         if (memcmp(d + 128, "\0\x08\x08\0", 4) ||
             !both32(d + 80, &m->serial) || m->serial > m->device->sector_count ||
             !(d[181] & 2))
             return FS_ERR_CORRUPT;
-        for (unsigned j = 0; j < 16 && !d[40 + 2*j]; j++)
-            m->label[j] = d[41 + 2*j];
+        if (d[0] == 1)
+            memcpy(m->label, d + 40, 32);
+        else {
+            m->joliet = true;
+            for (unsigned j = 0; j < 16 && !d[40 + 2*j]; j++)
+                m->label[j] = d[41 + 2*j];
+        }
         return record(m, d + 156, m->root);
     }
     return FS_ERR_UNSUPPORTED;
@@ -71,12 +84,19 @@ static fs_result_t next_iso(const fs_node_t *dir, fs_iter_t *it)
         unsigned bytes = r[32];
         if (bytes == 1 && r[33] <= 1)
             continue;
-        if (!bytes || bytes % 2 || bytes + 33 > r[0])
+        if (!bytes || (m->joliet && bytes % 2) || bytes + 33 > r[0])
             return FS_ERR_CORRUPT;
         char *name = it->entry.name;
         unsigned n = 0;
-        for (unsigned j = 0; j < bytes; j += 2) {
-            unsigned ch = r[33+j] << 8 | r[34+j];
+        if (!m->joliet && bytes >= 2 && r[33 + bytes - 2] == ';' && r[33 + bytes - 1] == '1') {
+            bytes -= 2;
+            if (bytes && r[33 + bytes - 1] == '.')
+                bytes--;
+            if (!bytes)
+                return FS_ERR_CORRUPT;
+        }
+        for (unsigned j = 0; j < bytes; j += m->joliet ? 2 : 1) {
+            unsigned ch = m->joliet ? r[33+j] << 8 | r[34+j] : r[33+j];
             if (ch < 32 || ch == '/' || (ch >= 0xd800 && ch < 0xe000))
                 return FS_ERR_CORRUPT;
             if (n + 1 + (ch >= 128) + (ch >= 2048) >= FS_NAME_MAX)

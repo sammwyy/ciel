@@ -18,7 +18,7 @@ struct mount {
     uint32_t serial, refs;
     uint8_t uuid[16];
     char label[FS_NAME_MAX];
-    bool writable, failed, needs_recovery, private_profile;
+    bool writable, failed, needs_recovery, private_profile, joliet;
     /* Resume an immediate lookup at the directory record just enumerated.
      * Only cursor values survive across dispatches, never borrowed nodes. */
     struct {
