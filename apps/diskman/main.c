@@ -221,7 +221,7 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
         ciel_canvas_text(c, x + 272, y + 39, 158, capacity, t->muted);
         ciel_canvas_text(c, x + 16, y + 103, 94, "Size (MiB)", t->foreground);
         ciel_canvas_input(c, input(1), size, &edit[1], field == 1);
-        static const char *const names[] = {"FAT16", "FAT32", "EXT2", "EXT4", "exFAT"};
+        static const char *const names[] = {"FAT16", "FAT32", "EXT2", "EXT4", "exFAT", "NTFS"};
         static const char *const modes[] = {"Full", "Quick"};
         ciel_canvas_text(c, x + 16, y + 137, 94, "Filesystem", t->foreground);
         ciel_canvas_text(c, x + 16, y + 169, 94, "Format", t->foreground);
@@ -250,7 +250,8 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
     static const char *const hints[] = {"FAT16: 4 to 2047 MiB", "FAT32: 33 MiB minimum",
                                         "EXT2: 4 MiB to 16 GiB, supports symlinks",
                                         "EXT4: 4 MiB journal on volumes of 16 MiB or more",
-                                        "exFAT: removable media and files over 4 GiB"};
+                                        "exFAT: removable media and files over 4 GiB",
+                                        "NTFS: 64 MiB to 16 GiB, limited Ciel data volume"};
     ciel_canvas_text(c, x + 16, y + height - 74, width - 32, message ? message : create ?
                      hints[format.type] : "Use letters, digits, - or _",
                      message ? t->danger : t->muted);
@@ -334,7 +335,7 @@ static bool check_progress(unsigned done, unsigned mib)
 static unsigned max_volume(void)
 {
     unsigned n = usable_mib();
-    unsigned limit = is_ext(format.type) ? MAX_EXT2_MIB :
+    unsigned limit = (is_ext(format.type) || format.type == FORMAT_NTFS) ? MAX_EXT2_MIB :
                      format.type == FORMAT_FAT16 ? MAX_FAT16_MIB : n;
     return n < limit ? n : limit;
 }
@@ -372,8 +373,9 @@ static void request(unsigned action)
                 message = "Size adjusted to maximum. Review and confirm.";
                 return;
             }
-            if (mib < (format.type == FORMAT_FAT32 ? MIN_FAT32_MIB : 4)) {
-                message = format.type == FORMAT_FAT32 ? "Need 33 MiB up to available space." :
+            if (mib < (format.type == FORMAT_FAT32 ? MIN_FAT32_MIB : format.type == FORMAT_NTFS ? 64 : 4)) {
+                message = format.type == FORMAT_NTFS ? "Need 64-16384 MiB within free space." :
+                          format.type == FORMAT_FAT32 ? "Need 33 MiB up to available space." :
                           is_ext(format.type) ? "Need 4-16384 MiB within free space." :
                           format.type == FORMAT_EXFAT ? "Need at least 4 MiB." :
                           "Need 4-2047 MiB within free space.";

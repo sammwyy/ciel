@@ -69,7 +69,7 @@ $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display
                                          $(USER_OBJ)/apps/control_panel/background.o $(SHARED)/libimage.so.1
 FAT_FORMAT := $(USER_OBJ)/apps/diskman/exfat.o $(USER_OBJ)/third_party/fatfs/ff.o $(USER_OBJ)/third_party/fatfs/ffunicode.o
 $(FAT_FORMAT): private USER_CFLAGS += -DCIEL_FORMATTER -Ithird_party/fatfs -Os -ffunction-sections -fdata-sections
-$(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o ext2.o cli.o view.o) $(FAT_FORMAT) $(LIBGCC)
+$(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o ext2.o ntfs.o cli.o view.o) $(FAT_FORMAT) $(LIBGCC)
 $(STAGE)/apps/taskmgr.app/main.elf: $(USER_OBJ)/apps/taskmgr/stats.o $(USER_OBJ)/apps/taskmgr/view.o
 $(STAGE)/apps/explorer.app/main.elf: $(USER_OBJ)/apps/explorer/view.o $(USER_OBJ)/apps/explorer/details.o
 $(USER_OBJ)/system/%.o: USER_CFLAGS += -Os -Isystem/shell/include -ffunction-sections -fdata-sections
