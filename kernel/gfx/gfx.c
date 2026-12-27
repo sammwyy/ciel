@@ -281,14 +281,16 @@ void gfx_mark_all_dirty(void)
     dirty_count = 1;
 }
 
-void gfx_present(void)
+uint32_t gfx_present(void)
 {
     if (!fb.active || dirty_count == 0)
-        return;
+        return 0;
 
+    uint32_t pixels = 0;
     volatile uint8_t *lfb = (volatile uint8_t *)fb.phys;
     for (size_t i = 0; i < dirty_count; i++) {
         rect_t r = dirty_rects[i];
+        pixels += r.w * r.h;
         for (int y = r.y; y < r.y + r.h; y++) {
             volatile uint8_t *row = lfb + (size_t)y * fb.pitch;
             const uint32_t *src = fb.back + (size_t)y * fb.width + r.x;
@@ -304,6 +306,7 @@ void gfx_present(void)
             adapter->update(r);
     }
     dirty_count = 0;
+    return pixels;
 }
 
 /* Clipping */

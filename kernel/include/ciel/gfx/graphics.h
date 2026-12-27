@@ -62,7 +62,7 @@ int              gfx_width(void);
 int              gfx_height(void);
 
 /* Presentation */
-void gfx_present(void);
+uint32_t gfx_present(void);
 void gfx_mark_dirty(int x, int y, int w, int h);
 void gfx_mark_all_dirty(void);
 

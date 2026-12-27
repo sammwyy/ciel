@@ -743,3 +743,21 @@ python3 tests/qemu/qemu_test.py --iso build/ciel.iso --mem 8
 Run QEMU scenarios sequentially because they share the QMP port. Use
 `make check` for the full suite. New loader or syscall probes belong under
 `tests/userspace/` and are listed in `tests/userspace/probes.mk`.
+
+For an optional before/after comparison, keep the matching unstripped
+`.elf` beside each `.iso` with the same basename. The benchmark needs
+Pillow and `nm`. Run each app separately for cold memory measurements:
+
+```sh
+python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --app Settings
+python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --app "Task Manager"
+```
+
+The first run reports the change in physical frames and allocated heap
+bytes from idle to open, and the physical delta after closing. These are
+system-wide deltas, not additive costs or a process RSS. Reused heap space
+can serve new allocations without consuming more frames. Timings are host
+wall-clock estimates from QMP input to the first captured matching image
+of a stable client region at 800x600, including emulation and capture.
+Calculator and Music Player start from Run; timing starts on Enter. Omit
+`--app` to exercise all six windows sequentially in one session.

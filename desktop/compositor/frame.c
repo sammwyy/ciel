@@ -1,8 +1,11 @@
 /* Repaint damaged window surfaces in z-order and present the cursor last. */
+#include <arch/platform.h>
 #include <ciel/compositor.h>
 #include <ciel/desktop_shell.h>
 #include <ciel/device/input.h>
 #include <ciel/window_manager.h>
+
+ciel_frame_stats_t frame_stats;
 
 /* Mouse cursor */
 
@@ -140,6 +143,7 @@ static void composite(bool full)
 
 void compositor_present(bool repaint, bool full)
 {
+    uint32_t begin = timer_ticks();
     /* Repair the area covered by the cursor in the previous frame. */
     if (!rect_empty(cursor_rect))
         gfx_mark_dirty(cursor_rect.x, cursor_rect.y, cursor_rect.w, cursor_rect.h);
@@ -149,6 +153,13 @@ void compositor_present(bool repaint, bool full)
     int mx, my;
     mouse_get_position(&mx, &my);
     cursor_save_and_draw(mx, my);
-    gfx_present();
+    uint32_t composed = timer_ticks();
+    frame_stats.pixels += gfx_present();
     cursor_restore();
+    uint32_t end = timer_ticks();
+    frame_stats.frames++;
+    frame_stats.full_frames += full;
+    frame_stats.slow_frames += end - begin > FRAME_MS;
+    frame_stats.compose_ms += composed - begin;
+    frame_stats.present_ms += end - composed;
 }

@@ -21,6 +21,13 @@
 #define CIEL_FRAME_BEGIN  0u
 #define CIEL_FRAME_COMMIT 1u
 #define CIEL_FRAME_CANCEL 2u
+
+/* Cumulative since desktop start. Subtract unsigned samples across wrap. */
+typedef struct {
+    uint32_t frames, full_frames, slow_frames, compose_ms, present_ms;
+    uint32_t pixels, commits, paint_ms, uploaded, changed, cancelled;
+    uint32_t merged_moves, upload_bytes, write_combining;
+} ciel_frame_stats_t;
 #define CIEL_GUI_THEME_V1_SIZE 40u
 
 #define CIEL_GUI_KEY    1u

@@ -13,6 +13,7 @@ static bool pending_full, pending_paint, pending_move;
 
 void desktop_start(void)
 {
+    frame_stats = (ciel_frame_stats_t){0};
     wm_init();
     desktop_user_window_init();
     shell_build_desktop();

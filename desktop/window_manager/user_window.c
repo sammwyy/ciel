@@ -1,4 +1,5 @@
 #include <arch/platform.h>
+#include <ciel/compositor.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/heap.h>
 #include <ciel/proc/process.h>
@@ -24,6 +25,7 @@ typedef struct {
     tile_surface_t *surface, *previous;
     uint32_t surface_width, surface_height;
     bool surface_updating;
+    uint32_t paint_start;
     uint32_t timer_interval;
     unsigned hover_height;
     bool hovering, focused, dialog;
@@ -533,7 +535,9 @@ static void publish(gui_client_t *client)
 {
     window_t *w = client->window;
     bool full = w->awaiting_frame || client->previous;
-    tiles_commit(client->surface, wm_client_rect(w), full || w->minimized ? NULL : wm_expose);
+    frame_stats.changed += tiles_commit(client->surface, wm_client_rect(w),
+                                        full || w->minimized ? NULL : wm_expose);
+    frame_stats.commits++;
     tiles_free(client->previous);
     client->previous = NULL;
     w->awaiting_frame = false;
@@ -553,6 +557,8 @@ int desktop_user_window_surface_tile(uint32_t pid,
             tiles_cancel(client->surface);
         return -1;
     }
+    frame_stats.uploaded++;
+    frame_stats.upload_bytes += tile->width * tile->height * sizeof(uint32_t);
     if (!client->surface_updating)
         publish(client);
     return 0;
@@ -569,14 +575,17 @@ int desktop_user_window_surface_update(uint32_t pid, int handle,
         if (client->surface_updating)
             return -1;
         client->surface_updating = true;
+        client->paint_start = timer_ticks();
         return 0;
     }
     if (!client->surface_updating)
         return -1;
     client->surface_updating = false;
     if (commit == CIEL_FRAME_CANCEL) {
+        frame_stats.cancelled++;
         tiles_cancel(client->surface);
     } else {
+        frame_stats.paint_ms += (uint32_t)timer_ticks() - client->paint_start;
         publish(client);
     }
     return 0;

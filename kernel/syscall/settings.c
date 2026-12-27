@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/compositor.h>
 #include <ciel/device/input.h>
 #include <ciel/audio/audio.h>
 #include <ciel/gfx/graphics.h>
@@ -84,6 +85,9 @@ void sys_ioctl(regs_t *frame)
             desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT,
                                   COLOR_DESKTOP_TOP, COLOR_DESKTOP_BOTTOM);
         frame->eax = 0;
+        return;
+    case CIEL_IOCTL_FRAME_STATS:
+        frame->eax = copy_to_user(frame->edx, &frame_stats, sizeof(frame_stats)) ? 0 : -1;
         return;
     case CIEL_IOCTL_DISPLAY_ROOMY:
         frame->eax = memory_policy()->cache_windows && gfx_width() >= 760 &&
