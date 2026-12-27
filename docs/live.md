@@ -24,9 +24,15 @@ uses READ CAPACITY and READ(10), 2048-byte sectors and bounded polling.
 
 ## Display selection
 
-Enter keeps VGA text until the kernel can allocate a desktop back buffer
-and switch the Bochs DISPI adapter. To request a BIOS VBE desktop instead,
-press a function key during the boot menu:
+Enter and the menu timeout select the same display path. For standard
+Bochs/QEMU and VirtualBox VGA devices the kernel sets the mode using
+DISPI. Other adapters, including VMware SVGA, use BIOS VBE. The loader
+tries 1024x768, 800x600 and 640x480, trying 32 then 16 bits per pixel at
+each size. It skips 1024x768 below 11 MiB and 800x600 below 7 MiB of
+addressable low RAM. The kernel still checks available memory before
+starting the desktop.
+
+To request a particular firmware mode, press a function key in the menu:
 
 | Size | 32-bit XRGB8888 | 16-bit RGB565 |
 |---|---|---|

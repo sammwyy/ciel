@@ -69,19 +69,6 @@ entry:
     jc disk_error
     cmp eax, 0x534d4150
     jne disk_error
-    cmp dword [es:di + 16], 1
-    jne .not_usable
-    cmp dword [es:di + 4], 0
-    jne .not_usable
-    cmp dword [es:di + 12], 0
-    jne .not_usable
-    mov eax, [es:di]
-    add eax, [es:di + 8]
-    jc .not_usable
-    cmp eax, [usable_limit]
-    jbe .not_usable
-    mov [usable_limit], eax
-.not_usable:
     inc dword [BOOT_COUNT]
     cmp dword [BOOT_COUNT], BOOT_MAX_MAP
     jae .map_done
@@ -95,6 +82,7 @@ entry:
     mov edx, KERNEL_END
     call range_available
     jc disk_error
+    mov [usable_limit], ebx     ; end of the RAM region containing the kernel
     mov eax, [boot_image_lba]
     inc eax
     mov [lba], eax
@@ -113,9 +101,9 @@ entry:
     mov [si + 4], ax
     call read_disk
 
-    cmp byte [want_vbe], 0
-    je .enter
-    call setup_vbe
+    cmp word [selection], 0
+    jne .enter
+    call choose_display
 .enter:
     cli
     cld
@@ -287,11 +275,13 @@ choose_mode:
     cmp ah, 0x1c
     jne .wait
 .selected:
+    mov di, BOOT_CMDLINE
 %if HAS_SELFTEST
     cmp word [selection], 1
     jne .not_selftest
     mov si, selftest_command
-    jmp .copy_command
+    mov cx, 9
+    rep movsb
 .not_selftest:
 %endif
     cmp word [selection], TEXT_SELECTION
@@ -299,12 +289,63 @@ choose_mode:
     jne .copy_command
     mov si, text_command
 .copy_command:
-    mov di, BOOT_CMDLINE
 .copy_string:
     lodsb
     stosb
     test al, al
     jnz .copy_string
+.done:
+    ret
+
+choose_display:
+    cmp byte [want_vbe], 0
+    je .auto
+    call setup_vbe
+    cmp dword [BOOT_FB], 0
+    jne .done
+.auto:
+    ; Only defer to DISPI for known VGA adapters. VMware can respond to
+    ; those same ports but uses an I/O BAR, not a framebuffer, at BAR0.
+    mov ax, 0xb103             ; PCI BIOS: first VGA controller
+    mov ecx, 0x030000
+    xor si, si
+    stc
+    int 0x1a
+    jc .firmware
+    mov ax, 0xb10a             ; read vendor and device ID
+    xor di, di
+    int 0x1a
+    jc .firmware
+    cmp ecx, 0x11111234        ; Bochs / QEMU standard VGA
+    je .done
+    cmp ecx, 0xbeef80ee        ; VirtualBox VGA
+    je .done
+.firmware:
+    mov si, resolutions + 8
+    cmp dword [usable_limit], 0xb00000
+    jae .try
+    sub si, 4
+    cmp dword [usable_limit], 0x700000
+    jae .try
+    sub si, 4
+.try:
+    mov eax, [si]
+    mov [requested], eax
+    mov byte [want_vbe], 32
+.depth:
+    push si
+    call setup_vbe
+    pop si
+    cmp dword [BOOT_FB], 0
+    jne .done
+    shr byte [want_vbe], 1
+    cmp byte [want_vbe], 16
+    je .depth
+    sub si, 4
+    cmp si, resolutions
+    jae .try
+    mov ax, 3
+    int 0x10
 .done:
     ret
 
@@ -534,7 +575,7 @@ MODE_WIDTH equ $ - modes
 %endif
          db '  Text console        '
 %if HAS_SELFTEST
-selftest_command: db 'selftest ', ROOT_CMD, 0
+selftest_command: db 'selftest '
 %endif
 error_message: db 13, 10, 'Ciel: BIOS disk or memory error.', 13, 10, 0
 text_command: db 'ciel.mode=text '

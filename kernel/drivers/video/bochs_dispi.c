@@ -43,14 +43,17 @@ static bool bochs_dispi_probe(uintptr_t *address)
         return false;
     }
 
-    uint32_t lfb = pci_bar(&dev, 0);
-    if (lfb == 0) {
-        klog("[dispi] display adapter has no framebuffer BAR\n");
+    if (!(dev.vendor_id == 0x1234 && dev.device_id == 0x1111) &&
+        !(dev.vendor_id == 0x80ee && dev.device_id == 0xbeef)) {
+        klog("[dispi] unsupported VGA adapter %04x:%04x\n", dev.vendor_id, dev.device_id);
         return false;
     }
 
-    if (!pci_enable_memory(&dev))
+    uintptr_t lfb = (uintptr_t)pci_mmio(&dev, 0, 1024 * 768 * 4);
+    if (!lfb) {
+        klog("[dispi] invalid framebuffer BAR\n");
         return false;
+    }
 
     *address = lfb;
     klog("[dispi] DISPI 0x%04x on %04x:%04x, framebuffer at 0x%08x\n", id,

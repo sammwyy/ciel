@@ -62,7 +62,28 @@ def main():
             vm.cleanup()
     print("Firmware display modes: XRGB8888 and RGB565: OK")
 
-    for mem, vga in ((4, "std"), (16, "cirrus")):
+    # Let the menu expire. The VMware adapter can return a plausible DISPI
+    # ID even though its first PCI BAR is an I/O port, not video memory.
+    for mem, vga, geometry in ((16, "vmware", "1024x768x32"),
+                               (8, "vmware", "800x600x32"),
+                               (16, "cirrus", "1024x768x16"),
+                               (8, "std", "800x600x32")):
+        vm = Ciel(args.iso, mem=mem, vga=vga, verbose=False)
+        try:
+            vm.start()
+            assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+            assert f"[gfx ] {geometry} back buffer" in vm.serial(), vm.serial()
+            assert ("firmware framebuffer" in vm.serial()) == (vga != "std")
+            if vga == "vmware":
+                vm.key("ctrl", "alt", "t")
+                assert vm.wait_for_serial("[page] shell.elf"), vm.serial()
+                vm.run_program("cat", args="/system/live.id")
+        finally:
+            vm.stop()
+            vm.cleanup()
+    print("Automatic display selection: VMware SVGA, Cirrus and standard VGA: OK")
+
+    for mem, vga in ((4, "std"), (16, "none")):
         vm = Ciel(args.iso, mem=mem, vga=vga, verbose=False)
         try:
             vm.start()
