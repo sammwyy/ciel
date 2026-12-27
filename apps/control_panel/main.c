@@ -12,8 +12,8 @@ static const struct {
     const char *title, *labels[2], *detail;
     unsigned bits[2];
 } shell_pages[] = {
-    {"Desktop icons", {"Hide desktop shortcuts", "Open with a single click"},
-     "Hidden shortcuts stay in the Start menu.", {CIEL_HIDE_ICONS, CIEL_SINGLE_CLICK}},
+    {"Desktop icons", {"Hide desktop icons", "Open with a single click"},
+     "Hiding icons keeps the files in ~/desktop.", {CIEL_HIDE_ICONS, CIEL_SINGLE_CLICK}},
     {"Taskbar and clock", {"Hide Quick Launch", "Show seconds in the clock"},
      "Hiding launchers leaves more space for windows.", {CIEL_HIDE_QUICK, CIEL_CLOCK_SECONDS}},
     {"Notifications", {"Keep notices visible for 6.5 seconds", "Turn off desktop hover tips"},
@@ -28,7 +28,7 @@ static unsigned shell_bit(int index)
 }
 static int palette, saved_palette;
 static int persistent;
-static ciel_theme_preview_t sample;
+static ciel_gui_theme_t samples[CIEL_THEME_COUNT];
 static ciel_audio_settings_t original_audio;
 static ciel_system_info_t system_info;
 static ciel_user_t user;
@@ -538,34 +538,65 @@ static void draw_tabs(ciel_canvas_t *c, int w, int h)
         ciel_canvas_button(c, w - 88, h - 34, 76, 28, "Close", false);
 }
 
-static void select_palette(int preset)
+static void load_palettes(void)
 {
-    ciel_theme_preview_t next = {.preset = preset};
-    if (!ciel_ioctl(0, CIEL_IOCTL_THEME_PREVIEW, (uintptr_t)&next)) {
-        sample = next;
-        palette = preset;
+    for (unsigned i = 0; i < CIEL_THEME_COUNT; i++) {
+        ciel_theme_preview_t sample = {.preset = i};
+        if (!ciel_ioctl(0, CIEL_IOCTL_THEME_PREVIEW, (uintptr_t)&sample))
+            samples[i] = sample.colors;
     }
 }
 
-static void preview_palette(ciel_canvas_t *canvas, int width, int height)
+static void preview_palette(ciel_canvas_t *c, int width, int height)
 {
-    int w = width - 76, h = 120, x = 38, y = 35 + (height - 226 - h) / 2;
-    if (w < 184 || y < 40 || canvas->ty >= y + h + 3 || canvas->ty + canvas->height <= y)
-        return;
-    ciel_canvas_t c = *canvas;
-    const ciel_gui_theme_t *t = c.theme = &sample.colors;
-    ciel_canvas_fill(&c, x + 3, y + 3, w, h, canvas->theme->border);
-    ciel_canvas_fill(&c, x, y, w, h, t->panel);
-    ciel_canvas_frame(&c, x, y, w, h, t->accent);
-    ciel_canvas_gradient(&c, x + 1, y + 1, w - 2, 22, t->accent_light, t->accent);
-    ciel_canvas_icon(&c, "terminal", x + 6, y + 4, 16);
-    ciel_canvas_text(&c, x + 28, y + 4, w - 36, "Terminal", t->accent_text);
-    ciel_canvas_fill(&c, x + 1, y + 23, w - 2, 60, t->terminal_bg);
-    ciel_canvas_text(&c, x + 10, y + 31, w - 20, "Ciel shell", t->terminal_text);
-    ciel_canvas_text(&c, x + 10, y + 52, w - 20, "~ $", t->terminal_text);
-    ciel_canvas_fill(&c, x + 42, y + 52, 8, 16, t->terminal_text);
-    ciel_canvas_button(&c, x + 8, y + 88, 110, 26, "Terminal", true);
-    ciel_canvas_button(&c, x + 122, y + 88, 58, 26, "Files", false);
+    static const char *const names[] = {"Sky", "Pine", "Sand", "Lavanda"};
+    const ciel_gui_theme_t *t = &samples[palette];
+    int w = width - 44, h = height - 216, y = 51;
+    if (c->ty < y + h && c->ty + c->height > y) {
+        ciel_canvas_gradient(c, 22, y, w, h, t->border, t->panel_light);
+        ciel_canvas_frame(c, 22, y, w, h, t->muted);
+        int x = 22 + (w - 348) / 2, top = y + (h - 140) / 2;
+        ciel_canvas_fill(c, x, top, 206, 106, t->terminal_bg);
+        ciel_canvas_gradient(c, x, top, 206, 23, t->panel_light, t->panel);
+        ciel_canvas_frame(c, x, top, 206, 106, t->muted);
+        ciel_canvas_icon(c, "terminal", x + 5, top + 4, 16);
+        ciel_canvas_text(c, x + 27, top + 4, 165, "Terminal", t->foreground);
+        ciel_canvas_text(c, x + 10, top + 32, 112, "Ciel shell", t->terminal_text);
+        ciel_canvas_text(c, x + 10, top + 55, 48, "~ $", t->terminal_text);
+        ciel_canvas_fill(c, x + 42, top + 55, 7, 15, t->terminal_text);
+        x += 123;
+        top += 33;
+        ciel_canvas_fill(c, x + 3, top + 3, 225, 107, t->border);
+        ciel_canvas_fill(c, x, top, 225, 107, t->background);
+        ciel_canvas_gradient(c, x, top, 225, 24, t->accent_light, t->accent);
+        ciel_canvas_frame(c, x, top, 225, 107, t->accent);
+        ciel_canvas_icon(c, "folder", x + 6, top + 4, 16);
+        ciel_canvas_text(c, x + 29, top + 4, 170, "Files", t->accent_text);
+        ciel_canvas_text(c, x + 166, top + 4, 56, "_  +  x", t->accent_text);
+        ciel_canvas_fill(c, x + 8, top + 31, 209, 68, t->surface);
+        ciel_canvas_frame(c, x + 8, top + 31, 209, 68, t->border);
+        ciel_canvas_gradient(c, x + 10, top + 55, 205, 21, t->accent_light, t->selection);
+        static const char *const folders[] = {"Documents", "Pictures", "Music"};
+        for (int i = 0; i < 3; i++) {
+            ciel_canvas_icon(c, "folder", x + 15, top + 36 + i * 21, 16);
+            ciel_canvas_text(c, x + 39, top + 36 + i * 21, 160, folders[i],
+                             i == 1 ? t->accent_text : t->foreground);
+        }
+    }
+    int step = (w + 8) / CIEL_THEME_COUNT;
+    y = height - 150;
+    for (int i = 0; i < CIEL_THEME_COUNT; i++) {
+        int x = 22 + i * step, box = step - 8, text = strlen(names[i]) * 8;
+        t = &samples[i];
+        ciel_canvas_fill(c, x, y, box, 66, i == palette ? t->accent : t->surface);
+        ciel_canvas_frame(c, x, y, box, 66, i == palette ? t->accent : c->theme->border);
+        uint32_t colors[] = {t->terminal_bg, t->accent, t->accent_light, t->folder, t->panel};
+        for (int j = 0; j < 5; j++)
+            ciel_canvas_fill(c, x + 5 + (box - 10) * j / 5, y + 5,
+                             (box - 10) * (j + 1) / 5 - (box - 10) * j / 5, 34, colors[j]);
+        ciel_canvas_text(c, x + (box - text) / 2, y + 44, box, names[i],
+                         i == palette ? t->accent_text : t->foreground);
+    }
 }
 
 static void preview(ciel_canvas_t *c, int w, int h)
@@ -602,13 +633,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             preview(c, w, h);
         if (!page)
             display_paint(c, x, w - 44, h);
-        else if (page == 2) {
-            static const char *const names[] = {"Sky", "Pine", "Sand"};
-            ciel_canvas_text(c, x, h - 181, w - 44, "Desktop and application colors", t->foreground);
-            for (int i = 0; i < CIEL_THEME_COUNT; i++)
-                ciel_canvas_button(c, x + i * 100, h - 150, 94, 28, names[i], palette == i);
-            ciel_canvas_text(c, x, h - 105, w - 44, "1-3: preview a theme", t->muted);
-        } else {
+        else if (page == 1) {
             static const char *const names[] = {"Default", "Solid", "Gradient"};
             ciel_canvas_text(c, x, h - 181, w - 44, "Desktop background", t->foreground);
             for (int i = 0; i < 3; i++)
@@ -717,12 +742,13 @@ static void click(ciel_gui_event_t e)
             network_click(e, 22);
         if (page == 2 && y >= 124 && y < 156 && x < 150)
             start_network(CIEL_IOCTL_NET_DNS);
-    } else if (screen() && page && y >= h - 150 && y < h - 122 &&
+    } else if (screen() && page == 2 && y >= h - 150 && y < h - 84) {
+        int step = (w + 8) / CIEL_THEME_COUNT;
+        if (x % step < step - 8 && x / step < CIEL_THEME_COUNT)
+            palette = x / step;
+    } else if (screen() && page == 1 && y >= h - 150 && y < h - 122 &&
                x < 300 && x % 100 < 94) {
-        if (page == 2)
-            select_palette(x / 100);
-        else
-            value = x / 100;
+        value = x / 100;
     } else if (current == MOUSE && y >= 123 && y < 152 && x < 296 && x % 74 < 68)
         value = x / 74 + 1;
     else if (current == KEYBOARD) {
@@ -751,7 +777,7 @@ static bool handle(ciel_gui_event_t e)
         bool pending = palette != saved_palette;
         saved_palette = ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0);
         if (!pending)
-            select_palette(saved_palette);
+            palette = saved_palette;
         return true;
     }
     if (screen() && e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_TAB && (e.mods & CIEL_MOD_CTRL)) {
@@ -821,8 +847,8 @@ static bool handle(ciel_gui_event_t e)
             return editable() && !apply();
         else if (current >= SHORTCUTS && (e.ch == '1' || e.ch == '2'))
             value ^= shell_bit(e.ch - '1');
-        else if (screen() && page == 2 && e.ch >= '1' && e.ch <= '3')
-            select_palette(e.ch - '1');
+        else if (screen() && page == 2 && (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_RIGHT))
+            palette = (palette + (e.code == CIEL_KEY_RIGHT ? 1 : CIEL_THEME_COUNT - 1)) % CIEL_THEME_COUNT;
         else if (screen() && page == 1 && e.ch >= '1' && e.ch <= '3')
             value = e.ch - '1';
         else if (current == USERS && *tip_path) {
@@ -854,11 +880,13 @@ int settings_dialog(enum section section, const char *title, const char *icon)
         h = 338;
         value = ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0);
     } else if (screen()) {
+        w = 456;
         h = ciel_widget_roomy() ? 438 : 394;
         page = current == APPEARANCE;
         value = ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0);
         saved_palette = ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0);
-        select_palette(saved_palette);
+        palette = saved_palette;
+        load_palettes();
         display_load();
     } else if (current == DEFAULTS) {
         w = 436;

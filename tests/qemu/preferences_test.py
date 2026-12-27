@@ -59,7 +59,7 @@ def configure(vm):
     vm.start_jobs("settings appearance", "'Appearance'")
     vm.key("3")
     vm.key("ctrl", "tab")
-    vm.key("2")
+    vm.key("right")
     start = len(vm.serial())
     vm.key("ret")
     assert vm.wait_for_serial("ring 3 exit status 0\n", 5, start), vm.serial()[start:]

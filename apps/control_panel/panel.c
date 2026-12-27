@@ -17,7 +17,7 @@ static const struct {
     [USERS] = {"users", "Users", "accounts", "View accounts and manage your password tip."},
     [DATETIME] = {"datetime", "Date & Time", "datetime", "View the system clock and uptime."},
     [ABOUT] = {"about", "About Ciel", "ciel", "View Ciel version and credits."},
-    [SHORTCUTS] = {"shortcuts", "Shortcuts", "desktop", "Show desktop icons and change how they open."},
+    [SHORTCUTS] = {"shortcuts", "Icons", "desktop", "Show desktop icons and change how they open."},
     [TASKBAR] = {"taskbar", "Taskbar", "clock", "Choose quick launch and clock details."},
     [NOTICES] = {"notices", "Notices", "info", "Adjust notification time and hover tips."},
     [PRIVACY] = {"privacy", "Privacy", "lock", "Control document history in the Start menu."},

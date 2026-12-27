@@ -270,7 +270,7 @@ def main():
             vm.start_jobs("run /tests/surfaceprobe.elf theme", "'Appearance'")
             start = len(vm.serial())
             vm.key("ctrl", "tab")
-            vm.key("2")
+            vm.key("right")
             vm.key("ret")
             assert vm.wait_for_serial("ring 3 exit status 34\n", 10, start), vm.serial()[start:]
             print("Settings-only palette update and live libui repaint: OK")
