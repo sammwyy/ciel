@@ -339,7 +339,8 @@ int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui
                 ciel_strlcpy(d->name, item->name, sizeof(d->name));
                 ciel_input_begin(&d->name_edit, d->name, false);
             }
-            if (file && d->mode == CIEL_FILE_MULTI && e->x < b.x + 38) {
+            if (file && d->mode == CIEL_FILE_MULTI &&
+                (e->x < b.x + 38 || (CIEL_MOUSE_KEYS(e->mods) & CIEL_MOD_CTRL))) {
                 toggle(d, item->name);
                 d->clicked = UINT32_MAX;
             } else {

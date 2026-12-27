@@ -115,4 +115,5 @@ and the [roadmap](TODO.md).
 The desktop uses [Crystal SVG icons](resources/icons/NOTICE) by Everaldo.com
 Design Studio and the KDE Artists. The [bitmap font](resources/font8x16.c)
 derives from Liberation Mono. Media decoders use [stb_image](third_party/stb/),
-[stb_vorbis](third_party/stb_vorbis/) and [simplewebp](third_party/simplewebp/).
+[stb_vorbis](third_party/stb_vorbis/), [simplewebp](third_party/simplewebp/),
+[minimp3](third_party/minimp3/) and [dr_flac](third_party/dr_libs/dr_flac.h).

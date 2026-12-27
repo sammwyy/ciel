@@ -17,12 +17,17 @@ int address_end(int width)
     return width - (width < 410 ? 12 : TOOLS_W);
 }
 
+ciel_box_t address_box(int width)
+{
+    return (ciel_box_t){ADDRESS_X, BAR + 7, address_end(width) - ADDRESS_X - 41, 24};
+}
+
 int column_x(int width, int column, bool simple)
 {
     int start = sidebar_width(width), end = width - TRACK;
     int area = end - start;
-    int date = !simple && area >= 390 ? 105 : 0;
-    int type = !simple && area >= 310 ? (area >= 490 ? 122 : 88) : 0;
+    int date = !simple && area >= 450 ? 105 : 0;
+    int type = !simple && area >= 310 ? (area >= 490 ? 122 : 104) : 0;
     int size = !simple && area >= 230 ? (area >= 490 ? 95 : 76) : 0;
     switch (column) {
     case COL_NAME: return start;
@@ -45,7 +50,7 @@ static void separator(ciel_canvas_t *c, int x, int y, int h)
     ciel_canvas_fill(c, x + 1, y, 1, h, PAPER);
 }
 
-static void toolbar(ciel_canvas_t *c, const browser_t *b, int w)
+static void toolbar(ciel_canvas_t *c, browser_t *b, int w)
 {
     static const char *const left[] = {"back", "forward", "up", "home"};
     static const char *const right[] = {"refresh", "new_folder", "search"};
@@ -63,13 +68,13 @@ static void toolbar(ciel_canvas_t *c, const browser_t *b, int w)
         int chars = (pw - 45) / 8;
         int skip = (int)strlen(b->path) - chars;
         const char *display = b->path + (skip > 0 ? skip : 0);
-        if (skip > 0 && chars > 3 && !b->editing) {
+        if (b->editing)
+            ciel_canvas_input(c, address_box(w), b->path, &b->edit, true);
+        else if (skip > 0 && chars > 3) {
             ciel_canvas_text(c, ADDRESS_X + 6, y, 24, "...", INK);
             ciel_canvas_text(c, ADDRESS_X + 30, y, (chars - 3) * 8, display + 3, INK);
         } else
             ciel_canvas_text(c, ADDRESS_X + 6, y, chars * 8, display, INK);
-        if (b->editing)
-            ciel_canvas_fill(c, ADDRESS_X + 6 + (int)strlen(display) * 8, y, 1, 16, INK);
         ciel_canvas_icon(c, "folder", end - 39, y, 16);
         arrow(c, end - 11, y + 6, true);
     }
@@ -95,11 +100,11 @@ ciel_tree_t sidebar_tree(const browser_t *b, int width, int height)
 int sidebar_limit(const browser_t *b, int width, int height)
 {
     int bottom = height - STATUS_H;
-    if (b->tree || b->lines || b->selected >= b->count)
+    if (b->tree || b->selected >= b->count ||
+        (!b->pixels && strcmp(b->entries[b->selected].icon, "audio_file")))
         return bottom;
     int card = sidebar_width(width) * 2 / 3 + 55;
-    if (bottom - card >= LIST_Y + 2 * ROW_H + 8 &&
-        (bottom - card >= LIST_Y + 8 + b->place_count * ROW_H + 16 || b->pixels))
+    if (bottom - card >= LIST_Y + 2 * ROW_H + 8)
         return bottom - card;
     return bottom;
 }
@@ -135,7 +140,7 @@ static void preview_card(ciel_canvas_t *c, const browser_t *b, int side, int top
             ciel_canvas_text(c, size_x, bottom - 21, w, size, INK);
     } else {
         ciel_canvas_icon(c, display_icon(e), (side - 48) / 2, top + 9 + (h - 48) / 2, 48);
-        ciel_canvas_text(c, 10, bottom - 21, w, *size ? size : e->type, INK);
+        ciel_canvas_text(c, 10, bottom - 21, w, e->type, INK);
     }
     ciel_canvas_text(c, 10, bottom - 41, w, display_name(e), INK);
 }
@@ -176,8 +181,8 @@ static void draw_header(ciel_canvas_t *c, const browser_t *b, int *col)
         ciel_canvas_fill(c, x + w - 1, y, 1, HEADER, EDGE);
         ciel_canvas_fill(c, x, LIST_Y - 1, w, 1, EDGE);
         ciel_canvas_text(c, i == COL_SIZE ? x + w - 44 : x + 9, y + 4,
-                         w - 10, b->lines ? "Preview" : titles[i], INK);
-        if (b->sort == i && !b->lines)
+                         w - 10, titles[i], INK);
+        if (b->sort == i)
             arrow(c, i == COL_SIZE ? x + 12 : x + w - 12, y + 9, b->descending);
     }
 }
@@ -187,12 +192,8 @@ static void draw_row(ciel_canvas_t *c, const browser_t *b, unsigned i, int y, in
     if (c->ty + c->height <= y || c->ty >= y + ROW_H)
         return;
     int start = col[0], width = col[COL_END] - start;
-    if (b->lines) {
-        ciel_canvas_text(c, start + 10, y + 3, width - 18, b->lines[i], INK);
-        return;
-    }
     const entry_t *e = &b->entries[i];
-    bool active = b->selected == i;
+    bool active = b->marked ? (b->marked & (1ull << i)) != 0 : b->selected == i;
     uint32_t ink = active ? PAPER : INK;
     if (active)
         ciel_canvas_gradient(c, start + 6, y, width - 7, ROW_H, 0x3061b6, 0x204d9b);
@@ -235,8 +236,6 @@ static void status(ciel_canvas_t *c, const browser_t *b, int w, int h)
     ciel_canvas_gradient(c, 0, y, w, STATUS_H, 0xe8eef8, 0xd2deee);
     ciel_canvas_fill(c, 0, y, w, 1, EDGE);
     ciel_canvas_fill(c, 0, y + 1, w, 1, PAPER);
-    if (b->lines)
-        return;
     char text[32];
     if (b->page || b->more) {
         ciel_strlcpy(text, "Page ", sizeof(text));
@@ -251,8 +250,13 @@ static void status(ciel_canvas_t *c, const browser_t *b, int w, int h)
     separator(c, 96, y + 4, 17);
     if (b->selected < b->count) {
         const ciel_dirent_t *e = &b->entries[b->selected].file;
-        ciel_canvas_text(c, 114, y + 5, 93, "1 selected", INK);
-        if (e->type == CIEL_DIRENT_FILE) {
+        unsigned marked = 0;
+        for (uint64_t mask = b->marked; mask; mask &= mask - 1)
+            marked++;
+        ciel_u32(text, marked ? marked : 1);
+        ciel_strlcpy(text + strlen(text), " selected", 10);
+        ciel_canvas_text(c, 114, y + 5, 93, text, INK);
+        if (marked <= 1 && e->type == CIEL_DIRENT_FILE) {
             file_size(text, e->size);
             ciel_canvas_text(c, 210, y + 5, 100, text, INK);
         }
@@ -263,14 +267,14 @@ static void status(ciel_canvas_t *c, const browser_t *b, int w, int h)
     }
 }
 
-void paint_browser(ciel_canvas_t *c, const browser_t *b)
+void paint_browser(ciel_canvas_t *c, browser_t *b)
 {
     int w = c->surface_width, h = c->surface_height;
     if (c->ty < BAR + TOOLBAR)
         toolbar(c, b, w);
     int col[COL_END + 1];
     for (int i = 0; i <= COL_END; i++)
-        col[i] = column_x(w, i, b->simple || b->lines);
+        col[i] = column_x(w, i, b->simple);
     sidebar(c, b, w, h);
     if (c->tx + c->width > col[0]) {
         ciel_canvas_fill(c, col[0], LIST_Y, w - col[0], h - LIST_Y - STATUS_H, PAPER);

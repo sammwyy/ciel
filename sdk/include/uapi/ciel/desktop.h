@@ -70,8 +70,10 @@ typedef struct {
 #define CIEL_MOD_CTRL 0x02u
 #define CIEL_MOD_SHIFT 0x01u
 
-/* MOUSE: code=pressed, mods low byte=held, next byte=released;
+/* MOUSE: code=pressed, mods low byte=held, next byte=released,
+ * keyboard modifiers at bit 16 on button presses;
  * ch is the signed wheel delta. Movement is sent only during a drag. */
+#define CIEL_MOUSE_KEYS(mods) ((mods) >> 16)
 #define CIEL_GUI_MOUSE_LEFT 1u
 #define CIEL_GUI_MOUSE_RIGHT 2u
 

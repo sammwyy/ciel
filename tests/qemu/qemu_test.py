@@ -293,6 +293,68 @@ def main():
     if args.probes:
         documents(args.iso, args.mem)
         audio_layouts(args.iso, args.mem)
+        files_and_music(args.iso, args.mem)
+
+
+def files_and_music(iso, mem):
+    vm = Ciel(iso, mem=mem, verbose=False)
+    try:
+        vm.start()
+        assert vm.wait_for_serial("[mem ] desktop:")
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("[page] shell.elf")
+        for text, name in (("alpha", "entry.ini"), ("beta", "second.txt")):
+            vm.start_jobs(f"echo {text} > {name}", "ring 3 exit status 0\n")
+        vm.key("meta_l", "e")
+        assert vm.wait_for_serial("'File Explorer'")
+        vm.key("end")
+        vm.key("shift", "up")
+        vm.key("ctrl", "c")
+        vm.key("ctrl", "l")
+        vm.line("/tmp")
+        vm.key("ctrl", "v")
+        vm.key("ctrl", "f")
+        vm.line("entry.ini")
+        vm.key("f2")
+        vm.line("renamed")
+        vm.key("esc")
+        vm.key("ctrl", "f")
+        vm.line("renamed.ini")
+        vm.key("ret")
+        assert vm.wait_for_serial("'Text Editor'", timeout=5), vm.serial()[-600:]
+        vm.key("alt", "f4")
+        assert vm.wait_for_serial("closed window")
+        vm.key("esc")
+        vm.key("end")
+        vm.key("shift", "up")
+        vm.key("ctrl", "x")
+        vm.key("ctrl", "l")
+        vm.line("/users/sammy/documents")
+        vm.key("ctrl", "v")
+        time.sleep(.3)
+        start = len(vm.serial())
+        vm.key("alt", "f4")
+        assert vm.wait_for_serial("ring 3 exit status 0\n", start=start)
+        vm.run_program("documents", status=71, args="files")
+        vm.line("play")
+        assert vm.wait_for_serial("opened stereo PCM")
+        vm.key("ctrl", "o")
+        vm.key("ctrl", "l")
+        vm.line("/tests")
+        # The fixtures also contain a lib directory; mark only audio rows.
+        vm.key("down")
+        vm.key("spc")
+        vm.key("down")
+        vm.key("spc")
+        start = len(vm.serial())
+        vm.key("ret")
+        for codec in ("flac", "mp3"):
+            assert vm.wait_for_serial(f"libciel{codec}.so.1", start=start, timeout=5), vm.serial()[start:]
+        assert vm.wait_for_serial("opened stereo PCM", start=start)
+        print("Files multi-copy, rename, text dispatch, move and Music Player picker: OK")
+    finally:
+        vm.stop()
+        vm.cleanup()
 
 
 def audio_layouts(iso, mem):

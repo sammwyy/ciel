@@ -29,6 +29,14 @@ static int dated_listing(void)
 /* Exercise both sides of the editor's editable size boundary. */
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "files")) {
+        ciel_dirent_t info;
+        return matches(CIEL_PATH_HOME, "entry.ini", "alpha\n") &&
+               matches(CIEL_PATH_HOME, "second.txt", "beta\n") &&
+               matches(CIEL_PATH_DOCUMENTS, "renamed.ini", "alpha\n") &&
+               matches(CIEL_PATH_DOCUMENTS, "second.txt", "beta\n") &&
+               ciel_stat("/tmp/renamed.ini", &info) == CIEL_ERR_NOT_FOUND ? 71 : 9;
+    }
     if (argc > 1 && !strcmp(argv[1], "conflict"))
         return matches(CIEL_PATH_HOME, "0-change.txt", "external\n") &&
                matches(CIEL_PATH_DOCUMENTS, "copy.txt", "xoriginal\n") ? 69 : 7;

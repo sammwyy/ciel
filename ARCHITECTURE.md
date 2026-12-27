@@ -227,7 +227,7 @@ can still stall this loop.
   their own `_start`.
 - `libimage` and `libaudio` discover [ring-3 providers](docs/programs.md#provider-declarations).
   BMP and WAV expose direct functions and provider tables in the same file.
-  The other providers wrap stb_image, simplewebp and stb_vorbis with bounded
+  The other providers wrap stb_image, simplewebp, stb_vorbis, minimp3 and dr_flac with bounded
   user memory. The old kernel-facing adapter code remains host-test only.
 - `kernel/proc/elf/dynamic.c` follows bounded ELF32 `DT_NEEDED` chains
   and manages handles. `metadata.c`, `symbols.c` and `versions.c` parse
@@ -334,13 +334,15 @@ can still stall this loop.
   stereo frames per syscall to a single-owner PCM audio stream. GUI timer
   events pace its playback without busy-waiting in the kernel. The audio
   stream is stopped when its process exits, even on a fault or kill.
-  The userspace player indexes up to twelve WAV or Ogg files beside the opened
-  track and controls pause, seek, volume, and previous/next entirely in
+  The userspace player indexes up to 64 WAV, Ogg, MP3 or FLAC tracks across
+  twelve folders. It controls pause, WAV seek, volume, and previous/next entirely in
   ring 3. The compositor now coalesces pending timer and drag-motion
   events in a bounded queue so these do not displace interactive keys.
   Explorer implements navigation history, creation, no-overwrite rename,
   same-window drag-to-folder, deletion confirmation, and typed file
-  clipboard data. Editor uses a separate text clipboard type, bounded
+  clipboard data (one or more NUL-terminated paths). In-window file dialogs
+  and single-line field editing live in libui; timers keep running during
+  selection. Editor uses a separate text clipboard type, bounded
   operation history (128 edits, 8 KiB of changes), a page-backed gap buffer,
   mouse/Shift selection and conditional saving. A single edit larger than
   the history budget clears history. The arena grows to 256 KiB; larger
@@ -833,7 +835,7 @@ libraries/
   libgfx/             tile drawing, font rendering and icon cache
   libui/              text-cell UI, widget layout, events and signals
   libimage/           image API and BMP, PNG/JPEG and WebP providers
-  libaudio/           sound API and WAV and Vorbis providers
+  libaudio/           sound API and WAV, Vorbis, MP3 and FLAC providers
   media/              provider index, shared interfaces and decoder workspace
 sdk/
   include/uapi/       public headers shared with the kernel

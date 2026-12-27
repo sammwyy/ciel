@@ -252,7 +252,8 @@ static bool user_mouse(window_t *window, const mouse_event_t *mouse, int x, int 
         (mouse->moved && (mouse->buttons & MOUSE_LEFT)))
         enqueue(window->priv, (ciel_gui_event_t){
             .type = CIEL_GUI_MOUSE, .code = mouse->pressed,
-            .mods = mouse->buttons | (mouse->released << 8),
+            .mods = mouse->buttons | (mouse->released << 8) |
+                    (mouse->pressed ? (unsigned)keyboard_mods() << 16 : 0),
             .ch = (uint32_t)mouse->wheel, .x = x, .y = y,
         });
     return true;

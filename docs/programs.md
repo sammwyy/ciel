@@ -140,12 +140,14 @@ targets its own ID. Inspect it in Files with Ctrl+Enter.
 The resolver uses up to 64 prefix bytes and the system's bounded
 `libraries.idx` signature records, without loading decoders. It checks
 `WAVE` as well as `RIFF`. A signature beats a conflicting known extension.
-Fallback maps txt/md/log/conf/c/h to `text/plain`, bmp/png/jpg/jpeg/webp
-to their image types, and wav/ogg to audio. Only the last suffix counts:
+Fallback maps common text, source and configuration suffixes to `text/plain`,
+bmp/png/jpg/jpeg/webp to images, and wav/ogg/mp3/flac to audio. Only the last suffix counts:
 `a.b.MD` and `.a.md` match `md`; `.profile`, `note.` and `README` have no
 suffix and require a recognized signature. Unknown suffixes can still
-match an explicit extension declaration. No MIME guessing from arbitrary
-bytes. An unassociated file can still be previewed in Files.
+match an explicit extension declaration. The resolver does not guess text
+from arbitrary bytes. For unassociated documents Files checks a 512-byte
+prefix for control characters, then offers an app chooser for binary data
+or launches the default editor for likely text. It never previews text.
 
 The two optional configuration files, `~/.config/defaults.conf` and
 `/config/defaults.conf`, use stable IDs. Example:
@@ -193,6 +195,9 @@ text/plain=org.ciel.editor
   copies a `ciel_handler_t`, 0 ends enumeration. Use `CIEL_DEFAULT_HANDLER`
   for the effective selection. `item.app` includes ID, name, scope and icon;
   `item.kind` and `item.key` identify what to remember.
+- `CIEL_OTHER_APPS` enumerates available graphical applications for an
+  explicit one-time `ciel_app_launch(id, path)`. It does not extend the list
+  of compatible handlers, change preferences or allow automatic launch.
 - `ciel_preference(index, &item)` enumerates raw personal kind/key/ID
   triples, including stale choices. `ciel_set_default(kind, key, id)` sets
   a compatible choice or resets it with `NULL`; pass a role, extension or
@@ -600,6 +605,46 @@ Checkboxes and sliders update `view.nodes[index].value` before dispatch.
 emit actions. Tab and Shift+Tab visit interactive nodes. Space toggles a
 checkbox or activates a button. Arrows, Home and End adjust sliders.
 
+`ciel_widget_field` supports mouse selection, Shift+arrows, Home/End and
+Ctrl+A/C/X/V. Custom controls can share the same `ciel_input_edit_t` via
+`ciel_input_begin`, `ciel_input_event` and `ciel_canvas_input`. Pass the
+same `ciel_box_t` for drawing and hit testing. Buffers belong to the caller;
+pasting takes one line and never truncates an over-capacity replacement.
+For mouse presses, `CIEL_MOUSE_KEYS(event.mods)` returns keyboard modifiers.
+
+### In-window file dialogs
+
+Include `<ciel/file_dialog.h>` and keep one `ciel_file_dialog_t` in the
+window state. This is a nonblocking libui component, not an IPC service or
+an access grant. Use an absolute starting directory from `ciel_path`.
+
+```c
+static ciel_file_dialog_t picker;
+/* Begin on an action, then invalidate the view. NULL filter means all files. */
+int result = ciel_file_begin(&picker, CIEL_FILE_MULTI, directory, "mp3,flac", NULL);
+```
+
+On success (zero), paint `ciel_file_paint(&picker, canvas)` last. Send
+input to `ciel_file_event(&picker, &view, &event)` instead of the underlying
+controls. Continue handling window close, resize, timers and child events.
+`CIEL_DIALOG_WAIT` keeps the dialog open; `CIEL_DIALOG_CANCEL` dismisses it.
+On `CIEL_DIALOG_ACCEPT`, call `ciel_file_result(&picker, i, path, sizeof(path))`
+for `i < picker.picked` before reusing the dialog. Check the return value;
+zero means a complete absolute path. No file descriptor is retained.
+
+- `CIEL_FILE_OPEN`: one file. `CIEL_FILE_MULTI`: up to 32 names in the same
+  directory, including across 16-entry pages, or the current folder via
+  **Use folder** (`folder_result`). Changing directories clears the picks.
+- `CIEL_FILE_FOLDER`: navigate folders and accept the current one.
+- `CIEL_FILE_SAVE`: pass an optional initial basename. The dialog returns
+  a target, never writes data or confirms overwrite. Use `ciel_replace_file`
+  with `-1` for exclusive creation or the expected source for a conditional save.
+
+The comma-separated extension filter is case-insensitive and borrowed for
+the dialog lifetime. Directories remain navigable. Ctrl+L edits the path.
+
+### Custom drawing
+
 For custom drawing, invalidate client coordinates with
 `ciel_widget_invalidate(&view, x, y, w, h)`. The library clips to the
 surface and unions requests into a 24-byte tile mask. Use `view.dirty = true`
@@ -770,8 +815,11 @@ simplewebp needs random access. `ciel_sound_open`
 retains its handle until `ciel_sound_close`; keep the stream object at
 the same address throughout. Read stereo PCM16 frames incrementally.
 Vorbis uses stb pushdata, one active stream per process, a 64 KiB input
-window and 384 KiB workspace. WAV supports seeking; Vorbis duration is
-unknown until EOF. Providers are ring-3 code, not sandboxed from their
+window and 384 KiB workspace. MP3 uses scalar minimp3 with an 8 KiB input
+window and skips ID3v2 tags. Native FLAC uses dr_flac and a 128 KiB scratch
+arena; unusually large blocks may not fit. Both providers stream one track
+per process and convert to stereo PCM16. WAV supports seeking; Vorbis and
+MP3 duration are unknown until EOF. Providers are ring-3 code, not sandboxed from their
 own caller. See `tests/userspace/mediaprobe.c` for direct and indirect use.
 
 ## Test a change

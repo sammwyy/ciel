@@ -141,9 +141,8 @@ in ring 0 and its migration requires runtime changes.
 - [x] Bridge a Terminal's child stdin/stdout through bounded queues and
       process-scoped events. Block full writers, wake them when drained,
       report child exit, and allow a parent to kill its own child with Ctrl+C.
-- [ ] Port the remaining media formats: PNG/JPEG/WebP and Ogg/Vorbis
-      userspace decoders and richer playlist formats. Remove the
-      unused ring-0 codec implementations.
+- [x] Load PNG/JPEG/WebP and Ogg/Vorbis, MP3 and native FLAC decoders in userspace.
+- [ ] Add compressed audio seeking, richer playlist formats and video thumbnails.
 - [ ] Add heap canaries / redzones and a `heap_check()` callable from the
       self-test and from the panic path (`kernel/mm/heap.c`).
 - [ ] Add stack guard words to thread stacks and check them on context switch
@@ -620,7 +619,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 
 ### Compositor and client protocol
 
-- [ ] Share a paged file picker and open/save dialogs across `libui` apps.
+- [x] Share a paged file picker for open, multi-select, folders and save targets in libui.
+- [ ] Adopt the picker in more apps while retaining editor conflict checks.
 - [ ] Expose notifications and support multiple windows per process.
       Resolve handles by PID and window, route events, waits, surfaces
       and timers per handle, and let dialogs close independently while

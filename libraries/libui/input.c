@@ -82,9 +82,9 @@ bool ciel_input_event(ciel_input_edit_t *e, ciel_box_t b, char *text, unsigned c
         int col = (ev->x - b.x - 2) / 8;
         int at = (int)e->first + (col < 0 ? -1 : col > (int)cols ? (int)cols + 1 : col);
         e->caret = at < 0 ? 0 : (unsigned)at > n ? n : (unsigned)at;
-        if (down)
+        if (down && !(CIEL_MOUSE_KEYS(ev->mods) & CIEL_MOD_SHIFT))
             e->anchor = e->caret;
-        else if (!(ev->mods & CIEL_GUI_MOUSE_LEFT))
+        else if (!down && !(ev->mods & CIEL_GUI_MOUSE_LEFT))
             e->dragging = false;
         return true;
     }

@@ -33,7 +33,8 @@ void catalog_info(const app_entry_t *app, ciel_app_info_t *info)
 static const char *suffix_type(const char *ext)
 {
     static const struct { const char *extensions, *mime; } types[] = {
-        { "txt,md,log,conf,c,h", "text/plain" }, { "bmp", "image/bmp" },
+        { "txt,md,log,conf,c,h,ini,cfg,csv,json,xml,yml,yaml,toml,sh,py,js,css,html,rs,cpp,hpp,asm,s,mk",
+          "text/plain" }, { "bmp", "image/bmp" },
         { "jpg,jpeg", "image/jpeg" }, { "png", "image/png" }, { "webp", "image/webp" },
         { "wav", "audio/wav" }, { "ogg", "audio/ogg" },
         { "mp3", "audio/mpeg" }, { "flac", "audio/flac" }
@@ -228,6 +229,19 @@ static const app_entry_t *preferred(const target_t *t)
 int handler_query(unsigned kind, const char *key, unsigned index,
                   const char *explicit_id, ciel_handler_t *out)
 {
+    /* Explicit one-time choice only. Never change default resolution or
+     * allow an incompatible app to register a permanent association. */
+    if (kind == CIEL_OTHER_APPS && index != CIEL_DEFAULT_HANDLER && !explicit_id) {
+        size_t count;
+        const app_entry_t *apps = catalog_entries(&count);
+        for (size_t i = 0; i < count; i++)
+            if (apps[i].exec && catalog_available(&apps[i]) && !index--) {
+                *out = (ciel_handler_t){.kind = CIEL_OTHER_APPS};
+                catalog_info(&apps[i], &out->app);
+                return 1;
+            }
+        return 0;
+    }
     target_t t;
     int error = target(kind, key, &t);
     if (error)

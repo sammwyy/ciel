@@ -138,17 +138,28 @@ click again to reverse it.
 volumes. **Tree** shows the current path and its child folders. Use the
 wheel over the sidebar to reach off-screen entries. The address arrow
 opens recent locations. Use **Ctrl+L** to edit the address (**Ctrl+A**
-clears it) or **Ctrl+F** to filter the folder by name, then press Enter.
+selects it) or **Ctrl+F** to filter the folder by name, then press Enter.
 Esc clears an applied filter. The list button switches between names and
 details. Use **Tools > Default apps** to manage file associations.
 
-The Places preview loads supported images on demand, within the system
+Single-click selects; double-click or Enter opens a file with its associated
+app. Text goes to the editor. Right-click an item for **Properties**, rename,
+delete, clipboard actions and **Open with**. Right-click empty space to paste
+or create a file or folder. Ctrl+click toggles a selection, Shift extends it,
+and Ctrl+A selects the current page. Rename and delete take one item at a time.
+Ctrl+C/X/V copy, cut and paste the selection. A duplicate copy gets a new
+name before its extension; a move never overwrites. The clipboard holds up to
+2048 bytes of paths or text. In text fields, drag or use Shift+arrows to select.
+
+The Places corner shows an audio file's name and format, without playing it.
+It loads supported images on demand, within the system
 decoder's 320 x 192 limit. Larger or unsupported images retain their file
 icon. **Modified** shows the recorded date or `-` if unavailable. ISO
 builds use a fixed recording date for reproducibility.
 
 Press **Ctrl+O** to choose an application for a document. Select
-**Open once** or **Always use**. To change a saved choice, open
+**Open once** or **Always use**. **Other apps** lists graphical apps for a
+one-time launch without checking format support. To change a saved choice, open
 **Settings > Defaults**. See [document associations](programs.md#documents-and-defaults).
 
 Text Editor saves with **Ctrl+S**. If another program changes the file,
@@ -161,7 +172,8 @@ read-only. Page Up/Down moves through 4 KiB sections.
 ### Images and audio
 
 Run `view` to open the bundled picture. Image Viewer supports BMP, PNG,
-JPEG and WebP. **Music Player** plays PCM16 WAV and Ogg Vorbis.
+JPEG and WebP. **Music Player** plays PCM16 WAV, Ogg Vorbis, MP3 and
+native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
 
 - `play` opens the library with the sample and tracks in your music folder.
   `play music` opens a folder. Opening a file in Files or running
@@ -169,9 +181,12 @@ JPEG and WebP. **Music Player** plays PCM16 WAV and Ogg Vorbis.
 - **Ctrl+M** or the lower-right button switches layouts without restarting
   playback. **Space** pauses or resumes, **R** restarts and **[** / **]**
   change tracks. Click the timeline or use Left/Right to seek in WAV files.
-  Ogg playback is forward-only. **EQ** toggles bass boost.
+  Ogg, MP3 and FLAC playback is forward-only. **EQ** toggles bass boost.
 - In the library, select with a click, play with Enter or a double click,
-  search with **Ctrl+F** and add a file or folder with **Ctrl+O**. Artists,
+  search with **Ctrl+F** and add tracks with **+ Add** or **Ctrl+O**.
+  Double-click folders to navigate. Check files with the mouse or Space,
+  then press **Open**. **Use folder** or Ctrl+Enter imports the current
+  directory. Esc cancels without stopping the current track. Artists,
   Albums and Genres order the list by tag. Use Edit to mark favorites or
   queue tracks. Remove never deletes the underlying file.
 - The session holds up to 64 tracks across 12 folders, without descending

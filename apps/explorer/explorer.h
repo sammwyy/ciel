@@ -4,7 +4,7 @@
 #include <ciel/widgets.h>
 
 enum {
-    PATH_CAP = CIEL_PATH_MAX, MAX_ENTRIES = 64, MAX_PREVIEW_LINES = 20,
+    PATH_CAP = CIEL_PATH_MAX, MAX_ENTRIES = 64,
     BAR = CIEL_MENU_HEIGHT, TOOLBAR = 38, HEADER = 23,
     LIST_Y = BAR + TOOLBAR + HEADER, STATUS_H = 24, ROW_H = 22, TRACK = 17,
     MAX_PLACES = 20, ADDRESS_X = 151, TOOLS_W = 158, BUTTON = 33
@@ -26,7 +26,8 @@ typedef struct {
     int sort;
     ciel_tree_item_t places[MAX_PLACES];
     int place_count, place_scroll;
-    const char (*lines)[64];
+    uint64_t marked;
+    ciel_input_edit_t edit;
     const uint32_t *pixels;
     unsigned image_w, image_h;
 } browser_t;
@@ -50,6 +51,7 @@ int column_x(int width, int column, bool simple);
 ciel_tree_t sidebar_tree(const browser_t *b, int width, int height);
 int sidebar_limit(const browser_t *b, int width, int height);
 int address_end(int width);
-void paint_browser(ciel_canvas_t *c, const browser_t *b);
+ciel_box_t address_box(int width);
+void paint_browser(ciel_canvas_t *c, browser_t *b);
 
 #endif
