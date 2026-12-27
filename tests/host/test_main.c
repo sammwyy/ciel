@@ -189,6 +189,16 @@ static void test_fs_mutation(void)
     memset(big, 'x', sizeof(big));
     CHECK(fs_write(node, big, sizeof(big)) == FS_OK);
     CHECK(fs_size(node) == sizeof(big));
+    CHECK(fs_append(node, big, sizeof(big)) == FS_OK);
+    CHECK(fs_write_at(node, 8190, "hello", 5) == FS_OK);
+    char across[7];
+    CHECK(fs_read_at(node, 8189, across, 7) && !memcmp(across, "xhellox", 7));
+    CHECK(fs_write_at(node, 32u << 20, "x", 1) == FS_ERR_NOMEM);
+    CHECK(fs_size(node) == 10000 && fs_read_at(node, 8189, across, 7) &&
+          !memcmp(across, "xhellox", 7));
+    CHECK(fs_truncate(node, 8191) == FS_OK && fs_truncate(node, 9000) == FS_OK);
+    CHECK(fs_read_at(node, 8189, across, 7) && !memcmp(across, "xh\0\0\0\0\0", 7));
+    CHECK(fs_truncate(node, 0) == FS_OK);
     CHECK(fs_write(node, "small", 5) == FS_OK);
     CHECK(fs_size(node) == 5);
     CHECK(fs_write_at(node, 2, "XY", 2) == FS_OK);

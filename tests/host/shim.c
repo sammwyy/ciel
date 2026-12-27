@@ -7,6 +7,7 @@
 
 #include <ciel/fs/vfs.h>
 #include <ciel/mm/heap.h>
+#include <ciel/mm/memory.h>
 
 /* Heap */
 
@@ -42,6 +43,10 @@ size_t host_live_allocations(void)
 {
     return live_allocations;
 }
+
+void *pmm_alloc_frame(void) { return kmalloc(PAGE_SIZE); }
+void pmm_free_frame(void *frame) { kfree(frame); }
+uint64_t pmm_free_bytes(void) { return 16 * 1024 * 1024; }
 
 void heap_get_stats(heap_stats_t *out)
 {

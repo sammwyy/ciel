@@ -61,12 +61,13 @@ struct fs_node {
     struct fs_node *children; /* directories: first child, name ordered */
     struct fs_node *next;     /* next sibling                           */
 
-    uint8_t *data;     /* regular files: contents (not NUL terminated) */
+    uint8_t *data;     /* small or borrowed contiguous RAM files */
+    struct ram_pages *pages;
     uint64_t size;
     unsigned refs;
     bool unlinked;
     bool mountpoint;
-    size_t   capacity; /* owned heap bytes, zero for external contents */
+    size_t   capacity; /* owned RAM bytes, zero for external contents */
     bool     data_borrowed;
     bool     readonly;
     uint8_t  pins; /* running bundles */
@@ -188,6 +189,7 @@ fs_result_t fs_write_at(fs_node_t *file, uint64_t offset,
 fs_result_t fs_append(fs_node_t *file, const void *data, size_t len);
 fs_result_t fs_write_path(fs_node_t *cwd, const char *path, const void *data,
                           size_t len, bool append);
+/* NULL for non-contiguous content. Use fs_read_at for general access. */
 const uint8_t *fs_data(const fs_node_t *file);
 bool fs_read_at(const fs_node_t *file, uint64_t offset, void *buffer,
                 size_t length);
