@@ -85,6 +85,10 @@ static void activate(const menu_item_t *item)
 
 static int recent_rows(menu_item_t *items)
 {
+    if (preferences_shell() & CIEL_HIDE_RECENT) {
+        items[0] = (menu_item_t){ .label = "History hidden" };
+        return 1;
+    }
     recent = recent_load();
     if (!recent || !recent->count) {
         items[0] = (menu_item_t){ .label = "No recent files" };

@@ -158,6 +158,8 @@ void shell_draw_tooltip(void)
 
 void shell_track_hover(int x, int y)
 {
+    if (preferences_shell() & CIEL_NO_TOOLTIPS)
+        return;
     int target = hover_target_at(x, y);
     if (target == hover_target)
         return;

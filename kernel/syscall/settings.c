@@ -145,6 +145,19 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_THEME_GET:
         frame->eax = desktop_theme_id();
         return;
+    case CIEL_IOCTL_SHELL_GET:
+        frame->eax = preferences_shell();
+        return;
+    case CIEL_IOCTL_SHELL_SET: {
+        const char *id = process_app_id(process_current_pid());
+        unsigned mask = frame->edx >> 16, bits = frame->edx & 0xffff;
+        if (!id || strcmp(id, "org.ciel.control_panel") || !mask ||
+            (mask & ~CIEL_SHELL_MASK) || (bits & ~mask))
+            break;
+        preferences_set_shell((preferences_shell() & ~mask) | bits);
+        frame->eax = 0;
+        return;
+    }
     case CIEL_IOCTL_PROFILE_PERSISTENT: {
         fs_node_t *home;
         if (fs_resolve(fs_root(), known_path(CIEL_PATH_HOME), &home))

@@ -50,6 +50,12 @@ def relogin(vm, second=False):
 
 def configure(vm):
     vm.run_program("preferences", args="defaults")
+    for page in ("privacy", "taskbar"):
+        vm.start_jobs("settings " + page, "'" + page.title() + "'")
+        start = len(vm.serial())
+        vm.key("2")
+        vm.key("ret")
+        assert vm.wait_for_serial("ring 3 exit status 0\n", 5, start), vm.serial()[start:]
     vm.start_jobs("settings appearance", "'Appearance'")
     vm.key("3")
     vm.key("ctrl", "tab")

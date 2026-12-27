@@ -17,10 +17,14 @@ static const struct {
     [USERS] = {"users", "Users", "accounts", "View accounts and manage your password tip."},
     [DATETIME] = {"datetime", "Date & Time", "datetime", "View the system clock and uptime."},
     [ABOUT] = {"about", "About Ciel", "ciel", "View Ciel version and credits."},
+    [SHORTCUTS] = {"shortcuts", "Shortcuts", "desktop", "Show desktop icons and change how they open."},
+    [TASKBAR] = {"taskbar", "Taskbar", "clock", "Choose quick launch and clock details."},
+    [NOTICES] = {"notices", "Notices", "info", "Adjust notification time and hover tips."},
+    [PRIVACY] = {"privacy", "Privacy", "lock", "Control document history in the Start menu."},
 };
 
 static ciel_widget_view_t view;
-static const char *const groups[] = {"Desktop", "Hardware", "System"};
+static const char *const groups[] = {"Desktop", "Hardware", "System", "Shell"};
 enum { OPEN, CLOSE, LARGE, SMALL, HELP, CREDITS };
 static const ciel_menu_item_t file_items[] = {
     {.label = "Open", .action = OPEN}, {.label = "Close", .action = CLOSE}
@@ -56,11 +60,11 @@ static void open_section(int index)
     error = result < 0 ? ciel_launch_message(result) : NULL;
 }
 
-enum { BAR = CIEL_MENU_HEIGHT, COLUMNS = 4 };
+enum { BAR = CIEL_MENU_HEIGHT, COLUMNS = 4, ROWS = SECTION_COUNT / COLUMNS };
 
 static int row_height(void)
 {
-    return ((int)view.height - 2 * BAR - 8) / 3;
+    return ((int)view.height - 2 * BAR - 8) / ROWS;
 }
 
 static void damage_label(int index)
@@ -80,7 +84,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     int cell = (w - 32) / COLUMNS;
     int size = small || row < 98 ? 32 : 48;
     ciel_canvas_fill(c, 0, 0, w, h, t->surface);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < ROWS; i++) {
         int y = BAR + 8 + i * row;
         if (c->ty >= y + row || c->ty + c->height <= y)
             continue;
@@ -170,7 +174,7 @@ static bool handle(ciel_gui_event_t e)
     if (click) {
         int dx = e.x - 16, dy = e.y - BAR - 8;
         int cell = ((int)view.width - 32) / COLUMNS, row = row_height();
-        if (dx < 0 || dx >= COLUMNS * cell || dy < 0 || dy >= 3 * row || dy % row < 17) {
+        if (dx < 0 || dx >= COLUMNS * cell || dy < 0 || dy >= ROWS * row || dy % row < 17) {
             last_click = -1;
             return true;
         }
@@ -219,12 +223,12 @@ int main(int argc, char **argv)
             return settings_dialog(i, sections[i].title, sections[i].icon);
         }
         const char usage[] = "settings [display|appearance|defaults|sounds|mouse|keyboard|"
-                             "hardware|drives|network|users|datetime|about]\n";
+                             "hardware|drives|network|users|datetime|about|shortcuts|taskbar|notices|privacy]\n";
         ciel_write(2, usage, sizeof(usage) - 1);
         return 2;
     }
     bool roomy = ciel_widget_roomy();
-    if (ciel_widget_open(&view, "Settings", roomy ? 500 : 418, roomy ? 548 : 390) < 0)
+    if (ciel_widget_open(&view, "Settings", roomy ? 500 : 448, roomy ? 548 : 428) < 0)
         return 1;
     view.on_paint = paint;
     view.on_action = menu_action;

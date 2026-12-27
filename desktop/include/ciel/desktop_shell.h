@@ -10,6 +10,7 @@ bool shell_disk_key(const key_event_t *ev);
 void shell_disk_tick(void);
 
 void shell_build_desktop(void);
+void shell_preferences_changed(void);
 bool shell_logout_requested(void);
 /* Returns whether the scene needs repainting. Mouse motion alone only
  * requires a cursor update. */

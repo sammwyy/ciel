@@ -3,6 +3,7 @@
 #include <arch/lapic.h>
 #include <ciel/fs/path.h>
 #include <ciel/fs/recent.h>
+#include <ciel/preferences.h>
 #include <ciel/sched/smp.h>
 #include <ciel/sched/thread.h>
 #include <ciel/user_window.h>
@@ -98,7 +99,7 @@ static int start(fs_node_t *file, const char *cwd, int argc, const char *const a
                  const ciel_spawn_io_t *io, bool separate)
 {
     int pid = start_image(file, cwd, argc, argv, io, separate);
-    if (pid >= 0 && argc == 2 && argv[1] && *argv[1]) {
+    if (pid >= 0 && argc == 2 && argv[1] && *argv[1] && !(preferences_shell() & CIEL_NO_HISTORY)) {
         const app_entry_t *app = catalog_owner(file);
         if (app && (app->extensions || app->mime) && catalog_desktop(app) == file) {
             char path[FS_PATH_MAX];

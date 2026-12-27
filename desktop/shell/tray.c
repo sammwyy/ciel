@@ -5,7 +5,7 @@
 #include <ciel/preferences.h>
 #include <ciel/lib/printf.h>
 
-#define CLOCK_WIDTH     56
+#define CLOCK_WIDTH     ((preferences_shell() & CIEL_CLOCK_SECONDS) ? 80 : 56)
 #define TRAY_ICON_W     22
 #define TRAY_MEMORY_W   38
 #define TRAY_GAP        3
@@ -26,7 +26,7 @@ static rect_t tray_rect(void)
 
 rect_t shell_tray_item_rect(tray_item_t item)
 {
-    static const int widths[TRAY_COUNT] = {
+    const int widths[TRAY_COUNT] = {
         TRAY_ICON_W, TRAY_ICON_W, TRAY_MEMORY_W, CLOCK_WIDTH,
     };
     rect_t tray = tray_rect();
@@ -54,7 +54,8 @@ static void format_clock(char *buf, size_t size)
     rtc_time_t now;
     rtc_read(&now);
     if (now.valid) {
-        ksnprintf(buf, size, "%02u:%02u", now.hour, now.minute);
+        ksnprintf(buf, size, preferences_shell() & CIEL_CLOCK_SECONDS ? "%02u:%02u:%02u" :
+                  "%02u:%02u", now.hour, now.minute, now.second);
     } else {
         uint32_t s = (uint32_t)(timer_ticks() / 1000);
         ksnprintf(buf, size, "%02u:%02u", (s / 3600) % 100, (s / 60) % 60);

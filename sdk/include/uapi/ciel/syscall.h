@@ -145,6 +145,8 @@
 #define CIEL_IOCTL_THEME_SET 0x5706u
 #define CIEL_IOCTL_THEME_PREVIEW 0x5707u /* ciel_theme_preview_t *, read only */
 #define CIEL_IOCTL_PROFILE_PERSISTENT 0x5708u /* 1 = disk home, 0 = RAMFS */
+#define CIEL_IOCTL_SHELL_GET 0x5709u
+#define CIEL_IOCTL_SHELL_SET 0x570Au /* mask in bits 16-23, values in bits 0-7 */
 #define CIEL_IOCTL_DISPLAY_MODE 0x4401u
 #define CIEL_IOCTL_DISPLAY_ROOMY 0x4402u
 #define CIEL_IOCTL_DISPLAY_LIST 0x4403u

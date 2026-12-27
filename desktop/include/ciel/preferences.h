@@ -2,13 +2,16 @@
 #define CIEL_PREFERENCES_H
 
 #include <ciel/fs/vfs.h>
+#include <uapi/ciel/settings.h>
 
 enum preference {
     PREF_THEME, PREF_BACKGROUND, PREF_KEYBOARD, PREF_MOUSE, PREF_VOLUME, PREF_MUTED,
-    PREF_WIDTH, PREF_HEIGHT, PREF_DEPTH, PREF_COUNT
+    PREF_WIDTH, PREF_HEIGHT, PREF_DEPTH, PREF_SHELL, PREF_COUNT
 };
 
 void preferences_load(void);
+unsigned preferences_shell(void);
+void preferences_set_shell(unsigned flags);
 void preferences_display(void);
 void preferences_logout(void);
 void preferences_set(enum preference key, unsigned value);

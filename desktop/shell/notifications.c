@@ -21,7 +21,7 @@ static void desktop_notify_str(const char *text)
     if (notification[0])
         wm_expose_rect(notification_rect);
     strlcpy(notification, text, sizeof(notification));
-    notification_until = timer_ticks() + NOTIFY_MS;
+    notification_until = timer_ticks() + (preferences_shell() & CIEL_LONG_NOTICES ? 6500 : NOTIFY_MS);
     int width = gfx_text_width(notification) + 48;
     notification_rect = rect_make((gfx_width() - width) / 2,
                                   gfx_height() - TASKBAR_HEIGHT - 52, width, 32);

@@ -3,6 +3,14 @@
 
 #include <stdint.h>
 
+enum {
+    CIEL_HIDE_ICONS = 1, CIEL_SINGLE_CLICK = 2,
+    CIEL_HIDE_QUICK = 4, CIEL_CLOCK_SECONDS = 8,
+    CIEL_LONG_NOTICES = 16, CIEL_NO_TOOLTIPS = 32,
+    CIEL_NO_HISTORY = 64, CIEL_HIDE_RECENT = 128,
+    CIEL_SHELL_MASK = 255
+};
+
 /* IPv4 addresses use network-order bit significance, as in net_config_t. */
 typedef struct {
     uint32_t address, netmask, gateway, dns;

@@ -54,6 +54,16 @@ static window_t *last_focused;
 
 static uint32_t catalog_version;
 
+void shell_preferences_changed(void)
+{
+    shell_tooltip_hide();
+    shell_popup_close();
+    if (shell_menu_visible())
+        shell_menu_toggle();
+    shell_build_desktop_icons();
+    wm_invalidate_all();
+}
+
 void shell_build_desktop(void)
 {
     last_focused = NULL;

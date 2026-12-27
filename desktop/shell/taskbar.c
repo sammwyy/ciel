@@ -3,7 +3,7 @@
 #define START_BUTTON_W  78
 
 #define QUICK_ITEM_W    24
-#define TASK_START_X    (START_BUTTON_W + 18 + QUICK_COUNT * QUICK_ITEM_W + 10)
+#define TASK_START_X    (START_BUTTON_W + 18 + (quick_visible() ? QUICK_COUNT * QUICK_ITEM_W + 10 : 0))
 #define TASK_BUTTON_W   148
 
 typedef struct {
@@ -20,6 +20,11 @@ static const quick_item_t quick_items[QUICK_COUNT] = {
 
 /* Taskbar */
 
+static bool quick_visible(void)
+{
+    return !(preferences_shell() & CIEL_HIDE_QUICK);
+}
+
 rect_t shell_taskbar_rect(void)
 {
     return rect_make(0, gfx_height() - TASKBAR_HEIGHT, gfx_width(),
@@ -35,6 +40,8 @@ rect_t shell_start_button_rect(void)
 
 rect_t shell_quick_button_rect(size_t index)
 {
+    if (!quick_visible())
+        return rect_make(0, 0, 0, 0);
     rect_t bar = shell_taskbar_rect();
     int x = START_BUTTON_W + 18 + (int)index * QUICK_ITEM_W;
     return rect_make(x, bar.y + 4, QUICK_ITEM_W - 2, TASKBAR_HEIGHT - 8);
@@ -127,8 +134,9 @@ void shell_draw_taskbar(void)
              shell_menu_visible() ? COLOR_ACCENT_TEXT : COLOR_TEXT_DARK);
 
     /* Early-2000s grip dots + Quick Launch icons + divider */
-    draw_grip_dots(start.x + start.w + 5, bar.y + 7);
-    for (size_t i = 0; i < QUICK_COUNT; i++) {
+    if (quick_visible())
+        draw_grip_dots(start.x + start.w + 5, bar.y + 7);
+    for (size_t i = 0; quick_visible() && i < QUICK_COUNT; i++) {
         rect_t q = shell_quick_button_rect(i);
         widget_icon_name(q.x + (q.w - 16) / 2, q.y + (q.h - 16) / 2, 16,
                          quick_items[i].icon);

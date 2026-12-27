@@ -30,6 +30,8 @@ size_t shell_build_desktop_icons(void)
     size_t count = 0;
     const app_entry_t *apps = catalog_entries(&count);
     desktop_icon_count = 0;
+    if (preferences_shell() & CIEL_HIDE_ICONS)
+        return 0;
     /* Keep a stable, task oriented order rather than the menu's. */
     static const char *const preferred[] = {
         APP_FILES, APP_TERMINAL, "org.ciel.editor", APP_TASKMGR,
@@ -142,8 +144,8 @@ void shell_handle_desktop_click(const mouse_event_t *ev)
     if (!(ev->pressed & MOUSE_LEFT))
         return;
     uint64_t now = timer_ticks();
-    if (icon >= 0 && icon == desktop_last_click &&
-        now - desktop_last_click_time < DOUBLE_CLICK_MS) {
+    if (icon >= 0 && ((preferences_shell() & CIEL_SINGLE_CLICK) ||
+        (icon == desktop_last_click && now - desktop_last_click_time < DOUBLE_CLICK_MS))) {
         desktop_last_click = -1;
         shell_launch_program(desktop_icons[icon]);
         return;

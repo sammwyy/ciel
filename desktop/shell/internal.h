@@ -4,6 +4,7 @@
 #include <arch/platform.h>
 #include <ciel/desktop.h>
 #include <ciel/desktop_shell.h>
+#include <ciel/preferences.h>
 #include <ciel/window_manager.h>
 #include <ciel/lib/string.h>
 

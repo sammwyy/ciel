@@ -8,6 +8,24 @@ static ciel_widget_view_t ui;
 static enum section current;
 static const char *heading, *symbol;
 static int value, saved;
+static const struct {
+    const char *title, *labels[2], *detail;
+    unsigned bits[2];
+} shell_pages[] = {
+    {"Desktop icons", {"Hide desktop shortcuts", "Open with a single click"},
+     "Hidden shortcuts stay in the Start menu.", {CIEL_HIDE_ICONS, CIEL_SINGLE_CLICK}},
+    {"Taskbar and clock", {"Hide Quick Launch", "Show seconds in the clock"},
+     "Hiding launchers leaves more space for windows.", {CIEL_HIDE_QUICK, CIEL_CLOCK_SECONDS}},
+    {"Notifications", {"Keep notices visible for 6.5 seconds", "Turn off desktop hover tips"},
+     "The standard notice duration is 2.6 seconds.", {CIEL_LONG_NOTICES, CIEL_NO_TOOLTIPS}},
+    {"Recent documents", {"Stop recording recently opened files", "Hide recent files in Start"},
+     "Existing history is kept. Clear it from Start.", {CIEL_NO_HISTORY, CIEL_HIDE_RECENT}}
+};
+
+static unsigned shell_bit(int index)
+{
+    return shell_pages[current - SHORTCUTS].bits[index];
+}
 static int palette, saved_palette;
 static int persistent;
 static ciel_theme_preview_t sample;
@@ -416,7 +434,7 @@ static void edit_tip(ciel_gui_event_t e)
 
 static bool editable(void)
 {
-    return screen() || current == SOUNDS || current == KEYBOARD || current == MOUSE ||
+    return screen() || current >= SHORTCUTS || current == SOUNDS || current == KEYBOARD || current == MOUSE ||
            (current == USERS && *tip_path);
 }
 
@@ -433,6 +451,16 @@ static bool apply(void)
 {
     if (!changed())
         return true;
+    if (current >= SHORTCUTS) {
+        unsigned mask = shell_bit(0) | shell_bit(1);
+        if (ciel_ioctl(0, CIEL_IOCTL_SHELL_SET, (mask << 16) | (value & mask))) {
+            status("Could not apply settings");
+            return false;
+        }
+        saved = value;
+        status("");
+        return true;
+    }
     if (screen() && !display_apply())
         return false;
     if (screen() && palette != saved_palette) {
@@ -587,6 +615,15 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
                 ciel_canvas_button(c, x + i * 100, h - 150, 94, 28, names[i], value == i);
             ciel_canvas_text(c, x, h - 105, w - 44, "1-3: select a background", t->muted);
         }
+    } else if (current >= SHORTCUTS) {
+        int i = current - SHORTCUTS;
+        ciel_canvas_icon(c, symbol, x, 52, 32);
+        ciel_canvas_text(c, x + 46, 60, w - 96, shell_pages[i].title, t->foreground);
+        for (int j = 0; j < 2; j++)
+            ciel_canvas_checkbox(c, x, 106 + 36 * j, w - 44, shell_pages[i].labels[j],
+                                 value & shell_bit(j), false);
+        ciel_canvas_text(c, x, 186, w - 44, shell_pages[i].detail, t->muted);
+        ciel_canvas_text(c, x, 208, w - 44, "1 / 2: toggle    Enter: save    Esc: cancel", t->muted);
     } else if (current == NETWORK)
         paint_network(c, x, w, h);
     else if (current == DEFAULTS)
@@ -650,7 +687,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     }
     if (*message)
         ciel_canvas_text(c, x, h - 66, w - 44, message, t->muted);
-    else if ((screen() && page) || current == MOUSE || current == KEYBOARD || current == SOUNDS)
+    else if ((screen() && page) || current >= SHORTCUTS || current == MOUSE || current == KEYBOARD || current == SOUNDS)
         ciel_canvas_text(c, x, h - 66, w - 44, persistent < 0 ? "Profile unavailable" :
                          persistent ? "Apply saves to your disk profile" :
                                       "Apply saves in RAM until power off", t->muted);
@@ -668,7 +705,10 @@ static void click(ciel_gui_event_t e)
     int x = e.x - 22, y = e.y, w = (int)ui.width - 44, h = ui.height;
     if (x < 0 || x >= w)
         return;
-    if (current == DEFAULTS) {
+    if (current >= SHORTCUTS) {
+        if (y >= 101 && y < 173 && (y - 101) % 36 < 28)
+            value ^= shell_bit((y - 101) / 36);
+    } else if (current == DEFAULTS) {
         defaults_click(x, y, w);
         if (!choosing)
             load_defaults();
@@ -779,6 +819,8 @@ static bool handle(ciel_gui_event_t e)
             return false;
         else if (e.code == CIEL_KEY_ENTER)
             return editable() && !apply();
+        else if (current >= SHORTCUTS && (e.ch == '1' || e.ch == '2'))
+            value ^= shell_bit(e.ch - '1');
         else if (screen() && page == 2 && e.ch >= '1' && e.ch <= '3')
             select_palette(e.ch - '1');
         else if (screen() && page == 1 && e.ch >= '1' && e.ch <= '3')
@@ -807,7 +849,11 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     symbol = icon;
     persistent = ciel_ioctl(0, CIEL_IOCTL_PROFILE_PERSISTENT, 0);
     int w = 368, h = 286;
-    if (screen()) {
+    if (current >= SHORTCUTS) {
+        w = 430;
+        h = 338;
+        value = ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0);
+    } else if (screen()) {
         h = ciel_widget_roomy() ? 438 : 394;
         page = current == APPEARANCE;
         value = ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0);

@@ -1,6 +1,7 @@
 #include <arch/platform.h>
 #include <ciel/audio/audio.h>
 #include <ciel/device/input.h>
+#include <ciel/desktop_shell.h>
 #include <ciel/fs/catalog.h>
 #include <ciel/fs/path.h>
 #include <ciel/fs/storage.h>
@@ -25,6 +26,7 @@ static const struct {
     [PREF_WIDTH] = {"width", 640, 4096},
     [PREF_HEIGHT] = {"height", 480, 4096},
     [PREF_DEPTH] = {"depth", 16, 32},
+    [PREF_SHELL] = {"shell", 0, CIEL_SHELL_MASK},
 };
 
 typedef struct {
@@ -37,6 +39,21 @@ static uint64_t audio_due;
 static ciel_display_mode_t boot_mode, preferred;
 static unsigned initial_mouse, initial_volume;
 static bool initial_mute;
+static unsigned shell_flags;
+
+unsigned preferences_shell(void)
+{
+    return shell_flags;
+}
+
+void preferences_set_shell(unsigned flags)
+{
+    if (flags == shell_flags)
+        return;
+    shell_flags = flags;
+    preferences_set(PREF_SHELL, flags);
+    shell_preferences_changed();
+}
 
 static void put(preferences_t *p, unsigned key, unsigned value)
 {
@@ -202,6 +219,7 @@ void preferences_load(void)
     fs_result_t r = profile(&p, false);
     if (r)
         klog("[prefs] using defaults: %s\n", fs_strerror(r));
+    shell_flags = p.value[PREF_SHELL];
     desktop_colors = &desktop_palettes[p.value[PREF_THEME]];
     desktop_set_wallpaper(p.value[PREF_BACKGROUND]);
     if (p.present & (1u << PREF_KEYBOARD))
