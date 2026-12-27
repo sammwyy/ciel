@@ -104,7 +104,7 @@ These settings apply to [the launcher](../tools/run.sh), not a direct
 | BIOS VBE / `VGA=std` | Firmware framebuffer or Bochs DISPI, CPU uploads and software cursor | QEMU, including XRGB8888 and RGB565 |
 | `VGA=virtio` | Batched direct DMA, optional fenced staging, asynchronous flush and hardware cursor | QEMU; 32-bit scanout with linear framebuffer fallback. |
 | `-vga none -device virtio-gpu-pci` | Same 32-bit scanout without a VGA aperture | Primary only, fixed boot geometry. Setup failure returns to text; no linear framebuffer on device loss. |
-| `VGA=virgl` | Texture copies for clean moves and a retained texture during eligible resizes | QEMU GTK with OpenGL. Software mirror, not a shader compositor or an application OpenGL API. |
+| `VGA=virgl` | Texture copies, retained resize blits and solid tile fills | QEMU GTK with OpenGL. Software mirror, not a shader compositor or an application OpenGL API. |
 | `VGA=vmware` | SVGA II FIFO copies, fills and hardware cursor when advertised | QEMU emulation; not a VMware Workstation validation |
 | VBoxVGA / VBoxSVGA | DISPI plus VBVA dirty rectangles when HGSMI accepts the ring | VirtualBox 7.2.8; CPU still writes pixels. Falls back to DISPI. |
 | VMSVGA | SVGA II framebuffer write tracking | VirtualBox 7.2.8; not the QEMU FIFO path |
@@ -127,7 +127,7 @@ explains the difference between guest presentations and visible updates.
 | Pentium without APIC, Pentium III, low RAM and mode switching | `make check` |
 | Idle timer interrupts and wakeup, PS/2 vs USB | `python3 tests/qemu/idle_test.py` (TCG) or add `--accel kvm` |
 | Visible drag cadence and actual accelerator | `MEM=8 CPUS=2 python3 tests/qemu/drag_display.py` |
-| VirGL moves, scaled Settings pixels and upload volume | `MEM=16 VGA=virgl python3 tests/qemu/drag_display.py` |
+| VirGL moves, scaled Settings pixels, upload volume and solid editor pixels | `MEM=16 VGA=virgl python3 tests/qemu/drag_display.py` |
 | VBoxVGA, VBoxSVGA and VMSVGA | `python3 tests/vbox_display.py` on a [VirtualBox host](live.md#virtualbox) |
 
 When changing a capability, update its detection conditions, fallback and

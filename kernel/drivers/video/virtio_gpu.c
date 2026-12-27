@@ -146,6 +146,7 @@ static void stop(void)
         panic("VirtIO GPU reset failed with live DMA");
     cursor_ready = cursor_moved = false;
     gpu.copy = NULL;
+    gpu.fill = NULL;
     gpu.snapshot = NULL;
     gpu.scale = NULL;
     copied = scaled = (rect_t){0};
@@ -352,7 +353,7 @@ static bool copy_region(rect_t dst, rect_t src)
 
 /* The grip owns SCRATCH for the duration of a clean, topmost resize.
  * Always resample the original, never the previous scaled result. */
-static bool snapshot(rect_t src)
+static bool stage_snapshot(rect_t src)
 {
     struct {
         header_t header;
@@ -361,10 +362,15 @@ static bool snapshot(rect_t src)
         {.type = SUBMIT_3D, .context = CONTEXT}, 14 * sizeof(uint32_t), 0,
         {COPY_REGION, SCRATCH, 0, 0, 0, 0, SCREEN, 0, src.x, src.y, 0, src.w, src.h, 1}
     };
-    return submit(&control, &cmd, sizeof(cmd));
+    return stage(&control, &cmd, sizeof(cmd));
 }
 
-static bool scale(rect_t dst, rect_t src, rect_t keep)
+static bool snapshot(rect_t src)
+{
+    return stage_snapshot(src) && kick(&control, true);
+}
+
+static bool blit(rect_t dst, rect_t src, rect_t keep)
 {
     struct {
         header_t header;
@@ -378,7 +384,27 @@ static bool scale(rect_t dst, rect_t src, rect_t keep)
     if (!stage(&control, &cmd, sizeof(cmd)))
         return false;
     scaled = keep;
+    return true;
+}
+
+static bool scale(rect_t dst, rect_t src, rect_t keep)
+{
+    if (!blit(dst, src, keep))
+        return false;
     virgl_scales++;
+    return true;
+}
+
+/* Outside a resize the existing scratch texture can hold a swatch. Queue
+ * the upload, snapshot and nearest blit in order with the surrounding DMA.
+ * Only skip the solid interior once all three commands have been staged. */
+static bool fill(rect_t dst, unsigned stride)
+{
+    rect_t pixel = rect_make(dst.x, dst.y, 1, 1);
+    if (!transfer(SCREEN, pixel, stride) || !stage_snapshot(pixel) || !blit(dst, pixel, dst))
+        return false;
+    scanout_stats.dma_pixels++;
+    gpu_pixels++;
     return true;
 }
 
@@ -431,6 +457,7 @@ static bool start(const fb_info_t *fb)
     klog("[vgpu] 2D scanout %dx%d, shared back buffer\n", full.w, full.h);
     if ((features & VIRGL) && virgl_init(full)) {
         gpu.copy = copy_region;
+        gpu.fill = fill;
         gpu.snapshot = snapshot;
         gpu.scale = scale;
         klog("[vgpu] VirGL 3D context ready for texture copies\n");

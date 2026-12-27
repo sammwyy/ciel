@@ -55,6 +55,8 @@ typedef struct {
     bool (*poll)(void);
     bool (*uploading)(void);
     bool (*copy)(rect_t dst, rect_t src);
+    /* Replicate the top-left back-buffer pixel across a known solid area. */
+    bool (*fill)(rect_t dst, unsigned stride_pixels);
     bool (*snapshot)(rect_t src);
     bool (*scale)(rect_t dst, rect_t src, rect_t keep);
     display_cursor_fn cursor;

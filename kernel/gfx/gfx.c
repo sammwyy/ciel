@@ -499,12 +499,14 @@ uint32_t gfx_present(void)
         return 0;
 
     if (scanout) {
-        solid = (rect_t){0};
         if (preview_keep.w) {
             if (scanout->scale(preview_dst, preview_src, preview_keep))
                 scanout_stats.copies++;
             preview_keep = (rect_t){0};
-        }
+        } else if (solid.w && !preview_src.w && scanout->fill &&
+                   scanout->fill(solid, fb.width))
+            scanout_stats.fills++;
+        solid = (rect_t){0};
         if (scanout->present(&fb, dirty_rects, dirty_count)) {
             dirty_count = 0;
             return 0; /* No CPU upload to the linear framebuffer. */

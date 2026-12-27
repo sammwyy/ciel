@@ -4,6 +4,7 @@ Run from the repository root with a matching production ISO and ELF.
 Uses its own Xvfb display and disposable USB disk; no real desktop capture.
 """
 import os
+from pathlib import Path
 import re
 import statistics
 import subprocess
@@ -145,6 +146,27 @@ def measure(vm, screen):
         scales, = counters_at(vm, symbols, "virgl_scales", 1)
         assert scales >= 2 and "scanout failed" not in vm.serial(), vm.serial()
         print(f"VirGL resize blits: {scales}, DMA pixels: {pixels}")
+        vm.key("alt", "f4")
+        assert vm.wait_for_serial("closed window 2"), vm.serial()
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("[page] shell.elf"), vm.serial()
+        before = counters_at(vm, symbols, "scanout_stats", 6)
+        vm.line("edit")
+        assert vm.wait_for_serial("'Text Editor'"), vm.serial()
+        time.sleep(1)
+        delta = changes(counters_at(vm, symbols, "scanout_stats", 6), before)
+        assert delta[4] and not delta[5], delta
+        # Compare the visible editor interior against the canonical guest
+        # buffer, not a hard-coded palette or a driver counter alone.
+        _, back = counters_at(vm, symbols, "fb", 2)
+        dump = Path(vm.tmp) / "frame.raw"
+        vm.cmd("pmemsave", val=back, size=width * height * 4, filename=str(dump))
+        expected = Image.frombytes("RGB", (width, height), dump.read_bytes(), "raw", "BGRX")
+        actual = Image.frombytes("RGB", (width, height), grab(0, offset // 4, width, height),
+                                 "raw", "BGRX")
+        middle = (width//2 - 140, height//2, width//2 + 140, height//2 + 90)
+        assert not ImageChops.difference(actual, expected).crop(middle).getbbox()
+        print(f"VirGL solid fills: {delta[4]}, editor pixels match guest RAM")
 
 
 if __name__ == "__main__":

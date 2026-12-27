@@ -115,7 +115,11 @@ before flushing or reusing that region. Larger frames retain direct DMA.
 a working host OpenGL renderer. A VirGL context copies clean window content
 through a temporary host texture to handle overlapping moves. A clean
 topmost resize with a hardware cursor can retain the original content there
-and issue scaled blits until a new client frame arrives. Ciel still
+and issue scaled blits until a new client frame arrives. Outside a resize,
+the compositor can identify a large uniform region from its solid tiles.
+VirGL uploads one pixel and stretches it through the existing temporary
+texture instead of uploading the region. Overlapping damage cancels the
+hint and ordinary DMA handles the area. Ciel still
 draws widgets in software; this is not a user-space OpenGL implementation.
 If the host uses a software renderer such as llvmpipe, the default 2D mode
 can be faster. If QEMU cannot initialize GL, use `make run VGA=virtio`.

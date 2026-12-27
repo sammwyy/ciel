@@ -391,6 +391,7 @@ types) so a 64-bit port stays possible.
 - [x] Live mode selection in Settings with DISPI and VMware SVGA II.
 - [x] VirtIO VGA 2D scanout, hardware cursor and optional VirGL texture copies.
 - [x] Parallel tile decode/scale, wallpaper stripes, VirGL resize blits and small fenced 2D uploads.
+- [x] Fill solid tile interiors with a one-pixel VirGL transfer and texture blit.
 - [ ] Parallel tile compression, larger overlapping transfers, resident window textures and shader blending.
 - [x] VirtualBox VBVA damage notifications and primary QXL VGA mode changes.
 - [x] Storage: AHCI SATA disks and ATAPI optical boot, with legacy ATA PIO.
