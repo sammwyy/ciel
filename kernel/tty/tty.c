@@ -8,25 +8,15 @@
 #include <ciel/audio/speaker.h>
 #include <ciel/fs/storage.h>
 #include <ciel/lib/string.h>
-#include <ciel/sched/thread.h>
 #include <ciel/tty/tty.h>
 
 static int shell;
 static bool graphical, transition, locked;
-static volatile bool playing;
 static void (*diagnostic)(unsigned);
 
 void tty_test_hook(void (*hook)(unsigned))
 {
     diagnostic = hook;
-}
-
-static void melody(void *arg)
-{
-    UNUSED(arg);
-    audio_play_doremi();
-    playing = false;
-    thread_exit();
 }
 
 static int power(unsigned op)
@@ -45,14 +35,8 @@ int tty_action(unsigned op, unsigned value)
         speaker_beep(value >> 16, value & 65535);
         return 0;
     }
-    if (op == CIEL_SYS_DOREMI && !playing && audio_available()) {
-        kernel_thread_t *worker = thread_spawn("doremi", melody, NULL);
-        if (!worker)
-            return -1;
-        playing = true;
-        thread_detach(worker);
-        return 0;
-    }
+    if (op == CIEL_SYS_DOREMI)
+        return audio_play_doremi() ? 0 : -1;
     if (!process_session_authorized())
         return -1;
     if (op == CIEL_SYS_SHUTDOWN || op == CIEL_SYS_REBOOT)

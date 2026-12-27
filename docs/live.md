@@ -29,7 +29,8 @@ Bochs/QEMU and VirtualBox VGA devices the kernel sets the mode using
 DISPI. Other adapters, including VMware SVGA, use BIOS VBE. The loader
 tries 1024x768, 800x600 and 640x480, trying 32 then 16 bits per pixel at
 each size. It skips 1024x768 below 11 MiB and 800x600 below 7 MiB of
-addressable low RAM. The kernel still checks available memory before
+addressable low RAM. With VMware SVGA or unavailable PCI BIOS identification,
+automatic selection starts at 800x600. The kernel checks available memory before
 starting the desktop.
 
 To request a particular firmware mode, press a function key in the menu:
@@ -85,10 +86,36 @@ the separate HDA tests capture output to a temporary WAV file.
 - Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
   `hda-duplex`. One analog stereo output; no input, jack switching,
   digital passthrough or vendor-specific codec setup.
-- Networking: RTL8139 DHCP with QEMU user networking. RTL8168 and RTL8169
+- AudioPCI: ES1370 (`1274:5000`) and ES1371 (`1274:1371`) stereo
+  playback. QEMU exposes ES1370, not the ES1371 codec used by Workstation.
+- Networking: PCnet (`1022:2000`), RTL8139 and Intel 82540EM/82545EM
+  (`8086:100e` and `8086:100f`) with QEMU user networking. RTL8168 and RTL8169
   use a basic descriptor and PHY path. Only the ring logic was host-tested:
   QEMU here has no matching gigabit device. Revisions needing firmware or
   vendor-specific PHY setup may not establish a link.
+
+### VMware Workstation
+
+Use legacy BIOS, a connected sound card and an Ethernet adapter connected
+to NAT. The boot log reports the driver and PCI ID for each device.
+Workstation 25 on Windows with Hyper-V has aborted in `ulm.c:544` just
+after switching to 1024x768x32. Let the menu time out or use F3; avoid F4
+on affected systems.
+
+The VMware ES1371 is deliberately left unbound: starting DAC2 has been
+followed by a stalled VM and an incomplete device reset. The alternative
+is VMware HD Audio (`15ad:1977`, `sound.virtualDev = "hdaudio"` in the
+powered-off VM's configuration). Its codec routing still needs confirmation
+on Workstation. Do not change a running or suspended VM's configuration.
+
+`No active driver` means the device was enumerated but did not bind.
+`No DHCP lease` means the driver is active but has no address. If the
+virtual switch came up late, request DHCP again from Settings > Network.
+
+In Terminal, `ifconfig` shows the assigned address and gateway. Use `ping`
+with that gateway address to test the local link without relying on DNS.
+Run `doremi` to play a scale through the PCM output; `beep` uses the PC
+speaker instead. VMXNET3 and e1000e are not supported.
 
 ## Root selection
 
@@ -160,6 +187,8 @@ integrated variant. The network stack currently accepts one active adapter.
 records use little-endian `<HHI64s32s`: PCI vendor, device, dependency
 bitmap by record number, relative path under `/system/drivers`, raw
 SHA-256. The input syntax is `vendor:device=staged-path[,dependency.ko...]`.
+Multiple IDs for one module go before `=`, as in `8086:100e,8086:100f`.
+Each ID consumes one record; the module is initialized only once.
 The loader matches enumerated PCI functions, detects cycles and retains
 successful modules for the boot lifetime. There is no user load syscall,
 arbitrary search path, hot unload or unsigned fallback.

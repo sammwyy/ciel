@@ -382,6 +382,9 @@ types) so a 64-bit port stays possible.
 - [x] Storage: AHCI SATA disks and ATAPI optical boot, with legacy ATA PIO.
 - [x] USB: boot HID and BOT on UHCI, high-speed EHCI and xHCI root ports.
 - [x] Intel HDA analog playback and RTL8139 DHCP on QEMU.
+- [x] PCnet and Intel 82545EM networking, AudioPCI ES1370/1371 playback.
+- [ ] Validate VMware HD Audio and virtual NIC selection on Workstation.
+      Keep VMware ES1371 disabled until the DAC2/reset hang is resolved.
 - [x] Basic RTL8168/8169 support with host-tested descriptor handling.
 - [ ] Validate physical PCs, especially Realtek gigabit PHY revisions,
       HDA codec routing, EHCI companions and padded BIOS scanlines.

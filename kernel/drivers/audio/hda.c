@@ -1,5 +1,5 @@
 /* Intel HD Audio: one analog playback path, polled CORB/RIRB and cyclic PCM. */
-#include "hda.h"
+#include "cyclic.h"
 #include <arch/platform.h>
 #include <ciel/mm/dma.h>
 #include <ciel/lib/string.h>
@@ -9,15 +9,14 @@
 #define REG32(off) (*(volatile uint32_t *)(base + (off)))
 
 enum {
-    CORB = 0x40, RIRB = 0x50, BDL = 3072, PERIOD = 1024, PERIODS = 8,
+    CORB = 0x40, RIRB = 0x50, BDL = 3072,
     STEREO_48K_S16 = 0x11, RUN = 2, STREAM_ID = 1
 };
 
 static volatile uint8_t *base;
 static dma_buffer_t memory;
 static unsigned stream, codec, corb_entries, rirb_entries, wp, rp;
-static unsigned rate, phase, completed, next, submitted, used[PERIODS];
-static bool running, timed_out;
+static bool timed_out;
 
 static bool wait_byte(unsigned offset, unsigned mask, unsigned value)
 {
@@ -148,7 +147,21 @@ static bool setup_codec(void)
     return false;
 }
 
-bool hda_init(const pci_device_t *pci)
+static bool prepare(void);
+
+static void run(bool enable)
+{
+    REG8(stream) = enable ? RUN : 0;
+    if (!enable)
+        wait_byte(stream, RUN, 0);
+}
+
+static unsigned position(void)
+{
+    return (REG32(stream + 4) / PAGE_SIZE) % PERIODS;
+}
+
+bool hda_init(const pci_device_t *pci, cyclic_output_t *output)
 {
     base = pci_mmio(pci, 0, 16384);
     if (!base || !pci_enable_bus_master(pci) || !(REG16(0) & 0xf000))
@@ -184,28 +197,20 @@ bool hda_init(const pci_device_t *pci)
     REG8(0x5c) = 3;
     REG8(0x4c) = 2;
     for (codec = 0; codec < 15; codec++)
-        if ((codecs & (1u << codec)) && setup_codec())
+        if ((codecs & (1u << codec)) && setup_codec()) {
+            *output = (cyclic_output_t){
+                .pcm = (void *)(memory.phys + PAGE_SIZE), .rate = 48000,
+                .prepare = prepare, .run = run, .position = position
+            };
             return true;
+        }
     REG8(0x4c) = REG8(0x5c) = 0;
     if (wait_byte(0x4c, 2, 0) && wait_byte(0x5c, 2, 0))
         dma_free(&memory);
     return false;
 }
 
-void hda_stop(void)
-{
-    REG8(stream) = 0;
-    wait_byte(stream, RUN, 0);
-    running = false;
-}
-
-void hda_pause(bool paused)
-{
-    if (running)
-        REG8(stream) = paused ? 0 : RUN;
-}
-
-bool hda_start(unsigned sample_rate)
+static bool prepare(void)
 {
     REG8(stream) = 1;
     if (!wait_byte(stream, 1, 1))
@@ -213,16 +218,12 @@ bool hda_start(unsigned sample_rate)
     REG8(stream) = 0;
     if (!wait_byte(stream, 1, 0))
         return false;
-    rate = sample_rate;
-    phase = completed = next = submitted = 0;
-    memset(used, 0, sizeof(used));
     uint32_t *bdl = (void *)(memory.phys + BDL);
     for (unsigned i = 0; i < PERIODS; i++) {
         bdl[4 * i] = memory.phys + (i + 1) * PAGE_SIZE;
         bdl[4 * i + 2] = PAGE_SIZE;
         bdl[4 * i + 3] = 1;
     }
-    memset((void *)(memory.phys + PAGE_SIZE), 0, PAGE_SIZE * PERIODS);
     REG8(stream + 2) = STREAM_ID << 4;
     REG8(stream + 3) = 0x1c;
     REG32(stream + 8) = PERIODS * PAGE_SIZE;
@@ -231,51 +232,4 @@ bool hda_start(unsigned sample_rate)
     REG32(stream + 24) = (uintptr_t)bdl;
     REG32(stream + 28) = 0;
     return true;
-}
-
-unsigned hda_poll(const int16_t *samples, unsigned capacity, unsigned first,
-                  unsigned queued, unsigned volume, bool drain)
-{
-    unsigned done = 0;
-    if (running) {
-        unsigned position = (REG32(stream + 4) / PAGE_SIZE) % PERIODS;
-        while (completed != position) {
-            done += used[completed];
-            submitted -= used[completed];
-            used[completed] = 0;
-            memset((void *)(memory.phys + (completed + 1) * PAGE_SIZE), 0, PAGE_SIZE);
-            completed = (completed + 1) % PERIODS;
-        }
-        if (!submitted) {
-            hda_stop();
-            next = completed;
-        }
-    }
-    /* Convert the existing source queue to 48 kHz. Charge input frames
-     * only once the link position has passed their entire DMA period. */
-    unsigned available = queued - done - submitted;
-    while (available && !used[next] && (!running || next != completed)) {
-        if (!drain && available < (phase + PERIOD * rate + 47999) / 48000)
-            break;
-        int16_t *out = (void *)(memory.phys + (next + 1) * PAGE_SIZE);
-        for (unsigned i = 0; i < PERIOD && available; i++) {
-            unsigned j = (first + done + submitted) % capacity;
-            out[2 * i] = (int)samples[2 * j] * (int)volume / 100;
-            out[2 * i + 1] = (int)samples[2 * j + 1] * (int)volume / 100;
-            phase += rate;
-            if (phase >= 48000) {
-                phase -= 48000;
-                used[next]++;
-                submitted++;
-                available--;
-            }
-        }
-        next = (next + 1) % PERIODS;
-    }
-    if (!running && submitted) {
-        __atomic_thread_fence(__ATOMIC_RELEASE);
-        REG8(stream) = RUN;
-        running = true;
-    }
-    return done;
 }

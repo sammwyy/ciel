@@ -1,4 +1,4 @@
-#include "hda.h"
+#include "cyclic.h"
 #include <ciel/audio/audio.h>
 #include <arch/platform.h>
 #include <ciel/core/bus.h>
@@ -50,7 +50,8 @@ typedef struct {
 static uint16_t     mixer_base;
 static uint16_t     bus_master_base;
 static bool         available;
-static bool         high_definition;
+static cyclic_output_t cyclic;
+static unsigned input_rate, phase, completed, next, used[PERIODS];
 static dma_buffer_t descriptors;
 static dma_buffer_t samples;
 static uint32_t queued_frames;
@@ -64,13 +65,11 @@ static bool stream_active;
 static bool stream_paused;
 static bool stream_draining;
 static bool dma_running;
+static uint64_t melody_deadline;
 static uint8_t volume = 80;
 static bool muted;
-/* Guards every field above from queued_frames down through dma_running:
- * the desktop's own tick and a (formerly boot-processor-only) playback
- * worker both call audio_poll()/audio_stream_write(), and now that
- * worker is free to run on any SMP core, irq_save() alone (which only
- * ever stopped the calling core's own interrupts) is not enough. */
+/* Serialize queue updates with DMA completion. Never wait for playback
+ * or sleep while holding this lock. */
 static spinlock_t audio_lock = SPINLOCK_INIT;
 
 static uint16_t ac97_mixer_read(uint8_t offset)
@@ -153,26 +152,56 @@ static kernel_driver_t ac97_driver = {
 static bool hda_match(const kernel_device_t *dev)
 {
     const pci_device_t *pci = dev->bus_data;
-    return pci->vendor_id == 0x8086 && pci->class_code == 4 && pci->subclass == 3;
+    return pci->class_code == 4 && pci->subclass == 3 &&
+           (pci->vendor_id == 0x8086 ||
+            (pci->vendor_id == 0x15ad && pci->device_id == 0x1977));
 }
 
-static bool hda_probe(kernel_device_t *dev)
+static bool es137x_match(const kernel_device_t *dev)
+{
+    const pci_device_t *pci = dev->bus_data;
+    if (pci->vendor_id != 0x1274 || pci->class_code != 4 || pci->subclass != 1)
+        return false;
+    if (pci->device_id == 0x5000)
+        return true;
+    if (pci->device_id != 0x1371)
+        return false;
+    /* Workstation can hang inside the ES1371 DAC2 backend, even during
+     * device reset. Do not touch its ports or enable bus mastering. */
+    for (size_t i = 0; i < device_count(); i++) {
+        const kernel_device_t *d = device_at(i);
+        const pci_device_t *p = d->bus_data;
+        if (d->bus == DEVICE_BUS_PCI && p && p->vendor_id == 0x15ad) {
+            klog("[audio] VMware ES1371 disabled; select HD Audio instead\n");
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool cyclic_probe(kernel_device_t *dev)
 {
     if (available || !dma_alloc(&samples, AC97_BUFFER_FRAMES * AC97_BUFFER_COUNT * 4u))
         return false;
-    if (!hda_init(dev->bus_data)) {
+    bool ok = hda_match(dev) ? hda_init(dev->bus_data, &cyclic) :
+                               es137x_init(dev->bus_data, &cyclic);
+    if (!ok) {
         dma_free(&samples);
         return false;
     }
-    available = high_definition = true;
+    available = true;
     return true;
 }
 
 static kernel_driver_t hda_driver = {
-    .name = "intel-hda", .bus = DEVICE_BUS_PCI, .match = hda_match, .probe = hda_probe
+    .name = "intel-hda", .bus = DEVICE_BUS_PCI, .match = hda_match, .probe = cyclic_probe
+};
+static kernel_driver_t es137x_driver = {
+    .name = "audiopci", .bus = DEVICE_BUS_PCI, .match = es137x_match, .probe = cyclic_probe
 };
 REGISTER_DRIVER(ac97_driver);
 REGISTER_DRIVER(hda_driver);
+REGISTER_DRIVER(es137x_driver);
 
 bool audio_available(void)
 {
@@ -185,7 +214,7 @@ void audio_set_volume(uint8_t value)
     if (!available)
         return;
     uint16_t attenuation = (uint16_t)((100 - volume) * 31 / 100);
-    if (!high_definition)
+    if (!cyclic.pcm)
         ac97_mixer_write(AC97_MASTER_VOL,
                          (uint16_t)(attenuation | (attenuation << 8) |
                                     (muted ? 0x8000 : 0)));
@@ -207,13 +236,14 @@ static void ac97_reset_dma(void);
 /* Callers below must hold audio_lock. */
 static void audio_stream_stop_locked(void)
 {
-    if (high_definition)
-        hda_stop();
+    if (cyclic.pcm)
+        cyclic.run(false);
     else if (available)
         ac97_reset_dma();
     stream_active = false;
     stream_paused = false;
     stream_draining = false;
+    melody_deadline = 0;
     dma_running = false;
     queued_frames = 0;
     submitted_frames = 0;
@@ -229,8 +259,12 @@ bool audio_stream_start(const audio_format_t *format)
 
     bool saved = spin_lock_irqsave(&audio_lock);
     audio_stream_stop_locked();
-    if (high_definition) {
-        if (!hda_start(format->sample_rate)) {
+    if (cyclic.pcm) {
+        input_rate = format->sample_rate;
+        phase = completed = next = 0;
+        memset(used, 0, sizeof(used));
+        memset(cyclic.pcm, 0, PAGE_SIZE * PERIODS);
+        if (!cyclic.prepare()) {
             spin_unlock_irqrestore(&audio_lock, saved);
             return false;
         }
@@ -369,18 +403,66 @@ static void ac97_extend_dma(void)
     }
 }
 
+/* HDA and AudioPCI report positions within a looping DMA buffer. Retire
+ * source frames only once playback has passed their entire output period. */
+static void cyclic_poll(void)
+{
+    if (dma_running) {
+        unsigned position = cyclic.position();
+        while (completed != position) {
+            played_frames += used[completed];
+            queued_frames -= used[completed];
+            submitted_frames -= used[completed];
+            used[completed] = 0;
+            memset(cyclic.pcm + completed * PERIOD * 2, 0, PAGE_SIZE);
+            completed = (completed + 1) % PERIODS;
+        }
+        if (!submitted_frames) {
+            cyclic.run(false);
+            dma_running = false;
+            next = completed;
+        }
+    }
+    const int16_t *input = samples.virt;
+    unsigned gain = muted ? 0 : volume;
+    unsigned left = queued_frames - submitted_frames;
+    while (left && !used[next] && (!dma_running || next != completed)) {
+        unsigned need = (phase + PERIOD * input_rate + cyclic.rate - 1) / cyclic.rate;
+        if (!stream_draining && left < need)
+            break;
+        int16_t *out = cyclic.pcm + next * PERIOD * 2;
+        for (unsigned i = 0; i < PERIOD && left; i++) {
+            unsigned j = (played_frames + submitted_frames) %
+                         (AC97_BUFFER_FRAMES * AC97_BUFFER_COUNT);
+            out[2 * i] = (int)input[2 * j] * (int)gain / 100;
+            out[2 * i + 1] = (int)input[2 * j + 1] * (int)gain / 100;
+            phase += input_rate;
+            while (phase >= cyclic.rate) {
+                phase -= cyclic.rate;
+                if (left) {
+                    used[next]++;
+                    submitted_frames++;
+                    left--;
+                }
+            }
+        }
+        next = (next + 1) % PERIODS;
+    }
+    if (!dma_running && submitted_frames) {
+        __atomic_thread_fence(__ATOMIC_RELEASE);
+        cyclic.run(true);
+        dma_running = true;
+    }
+}
+
 /* Caller must hold audio_lock. */
 static void audio_poll_locked(void)
 {
     if (!stream_active || stream_paused)
         return;
 
-    if (high_definition) {
-        unsigned capacity = audio_stream_capacity_frames();
-        unsigned played = hda_poll(samples.virt, capacity, played_frames % capacity,
-                                   queued_frames, muted ? 0 : volume, stream_draining);
-        played_frames += played;
-        queued_frames -= played;
+    if (cyclic.pcm) {
+        cyclic_poll();
         return;
     }
     if (!dma_running) {
@@ -422,6 +504,8 @@ void audio_poll(void)
 {
     bool saved = spin_lock_irqsave(&audio_lock);
     audio_poll_locked();
+    if (melody_deadline && (!queued_frames || timer_ticks() >= melody_deadline))
+        audio_stream_stop_locked();
     spin_unlock_irqrestore(&audio_lock, saved);
 }
 
@@ -429,9 +513,10 @@ void audio_stream_pause(bool paused)
 {
     bool saved = spin_lock_irqsave(&audio_lock);
     stream_paused = paused;
-    if (high_definition && stream_active)
-        hda_pause(paused);
-    else if (available && stream_active)
+    if (cyclic.pcm) {
+        if (dma_running)
+            cyclic.run(!paused);
+    } else if (available && stream_active)
         outb((uint16_t)(bus_master_base + AC97_PO_CR), paused ? 0 : 1);
     spin_unlock_irqrestore(&audio_lock, saved);
 }
@@ -477,7 +562,10 @@ bool audio_play_doremi(void)
     static const uint16_t notes[] = { 262, 294, 330, 349, 392, 440, 494, 523 };
     audio_format_t format = { AC97_RATE, 2, 16 };
     int16_t buffer[128 * 2];
-    if (!audio_stream_start(&format)) return false;
+    /* The complete two-second scale fits in the PCM queue. Let normal
+     * polling retire it; a stalled DAC must not monopolize the CPU. */
+    if (stream_active || !audio_stream_start(&format))
+        return false;
     for (size_t note = 0; note < ARRAY_SIZE(notes); note++) {
         uint32_t period = AC97_RATE / notes[note];
         for (uint32_t sent = 0; sent < AC97_RATE / 4;) {
@@ -487,16 +575,14 @@ bool audio_play_doremi(void)
                 int16_t value = ((sent + i) % period < period / 2) ? 10000 : -10000;
                 buffer[i * 2] = value; buffer[i * 2 + 1] = value;
             }
-            size_t written = audio_stream_write(buffer, count);
-            if (!written) { audio_poll(); timer_sleep(2); continue; }
-            sent += (uint32_t)written;
-            while (audio_stream_queued_frames() > AC97_BUFFER_FRAMES * 2) {
-                audio_poll(); timer_sleep(2);
+            if (audio_stream_write(buffer, count) != count) {
+                audio_stream_stop();
+                return false;
             }
+            sent += count;
         }
     }
+    melody_deadline = timer_ticks() + 3500;
     audio_stream_drain();
-    while (audio_stream_queued_frames()) { audio_poll(); timer_sleep(2); }
-    audio_stream_stop();
     return true;
 }

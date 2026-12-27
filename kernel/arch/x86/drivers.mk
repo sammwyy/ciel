@@ -6,6 +6,7 @@
 # of another architecture's list.
 ARCH_DRIVERS := \
     audio/audio.c \
+    audio/es137x.c \
     audio/hda.c \
     audio/speaker.c \
     block/ata.c \

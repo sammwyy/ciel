@@ -134,7 +134,7 @@ restored on every return to the BSP loop, including faults and waits.
 | Syscalls    | `kernel/syscall/`, `sdk/include/uapi/ciel/` | `int 0x80` ABI, user pointer validation |
 | TTY         | `kernel/tty/`                         | console, bounded pipes, PTYs and line discipline |
 | Memory      | `kernel/mm/`                          | first-fit coalescing heap, DMA buffers |
-| Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, PS/2, ATA PIO, AHCI, virtio-blk, e1000, Realtek, UHCI/EHCI/xHCI, USB HID and storage, AC'97, Intel HDA, PC speaker |
+| Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, PS/2, ATA PIO, AHCI, virtio-blk, e1000, PCnet, Realtek, UHCI/EHCI/xHCI, USB HID and storage, AC'97, Intel HDA, AudioPCI, PC speaker |
 | Filesystem  | `kernel/fs/`                          | namespace, open files, RAMFS, FAT, EXT2, ustar, ranged I/O, block cache and partition readers |
 | Network     | `kernel/net/`                         | Ethernet through TCP, DHCP, DNS, async jobs |
 | Graphics    | `kernel/gfx/`                         | back buffer, dirty-region present, primitives, clipping, 8x16 font |
@@ -333,9 +333,10 @@ can still stall this loop.
   Other clients can open the same raw PCM device with a fixed-width format
   (U8/S16, mono/stereo, 8–48 kHz). Each syscall validates and copies up to
   256 frames; the trusted audio boundary converts them to stereo S16
-  before AC'97 or Intel HDA playback. HDA feeds an eight-period cyclic
-  buffer at 48 kHz from that queue. A phase accumulator repeats samples
-  at lower input rates; volume is applied as periods are filled. Input
+  before AC'97, Intel HDA or Ensoniq AudioPCI playback. HDA and AudioPCI
+  use an eight-period cyclic buffer at 48 kHz (44.1 kHz on ES1370).
+  A phase accumulator selects samples at the hardware rate; volume is
+  applied as periods are filled. Input
   frames retire when the link position passes their period.
   `ciel_pcm_wait()` blocks only the owner process until
   a chosen queue threshold is reached, with wakeups from the kernel loop.
@@ -513,7 +514,11 @@ pages live for the boot, including after unplug.
 
 **Ethernet.** The IPv4 stack calls `ethernet_backend_t` through
 `kernel/net/backend.c`. A working e1000 takes precedence. Otherwise,
-the first supported Realtek function supplies the single interface.
+PCnet and Realtek probe for the single interface. PCnet uses 32-bit DMA
+descriptors, eight RX and four TX buffers, and polled completion. DHCP
+retries within a three-second window per step, including when a virtual
+link is still connecting. The worker remains available for later manual
+configuration even if no lease was obtained during boot.
 RTL8139 uses an 8 KiB receive ring with spill space and four TX addresses.
 RTL8168/8169 use separate RX/TX descriptor rings with explicit ownership
 transfer. These latter devices still need physical PHY and MAC validation.
