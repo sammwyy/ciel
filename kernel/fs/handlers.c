@@ -35,7 +35,8 @@ static const char *suffix_type(const char *ext)
     static const struct { const char *extensions, *mime; } types[] = {
         { "txt,md,log,conf,c,h", "text/plain" }, { "bmp", "image/bmp" },
         { "jpg,jpeg", "image/jpeg" }, { "png", "image/png" }, { "webp", "image/webp" },
-        { "wav", "audio/wav" }, { "ogg", "audio/ogg" }
+        { "wav", "audio/wav" }, { "ogg", "audio/ogg" },
+        { "mp3", "audio/mpeg" }, { "flac", "audio/flac" }
     };
     for (unsigned i = 0; i < ARRAY_SIZE(types); i++)
         if (association_contains(types[i].extensions, ext))

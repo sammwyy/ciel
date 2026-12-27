@@ -14,6 +14,7 @@ void describe_entry(entry_t *e)
         {".bmp", "image_file", "BMP image"}, {".png", "image_file", "PNG image"},
         {".jpg", "image_file", "JPEG image"}, {".jpeg", "image_file", "JPEG image"},
         {".webp", "image_file", "WebP image"}, {".wav", "audio_file", "WAV audio"},
+        {".mp3", "audio_file", "MP3 audio"}, {".flac", "audio_file", "FLAC audio"},
         {".ogg", "audio_file", "Ogg audio"}, {".elf", "app", "Program"},
         {".so", "chip", "Library"}, {".so.1", "chip", "Library"},
         {".iso", "disk", "ISO image"}, {".img", "drive", "Disk image"},

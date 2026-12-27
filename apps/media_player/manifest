@@ -11,8 +11,8 @@ category=Multimedia
 roles=media_player
 
 [files]
-extensions=wav,ogg
-mime=audio/wav,audio/ogg
+extensions=wav,ogg,mp3,flac
+mime=audio/wav,audio/ogg,audio/mpeg,audio/flac
 
 [commands]
 play=main.elf

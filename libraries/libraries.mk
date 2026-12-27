@@ -25,7 +25,7 @@ $(UI_LIBS) $(STATIC_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a: libraries/l
 
 PUBLIC := c ciel math media image audio cielbmp cielwav
 ifneq ($(PROFILE),minimal)
-PUBLIC += cielstb cielwebp cielvorbis
+PUBLIC += cielstb cielwebp cielvorbis cielmp3 cielflac
 endif
 MEDIA_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(PUBLIC)))
 PIC := $(USER_OBJ)/pic/libraries
@@ -35,6 +35,12 @@ $(PIC)/libimage/webp_adapter.o: libraries/libimage/compressed.c $(USER_RULES)
 $(PIC)/libimage/decoders/%.o $(PIC)/libimage/compressed.o $(PIC)/libimage/webp_adapter.o \
 $(PIC)/libaudio/ogg.o $(PIC)/media/scratch.o: USER_CFLAGS += -Ilibraries/media/compat -Os
 $(PIC)/libaudio/ogg.o: USER_CFLAGS += -Wno-unused-function
+$(PIC)/libaudio/mp3.o $(PIC)/libaudio/flac.o: USER_CFLAGS += -Ilibraries/media/compat -Os -U__linux__ -Wno-unused-function
+$(PIC)/libaudio/flac_scratch.o: libraries/media/scratch.c $(USER_RULES)
+	@mkdir -p $(@D)
+	$(CC) $(USER_CFLAGS) -fPIC -Ilibraries/media/compat -DSCRATCH_KIB=128 -c $< -o $@
+$(SHARED)/libcielmp3.so.1: $(PIC)/libaudio/mp3.o $(SHARED)/libmedia.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libcielflac.so.1: $(PIC)/libaudio/flac.o $(PIC)/libaudio/flac_scratch.o $(SHARED)/libmedia.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libcielstb.so.1: $(PIC)/libimage/compressed.o $(PIC)/libimage/decoders/stb_image.o \
                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
 $(SHARED)/libcielwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \

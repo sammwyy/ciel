@@ -124,7 +124,9 @@ static void metadata(track_t *t, const char *path)
 static int add_file(int folder, const char *name, bool direct)
 {
     unsigned len = strlen(name);
-    bool known = len > 4 && (starts(name + len - 4, ".wav") || starts(name + len - 4, ".ogg"));
+    bool flac = len > 5 && starts(name + len - 5, ".flac");
+    bool known = flac || (len > 4 && (starts(name + len - 4, ".wav") ||
+                starts(name + len - 4, ".ogg") || starts(name + len - 4, ".mp3")));
     if (!direct && !known)
         return -1;
     for (int i = 0; i < player.count; i++)
@@ -138,7 +140,7 @@ static int add_file(int folder, const char *name, bool direct)
     ciel_strlcpy(t->name, name, sizeof(t->name));
     ciel_strlcpy(t->title, name, sizeof(t->title));
     if (known)
-        t->title[len - 4] = 0;
+        t->title[len - (flac ? 5 : 4)] = 0;
     metadata(t, path);
     return player.count++;
 }

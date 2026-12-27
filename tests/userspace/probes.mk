@@ -8,7 +8,7 @@ PROBES := $(RAW_PROBES) fdtest documents identity ipcprobe spin spawn spawn_bada
 $(TEST_STAGE)/formats.elf: $(SHARED)/libmedia.so.1
 $(TEST_STAGE)/mediaprobe.elf: $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1 \
                              $(SHARED)/libmedia.so.1 $(SHARED)/libcielbmp.so.1
-MEDIA_FIXTURES := $(addprefix $(TEST_STAGE)/,dot.png dot.jpg dot.webp tone.ogg)
+MEDIA_FIXTURES := $(addprefix $(TEST_STAGE)/,dot.png dot.jpg dot.webp tone.ogg tone.mp3 tone.flac)
 $(MEDIA_FIXTURES): $(TEST_STAGE)/%: tests/media/%
 	@mkdir -p $(@D)
 	cp $< $@

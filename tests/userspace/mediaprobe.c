@@ -9,6 +9,33 @@ static int read_bytes(void *ctx, void *dst, unsigned n)
     return ciel_read(*(int *)ctx, dst, n > 137 ? 137 : n);
 }
 
+static int decode(const char *path)
+{
+    ciel_handler_t handler;
+    if (ciel_handler(CIEL_DOCUMENT, path, CIEL_DEFAULT_HANDLER, &handler) != 1 ||
+        strcmp(handler.app.id, "org.ciel.media_player"))
+        return 1;
+    int fd = ciel_open(path);
+    ciel_sound_t sound;
+    if (fd < 0 || ciel_sound_open(read_bytes, &fd, &sound) || sound.sample_rate != 22050)
+        return 2;
+    unsigned frames = 0, peak = 0;
+    int16_t pcm[256];
+    int n;
+    while ((n = ciel_sound_read(&sound, pcm, 128)) > 0) {
+        frames += n;
+        if (n > 128 || frames > 6500)
+            return 3;
+        for (int i = 0; i < n; i++) {
+            peak |= pcm[2*i];
+            if (sound.channels == 1 && pcm[2*i] != pcm[2*i+1])
+                return 4;
+        }
+    }
+    ciel_sound_close(&sound);
+    return n || frames < 2000 || !peak || ciel_close(fd) ? 5 : 0;
+}
+
 int main(int argc, char **argv)
 {
     (void)argv;
@@ -28,20 +55,11 @@ int main(int argc, char **argv)
             w != 8 || h != 8 || (pixels[0] >> 24) != 255 || ciel_close(fd))
             return 3 + i;
     }
-    fd = ciel_open("/tests/tone.ogg");
-    ciel_sound_t sound;
-    if (fd < 0 || ciel_sound_open(read_bytes, &fd, &sound) || sound.sample_rate != 22050)
-        return 6;
-    unsigned frames = 0, peak = 0;
-    int16_t pcm[256];
-    int n;
-    while ((n = ciel_sound_read(&sound, pcm, 128)) > 0) {
-        frames += n;
-        if (frames > 5000)
-            return 7;
-        for (int i = 0; i < n; i++)
-            peak |= pcm[2*i];
+    const char *songs[] = {"/tests/tone.ogg", "/tests/tone.mp3", "/tests/tone.flac"};
+    for (unsigned i = 0; i < 3; i++) {
+        int error = decode(songs[i]);
+        if (error)
+            return 10 * (i + 1) + error;
     }
-    ciel_sound_close(&sound);
-    return n || frames < 2000 || !peak || ciel_close(fd) ? 8 : 0;
+    return 0;
 }

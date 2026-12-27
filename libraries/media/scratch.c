@@ -3,7 +3,10 @@
 
 /* Private writable PT_LOAD, never part of boot memory. One decode at a
  * time per engine; reset the entire arena on success or failure. */
-static uint8_t arena[768 * 1024] __attribute__((aligned(16)));
+#ifndef SCRATCH_KIB
+#define SCRATCH_KIB 768
+#endif
+static uint8_t arena[SCRATCH_KIB * 1024] __attribute__((aligned(16)));
 static size_t used;
 
 void scratch_reset(void) { used = 0; }
