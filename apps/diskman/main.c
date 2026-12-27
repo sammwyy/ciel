@@ -221,7 +221,7 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
         ciel_canvas_text(c, x + 272, y + 39, 158, capacity, t->muted);
         ciel_canvas_text(c, x + 16, y + 103, 94, "Size (MiB)", t->foreground);
         ciel_canvas_input(c, input(1), size, &edit[1], field == 1);
-        static const char *const names[] = {"FAT16", "FAT32", "EXT2"};
+        static const char *const names[] = {"FAT16", "FAT32", "EXT2", "EXT4"};
         static const char *const modes[] = {"Full", "Quick"};
         ciel_canvas_text(c, x + 16, y + 137, 94, "Filesystem", t->foreground);
         ciel_canvas_text(c, x + 16, y + 169, 94, "Format", t->foreground);
@@ -248,7 +248,8 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
                          "Live: kept in RAM until shutdown.", t->muted);
     }
     static const char *const hints[] = {"FAT16: 4 to 2047 MiB", "FAT32: 33 MiB minimum",
-                                        "EXT2: 4 MiB to 16 GiB, supports symlinks"};
+                                        "EXT2: 4 MiB to 16 GiB, supports symlinks",
+                                        "EXT4: no journal, 4 extents per inode"};
     ciel_canvas_text(c, x + 16, y + height - 74, width - 32, message ? message : create ?
                      hints[format.type] : "Use letters, digits, - or _",
                      message ? t->danger : t->muted);
@@ -332,7 +333,7 @@ static bool check_progress(unsigned done, unsigned mib)
 static unsigned max_volume(void)
 {
     unsigned n = usable_mib();
-    unsigned limit = format.type == FORMAT_EXT2 ? MAX_EXT2_MIB :
+    unsigned limit = format.type >= FORMAT_EXT2 ? MAX_EXT2_MIB :
                      format.type == FORMAT_FAT16 ? MAX_FAT16_MIB : n;
     return n < limit ? n : limit;
 }
@@ -372,7 +373,7 @@ static void request(unsigned action)
             }
             if (mib < (format.type == FORMAT_FAT32 ? MIN_FAT32_MIB : 4)) {
                 message = format.type == FORMAT_FAT32 ? "Need 33 MiB up to available space." :
-                          format.type == FORMAT_EXT2 ? "Need 4-16384 MiB within free space." :
+                          format.type >= FORMAT_EXT2 ? "Need 4-16384 MiB within free space." :
                           "Need 4-2047 MiB within free space.";
                 return;
             }

@@ -1,5 +1,5 @@
-/* Classic little-endian ext2, revision 1. No journal, extents, indexed
- * directories, compression, external attributes or 64-bit block numbers. */
+/* Classic ext2 and the 32-bit, journal-free ext4 profile with inline
+ * extent trees. Never interpret an unsupported mapping as block pointers. */
 #include <ciel/mm/heap.h>
 #include <ciel/fs/storage.h>
 #include <ciel/lib/string.h>
@@ -23,11 +23,30 @@ typedef struct {
     uint32_t reserved[3];
 } group_t;
 
+enum { EXTENTS = 0x80000, FEATURE_EXTENTS = 0x40 };
+
+typedef struct {
+    uint32_t logical;
+    uint16_t length, high;
+    uint32_t physical;
+} extent_t;
+
+typedef struct {
+    uint16_t magic, count, max, depth;
+    uint32_t generation;
+    extent_t runs[4];
+} inline_tree_t;
+
 typedef struct {
     uint16_t mode, uid;
     uint32_t low, atime, ctime, mtime, deleted;
     uint16_t gid, links;
-    uint32_t sectors, flags, os, ptr[15], generation, acl, high, fragment, extra[3];
+    uint32_t sectors, flags, os;
+    union {
+        uint32_t ptr[15];
+        inline_tree_t tree;
+    };
+    uint32_t generation, acl, high, fragment, extra[3];
 } inode_t;
 
 typedef struct {
@@ -131,8 +150,36 @@ static fs_result_t read_inode(mount_t *m, uint32_t ino, inode_t *i)
     TRY(get(m, pos, i, sizeof(*i)));
     if (!i->links || i->deleted)
         return FS_ERR_CORRUPT;
-    if (i->acl || i->flags & 0x8100c || i->fragment)
+    if (i->acl || i->flags & 0x100c || i->fragment)
         return FS_ERR_UNSUPPORTED;
+    if (i->flags & EXTENTS) {
+        ext_t *e = m->data;
+        inline_tree_t *tree = &i->tree;
+        if (!(e->sb.incompat & FEATURE_EXTENTS) || tree->depth)
+            return FS_ERR_UNSUPPORTED;
+        if (tree->magic != 0xf30a || tree->max != 4 || tree->count > 4)
+            return FS_ERR_CORRUPT;
+        uint64_t end = 0;
+        unsigned blocks = 0;
+        for (unsigned j = 0; j < tree->count; j++) {
+            extent_t *run = tree->runs + j;
+            if (run->high || run->length > 32768)
+                return FS_ERR_UNSUPPORTED;
+            if (!run->length || run->logical < end || !run->physical ||
+                run->physical >= e->sb.blocks || run->length > e->sb.blocks - run->physical)
+                return FS_ERR_CORRUPT;
+            end = (uint64_t)run->logical + run->length;
+            blocks += run->length;
+            for (unsigned k = 0; k < j; k++) {
+                extent_t *prev = tree->runs + k;
+                if (prev->physical < run->physical + run->length &&
+                    run->physical < prev->physical + prev->length)
+                    return FS_ERR_CORRUPT;
+            }
+        }
+        if (blocks * (e->size / 512) != i->sectors)
+            return FS_ERR_CORRUPT;
+    }
     return FS_OK;
 }
 
@@ -152,7 +199,7 @@ static fs_result_t mount_ext(mount_t *m)
     if (s.magic != 0xef53)
         return FS_ERR_FORMAT;
     if (s.rev != 1 || s.log_block > 2 || s.log_frag != s.log_block || s.fpg != s.bpg ||
-        (s.compat & ~0x38u) || s.incompat != 2 || (s.ro & ~3u) ||
+        (s.compat & ~0x38u) || (s.incompat & ~FEATURE_EXTENTS) != 2 || (s.ro & ~3u) ||
         (s.inode_size != 128 && s.inode_size != 256))
         return FS_ERR_UNSUPPORTED;
     m->needs_recovery = s.state != 1;
@@ -170,6 +217,8 @@ static fs_result_t mount_ext(mount_t *m)
         return FS_ERR_NOMEM;
     m->data = e;
     e->sb = s;
+    if (s.incompat & FEATURE_EXTENTS)
+        m->fs = &ext4_fs;
     e->size = size;
     e->groups = (s.blocks - s.first - 1) / s.bpg + 1;
     e->descriptors = block(e, s.first + 1);
@@ -265,8 +314,47 @@ static fs_result_t new_block(mount_t *m, inode_t *i, uint32_t *b)
     return FS_OK;
 }
 
+static fs_result_t map_extent(mount_t *m, inode_t *i, uint64_t index, bool alloc, uint32_t *out)
+{
+    if (index > UINT32_MAX)
+        return FS_ERR_UNSUPPORTED;
+    inline_tree_t *t = &i->tree;
+    unsigned slot = 0;
+    while (slot < t->count && index >= t->runs[slot].logical) {
+        extent_t *r = t->runs + slot++;
+        if (index - r->logical < r->length) {
+            *out = r->physical + (index - r->logical);
+            return FS_OK;
+        }
+    }
+    *out = 0;
+    if (!alloc)
+        return FS_OK;
+    uint32_t b;
+    TRY(new_block(m, i, &b));
+    extent_t *prev = slot ? &t->runs[slot - 1] : NULL;
+    if (prev && index - prev->logical == prev->length && prev->length < 32768 &&
+        prev->physical + prev->length == b)
+        prev->length++;
+    else if (t->count < 4) {
+        memmove(t->runs + slot + 1, t->runs + slot, (t->count - slot) * sizeof(extent_t));
+        t->runs[slot] = (extent_t){index, 1, 0, b};
+        t->count++;
+    } else {
+        /* Do not publish a partial tree or leak the unrepresentable block. */
+        ext_t *e = m->data;
+        TRY(bitmap(m, false, false, false, &b));
+        i->sectors -= e->size / 512;
+        return FS_ERR_NOSPACE;
+    }
+    *out = b;
+    return FS_OK;
+}
+
 static fs_result_t map(mount_t *m, inode_t *i, uint64_t index, bool alloc, uint32_t *out)
 {
+    if (i->flags & EXTENTS)
+        return map_extent(m, i, index, alloc, out);
     ext_t *e = m->data;
     uint64_t span = 1, per = e->size / 4;
     unsigned slot;
@@ -427,7 +515,20 @@ static fs_result_t resize(fs_node_t *node, uint64_t size)
                 TRY(put(m, block(e, b) + j, zero, e->size - j > 512 ? 512 : e->size - j));
         }
         uint64_t keep = (size + e->size - 1) / e->size, span = 1;
-        for (unsigned j = 0; j < 15; j++) {
+        if (i.flags & EXTENTS) {
+            while (i.tree.count) {
+                extent_t *run = &i.tree.runs[i.tree.count - 1];
+                while (run->length && (uint64_t)run->logical + run->length > keep) {
+                    uint32_t last = run->physical + run->length - 1;
+                    TRY(prune(m, &i, &last, 1, 0));
+                    run->length--;
+                }
+                if (run->length)
+                    break;
+                memset(run, 0, sizeof(*run));
+                i.tree.count--;
+            }
+        } else for (unsigned j = 0; j < 15; j++) {
             if (j >= 12)
                 span *= e->size / 4;
             TRY(prune(m, &i, &i.ptr[j], span, keep));
@@ -565,8 +666,14 @@ static fs_result_t create_inode(fs_node_t *dir, fs_node_t *node, const char *tar
         node->size = i.low = strlen(target);
     }
     bool allocate = folder || (target && i.low >= sizeof(i.ptr));
+    uint32_t node_block = 0;
+    if ((e->sb.incompat & FEATURE_EXTENTS) && (!target || allocate)) {
+        i.flags = EXTENTS;
+        i.tree.magic = 0xf30a;
+        i.tree.max = 4;
+    }
     if (allocate) {
-        fs_result_t r = new_block(m, &i, &i.ptr[0]);
+        fs_result_t r = map(m, &i, 0, true, &node_block);
         if (r) {
             bitmap(m, true, folder, false, &ino);
             return r;
@@ -574,19 +681,18 @@ static fs_result_t create_inode(fs_node_t *dir, fs_node_t *node, const char *tar
     }
     if (folder) {
         node->size = i.low = e->size;
-        uint64_t pos = block(e, i.ptr[0]);
+        uint64_t pos = block(e, node_block);
         TRY(put_entry(m, pos, 12, ino, ".", FS_DIR));
         TRY(put_entry(m, pos + 12, e->size - 12, dir->vnode.id, "..", FS_DIR));
     } else if (target) {
         if (allocate)
-            TRY(put(m, block(e, i.ptr[0]), target, i.low));
+            TRY(put(m, block(e, node_block), target, i.low));
         else
             memcpy(i.ptr, target, i.low);
     }
     TRY(save(m, ino, &i));
     fs_result_t r = insert(dir, node, node->name);
     if (r && !m->failed) {
-        uint32_t node_block = i.ptr[0];
         i = (inode_t){0};
         TRY(save(m, ino, &i));
         if (allocate)
@@ -694,6 +800,8 @@ static fs_result_t swap_contents(fs_node_t *dest, fs_node_t *staged)
     if (a.links != 1 || b.links != 1 || a.acl || b.acl)
         return FS_ERR_UNSUPPORTED;
     inode_t old = a;
+    a.flags = (a.flags & ~EXTENTS) | (b.flags & EXTENTS);
+    b.flags = (b.flags & ~EXTENTS) | (old.flags & EXTENTS);
     memcpy(a.ptr, b.ptr, sizeof(a.ptr));
     a.sectors = b.sectors;
     set_size(&a, staged->size);
@@ -715,6 +823,13 @@ static fs_result_t swap_contents(fs_node_t *dest, fs_node_t *staged)
 
 const filesystem_t ext2_fs = {
     .name = "ext2", .mount = mount_ext, .unmount = unmount_ext, .sync = sync_ext,
+    .next = next_ext, .transfer = ext_transfer, .truncate = resize,
+    .create = create_ext, .symlink = create_inode, .remove = remove_ext, .rename = rename_ext,
+    .link = link_ext, .swap_contents = swap_contents,
+};
+
+const filesystem_t ext4_fs = {
+    .name = "ext4", .mount = mount_ext, .unmount = unmount_ext, .sync = sync_ext,
     .next = next_ext, .transfer = ext_transfer, .truncate = resize,
     .create = create_ext, .symlink = create_inode, .remove = remove_ext, .rename = rename_ext,
     .link = link_ext, .swap_contents = swap_contents,

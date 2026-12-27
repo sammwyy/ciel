@@ -220,7 +220,7 @@ fs_result_t storage_probe(block_device_t *device, bool writable, mount_t **out)
     if (result)
         goto fail;
 
-    if (v->fs == &ext2_fs) {
+    if (v->fs == &ext2_fs || v->fs == &ext4_fs) {
         fs_node_t *node;
         fs_result_t status = fs_lookup(mount, ".ciel-auth", &node);
         if (status == FS_ERR_NOENT)

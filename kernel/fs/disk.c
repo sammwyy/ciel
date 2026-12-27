@@ -74,7 +74,7 @@ static int lookup(ciel_disk_info_t *info, scan_t *scan, block_device_t **device)
             if (m->failed || m->needs_recovery)
                 info->flags |= CIEL_DISK_RECOVERY;
             else if (!disk->read_only && disk->write && disk->flush &&
-                     (m->fs == &fat_fs || m->fs == &ext2_fs))
+                     (m->fs == &fat_fs || m->fs == &ext2_fs || m->fs == &ext4_fs))
                 info->flags |= CIEL_DISK_CAN_WRITE;
         }
         return 1;

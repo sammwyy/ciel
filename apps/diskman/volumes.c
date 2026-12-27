@@ -394,7 +394,7 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
         if (disk->start || size < 4 || size > plan.length || format.type >= FORMAT_COUNT ||
             (format.type == FORMAT_FAT32 && size < MIN_FAT32_MIB) ||
             (format.type == FORMAT_FAT16 && size > MAX_FAT16_MIB) ||
-            (format.type == FORMAT_EXT2 && size > MAX_EXT2_MIB) ||
+            (format.type >= FORMAT_EXT2 && size > MAX_EXT2_MIB) ||
             !name || !*name || strlen(name) > 11)
             return CIEL_ERR_INVALID;
         for (const char *p = name; *p; p++)
@@ -429,13 +429,13 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
                 put32(p + 12, disk->disk_sectors - 1);
             }
         }
-        bool ext2 = format.type == FORMAT_EXT2, fat32 = format.type == FORMAT_FAT32;
-        if (ext2 ? !format_ext2(disk, at, size, name, buf) :
+        bool ext = format.type >= FORMAT_EXT2, fat32 = format.type == FORMAT_FAT32;
+        if (ext ? !format_ext(disk, at, size, name, buf, format.type == FORMAT_EXT4) :
                    !format_fat(disk, at, n, serial() ^ at, name, fat32))
             return CIEL_ERR_IO;
         if (plan.gpt) {
             gpt_entry_t *e = &entries[plan.slot];
-            memcpy(e->type, ext2 ? linux_data : basic_data, 16);
+            memcpy(e->type, ext ? linux_data : basic_data, 16);
             guid(e->guid, at);
             e->first = at;
             e->last = at + n - 1;
@@ -443,7 +443,7 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
                 e->label[i] = name[i];
         } else {
             uint8_t *entry = mbr + TABLE + plan.slot * 16;
-            entry[4] = ext2 ? 0x83 : fat32 ? 0x0c : size < 32 ? 4 : 6;
+            entry[4] = ext ? 0x83 : fat32 ? 0x0c : size < 32 ? 4 : 6;
             put32(entry + 8, at);
             put32(entry + 12, n);
         }

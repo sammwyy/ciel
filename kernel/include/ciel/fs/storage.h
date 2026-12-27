@@ -50,6 +50,7 @@ extern const filesystem_t ramfs_fs;
 void ramfs_release(fs_node_t *node);
 extern const filesystem_t fat_fs;
 extern const filesystem_t ext2_fs;
+extern const filesystem_t ext4_fs;
 extern const filesystem_t iso9660_fs;
 fs_result_t storage_root(const char *command, bool tests);
 fs_result_t fs_system_root(mount_t *mount, bool tests);

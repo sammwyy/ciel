@@ -23,8 +23,8 @@ static void bitmap(uint8_t *p, unsigned allocated, unsigned valid)
     p[allocated / 8] = (1u << (allocated % 8)) - 1;
 }
 
-bool format_ext2(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
-                 const char *label, uint8_t p[4096])
+bool format_ext(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
+                const char *label, uint8_t p[4096], bool extents)
 {
     if (mib < 4 || mib > MAX_EXT2_MIB)
         return false;
@@ -46,7 +46,7 @@ bool format_ext2(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
     value(sb + 76, 1);
     value(sb + 84, 11);
     word(sb + 88, 128);
-    value(sb + 96, 2);  /* directory file types */
+    value(sb + 96, extents ? 0x42 : 2); /* file types and optional ext4 extents */
     value(sb + 100, 2); /* large files */
     if (getrandom(sb + 104, 16, GRND_NONBLOCK) == 16)
         sb[110] = (sb[110] & 15) | 0x40;
@@ -98,7 +98,15 @@ bool format_ext2(const ciel_disk_info_t *disk, unsigned at, unsigned mib,
             value(inode + 4, 4096);
             word(inode + 26, 2);
             value(inode + 28, 8);
-            value(inode + 40, ROOT);
+            if (extents) {
+                value(inode + 32, 0x80000);
+                word(inode + 40, 0xf30a);
+                word(inode + 42, 1);
+                word(inode + 44, 4);
+                word(inode + 56, 1);
+                value(inode + 60, ROOT);
+            } else
+                value(inode + 40, ROOT);
         }
         for (unsigned b = TABLE; b < ROOT; b++) {
             if (!write_block(disk, at, start + b, p))

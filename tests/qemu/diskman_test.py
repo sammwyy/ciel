@@ -191,10 +191,12 @@ def gpt(build):
             for cmd, confirm in [
                 ("create ata0 12 TEST fat16 quick gpt", "ata0"),
                 ("unmount ata0p1", ""),
-                ("create ata0 82 WORK ext2 quick", "ata0"),
+                ("create ata0 82 WORK ext4 quick", "ata0"),
                 ("unmount ata0p2", ""),
                 ("delete ata0p1", "ata0p1"),
                 ("create ata0 12 NEW fat16 quick", "ata0"),
+                ("mount ata0p2", ""),
+                ("rw ata0p2", ""),
             ]:
                 start = len(vm.serial())
                 vm.line(cmd)
@@ -204,6 +206,9 @@ def gpt(build):
                     vm.line(confirm)
                 assert vm.wait_for_serial("Done:", 10, start), (cmd, vm.serial()[start:])
             vm.line("exit")
+            vm.start_jobs("mkdir /volumes/WORK/data", "ring 3 exit status 0")
+            vm.start_jobs("cp /apps/diskman.app/main.elf /volumes/WORK/data/test", "ring 3 exit status 0")
+            vm.start_jobs("echo extents > /volumes/WORK/data/test", "ring 3 exit status 0")
             vm.line("shutdown")
             assert vm.proc.wait(timeout=15) == 0
         finally:
@@ -230,6 +235,14 @@ def gpt(build):
                 entry = copies[0][i * 128:(i + 1) * 128]
                 assert struct.unpack_from("<QQ", entry, 32) == (start << 11, (end << 11) - 1)
                 assert entry[56:].decode("utf-16-le").rstrip("\0") == label
+            volume = Path(tmp) / "ext4.img"
+            f.seek(13 << 20)
+            with volume.open("xb") as part:
+                for _ in range(82):
+                    part.write(f.read(1 << 20))
+            subprocess.run(["e2fsck", "-fn", volume], check=True)
+            assert b"extent" in subprocess.check_output(["dumpe2fs", "-h", volume])
+            assert b"extents" in subprocess.check_output(["debugfs", "-R", "cat data/test", volume])
         print("8 MiB: GPT create, auto-mount, delete, reuse and both CRCs: OK")
 
 

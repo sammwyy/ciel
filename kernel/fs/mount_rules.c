@@ -30,11 +30,11 @@ static void identity(mount_t *m, char id[40])
         ksnprintf(id, 40, "fat-%08x", m->serial);
         return;
     }
-    if (m->fs != &ext2_fs && m->fs != &fat_fs)
+    if (m->fs != &ext2_fs && m->fs != &ext4_fs && m->fs != &fat_fs)
         return;
-    bool uuid = m->fs == &ext2_fs && memcmp(m->uuid, zero, 16);
+    bool uuid = (m->fs == &ext2_fs || m->fs == &ext4_fs) && memcmp(m->uuid, zero, 16);
     if (uuid || memcmp(d->guid, zero, 16)) {
-        strcpy(id, uuid ? "ext2-" : "guid-");
+        strcpy(id, uuid ? (m->fs == &ext4_fs ? "ext4-" : "ext2-") : "guid-");
         for (unsigned i = 0; i < 16; i++)
             ksnprintf(id + 5 + i * 2, 3, "%02x", uuid ? m->uuid[i] : d->guid[i]);
     } else if (d->parent && d->disk_signature)
@@ -53,7 +53,7 @@ static bool valid_id(const char *id)
         if (length != 12)
             return false;
     } else {
-        if (length != 37 || (strncmp(id, "ext2-", 5) && strncmp(id, "guid-", 5)))
+        if (length != 37 || (strncmp(id, "ext2-", 5) && strncmp(id, "ext4-", 5) && strncmp(id, "guid-", 5)))
             return false;
         start = 5;
     }
