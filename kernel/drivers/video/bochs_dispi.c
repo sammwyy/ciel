@@ -48,9 +48,17 @@ static bool bochs_dispi_probe(uintptr_t *address)
         return false;
     }
 
-    vram_bytes = (uint32_t)dispi_read(VBE_DISPI_INDEX_VIDEO_MEMORY_64K) << 16;
-    if (!vram_bytes || vram_bytes == 0xffff0000u)
-        vram_bytes = 4 * 1024 * 1024; /* legacy DISPI, no size register */
+    if (dev.vendor_id == 0x80ee) {
+        /* On legacy VBox DISPI, 16-bit index 0x0a counts monitors.
+         * A 32-bit data port read returns VRAM in bytes instead. */
+        vram_bytes = inl(VBE_DISPI_IOPORT_DATA);
+        if (!vram_bytes || vram_bytes == UINT32_MAX)
+            return false;
+    } else {
+        vram_bytes = (uint32_t)dispi_read(VBE_DISPI_INDEX_VIDEO_MEMORY_64K) << 16;
+        if (!vram_bytes || vram_bytes == 0xffff0000u)
+            vram_bytes = 4 * 1024 * 1024; /* legacy DISPI, no size register */
+    }
     uintptr_t lfb = (uintptr_t)pci_mmio(&dev, 0, MIN(vram_bytes, 4096u * 4096u * 4));
     if (!lfb) {
         klog("[dispi] invalid framebuffer BAR\n");
@@ -58,8 +66,8 @@ static bool bochs_dispi_probe(uintptr_t *address)
     }
 
     *address = lfb;
-    klog("[dispi] DISPI 0x%04x on %04x:%04x, framebuffer at 0x%08x\n", id,
-         dev.vendor_id, dev.device_id, lfb);
+    klog("[dispi] DISPI 0x%04x on %04x:%04x, framebuffer at 0x%08x, %u KiB VRAM\n",
+         id, dev.vendor_id, dev.device_id, lfb, vram_bytes / 1024);
     return true;
 }
 

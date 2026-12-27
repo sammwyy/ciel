@@ -136,6 +136,21 @@ the separate HDA tests capture output to a temporary WAV file.
   QEMU here has no matching gigabit device. Revisions needing firmware or
   vendor-specific PHY setup may not establish a link.
 
+### VirtualBox
+
+Use legacy BIOS, an IDE optical drive and the Live ISO. VirtualBox 7.2.8
+on Linux reached the 800x600x32 desktop and opened Task Manager with
+8 MiB of RAM, 16 MiB of VRAM and 3D disabled on all three controllers:
+
+- VBoxVGA and VBoxSVGA (`80ee:beef`) use DISPI. The serial log should
+  report `16384 KiB VRAM`. A 32-bit data port read returns the byte
+  count; the Bochs size register instead counts monitors on these devices.
+- VMSVGA (`15ad:0405`) uses SVGA II with framebuffer write tracking
+  (`traces`), not the legacy rectangle FIFO tested with QEMU `-vga vmware`.
+
+To repeat the check, boot the default entry, sign in to the Live session
+and press Ctrl+Shift+Esc. Check both the window and the mode in the COM1 log.
+
 ### VMware Workstation
 
 Use legacy BIOS, a connected sound card and an Ethernet adapter connected

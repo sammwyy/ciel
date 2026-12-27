@@ -39,7 +39,7 @@ exit without blocking the boot processor.
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
 | Filesystem          | RAM namespace, ISO9660 or EXT2 system, FAT16/FAT32, optional EXT2 profile |
 | Network             | Polling Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel |
-| Graphics            | Bochs DISPI or firmware XRGB8888/RGB565, software compositor |
+| Graphics            | DISPI, SVGA II or firmware XRGB8888/RGB565; optional 2D blits |
 
 ### 1.2 Boot flow
 
@@ -132,7 +132,7 @@ restored on every return to the BSP loop, including faults and waits.
 | Syscalls    | `kernel/syscall/`, `sdk/include/uapi/ciel/` | `int 0x80` ABI, user pointer validation |
 | TTY         | `kernel/tty/`                         | console, bounded pipes, PTYs and line discipline |
 | Memory      | `kernel/mm/`                          | first-fit coalescing heap, DMA buffers |
-| Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, PS/2, ATA PIO, AHCI, virtio-blk, e1000, PCnet, Realtek, UHCI/EHCI/xHCI, USB HID and storage, AC'97, Intel HDA, AudioPCI, PC speaker |
+| Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, SVGA II, PS/2, ATA PIO, AHCI, virtio-blk, e1000, PCnet, Realtek, UHCI/EHCI/xHCI, USB HID and storage, AC'97, Intel HDA, AudioPCI, PC speaker |
 | Filesystem  | `kernel/fs/`                          | namespace, open files, RAMFS, FAT, EXT2, ustar, ranged I/O, block cache and partition readers |
 | Network     | `kernel/net/`                         | Ethernet through TCP, DHCP, DNS, async jobs |
 | Graphics    | `kernel/gfx/`                         | back buffer, dirty-region present, primitives, clipping, 8x16 font |
@@ -386,7 +386,7 @@ The desktop still depends on private kernel interfaces.
 - Headless QEMU scenarios with serial checks (`make check`, `tests/qemu/qemu_test.py`).
 - Current memory acceptance in QEMU: 4 MiB boots the text console with
   Live commands; 8 MiB starts the desktop with ring-3 menu
-  programs (DISPI or automatic BIOS VBE, with F2-F7 overrides).
+  programs (DISPI, SVGA II or automatic BIOS VBE, with F2-F7 overrides).
   Without a usable mode, boot continues in text.
 
 ### Memory policy
