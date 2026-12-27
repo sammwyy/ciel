@@ -25,6 +25,7 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     async_run(8);
     thread_run(8);
     usb_poll();
+    block_poll(timer_ticks());
     process_schedule();
     fs_io_poll();
     fs_reclaim();

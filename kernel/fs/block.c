@@ -12,6 +12,24 @@ static unsigned generation;
 unsigned block_generation(void) { return generation; }
 void block_changed(void) { generation++; }
 
+static block_monitor_t *monitors;
+
+void block_monitor(block_monitor_t *monitor, void (*poll)(void *), void *context)
+{
+    *monitor = (block_monitor_t){poll, context, monitors};
+    monitors = monitor;
+}
+
+void block_poll(uint64_t now)
+{
+    static uint64_t due;
+    if (now < due)
+        return;
+    due = now + 500;
+    for (block_monitor_t *m = monitors; m; m = m->next)
+        m->poll(m->context);
+}
+
 bool block_device_register(block_device_t *device)
 {
     if (!device || device->parent || device->removed || !device->read ||

@@ -41,6 +41,13 @@ bool block_device_register(block_device_t *device);
 block_device_t *block_device_first(void);
 unsigned block_generation(void);
 void block_changed(void);
+typedef struct block_monitor {
+    void (*poll)(void *);
+    void *context;
+    struct block_monitor *next;
+} block_monitor_t;
+void block_monitor(block_monitor_t *monitor, void (*poll)(void *), void *context);
+void block_poll(uint64_t now);
 bool block_read(block_device_t *device, uint64_t lba, void *buffer,
                 uint32_t sectors);
 bool block_write(block_device_t *device, uint64_t lba, const void *buffer,
