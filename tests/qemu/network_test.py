@@ -1,5 +1,6 @@
 """HTTP body streaming and desktop progress during stalled network requests."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 import re
 import sys
 import threading
@@ -15,7 +16,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_HEAD(self):
+        self.server.agents.append((self.command, self.path, self.headers.get_all("User-Agent")))
+        self.send_response(200)
+        self.end_headers()
+
     def do_GET(self):
+        self.server.agents.append((self.command, self.path, self.headers.get_all("User-Agent")))
         if self.path == "/slow":
             self.send_response(200)
             self.send_header("Content-Length", "12000")
@@ -52,6 +59,7 @@ class Handler(BaseHTTPRequestHandler):
 def run(iso):
     vm = Ciel(iso, mem=8, verbose=False)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.agents = []
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://10.0.2.2:{server.server_port}"
 
@@ -69,6 +77,15 @@ def run(iso):
         wait("text console ready", timeout=15)
         command(f"wget -O /tmp/data {url}/redirect")
         command(f"curl -fsS {url}/chunks > /tmp/chunks")
+        command(f"curl -I {url}/head")
+        command(f"wget --spider {url}/head")
+        header = Path(__file__).resolve().parents[2] / "sdk/include/uapi/ciel/version.h"
+        version = re.search(r'#define CIEL_VERSION "([^"]+)"', header.read_text())[1]
+        wget, curl = [f"wget/{version} (Ciel)"], [f"curl/{version} (Ciel)"]
+        assert server.agents == [
+            ("GET", "/redirect", wget), ("GET", "/data", wget), ("GET", "/chunks", curl),
+            ("HEAD", "/head", curl), ("HEAD", "/head", wget),
+        ], server.agents
         command(f"wget -qO /tmp/short {url}/short", 1)
         vm.run_program("sessionprobe", args="http", status=65)
         start = len(vm.serial())

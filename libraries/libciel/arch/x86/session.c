@@ -71,6 +71,13 @@ int ciel_network(unsigned action, const char *host, const char *path, char respo
 {
     return invoke4(CIEL_SYS_NETWORK, action, (unsigned)host, (unsigned)path, (unsigned)response);
 }
+int ciel_http_request(unsigned method, const char *host, const char *path, const char *agent,
+                      char response[CIEL_NET_BLOCK])
+{
+    ciel_http_request_t request = {path, agent, method};
+    return invoke4(CIEL_SYS_NETWORK, CIEL_NET_REQUEST, (unsigned)host, (unsigned)&request,
+                   (unsigned)response);
+}
 int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
                    unsigned columns, unsigned rows)
 {

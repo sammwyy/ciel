@@ -86,7 +86,7 @@ extern net_state_t net;
 bool net_pause(void);
 bool net_cancelled(void);
 int net_http_read(uint32_t pid, net_job_kind_t kind, const char *host,
-                  const char *path, char *response);
+                  const char *path, const char *agent, char *response);
 void net_http_release(uint32_t pid);
 
 uint16_t net_be16(uint16_t value);

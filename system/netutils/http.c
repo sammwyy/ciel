@@ -311,6 +311,9 @@ static int body(int fd, bool chunked, bool known, uint64_t left)
 
 static int transfer(int fd)
 {
+    const char *agent = opt.wget ? "wget/" CIEL_VERSION " (Ciel)" :
+                        eq(opt.name, "curl") ? "curl/" CIEL_VERSION " (Ciel)" :
+                        "httpget/" CIEL_VERSION " (Ciel)";
     for (;;) {
         if ((opt.wget && !opt.silent) || opt.verbose) {
             text(2, opt.head ? "HEAD http://" : "GET http://");
@@ -319,7 +322,7 @@ static int transfer(int fd)
             text(2, "\n");
         }
         pos = 0;
-        end = ciel_network(opt.head ? CIEL_NET_HEAD : CIEL_NET_GET, host, path, block);
+        end = ciel_http_request(opt.head ? CIEL_NET_HEAD : CIEL_NET_GET, host, path, agent, block);
         if (end <= 0)
             return problem(end == CIEL_ERR_BUSY ? "HTTP connection busy" : "request failed or timed out");
         bool chunked = false, known = false;

@@ -25,18 +25,18 @@ uint32_t network_settings(regs_t *frame)
                                     settings.gateway, settings.dns) ? 0 : -1;
     }
     case CIEL_IOCTL_NET_DHCP:
-        return process_network(frame, NET_JOB_DHCP, "eth0", NULL);
+        return process_network(frame, NET_JOB_DHCP, "eth0", NULL, NULL);
     case CIEL_IOCTL_NET_START:
         if (arg != CIEL_IOCTL_NET_DHCP && arg != CIEL_IOCTL_NET_DNS)
             return -1;
         return process_network(NULL, arg == CIEL_IOCTL_NET_DHCP ? NET_JOB_DHCP : NET_JOB_CHECK,
-                               "eth0", NULL);
+                               "eth0", NULL, NULL);
     case CIEL_IOCTL_NET_POLL:
         return process_network_poll();
     case CIEL_IOCTL_NET_PING: {
         char host[16];
         net_format_address(arg, host, sizeof(host));
-        return arg ? process_network(frame, NET_JOB_PING, host, NULL) : -1;
+        return arg ? process_network(frame, NET_JOB_PING, host, NULL, NULL) : -1;
     }
     case CIEL_IOCTL_NET_DNS: {
         ciel_dns_probe_t probe;
@@ -49,7 +49,7 @@ uint32_t network_settings(regs_t *frame)
                 valid = true;
                 break;
             }
-        return valid ? process_network(frame, NET_JOB_DNS, probe.host, NULL) : -1;
+        return valid ? process_network(frame, NET_JOB_DNS, probe.host, NULL, NULL) : -1;
     }
     default:
         return -1;
@@ -58,10 +58,28 @@ uint32_t network_settings(regs_t *frame)
 
 void sys_network(regs_t *frame)
 {
-    char host[128], path[256];
-    frame->eax = frame->ebx <= CIEL_NET_CLOSE &&
+    char host[128], path[256], agent[CIEL_HTTP_AGENT_MAX] = "";
+    unsigned kind = frame->ebx;
+    uintptr_t target = frame->edx;
+    if (kind == CIEL_NET_REQUEST) {
+        ciel_http_request_t request;
+        if (!copy_from_user(&request, target, sizeof(request)) ||
+            (request.method != CIEL_NET_GET && request.method != CIEL_NET_HEAD) ||
+            !copy_string((uintptr_t)request.agent, agent, sizeof(agent)) || !agent[0]) {
+            frame->eax = CIEL_ERR_INVALID;
+            return;
+        }
+        for (const char *p = agent; *p; p++)
+            if (*p < ' ' || *p > '~') {
+                frame->eax = CIEL_ERR_INVALID;
+                return;
+            }
+        kind = request.method;
+        target = (uintptr_t)request.path;
+    }
+    frame->eax = kind <= CIEL_NET_CLOSE &&
                  copy_string(frame->ecx, host, sizeof(host)) &&
-                 copy_string(frame->edx, path, sizeof(path)) &&
+                 copy_string(target, path, sizeof(path)) &&
                  process_user_buffer(frame->esi, CIEL_NET_BLOCK, true) ?
-                 process_network(frame, frame->ebx, host, path) : -1;
+                 process_network(frame, kind, host, path, agent) : -1;
 }

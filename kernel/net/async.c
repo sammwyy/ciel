@@ -23,6 +23,7 @@ typedef struct {
     net_job_kind_t kind;
     char target[NET_JOB_TEXT];
     char path[NET_JOB_PATH];
+    char agent[CIEL_HTTP_AGENT_MAX];
 } net_job_t;
 
 static net_job_t jobs[NET_JOB_QUEUE];
@@ -120,7 +121,7 @@ static void process_job(const net_job_t *job)
                       job->target);
         }
     } else {
-        result.value = net_http_read(job->pid, job->kind, job->target, job->path, text);
+        result.value = net_http_read(job->pid, job->kind, job->target, job->path, job->agent, text);
         success = result.value >= 0;
         if (job->kind == NET_JOB_HTTP && !success)
             strlcpy(text, "httpget: request failed or response too large\n", CIEL_NET_BLOCK);
@@ -178,7 +179,7 @@ bool net_async_init(void)
 }
 
 uint32_t net_async_submit(uint32_t pid, net_job_kind_t kind, const char *target,
-                          const char *path)
+                          const char *path, const char *agent)
 {
     if (!worker || !pid || !target || !target[0]) return 0;
     bool saved = irq_save();
@@ -194,6 +195,8 @@ uint32_t net_async_submit(uint32_t pid, net_job_kind_t kind, const char *target,
     job->pid = pid;
     strlcpy(job->target, target, sizeof(job->target));
     strlcpy(job->path, path && path[0] ? path : "/", sizeof(job->path));
+    if (agent)
+        strlcpy(job->agent, agent, sizeof(job->agent));
     uint32_t id = job->id;
     irq_restore(saved);
     thread_wake(worker);

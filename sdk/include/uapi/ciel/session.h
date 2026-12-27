@@ -11,9 +11,15 @@
 /* HTTP reads return a byte count, zero at EOF or a negative error. */
 enum {
     CIEL_NET_PING, CIEL_NET_DNS, CIEL_NET_HTTP, CIEL_NET_DHCP,
-    CIEL_NET_GET, CIEL_NET_HEAD, CIEL_NET_READ, CIEL_NET_CLOSE
+    CIEL_NET_GET, CIEL_NET_HEAD, CIEL_NET_READ, CIEL_NET_CLOSE,
+    CIEL_NET_REQUEST
 };
 #define CIEL_NET_BLOCK 2048u
+#define CIEL_HTTP_AGENT_MAX 64u
+typedef struct {
+    const char *path, *agent;
+    unsigned method; /* CIEL_NET_GET or CIEL_NET_HEAD */
+} ciel_http_request_t;
 
 #define CIEL_WAIT_MAX 16u
 #define CIEL_WAIT_FOREVER (-1)

@@ -30,7 +30,8 @@ void process_audio_wake(void)
     }
 }
 
-int process_network(regs_t *frame, unsigned kind, const char *host, const char *path)
+int process_network(regs_t *frame, unsigned kind, const char *host, const char *path,
+                    const char *agent)
 {
     if (proc_current->reply || !net_available() ||
         (kind != NET_JOB_DHCP && !net_config()->configured))
@@ -38,7 +39,7 @@ int process_network(regs_t *frame, unsigned kind, const char *host, const char *
     proc_current->reply = kmalloc(sizeof(*proc_current->reply));
     if (!proc_current->reply)
         return -1;
-    proc_current->network = net_async_submit(proc_current->pid, kind, host, path);
+    proc_current->network = net_async_submit(proc_current->pid, kind, host, path, agent);
     if (!proc_current->network) {
         kfree(proc_current->reply);
         proc_current->reply = NULL;

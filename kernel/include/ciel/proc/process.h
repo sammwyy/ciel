@@ -50,7 +50,8 @@ int process_job(unsigned op, unsigned id);
 int process_environment(char *block, unsigned length, bool set);
 bool process_session_authorized(void);
 void process_console_key(unsigned pid, char c);
-int process_network(regs_t *frame, unsigned kind, const char *host, const char *path);
+int process_network(regs_t *frame, unsigned kind, const char *host, const char *path,
+                    const char *agent);
 int process_network_poll(void);
 int process_launch(const char *id, const char *cwd, const char *argument);
 int process_open(const char *cwd, unsigned kind, const char *key,

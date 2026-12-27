@@ -81,6 +81,8 @@ const char *ciel_get_cache_dir(void);
 int ciel_session(unsigned action, unsigned value);
 int ciel_fs_action(unsigned action, const char *path, const char *other);
 int ciel_network(unsigned action, const char *host, const char *path, char response[2048]);
+int ciel_http_request(unsigned method, const char *host, const char *path, const char *agent,
+                      char response[CIEL_NET_BLOCK]);
 int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
                    unsigned columns, unsigned rows);
 int ciel_wait(int pid, int *status);

@@ -116,9 +116,9 @@ static bool send_segment(unsigned flags, const char *bytes, unsigned n)
     return true;
 }
 
-static bool begin(uint32_t pid, const char *host, const char *path, bool head)
+static bool begin(uint32_t pid, const char *host, const char *path, bool head, const char *agent)
 {
-    char name[128], request[512];
+    char name[128], request[512 + CIEL_HTTP_AGENT_MAX];
     strlcpy(name, host, sizeof(name));
     unsigned port = 80;
     for (char *p = name; *p; p++) {
@@ -160,13 +160,14 @@ static bool begin(uint32_t pid, const char *host, const char *path, bool head)
             return false;
     }
     int n = ksnprintf(request, sizeof(request),
-                      "%s %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n",
-                      head ? "HEAD" : "GET", path, host);
+                      "%s %s HTTP/1.0\r\nHost: %s\r\n%s%s%sConnection: close\r\n\r\n",
+                      head ? "HEAD" : "GET", path, host,
+                      *agent ? "User-Agent: " : "", agent, *agent ? "\r\n" : "");
     return n > 0 && (size_t)n < sizeof(request) && send_segment(TCP_FLAG_ACK, request, n);
 }
 
 int net_http_read(uint32_t pid, net_job_kind_t kind, const char *host,
-                  const char *path, char *response)
+                  const char *path, const char *agent, char *response)
 {
     bool legacy = kind == NET_JOB_HTTP;
     if (kind == NET_JOB_CLOSE) {
@@ -181,7 +182,7 @@ int net_http_read(uint32_t pid, net_job_kind_t kind, const char *host,
     } else {
         if (stream.owner && stream.owner != pid && timer_ticks() < stream.expires)
             return CIEL_ERR_BUSY;
-        if (!begin(pid, host, path, kind == NET_JOB_HEAD))
+        if (!begin(pid, host, path, kind == NET_JOB_HEAD, agent))
             goto fail;
     }
     /* Time out only periods without progress, not the whole transfer. */

@@ -22,7 +22,7 @@ typedef enum {
     NET_JOB_HEAD = CIEL_NET_HEAD,
     NET_JOB_READ = CIEL_NET_READ,
     NET_JOB_CLOSE = CIEL_NET_CLOSE,
-    NET_JOB_CHECK,
+    NET_JOB_CHECK = CIEL_NET_REQUEST + 1,
 } net_job_kind_t;
 
 typedef struct {
@@ -45,7 +45,7 @@ bool net_ping(uint32_t address, uint32_t timeout_ms, uint32_t *elapsed_ms);
 bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms);
 bool net_async_init(void);
 uint32_t net_async_submit(uint32_t pid, net_job_kind_t kind, const char *target,
-                          const char *path);
+                          const char *path, const char *agent);
 void net_async_cancel(uint32_t pid);
 bool net_async_busy(void);
 bool net_async_take_result(net_job_result_t *result);
