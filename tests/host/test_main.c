@@ -403,13 +403,16 @@ static void test_writeback(void)
     CHECK(block_store(&disk, 1023, "XY", 2));
     block_reclaim();
     CHECK(block_read(&disk, 1, buf, 2) && !memcmp(buf + 510, "aXYd", 4) && !d.writes);
-    block_writeback(fs_clock_ms() + 2000);
+    block_writeback(fs_clock_ms() + 2000, false);
     CHECK(d.writes == 1 && !memcmp(d.bytes + 1022, "aXYd", 4));
     CHECK(block_store(&disk, 4095, "hi", 2));
     CHECK(block_flush(&part) && !memcmp(d.bytes + 4095, "hi", 2));
+    CHECK(block_store(&part, 0, "z", 1));
+    block_writeback(fs_clock_ms(), true);
+    CHECK(block_reclaim() && d.bytes[512] == 'z');
     CHECK(block_store(&disk, 0, "!", 1));
     d.fail = true;
-    block_writeback(fs_clock_ms() + 2000);
+    block_writeback(fs_clock_ms() + 2000, false);
     CHECK(!block_flush(&part) && !block_store(&disk, 0, "?", 1));
     block_remove(&disk);
 }

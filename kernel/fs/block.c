@@ -91,7 +91,7 @@ static bool drain_device(block_device_t *d)
     return true;
 }
 
-void block_writeback(uint32_t now)
+void block_writeback(uint32_t now, bool pressure)
 {
     /* Limit background work to one page per BSP turn. Hot metadata
      * cannot postpone its deadline by being rewritten repeatedly. */
@@ -99,7 +99,7 @@ void block_writeback(uint32_t now)
     for (unsigned i = 0; dirty_pages && i < capacity; i++) {
         cache_entry_t *p = &cache[cursor++ % capacity];
         if (!p->dirty || p->disk->busy || p->disk->removed || p->disk->write_error ||
-            (dirty_pages < capacity * 3 / 4 && now - p->since < 1000))
+            (!pressure && dirty_pages < capacity * 3 / 4 && now - p->since < 1000))
             continue;
         p->disk->busy = true;
         drain(p);
@@ -108,16 +108,16 @@ void block_writeback(uint32_t now)
     }
 }
 
-unsigned block_cache_expand(unsigned sectors)
+unsigned block_cache_expand(unsigned slots)
 {
     /* Preserve sectors fetched during discovery. Payloads are still lazy. */
-    if (sectors > capacity && cache == boot_cache) {
-        cache_entry_t *larger = kcalloc(sectors, sizeof(*larger));
+    if (slots > capacity && cache == boot_cache) {
+        cache_entry_t *larger = kcalloc(slots, sizeof(*larger));
         if (larger) {
             memcpy(larger, boot_cache, sizeof(boot_cache));
             cache = larger;
             hand = capacity;
-            capacity = sectors;
+            capacity = slots;
         }
     }
     return capacity;

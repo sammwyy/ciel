@@ -536,8 +536,8 @@ requires the same disk and absolute LBA, and reuse for the next sector
 requires that the slot still contains the preceding LBA on that disk.
 Partition and parent use the same physical keys. Full-sector overwrites
 skip the read. Direct multi-sector reads overlay dirty bytes, while raw
-writes drain the device first. Once a page is one second old or three
-quarters of the slots are dirty, the BSP writes back at most one page
+writes drain the device first. Under memory pressure, once a page is one
+second old or when three quarters of the slots are dirty, the BSP writes back at most one page
 per kernel loop, merging adjacent dirty sectors. Eviction also drains
 the victim synchronously. A delayed write error remains visible to
 subsequent writes and sync. Explicit barriers drain dirty pages before

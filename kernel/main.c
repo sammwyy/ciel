@@ -328,9 +328,9 @@ void kmain(uint32_t magic, uint32_t info_addr)
     memory_policy_init(pmm_free_bytes());
     milestone("Services initialized");
     const memory_policy_t *policy = memory_policy();
-    unsigned slots = block_cache_expand(policy->cache_sectors);
-    boot_note("Memory profile: %s, disk cache: %u sectors", policy->name, slots);
-    if (slots < policy->cache_sectors)
+    unsigned slots = block_cache_expand(policy->cache_slots);
+    boot_note("Memory profile: %s, disk cache: %u slots", policy->name, slots);
+    if (slots < policy->cache_slots)
         boot_warn("Not enough memory to expand the disk cache.");
 
     const char *warning = NULL;

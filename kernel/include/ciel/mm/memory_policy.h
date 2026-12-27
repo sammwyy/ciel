@@ -5,7 +5,7 @@
 
 typedef struct {
     const char *name;
-    unsigned cache_sectors;
+    unsigned cache_slots;
     bool cache_windows;
 } memory_policy_t;
 

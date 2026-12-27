@@ -27,13 +27,14 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     usb_poll();
     process_schedule();
     fs_io_poll();
-    block_writeback(fs_clock_ms());
     fs_reclaim();
     if (pmm_free_bytes() < 512 * 1024) {
         dynlink_reclaim();
         process_reclaim_text();
     }
-    if (pmm_free_bytes() < 128 * 1024)
+    bool pressure = pmm_free_bytes() < 128 * 1024;
+    block_writeback(fs_clock_ms(), pressure);
+    if (pressure)
         block_reclaim();
     ktimer_poll(4);
     return ui_tick && ui_tick(context);
