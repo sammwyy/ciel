@@ -3,6 +3,7 @@
 #include "tiles.h"
 #include <ciel/lib/string.h>
 #include <ciel/mm/heap.h>
+#include <ciel/sched/parallel.h>
 
 enum { TW = CIEL_GUI_TILE_MAX_WIDTH, TH = CIEL_GUI_TILE_MAX_HEIGHT };
 /* Keep the old worst-case pixel budget, independent of desktop geometry. */
@@ -337,20 +338,29 @@ unsigned tiles_commit(tile_surface_t *s, rect_t client, void (*damage)(rect_t))
     return changed;
 }
 
-/* Project source tile edges with ceiling division. Sample each published
- * tile in order, so even RLE previews need no second window-sized texture. */
-void tiles_preview(const tile_surface_t *s, rect_t client, rect_t clip, const fb_info_t *fb)
+typedef struct {
+    const tile_surface_t *surface;
+    const fb_info_t *fb;
+    rect_t client, area;
+    unsigned first;
+} render_t;
+
+/* Split at source tile boundaries. Ceiling projection keeps output rows
+ * disjoint even for fractional scales and clipped RLE tiles. */
+static void preview_row(const void *context, unsigned index)
 {
-    rect_t area = rect_intersect(client, clip);
-    if (rect_empty(area))
-        return;
-    for (unsigned ty = 0; ty < s->rows; ty++)
+    const render_t *job = context;
+    const tile_surface_t *s = job->surface;
+    const fb_info_t *fb = job->fb;
+    rect_t client = job->client, area = job->area;
+    unsigned ty = job->first + index;
+    int y0 = client.y + (ty * TH * client.h + s->height - 1) / s->height;
+    int y1 = client.y + (MIN((ty + 1) * TH, s->height) * client.h + s->height - 1) / s->height;
+    if (y1 > area.y && y0 < area.y + area.h)
         for (unsigned tx = 0; tx < s->cols; tx++) {
             rect_t b = bounds(s, tx, ty);
             int x0 = client.x + (b.x * client.w + s->width - 1) / s->width;
-            int y0 = client.y + (b.y * client.h + s->height - 1) / s->height;
             int x1 = client.x + ((b.x + b.w) * client.w + s->width - 1) / s->width;
-            int y1 = client.y + ((b.y + b.h) * client.h + s->height - 1) / s->height;
             rect_t r = rect_intersect(area, rect_make(x0, y0, x1 - x0, y1 - y0));
             if (rect_empty(r))
                 continue;
@@ -388,14 +398,14 @@ void tiles_preview(const tile_surface_t *s, rect_t client, rect_t clip, const fb
         }
 }
 
-void tiles_draw(const tile_surface_t *s, rect_t client, rect_t clip, const fb_info_t *fb)
+static void draw_row(const void *context, unsigned index)
 {
-    rect_t area = rect_intersect(client, clip);
-    if (rect_empty(area))
-        return;
-    for (unsigned y = (area.y - client.y) / TH; y < s->rows; y++) {
-        if (client.y + (int)y * TH >= area.y + area.h)
-            break;
+    const render_t *job = context;
+    const tile_surface_t *s = job->surface;
+    const fb_info_t *fb = job->fb;
+    rect_t client = job->client, area = job->area;
+    unsigned y = job->first + index;
+    if (y < s->rows)
         for (unsigned x = (area.x - client.x) / TW; x < s->cols; x++) {
             const image_t *img = s->slots[y * s->cols + x].front;
             rect_t b = bounds(s, x, y);
@@ -416,5 +426,26 @@ void tiles_draw(const tile_surface_t *s, rect_t client, rect_t clip, const fb_in
             r.y -= b.y;
             blit(img, b.w, b.h, r, out, fb->width);
         }
-    }
+}
+
+void tiles_draw(const tile_surface_t *s, rect_t client, rect_t clip, const fb_info_t *fb)
+{
+    rect_t area = rect_intersect(client, clip);
+    if (rect_empty(area))
+        return;
+    unsigned first = (area.y - client.y) / TH;
+    unsigned end = (area.y + area.h - client.y + TH - 1) / TH;
+    render_t job = {s, fb, client, area, first};
+    parallel_for(end - first, MIN(3, area.w * area.h / 131072), draw_row, &job);
+}
+
+void tiles_preview(const tile_surface_t *s, rect_t client, rect_t clip, const fb_info_t *fb)
+{
+    rect_t area = rect_intersect(client, clip);
+    if (rect_empty(area))
+        return;
+    unsigned first = (area.y - client.y) * s->height / client.h / TH;
+    unsigned last = (area.y + area.h - 1 - client.y) * s->height / client.h / TH;
+    render_t job = {s, fb, client, area, first};
+    parallel_for(last - first + 1, MIN(3, area.w * area.h / 65536), preview_row, &job);
 }

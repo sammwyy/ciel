@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/core/bus.h>
+#include <ciel/sched/parallel.h>
 
 static desktop_wallpaper_mode_t wallpaper_mode = DESKTOP_WALLPAPER_DEFAULT;
 static color_t wallpaper_top = COLOR_DESKTOP_TOP;
@@ -134,12 +135,20 @@ static void draw_wallpaper_logo(rect_t space)
         gfx_mark_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
 }
 
-void shell_draw_wallpaper_art(rect_t space)
+typedef struct {
+    const fb_info_t *fb;
+    rect_t space, area;
+    int stripe;
+} wallpaper_job_t;
+
+static void draw_stripe(const void *context, unsigned index)
 {
-    const fb_info_t *fb = gfx_info();
-    rect_t area = rect_intersect(space, gfx_clip_current());
-    if (rect_empty(area) || space.w <= 0 || space.h <= 0)
-        return;
+    const wallpaper_job_t *job = context;
+    const fb_info_t *fb = job->fb;
+    rect_t area = job->area, space = job->space;
+    int offset = index * job->stripe;
+    area.x += offset;
+    area.w = MIN(job->stripe, area.w - offset);
 
     /* Early-2000s sapphire-to-sky gradient with sub-pixel anti-aliased silk
      * ribbon waves and translucent satin veils, computed directly over the
@@ -248,6 +257,17 @@ void shell_draw_wallpaper_art(rect_t space)
             }
         }
     }
+}
+
+void shell_draw_wallpaper_art(rect_t space)
+{
+    rect_t area = rect_intersect(space, gfx_clip_current());
+    if (rect_empty(area) || space.w <= 0 || space.h <= 0)
+        return;
+    unsigned helpers = MIN(3, area.w * area.h / 65536);
+    int stripe = helpers ? 64 : area.w;
+    wallpaper_job_t job = {gfx_info(), space, area, stripe};
+    parallel_for((area.w + stripe - 1) / stripe, helpers, draw_stripe, &job);
     gfx_mark_dirty(area.x, area.y, area.w, area.h);
     draw_wallpaper_logo(space);
 }

@@ -21,6 +21,7 @@
 #include <arch/io.h>
 #include <ciel/kernel.h>
 #include <arch/lapic.h>
+#include <ciel/sched/parallel.h>
 #include <ciel/sched/smp.h>
 #include <ciel/sched/spinlock.h>
 #include <ciel/lib/string.h>
@@ -206,6 +207,62 @@ static void notify_worker(const kernel_thread_t *thread)
     lapic_wake(id);
 }
 
+typedef struct {
+    parallel_fn fn;
+    const void *context;
+    unsigned count, next, active;
+    uint32_t invited;
+} batch_t;
+
+static batch_t *batch; /* Protected by pool_lock, including late wakeups. */
+static uint32_t ap_jobs;
+
+static unsigned drain(batch_t *work)
+{
+    unsigned done = 0;
+    for (;;) {
+        unsigned i = __atomic_fetch_add(&work->next, 1, __ATOMIC_RELAXED);
+        if (i >= work->count)
+            return done;
+        work->fn(work->context, i);
+        done++;
+    }
+}
+
+void parallel_for(unsigned count, unsigned helpers, parallel_fn fn, const void *context)
+{
+    batch_t work = {.fn = fn, .context = context, .count = count};
+    if (count > 1 && helpers) {
+        bool saved = spin_lock_irqsave(&pool_lock);
+        if (!batch) {
+            helpers = MIN(helpers, count - 1);
+            while (idle_aps && helpers) {
+                helpers--;
+                unsigned id = __builtin_ctz(idle_aps);
+                idle_aps &= ~(1u << id);
+                work.invited |= 1u << id;
+                lapic_wake(id);
+            }
+            if (work.invited)
+                batch = &work;
+        }
+        spin_unlock_irqrestore(&pool_lock, saved);
+    }
+    if (!work.invited) {
+        for (unsigned i = 0; i < count; i++)
+            fn(context, i);
+        return;
+    }
+    drain(&work);
+    /* Retract unclaimed invitations before waiting. A descheduled vCPU
+     * that never started must not hold up the frame or borrow stale data. */
+    bool saved = spin_lock_irqsave(&pool_lock);
+    batch = NULL;
+    spin_unlock_irqrestore(&pool_lock, saved);
+    while (__atomic_load_n(&work.active, __ATOMIC_ACQUIRE))
+        __asm__ volatile("pause");
+}
+
 void thread_idle_ap(void)
 {
     uint32_t bit = 1u << cpu_index();
@@ -222,6 +279,15 @@ void thread_idle_ap(void)
     arch_idle();
     saved = spin_lock_irqsave(&pool_lock);
     idle_aps &= ~bit;
+    if (batch && (batch->invited & bit)) {
+        batch_t *work = batch;
+        __atomic_fetch_add(&work->active, 1, __ATOMIC_RELAXED);
+        spin_unlock_irqrestore(&pool_lock, saved);
+        unsigned done = drain(work);
+        __atomic_fetch_add(&ap_jobs, done, __ATOMIC_RELAXED);
+        __atomic_fetch_sub(&work->active, 1, __ATOMIC_RELEASE);
+        return;
+    }
     spin_unlock_irqrestore(&pool_lock, saved);
 }
 

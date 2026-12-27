@@ -24,6 +24,7 @@
 #include <ciel/lib/string.h>
 #include <ciel/sched/sync.h>
 #include <ciel/sched/thread.h>
+#include "../../desktop/window_manager/tiles.h"
 
 static int checks;
 static int failures;
@@ -70,6 +71,53 @@ static void test_pixels(void)
             ok &= row[i] == 0x123456;
         check(ok, "clipped SSE2 fill");
     }
+}
+
+static uint32_t pattern(unsigned x, unsigned y)
+{
+    /* Adjacent solid, RLE and raw tiles. */
+    return x < 64 ? 0x123456 : x < 128 ? y : (y << 12) | x;
+}
+
+static void test_tile_workers(void)
+{
+    enum { W = 255, H = 383, OUT = 419 };
+    tile_surface_t *surface = tiles_create(W, H);
+    uint32_t *pixels = kmalloc(OUT * OUT * sizeof(*pixels));
+    if (!surface || !pixels) {
+        check(false, "allocate tile exercise");
+        goto done;
+    }
+    for (unsigned y = 0; y < H; y += 64)
+        for (unsigned x = 0; x < W; x += 64) {
+            unsigned w = MIN(64u, W - x), h = MIN(64u, H - y);
+            ciel_gui_tile_t tile = {.x = x, .y = y, .width = w, .height = h};
+            for (unsigned i = 0; i < w * h; i++)
+                pixels[i] = pattern(x + i % w, y + i / w);
+            if (!tiles_put(surface, &tile, pixels)) {
+                check(false, "publish mixed tile formats");
+                goto done;
+            }
+        }
+    fb_info_t fb = {.width = OUT, .height = OUT, .back = pixels};
+    rect_t frame = rect_make(-7, -3, 433, 427), clip = rect_make(1, 2, 417, 416);
+    tiles_commit(surface, frame, NULL);
+    memset(pixels, 0xff, OUT * OUT * sizeof(*pixels));
+    uint32_t start = arch_cycle_sample();
+    for (unsigned n = 0; n < 12; n++)
+        tiles_preview(surface, frame, clip, &fb);
+    klog("[test] preview TSC ticks/frame: %u\n", (arch_cycle_sample() - start) / 12);
+    bool intact = true;
+    for (unsigned y = 0; y < OUT; y++)
+        for (unsigned x = 0; x < OUT; x++) {
+            uint32_t expected = rect_contains(clip, x, y) ?
+                pattern((x + 7) * W / 433, (y + 3) * H / 427) : UINT32_MAX;
+            intact &= pixels[y * OUT + x] == expected;
+        }
+    check(intact, "clipped fractional tile preview and untouched margins");
+done:
+    kfree(pixels);
+    tiles_free(surface);
 }
 
 static void test_heap(void)
@@ -390,6 +438,7 @@ int selftest_run(unsigned cpus)
     uint64_t start = timer_ticks();
 
     test_pixels();
+    test_tile_workers();
     test_heap();
     test_threads();
     if (cpus > 1)
