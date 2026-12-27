@@ -23,6 +23,15 @@ static bool document_index(void)
         !ciel_doc_replay(&d, true) || ciel_doc_line_offset(&d, 2) != 8190 ||
         ciel_doc_line(&d, d.length) != 2 || ciel_doc_flatten(&d)[8189] != '\n')
         return false;
+    memset(data, ' ', sizeof(data));
+    memcpy(data + 4095, "/*\nint x;\n*/ \"//\" return", 24);
+    ciel_doc_reset(&d, sizeof(data));
+    if (ciel_doc_c_at(&d, 4098).kind != CIEL_TEXT_COMMENT ||
+        ciel_doc_c_at(&d, 4110).kind != CIEL_TEXT_LITERAL ||
+        ciel_doc_c_at(&d, 4114).kind != CIEL_TEXT_KEYWORD ||
+        !ciel_doc_edit(&d, 4096, 1, " ", 1) ||
+        ciel_doc_c_at(&d, 4098).kind != CIEL_TEXT_KEYWORD)
+        return false;
     const char sample[] = "a\xc3\xb1z\r\nxy\r\n";
     memcpy(data, sample, sizeof(sample));
     ciel_doc_reset(&d, sizeof(sample)-1);

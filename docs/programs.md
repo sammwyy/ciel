@@ -589,6 +589,12 @@ The half-open span `[start, end)` excludes line endings. The next start
 coincides with `end` on a soft break. The optional sparse index caches
 row offsets for the last nonzero width and invalidates them after edits.
 
+`ciel_doc_c_at` finds the lexical span containing a byte position, including
+inside a multi-line comment. Advance with `ciel_doc_c_next(doc, token.end)`
+until `doc->length`. The lexer recognizes common C keywords, quoted
+literals, numbers, comments and directive lines. It does not run a
+preprocessor. The caller chooses colors; the document stays unchanged.
+
 `ciel_resize_arena(bytes)` grows or shrinks a single application-owned
 region in pages up to `CIEL_ARENA_MAX`. Growth returns a stable address,
 or NULL without losing the existing mapping. Size zero releases it. It

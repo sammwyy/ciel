@@ -654,7 +654,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Share split panes, grid hit testing and themed row selections in libui.
 - [x] Wrap UTF-8 documents on visual rows without changing stored line breaks.
 - [x] Recover editor drafts separately from the source file after a process exit.
-- [ ] Add editor tabs and syntax highlighting.
+- [x] Highlight C headers and sources with theme colors and cached lexical spans.
+- [ ] Add editor tabs with independent histories, watches and recovery slots.
 - [x] Share a bounded thumbnail cache across applications with revision and user isolation.
 - [ ] Expose notifications and support multiple windows per process.
       Resolve handles by PID and window, route events, waits, surfaces

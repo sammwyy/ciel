@@ -32,7 +32,7 @@ static char target[CIEL_PATH_MAX];
 static int replacement = -1;
 enum { EDITING, PICKING, DISCARD, OVERWRITE };
 enum { NEW = 1, OPEN, SAVE, SAVE_AS, UNDO, REDO, CUT, COPY, PASTE, FIND, SELECT_ALL,
-       CLOSE, NEXT_MATCH, NUMBERS, SUBSTITUTE, GO_LINE, WRAP };
+       CLOSE, NEXT_MATCH, NUMBERS, SUBSTITUTE, GO_LINE, WRAP, HIGHLIGHT };
 enum { BAR = CIEL_MENU_HEIGHT, DOC = BAR + 60, FOOT = 22 };
 static unsigned mode, pending;
 static bool numbers = true, second_field, crlf, wrap;
@@ -55,7 +55,9 @@ static const ciel_menu_item_t searching[] = {
     ITEM("Find...      Ctrl+F", FIND), ITEM("Find next    Ctrl+G", NEXT_MATCH),
     ITEM("Replace...   Ctrl+H", SUBSTITUTE), ITEM("Go to line   Ctrl+L", GO_LINE)
 };
-static ciel_menu_item_t options[] = {ITEM("Line numbers", NUMBERS), ITEM("Wrap lines  Ctrl+W", WRAP)};
+static ciel_menu_item_t options[] = {
+    ITEM("Line numbers", NUMBERS), ITEM("Wrap lines  Ctrl+W", WRAP), ITEM("C syntax", HIGHLIGHT)
+};
 static const ciel_menu_t menus[] = {
     CIEL_MENU("File", files), CIEL_MENU("Edit", editing),
     CIEL_MENU("Search", searching), CIEL_MENU("View", options)
@@ -158,6 +160,12 @@ static bool unused_path(const char *stem, char candidate[CIEL_PATH_MAX])
     return false;
 }
 
+static void detect_syntax(void)
+{
+    unsigned n = strlen(path);
+    options[2].checked = n >= 2 && path[n-2] == '.' && (path[n-1] == 'c' || path[n-1] == 'h');
+}
+
 static void switch_document(const char *name, int fd)
 {
     forget_draft();
@@ -165,6 +173,7 @@ static void switch_document(const char *name, int fd)
         ciel_close(source);
     source = fd;
     ciel_strlcpy(path, name, sizeof(path));
+    detect_syntax();
     if (*path)
         watch_document(path);
     else {
@@ -201,7 +210,10 @@ static void append(char *target, size_t cap, const char *part)
 /* Compute document positions once per frame, not once per 64x64 tile. */
 static unsigned cursor_line, cursor_x, total_lines;
 static unsigned logical_line, logical_x, total_rows, visible_count;
-static struct { unsigned start, end, label; } rows[CIEL_GUI_SURFACE_MAX_HEIGHT / 16];
+static struct {
+    unsigned start, end, label;
+    ciel_token_t token;
+} rows[CIEL_GUI_SURFACE_MAX_HEIGHT / 16];
 static bool follow;
 
 static int margin(void)
@@ -375,8 +387,16 @@ static void prepare(ciel_widget_view_t *v, void *context)
         top_line = last;
     ciel_text_row_t row = ciel_doc_row(&doc, width, top_line);
     unsigned label = width ? ciel_doc_line(&doc, row.start) + 1 : top_line + 1;
+    ciel_token_t token = {0};
+    if (options[2].checked)
+        token = ciel_doc_c_at(&doc, row.start);
     visible_count = 0;
     do {
+        if (options[2].checked) {
+            while (token.end <= row.start && token.end < doc.length)
+                token = ciel_doc_c_next(&doc, token.end);
+            rows[visible_count].token = token;
+        }
         rows[visible_count].start = row.start;
         rows[visible_count].end = row.end;
         rows[visible_count++].label = !row.start || ciel_doc_byte(&doc, row.start - 1) == '\n' ? label : 0;
@@ -399,6 +419,23 @@ static void prepare(ciel_widget_view_t *v, void *context)
 static unsigned first_column(unsigned line, unsigned columns)
 {
     return !wrap && line == cursor_line && cursor_x >= columns ? cursor_x - columns + 1 : 0;
+}
+
+static void paint_source(ciel_canvas_t *c, int x, int y, const char *line,
+                         unsigned start, unsigned stop, ciel_token_t token)
+{
+    const ciel_gui_theme_t *t = c->theme;
+    const uint32_t colors[] = {t->foreground, t->accent, t->muted, t->danger, t->accent};
+    for (unsigned at = start; at < stop && x < c->tx + c->width;) {
+        while (token.end <= at)
+            token = ciel_doc_c_next(&doc, token.end);
+        unsigned end = token.end < stop ? token.end : stop;
+        const char *text = line + (at - start);
+        int width = ciel_utf8_cells(text, end - at) * 8;
+        ciel_canvas_text(c, x, y, width, text, colors[token.kind]);
+        x += width;
+        at = end;
+    }
 }
 
 static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
@@ -463,7 +500,10 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
         line[stop - start] = 0;
         unsigned first = selection_start() > start ? selection_start() : start;
         unsigned last = selection_end() < stop ? selection_end() : stop;
-        ciel_canvas_text(canvas, x0, py, w - x0 - 8, line, theme->foreground);
+        if (options[2].checked)
+            paint_source(canvas, x0, py, line, start, stop, rows[y].token);
+        else
+            ciel_canvas_text(canvas, x0, py, w - x0 - 8, line, theme->foreground);
         if (first < last) {
             int x = x0 + ciel_utf8_cells(line, first - start) * 8;
             int width = ciel_utf8_cells(line + (first - start), last - first) * 8;
@@ -582,6 +622,7 @@ static bool save_to(const char *name, int expected)
             ciel_close(source);
         source = expected;
         ciel_strlcpy(path, name, sizeof(path));
+        detect_syntax();
         watch_document(path);
     }
     if (source < 0)
@@ -702,6 +743,8 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
         options[0].checked = numbers = !numbers;
     else if (id == WRAP)
         options[1].checked = wrap = !wrap;
+    else if (id == HIGHLIGHT)
+        options[2].checked = !options[2].checked;
     else if (id == OPEN)
         pick_file(false);
     else if (id == NEW || id == CLOSE)
@@ -1101,7 +1144,7 @@ int main(int argc, char **argv)
         if (!(event.mods & CIEL_MOD_SHIFT) &&
             !(event.mods & CIEL_MOD_CTRL))
             doc.anchor = doc.cursor;
-        if (local && !(wrap && (event.ch >= 32 || event.code == CIEL_KEY_TAB))) {
+        if (local && !((wrap || options[2].checked) && (event.ch >= 32 || event.code == CIEL_KEY_TAB))) {
             follow = true;
             ciel_widget_invalidate(&ui, (int)ui.width-90, BAR+30, 90, 26);
             ui.dirty_footer = 22;

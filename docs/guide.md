@@ -181,7 +181,8 @@ the match and Ctrl+G to repeat. Search is literal, case sensitive and wraps
 within the loaded text. **View > Wrap lines** or **Ctrl+W** wraps long
 lines at character boundaries without inserting newlines. Up/Down follow
 visual rows; Home, End, line numbers and Ctrl+L still use file lines.
-Toggle line numbers in View. If another program changes
+Toggle line numbers and C syntax colors in View. The editor enables
+highlighting by default for `.c` and `.h` files. If another program changes
 the file, the editor keeps your edits and suggests an unused `copy.txt`
 or numbered copy in Documents. **Ctrl+R** confirms replacement of the
 selected version only. **Esc** cancels. When opening another document or

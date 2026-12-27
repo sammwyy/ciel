@@ -18,6 +18,7 @@ typedef struct {
     unsigned before[64], valid;
     struct { unsigned at, row; } wrap[64];
     unsigned columns, wrapped;
+    unsigned token_start[64], lexed;
 } ciel_line_index_t;
 
 /* Zero initialize, then supply storage and capacity or a grow callback.
@@ -62,3 +63,10 @@ typedef struct { unsigned number, start, end, next; } ciel_text_row_t;
 ciel_text_row_t ciel_doc_row_at(const ciel_document_t *doc, unsigned columns, unsigned position);
 ciel_text_row_t ciel_doc_row(const ciel_document_t *doc, unsigned columns, unsigned number);
 bool ciel_doc_row_next(const ciel_document_t *doc, unsigned columns, ciel_text_row_t *row);
+
+enum { CIEL_TEXT_NORMAL, CIEL_TEXT_KEYWORD, CIEL_TEXT_COMMENT, CIEL_TEXT_LITERAL,
+       CIEL_TEXT_DIRECTIVE };
+typedef struct { unsigned end, kind; } ciel_token_t;
+/* C lexical spans. Seek once, then advance from the previous exclusive end. */
+ciel_token_t ciel_doc_c_at(const ciel_document_t *doc, unsigned position);
+ciel_token_t ciel_doc_c_next(const ciel_document_t *doc, unsigned start);

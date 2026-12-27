@@ -25,6 +25,7 @@ bool ciel_doc_reset(ciel_document_t *d, unsigned length)
     if (d->lines) {
         d->lines->valid = 0;
         d->lines->columns = d->lines->wrapped = 0;
+        d->lines->lexed = 0;
     }
     return true;
 }
@@ -62,6 +63,8 @@ static void replace_range(ciel_document_t *d, unsigned at, unsigned remove, cons
     d->cursor = d->anchor = d->gap = at + size;
     if (d->lines && d->lines->valid > at / STRIDE)
         d->lines->valid = at / STRIDE;
+    if (d->lines && d->lines->lexed > at / STRIDE)
+        d->lines->lexed = at / STRIDE;
     /* A replacement may complete the UTF-8 scalar just before the gap. */
     if (d->lines)
         while (d->lines->wrapped && d->lines->wrap[d->lines->wrapped-1].at >= (at > 3 ? at-3 : 0))
@@ -324,4 +327,86 @@ ciel_text_row_t ciel_doc_row(const ciel_document_t *d, unsigned columns, unsigne
     if (at == d->length)
         return ciel_doc_row_at(d, 0, at);
     return row_span(d, 0, number, at);
+}
+
+static bool word(char ch)
+{
+    return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+           (ch >= '0' && ch <= '9') || ch == '_' || (uint8_t)ch >= 128;
+}
+
+ciel_token_t ciel_doc_c_next(const ciel_document_t *d, unsigned start)
+{
+    if (start >= d->length)
+        return (ciel_token_t){d->length, CIEL_TEXT_NORMAL};
+    unsigned at = start + 1, kind = CIEL_TEXT_NORMAL;
+    char ch = ciel_doc_byte(d, start), next = ciel_doc_byte(d, at);
+    if (ch == '#' || (ch == '/' && next == '/')) {
+        kind = ch == '#' ? CIEL_TEXT_DIRECTIVE : CIEL_TEXT_COMMENT;
+        at = ciel_doc_line_end(d, at);
+    } else if (ch == '/' && next == '*') {
+        kind = CIEL_TEXT_COMMENT;
+        at++;
+        while (at < d->length) {
+            if (ciel_doc_byte(d, at++) == '*' && ciel_doc_byte(d, at) == '/') {
+                at++;
+                break;
+            }
+        }
+    } else if (ch == '"' || ch == '\'') {
+        kind = CIEL_TEXT_LITERAL;
+        while (at < d->length) {
+            char c = ciel_doc_byte(d, at++);
+            if (c == ch || c == '\n')
+                break;
+            if (c == '\\' && at < d->length)
+                at++;
+        }
+    } else if (word(ch)) {
+        while (word(ciel_doc_byte(d, at)))
+            at++;
+        if (ch >= '0' && ch <= '9')
+            kind = CIEL_TEXT_LITERAL;
+        else {
+            static const char *const keywords[] = {
+                "auto", "bool", "break", "case", "char", "const", "continue", "default",
+                "do", "double", "else", "enum", "extern", "false", "float", "for", "goto",
+                "if", "inline", "int", "long", "register", "restrict", "return", "short",
+                "signed", "sizeof", "static", "struct", "switch", "true", "typedef", "union",
+                "unsigned", "void", "volatile", "while"
+            };
+            for (unsigned i = 0; i < sizeof(keywords) / sizeof(*keywords); i++)
+                if (*keywords[i] == ch && strlen(keywords[i]) == at - start &&
+                    ciel_doc_matches(d, start, keywords[i], at - start)) {
+                    kind = CIEL_TEXT_KEYWORD;
+                    break;
+                }
+        }
+    } else if (ch == ' ' || ch == '\t') {
+        while (ciel_doc_byte(d, at) == ' ' || ciel_doc_byte(d, at) == '\t')
+            at++;
+    }
+    return (ciel_token_t){at, kind};
+}
+
+ciel_token_t ciel_doc_c_at(const ciel_document_t *d, unsigned position)
+{
+    ciel_line_index_t *index = d->lines;
+    unsigned block = blocks(d, position > d->length ? d->length : position);
+    if (block && block > index->lexed)
+        block = index->lexed;
+    unsigned at = block ? index->token_start[block-1] : 0;
+    while (at < d->length) {
+        ciel_token_t token = ciel_doc_c_next(d, at);
+        /* Remember the start, not the previous end: an edit immediately
+         * after a checkpoint can extend a token across that boundary. */
+        if (index)
+            while (index->lexed < sizeof(index->token_start) / sizeof(index->token_start[0]) &&
+                   (index->lexed + 1) * STRIDE <= token.end)
+                index->token_start[index->lexed++] = at;
+        if (position < token.end)
+            return token;
+        at = token.end;
+    }
+    return (ciel_token_t){d->length, CIEL_TEXT_NORMAL};
 }
