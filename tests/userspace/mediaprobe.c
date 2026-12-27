@@ -35,24 +35,62 @@ static int decode(const char *path)
     ciel_sound_close(&sound);
     if (n || frames < 2000 || !peak)
         return 5;
-    if (memcmp(path + strlen(path) - 3, "ogg", 3)) {
-        if (ciel_seek(fd, 0) || ciel_sound_open_file(fd, &sound) || sound.total != frames)
-            return 6;
-        int16_t reference[256];
-        if (ciel_sound_read(&sound, reference, 128) != 128 ||
-            ciel_sound_seek(&sound, fd, frames - 31) ||
-            ciel_sound_read(&sound, pcm, 128) != 31 || sound.frames_remaining ||
-            ciel_sound_seek(&sound, fd, 17) || ciel_sound_read(&sound, pcm, 111) != 111 ||
-            memcmp(reference + 34, pcm, 111 * 4))
-            return 7;
-        ciel_sound_close(&sound);
-    }
+    if (ciel_seek(fd, 0) || ciel_sound_open_file(fd, &sound) || sound.total != frames)
+        return 6;
+    int16_t reference[256];
+    if (ciel_sound_read(&sound, reference, 128) != 128 ||
+        ciel_sound_seek(&sound, fd, frames - 31) ||
+        ciel_sound_read(&sound, pcm, 128) != 31 || sound.frames_remaining ||
+        ciel_sound_seek(&sound, fd, 17) || ciel_sound_read(&sound, pcm, 111) != 111 ||
+        memcmp(reference + 34, pcm, 111 * 4))
+        return 7;
+    ciel_sound_close(&sound);
     return ciel_close(fd) ? 8 : 0;
+}
+
+static int read_frames(ciel_sound_t *s, int16_t *dst, unsigned count)
+{
+    while (count) {
+        int n = ciel_sound_read(s, dst, count);
+        if (n <= 0 || (unsigned)n > count)
+            return -1;
+        count -= n;
+        dst += n * 2;
+    }
+    return 0;
+}
+
+/* Compare a cold, non-aligned seek with the same PCM reached sequentially. */
+static int seek_probe(const char *path)
+{
+    int fd = ciel_open(path);
+    ciel_sound_t sound;
+    if (fd < 0 || ciel_sound_open_file(fd, &sound) ||
+        sound.total == UINT32_MAX || sound.total < 2048)
+        return 20;
+    int16_t jumped[512], linear[512];
+    unsigned target = sound.total - sound.total / 8 - 17;
+    if (ciel_sound_seek(&sound, fd, target) || read_frames(&sound, jumped, 256))
+        return 21;
+    ciel_sound_close(&sound);
+    if (ciel_seek(fd, 0) || ciel_sound_open_file(fd, &sound))
+        return 22;
+    while (target) {
+        unsigned n = target < 256 ? target : 256;
+        if (read_frames(&sound, linear, n))
+            return 23;
+        target -= n;
+    }
+    if (read_frames(&sound, linear, 256) || memcmp(jumped, linear, sizeof(linear)))
+        return 24;
+    ciel_sound_close(&sound);
+    return ciel_close(fd) ? 25 : 0;
 }
 
 int main(int argc, char **argv)
 {
-    (void)argv;
+    if (argc == 3 && !strcmp(argv[1], "seek"))
+        return seek_probe(argv[2]);
     unsigned w, h;
     int fd = ciel_open("/apps/image_viewer.app/assets/demo.bmp");
     if (fd < 0 || ciel_image_decode(read_bytes, &fd, pixels, 128 * 96, &w, &h) ||

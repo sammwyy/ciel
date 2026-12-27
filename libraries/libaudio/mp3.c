@@ -16,6 +16,7 @@ static struct {
     unsigned head, used, offset, frames;
     uint8_t header[4];
     unsigned points[POINTS], stride, count, samples;
+    unsigned cbr, byte_at, number;
     int eof, active;
 } stream;
 
@@ -43,6 +44,19 @@ static int refill(ciel_sound_t *s)
     return 0;
 }
 
+static void remember(unsigned number, unsigned at)
+{
+    if (number != stream.count * stream.stride)
+        return;
+    if (stream.count == POINTS) {
+        stream.stride *= 2;
+        stream.count /= 2;
+        for (unsigned i = 1; i < stream.count; i++)
+            stream.points[i] = stream.points[2*i];
+    }
+    stream.points[stream.count++] = at;
+}
+
 static int next_frame(ciel_sound_t *s)
 {
     /* Bound resynchronization on corrupt input. */
@@ -61,6 +75,7 @@ static int next_frame(ciel_sound_t *s)
             return -1;
         stream.used -= info.frame_bytes;
         stream.head += info.frame_bytes;
+        stream.byte_at += info.frame_bytes;
         if (!n)
             continue;
         if (info.layer != 3 || info.hz < 8000 || info.hz > 48000 ||
@@ -70,6 +85,7 @@ static int next_frame(ciel_sound_t *s)
         s->sample_rate = info.hz;
         stream.offset = 0;
         stream.frames = n;
+        remember(++stream.number, stream.byte_at);
         return 1;
     }
     return -1;
@@ -116,11 +132,15 @@ static int open_mp3(ciel_sound_t *s)
     if (tag + 12 <= bytes && (!memcmp(h + tag, "Xing", 4) || !memcmp(h + tag, "Info", 4))) {
         const uint8_t *p = h + tag + 8;
         unsigned count = (unsigned)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
-        if ((p[-1] & 1) && count && count < UINT32_MAX / stream.samples)
+        if ((p[-1] & 1) && count && count < UINT32_MAX / stream.samples) {
             s->frames_remaining = count * stream.samples;
+            if (!memcmp(h + tag, "Info", 4))
+                stream.cbr = hdr_bitrate_kbps(h);
+        }
         off += bytes;
     }
     stream.points[0] += off;
+    stream.byte_at = stream.points[0];
     stream.head = off;
     stream.used -= off;
     if (next_frame(s) != 1)
@@ -134,8 +154,42 @@ static int restart(ciel_sound_t *s, int fd, unsigned at)
     if (ciel_seek(fd, at) < 0)
         return -1;
     s->input.pos = s->input.size;
+    stream.byte_at = at;
+    stream.number = 0;
     stream.eof = stream.head = stream.used = stream.frames = 0;
     memset(&stream.decoder, 0, sizeof(stream.decoder));
+    return 0;
+}
+
+/* Info declares constant bitrate. Padding shifts the ideal byte boundary
+ * slightly; validate a run of frames before trusting the estimate. */
+static int jump_cbr(ciel_sound_t *s, int fd, unsigned goal)
+{
+    unsigned rate = s->sample_rate;
+    unsigned scale = stream.samples * stream.cbr * 125;
+    unsigned rem = scale % rate;
+    unsigned padding = goal / rate * rem + (goal % rate) * rem / rate;
+    uint64_t at = stream.points[0] + (uint64_t)goal * (scale / rate) + padding;
+    if (at < 4 || at > UINT32_MAX - sizeof(stream.data) ||
+        restart(s, fd, at - 4) || refill(s))
+        return 0;
+    for (unsigned i = 0; i <= 8; i++) {
+        unsigned pos = i, count = 0;
+        while (count < 3 && pos + 4 <= stream.used) {
+            const uint8_t *h = stream.data + pos;
+            if (!hdr_compare(stream.header, h) || hdr_bitrate_kbps(h) != stream.cbr)
+                break;
+            pos += hdr_frame_bytes(h, 0) + hdr_padding(h);
+            count++;
+        }
+        if (count == 3 && pos <= stream.used) {
+            stream.head = i;
+            stream.used -= i;
+            stream.byte_at += i;
+            stream.number = goal;
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -147,6 +201,10 @@ static int locate(ciel_sound_t *s, int fd, unsigned goal, unsigned *reached)
     if (slot >= stream.count)
         slot = stream.count - 1;
     unsigned at = stream.points[slot], number = slot * stream.stride;
+    if (stream.cbr && goal - number > stream.stride && jump_cbr(s, fd, goal)) {
+        *reached = goal;
+        return 0;
+    }
     if (restart(s, fd, at))
         return -1;
     while (number < goal) {
@@ -162,16 +220,10 @@ static int locate(ciel_sound_t *s, int fd, unsigned goal, unsigned *reached)
         stream.used -= bytes;
         at += bytes;
         number++;
-        if (number == stream.count * stream.stride) {
-            if (stream.count == POINTS) {
-                stream.stride *= 2;
-                stream.count /= 2;
-                for (unsigned i = 1; i < stream.count; i++)
-                    stream.points[i] = stream.points[2*i];
-            }
-            stream.points[stream.count++] = at;
-        }
+        remember(number, at);
     }
+    stream.number = number;
+    stream.byte_at = at;
     *reached = number;
     return 0;
 }
@@ -212,6 +264,8 @@ static int seek_mp3(ciel_sound_t *s, int fd, unsigned frame)
             return -1;
         stream.head += info.frame_bytes;
         stream.used -= info.frame_bytes;
+        stream.byte_at += info.frame_bytes;
+        remember(++stream.number, stream.byte_at);
     }
     if (next_frame(s) != 1 || stream.frames != stream.samples)
         return -1;

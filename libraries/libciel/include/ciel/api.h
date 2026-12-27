@@ -100,6 +100,7 @@ int ciel_stat(const char *path, ciel_dirent_t *entry);
 int ciel_sysinfo(ciel_system_info_t *info);
 int ciel_wall_time(uint64_t *unix_seconds);
 int ciel_ioctl(int fd, unsigned request, unsigned value);
+int ciel_file_size(int fd, uint64_t *size);
 int ciel_gui_open(const char *title, unsigned width, unsigned height);
 int ciel_gui_present(int handle, const char *cells, unsigned columns,
                       unsigned rows);

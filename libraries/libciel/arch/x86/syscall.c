@@ -130,6 +130,11 @@ int ciel_read(int fd, void *buffer, unsigned length)
     return invoke(CIEL_SYS_READ, (unsigned)fd, (unsigned)buffer, length);
 }
 
+int ciel_file_size(int fd, uint64_t *size)
+{
+    return ciel_ioctl(fd, CIEL_IOCTL_FILE_SIZE, (unsigned)size);
+}
+
 int64_t ciel_seek(int fd, uint64_t offset)
 {
     unsigned low = CIEL_SYS_SEEK, high = offset >> 32;

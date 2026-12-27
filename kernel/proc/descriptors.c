@@ -257,6 +257,17 @@ int process_file_transfer(const char *source, const char *destination,
     return fs_public_error(result);
 }
 
+int process_file_size(int fd, uint64_t *size)
+{
+    file_t *file = proc_descriptor(fd);
+    if (!file || !file->node || file->node->type != FS_FILE)
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    if (!storage_online(file->node->vnode.mount))
+        return CIEL_ERR_DEVICE_REMOVED;
+    *size = fs_size(file->node);
+    return 0;
+}
+
 int process_file_sync(int fd)
 {
     file_t *file = proc_descriptor(fd);

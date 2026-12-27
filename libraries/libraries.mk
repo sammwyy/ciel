@@ -58,7 +58,7 @@ $(SHARED)/libcielstb.so.1: $(PIC)/libimage/compressed.o $(PIC)/libimage/decoders
                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
 $(SHARED)/libcielwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \
                              $(PIC)/media/scratch.o $(SHARED)/libc.so.1
-$(SHARED)/libcielvorbis.so.1: $(PIC)/libaudio/ogg.o $(SHARED)/libmedia.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libcielvorbis.so.1: $(PIC)/libaudio/ogg.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libc.so.1: $(PIC)/libc/string.o
 $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arch/$(ARCH)/handlers.o \
                        $(PIC)/libciel/arch/$(ARCH)/session.o $(PIC)/libciel/paths.o \

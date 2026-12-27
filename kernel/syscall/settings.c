@@ -11,6 +11,12 @@
 
 void sys_ioctl(regs_t *frame)
 {
+    if (frame->ecx == CIEL_IOCTL_FILE_SIZE) {
+        uint64_t size;
+        int r = process_file_size(frame->ebx, &size);
+        frame->eax = r ? r : copy_to_user(frame->edx, &size, sizeof(size)) ? 0 : CIEL_ERR_INVALID;
+        return;
+    }
     if (frame->ecx == CIEL_IOCTL_FILE_SYNC) {
         frame->eax = process_file_sync(frame->ebx);
         return;

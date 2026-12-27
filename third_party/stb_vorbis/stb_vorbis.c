@@ -1392,6 +1392,13 @@ static int STBV_CDECL point_compare(const void *p, const void *q)
 
 static uint8 get8(vorb *z)
 {
+#ifdef CIEL_VORBIS_FILE
+   if (!z->stream) {
+      uint8 byte = 0;
+      if (!file_read_bytes(&byte, 1)) z->eof = TRUE;
+      return byte;
+   }
+#endif
    if (USE_MEMORY(z)) {
       if (z->stream >= z->stream_end) { z->eof = TRUE; return 0; }
       return *z->stream++;
@@ -1418,6 +1425,13 @@ static uint32 get32(vorb *f)
 
 static int getn(vorb *z, uint8 *data, int n)
 {
+#ifdef CIEL_VORBIS_FILE
+   if (!z->stream) {
+      if (n >= 0 && file_read_bytes(data, n)) return 1;
+      z->eof = TRUE;
+      return 0;
+   }
+#endif
    if (USE_MEMORY(z)) {
       if (z->stream+n > z->stream_end) { z->eof = 1; return 0; }
       memcpy(data, z->stream, n);
@@ -1437,6 +1451,12 @@ static int getn(vorb *z, uint8 *data, int n)
 
 static void skip(vorb *z, int n)
 {
+#ifdef CIEL_VORBIS_FILE
+   if (!z->stream) {
+      if (!file_jump(file_offset() + n)) z->eof = TRUE;
+      return;
+   }
+#endif
    if (USE_MEMORY(z)) {
       z->stream += n;
       if (z->stream >= z->stream_end) z->eof = 1;
@@ -1452,6 +1472,12 @@ static void skip(vorb *z, int n)
 
 static int set_file_offset(stb_vorbis *f, unsigned int loc)
 {
+#ifdef CIEL_VORBIS_FILE
+   if (!f->stream) {
+      f->eof = !file_jump(loc);
+      return !f->eof;
+   }
+#endif
    #ifndef STB_VORBIS_NO_PUSHDATA_API
    if (f->push_mode) return 0;
    #endif
@@ -4598,6 +4624,9 @@ stb_vorbis *stb_vorbis_open_pushdata(
 
 unsigned int stb_vorbis_get_file_offset(stb_vorbis *f)
 {
+#ifdef CIEL_VORBIS_FILE
+   if (!f->stream) return file_offset();
+#endif
    #ifndef STB_VORBIS_NO_PUSHDATA_API
    if (f->push_mode) return 0;
    #endif
