@@ -80,6 +80,8 @@ main.elf  manifest
 
 Run `help` for the command list, or see the [shell reference](docs/guide.md#shell)
 for pipelines, redirection and job control.
+`curl` and `wget` support [verified HTTPS](docs/guide.md#network-tools)
+with TLS 1.2 on CPUs exposing RDRAND.
 
 ## Storage
 
@@ -109,7 +111,8 @@ make storage-test  # Disposable disk images and USB devices
 ```
 
 Run the [QEMU suites](docs/guide.md#testing) one at a time. Both use port `4455`. The account
-tests need `e2fsprogs`; storage tests also need `dosfstools` and `mtools`.
+tests need `e2fsprogs`, the local HTTPS test needs `openssl`, and storage
+tests also need `dosfstools` and `mtools`.
 See [boot diagnostics](docs/live.md), [build profiles](docs/live.md#profiles)
 and the [roadmap](TODO.md).
 

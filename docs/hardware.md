@@ -41,6 +41,8 @@ the active accelerator.
 | SSE2 | Copy and fill 32-bit pixel rows at least 64 pixels wide | Scalar for short rows or when SIMD state is unavailable |
 | XSAVE + AVX2 | Check AVX, AVX2 and the CPUID.0D YMM layout, enable XCR0=7 and use 256-bit rows | FXSAVE or x87 on older processors; no AVX-512 state |
 | ERMS | Enhanced `REP MOVSB` / `STOSB` for kernel copies and fills of at least 128 bytes | Ordinary byte and word operations |
+| RDRAND | BearSSL checks CPUID and seeds the TLS client from hardware randomness | HTTPS fails closed if unavailable or unhealthy; HTTP does not require it |
+| RTC | UTC wall clock for X.509 validity checks | Invalid dates stop TLS; monotonic timers remain independent |
 | TSC | Measure loader, linker, page-in and optical read costs | Cycle timings report zero without TSC; the PIT still keeps time |
 | MSR + PAT | Enable write combining on eligible firmware framebuffer pages | Also needs SSE, SSE2 and memory for page tables; otherwise keep default caching |
 | Local APIC | Start secondary CPUs and wake idle workers with targeted interrupts | Single CPU and 8259 PIC without a local APIC |
@@ -66,9 +68,9 @@ These settings apply to [the launcher](../tools/run.sh), not a direct
 
 | Setting | Behavior |
 |---|---|
-| `ACCEL=auto` (default) | If QEMU supports KVM and `/dev/kvm` is accessible, try KVM then TCG with `-cpu max`. Otherwise use QEMU's default accelerator and CPU. |
+| `ACCEL=auto` (default) | Try KVM when available, otherwise TCG. Use `-cpu max` in either case. |
 | `ACCEL=kvm` | Require KVM and use `-cpu host`. No TCG fallback. |
-| `ACCEL=tcg` | Force software CPU emulation, even on a KVM host. |
+| `ACCEL=tcg` | Force software CPU emulation with `-cpu max`, even on a KVM host. |
 | `CPUS=1` (default) | Number of virtual CPUs offered to Ciel. Check `CPUs online` for how many started. |
 | `VGA` unset | Prefer VirtIO VGA for local windows when advertised. Use standard VGA otherwise, including headless and VNC runs. |
 

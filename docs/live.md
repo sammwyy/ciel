@@ -372,7 +372,9 @@ larger budget is 256. Exceeding the budget evicts idle images. Below
 512 KiB free the BSP drops idle libraries and discards clean code from
 blocked processes. Below 128 KiB it also frees idle block buffers.
 The block cache has 8/32/128 lazy slots: at most 16/64/256 KiB of CD
-sector payload. Releasing a heap allocation allows reuse but does not
+sector payload or 32/128/512 KiB of disk pages. Dirty pages are written
+back before eviction and cannot be discarded by low-memory reclaim.
+Releasing a heap allocation allows reuse but does not
 guarantee the heap returns an arena to the PMM. Active library frames,
 DMA, display buffers and the single kernel icon atlas are not disposable.
 

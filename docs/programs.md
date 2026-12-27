@@ -287,6 +287,22 @@ agent, block)` instead. Use `CIEL_NET_GET` or `CIEL_NET_HEAD` and 1-63
 printable ASCII bytes. The worker receives a copy, not a userspace pointer.
 Continue with the same `CIEL_NET_READ` and `CIEL_NET_CLOSE` operations.
 
+For binary protocols, `ciel_tcp_connect("host:port")` opens the same
+single process-owned stream. Loop on `ciel_tcp_send(bytes, length)` for
+short sends. Use `CIEL_NET_READ` and `CIEL_NET_CLOSE` as above. The kernel
+copies outgoing segments before suspending the caller.
+
+For TLS, include `<ciel/tls_client.h>` and link [libtls and libcrypto](../libraries/libtls/README.md).
+`ciel_tls_open(&tls, "files.test", "files.test:443", NULL)` verifies the
+peer against system roots before returning success. A non-null last argument
+names a single private PEM CA **instead of** the public roots. The second
+argument is the expected DNS identity, even when routing to an IP address.
+`ciel_tls_write` sends the entire buffer on success (zero); `ciel_tls_read`
+returns bytes, zero on authenticated EOF, or a negative error. Use
+`ciel_tls_error` for diagnostics and `ciel_tls_close` to release the mapping
+and transport. The TLS 1.2 client requires RDRAND and UTC wall time from
+`ciel_wall_time(&unix_seconds)`. It does not perform online revocation checks.
+
 To publish a new file only on success, open a fresh temporary name in the
 destination directory with `CIEL_O_WRONLY | CIEL_O_STAGED`. Write in blocks.
 Check `ciel_ioctl(fd, CIEL_IOCTL_FILE_SYNC, 0)` before and after `ciel_rename`
@@ -549,6 +565,11 @@ including after errors. Exit releases outstanding descriptors.
   but leaves its contents accessible through the old descriptor. Mounted
   filesystems reject removing an open object; close first. For a cross-mount
   move, copy, verify the destination and only then remove the source.
+- `ciel_file_size(fd, &size)` returns the open file's 64-bit size without
+  re-resolving a path or changing the current offset.
+- Disk writes use the kernel's bounded page cache. Do not sync on a byte
+  interval. Use `CIEL_IOCTL_FILE_SYNC` when a successful operation depends
+  on durability, for example before publishing a replacement.
 - `ciel_sync()` requests a global flush. Check its result; `ciel_close` is
   not a durability barrier. A successful sync does not make RAM persistent.
 
@@ -856,8 +877,16 @@ for seekable files. `total` and `frames_remaining` count PCM frames, or
 absolute frame index. WAV uses offsets and FLAC uses the decoder's PCM
 seek. MP3 reads Xing/Info counts or scans frame headers, keeping at most
 512 offsets and decoding a short lead-in to rebuild the bit reservoir.
-Vorbis remains sequential. Providers are ring-3 code, not sandboxed from their
+Constant-rate Info files first try a byte estimate verified against three
+consecutive frames. Other MP3s use the exact index built during scanning
+or playback. A first distant jump in a VBR file may still scan headers.
+Vorbis switches from pushdata to buffered pull reads on regular files up
+to 2 GiB minus one byte, using the last Ogg granule for length and stb's
+page seek for positioning. Callback-only streams remain sequential.
+Providers are ring-3 code, not sandboxed from their
 own caller. See `tests/userspace/mediaprobe.c` for direct and indirect use.
+Run `/tests/mediaprobe seek /path/to/track` in the test image to compare
+a cold jump near the end with the same 256 frames decoded from the start.
 
 ## Test a change
 

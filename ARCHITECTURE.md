@@ -38,7 +38,7 @@ exit without blocking the boot processor.
 | Interrupts          | 8259 PIC, PIT or calibrated BSP LAPIC timer                   |
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
 | Filesystem          | RAM namespace, ISO9660 or EXT2 system, FAT16/FAT32, optional EXT2 profile |
-| Network             | Polling Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel |
+| Network             | Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel, TLS 1.2 in user space |
 | Graphics            | VirtIO VGA, DISPI, SVGA II or firmware; optional VirGL copies and hardware cursors |
 
 ### 1.2 Boot flow
@@ -335,7 +335,7 @@ can still stall this loop.
   events pace its playback without busy-waiting in the kernel. The audio
   stream is stopped when its process exits, even on a fault or kill.
   The userspace player indexes up to 64 WAV, Ogg, MP3 or FLAC tracks across
-  twelve folders. It controls pause, WAV/MP3/FLAC seek, volume and previous/next in
+  twelve folders. It controls pause, WAV/Vorbis/MP3/FLAC seek, volume and previous/next in
   ring 3. The compositor now coalesces pending timer and drag-motion
   events in a bounded queue so these do not displace interactive keys.
   Explorer implements navigation history, creation, no-overwrite rename,
@@ -526,15 +526,24 @@ The BSP calls `storage_discover` once before root selection. Partition views
 belong to mounts, not the disk list. Removal unlinks a disk without freeing
 the backing object while a mount can still reference it.
 `block.c` bounds each 64-bit partition view before translation.
-The clean, round-robin cache starts with eight slots. After device discovery
-it can grow to 32 or 128 slots, retaining the existing entries. Sector data
-is allocated on demand (4 to 64 KiB total at 512 bytes per sector).
+The round-robin cache starts with eight slots. After device discovery
+it can grow to 32 or 128 slots, retaining existing entries. Writable
+devices with a flush operation use lazy 4 KiB frames, with separate
+valid and dirty sector masks. Other devices retain sector-sized buffers.
 For ISO files of at least 32 KiB a sequential file cursor can recycle
 the last sector it loaded. A cursor keeps only a slot number. A hit
 requires the same disk and absolute LBA, and reuse for the next sector
 requires that the slot still contains the preceding LBA on that disk.
-Writes go to the driver immediately; partition and parent share cache keys.
-The kernel reclaims buffers below 128 KiB free physical memory. The block
+Partition and parent use the same physical keys. Full-sector overwrites
+skip the read. Direct multi-sector reads overlay dirty bytes, while raw
+writes drain the device first. Once a page is one second old or three
+quarters of the slots are dirty, the BSP writes back at most one page
+per kernel loop, merging adjacent dirty sectors. Eviction also drains
+the victim synchronously. A delayed write error remains visible to
+subsequent writes and sync. Explicit barriers drain dirty pages before
+the device flush; EXT2 still brackets updates with its on-disk dirty bit.
+This is not a journal. The kernel reclaims clean buffers below 128 KiB
+free physical memory. The block
 layer accepts 512, 2048 (ATAPI) and 4096 bytes. ATA
 PIO is LBA28 (128 GiB). AHCI issues one non-NCQ command at a time per
 port. Each identified disk uses an 8 KiB DMA allocation for the command
@@ -842,6 +851,7 @@ libraries/
   libui/              text-cell UI, widget layout, events and signals
   libimage/           image API and BMP, PNG/JPEG and WebP providers
   libaudio/           sound API and WAV, Vorbis, MP3 and FLAC providers
+  libtls/             verified TLS client, CA roots and freestanding BearSSL port
   media/              provider index, shared interfaces and decoder workspace
 sdk/
   include/uapi/       public headers shared with the kernel

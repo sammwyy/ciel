@@ -143,7 +143,8 @@ in ring 0 and its migration requires runtime changes.
       report child exit, and allow a parent to kill its own child with Ctrl+C.
 - [x] Load PNG/JPEG/WebP and Ogg/Vorbis, MP3 and native FLAC decoders in userspace.
 - [x] Show duration and remaining time and seek in MP3 and FLAC files.
-- [ ] Add Vorbis seeking, richer playlist formats and video thumbnails.
+- [x] Seek Vorbis files by granule position and accelerate cold jumps in CBR Info MP3s.
+- [ ] Improve first seeks in unindexed VBR tracks, playlist formats and video thumbnails.
 - [ ] Add heap canaries / redzones and a `heap_check()` callable from the
       self-test and from the panic path (`kernel/mm/heap.c`).
 - [ ] Add stack guard words to thread stacks and check them on context switch
@@ -519,6 +520,7 @@ types) so a 64-bit port stays possible.
 
 - [x] Shared open-file descriptions, 64-bit offsets, lazy disk directories,
       reference-checked unmount, cancellable ranges and shared sector cache.
+- [x] Write back disk pages by age, pressure and eviction for all VFS clients.
 - [x] Writable FAT16/32 and EXT2 with an explicitly selected EXT2 profile.
 - [ ] Support deferred unlink on disk, concurrent VFS execution beyond the
       BSP, and recovery beyond offline filesystem checks.
@@ -574,7 +576,9 @@ types) so a 64-bit port stays possible.
       restart attempts and a low-memory profile.
 - [x] Run `system/shell/` in ring 3 with child processes and real pipes.
 - [x] Split local tools into CoreBox and network commands into netutils.
-- [x] Stream staged HTTP files with incremental disk flushes and versioned User-Agent headers.
+- [x] Stream staged HTTP files with publication barriers and versioned User-Agent headers.
+- [x] Add a process-owned TCP stream, libcrypto, libtls and verified HTTPS downloads.
+- [ ] Support alternative entropy sources for pre-RDRAND CPUs, TLS 1.3 and IP SANs.
 - [x] Use paged RAM files and offer a UUID-bound disposable EXT2 home for QEMU.
 - [x] Commands that reach into kernel internals (`crash`, network
       configuration, desktop control) become syscalls, device ioctls, or

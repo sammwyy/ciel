@@ -188,10 +188,11 @@ native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
   `play music/song.wav` starts in mini mode with its neighboring tracks.
 - **Ctrl+M** or the lower-right button switches layouts without restarting
   playback. **Space** pauses or resumes, **R** restarts and **[** / **]**
-  change tracks. For WAV, MP3 and FLAC with a known duration, click or drag
+  change tracks. For WAV, MP3, Ogg Vorbis and FLAC with a known duration, click or drag
   the timeline, or use Left/Right to seek five seconds. The negative time
   is time remaining. MP3 files without Xing/Info counts may take longer
-  to open. Ogg Vorbis is forward-only. **EQ** toggles bass boost.
+  to open. Constant-rate MP3s with an Info header can jump directly to
+  distant positions. **EQ** toggles bass boost.
 - In the library, select with a click, play with Enter or a double click,
   search with **Ctrl+F** and add tracks with **+ Add**. **Ctrl+O** opens
   a separate selection window in either layout while playback continues.
@@ -242,7 +243,7 @@ to read the file or start the desktop first.
 | Process text | `cat`, `grep`, `head`, `tail`, `sort`, `wc` |
 | Check the system | `uname -a`, `sysinfo`, `free`, `date`, `uptime` |
 | Check the network | `ifconfig`, `dhcp`, `ping`, `nslookup` |
-| Transfer HTTP data | `curl`, `wget`, `httpget` |
+| Transfer HTTP or HTTPS data | `curl`, `wget`, `httpget` |
 | Manage volumes | `mount`, `sync`, `unmount` |
 | End the session | `shutdown`, `reboot` |
 
@@ -256,7 +257,7 @@ dhcp eth0
 ping -c 3 10.0.2.2
 nslookup example.com
 curl -I http://example.com/
-curl -fsSL http://example.com/ | head -n5
+curl -fsSL https://example.com/ | head -n5
 wget -O ~/downloads/song.wav http://10.0.2.2:8000/song.wav
 ```
 
@@ -264,16 +265,28 @@ Replace the example address with your server. `curl` writes the body to
 stdout, `httpget HOST /PATH` also prints headers, and `wget` defaults to a
 new file. Use `wget -qO- URL` to pipe the body instead. `curl -o FILE` and
 `wget -O FILE` refuse to replace existing files. Downloads stream to a
-temporary file beside the destination, flush every MiB, then publish only
-after the transfer completes. Interrupting a download discards the partial
+temporary file beside the destination. The kernel writes dirty pages to
+disk as needed; the tools sync before publishing and again after renaming.
+Interrupting a download discards the partial
 file. `wget` prints progress unless quiet. For downloads larger than RAM,
 use `make run DATA=disk` or a [persistent profile](#storage) and save under
 `~/downloads`. `/tmp` always uses RAM.
 
 Requests use `curl/<version> (Ciel)`, `wget/<version> (Ciel)` or
 `httpget/<version> (Ciel)`, with Ciel's version, including on redirects.
-HTTP only, no TLS. Redirects to HTTPS report an error. One HTTP stream can
-run at once.
+One IPv4 stream can run at once. HTTPS uses TLS 1.2 with the bundled
+Mozilla roots. It verifies a DNS hostname, certificate chain and validity
+dates. Use a UTC hardware clock and a CPU with RDRAND (`-cpu max` in QEMU).
+Numeric HTTPS URLs, TLS 1.3-only sites and redirects from HTTPS to HTTP
+are not supported. Plain HTTP remains available without RDRAND.
+
+For a private server, supply one trusted PEM CA with `curl --cacert FILE`
+or `wget --ca-certificate FILE`. Obtain that file through a trusted channel.
+To route a DNS name to a specific IPv4 address without disabling name checks:
+
+```sh
+curl --cacert ~/ca.pem --resolve files.test:443:10.0.2.2 https://files.test/
+```
 
 Foreground commands wait for completion. Press Ctrl+C to cancel or append
 `&` to use the prompt while a command runs. `dhcp` keeps the previous
@@ -454,6 +467,8 @@ Mount names are not permanent identities. In the text console, use
 `make test` runs the host tests with ASan and UBSan when available.
 `make check` also boots QEMU, checks the production image and exercises
 the kernel self-test and userspace probes on `build/ciel-test.iso`.
+The HTTPS test uses the host `openssl` command to create an ephemeral
+test CA and local server. It does not require public network access.
 
 For a desktop change, start with the production ISO:
 
