@@ -36,6 +36,26 @@ static void changed(ciel_widget_view_t *view, unsigned id, void *context)
     action = id;
 }
 
+static int controls(void)
+{
+    ciel_combo_t combo;
+    ciel_combo_layout_t layout = {{10, 140, 130, 25}, 50, 4};
+    ciel_combo_open(&combo, layout, 16);
+    ciel_gui_event_t end = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_END};
+    ciel_gui_event_t enter = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_ENTER};
+    if (ciel_combo_event(&combo, layout, &end) || combo.first != 46 ||
+        !ciel_combo_event(&combo, layout, &enter) || combo.expanded || combo.highlight != 49)
+        return 0;
+    ciel_dialog_t confirm = {{0, 0, 300, 120}, "Confirm", "Accept", "Cancel"};
+    if (ciel_dialog_event(confirm, &enter) != CIEL_DIALOG_CANCEL)
+        return 0;
+    ciel_draw_command_t command;
+    ciel_display_list_t list = {&command, 0, 1};
+    const ciel_tool_t tools[] = {{"Save", "save"}, {"New", "new"}};
+    return ciel_toolbar_layout(&list, tools, 2, 250, false) < 0 && list.count == 1 &&
+           ciel_toolbar_at(&list, 10, 8) == 0 && ciel_toolbar_at(&list, 150, 8) == -1;
+}
+
 static int widgets(void)
 {
     if (ciel_widget_open(&ui, "Widget test", 260, 216) < 0)
@@ -180,7 +200,7 @@ int main(void)
              !after.graphics_kib && !after.cache_kib &&
              ciel_gui_surface_update(handle, 0) == -1 &&
              ciel_gui_surface_tile(handle, 0, 0, 1, 1, &pixel) == -1 &&
-             widgets();
+             controls() && widgets();
     if (!ok)
         ciel_gui_close(handle);
     const char *message = ok ? "ring3: surface bounds and theme isolated\n" :

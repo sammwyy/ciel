@@ -63,6 +63,33 @@ int ciel_tree_end(ciel_tree_t tree);
 int ciel_tree_at(ciel_tree_t tree, int x, int y);
 void ciel_canvas_tree(ciel_canvas_t *c, ciel_tree_t tree);
 
+typedef struct { int x, y, width, height; } ciel_box_t;
+typedef struct { int first, highlight; bool expanded; } ciel_combo_t;
+typedef struct {
+    ciel_box_t field;
+    int count, rows;
+} ciel_combo_layout_t;
+typedef void (*ciel_choice_text_t)(int index, char *text, size_t size, void *context);
+void ciel_canvas_combo(ciel_canvas_t *c, ciel_box_t field, const char *text,
+                       bool enabled, bool focused, bool expanded);
+void ciel_canvas_choices(ciel_canvas_t *c, ciel_combo_layout_t layout, ciel_combo_t state,
+                         ciel_choice_text_t text, void *context);
+void ciel_combo_open(ciel_combo_t *state, ciel_combo_layout_t layout, int selected);
+/* Returns true only when an expanded choice is accepted. */
+bool ciel_combo_event(ciel_combo_t *state, ciel_combo_layout_t layout,
+                      const ciel_gui_event_t *event);
+typedef struct { ciel_box_t box; int count, gap; } ciel_radios_t;
+void ciel_canvas_radios(ciel_canvas_t *c, ciel_radios_t group, const char *const *labels,
+                        int selected);
+int ciel_radio_at(ciel_radios_t group, int x, int y);
+typedef struct {
+    ciel_box_t box;
+    const char *title, *accept, *cancel;
+} ciel_dialog_t;
+enum { CIEL_DIALOG_WAIT, CIEL_DIALOG_ACCEPT, CIEL_DIALOG_CANCEL };
+void ciel_canvas_dialog(ciel_canvas_t *c, ciel_dialog_t dialog);
+int ciel_dialog_event(ciel_dialog_t dialog, const ciel_gui_event_t *event);
+
 #define CIEL_MENU_HEIGHT 24
 typedef struct {
     const char *label;

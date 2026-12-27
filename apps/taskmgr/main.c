@@ -87,19 +87,10 @@ static void action(ciel_widget_view_t *v, unsigned id, void *context)
 
 static void dialog_event(const ciel_gui_event_t *e)
 {
-    if (e->type == CIEL_GUI_KEY) {
-        if (e->code == CIEL_KEY_ESCAPE || e->code == CIEL_KEY_ENTER)
-            tm.modal = NONE;
-        return;
-    }
-    int height = dialog_height();
-    int x = e->x - ((int)ui.width - 368) / 2;
-    int y = e->y - ((int)ui.height - height) / 2;
-    if (y < height - 38 || y >= height - 11)
-        return;
-    if (x >= 248 && x < 354)
+    int result = ciel_dialog_event(manager_dialog(ui.width, ui.height), e);
+    if (result == CIEL_DIALOG_CANCEL)
         tm.modal = NONE;
-    else if (tm.modal == CONFIRM && x >= 126 && x < 240 && tm.selected >= 0) {
+    else if (result == CIEL_DIALOG_ACCEPT && tm.modal == CONFIRM && tm.selected >= 0) {
         unsigned pid = tm.rows[tm.selected].info.pid;
         tm.modal = NONE;
         if (pid == tm.self || ciel_terminate(pid) < 0)

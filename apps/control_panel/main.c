@@ -519,6 +519,8 @@ static void preview(ciel_canvas_t *c, int w, int h)
     ciel_canvas_text(c, cx - 60, y + size + 3, 124, "Default Monitor", c->theme->foreground);
 }
 
+static const ciel_radios_t layouts = {{22, 123, 276, 29}, 2, 12};
+
 static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
 {
     (void)context;
@@ -562,8 +564,8 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
                             current == USERS ? "Local accounts" : "System clock";
         ciel_canvas_text(c, x + 64, 67, w - 104, title, t->foreground);
         if (current == KEYBOARD) {
-            ciel_canvas_button(c, x, 123, 132, 29, "English (US)", value == CIEL_KBD_US);
-            ciel_canvas_button(c, x + 144, 123, 132, 29, "Spanish (ES)", value == CIEL_KBD_ES);
+            static const char *const names[] = {"English (US)", "Spanish (ES)"};
+            ciel_canvas_radios(c, layouts, names, value);
             ciel_canvas_text(c, x, 168, w - 44, "Press 1 for US or 2 for ES.", t->muted);
         } else if (current == MOUSE) {
             static const char *const speeds[] = {"0.5x", "1x", "1.5x", "2x"};
@@ -626,9 +628,11 @@ static void click(ciel_gui_event_t e)
         value = x / 100;
     else if (current == MOUSE && y >= 123 && y < 152 && x < 296 && x % 74 < 68)
         value = x / 74 + 1;
-    else if (current == KEYBOARD && y >= 123 && y < 152 && x < 276 && x % 144 < 132)
-        value = x < 144 ? CIEL_KBD_US : CIEL_KBD_ES;
-    else if (current == SOUNDS) {
+    else if (current == KEYBOARD) {
+        int selection = ciel_radio_at(layouts, e.x, e.y);
+        if (selection >= 0)
+            value = selection;
+    } else if (current == SOUNDS) {
         if (y >= 115 && y < 131)
             volume(x * 100 / (w - 1));
         if (y >= 149 && y < 177) {

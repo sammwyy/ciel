@@ -613,6 +613,30 @@ scanning documents in the paint callback. Keep paint free of state changes.
 Apps waiting for file events can still use `ciel_widget_next` with explicit
 `ciel_widget_flush` after processing input.
 
+For animation, call `ciel_widget_request_frame(&view)` and handle
+`CIEL_GUI_FRAME`. The event's `code` is a millisecond timestamp. Use
+unsigned differences for elapsed time, update state, invalidate the
+changed area and request another tick only while animating. Requests
+coalesce, pause on minimize and do not replace `ciel_gui_timer`. This is
+a software clock (16 ms), not a hardware vertical blank notification.
+
+Keep static drawing commands in a caller-owned `ciel_display_list_t`.
+The command array and referenced strings must outlive replay. Check
+`ciel_display_append` for capacity exhaustion. Pass the actual bounds
+of each operation (16 pixels high for text, square for icons) so
+`ciel_canvas_replay` can skip commands outside the tile. Editor uses
+`ciel_toolbar_layout` and `ciel_toolbar_at` with one list per layout.
+
+For long lists, `ciel_widget_list_model` takes a row count and a text
+callback receiving the row index and `view.context`. The callback can
+run more than once for a visible row spanning several tiles. Use
+`ciel_canvas_rows` to get a half-open range for the current tile, and
+`ciel_row_at` for matching hit tests. `ciel_canvas_grid` visits only
+intersecting cells; `ciel_canvas_tree` takes a flattened projection of
+expanded branches. The application owns sorting, expansion and loading.
+See Task Manager for a grid and confirmation dialog, Explorer for tree
+navigation and Settings for combo boxes and radio groups.
+
 Raw clients call `ciel_gui_surface_update` with `CIEL_FRAME_BEGIN`, send
 tiles, then `CIEL_FRAME_COMMIT`. On upload failure send `CIEL_FRAME_CANCEL`
 and retry or close. Use aligned full tiles (clipped at the right/bottom
@@ -751,6 +775,7 @@ Pillow and `nm`. Run each app separately for cold memory measurements:
 ```sh
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --app Settings
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --app "Task Manager"
+python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --drag
 ```
 
 The first run reports the change in physical frames and allocated heap
@@ -761,3 +786,17 @@ wall-clock estimates from QMP input to the first captured matching image
 of a stable client region at 800x600, including emulation and capture.
 Calculator and Music Player start from Run; timing starts on Enter. Omit
 `--app` to exercise all six windows sequentially in one session.
+
+`--drag` instead sends 80 relative moves per second while holding the
+Task Manager title bar. Compare the same memory profile: 8 MiB uses a
+smaller window than 32 MiB. Composition and presentation times in the
+benchmark are averages per desktop presentation; FPS includes cursor
+updates, not physical monitor refreshes.
+
+Task Manager > Graphics samples `CIEL_IOCTL_FRAME_STATS` once per second.
+The counters in `ciel_frame_stats_t` are session totals; subtract unsigned
+readings across wrap. The tab shows totals for the sample interval except
+for FPS. App paint measures elapsed time from begin to commit (including
+scheduling); upload counts uncompressed bytes sent by apps, not retained
+RAM. Changed tiles exclude identical replacements. `PAT: WC` describes
+the firmware framebuffer mapping, not a measured hardware transfer rate.

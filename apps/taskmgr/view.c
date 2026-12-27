@@ -366,21 +366,27 @@ static void footer(ciel_canvas_t *c, int w, int h)
     right(c, w - 182, h - 19, 150, text, t->foreground);
 }
 
-int dialog_height(void)
+ciel_dialog_t manager_dialog(int w, int h)
 {
-    return tm.modal == PROPERTIES ? 258 : tm.modal == HELP ? 176 : 138;
+    int height = tm.modal == PROPERTIES ? 258 : tm.modal == HELP ? 176 : 138;
+    return (ciel_dialog_t){
+        .box = {(w - 368) / 2, (h - height) / 2, 368, height},
+        .title = tm.modal == HELP ? "Task Manager help" :
+                 tm.modal == CONFIRM ? "End process?" : "Process properties",
+        .accept = tm.modal == CONFIRM ? "End Process" : NULL,
+        .cancel = tm.modal == CONFIRM ? "Cancel" : "Close"
+    };
 }
 
 static void dialog(ciel_canvas_t *c, int w, int h)
 {
-    int height = dialog_height(), x = (w - 368) / 2, y = (h - height) / 2;
+    ciel_dialog_t d = manager_dialog(w, h);
+    int x = d.box.x, y = d.box.y;
+    if (c->tx >= x + d.box.width + 3 || c->tx + c->width <= x ||
+        c->ty >= y + d.box.height + 3 || c->ty + c->height <= y)
+        return;
     const ciel_gui_theme_t *t = c->theme;
-    ciel_canvas_fill(c, x + 3, y + 3, 368, height, t->border);
-    ciel_canvas_fill(c, x, y, 368, height, t->panel);
-    ciel_canvas_frame(c, x, y, 368, height, t->accent);
-    ciel_canvas_gradient(c, x + 1, y + 1, 366, 23, t->accent_light, t->accent);
-    ciel_canvas_text(c, x + 12, y + 5, 340, tm.modal == HELP ? "Task Manager help" :
-                     tm.modal == CONFIRM ? "End process?" : "Process properties", 0xffffff);
+    ciel_canvas_dialog(c, d);
     if (tm.modal == HELP) {
         const char *lines[] = {"Click a column to sort. F5 refreshes.", "Tab: change view   Enter: properties",
                                "Del: end process   F10: menus", "Memory includes private pages, graphics",
@@ -394,7 +400,6 @@ static void dialog(ciel_canvas_t *c, int w, int h)
         metric(c, x + 258, y + 35, 94, "PID", r->info.pid, "");
         if (tm.modal == CONFIRM) {
             ciel_canvas_text(c, x + 14, y + 62, 340, "Unsaved work in this process will be lost.", t->foreground);
-            ciel_canvas_button(c, x + 126, y + height - 38, 114, 27, "End Process", false);
         } else {
             const ciel_memory_info_t *m = &r->task.memory;
             const char *state = r->info.state == CIEL_PROC_RUNNING ? "Running" :
@@ -410,8 +415,6 @@ static void dialog(ciel_canvas_t *c, int w, int h)
             metric(c, x + 14, y + 189, 338, "Compositor cache", m->cache_kib, " KiB");
         }
     }
-    ciel_canvas_button(c, x + 248, y + height - 38, 106, 27,
-                       tm.modal == CONFIRM ? "Cancel" : "Close", true);
 }
 
 void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)

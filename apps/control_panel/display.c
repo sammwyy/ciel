@@ -5,8 +5,8 @@ enum { SIZE, DEPTH, RATE, APPLY, ROW = 22, FIELD = 25, LABEL = 110 };
 static const char *const labels[] = { "Resolution", "Colors", "Refresh rate" };
 static ciel_display_modes_t list;
 static ciel_display_mode_t pending;
-static int focus, highlight, first;
-static bool expanded;
+static int focus;
+static ciel_combo_t combo;
 static const char *notice;
 
 static bool same(ciel_display_mode_t a, ciel_display_mode_t b, int fields)
@@ -36,7 +36,7 @@ void display_load(void)
     }
     pending = list.current;
     focus = SIZE;
-    expanded = false;
+    combo.expanded = false;
     notice = NULL;
 }
 
@@ -59,7 +59,7 @@ static int options(int field, int row, ciel_display_mode_t *out)
 static void select_row(void)
 {
     ciel_display_mode_t choice = pending;
-    options(focus, highlight, &choice);
+    options(focus, combo.highlight, &choice);
     /* Keep the previous depth if the new resolution offers it. */
     if (focus == SIZE)
         for (unsigned i = 0; i < list.count; i++)
@@ -68,7 +68,7 @@ static void select_row(void)
                 break;
             }
     pending = choice;
-    expanded = false;
+    combo.expanded = false;
     notice = NULL;
 }
 
@@ -97,6 +97,22 @@ static int rows(int height)
     return room < 1 ? 1 : room > 8 ? 8 : room;
 }
 
+static ciel_combo_layout_t layout(int left, int w, int height)
+{
+    return (ciel_combo_layout_t){{left, field_y(height, focus), w, FIELD},
+                                 options(focus, 0, NULL), rows(height)};
+}
+
+static void choice(int index, char *text, size_t size, void *context)
+{
+    (void)context;
+    ciel_display_mode_t mode = pending;
+    options(focus, index, &mode);
+    char label[32];
+    format(label, mode, focus);
+    ciel_strlcpy(text, label, size);
+}
+
 void display_paint(ciel_canvas_t *c, int x, int width, int height)
 {
     const ciel_gui_theme_t *t = c->theme;
@@ -109,18 +125,13 @@ void display_paint(ciel_canvas_t *c, int x, int width, int height)
     int left = x + LABEL, w = width - LABEL;
     for (int f = SIZE; f <= RATE; f++) {
         y = field_y(height, f);
+        if (c->ty >= y + FIELD || c->ty + c->height <= y)
+            continue;
         bool enabled = options(f, 0, NULL) > 1;
         format(text, pending, f);
         ciel_canvas_text(c, x, y + 6, LABEL, labels[f], t->foreground);
-        ciel_canvas_fill(c, left, y, w, FIELD, enabled ? 0xffffff : t->panel_light);
-        ciel_canvas_frame(c, left, y, w, FIELD, enabled && focus == f ? t->accent : t->border);
-        ciel_canvas_text(c, left + 7, y + 6, w - (enabled ? 36 : 12), text,
-                         enabled ? t->foreground : t->muted);
-        if (enabled) {
-            ciel_canvas_button(c, left + w - 24, y + 1, 23, FIELD - 2, "", expanded && focus == f);
-            for (int i = 0; i < 5; i++)
-                ciel_canvas_fill(c, left + w - 17 + i, y + 10 + i, 9 - i * 2, 1, t->foreground);
-        }
+        ciel_canvas_combo(c, (ciel_box_t){left, y, w, FIELD}, text, enabled,
+                          focus == f, combo.expanded && focus == f);
     }
     y = height - 83;
     format(text, list.current, SIZE);
@@ -133,34 +144,11 @@ void display_paint(ciel_canvas_t *c, int x, int width, int height)
         ciel_canvas_text(c, x, y + 24, width, notice, t->muted);
     if (focus == APPLY)
         ciel_canvas_frame(c, c->surface_width - 88, height - 34, 76, 28, t->accent);
-    if (!expanded)
-        return;
-    int n = options(focus, 0, NULL), visible = rows(height);
-    if (visible > n)
-        visible = n;
-    int h = visible * ROW;
-    y = field_y(height, focus) - h - 2;
-    ciel_canvas_fill(c, left, y, w, h + 2, t->surface);
-    ciel_canvas_frame(c, left, y, w, h + 2, t->border);
-    for (int r = 0; r < visible; r++) {
-        bool active = first + r == highlight;
-        ciel_display_mode_t m = pending;
-        options(focus, first + r, &m);
-        format(text, m, focus);
-        int ry = y + 1 + r * ROW;
-        int rw = w - (visible < n ? 24 : 2);
-        if (active)
-            ciel_canvas_fill(c, left + 1, ry, rw, ROW, t->selection);
-        ciel_canvas_text(c, left + 7, ry + 3, rw - 10, text,
-                         active ? 0xffffff : t->foreground);
-    }
-    if (visible < n) {
-        ciel_canvas_button(c, left + w - 23, y + 1, 22, ROW, "^", false);
-        ciel_canvas_button(c, left + w - 23, y + h - ROW + 1, 22, ROW, "v", false);
-    }
+    if (combo.expanded)
+        ciel_canvas_choices(c, layout(left, w, height), combo, choice, NULL);
 }
 
-void display_collapse(void) { expanded = false; }
+void display_collapse(void) { combo.expanded = false; }
 
 bool display_changed(void) { return !same(pending, list.current, 3); }
 
@@ -174,97 +162,65 @@ bool display_apply(void)
     return !result;
 }
 
-static void activate(void)
+static void activate(int left, int w, int height)
 {
     int n = options(focus, 0, NULL);
     if (n < 2)
         return;
-    first = highlight = 0;
+    int highlight = 0;
     for (int r = 0; r < n; r++) {
         ciel_display_mode_t m = pending;
         options(focus, r, &m);
         if (same(m, pending, focus + 1))
             highlight = r;
     }
-    expanded = true;
+    ciel_combo_open(&combo, layout(left, w, height), highlight);
 }
 
 enum display_action display_event(const ciel_gui_event_t *e, int x, int width, int height)
 {
     int left = x + LABEL, right = x + width;
     if (e->type == CIEL_GUI_RESIZE) {
-        expanded = false;
+        display_collapse();
         return DISPLAY_PASS;
     }
+    if (combo.expanded && !(e->type == CIEL_GUI_KEY && e->code == CIEL_KEY_TAB)) {
+        if (ciel_combo_event(&combo, layout(left, right - left, height), e))
+            select_row();
+        return DISPLAY_HANDLED;
+    }
     if (e->type == CIEL_GUI_KEY) {
-        if (e->code == CIEL_KEY_ESCAPE && expanded)
-            expanded = false;
-        else if (e->code == CIEL_KEY_TAB) {
-            expanded = false;
+        if (e->code == CIEL_KEY_TAB) {
+            display_collapse();
             do {
                 focus = (focus + ((e->mods & CIEL_MOD_SHIFT) ? 3 : 1)) % 4;
             } while (focus != APPLY && options(focus, 0, NULL) < 2);
         } else if (e->code == CIEL_KEY_ENTER || e->ch == ' ') {
             if (focus == APPLY)
                 return DISPLAY_APPLY;
-            if (expanded)
-                select_row();
-            else
-                activate();
+            activate(left, right - left, height);
         } else if (e->code == CIEL_KEY_DOWN || e->code == CIEL_KEY_UP) {
-            if (!expanded && focus != APPLY)
-                activate();
-            else if (expanded)
-                highlight += e->code == CIEL_KEY_DOWN ? 1 : -1;
-        } else if (expanded && (e->code == CIEL_KEY_HOME || e->code == CIEL_KEY_END))
-            highlight = e->code == CIEL_KEY_HOME ? 0 : options(focus, 0, NULL) - 1;
-        else
+            if (focus != APPLY)
+                activate(left, right - left, height);
+        } else
             return DISPLAY_PASS;
-    } else if (e->type == CIEL_GUI_MOUSE && expanded && e->ch) {
-        highlight += (int32_t)e->ch > 0 ? -1 : 1;
     } else if (e->type == CIEL_GUI_MOUSE && e->code == CIEL_GUI_MOUSE_LEFT) {
-        if (expanded) {
-            int n = options(focus, 0, NULL), visible = rows(height);
-            if (visible > n)
-                visible = n;
-            int dy = e->y - field_y(height, focus) + visible * ROW + 1;
-            if (e->x < left || e->x >= right || dy < 0 || dy / ROW >= visible ||
-                first + dy / ROW >= n)
-                expanded = false;
-            else if (visible < n && e->x >= right - 23) {
-                if (dy / ROW == 0)
-                    highlight = first - 1;
-                if (dy / ROW == visible - 1)
-                    highlight = first + visible;
-            } else {
-                highlight = first + dy / ROW;
-                select_row();
-            }
-        } else {
-            if (e->x < left || e->x >= right)
-                return DISPLAY_PASS;
-            if (e->y >= height - 83 && e->y < height - 59 && e->x >= right - 61 &&
-                display_changed()) {
-                display_load();
-                return DISPLAY_HANDLED;
-            }
-            for (int f = SIZE; f <= RATE; f++) {
-                int dy = e->y - field_y(height, f);
-                if (dy < 0 || dy >= FIELD)
-                    continue;
-                focus = f;
-                activate();
-                break;
-            }
+        if (e->x < left || e->x >= right)
+            return DISPLAY_PASS;
+        if (e->y >= height - 83 && e->y < height - 59 && e->x >= right - 61 &&
+            display_changed()) {
+            display_load();
+            return DISPLAY_HANDLED;
+        }
+        for (int f = SIZE; f <= RATE; f++) {
+            int dy = e->y - field_y(height, f);
+            if (dy < 0 || dy >= FIELD)
+                continue;
+            focus = f;
+            activate(left, right - left, height);
+            break;
         }
     } else
         return DISPLAY_PASS;
-    if (expanded) {
-        int n = options(focus, 0, NULL);
-        if (highlight < 0) highlight = 0;
-        if (highlight >= n) highlight = n - 1;
-        if (highlight < first) first = highlight;
-        if (highlight >= first + rows(height)) first = highlight - rows(height) + 1;
-    }
     return DISPLAY_HANDLED;
 }

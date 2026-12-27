@@ -4,7 +4,7 @@ STATIC_LIBS := $(USER_LIB)/libciel.a $(USER_LIB)/libc.a
 $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libui/chooser.o \
                      $(USER_OBJ)/libraries/libui/widgets.o $(USER_OBJ)/libraries/libui/menu.o \
                      $(USER_OBJ)/libraries/libui/controls.o $(USER_OBJ)/libraries/libui/display.o \
-                     $(USER_OBJ)/libraries/libui/views.o
+                     $(USER_OBJ)/libraries/libui/views.o $(USER_OBJ)/libraries/libui/choices.o
 $(USER_LIB)/libgfx.a: $(USER_OBJ)/libraries/libgfx/canvas.o \
                       $(USER_OBJ)/libraries/libgfx/icons.o \
                       $(USER_OBJ)/resources/font8x16.o
