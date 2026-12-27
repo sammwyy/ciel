@@ -23,6 +23,10 @@
  */
 
 #include "inner.h"
+#ifdef CIEL_SHA_DISPATCH
+#include <ciel/crypto.h>
+void sha256_process_x86(uint32_t state[8], const uint8_t data[], uint32_t length);
+#endif
 
 #define CH(X, Y, Z)    ((((Y) ^ (Z)) & (X)) ^ (Z))
 #define MAJ(X, Y, Z)   (((Y) & (Z)) | (((Y) | (Z)) & (X)))
@@ -69,6 +73,12 @@ static const uint32_t K[64] = {
 void
 br_sha2small_round(const unsigned char *buf, uint32_t *val)
 {
+#ifdef CIEL_SHA_DISPATCH
+	if (ciel_crypto_features() & CIEL_CRYPTO_SHANI) {
+		sha256_process_x86(val, buf, 64);
+		return;
+	}
+#endif
 
 #define SHA2_STEP(A, B, C, D, E, F, G, H, j)   do { \
 		uint32_t T1, T2; \

@@ -32,6 +32,8 @@ int main(int argc, char **argv)
     int result = vectors();
     if (result)
         return result;
+    if (argc == 3 && ciel_crypto_features() != (unsigned)(argv[2][0] - '0'))
+        return 10;
     uint8_t bytes[33], previous[33];
     uint32_t n = 42;
     if (ciel_random_bytes(NULL, 0) || ciel_random_bytes(NULL, 1) != CIEL_ERR_INVALID ||

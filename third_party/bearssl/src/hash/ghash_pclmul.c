@@ -41,8 +41,10 @@ pclmul_supported(void)
 	/*
 	 * Bit mask for features in ECX:
 	 *    1   PCLMULQDQ support
+	 *    9   SSSE3 (PSHUFB). Guests can mask this independently.
+	 * Also require FXSR, SSE and SSE2 in EDX for Ciel's XMM context.
 	 */
-	return br_cpuid(0, 0, 0x00000002, 0);
+	return br_cpuid(0, 0, 0x00000202, 0x07000000);
 }
 
 /* see bearssl_hash.h */

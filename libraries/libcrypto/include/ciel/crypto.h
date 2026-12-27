@@ -2,6 +2,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum { CIEL_CRYPTO_AESNI = 1, CIEL_CRYPTO_PCLMUL = 2, CIEL_CRYPTO_SHANI = 4 };
+unsigned ciel_crypto_features(void);
+
 /* Zero on success, negative Ciel error with output untouched on failure. */
 int ciel_random_bytes(void *out, size_t length);
 int ciel_random_uniform(uint32_t upper_exclusive, uint32_t *out);

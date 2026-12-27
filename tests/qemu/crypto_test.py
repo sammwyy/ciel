@@ -24,6 +24,10 @@ if __name__ == "__main__":
     rng = "virtio-rng-pci,disable-modern=on"
     probe(iso, "max,-rdrand", "RDSEED only")
     probe(iso, "max,-rdseed", "RDRAND only")
+    probe(iso, "max,+sha-ni", "AES-NI, PCLMUL and SHA-NI", expected="features 7")
+    probe(iso, "max,+sha-ni,-ssse3", "masked SSSE3", expected="features 0")
+    probe(iso, "max,+sha-ni,-sse4.1", "PCLMUL only", expected="features 2")
+    probe(iso, "max,-aes,-pclmulqdq,-sha-ni", "portable crypto", expected="features 0")
     probe(iso, "pentium", "no hardware source", expected="none")
     probe(iso, "pentium", "short VirtIO completions",
           ["-device", rng + ",max-bytes=16,period=4"])

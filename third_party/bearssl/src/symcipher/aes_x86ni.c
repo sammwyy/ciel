@@ -38,10 +38,12 @@ br_aes_x86ni_supported(void)
 {
 	/*
 	 * Bit mask for features in ECX:
+	 *    9   SSSE3 (used by CTRCBC)
 	 *   19   SSE4.1 (used for _mm_insert_epi32(), for AES-CTR)
 	 *   25   AES-NI
+	 * Also require FXSR, SSE and SSE2 in EDX for Ciel's XMM context.
 	 */
-	return br_cpuid(0, 0, 0x02080000, 0);
+	return br_cpuid(0, 0, 0x02080200, 0x07000000);
 }
 
 BR_TARGETS_X86_UP
