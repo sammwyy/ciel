@@ -12,7 +12,7 @@ static const struct {
     [MOUSE] = {"mouse", "Mouse", "mouse", "Adjust pointer speed."},
     [KEYBOARD] = {"keyboard", "Keyboard", "keys", "Select your keyboard layout."},
     [HARDWARE] = {"hardware", "Hardware", "computer", "View hardware and memory information."},
-    [DRIVES] = {"drives", "Drives", "disk", "Browse mounted volumes in Files."},
+    [DRIVES] = {"drives", "Disks", "disk", "Manage devices, partitions and mount names."},
     [NETWORK] = {"network", "Network", "connections", "Configure IP, DNS and network connectivity."},
     [USERS] = {"users", "Users", "accounts", "View accounts and manage your password tip."},
     [DATETIME] = {"datetime", "Date & Time", "datetime", "View the system clock and uptime."},
@@ -44,12 +44,8 @@ static int launch(int index)
 {
     if (index == ABOUT || index == HARDWARE)
         return ciel_app_launch(index == ABOUT ? "org.ciel.about" : "org.ciel.sysinfo", NULL);
-    if (index == DRIVES) {
-        char path[CIEL_PATH_MAX];
-        if (ciel_path(CIEL_PATH_VOLUMES, NULL, path, sizeof(path)) < 0)
-            return CIEL_APP_IO;
-        return ciel_launch_default("file_manager", path);
-    }
+    if (index == DRIVES)
+        return ciel_app_launch("org.ciel.diskman", NULL);
     return ciel_app_launch("org.ciel.control_panel", sections[index].key);
 }
 

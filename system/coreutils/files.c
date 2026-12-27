@@ -199,13 +199,6 @@ int cmd_mount(int argc, char **argv)
     return argc != 1 ? 2 : list("/volumes", ALL | SINGLE, 0, false);
 }
 
-int cmd_umount(int argc, char **argv)
-{
-    if (argc != 2)
-        return 2;
-    return ciel_fs_action(CIEL_FS_UNMOUNT, argv[1], NULL) ? error("cannot unmount", argv[1]) : 0;
-}
-
 int cmd_sync(int argc, char **argv)
 {
     (void)argv;

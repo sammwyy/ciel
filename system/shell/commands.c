@@ -32,6 +32,8 @@ static const struct {
     BUILTIN(Users, whoami, "", "Print the current username."),
     BUILTIN(Users, users, "", "List user accounts."),
     BUILTIN(Users, id, "", "Print your user and group IDs."),
+    BUILTIN(Volumes, umount, "PATH", "Ask Disk Manager to detach an idle volume."),
+    BUILTIN(Volumes, unmount, "PATH", "Alias for umount."),
     BUILTIN(System, sysinfo, "[-w]", "Print system information. -w also opens a window."),
     BUILTIN(System, beep, "[HZ] [MS]", "Play a tone (default 880 Hz for 120 ms)."),
     BUILTIN(System, doremi, "", "Play a short scale through the sound card."),
@@ -390,6 +392,18 @@ int builtin(int argc, char **argv)
                 return error(name, ciel_launch_message(pid));
         }
         return 0;
+    }
+    if (eq(name, "umount") || eq(name, "unmount")) {
+        if (argc != 2)
+            return 2;
+        const char *args[] = {"diskman", "unmount", a};
+        ciel_spawn_io_t io = {{0, 1, 2}, 0};
+        int pid = ciel_spawn_io(args[0], 3, args, &io), status;
+        if (pid <= 0 || ciel_job(CIEL_JOB_FG, pid))
+            return error(name, "cannot start diskman");
+        int r = ciel_wait(pid, &status);
+        ciel_job(CIEL_JOB_PROMPT, 0);
+        return r < 0 ? 1 : status;
     }
     unsigned op, value = 0;
     if (eq(name, "beep")) {

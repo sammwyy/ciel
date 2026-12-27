@@ -35,10 +35,7 @@ static int fs_action(unsigned op, uintptr_t arg, uintptr_t other)
     case CIEL_FS_MODIFIED:
         return fs_resolve(fs_root(), path, &node) ? -1 : (int)node->modified;
     case CIEL_FS_UNMOUNT:
-        if (fs_resolve(fs_root(), path, &node) || !node->vnode.mount ||
-            node->vnode.mount->root != node)
-            return -1;
-        return fs_public_error(storage_unmount(node->vnode.mount));
+        return CIEL_ERR_ACCESS; /* Legacy path-only API cannot establish disk authority. */
     default: return -1;
     }
 }

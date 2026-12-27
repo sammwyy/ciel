@@ -15,6 +15,7 @@
 #include <ciel/core/accounts.h>
 #include <ciel/device/entropy.h>
 #include <ciel/fs/catalog.h>
+#include <ciel/fs/disk.h>
 #include <ciel/fs/recent.h>
 #include <ciel/codec.h>
 #include <ciel/image.h>
@@ -337,6 +338,28 @@ static void test_volumes(void)
     CHECK(file_open(first, 0, &open) == FS_OK);
     fs_hold(second);
     mount_t *mount = first->vnode.mount;
+    ciel_disk_request_t op = {.target.index = 1, .action = CIEL_DISK_UNMOUNT};
+    CHECK(disk_list(&op.target) == 1 && op.target.device == a.registration &&
+          !strcmp(op.target.identity, "fat-00000061"));
+    CHECK(disk_apply(&op) == FS_ERR_BUSY);
+    op.action = CIEL_DISK_REMEMBER;
+    strcpy(op.name, "../shared");
+    CHECK(disk_apply(&op) == FS_ERR_INVAL);
+    strcpy(op.name, "Backup");
+    CHECK(!disk_apply(&op));
+    CHECK(disk_list(&op.target) == 1 && (op.target.flags & CIEL_DISK_SAVED));
+    second->vnode.mount->serial = mount->serial;
+    CHECK(disk_list(&op.target) == 1 && !(op.target.flags & CIEL_DISK_SAVED));
+    CHECK(disk_apply(&op) == FS_ERR_UNSUPPORTED);
+    second->vnode.mount->serial = 'b';
+    CHECK(disk_list(&op.target) == 1);
+    op.target.sectors++;
+    CHECK(disk_apply(&op) == FS_ERR_REMOVED);
+    a.protected_disk = true;
+    op.target.index = 0;
+    CHECK(disk_list(&op.target) == 1 && op.target.flags == CIEL_DISK_PROTECTED);
+    CHECK(disk_apply(&op) == FS_ERR_ACCESS);
+    a.protected_disk = false;
     fs_reclaim();
     CHECK(storage_unmount(mount) == FS_ERR_BUSY);
     CHECK(file_read(open, &value, 1) == 1 && value == 'a');
@@ -402,6 +425,15 @@ static void test_writeback(void)
                            .write = cache_write, .flush = cache_flush, .private_data = &d};
     block_device_t part = {.sector_size = 512, .sector_count = 12, .parent = &disk, .start_lba = 1};
     uint8_t buf[1024];
+    disk.refs = 1;
+    CHECK(disk_transfer(&disk, 1, 1, buf, true) == FS_ERR_BUSY);
+    disk.refs = 0;
+    disk.protected_disk = true;
+    CHECK(disk_transfer(&disk, 1, 1, buf, false) == FS_ERR_ACCESS);
+    CHECK(disk_transfer(&disk, 1, 1, buf, true) == FS_ERR_ACCESS);
+    disk.protected_disk = false;
+    CHECK(disk_transfer(&disk, UINT64_MAX, 1, buf, true) == FS_ERR_INVAL);
+    CHECK(disk_transfer(&disk, 0, 9, buf, true) == FS_ERR_INVAL);
     CHECK(block_store(&part, 510, "abcd", 4));
     CHECK(block_store(&disk, 1023, "XY", 2));
     block_reclaim();
