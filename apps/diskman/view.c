@@ -15,6 +15,7 @@ static int role(const disk_t *disk)
     if (f & CIEL_DISK_PROTECTED) return SYSTEM;
     if (f & CIEL_DISK_RECOVERY) return REPAIR;
     if (f & CIEL_DISK_WRITABLE) return RW;
+    if (disk->blank) return FREE;
     return *disk->info.mount ? RO : OFFLINE;
 }
 

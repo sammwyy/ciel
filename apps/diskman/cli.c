@@ -11,7 +11,7 @@ static void help(void)
         "  mount | unmount | rw | ro | forget | delete\n"
         "  remember DEVICE NAME   create DEVICE MIB LABEL\n"
         "  Use device names from list. Unmount all partitions before edits.\n"
-        "  FAT16 labels: 1-11 uppercase letters, digits or underscores.\n");
+        "  FAT16: 4-2047 MiB. Labels: 1-11 uppercase letters, digits or underscores.\n");
 }
 
 int disk_authorize(void)
@@ -74,7 +74,7 @@ static int command(int argc, char **argv, bool authorized)
         return CIEL_ERR_ACCESS;
     if (action == CREATE) {
         for (const char *p = argv[2]; *p; p++) {
-            if (*p < '0' || *p > '9' || size > 256)
+            if (*p < '0' || *p > '9' || size > MAX_FAT16_MIB / 10)
                 return CIEL_ERR_INVALID;
             size = size * 10 + *p - '0';
         }
@@ -89,7 +89,9 @@ static int command(int argc, char **argv, bool authorized)
         if (line(confirm, sizeof(confirm)) <= 0 || strcmp(confirm, d->name))
             return CIEL_ERR_ACCESS;
     }
-    int result = disk_operate(&disk, action, name, size);
+    if (action == CREATE && disk.blank)
+        out("Checking the entire disk for existing data before writing...\n");
+    int result = disk_operate(&disk, action, name, size, NULL);
     if (!result) {
         out("Done: "); out(d->name); out("\n");
     }
@@ -99,7 +101,9 @@ static int command(int argc, char **argv, bool authorized)
 static int report(int status)
 {
     if (status) {
-        out("diskman: "); out(ciel_strerror(status)); out("\n");
+        out("diskman: ");
+        out(status == CIEL_ERR_NOT_EMPTY ? "Disk contains data. No changes made." : ciel_strerror(status));
+        out("\n");
     }
     return status != 0;
 }

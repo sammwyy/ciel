@@ -3,7 +3,6 @@
 /* Only edit our own simple primary tables. Never infer free space from a
  * failed probe, an empty-looking boot sector or a foreign partition table. */
 #define MIB_SECTORS 2048u
-#define MAX_MIB 256u
 #define TABLE 446
 #define MARKER "CIEL-MBR-1"
 
@@ -51,7 +50,7 @@ typedef struct {
 static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan, unsigned gap)
 {
     if ((disk->flags & CIEL_DISK_PROTECTED) || disk->sector_size != 512 ||
-        disk->disk_sectors < 5 * MIB_SECTORS || disk->disk_sectors > MAX_MIB * MIB_SECTORS ||
+        disk->disk_sectors < 5 * MIB_SECTORS || disk->disk_sectors > UINT32_MAX ||
         !transfer(disk, 0, mbr, 1, false))
         return false;
     plan->blank = zeroes(mbr, 512);
@@ -59,7 +58,8 @@ static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan, 
         get16(mbr + 510) != 0xaa55 || get32(mbr + 16) != checksum(mbr)))
         return false;
     unsigned end = disk->disk_sectors / MIB_SECTORS;
-    bool used[MAX_MIB] = {true};
+    /* Sort the four MBR extents, not a bitmap proportional to disk size. */
+    struct extent { unsigned start, end; } used[4];
     for (unsigned i = 0; i < 4; i++) {
         uint8_t *entry = mbr + TABLE + 16 * i;
         if (zeroes(entry, 16)) {
@@ -72,20 +72,25 @@ static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan, 
             n % MIB_SECTORS || n < 4 * MIB_SECTORS || at >= disk->disk_sectors ||
             n > disk->disk_sectors - at)
             return false;
-        for (unsigned j = at / MIB_SECTORS; j < (at + n) / MIB_SECTORS; j++) {
-            if (used[j])
-                return false;
-            used[j] = true;
+        unsigned j = plan->count++;
+        while (j && used[j - 1].start > at / MIB_SECTORS) {
+            used[j] = used[j - 1];
+            j--;
         }
-        plan->count++;
+        used[j] = (struct extent){at / MIB_SECTORS, (at + n) / MIB_SECTORS};
     }
-    unsigned run = 0;
-    for (unsigned i = 1; i < end && plan->count < 4; i++) {
-        run = used[i] ? 0 : run + 1;
-        if (run >= 4 && run > plan->length && (!gap || i + 1 - run == gap)) {
+    unsigned cursor = 1;
+    for (unsigned i = 0; i <= plan->count; i++) {
+        unsigned next = i == plan->count ? end : used[i].start;
+        if (next < cursor)
+            return false;
+        unsigned run = next - cursor;
+        if (plan->count < 4 && run >= 4 && run > plan->length && (!gap || cursor == gap)) {
             plan->length = run;
-            plan->start = i + 1 - run;
+            plan->start = cursor;
         }
+        if (i < plan->count)
+            cursor = used[i].end;
     }
     return true;
 }
@@ -106,17 +111,21 @@ int disk_list(unsigned index, disk_t *disk, bool authorized)
     return r;
 }
 
-static int verify_empty(const ciel_disk_info_t *disk)
+static int verify_empty(const ciel_disk_info_t *disk, disk_progress_t progress)
 {
     static uint8_t buf[4096];
-    for (unsigned at = 0; at < disk->disk_sectors; at += 8) {
+    for (unsigned at = 0; at < disk->disk_sectors;) {
+        if (progress && !(at % (4 * MIB_SECTORS)) &&
+            !progress(at / MIB_SECTORS, disk->disk_sectors / MIB_SECTORS))
+            return DISK_CANCELLED;
         unsigned n = disk->disk_sectors - at;
         if (n > 8)
             n = 8;
         if (!transfer(disk, at, buf, n, false))
             return CIEL_ERR_IO;
         if (!zeroes(buf, n * 512))
-            return CIEL_ERR_FORMAT;
+            return CIEL_ERR_NOT_EMPTY;
+        at += n;
     }
     return 0;
 }
@@ -166,7 +175,8 @@ static bool format_fat16(const ciel_disk_info_t *disk, uint32_t at, unsigned sec
     return transfer(disk, at, boot, 1, true);
 }
 
-int disk_operate(const disk_t *target, unsigned action, const char *name, unsigned size)
+int disk_operate(const disk_t *target, unsigned action, const char *name, unsigned size,
+                 disk_progress_t progress)
 {
     const ciel_disk_info_t *disk = &target->info;
     if (action != CREATE && action != DELETE_VOLUME) {
@@ -181,16 +191,19 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, unsign
         checksum(mbr) != target->signature)
         return CIEL_ERR_BUSY;
     if (action == CREATE) {
-        if (disk->start || size < 4 || size > plan.length || !name || !*name ||
+        if (disk->start || size < 4 || size > plan.length || size > MAX_FAT16_MIB || !name || !*name ||
             strlen(name) > 11)
             return CIEL_ERR_INVALID;
         for (const char *p = name; *p; p++)
             if (!(*p >= 'A' && *p <= 'Z') && !(*p >= '0' && *p <= '9') && *p != '_')
                 return CIEL_ERR_INVALID;
         if (plan.blank) {
-            int r = verify_empty(disk);
+            int r = verify_empty(disk, progress);
             if (r)
                 return r;
+            /* Another manager could have initialized the device during a long scan. */
+            if (!transfer(disk, 0, mbr, 1, false) || !zeroes(mbr, sizeof(mbr)))
+                return CIEL_ERR_BUSY;
             memcpy(mbr, MARKER, sizeof(MARKER));
             put32(mbr + 440, serial());
             put16(mbr + 510, 0xaa55);

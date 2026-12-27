@@ -8,6 +8,7 @@ static disk_view_t view = {.show_map = true};
 static int first, selected, count;
 static unsigned gap_length;
 static bool more, admin, persistent, closing;
+static unsigned checked, total;
 static const char *message;
 static unsigned form, field;
 static char name[32], size[11];
@@ -66,7 +67,7 @@ const char *disk_state(const disk_t *disk)
     if (d->flags & CIEL_DISK_RECOVERY) return "Needs repair";
     if (d->flags & CIEL_DISK_WRITABLE) return "Read / write";
     if (*d->mount) return "Read-only";
-    if (disk->blank) return "Check empty";
+    if (disk->blank) return "No table";
     if (!d->start && disk->managed) return "Ciel MBR";
     if (d->flags & CIEL_DISK_PARTITIONED) return "Partitioned";
     return "Not mounted";
@@ -204,12 +205,21 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         disk_layout(&view, w, h, rows, count, selected, more);
     ciel_disk_info_t *d = current();
     const char *hint = message;
+    if (!hint && count && rows[selected].blank)
+        hint = "Right-click > New volume...  Checks disk first.";
     if (!hint && admin && gap_length && !available)
         hint = gap_length < 4 ? "A new volume requires at least 4 MiB" :
                !(d->flags & CIEL_DISK_IDLE) ? "Unmount all partitions on this disk to edit it" :
                "The four primary partition slots are in use";
     disk_paint(&view, c, rows, count, selected, admin, hint);
-    if (form == PROPERTIES)
+    if (total) {
+        int x = w / 2 - 170, y = h / 2 - 52;
+        ciel_canvas_fill(c, x, y, 340, 104, t->panel);
+        ciel_canvas_frame(c, x, y, 340, 104, t->accent);
+        ciel_canvas_text(c, x + 15, y + 13, 310, "Checking for existing data...", t->foreground);
+        ciel_canvas_progress(c, x + 15, y + 40, 310, 18, checked, total);
+        ciel_canvas_text(c, x + 15, y + 72, 310, "Esc to cancel before writing", t->muted);
+    } else if (form == PROPERTIES)
         disk_properties(c, rows + selected, gap_length);
     else if (form == DELETE_VOLUME) {
         ciel_dialog_t dialog = deletion();
@@ -220,6 +230,30 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         ciel_canvas_text(c, x, y + 42, 340, "Ctrl+Enter to delete. Esc to cancel.", t->muted);
     } else if (form)
         paint_form(c, w / 2 - 182, h / 2 - 107);
+}
+
+static bool check_progress(unsigned done, unsigned mib)
+{
+    ciel_wait_item_t window = {CIEL_WAIT_WINDOW, ui.handle, CIEL_EVENT, 0};
+    while (ciel_wait_many(&window, 1, 0) > 0) {
+        ciel_gui_event_t e;
+        if (ciel_widget_read(&ui, &e) != 1 || e.type == CIEL_GUI_CLOSE) {
+            closing = true;
+            return false;
+        }
+        if (e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_ESCAPE)
+            return false;
+    }
+    total = mib;
+    checked = done;
+    ciel_widget_invalidate(&ui, (int)ui.width / 2 - 170, (int)ui.height / 2 - 52, 340, 104);
+    return !ciel_widget_flush(&ui);
+}
+
+static unsigned max_volume(void)
+{
+    unsigned n = gap_length ?: rows[selected].free_mib;
+    return n < MAX_FAT16_MIB ? n : MAX_FAT16_MIB;
 }
 
 static void request(unsigned action)
@@ -249,7 +283,7 @@ static void request(unsigned action)
                 }
                 mib = mib * 10 + size[i] - '0';
             }
-            if (mib < 4 || mib > (gap_length ?: rows[selected].free_mib)) {
+            if (mib < 4 || mib > max_volume()) {
                 message = "Use 4 MiB up to the available space.";
                 return;
             }
@@ -261,9 +295,13 @@ static void request(unsigned action)
         ui.dirty = true;
         ciel_widget_flush(&ui);
     }
-    int r = disk_operate(&rows[selected], action, name, mib);
-    message = !r ? "Operation completed." : r == CIEL_ERR_FORMAT ?
-              "Not empty or unsupported format." : ciel_strerror(r);
+    int r = disk_operate(&rows[selected], action, name, mib, check_progress);
+    total = 0;
+    message = !r ? (action == CREATE ? "Created. Right-click the partition > Mount." :
+                    "Operation completed.") :
+              r == DISK_CANCELLED ? "Cancelled. No changes made." :
+              r == CIEL_ERR_NOT_EMPTY ? "Disk contains data. No changes made." :
+              r == CIEL_ERR_FORMAT ? "No supported filesystem found to mount." : ciel_strerror(r);
     refresh();
 }
 
@@ -286,7 +324,7 @@ static void activate(unsigned action)
     else if (action == CREATE || action == CIEL_DISK_REMEMBER) {
         form = action;
         ciel_strlcpy(name, form == CREATE ? "DATA" : current()->mount, sizeof(name));
-        ciel_u32(size, gap_length ?: rows[selected].free_mib);
+        ciel_u32(size, max_volume());
         focus(0);
     } else
         request(action);
@@ -357,7 +395,7 @@ static bool handle(ciel_gui_event_t e)
             if (click && x >= 116 && x < 342 && y >= 53 && y < (form == CREATE ? 117 : 81))
                 focus(y >= 89);
             if (ciel_input_event(&edit[field], input(field), field ? size : name,
-                                 field ? 4 : form == CREATE ? 12 : sizeof(name), &e))
+                                 field ? 5 : form == CREATE ? 12 : sizeof(name), &e))
                 message = NULL;
         }
     } else if (key && e.code == CIEL_KEY_F5) {
@@ -412,7 +450,7 @@ int main(int argc, char **argv)
     refresh();
     options();
     ciel_gui_event_t e;
-    while (ciel_widget_pump(&ui, &e) == 1 && handle(e)) {
+    while (ciel_widget_pump(&ui, &e) == 1 && handle(e) && !closing) {
         if (e.type == CIEL_GUI_HOVER)
             continue;
         options();

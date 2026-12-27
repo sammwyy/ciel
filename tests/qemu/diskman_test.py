@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
 import time
@@ -71,6 +72,56 @@ def text_console(build, disk):
     finally:
         vm.stop()
         vm.cleanup()
+
+
+def large_disk(build):
+    """Optional full-media scan on a sparse, newly created 2 GiB ATA disk."""
+    with tempfile.TemporaryDirectory() as tmp:
+        disk = Path(tmp) / "large.img"
+        with disk.open("xb") as image_file:
+            image_file.truncate(2 << 30)
+        vm = Ciel(str(build / "ciel.iso"), mem=8, verbose=False)
+        try:
+            vm.start([disk], extra=["-accel", "kvm", "-accel", "tcg"])
+            assert vm.wait_for_serial("desktop starting"), vm.serial()
+            vm.key("ctrl", "alt", "t")
+            assert vm.wait_for_serial("[page] shell.elf")
+            start = start_manager(vm)
+            vm.key("1")
+            vm.key("ret")
+            time.sleep(1)
+            vm.key("esc")
+            time.sleep(.7)
+            with disk.open("rb", buffering=0) as source:
+                assert not any(source.read(512))
+                vm.key("1")
+                vm.key("ret")
+                deadline = time.monotonic() + 600
+                while time.monotonic() < deadline:
+                    time.sleep(1)
+                    source.seek(0)
+                    if any(source.read(512)):
+                        break
+                    assert "KERNEL PANIC" not in vm.serial()
+                else:
+                    raise AssertionError(vm.serial()[start:])
+            time.sleep(.4)
+            vm.key("down")
+            vm.key("1")
+            assert vm.wait_for_serial("/volumes/DATA", 8, start), vm.serial()[start:]
+        finally:
+            vm.stop()
+            vm.cleanup()
+        volume = Path(tmp) / "volume.img"
+        with disk.open("rb") as source, volume.open("xb") as target:
+            start, size = struct.unpack_from("<II", source.read(512), 454)
+            assert (start, size) == (2048, 2047 * 2048)
+            source.seek(start * 512)
+            # A newly formatted FAT16 volume only has metadata in its first MiB.
+            target.write(source.read(1 << 20))
+            target.truncate(size * 512)
+        subprocess.run(["fsck.fat", "-n", volume], check=True)
+        print("8 MiB: 2 GiB ATA disk, 2047 MiB FAT16 create and mount: OK")
 
 
 def run(build):
@@ -149,4 +200,4 @@ def run(build):
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]))
+    (large_disk if "--large" in sys.argv else run)(Path(sys.argv[1]))
