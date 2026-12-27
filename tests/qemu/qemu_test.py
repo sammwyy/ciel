@@ -296,6 +296,22 @@ def main():
         files_and_music(args.iso, args.mem)
 
 
+def portal(vm, title):
+    start = len(vm.serial())
+    vm.key(*(("ctrl", "shift", "s") if title == "Save as" else ("ctrl", "o")))
+    assert vm.wait_for_serial(f"'{title}'", 5, start), vm.serial()[start:]
+    assert "file_dialog.elf" in vm.serial()[start:]
+
+
+def finish_portal(vm, name=None, cancel=False):
+    if name:
+        vm.type(name)
+    start = len(vm.serial())
+    vm.key("esc" if cancel else "ret")
+    assert vm.wait_for_serial("exit file_dialog.elf:", 5, start), vm.serial()[start:]
+    assert f"ring 3 exit status {int(cancel)}\n" in vm.serial()[start:]
+
+
 def files_and_music(iso, mem):
     vm = Ciel(iso, mem=mem, verbose=False)
     try:
@@ -338,7 +354,7 @@ def files_and_music(iso, mem):
         vm.run_program("documents", status=71, args="files")
         vm.line("play")
         assert vm.wait_for_serial("opened stereo PCM")
-        vm.key("ctrl", "o")
+        portal(vm, "Open files")
         vm.key("ctrl", "l")
         vm.line("/tests")
         # The fixtures also contain a lib directory; mark only audio rows.
@@ -347,7 +363,7 @@ def files_and_music(iso, mem):
         vm.key("down")
         vm.key("spc")
         start = len(vm.serial())
-        vm.key("ret")
+        finish_portal(vm)
         for codec in ("flac", "mp3"):
             assert vm.wait_for_serial(f"libciel{codec}.so.1", start=start, timeout=5), vm.serial()[start:]
         assert vm.wait_for_serial("opened stereo PCM", start=start)
@@ -463,8 +479,8 @@ def external_edit(vm):
     vm.key("x")
     write_from_terminal("external")
     vm.key("ctrl", "s")
-    vm.key("ctrl", "shift", "s")
-    vm.key("ret")  # Confirm the suggested unused copy in Documents.
+    portal(vm, "Save as")
+    finish_portal(vm)  # Confirm the suggested unused copy in Documents.
     time.sleep(.5)
     for _ in range(2):
         shortcut("alt", "f4", marker="closed window")
@@ -479,22 +495,24 @@ def editor_dialogs(vm):
     start = len(vm.serial())
     vm.line("edit")
     assert vm.wait_for_serial("'Text Editor'", start=start), vm.serial()[start:]
-    vm.key("ctrl", "o")
+    portal(vm, "Open file")
     vm.key("ctrl", "l")
     vm.line("/tmp")
-    vm.key("ret")
+    finish_portal(vm)
     vm.key("x")
+    portal(vm, "Open file")
+    finish_portal(vm, cancel=True)
     vm.key("alt", "f4")
     vm.key("esc")  # Keep the modified buffer.
-    vm.key("ctrl", "o")
-    vm.key("ret")
+    portal(vm, "Open file")
+    finish_portal(vm)
     vm.key("esc")  # Don't discard the edit by reopening the same file.
-    vm.key("ctrl", "shift", "s")
-    vm.line("result.md")
+    portal(vm, "Save as")
+    finish_portal(vm, "result.md")
     vm.key("y")
     vm.key("ctrl", "s")
-    vm.key("ctrl", "shift", "s")
-    vm.line("original.txt")
+    portal(vm, "Save as")
+    finish_portal(vm, "original.txt")
     # Change the destination *after* the editor has opened its confirmation.
     start = len(vm.serial())
     vm.key("ctrl", "alt", "t")
@@ -506,11 +524,11 @@ def editor_dialogs(vm):
     vm.key("ctrl", "r")
     vm.key("z")
     vm.key("ctrl", "s")  # Failed replacement must not redirect subsequent saves.
-    vm.key("ctrl", "shift", "s")
-    vm.line("replaced.txt")
+    portal(vm, "Save as")
+    finish_portal(vm, "replaced.txt")
     vm.key("w")
-    vm.key("ctrl", "shift", "s")
-    vm.line("result.md")
+    portal(vm, "Save as")
+    finish_portal(vm, "result.md")
     vm.key("ctrl", "r")
     start = len(vm.serial())
     vm.key("alt", "f4")
@@ -534,17 +552,17 @@ def browse_image(vm):
     vm.line("BMP")
     vm.key("ret")
     assert vm.wait_for_serial("'Image Viewer'", start=start), vm.serial()[start:]
-    vm.key("ctrl", "o")
+    portal(vm, "Open file")
     vm.key("ctrl", "l")
     vm.line("/apps/media_player.app/assets")
     start = len(vm.serial())
-    vm.key("ret")
+    finish_portal(vm)
     assert vm.wait_for_serial("libcielstb.so.1 read-only pages", 5, start), vm.serial()[start:]
-    vm.key("ctrl", "o")
+    portal(vm, "Open file")
     vm.key("ctrl", "l")
     vm.line("/tmp")
     start = len(vm.serial())
-    vm.key("ret")
+    finish_portal(vm)
     assert vm.wait_for_serial("libcielbmp.so.1 read-only pages", 5, start), vm.serial()[start:]
     start = len(vm.serial())
     vm.key("f5")  # A failed switch must retain the JPEG path.

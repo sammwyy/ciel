@@ -44,7 +44,7 @@ include tests/userspace/probes.mk
 # Source directories determine physical names, never application identities.
 MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,$(wildcard apps/*/manifest))
 APP_ELFS := $(patsubst %/manifest,%/main.elf,$(MANIFESTS))
-COREUTILS := corebox netutils shell
+COREUTILS := corebox netutils shell file_dialog
 EXAMPLES := hello pcm_demo
 UTIL_ELFS := $(addprefix $(STAGE)/system/bin/,$(addsuffix .elf,$(COREUTILS)))
 EXAMPLE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(EXAMPLES)))
@@ -72,6 +72,7 @@ $(UTIL_ELFS) $(APP_ELFS): private USER_LDFLAGS += --gc-sections
 $(STAGE)/system/bin/corebox.elf: $(patsubst %.c,$(USER_OBJ)/%.o,$(wildcard system/coreutils/*.c)) \
                                   $(USER_OBJ)/system/shell/regex.o
 $(STAGE)/system/bin/netutils.elf: $(USER_OBJ)/system/netutils/main.o $(USER_OBJ)/system/netutils/http.o
+$(STAGE)/system/bin/file_dialog.elf: $(USER_OBJ)/system/file_dialog.o $(UI_LIBS)
 $(STAGE)/system/bin/shell.elf: $(addprefix $(USER_OBJ)/system/shell/,shell.o parse.o commands.o stream.o)
 $(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
 $(PROBE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/tests/userspace/%.o

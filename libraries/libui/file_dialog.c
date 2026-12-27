@@ -6,7 +6,7 @@ enum { LIST, PATH_FIELD, NAME_FIELD, STEP = 22, TOP = 64 };
 typedef struct {
     ciel_dialog_t dialog;
     ciel_box_t location, name, up, home, disks, prev, next;
-    int rows;
+    int rows, top;
 } layout_t;
 
 static bool inside(ciel_box_t b, int x, int y)
@@ -21,19 +21,22 @@ static bool fits(const ciel_file_dialog_t *d, unsigned width, unsigned height)
 
 static layout_t layout(const ciel_file_dialog_t *d, int width, int height)
 {
-    /* The menubar is painted after custom canvas content. */
-    height -= CIEL_MENU_HEIGHT;
-    int w = width > 540 ? 520 : width - 12;
-    int h = height > 420 ? 400 : height - 12;
-    int x = (width - w) / 2, y = CIEL_MENU_HEIGHT + (height - h) / 2;
+    int bar = d->standalone ? 0 : CIEL_MENU_HEIGHT;
+    height -= bar;
+    int w = d->standalone ? width : width > 540 ? 520 : width - 12;
+    int h = d->standalone ? height : height > 420 ? 400 : height - 12;
+    int x = (width - w) / 2, y = bar + (height - h) / 2;
+    int top = d->standalone ? TOP - 24 : TOP;
+    int tools = y + top - 33;
     bool save = d->mode == CIEL_FILE_SAVE, folder = d->mode == CIEL_FILE_FOLDER;
-    int rows = (h - TOP - 76 - (save ? 30 : 0)) / STEP;
+    int rows = (h - top - 76 - (save ? 30 : 0)) / STEP;
     return (layout_t){
-        .dialog = {{x, y, w, h}, save ? "Save as" : folder ? "Select folder" :
+        .top = top,
+        .dialog = {{x, y, w, h}, d->standalone ? NULL : save ? "Save as" : folder ? "Select folder" :
                    d->mode == CIEL_FILE_MULTI ? "Open files" : "Open file",
                    save ? "Save" : folder ? "Use folder" : "Open", "Cancel"},
-        .up = {x + 10, y + 31, 32, 26}, .home = {x + 45, y + 31, 32, 26},
-        .disks = {x + 80, y + 31, 32, 26}, .location = {x + 119, y + 31, w - 129, 26},
+        .up = {x + 10, tools, 32, 26}, .home = {x + 45, tools, 32, 26},
+        .disks = {x + 80, tools, 32, 26}, .location = {x + 119, tools, w - 129, 26},
         .name = {x + 66, y + h - 101, w - 76, 25},
         .prev = {x + w - 79, y + h - 70, 33, 23},
         .next = {x + w - 43, y + h - 70, 33, 23}, .rows = rows > 0 ? rows : 1
@@ -192,14 +195,14 @@ static void tool(ciel_canvas_t *c, ciel_box_t b, const char *icon)
 static ciel_scrollbar_t scrollbar(const ciel_file_dialog_t *d, layout_t l)
 {
     ciel_box_t b = l.dialog.box;
-    return (ciel_scrollbar_t){b.x + b.width - 26, b.y + TOP, 16, l.rows * STEP,
+    return (ciel_scrollbar_t){b.x + b.width - 26, b.y + l.top, 16, l.rows * STEP,
                               d->first, l.rows, d->count};
 }
 
 void ciel_file_paint(ciel_file_dialog_t *d, ciel_canvas_t *c)
 {
     if (!fits(d, c->surface_width, c->surface_height)) {
-        ciel_canvas_fill(c, 0, CIEL_MENU_HEIGHT, c->surface_width, c->surface_height,
+        ciel_canvas_fill(c, 0, d->standalone ? 0 : CIEL_MENU_HEIGHT, c->surface_width, c->surface_height,
                          c->theme->panel);
         ciel_canvas_text(c, 8, CIEL_MENU_HEIGHT + 12, c->surface_width - 16,
                          "Enlarge to browse", c->theme->foreground);
@@ -215,7 +218,7 @@ void ciel_file_paint(ciel_file_dialog_t *d, ciel_canvas_t *c)
     tool(c, l.home, "home");
     tool(c, l.disks, "drive");
     ciel_canvas_input(c, l.location, d->location, &d->path_edit, d->focus == PATH_FIELD);
-    int x = b.x + 10, y = b.y + TOP, w = b.width - 20;
+    int x = b.x + 10, y = b.y + l.top, w = b.width - 20;
     if (d->row < d->first)
         d->first = d->row;
     if (d->row >= d->first + l.rows)
@@ -408,7 +411,7 @@ int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui
         d->row = 0;
     else if (key && e->code == CIEL_KEY_END && d->count)
         d->row = d->count - 1;
-    else if (click && inside((ciel_box_t){b.x + 10, b.y + TOP, b.width - 20, STEP * l.rows},
+    else if (click && inside((ciel_box_t){b.x + 10, b.y + l.top, b.width - 20, STEP * l.rows},
                               e->x, e->y)) {
         if (d->count > (unsigned)l.rows && e->x >= b.x + b.width - 26) {
             int first = ciel_scrollbar_position(scrollbar(d, l), e->y);
@@ -420,7 +423,7 @@ int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui
             d->clicked = UINT32_MAX;
             return CIEL_DIALOG_WAIT;
         }
-        unsigned i = d->first + (e->y - b.y - TOP) / STEP;
+        unsigned i = d->first + (e->y - b.y - l.top) / STEP;
         if (i < d->count) {
             d->row = i;
             ciel_dirent_t *item = d->entries + i;

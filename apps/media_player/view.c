@@ -118,7 +118,7 @@ static void table(ciel_canvas_t *c, int w, int bottom)
     ciel_canvas_fill(c, side, BAR, w - side, bottom - BAR, WHITE);
     if (c->ty < LIST_Y) {
         ciel_canvas_gradient(c, side, BAR, w - side, 36, 0xeaf0f9, PALE);
-        ciel_canvas_button(c, side + 10, BAR + 6, 62, 24, "+ Add", player.mode == PICK);
+        ciel_canvas_button(c, side + 10, BAR + 6, 62, 24, "+ Add", player.picker.pid != 0);
         ciel_canvas_button(c, side + 82, BAR + 6, 84, 24, "- Remove", false);
         ciel_box_t box = search_box(w);
         bool edit = player.mode == FIND;
@@ -315,8 +315,6 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         table(c, w, h - FOOT);
     if (player.mini || c->ty + c->height > h - FOOT)
         controls(c, w, h);
-    if (player.mode == PICK)
-        ciel_file_paint(&player.picker, c);
     if (player.mode != SHORTCUTS)
         return;
     int width = w > 440 ? 406 : w - 20, height = 178;

@@ -9,7 +9,7 @@ enum { ALL, ARTISTS, ALBUMS, GENRES, QUEUE, FAVORITES, FOLDERS };
 enum { TITLE, ARTIST, ALBUM, TIME, GENRE };
 enum { PREVIOUS = 1, PLAY, STOP, NEXT, SHUFFLE, REPEAT, EQ, MUTE, SWITCH,
        ADD, REMOVE, SEARCH, FAVORITE, ENQUEUE, LIBRARY, DIRECTORY, HELP, QUIT, RESTART };
-enum { BROWSE, FIND, PICK, SHORTCUTS };
+enum { BROWSE, FIND, SHORTCUTS };
 
 typedef struct {
     char name[CIEL_NAME_MAX], title[CIEL_NAME_MAX], artist[40], album[40], genre[24];
@@ -27,7 +27,7 @@ typedef struct {
     int mode;
     char query[CIEL_NAME_MAX];
     ciel_input_edit_t search;
-    ciel_file_dialog_t picker;
+    ciel_file_portal_t picker;
     unsigned rate, played_frames, total_frames;
     ciel_audio_settings_t volume;
     const char *error, *notice;

@@ -13,7 +13,7 @@ static int source = -1;
 static int watch = -1;
 static bool readonly, stale;
 static uint64_t offset, file_size;
-static ciel_file_dialog_t picker;
+static ciel_file_portal_t picker;
 static char target[CIEL_PATH_MAX];
 static int replacement = -1;
 enum { EDITING, PICKING, DISCARD, OVERWRITE };
@@ -315,9 +315,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
 {
     (void)context;
     paint_document(view, canvas);
-    if (mode == PICKING)
-        ciel_file_paint(&picker, canvas);
-    else if (mode == DISCARD || mode == OVERWRITE) {
+    if (mode == DISCARD || mode == OVERWRITE) {
         ciel_dialog_t d = confirmation();
         ciel_box_t b = d.box;
         ciel_canvas_dialog(canvas, d);
@@ -404,8 +402,8 @@ static void pick_file(bool save)
             return;
         initial = target;
     }
-    if (ciel_file_beside(&picker, save ? CIEL_FILE_SAVE : CIEL_FILE_OPEN,
-                         initial, CIEL_PATH_DOCUMENTS, NULL))
+    if (ciel_portal_beside(&picker, save ? CIEL_FILE_SAVE : CIEL_FILE_OPEN,
+                           initial, CIEL_PATH_DOCUMENTS, NULL))
         ciel_strlcpy(message, "Cannot browse folders", sizeof(message));
     else
         mode = PICKING;
@@ -414,13 +412,17 @@ static void pick_file(bool save)
 static void modal_event(const ciel_gui_event_t *e)
 {
     if (mode == PICKING) {
-        int choice = ciel_file_event(&picker, &ui, e);
+        int choice = ciel_portal_poll(&picker);
         if (choice == CIEL_DIALOG_WAIT)
             return;
         mode = EDITING;
-        if (choice == CIEL_DIALOG_CANCEL ||
-            ciel_file_result(&picker, 0, target, sizeof(target)))
+        ui.dirty = true;
+        if (choice == CIEL_DIALOG_CANCEL)
             return;
+        if (choice < 0 || ciel_portal_result(&picker, 0, target, sizeof(target))) {
+            ciel_strlcpy(message, "File dialog failed", sizeof(message));
+            return;
+        }
         if (picker.mode == CIEL_FILE_OPEN)
             request(OPEN);
         else if (!strcmp(target, path))
@@ -653,7 +655,10 @@ int main(int argc, char **argv)
             break;
         if (event.type == CIEL_GUI_CLOSE_REQUEST) {
             ui.popup.count = 0;
-            if (mode == EDITING)
+            if (mode == PICKING) {
+                ciel_portal_cancel(&picker);
+                mode = EDITING;
+            } else if (mode == EDITING)
                 action(&ui, CLOSE, NULL);
             else {
                 ciel_gui_event_t cancel = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_ESCAPE};

@@ -148,15 +148,14 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
     case ADD: {
         char dir[CIEL_PATH_MAX];
         const char *filter = "mp3,flac,ogg,wav";
-        if (player.picker.directory[0])
-            ciel_strlcpy(dir, player.picker.directory, sizeof(dir));
+        if (player.picker.pid)
+            break;
+        if (player.picker.selection.directory[0])
+            ciel_strlcpy(dir, player.picker.selection.directory, sizeof(dir));
         else if (ciel_path(CIEL_PATH_MUSIC, NULL, dir, sizeof(dir)))
-            dir[0] = 0;
-        if (!ciel_file_begin(&player.picker, CIEL_FILE_MULTI, dir, filter, NULL) ||
-            !ciel_file_begin(&player.picker, CIEL_FILE_MULTI, "/", filter, NULL))
-            player.mode = PICK;
-        else
-            player.notice = "Cannot browse folders";
+            ciel_strlcpy(dir, "/", sizeof(dir));
+        if (ciel_portal_open(&player.picker, CIEL_FILE_MULTI, dir, filter, NULL))
+            player.notice = "Cannot open file dialog";
         break;
     }
     case SEARCH:
@@ -180,19 +179,20 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
     reveal();
 }
 
-static void pick(const ciel_gui_event_t *e)
+static void pick(void)
 {
-    int result = ciel_file_event(&player.picker, &ui, e);
+    int result = ciel_portal_poll(&player.picker);
     if (result == CIEL_DIALOG_WAIT)
         return;
-    player.mode = BROWSE;
     ui.dirty = true;
+    if (result < 0)
+        player.notice = "File dialog failed";
     if (result != CIEL_DIALOG_ACCEPT)
         return;
     int first = -1;
-    for (unsigned n = 0; n < player.picker.picked; n++) {
+    for (unsigned n = 0; n < player.picker.selection.picked; n++) {
         char path[CIEL_PATH_MAX];
-        int i = ciel_file_result(&player.picker, n, path, sizeof(path)) ? -1 : add_path(path, false);
+        int i = ciel_portal_result(&player.picker, n, path, sizeof(path)) ? -1 : add_path(path, false);
         if (i < 0)
             player.notice = "Some files could not be added";
         else if (first < 0)
@@ -236,7 +236,7 @@ static void key(const ciel_gui_event_t *e)
             ui.dirty = true;
         } else
             running = false;
-    } else if (ch == 'o' && (e->mods & CIEL_MOD_CTRL) && !player.mini)
+    } else if (ch == 'o' && (e->mods & CIEL_MOD_CTRL))
         action(&ui, ADD, NULL);
     else if (ch == 'o' || ch == 'm')
         action(&ui, SWITCH, NULL);
@@ -441,6 +441,8 @@ int main(int argc, char **argv)
         }
         if (ciel_gui_event(ui.handle, &e) != 1 || e.type == CIEL_GUI_CLOSE)
             break;
+        if (player.picker.pid)
+            pick();
         if (e.type == CIEL_GUI_TIMER) {
             bool done = player.finished;
             const char *error = player.error;
@@ -476,8 +478,6 @@ int main(int argc, char **argv)
                 if (size.width != ui.width || size.height != ui.height)
                     ui.dirty = true;
             }
-        } else if (player.mode == PICK) {
-            pick(&e);
         } else if (!player.mini && ui.menu.open < 0 &&
                    (player.mode == BROWSE || player.mode == FIND) &&
                    ciel_input_popup(&ui, &e, search_box(ui.width), &player.search,

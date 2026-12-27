@@ -170,9 +170,11 @@ void ciel_canvas_dialog(ciel_canvas_t *c, ciel_dialog_t d)
     const ciel_gui_theme_t *t = c->theme;
     ciel_canvas_fill(c, x + 3, y + 3, w, h, t->border);
     ciel_canvas_fill(c, x, y, w, h, t->panel);
-    ciel_canvas_frame(c, x, y, w, h, t->accent);
-    ciel_canvas_gradient(c, x + 1, y + 1, w - 2, 23, t->accent_light, t->accent);
-    ciel_canvas_text(c, x + 12, y + 5, w - 28, d.title, 0xffffff);
+    if (d.title) {
+        ciel_canvas_frame(c, x, y, w, h, t->accent);
+        ciel_canvas_gradient(c, x + 1, y + 1, w - 2, 23, t->accent_light, t->accent);
+        ciel_canvas_text(c, x + 12, y + 5, w - 28, d.title, 0xffffff);
+    }
     for (int i = 0; i < 2; i++) {
         const char *label = i ? d.accept : d.cancel;
         ciel_box_t button = dialog_button(b, i);

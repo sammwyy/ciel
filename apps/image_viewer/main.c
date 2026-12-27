@@ -7,9 +7,9 @@ static ciel_widget_view_t ui;
 static uint32_t pixels[CIEL_GUI_IMAGE_WIDTH * CIEL_GUI_IMAGE_HEIGHT];
 static unsigned image_width, image_height;
 static const char *error;
-static ciel_file_dialog_t picker;
+static ciel_file_portal_t picker;
 static char path[CIEL_PATH_MAX];
-static bool picking, sample;
+static bool sample;
 enum { OPEN = 1, RELOAD };
 static const ciel_tool_t tools[] = {{"Open", "folder"}, {"Reload", "refresh"}};
 static ciel_draw_command_t commands[2];
@@ -66,9 +66,8 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
     if (id == RELOAD)
         load_image(path);
     else if (id == OPEN) {
-        picking = !ciel_file_beside(&picker, CIEL_FILE_OPEN, sample ? NULL : path,
-                                    CIEL_PATH_PICTURES, "bmp,png,jpg,jpeg,webp");
-        if (!picking)
+        if (ciel_portal_beside(&picker, CIEL_FILE_OPEN, sample ? NULL : path,
+                               CIEL_PATH_PICTURES, "bmp,png,jpg,jpeg,webp"))
             error = "Cannot browse folders";
     }
     view->dirty = true;
@@ -130,8 +129,6 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
         if (w >= 248)
             ciel_canvas_text(canvas, w - 120, h - 21, 108, "Fit to window", 0xb1bfd4u);
     }
-    if (picking)
-        ciel_file_paint(&picker, canvas);
 }
 
 int main(int argc, char **argv)
@@ -154,14 +151,16 @@ int main(int argc, char **argv)
     ui.on_action = action;
     ciel_gui_event_t event;
     while (ciel_widget_pump(&ui, &event) == 1 && event.type != CIEL_GUI_CLOSE) {
-        if (picking) {
-            int choice = ciel_file_event(&picker, &ui, &event);
-            picking = choice == CIEL_DIALOG_WAIT;
+        if (picker.pid) {
+            int choice = ciel_portal_poll(&picker);
+            if (event.type == CIEL_GUI_RESIZE || choice != CIEL_DIALOG_WAIT)
+                ui.dirty = true;
             if (choice == CIEL_DIALOG_ACCEPT) {
                 char name[CIEL_PATH_MAX];
-                if (!ciel_file_result(&picker, 0, name, sizeof(name)))
+                if (!ciel_portal_result(&picker, 0, name, sizeof(name)))
                     load_image(name);
-            }
+            } else if (choice < 0)
+                error = "File dialog failed";
             continue;
         }
         if (ciel_widget_event(&ui, &event))

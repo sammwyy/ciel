@@ -28,7 +28,8 @@ def main():
         assert {f"apps/{app}.app/{file}" for app in expected
                 for file in ("manifest", "main.elf")} <= names
         assert {n for n in names if n.startswith("system/bin/")} == {
-            "system/bin/corebox.elf", "system/bin/netutils.elf", "system/bin/shell.elf"}
+            "system/bin/corebox.elf", "system/bin/netutils.elf", "system/bin/shell.elf",
+            "system/bin/file_dialog.elf"}
         assert {"system/lib/libimage.so.1", "system/lib/libaudio.so.1",
                 "system/lib/libcielbmp.so.1", "system/lib/libcielwav.so.1",
                 "system/registry/libraries.idx"} <= names
