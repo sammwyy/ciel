@@ -401,13 +401,21 @@ int main(int argc, char **argv)
     reveal();
     ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET, (unsigned)&player.volume);
     update_menus();
-    if (ciel_gui_timer(ui.handle, 40) < 0 || ciel_widget_flush(&ui) < 0)
+    if (ciel_widget_flush(&ui) < 0)
         running = false;
     unsigned shown_frames = player.played_frames;
     ciel_gui_event_t e;
-    unsigned ticks = 0;
-    while (running && ciel_gui_event(ui.handle, &e) == 1) {
-        if (e.type == CIEL_GUI_CLOSE)
+    unsigned ticks = 0, interval = 0;
+    while (running) {
+        /* Idle players only need to notice external volume changes. */
+        unsigned next = player.paused || player.finished || player.error ? 1000 : 40;
+        if (next != interval) {
+            if (ciel_gui_timer(ui.handle, next) < 0)
+                break;
+            interval = next;
+            ticks = 0;
+        }
+        if (ciel_gui_event(ui.handle, &e) != 1 || e.type == CIEL_GUI_CLOSE)
             break;
         if (e.type == CIEL_GUI_TIMER) {
             bool done = player.finished;
@@ -427,7 +435,7 @@ int main(int argc, char **argv)
                             ciel_widget_invalidate(&ui, side_width(ui.width) + 7, LIST_Y + i * ROW + 2, 16, 16);
                 }
             }
-            if (++ticks % 5 == 0) {
+            if (interval == 1000 || ++ticks % 5 == 0) {
                 ciel_audio_settings_t volume = player.volume;
                 ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET, (unsigned)&player.volume);
                 if (memcmp(&volume, &player.volume, sizeof(volume)))

@@ -55,6 +55,8 @@ static void action(ciel_widget_view_t *v, unsigned id, void *context)
     case REFRESH: sample(); break;
     case SHOW_HELP: tm.modal = HELP; break;
     case PAUSE:
+        if (ciel_gui_timer(ui.handle, tm.paused ? 1000 : 0))
+            break;
         tm.paused = !tm.paused;
         if (!tm.paused)
             sample();
