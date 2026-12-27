@@ -22,7 +22,11 @@ enum { MODE_BROWSE, MODE_NEW_DIR, MODE_NEW_FILE, MODE_RENAME,
 static ciel_widget_view_t ui;
 static char cwd[PATH_CAP], home[PATH_CAP], volumes[PATH_CAP];
 static bool show_hidden;
-static ciel_dirent_t entries[MAX_ENTRIES];
+static ciel_dirent_t first_page[MAX_ENTRIES], pending;
+static ciel_dirent_t *entries = first_page, *cached;
+static int directory = -1, generation, cached_page = -1;
+static unsigned cached_count;
+static bool cached_more;
 static char preview_lines[MAX_PREVIEW_LINES][64];
 static unsigned count, selected, scroll, preview_count;
 static unsigned page;
@@ -139,16 +143,25 @@ static void navigate(const char *path, bool remember)
     refresh();
 }
 
-static void refresh(void)
+static void close_directory(void)
+{
+    if (directory >= 0)
+        ciel_close(directory);
+    directory = -1;
+}
+
+static void read_page(unsigned skip, bool resume)
 {
     last_click = MAX_ENTRIES;
     count = 0;
     more = false;
-    int fd = ciel_opendir(cwd);
-    unsigned skip = page * MAX_ENTRIES;
-    while (fd >= 0) {
+    if (resume)
+        entries[count++] = pending;
+    int result = directory;
+    while (directory >= 0) {
         ciel_dirent_t entry;
-        if (ciel_readdir(fd, &entry) != 1)
+        result = ciel_readdir(directory, &entry);
+        if (result != 1)
             break;
         if (!show_hidden && entry.name[0] == '.')
             continue;
@@ -157,17 +170,35 @@ static void refresh(void)
             continue;
         }
         if (count == MAX_ENTRIES) {
+            pending = entry;
             more = true;
             break;
         }
         entries[count++] = entry;
     }
-    if (fd >= 0)
-        ciel_close(fd);
+    if (!more)
+        close_directory();
+    if (result < 0)
+        set_notice(ciel_strerror(result));
     if (selected >= count)
         selected = count ? count - 1 : 0;
+    ui.dirty = true;
+}
+
+static void refresh(void)
+{
+    close_directory();
+    cached_page = -1;
+    generation = ciel_fs_action(CIEL_FS_GENERATION, NULL, NULL);
+    directory = ciel_opendir(cwd);
+    read_page(page * MAX_ENTRIES, false);
+    if (!count && page) {
+        page = scroll = selected = 0;
+        directory = ciel_opendir(cwd);
+        read_page(0, false);
+    }
     home_count = 0;
-    fd = ciel_opendir(home);
+    int fd = ciel_opendir(home);
     while (fd >= 0 && home_count < 8) {
         ciel_dirent_t entry;
         if (ciel_readdir(fd, &entry) != 1)
@@ -187,6 +218,51 @@ static void refresh(void)
     if (fd >= 0)
         ciel_close(fd);
     ui.dirty = true;
+}
+
+static void turn_page(bool forward)
+{
+    unsigned target = forward ? page + 1 : page - 1;
+    selected = forward ? 0 : MAX_ENTRIES - 1;
+    scroll = 0;
+    last_click = MAX_ENTRIES;
+    if (generation != ciel_fs_action(CIEL_FS_GENERATION, NULL, NULL)) {
+        page = 0;
+        selected = 0;
+        refresh();
+        set_notice("Directory changed. Listing restarted.");
+        return;
+    }
+    if ((int)target == cached_page) {
+        unsigned old_count = count;
+        bool old_more = more;
+        count = cached_count;
+        more = cached_more;
+        cached_count = old_count;
+        cached_more = old_more;
+        cached_page = page;
+        ciel_dirent_t *old = entries;
+        entries = cached;
+        cached = old;
+        ui.dirty = true;
+    } else if (forward && directory >= 0) {
+        if (!cached)
+            cached = ciel_resize_arena(sizeof(first_page));
+        if (cached) {
+            ciel_dirent_t *old = entries;
+            entries = cached;
+            cached = old;
+            cached_page = page;
+            cached_count = count;
+            cached_more = more;
+        }
+        read_page(0, true);
+    } else {
+        page = target;
+        refresh();
+        return;
+    }
+    page = target;
 }
 
 static void render_preview(void)
@@ -324,9 +400,15 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     if (path_w > 60)
         ciel_canvas_icon(canvas, "folder", 84 + path_w - 19, TOOLBAR_H + 4, 16);
     char summary[28];
-    ciel_u32(summary, preview ? preview_count : count);
-    ciel_strlcpy(summary + strlen(summary), " entries",
-                  sizeof(summary) - strlen(summary));
+    if (!preview && (page || more)) {
+        ciel_strlcpy(summary, "Page ", sizeof(summary));
+        ciel_u32(summary + 5, page + 1);
+        if (more)
+            ciel_strlcpy(summary + strlen(summary), " +", sizeof(summary) - strlen(summary));
+    } else {
+        ciel_u32(summary, preview ? preview_count : count);
+        ciel_strlcpy(summary + strlen(summary), " entries", sizeof(summary) - strlen(summary));
+    }
     ciel_canvas_text(canvas, 96 + path_w, TOOLBAR_H + 4,
                       w - path_w - 100, summary, theme->muted);
 
@@ -498,8 +580,9 @@ static void finish_prompt(void)
     if (action == MODE_DELETE) {
         if (selected < count) {
             join_path(entries[selected].name, path);
-            if (ciel_unlink(path) < 0)
-                set_notice("Cannot delete (directory may not be empty)");
+            int r = ciel_unlink(path);
+            if (r < 0)
+                set_notice(ciel_strerror(r));
             else {
                 refresh();
                 set_notice("Deleted");
@@ -525,16 +608,9 @@ static void finish_prompt(void)
     int result = -1;
     if (action == MODE_NEW_DIR)
         result = ciel_mkdir(path);
-    else if (action == MODE_NEW_FILE) {
-        ciel_dirent_t existing;
-        if (ciel_stat(path, &existing) != 1) {
-            int fd = ciel_open_flags(path, CIEL_O_CREAT | CIEL_O_WRONLY);
-            if (fd >= 0) {
-                ciel_close(fd);
-                result = 0;
-            }
-        }
-    } else if (action == MODE_RENAME && selected < count) {
+    else if (action == MODE_NEW_FILE)
+        result = ciel_replace_file(path, -1, NULL, 0);
+    else if (action == MODE_RENAME && selected < count) {
         char source[PATH_CAP];
         join_path(entries[selected].name, source);
         result = strcmp(path, source) == 0 ? 0 :
@@ -544,7 +620,7 @@ static void finish_prompt(void)
         refresh();
         set_notice("Done");
     } else {
-        set_notice("Operation failed (name may already exist)");
+        set_notice(ciel_strerror(result));
     }
 }
 
@@ -600,7 +676,7 @@ static void paste(void)
     int result = kind == CIEL_CLIPBOARD_FILE_COPY ?
                  ciel_copy(source, target) : ciel_rename(source, target);
     if (result < 0)
-        set_notice("Paste failed (already exists or exceeds memory limit)");
+        set_notice(ciel_strerror(result));
     else {
         refresh();
         set_notice(kind == CIEL_CLIPBOARD_FILE_MOVE ? "Moved" : "Copied");
@@ -773,9 +849,17 @@ int main(int argc, char **argv)
             int max = (int)(preview ? preview_count : count) -
                       (int)visible_rows();
             int next = (int)scroll + step;
-            if (next < 0) next = 0;
-            if (next > max) next = max > 0 ? max : 0;
-            scroll = (unsigned)next;
+            if (!preview && step > 0 && more && (int)scroll >= max)
+                turn_page(true);
+            else if (!preview && step < 0 && page && !scroll)
+                turn_page(false);
+            else {
+                if (next < 0) next = 0;
+                if (next > max) next = max > 0 ? max : 0;
+                scroll = (unsigned)next;
+                if (!preview && (selected < scroll || selected >= scroll + visible_rows()))
+                    selected = scroll;
+            }
             ui.dirty = true;
         }
         if (event.type == CIEL_GUI_MOUSE && mode == MODE_BROWSE &&
@@ -910,6 +994,7 @@ int main(int argc, char **argv)
                     choose_document(form);
                 } else if (event.ch == 'h' || event.ch == 'H') {
                     show_hidden = !show_hidden;
+                    page = selected = scroll = 0;
                     refresh();
                 } else if (event.ch == 'c' || event.ch == 'C')
                     on_action(&ui, ACTION_COPY, NULL);
@@ -945,14 +1030,10 @@ int main(int argc, char **argv)
             } else {
                 if (!preview && more && selected + 1 == count &&
                     (event.code == CIEL_KEY_DOWN || event.code == CIEL_KEY_PAGEDOWN)) {
-                    page++;
-                    selected = scroll = 0;
-                    refresh();
+                    turn_page(true);
                 } else if (!preview && page && !selected &&
                            (event.code == CIEL_KEY_UP || event.code == CIEL_KEY_PAGEUP)) {
-                    page--;
-                    selected = MAX_ENTRIES - 1;
-                    refresh();
+                    turn_page(false);
                 } else if (!preview && event.code == CIEL_KEY_UP && selected)
                     selected--;
                 else if (!preview && event.code == CIEL_KEY_DOWN &&
@@ -981,6 +1062,7 @@ int main(int argc, char **argv)
         if (ciel_widget_flush(&ui) < 0)
             break;
     }
+    close_directory();
     ciel_widget_close(&ui);
     return 0;
 }

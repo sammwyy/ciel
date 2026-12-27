@@ -15,6 +15,8 @@ static int fs_action(unsigned op, uintptr_t arg, uintptr_t other)
 {
     char name[FS_PATH_MAX], path[FS_PATH_MAX], dest[FS_PATH_MAX];
     fs_node_t *node;
+    if (op == CIEL_FS_GENERATION)
+        return fs_generation() & INT32_MAX;
     if (!copy_string(arg, name, sizeof(name)) || !*name ||
         !process_location(CIEL_PATH_CWD, name, path))
         return -1;
