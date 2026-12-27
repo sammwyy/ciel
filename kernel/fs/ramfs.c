@@ -196,6 +196,21 @@ static int transfer(fs_node_t *file, fs_cursor_t *cursor, uint64_t offset,
     return len;
 }
 
+static fs_result_t swap_contents(fs_node_t *a, fs_node_t *b)
+{
+    if (a->read_at || b->read_at || a->read_stream || b->read_stream)
+        return FS_ERR_UNSUPPORTED;
+#define SWAP(field) do { __typeof__(a->field) tmp = a->field; a->field = b->field; b->field = tmp; } while (0)
+    SWAP(data);
+    SWAP(pages);
+    SWAP(capacity);
+    SWAP(size);
+    SWAP(data_borrowed);
+#undef SWAP
+    return FS_OK;
+}
+
 const filesystem_t ramfs_fs = {
     .name = "ramfs", .transfer = transfer, .truncate = resize,
+    .swap_contents = swap_contents,
 };

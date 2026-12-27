@@ -114,9 +114,15 @@ void sys_replace(regs_t *frame)
 {
     char name[FS_PATH_MAX], path[FS_PATH_MAX];
     if (!copy_string(frame->ebx, name, sizeof(name)) || !*name ||
-        !process_location(CIEL_PATH_CWD, name, path) ||
-        frame->esi > CIEL_ARENA_MAX ||
-        (frame->esi && !process_user_buffer(frame->edx, frame->esi, false))) {
+        !process_location(CIEL_PATH_CWD, name, path)) {
+        frame->eax = CIEL_ERR_INVALID;
+        return;
+    }
+    if (frame->eax == CIEL_SYS_PUBLISH) {
+        frame->eax = process_publish(path, frame->ecx, frame->edx);
+        return;
+    }
+    if (frame->esi > CIEL_ARENA_MAX || (frame->esi && !process_user_buffer(frame->edx, frame->esi, false))) {
         frame->eax = CIEL_ERR_INVALID;
         return;
     }

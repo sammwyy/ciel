@@ -20,7 +20,7 @@ int process_file_open(const char *path, uint32_t flags)
 {
     bool staged = flags & CIEL_O_STAGED;
     flags &= ~CIEL_O_STAGED;
-    if (staged && flags != CIEL_O_WRONLY)
+    if (staged && flags != CIEL_O_WRONLY && flags != CIEL_O_RDWR)
         return CIEL_ERR_INVALID;
     bool writable = (flags & 3u) != CIEL_O_RDONLY;
     if (!proc_current || path[0] != '/' ||
@@ -294,6 +294,26 @@ int process_replace(const char *path, int expected, const void *data, unsigned s
     if (expected != -1 && (!file || !file->node || file->directory))
         return CIEL_ERR_BAD_DESCRIPTOR;
     return fs_public_error(fs_replace(path, file, data, size));
+}
+
+int process_publish(const char *path, int expected, int staged)
+{
+    file_t *file = proc_descriptor(expected), *stage = proc_descriptor(staged);
+    if (!stage || stage->release != discard_stage || stage == file ||
+        (expected != -1 && (!file || !file->node || file->directory)))
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    if (stage->refs != 1 || stage->node->refs != 1 || stage->node->unlinked ||
+        stage->node->revision != stage->revision)
+        return CIEL_ERR_BUSY;
+    fs_result_t result = fs_publish(path, file, stage->node);
+    if (result)
+        return fs_public_error(result);
+    /* A rename retained the staged node. After a swap it now owns the
+     * previous contents, so the normal close path must discard it. */
+    if (!file)
+        stage->release = NULL;
+    process_file_close(staged);
+    return 0;
 }
 
 int process_file_close(int fd)

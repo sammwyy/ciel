@@ -52,6 +52,11 @@ int ciel_replace_file(const char *path, int expected, const void *data, unsigned
     return invoke4(CIEL_SYS_REPLACE, (unsigned)path, expected, (unsigned)data, size);
 }
 
+int ciel_publish_file(const char *path, int expected, int staged)
+{
+    return invoke(CIEL_SYS_PUBLISH, (unsigned)path, expected, staged);
+}
+
 int ciel_file_current(const char *path, int expected)
 {
     return invoke(CIEL_SYS_FILE_CURRENT, (unsigned)path, path_length(path), expected);

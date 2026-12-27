@@ -1,6 +1,29 @@
 #include <ciel/api.h>
 #include <ciel/string.h>
 
+static int publish(const char *path)
+{
+    char temp[CIEL_PATH_MAX];
+    if (ciel_strlcpy(temp, path, sizeof(temp)) >= sizeof(temp)-5)
+        return 1;
+    memcpy(temp + strlen(temp), ".tmp", 5);
+    int stage = ciel_open_flags(temp, CIEL_O_RDWR | CIEL_O_STAGED);
+    if (stage < 0 || ciel_write(stage, "first", 5) != 5 || ciel_publish_file(path, -1, stage))
+        return 1;
+    int dest = ciel_open(path), stale = ciel_open(path);
+    stage = ciel_open_flags(temp, CIEL_O_WRONLY | CIEL_O_STAGED);
+    int alias = ciel_dup(stage, -1);
+    if (dest < 0 || stale < 0 || stage < 0 || alias < 0 ||
+        ciel_publish_file(path, dest, stage) != CIEL_ERR_BUSY || ciel_close(alias) ||
+        ciel_write(stage, "saved", 5) != 5 || ciel_publish_file(path, dest, stage) ||
+        ciel_file_current(path, dest) != 1 || ciel_file_current(path, stale) != 0)
+        return 1;
+    stage = ciel_open_flags(temp, CIEL_O_WRONLY | CIEL_O_STAGED);
+    return stage < 0 || ciel_publish_file(path, stale, stage) != CIEL_ERR_BUSY ||
+           ciel_close(stage) || ciel_close(stale) || ciel_close(dest) ||
+           ciel_open(temp) != CIEL_ERR_NOT_FOUND;
+}
+
 static int check(const char *path, int init)
 {
     int fd = ciel_open_flags(path, init ? CIEL_O_RDWR | CIEL_O_CREAT : CIEL_O_RDONLY);
@@ -50,7 +73,8 @@ int main(int argc, char **argv)
         check(path, init) || check("/data/profile", init) || check("/config/profile", init))
         return 1;
     if (init) {
-        if (check("/tmp/volatile", 1) || check("/run/session", 1))
+        if (check("/tmp/volatile", 1) || check("/run/session", 1) ||
+            publish("/tmp/publish") || check("/tmp/publish", 0) || publish("/data/publish"))
             return 2;
         /* Unmapped trailing bytes must not consume the guest's RAM when
          * launching this executable, even after the catalog is rebuilt. */
@@ -62,7 +86,7 @@ int main(int argc, char **argv)
             return 7;
     } else if (ciel_open("/tmp/volatile") >= 0 || ciel_open("/run/session") >= 0)
         return 3;
-    if (ciel_command_resolve("alpha", path, sizeof(path)) ||
+    if (check("/data/publish", 0) || ciel_command_resolve("alpha", path, sizeof(path)) ||
         ciel_command_resolve("edit", path, sizeof(path)) ||
         ciel_open_flags("/apps/write", CIEL_O_CREAT | CIEL_O_WRONLY) >= 0)
         return 4;

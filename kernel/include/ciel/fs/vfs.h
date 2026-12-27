@@ -128,6 +128,7 @@ bool file_is_watch(const file_t *file);
 int file_watch_ready(file_t *file);
 int file_watch_read(file_t *file, void *buffer, size_t size);
 fs_result_t fs_replace(const char *path, file_t *expected, const void *data, size_t size);
+fs_result_t fs_publish(const char *path, file_t *expected, fs_node_t *stage);
 
 /* Millisecond clock used for modification times; supplied by the kernel
  * (arch timer) and by the host test harness. */

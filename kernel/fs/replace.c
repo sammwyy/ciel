@@ -3,9 +3,10 @@
 
 /* One BSP operation: no userspace window between validation and publication.
  * Never overwrite an unrelated file, including a pre-existing staging name. */
-fs_result_t fs_replace(const char *path, file_t *expected, const void *data, size_t size)
+static fs_result_t replace(const char *path, file_t *expected, const void *data, size_t size,
+                           fs_node_t *stage)
 {
-    fs_node_t *dir, *dest = NULL, *stage;
+    fs_node_t *dir, *dest = NULL;
     char name[FS_NAME_MAX];
     fs_result_t r = fs_resolve_parent(fs_root(), path, &dir, name, sizeof(name));
     if (r || (r = vfs_validate_name(name)))
@@ -27,7 +28,22 @@ fs_result_t fs_replace(const char *path, file_t *expected, const void *data, siz
     mount_t *m = dir->vnode.mount;
     if (dest && m && !m->fs->swap_contents)
         return FS_ERR_UNSUPPORTED;
-    if (!m && dest) {
+    if (stage) {
+        if (stage->parent != dir || stage->vnode.mount != m)
+            return FS_ERR_CROSSDEV;
+        if (stage->type != FS_FILE || fs_same_object(stage, dest) ||
+            stage->vnode.multiple_links || !fs_writable(stage))
+            return FS_ERR_INVAL;
+        if (m && (r = storage_sync(m)))
+            return r;
+        if (!dest)
+            return fs_rename(stage, name);
+        r = (m ? m->fs : &ramfs_fs)->swap_contents(dest, stage);
+        if (!r) {
+            vfs_modified(dest);
+            vfs_modified(stage);
+        }
+    } else if (!m && dest) {
         /* RAMFS reserves any growth before touching the original bytes. */
         r = fs_write(dest, data, size);
     } else {
@@ -66,4 +82,14 @@ fs_result_t fs_replace(const char *path, file_t *expected, const void *data, siz
         expected->cursor = (fs_cursor_t){0};
     }
     return r;
+}
+
+fs_result_t fs_replace(const char *path, file_t *expected, const void *data, size_t size)
+{
+    return replace(path, expected, data, size, NULL);
+}
+
+fs_result_t fs_publish(const char *path, file_t *expected, fs_node_t *stage)
+{
+    return stage ? replace(path, expected, NULL, 0, stage) : FS_ERR_INVAL;
 }

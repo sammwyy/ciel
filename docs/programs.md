@@ -567,6 +567,15 @@ save returns 0; a negative result must not be treated as a completed save.
 Replacement is supported on RAMFS and writable EXT2, not FAT. No filesystem
 guarantees recovery from a power failure during metadata changes.
 
+For larger outputs, create a private temporary file in the same directory
+using `CIEL_O_STAGED` with `CIEL_O_WRONLY` or `CIEL_O_RDWR`. Stream into
+it and call `ciel_publish_file(path, expected, staged)`. Use the same
+revision rules as `ciel_replace_file`. Success consumes `staged`; on error
+close it to discard the temporary file. Do not share the descriptor or
+open the temporary file elsewhere. A replacement swaps storage rather than
+copying the output into the application arena. Call `ciel_sync()` to
+flush the final directory changes before reporting durable completion.
+
 `ciel_file_current(path, expected)` returns 1 if the path still refers to
 the opened version, 0 if it changed or disappeared, or a negative error.
 For `expected == -1` it returns 1 if the path is absent. This check is

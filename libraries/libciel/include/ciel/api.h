@@ -14,6 +14,9 @@ const char *ciel_strerror(int error);
 void *ciel_resize_arena(unsigned bytes);
 /* expected = open descriptor for the loaded version, or -1 for create only. */
 int ciel_replace_file(const char *path, int expected, const void *data, unsigned size);
+/* Like replace_file, but consume a private CIEL_O_STAGED fd in the same
+ * directory on success. On failure the caller must still close the fd. */
+int ciel_publish_file(const char *path, int expected, int staged);
 /* 1 = same name and version (or still absent for -1), 0 = changed. */
 int ciel_file_current(const char *path, int expected);
 int ciel_open(const char *path);

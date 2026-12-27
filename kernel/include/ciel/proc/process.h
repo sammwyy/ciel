@@ -93,6 +93,7 @@ bool process_user_buffer(uintptr_t address, size_t length, bool writable);
 uintptr_t process_arena(unsigned bytes);
 const ciel_user_t *process_user(void);
 int process_replace(const char *path, int expected, const void *data, unsigned size);
+int process_publish(const char *path, int expected, int staged);
 int process_file_current(const char *path, int expected);
 int process_file_sync(int fd);
 int process_file_size(int fd, uint64_t *size);
