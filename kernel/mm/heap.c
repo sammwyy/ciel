@@ -164,6 +164,20 @@ static void kfree_locked(void *ptr)
             b->next->prev = p;
         stat_total += block_overhead;
         b->magic = 0;
+        b = p;
+    }
+    /* Only the bootstrap arena stays resident when empty. Large transient
+     * surfaces must not permanently remove frames from the page allocator. */
+    if (!b->prev && !b->next) {
+        for (arena_t **link = &arenas; (*link)->next; link = &(*link)->next) {
+            arena_t *a = *link;
+            if (a->first == b) {
+                *link = a->next;
+                stat_total -= b->size;
+                pmm_free_contig(a, a->pages);
+                break;
+            }
+        }
     }
 }
 
