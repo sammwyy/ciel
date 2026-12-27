@@ -3,6 +3,7 @@
 
 import argparse
 import re
+import subprocess
 
 from qemu_test import Ciel
 
@@ -128,7 +129,12 @@ def main():
 
     # Check the profile round trip, rejection of unlisted timings, and
     # Settings keeping a selection pending until Apply is activated.
-    for vga, mem in (("std", 8), ("virtio", 8), ("vmware", 256)):
+    adapters = [("std", 8), ("virtio", 8), ("vmware", 256)]
+    video = subprocess.run(["qemu-system-i386", "-vga", "help"], text=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if re.search(r"^qxl\s", video.stdout, re.M):
+        adapters.append(("qxl", 8))
+    for vga, mem in adapters:
         vm = Ciel(args.test_iso, mem=mem, vga=vga, verbose=False)
         try:
             vm.start()
@@ -138,6 +144,8 @@ def main():
             log = vm.run_program("displayprobe")
             assert "applied 640x480x32" in log, log
             assert ("applied 640x480x16" in log) == (vga != "vmware"), log
+            if vga == "qxl":
+                assert "on 1b36:0100" in vm.serial(), vm.serial()
             if vga == "virtio":
                 assert "[vgpu] 2D scanout 640x480" in log and "[vgpu] 2D scanout 800x600" in log, log
                 assert "scanout failed" not in vm.serial(), vm.serial()

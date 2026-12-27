@@ -44,7 +44,10 @@ static bool bochs_dispi_probe(uintptr_t *address)
     }
 
     bool virtio = dev.vendor_id == 0x1af4 && dev.device_id == 0x1050;
-    if (!virtio && !(dev.vendor_id == 0x1234 && dev.device_id == 0x1111) &&
+    /* Only primary QXL exposes the VGA aperture and VBE registers. Keep
+     * firmware geometry at boot and stay out of the SPICE command RAM. */
+    bool qxl = dev.vendor_id == 0x1b36 && dev.device_id == 0x0100;
+    if (!virtio && !qxl && !(dev.vendor_id == 0x1234 && dev.device_id == 0x1111) &&
         !(dev.vendor_id == 0x80ee && dev.device_id == 0xbeef))
         return false;
     uint16_t id = dispi_read(VBE_DISPI_INDEX_ID);
@@ -61,6 +64,8 @@ static bool bochs_dispi_probe(uintptr_t *address)
             return false;
     } else {
         vram_bytes = (uint32_t)dispi_read(VBE_DISPI_INDEX_VIDEO_MEMORY_64K) << 16;
+        if (qxl && (!vram_bytes || vram_bytes == 0xffff0000u))
+            return false;
         if (!vram_bytes || vram_bytes == 0xffff0000u)
             vram_bytes = 4 * 1024 * 1024; /* legacy DISPI, no size register */
     }
@@ -71,6 +76,8 @@ static bool bochs_dispi_probe(uintptr_t *address)
     }
 
     *address = lfb;
+    if (qxl)
+        driver.name = "QXL VGA";
     if (dev.vendor_id == 0x80ee) {
         dispi_write(VBE_DISPI_INDEX_ID, 0xbe01);
         if (dispi_read(VBE_DISPI_INDEX_ID) == 0xbe01)
