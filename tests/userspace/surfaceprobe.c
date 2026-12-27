@@ -62,6 +62,8 @@ static int input(void)
 static int file_dialog(void)
 {
     static ciel_file_dialog_t d;
+    ui.width = 380;
+    ui.height = 260;
     ciel_gui_event_t enter = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_ENTER};
     ciel_gui_event_t space = {.type = CIEL_GUI_KEY, .ch = ' '};
     ciel_gui_event_t down = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_DOWN};

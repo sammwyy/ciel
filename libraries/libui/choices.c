@@ -154,6 +154,11 @@ void ciel_canvas_radios(ciel_canvas_t *c, ciel_radios_t g, const char *const *la
 
 static ciel_box_t dialog_button(ciel_box_t b, bool accept)
 {
+    if (b.width < 256) {
+        int width = (b.width - 24) / 2;
+        return (ciel_box_t){b.x + 8 + (accept ? 0 : width + 8),
+                            b.y + b.height - 38, width, 27};
+    }
     return (ciel_box_t){b.x + b.width - (accept ? 242 : 120),
                         b.y + b.height - 38, accept ? 114 : 106, 27};
 }

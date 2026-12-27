@@ -463,6 +463,7 @@ def external_edit(vm):
     write_from_terminal("external")
     vm.key("ctrl", "s")
     vm.key("ctrl", "shift", "s")
+    vm.key("ret")  # Confirm the suggested unused copy in Documents.
     time.sleep(.5)
     for _ in range(2):
         shortcut("alt", "f4", marker="closed window")

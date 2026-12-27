@@ -124,6 +124,7 @@
 #define CIEL_IOCTL_WALLPAPER 0x5701u
 #define CIEL_IOCTL_WALLPAPER_GET 0x5702u
 #define CIEL_IOCTL_WINDOW_DIALOG 0x5703u /* system icon name; place beside same-app window */
+#define CIEL_IOCTL_WINDOW_CONFIRM_CLOSE 0x5704u /* window handle; request rather than force close */
 #define CIEL_IOCTL_DISPLAY_MODE 0x4401u
 #define CIEL_IOCTL_DISPLAY_ROOMY 0x4402u
 #define CIEL_IOCTL_DISPLAY_LIST 0x4403u

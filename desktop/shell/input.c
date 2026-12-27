@@ -27,7 +27,7 @@ bool shell_handle_global_key(const key_event_t *ev)
     if ((ev->mods & KMOD_ALT) && ev->code == KEY_F4) {
         window_t *focused = wm_focused();
         if (focused)
-            wm_close(focused);
+            wm_request_close(focused);
         shell_damage.taskbar = true;
         return true;
     }

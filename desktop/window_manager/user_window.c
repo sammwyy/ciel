@@ -28,7 +28,7 @@ typedef struct {
     uint32_t paint_start;
     uint32_t timer_interval;
     unsigned hover_height;
-    bool hovering, focused, dialog;
+    bool hovering, focused, dialog, confirm_close;
     uint64_t next_timer;
 } gui_client_t;
 
@@ -64,6 +64,7 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
         }
     }
     if (event.type == CIEL_GUI_TIMER || event.type == CIEL_GUI_HANDLERS_CHANGED ||
+        event.type == CIEL_GUI_CLOSE_REQUEST ||
         event.type == CIEL_GUI_OUTPUT) {
         for (unsigned i = client->head; i != client->tail;
              i = (i + 1) % GUI_QUEUE)
@@ -307,6 +308,28 @@ static const app_class_t user_class = {
     .on_key = user_key, .on_mouse = user_mouse,
     .on_resize = user_resize, .on_close = user_close, .on_tick = user_tick,
 };
+
+int desktop_confirm_close(uint32_t pid, int handle)
+{
+    gui_client_t *client = client_for(pid);
+    if (handle != 1 || !client || !client->window)
+        return -1;
+    client->confirm_close = true;
+    return 0;
+}
+
+/* Only interactive close gestures are cancellable. Explicit GUI close
+ * and process teardown continue to release the surface directly. */
+void wm_request_close(window_t *win)
+{
+    gui_client_t *client = win && win->cls == &user_class ? win->priv : NULL;
+    if (!client || !client->confirm_close) {
+        wm_close(win);
+        return;
+    }
+    wm_focus(win);
+    enqueue(client, (ciel_gui_event_t){.type = CIEL_GUI_CLOSE_REQUEST});
+}
 
 bool wm_tiled_client(const window_t *win)
 {

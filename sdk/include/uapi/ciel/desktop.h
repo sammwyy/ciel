@@ -50,6 +50,7 @@ typedef struct {
 #define CIEL_GUI_HOVER 10u /* client x,y; -1,-1 when leaving the tracked area */
 #define CIEL_GUI_BLUR 11u  /* focus lost or a press outside the client */
 #define CIEL_GUI_FRAME 12u /* one-shot animation tick, code = desktop clock in ms */
+#define CIEL_GUI_CLOSE_REQUEST 13u /* opt-in; window remains live until gui_close */
 
 #define CIEL_KEY_BACKSPACE 8u
 #define CIEL_KEY_TAB 9u

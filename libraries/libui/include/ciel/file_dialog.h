@@ -22,6 +22,10 @@ typedef struct {
 
 int ciel_file_begin(ciel_file_dialog_t *d, unsigned mode, const char *directory,
                     const char *filter, const char *name);
+/* Start beside an absolute document, or in a known personal folder if
+ * the document is NULL or its parent is no longer available. */
+int ciel_file_beside(ciel_file_dialog_t *d, unsigned mode, const char *document,
+                     unsigned fallback, const char *filter);
 void ciel_file_paint(ciel_file_dialog_t *d, ciel_canvas_t *c);
 int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui_event_t *ev);
 int ciel_file_result(const ciel_file_dialog_t *d, unsigned index, char *path, unsigned capacity);

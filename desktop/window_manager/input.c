@@ -124,7 +124,7 @@ bool wm_handle_mouse(const mouse_event_t *ev)
             wm_focus(win);
 
         if (rect_contains(wm_close_button_rect(win), ev->x, ev->y)) {
-            wm_close(win);
+            wm_request_close(win);
             return true;
         }
         if (rect_contains(wm_maximize_button_rect(win), ev->x, ev->y)) {

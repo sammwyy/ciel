@@ -1,3 +1,4 @@
+#include <ciel/file_dialog.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
@@ -6,12 +7,18 @@
 static ciel_widget_view_t ui;
 static char path[CIEL_PATH_MAX];
 static unsigned top_line;
-static int modified, dragging, confirm_new;
+static bool modified, dragging, closing;
 static char message[64];
 static int source = -1;
 static int watch = -1;
 static bool readonly, stale;
 static uint64_t offset, file_size;
+static ciel_file_dialog_t picker;
+static char target[CIEL_PATH_MAX];
+static int replacement = -1;
+enum { EDITING, PICKING, DISCARD, OVERWRITE };
+enum { NEW = 1, OPEN, SAVE, SAVE_AS, UNDO, REDO, CUT, COPY, PASTE, SELECT_ALL, CLOSE };
+static unsigned mode, pending;
 
 static void watch_document(const char *name)
 {
@@ -30,7 +37,6 @@ static void watch_document(const char *name)
 static void changed(void)
 {
     modified = 1;
-    confirm_new = 0;
     message[0] = '\0';
 }
 
@@ -90,27 +96,17 @@ static bool unused_path(const char *stem, char candidate[CIEL_PATH_MAX])
     return false;
 }
 
-static void new_document(void)
+static void switch_document(const char *name, int fd)
 {
-    if (modified && !confirm_new) {
-        confirm_new = 1;
-        ciel_strlcpy(message, "Unsaved: New again to discard",
-                      sizeof(message));
-        return;
-    }
-    char candidate[CIEL_PATH_MAX];
-    if (!unused_path("untitled", candidate))
-        return;
-    watch_document(candidate);
-    ciel_strlcpy(path, candidate, sizeof(path));
-    length = cursor = anchor = top_line = 0;
     if (source >= 0)
         ciel_close(source);
-    source = -1;
-    readonly = false;
-    gap_at = applied = recorded = 0;
-    modified = 0;
-    confirm_new = 0;
+    source = fd;
+    ciel_strlcpy(path, name, sizeof(path));
+    watch_document(path);
+    applied = recorded = 0;
+    modified = readonly = false;
+    length = gap_at = cursor = anchor = top_line = 0;
+    file_size = offset = 0;
     message[0] = '\0';
 }
 
@@ -148,8 +144,8 @@ static void move_vertical(int down)
 }
 
 static const ciel_tool_t tools[] = {
-    {"Save", "save"}, {"New", "new"}, {"Undo", "undo"}, {"Redo", "redo"},
-    {"Cut", "cut"}, {"Copy", "copy"}, {"Paste", "paste"}
+    {"New", "new"}, {"Open", "folder"}, {"Save", "save"}, {"Save as", "rename"},
+    {NULL, "undo"}, {NULL, "redo"}, {NULL, "cut"}, {NULL, "copy"}, {NULL, "paste"}
 };
 enum { TOOL_COUNT = sizeof(tools) / sizeof(tools[0]) };
 static ciel_draw_command_t commands[TOOL_COUNT];
@@ -170,11 +166,14 @@ static bool follow;
 static void prepare(ciel_widget_view_t *v, void *context)
 {
     (void)context;
-    static unsigned toolbar_width;
+    static unsigned toolbar_width, previous_height;
     if (toolbar_width != v->width) {
         toolbar_width = v->width;
-        ciel_toolbar_layout(&toolbar, tools, TOOL_COUNT, toolbar_width, toolbar_width < 424);
+        ciel_toolbar_layout(&toolbar, tools, TOOL_COUNT, toolbar_width, toolbar_width < 410);
     }
+    if (mode != EDITING && previous_height == v->height)
+        return;
+    previous_height = v->height;
     unsigned old_top = top_line, old_line = cursor_line;
     cursor_line = 0;
     cursor_x = cursor - line_start(cursor);
@@ -214,10 +213,14 @@ static void prepare(ciel_widget_view_t *v, void *context)
     }
 }
 
-static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
-                  void *context)
+/* Paint, highlight and hit-test the same slice of a long active line. */
+static unsigned first_column(unsigned line, unsigned columns)
 {
-    (void)context;
+    return line == cursor_line && cursor_x >= columns ? cursor_x - columns + 1 : 0;
+}
+
+static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
+{
     const ciel_gui_theme_t *theme = &view->theme;
     int w = (int)view->width, h = (int)view->height;
     ciel_canvas_fill(canvas, 0, 0, w, h, 0xf0eff4u);
@@ -226,12 +229,13 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     if (canvas->ty < 28)
         ciel_canvas_replay(canvas, &toolbar);
     unsigned columns = w > 16 ? (w - 16) / 8 : 1;
-    char line[96];
+    char line[CIEL_GUI_SURFACE_MAX_WIDTH / 8 + 1];
     for (unsigned y = 0; y < visible_count; y++) {
         int py = 36 + (int)y * 16;
         if (py >= canvas->ty + canvas->height || py + 16 <= canvas->ty)
             continue;
-        unsigned start = starts[y], end = starts[y + 1] - 1;
+        unsigned start = starts[y] + first_column(top_line + y, columns);
+        unsigned end = starts[y + 1] - 1;
         if (anchor != cursor) {
             unsigned lo = selection_start(), hi = selection_end();
             if (lo < end && hi > start) {
@@ -247,14 +251,8 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         unsigned n = end - start;
         if (n > columns)
             n = columns;
-        if (n >= sizeof(line))
-            n = sizeof(line) - 1;
-        unsigned shift = cursor >= start && cursor <= end && cursor - start >= columns && n ?
-                         cursor - start - n + 1 : 0;
-        if (n > end - start - shift)
-            n = end - start - shift;
         for (unsigned x = 0; x < n; x++) {
-            char c = byte_at(start + shift + x);
+            char c = byte_at(start + x);
             line[x] = c >= 32 && c < 127 ? c : ' ';
         }
         line[n] = '\0';
@@ -303,6 +301,38 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     }
 }
 
+static ciel_dialog_t confirmation(void)
+{
+    int width = ui.width > 420 ? 400 : (int)ui.width - 12;
+    int height = ui.height > 146 ? 134 : (int)ui.height - 8;
+    bool overwrite = mode == OVERWRITE;
+    return (ciel_dialog_t){{((int)ui.width - width) / 2, ((int)ui.height - height) / 2, width, height},
+                           overwrite ? "Replace existing file?" : "Discard unsaved edits?",
+                           overwrite ? "Replace" : "Discard", "Cancel"};
+}
+
+static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context)
+{
+    (void)context;
+    paint_document(view, canvas);
+    if (mode == PICKING)
+        ciel_file_paint(&picker, canvas);
+    else if (mode == DISCARD || mode == OVERWRITE) {
+        ciel_dialog_t d = confirmation();
+        ciel_box_t b = d.box;
+        ciel_canvas_dialog(canvas, d);
+        const char *name = mode == OVERWRITE ? target : path;
+        int columns = (b.width - 28) / 8;
+        int skip = (int)strlen(name) - columns;
+        ciel_canvas_text(canvas, b.x + 14, b.y + (b.height > 110 ? 36 : 26), b.width - 28,
+                         name + (skip > 0 ? skip : 0), canvas->theme->foreground);
+        if (b.height > 120)
+            ciel_canvas_text(canvas, b.x + 14, b.y + 64, b.width - 28,
+                             mode == OVERWRITE ? "Ctrl+R replaces this file. Esc cancels." :
+                             "Ctrl+D discards edits. Esc keeps them.", canvas->theme->danger);
+    }
+}
+
 static void render(void)
 {
     follow = true;
@@ -310,64 +340,156 @@ static void render(void)
     ciel_widget_flush(&ui);
 }
 
-static void save(bool copy)
+static bool save_to(const char *name, int expected)
 {
-    if (readonly || (!copy && !modified && source >= 0))
-        return;
-    char candidate[CIEL_PATH_MAX];
-    if (copy && !unused_path("copy", candidate))
-        return;
+    bool same = !strcmp(path, name);
+    if (readonly)
+        return false;
     move_gap(length);
-    int result = ciel_replace_file(copy ? candidate : path, copy ? -1 : source, document, length);
+    int result = ciel_replace_file(name, expected, document, length);
     if (result) {
-        if (!copy && (result == CIEL_ERR_BUSY || result == CIEL_ERR_EXISTS)) {
+        if (same && (result == CIEL_ERR_BUSY || result == CIEL_ERR_EXISTS)) {
             stale = true;
             message[0] = 0;
         } else
-            ciel_strlcpy(message, ciel_strerror(result), sizeof(message));
-        return;
+            ciel_strlcpy(message, result == CIEL_ERR_BUSY ? "Target changed. Save as again." :
+                         ciel_strerror(result), sizeof(message));
+        return false;
     }
-    if (copy) {
+    if (!same) {
         if (source >= 0)
             ciel_close(source);
-        source = -1;
-        ciel_strlcpy(path, candidate, sizeof(path));
+        source = expected;
+        ciel_strlcpy(path, name, sizeof(path));
         watch_document(path);
     }
     if (source < 0)
         source = ciel_open(path);
     stale = false;
-    modified = confirm_new = 0;
+    modified = false;
     message[0] = 0;
     if (source < 0) {
         readonly = true;
         ciel_strlcpy(message, "Saved but cannot reopen: read only", sizeof(message));
     }
+    return true;
 }
 
-static void toolbar_action(unsigned action)
+static void open_document(const char *name, bool initial);
+
+static void proceed(unsigned action)
 {
-    if (readonly && action != 1 && action != 5)
-        return;
-    if (action == 0)
-        save(false);
-    else if (action == 1)
-        new_document();
-    else if (action == 2 || action == 3) {
-        if (replay(action == 3))
-            changed();
+    if (action == CLOSE)
+        closing = true;
+    else if (action == OPEN)
+        open_document(target, false);
+    else if (action == NEW && unused_path("untitled", target))
+        switch_document(target, -1);
+}
+
+static void request(unsigned action)
+{
+    if (modified) {
+        pending = action;
+        mode = DISCARD;
+    } else
+        proceed(action);
+}
+
+static void pick_file(bool save)
+{
+    const char *initial = path;
+    if (save && stale) {
+        if (!unused_path("copy", target))
+            return;
+        initial = target;
     }
-    else if (action == 4 || action == 5) {
-        if (copy_selection() && action == 4 && cursor != anchor)
+    if (ciel_file_beside(&picker, save ? CIEL_FILE_SAVE : CIEL_FILE_OPEN,
+                         initial, CIEL_PATH_DOCUMENTS, NULL))
+        ciel_strlcpy(message, "Cannot browse folders", sizeof(message));
+    else
+        mode = PICKING;
+}
+
+static void modal_event(const ciel_gui_event_t *e)
+{
+    if (mode == PICKING) {
+        int choice = ciel_file_event(&picker, &ui, e);
+        if (choice == CIEL_DIALOG_WAIT)
+            return;
+        mode = EDITING;
+        if (choice == CIEL_DIALOG_CANCEL ||
+            ciel_file_result(&picker, 0, target, sizeof(target)))
+            return;
+        if (picker.mode == CIEL_FILE_OPEN)
+            request(OPEN);
+        else if (!strcmp(target, path))
+            save_to(path, source);
+        else {
+            /* Pin the exact version the user is about to confirm. A missing
+             * destination must still be absent at the point of creation. */
+            int fd = ciel_open(target);
+            if (fd == CIEL_ERR_NOT_FOUND)
+                save_to(target, -1);
+            else if (fd < 0)
+                ciel_strlcpy(message, ciel_strerror(fd), sizeof(message));
+            else {
+                replacement = fd;
+                mode = OVERWRITE;
+            }
+        }
+        return;
+    }
+    bool overwrite = mode == OVERWRITE;
+    int choice = ciel_dialog_event(confirmation(), e);
+    if (e->type == CIEL_GUI_KEY && (e->mods & CIEL_MOD_CTRL) &&
+        (e->ch | 32u) == (overwrite ? 'r' : 'd'))
+        choice = CIEL_DIALOG_ACCEPT;
+    if (choice == CIEL_DIALOG_WAIT)
+        return;
+    ui.dirty = true;
+    mode = EDITING;
+    if (overwrite) {
+        if (choice != CIEL_DIALOG_ACCEPT || !save_to(target, replacement))
+            ciel_close(replacement);
+        replacement = -1;
+    } else if (choice == CIEL_DIALOG_ACCEPT)
+        proceed(pending);
+}
+
+static void action(ciel_widget_view_t *view, unsigned id, void *context)
+{
+    (void)context;
+    dragging = false;
+    view->dirty = true;
+    if (id == OPEN)
+        pick_file(false);
+    else if (id == NEW || id == CLOSE)
+        request(id);
+    else if (id == SELECT_ALL) {
+        anchor = 0;
+        cursor = length;
+    } else if (readonly && id != COPY)
+        return;
+    else if (id == SAVE_AS)
+        pick_file(true);
+    else if (id == SAVE) {
+        if (modified || source < 0)
+            save_to(path, source);
+    } else if (id == UNDO || id == REDO) {
+        if (replay(id == REDO))
+            changed();
+    } else if (id == CUT || id == COPY) {
+        if (copy_selection() && id == CUT && cursor != anchor)
             insert_text("", 0);
-    } else if (action == 6) {
+    } else if (id == PASTE) {
         char text[CIEL_CLIPBOARD_MAX];
         unsigned kind;
         int size = ciel_clipboard_get(text, sizeof(text), &kind);
         if (size > 0 && kind == CIEL_CLIPBOARD_TEXT)
             insert_text(text, (unsigned)size);
     }
-    render();
+    follow = mode == EDITING;
 }
 
 static unsigned position_at(int x, int y)
@@ -380,68 +502,133 @@ static unsigned position_at(int x, int y)
             offset++;
     }
     unsigned end = line_end(offset);
-    unsigned column = x > 8 ? (unsigned)(x - 8) / 8 : 0;
+    unsigned column = first_column(top_line + row, (ui.width - 16) / 8);
+    if (x > 8)
+        column += (unsigned)(x - 8) / 8;
     return offset + (column < end - offset ? column : end - offset);
+}
+
+/* Read into the unused end of the arena. Back up only bytes that would
+ * overlap the old document, and commit only after the revision check. */
+static bool read_document(int fd, const char *name, uint64_t start, unsigned want)
+{
+    void *saved[CIEL_ARENA_MAX / CIEL_SHARED_MAX];
+    unsigned at = capacity - want;
+    unsigned overlap = length > at ? length - at : 0, backed = 0, done = 0;
+    if (ciel_seek(fd, start) < 0)
+        return false;
+    move_gap(length);
+    while (backed < overlap) {
+        unsigned n = overlap - backed;
+        if (n > CIEL_SHARED_MAX)
+            n = CIEL_SHARED_MAX;
+        int region = ciel_shared_create(n);
+        if (region < 0)
+            break;
+        void *page = ciel_shared_map(region, CIEL_MAP_READ | CIEL_MAP_WRITE);
+        ciel_close(region);
+        if (!page)
+            break;
+        saved[backed / CIEL_SHARED_MAX] = page;
+        memcpy(page, document + at + backed, n);
+        backed += n;
+    }
+    while (backed == overlap && done < want) {
+        int n = ciel_read(fd, document + at + done, want - done);
+        if (n <= 0)
+            break;
+        done += n;
+    }
+    bool ok = done == want && ciel_file_current(name, fd) == 1;
+    for (unsigned i = 0; i < backed; i += CIEL_SHARED_MAX) {
+        void *page = saved[i / CIEL_SHARED_MAX];
+        if (!ok)
+            memcpy(document + at + i, page, backed - i < CIEL_SHARED_MAX ? backed - i : CIEL_SHARED_MAX);
+        ciel_shared_unmap(page);
+    }
+    if (ok && want)
+        memmove(document, document + at, want);
+    return ok;
 }
 
 static void load_page(uint64_t start)
 {
     unsigned want = file_size - start > 4096 ? 4096 : (unsigned)(file_size - start);
-    if (!readonly)
-        want = (unsigned)file_size;
-    length = gap_at = cursor = anchor = top_line = 0;
+    if (!read_document(source, path, start, want)) {
+        ciel_strlcpy(message, "Cannot load page; file changed or unavailable", sizeof(message));
+        return;
+    }
+    length = gap_at = want;
+    cursor = anchor = top_line = 0;
     offset = start;
     message[0] = 0;
-    if (ciel_seek(source, start) < 0)
-        goto incomplete;
-    while (length < want) {
-        int n = ciel_read(source, document + length, want - length);
-        if (n <= 0)
-            goto incomplete;
-        length += n;
+}
+
+static void open_document(const char *name, bool initial)
+{
+    int fd = ciel_open(name);
+    if (initial && fd == CIEL_ERR_NOT_FOUND) {
+        switch_document(name, -1);
+        return;
     }
-    char extra;
-    if (!readonly && ciel_read(source, &extra, 1) != 0)
-        goto incomplete;
-    gap_at = length;
-    return;
-incomplete:
-    gap_at = length;
-    readonly = true;
-    ciel_strlcpy(message, "Incomplete read: saving disabled", sizeof(message));
+    ciel_dirent_t info;
+    if (fd < 0 || ciel_stat(name, &info) != 1 || info.type != CIEL_DIRENT_FILE ||
+        ciel_file_current(name, fd) != 1) {
+        if (fd >= 0)
+            ciel_close(fd);
+        if (initial) {
+            switch_document(name, -1);
+            readonly = true;
+        }
+        ciel_strlcpy(message, "Cannot open document", sizeof(message));
+        return;
+    }
+    bool paged = info.size > CIEL_ARENA_MAX || !reserve((unsigned)info.size);
+    unsigned want = paged && info.size > 4096 ? 4096 : (unsigned)info.size;
+    if ((paged && !reserve(4096)) || !read_document(fd, name, 0, want)) {
+        ciel_close(fd);
+        if (initial) {
+            switch_document(name, -1);
+            readonly = true;
+        }
+        ciel_strlcpy(message, "Cannot read document or file changed", sizeof(message));
+        return;
+    }
+    switch_document(name, fd);
+    file_size = info.size;
+    readonly = paged;
+    length = gap_at = want;
+}
+
+static void edit_menu(int x, int y)
+{
+    static const ciel_popup_item_t items[] = {
+        {"Undo         Ctrl+Z", "undo", UNDO}, {"Redo         Ctrl+Y", "redo", REDO},
+        {"Cut          Ctrl+X", "cut", CUT}, {"Paste        Ctrl+V", "paste", PASTE},
+        {"Copy         Ctrl+C", "copy", COPY}, {"Select all   Ctrl+A", "editor", SELECT_ALL}
+    };
+    unsigned first = readonly ? 4 : 0;
+    ciel_widget_popup(&ui, x, y, items + first, sizeof(items) / sizeof(items[0]) - first);
 }
 
 int main(int argc, char **argv)
 {
     if (ciel_path(argc > 1 ? CIEL_PATH_CWD : CIEL_PATH_DOCUMENTS,
-                  argc > 1 ? argv[1] : "note.txt", path, sizeof(path)) < 0)
+                  argc > 1 ? argv[1] : "note.txt", target, sizeof(target)) < 0)
         return 1;
-    watch_document(path);
-    source = ciel_open(path);
-    if (source == CIEL_ERR_NOT_FOUND)
-        source = -1;
-    else {
-        ciel_dirent_t info;
-        if (source < 0 || ciel_stat(path, &info) != 1) {
-            readonly = true;
-            ciel_strlcpy(message, "Cannot open document: saving disabled", sizeof(message));
-        } else {
-            file_size = info.size;
-            readonly = file_size > CIEL_ARENA_MAX || !reserve((unsigned)file_size);
-            if (readonly && !reserve(4096))
-                return 1;
-            load_page(0);
-        }
-    }
+    open_document(target, true);
     bool roomy = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "Text Editor",
                           roomy ? 660 : 500, roomy ? 400 : 320) < 0)
         return 1;
     ui.on_prepare = prepare;
     ui.on_paint = paint;
+    ui.on_action = action;
+    ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
+    ciel_ioctl(0, CIEL_IOCTL_WINDOW_CONFIRM_CLOSE, ui.handle);
     render();
     ciel_gui_event_t event;
-    for (;;) {
+    while (!closing) {
         unsigned ready;
         int next = ciel_widget_next(&ui, watch, &ready, &event);
         if (next < 0)
@@ -464,27 +651,59 @@ int main(int argc, char **argv)
             continue;
         if (event.type == CIEL_GUI_CLOSE)
             break;
+        if (event.type == CIEL_GUI_CLOSE_REQUEST) {
+            ui.popup.count = 0;
+            if (mode == EDITING)
+                action(&ui, CLOSE, NULL);
+            else {
+                ciel_gui_event_t cancel = {.type = CIEL_GUI_KEY, .code = CIEL_KEY_ESCAPE};
+                modal_event(&cancel);
+            }
+            ciel_widget_flush(&ui);
+            continue;
+        }
         if (event.type == CIEL_GUI_RESIZE) {
+            ui.popup.count = 0;
             render();
+            continue;
+        }
+        if (event.type == CIEL_GUI_BLUR)
+            dragging = false;
+        if (mode != EDITING || ui.popup.count) {
+            if (mode != EDITING)
+                modal_event(&event);
+            else
+                ciel_widget_event(&ui, &event);
+            ciel_widget_flush(&ui);
             continue;
         }
         if (event.type == CIEL_GUI_MOUSE && (event.code & 1) &&
             event.y >= 3 && event.y < 25 && event.x >= 4) {
             int tool = ciel_toolbar_at(&toolbar, event.x, event.y);
-            if (tool >= 0)
-                toolbar_action(tool);
+            if (tool >= 0) {
+                action(&ui, tool + 1, NULL);
+                ciel_widget_flush(&ui);
+            }
+            continue;
+        }
+        if (event.type == CIEL_GUI_MOUSE && (event.code & CIEL_GUI_MOUSE_RIGHT)) {
+            dragging = false;
+            edit_menu(event.x, event.y);
+            ciel_widget_flush(&ui);
             continue;
         }
         if (event.type == CIEL_GUI_MOUSE &&
             !event.ch && event.y >= 28 && event.y < (int)ui.height - 22) {
             if (event.code & CIEL_GUI_MOUSE_LEFT) {
-                cursor = anchor = position_at(event.x, event.y);
+                cursor = position_at(event.x, event.y);
+                if (!(CIEL_MOUSE_KEYS(event.mods) & CIEL_MOD_SHIFT))
+                    anchor = cursor;
                 dragging = 1;
                 render();
             } else if (dragging && (event.mods & CIEL_GUI_MOUSE_LEFT)) {
                 cursor = position_at(event.x, event.y);
                 render();
-            } else if (event.mods >> 8 & CIEL_GUI_MOUSE_LEFT) {
+            } else if (dragging && (event.mods >> 8 & CIEL_GUI_MOUSE_LEFT)) {
                 dragging = 0;
                 cursor = position_at(event.x, event.y);
                 render();
@@ -501,8 +720,11 @@ int main(int argc, char **argv)
         }
         if (event.type != CIEL_GUI_KEY)
             continue;
-        if (event.code == CIEL_KEY_ESCAPE)
-            break;
+        if (event.code == CIEL_KEY_ESCAPE) {
+            action(&ui, CLOSE, NULL);
+            ciel_widget_flush(&ui);
+            continue;
+        }
         bool local = cursor == anchor && !(event.mods & (CIEL_MOD_CTRL | CIEL_MOD_SHIFT)) &&
                      ((event.ch >= 32 && event.ch < 127) || event.code == CIEL_KEY_TAB ||
                       event.code == CIEL_KEY_LEFT || event.code == CIEL_KEY_RIGHT ||
@@ -516,24 +738,19 @@ int main(int argc, char **argv)
         } else if (event.mods & CIEL_MOD_CTRL) {
             char key = event.ch >= 'A' && event.ch <= 'Z' ?
                        (char)(event.ch - 'A' + 'a') : (char)event.ch;
-            if (key == 'a') {
-                anchor = 0;
-                cursor = length;
-            } else if (key == 's') {
-                save(event.mods & CIEL_MOD_SHIFT);
-            } else if (key == 'n') {
-                new_document();
-            } else if (key == 'z') {
-                toolbar_action(2);
-            } else if (key == 'y') {
-                toolbar_action(3);
-            } else if (key == 'c') {
-                toolbar_action(5);
-            } else if (key == 'x') {
-                toolbar_action(4);
-            } else if (key == 'v') {
-                toolbar_action(6);
+            switch (key) {
+            case 'a': action(&ui, SELECT_ALL, NULL); break;
+            case 's': action(&ui, event.mods & CIEL_MOD_SHIFT ? SAVE_AS : SAVE, NULL); break;
+            case 'o': action(&ui, OPEN, NULL); break;
+            case 'n': action(&ui, NEW, NULL); break;
+            case 'z': action(&ui, UNDO, NULL); break;
+            case 'y': action(&ui, REDO, NULL); break;
+            case 'c': action(&ui, COPY, NULL); break;
+            case 'x': action(&ui, CUT, NULL); break;
+            case 'v': action(&ui, PASTE, NULL); break;
             }
+            ciel_widget_flush(&ui);
+            continue;
         } else if (event.code == CIEL_KEY_LEFT && cursor) {
             cursor--;
         } else if (event.code == CIEL_KEY_RIGHT && cursor < length) {

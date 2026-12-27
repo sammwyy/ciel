@@ -89,6 +89,9 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_REQUEST_FRAME:
         frame->eax = desktop_request_frame(process_current_pid(), frame->edx);
         return;
+    case CIEL_IOCTL_WINDOW_CONFIRM_CLOSE:
+        frame->eax = desktop_confirm_close(process_current_pid(), frame->edx);
+        return;
     case CIEL_IOCTL_FRAME_STATS:
         frame->eax = copy_to_user(frame->edx, &frame_stats, sizeof(frame_stats)) ? 0 : -1;
         return;

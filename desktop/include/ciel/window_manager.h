@@ -87,6 +87,7 @@ void      wm_init(void);
 window_t *wm_open(const app_class_t *cls, int width, int height,
                   const char *title, const char *arg);
 void      wm_close(window_t *win);
+void      wm_request_close(window_t *win);
 void      wm_focus(window_t *win);
 window_t *wm_focused(void);
 void      wm_invalidate(window_t *win);

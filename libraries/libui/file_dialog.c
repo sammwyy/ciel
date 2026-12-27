@@ -14,6 +14,11 @@ static bool inside(ciel_box_t b, int x, int y)
     return x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
 }
 
+static bool fits(const ciel_file_dialog_t *d, unsigned width, unsigned height)
+{
+    return width >= 268 && height >= (d->mode == CIEL_FILE_SAVE ? 228u : 198u);
+}
+
 static layout_t layout(const ciel_file_dialog_t *d, int width, int height)
 {
     /* The menubar is painted after custom canvas content. */
@@ -102,6 +107,7 @@ static bool load(ciel_file_dialog_t *d, const char *path, unsigned page)
     d->count = count;
     d->page = page;
     d->row = d->first = d->focus = 0;
+    d->path_edit.dragging = d->name_edit.dragging = false;
     d->clicked = UINT32_MAX;
     d->error = NULL;
     return true;
@@ -124,6 +130,29 @@ int ciel_file_begin(ciel_file_dialog_t *d, unsigned mode, const char *directory,
     if (mode == CIEL_FILE_SAVE)
         d->focus = NAME_FIELD;
     return 0;
+}
+
+int ciel_file_beside(ciel_file_dialog_t *d, unsigned mode, const char *document,
+                     unsigned fallback, const char *filter)
+{
+    char dir[CIEL_PATH_MAX];
+    const char *name = NULL;
+    if (document && *document == '/') {
+        if (ciel_strlcpy(dir, document, sizeof(dir)) >= sizeof(dir))
+            return -1;
+        unsigned start = strlen(dir);
+        while (start > 1 && dir[start - 1] != '/')
+            start--;
+        if (mode == CIEL_FILE_SAVE)
+            name = document + start;
+        dir[start > 1 ? start - 1 : 1] = 0;
+        if (!ciel_file_begin(d, mode, dir, filter, name))
+            return 0;
+    }
+    if (!ciel_path(fallback, NULL, dir, sizeof(dir)) &&
+        !ciel_file_begin(d, mode, dir, filter, name))
+        return 0;
+    return ciel_file_begin(d, mode, "/", filter, name);
 }
 
 static unsigned pick_index(const ciel_file_dialog_t *d, const char *name)
@@ -169,6 +198,15 @@ static ciel_scrollbar_t scrollbar(const ciel_file_dialog_t *d, layout_t l)
 
 void ciel_file_paint(ciel_file_dialog_t *d, ciel_canvas_t *c)
 {
+    if (!fits(d, c->surface_width, c->surface_height)) {
+        ciel_canvas_fill(c, 0, CIEL_MENU_HEIGHT, c->surface_width, c->surface_height,
+                         c->theme->panel);
+        ciel_canvas_text(c, 8, CIEL_MENU_HEIGHT + 12, c->surface_width - 16,
+                         "Enlarge to browse", c->theme->foreground);
+        ciel_canvas_text(c, 8, CIEL_MENU_HEIGHT + 34, c->surface_width - 16,
+                         "Esc to cancel", c->theme->muted);
+        return;
+    }
     layout_t l = layout(d, c->surface_width, c->surface_height);
     ciel_box_t b = l.dialog.box;
     const ciel_gui_theme_t *t = c->theme;
@@ -223,6 +261,14 @@ void ciel_file_paint(ciel_file_dialog_t *d, ciel_canvas_t *c)
         ciel_canvas_button(c, l.next.x, l.next.y, 33, 23, ">", false);
     if (d->mode == CIEL_FILE_MULTI && b.width >= 350)
         ciel_canvas_button(c, x, b.y + b.height - 38, 94, 27, "Use folder", false);
+}
+
+static void navigate_location(ciel_file_dialog_t *d)
+{
+    if (load(d, d->location, 0) && d->mode == CIEL_FILE_SAVE) {
+        d->focus = NAME_FIELD;
+        ciel_input_begin(&d->name_edit, d->name, true);
+    }
 }
 
 static int accept(ciel_file_dialog_t *d, bool activate, bool folder)
@@ -288,13 +334,16 @@ int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui
     d->error = NULL;
     if (key && e->code == CIEL_KEY_ESCAPE)
         return CIEL_DIALOG_CANCEL;
+    if (!fits(d, v->width, v->height))
+        return CIEL_DIALOG_WAIT;
     if (key && (e->mods & CIEL_MOD_CTRL) && (e->ch | 32) == 'l') {
         d->focus = PATH_FIELD;
         ciel_input_begin(&d->path_edit, d->location, true);
         return CIEL_DIALOG_WAIT;
     }
     if (key && e->code == CIEL_KEY_TAB) {
-        d->focus = (d->focus + 1) % (save ? 3 : 2);
+        unsigned fields = save ? 3 : 2;
+        d->focus = (d->focus + (e->mods & CIEL_MOD_SHIFT ? fields - 1 : 1)) % fields;
         return CIEL_DIALOG_WAIT;
     }
     if (click) {
@@ -304,7 +353,7 @@ int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui
         if (button == CIEL_DIALOG_CANCEL)
             return button;
         if (button == CIEL_DIALOG_ACCEPT && strcmp(d->location, d->directory)) {
-            load(d, d->location, 0);
+            navigate_location(d);
             return CIEL_DIALOG_WAIT;
         }
         if (button == CIEL_DIALOG_ACCEPT)
@@ -314,7 +363,7 @@ int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui
             return accept(d, false, true);
     }
     if (d->focus == PATH_FIELD && key && e->code == CIEL_KEY_ENTER) {
-        load(d, d->location, 0);
+        navigate_location(d);
         return CIEL_DIALOG_WAIT;
     }
     if ((d->focus == PATH_FIELD && ciel_input_event(&d->path_edit, l.location, d->location,
@@ -323,7 +372,7 @@ int ciel_file_event(ciel_file_dialog_t *d, ciel_widget_view_t *v, const ciel_gui
                                                     sizeof(d->name), e)))
         return CIEL_DIALOG_WAIT;
     if (key && e->code == CIEL_KEY_ENTER && strcmp(d->location, d->directory)) {
-        load(d, d->location, 0);
+        navigate_location(d);
         return CIEL_DIALOG_WAIT;
     }
     if (key && e->code == CIEL_KEY_ENTER)

@@ -200,7 +200,7 @@ bool shell_handle_taskbar_click(const mouse_event_t *ev)
         if (ev->pressed & MOUSE_RIGHT) {
             shell_open_window_menu(ev->x, shell_taskbar_rect().y - 1, w);
         } else if (ev->pressed & MOUSE_MIDDLE) {
-            wm_close(w);
+            wm_request_close(w);
         } else if (ev->pressed & MOUSE_LEFT) {
             if (w == wm_focused() && !w->minimized)
                 wm_toggle_minimize(w);

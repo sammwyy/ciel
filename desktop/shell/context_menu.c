@@ -204,7 +204,7 @@ static void run_action(action_t action, const char *arg, window_t *win)
         break;
     case ACT_WIN_CLOSE:
         if (win)
-            wm_close(win);
+            wm_request_close(win);
         break;
     case ACT_TOGGLE_MUTE:
         audio_set_muted(!audio_is_muted());
