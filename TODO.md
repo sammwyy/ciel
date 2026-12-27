@@ -652,7 +652,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Reuse a UTF-8 gap buffer, sparse line index and history in Text Editor.
 - [x] Add literal replacements, CRLF navigation and line jumps.
 - [x] Share split panes, grid hit testing and themed row selections in libui.
-- [ ] Add editor tabs, wrapping, recovery and syntax highlighting.
+- [x] Wrap UTF-8 documents on visual rows without changing stored line breaks.
+- [ ] Add editor tabs, recovery and syntax highlighting.
 - [x] Share a bounded thumbnail cache across applications with revision and user isolation.
 - [ ] Expose notifications and support multiple windows per process.
       Resolve handles by PID and window, route events, waits, surfaces

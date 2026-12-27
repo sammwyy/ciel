@@ -16,6 +16,8 @@ typedef struct {
  * larger documents keep working beyond the indexed prefix. */
 typedef struct {
     unsigned before[64], valid;
+    struct { unsigned at, row; } wrap[64];
+    unsigned columns, wrapped;
 } ciel_line_index_t;
 
 /* Zero initialize, then supply storage and capacity or a grow callback.
@@ -53,3 +55,10 @@ unsigned ciel_doc_next(const ciel_document_t *doc, unsigned at);
 unsigned ciel_doc_prev(const ciel_document_t *doc, unsigned at);
 unsigned ciel_doc_columns(const ciel_document_t *doc, unsigned at, unsigned end);
 unsigned ciel_doc_at_column(const ciel_document_t *doc, unsigned at, unsigned end, unsigned column);
+
+/* Zero columns disables wrapping. end excludes CRLF; next == end for a
+ * soft break. The last row ends at doc->length, including after a final LF. */
+typedef struct { unsigned number, start, end, next; } ciel_text_row_t;
+ciel_text_row_t ciel_doc_row_at(const ciel_document_t *doc, unsigned columns, unsigned position);
+ciel_text_row_t ciel_doc_row(const ciel_document_t *doc, unsigned columns, unsigned number);
+bool ciel_doc_row_next(const ciel_document_t *doc, unsigned columns, ciel_text_row_t *row);

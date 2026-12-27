@@ -22,8 +22,10 @@ bool ciel_doc_reset(ciel_document_t *d, unsigned length)
     d->anchor = d->cursor = 0;
     if (d->history)
         d->history->applied = d->history->recorded = 0;
-    if (d->lines)
+    if (d->lines) {
         d->lines->valid = 0;
+        d->lines->columns = d->lines->wrapped = 0;
+    }
     return true;
 }
 
@@ -60,6 +62,10 @@ static void replace_range(ciel_document_t *d, unsigned at, unsigned remove, cons
     d->cursor = d->anchor = d->gap = at + size;
     if (d->lines && d->lines->valid > at / STRIDE)
         d->lines->valid = at / STRIDE;
+    /* A replacement may complete the UTF-8 scalar just before the gap. */
+    if (d->lines)
+        while (d->lines->wrapped && d->lines->wrap[d->lines->wrapped-1].at >= (at > 3 ? at-3 : 0))
+            d->lines->wrapped--;
 }
 
 bool ciel_doc_edit(ciel_document_t *d, unsigned at, unsigned remove, const char *text, unsigned size)
@@ -238,4 +244,84 @@ unsigned ciel_doc_at_column(const ciel_document_t *d, unsigned at, unsigned end,
     while (column-- && at < end)
         at = ciel_doc_next(d, at);
     return at;
+}
+
+static ciel_text_row_t row_span(const ciel_document_t *d, unsigned columns, unsigned row, unsigned at)
+{
+    unsigned end = at;
+    if (!columns)
+        end = ciel_doc_line_end(d, at);
+    else {
+        while (end < d->length && columns-- && ciel_doc_byte(d, end) != '\n') {
+            if (ciel_doc_byte(d, end) == '\r' && ciel_doc_byte(d, end+1) == '\n')
+                break;
+            end = ciel_doc_next(d, end);
+        }
+        if (ciel_doc_byte(d, end) == '\r' && ciel_doc_byte(d, end+1) == '\n')
+            end++;
+    }
+    unsigned next = end;
+    if (end < d->length && ciel_doc_byte(d, end) == '\n') {
+        next++;
+        if (end > at && ciel_doc_byte(d, end-1) == '\r')
+            end--;
+    }
+    return (ciel_text_row_t){row, at, end, next};
+}
+
+bool ciel_doc_row_next(const ciel_document_t *d, unsigned columns, ciel_text_row_t *row)
+{
+    if (row->end >= d->length)
+        return false;
+    *row = row_span(d, columns, row->number+1, row->next);
+    return true;
+}
+
+static ciel_text_row_t wrapped_row(const ciel_document_t *d, unsigned columns,
+                                    unsigned position, unsigned number)
+{
+    ciel_line_index_t *index = d->lines;
+    unsigned start = 0, row = 0;
+    if (index) {
+        if (index->columns != columns) {
+            index->columns = columns;
+            index->wrapped = 0;
+        }
+        for (unsigned i = 0; i < index->wrapped; i++) {
+            if (index->wrap[i].at > position || index->wrap[i].row > number)
+                break;
+            start = index->wrap[i].at;
+            row = index->wrap[i].row;
+        }
+    }
+    ciel_text_row_t span = row_span(d, columns, row, start);
+    while (span.number < number && span.next <= position && ciel_doc_row_next(d, columns, &span)) {
+        if (index && index->wrapped < sizeof(index->wrap) / sizeof(index->wrap[0])) {
+            unsigned i = index->wrapped;
+            unsigned last = i ? index->wrap[i-1].at : 0;
+            if (span.start >= last + STRIDE) {
+                index->wrap[i].at = span.start;
+                index->wrap[i].row = span.number;
+                index->wrapped++;
+            }
+        }
+    }
+    return span;
+}
+
+ciel_text_row_t ciel_doc_row_at(const ciel_document_t *d, unsigned columns, unsigned position)
+{
+    if (columns)
+        return wrapped_row(d, columns, position, ~0u);
+    return row_span(d, 0, ciel_doc_line(d, position), ciel_doc_line_start(d, position));
+}
+
+ciel_text_row_t ciel_doc_row(const ciel_document_t *d, unsigned columns, unsigned number)
+{
+    if (columns)
+        return wrapped_row(d, columns, d->length, number);
+    unsigned at = ciel_doc_line_offset(d, number);
+    if (at == d->length)
+        return ciel_doc_row_at(d, 0, at);
+    return row_span(d, 0, number, at);
 }

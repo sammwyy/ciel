@@ -12,14 +12,25 @@ static bool document_index(void)
     data[4095] = data[8192] = '\n';
     if (!ciel_doc_reset(&d, sizeof(data)) || ciel_doc_line(&d, d.length) != 2 ||
         ciel_doc_line_offset(&d, 1) != 4096 || ciel_doc_line_offset(&d, 2) != 8193 ||
+        ciel_doc_row_at(&d, 64, 8193).number != 128 || ciel_doc_row(&d, 64, 64).start != 4096 ||
         ciel_doc_edit(&d, 1, 0, "x", 1))
         return false;
     if (!ciel_doc_edit(&d, 4094, 5, "\r\n", 2) || ciel_doc_line_offset(&d, 2) != 8190 ||
+        ciel_doc_row(&d, 64, 128).start != 8190 ||
         ciel_doc_prev(&d, 4096) != 4094 || ciel_doc_next(&d, 4094) != 4096)
         return false;
-    return ciel_doc_replay(&d, false) && ciel_doc_line_offset(&d, 2) == 8193 &&
-           ciel_doc_replay(&d, true) && ciel_doc_line_offset(&d, 2) == 8190 &&
-           ciel_doc_line(&d, d.length) == 2 && ciel_doc_flatten(&d)[8189] == '\n';
+    if (!ciel_doc_replay(&d, false) || ciel_doc_row(&d, 64, 128).start != 8193 ||
+        !ciel_doc_replay(&d, true) || ciel_doc_line_offset(&d, 2) != 8190 ||
+        ciel_doc_line(&d, d.length) != 2 || ciel_doc_flatten(&d)[8189] != '\n')
+        return false;
+    const char sample[] = "a\xc3\xb1z\r\nxy\r\n";
+    memcpy(data, sample, sizeof(sample));
+    ciel_doc_reset(&d, sizeof(sample)-1);
+    ciel_text_row_t row = ciel_doc_row_at(&d, 2, 3);
+    return row.start == 3 && row.end == 4 && row.next == 6 && row.number == 1 &&
+           ciel_doc_row_next(&d, 2, &row) && row.end == 8 && row.next == 10 &&
+           ciel_doc_row_next(&d, 2, &row) && row.start == d.length &&
+           !ciel_doc_row_next(&d, 2, &row) && ciel_doc_row(&d, 3, 1).start == 6;
 }
 
 static int matches(unsigned kind, const char *name, const char *expected)

@@ -582,6 +582,13 @@ Each document may own a `ciel_history_t` (128 changes, 8 KiB payload) and
 a `ciel_line_index_t` (one checkpoint per 4 KiB up to 256 KiB). Larger
 edits clear history. Neither the library nor its index owns the storage.
 
+`ciel_doc_row_at` maps a byte position to a visual row. `ciel_doc_row`
+looks up a zero-based row number; advance with `ciel_doc_row_next`.
+Use the same width in cells for all three calls (zero disables wrapping).
+The half-open span `[start, end)` excludes line endings. The next start
+coincides with `end` on a soft break. The optional sparse index caches
+row offsets for the last nonzero width and invalidates them after edits.
+
 `ciel_resize_arena(bytes)` grows or shrinks a single application-owned
 region in pages up to `CIEL_ARENA_MAX`. Growth returns a stable address,
 or NULL without losing the existing mapping. Size zero releases it. It

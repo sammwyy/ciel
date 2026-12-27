@@ -178,7 +178,10 @@ bounded undo history. Enter in the document follows its first LF or CRLF
 line ending. **Ctrl+F** opens Find; use
 Enter or Shift+Enter to search forward or backward, Esc to return to
 the match and Ctrl+G to repeat. Search is literal, case sensitive and wraps
-within the loaded text. Toggle line numbers in View. If another program changes
+within the loaded text. **View > Wrap lines** or **Ctrl+W** wraps long
+lines at character boundaries without inserting newlines. Up/Down follow
+visual rows; Home, End, line numbers and Ctrl+L still use file lines.
+Toggle line numbers in View. If another program changes
 the file, the editor keeps your edits and suggests an unused `copy.txt`
 or numbered copy in Documents. **Ctrl+R** confirms replacement of the
 selected version only. **Esc** cancels. When opening another document or

@@ -30,10 +30,10 @@ static char target[CIEL_PATH_MAX];
 static int replacement = -1;
 enum { EDITING, PICKING, DISCARD, OVERWRITE };
 enum { NEW = 1, OPEN, SAVE, SAVE_AS, UNDO, REDO, CUT, COPY, PASTE, FIND, SELECT_ALL,
-       CLOSE, NEXT_MATCH, NUMBERS, SUBSTITUTE, GO_LINE };
+       CLOSE, NEXT_MATCH, NUMBERS, SUBSTITUTE, GO_LINE, WRAP };
 enum { BAR = CIEL_MENU_HEIGHT, DOC = BAR + 60, FOOT = 22 };
 static unsigned mode, pending;
-static bool numbers = true, second_field, crlf;
+static bool numbers = true, second_field, crlf, wrap;
 static unsigned finding;
 static char query[96], substitute[96], line_number[10];
 static ciel_input_edit_t search, replace_input;
@@ -53,7 +53,7 @@ static const ciel_menu_item_t searching[] = {
     ITEM("Find...      Ctrl+F", FIND), ITEM("Find next    Ctrl+G", NEXT_MATCH),
     ITEM("Replace...   Ctrl+H", SUBSTITUTE), ITEM("Go to line   Ctrl+L", GO_LINE)
 };
-static ciel_menu_item_t options[] = {ITEM("Line numbers", NUMBERS)};
+static ciel_menu_item_t options[] = {ITEM("Line numbers", NUMBERS), ITEM("Wrap lines  Ctrl+W", WRAP)};
 static const ciel_menu_t menus[] = {
     CIEL_MENU("File", files), CIEL_MENU("Edit", editing),
     CIEL_MENU("Search", searching), CIEL_MENU("View", options)
@@ -168,25 +168,6 @@ static void switch_document(const char *name, int fd)
     message[0] = '\0';
 }
 
-static void move_vertical(int down)
-{
-    unsigned start = ciel_doc_line_start(&doc, doc.cursor);
-    unsigned column = ciel_doc_columns(&doc, start, doc.cursor);
-    unsigned next;
-    if (down) {
-        next = ciel_doc_line_end(&doc, doc.cursor);
-        if (next == doc.length)
-            return;
-        next++;
-    } else {
-        if (!start)
-            return;
-        next = ciel_doc_line_start(&doc, start - 1);
-    }
-    unsigned end = ciel_doc_line_end(&doc, next);
-    doc.cursor = ciel_doc_at_column(&doc, next, end, column);
-}
-
 static const ciel_tool_t tools[] = {
     {"New", "new"}, {"Open", "folder"}, {"Save", "save"}, {"Save as", "rename"},
     {NULL, "undo"}, {NULL, "redo"}, {NULL, "cut"}, {NULL, "copy"}, {NULL, "paste"},
@@ -205,7 +186,8 @@ static void append(char *target, size_t cap, const char *part)
 
 /* Compute document positions once per frame, not once per 64x64 tile. */
 static unsigned cursor_line, cursor_x, total_lines;
-static unsigned starts[CIEL_GUI_SURFACE_MAX_HEIGHT / 16 + 1], visible_count;
+static unsigned logical_line, logical_x, total_rows, visible_count;
+static struct { unsigned start, end, label; } rows[CIEL_GUI_SURFACE_MAX_HEIGHT / 16];
 static bool follow;
 
 static int margin(void)
@@ -222,6 +204,22 @@ static unsigned columns_visible(void)
 static unsigned rows_visible(void)
 {
     return ui.height >= DOC + FOOT + 16 ? (ui.height - DOC - FOOT) / 16 : 1;
+}
+
+static unsigned wrap_width(void)
+{
+    return wrap ? columns_visible() : 0;
+}
+
+static void move_vertical(bool down, unsigned distance)
+{
+    unsigned width = wrap_width();
+    ciel_text_row_t row = ciel_doc_row_at(&doc, width, doc.cursor);
+    unsigned column = ciel_doc_columns(&doc, row.start, doc.cursor);
+    unsigned target = down ? row.number + distance : row.number > distance ? row.number - distance : 0;
+    ciel_text_row_t next = ciel_doc_row(&doc, width, target);
+    if (next.number != row.number)
+        doc.cursor = ciel_doc_at_column(&doc, next.start, next.end, column);
 }
 
 static ciel_box_t search_box(void)
@@ -338,25 +336,39 @@ static void prepare(ciel_widget_view_t *v, void *context)
         return;
     previous_height = v->height;
     unsigned old_top = top_line, old_line = cursor_line;
-    cursor_line = ciel_doc_line(&doc, doc.cursor);
-    cursor_x = ciel_doc_columns(&doc, ciel_doc_line_start(&doc, doc.cursor), doc.cursor);
     total_lines = 1 + ciel_doc_line(&doc, doc.length);
+    unsigned width = wrap_width();
+    logical_line = ciel_doc_line(&doc, doc.cursor);
+    logical_x = ciel_doc_columns(&doc, ciel_doc_line_start(&doc, doc.cursor), doc.cursor);
+    if (width) {
+        ciel_text_row_t cursor = ciel_doc_row_at(&doc, width, doc.cursor);
+        cursor_line = cursor.number;
+        cursor_x = ciel_doc_columns(&doc, cursor.start, doc.cursor);
+        total_rows = 1 + ciel_doc_row_at(&doc, width, doc.length).number;
+    } else {
+        cursor_line = logical_line;
+        cursor_x = logical_x;
+        total_rows = total_lines;
+    }
     unsigned visible = rows_visible();
     if (follow && cursor_line < top_line)
         top_line = cursor_line;
     else if (follow && cursor_line >= top_line + visible)
         top_line = cursor_line - visible + 1;
     follow = false;
-    unsigned last = total_lines > visible ? total_lines - visible : 0;
+    unsigned last = total_rows > visible ? total_rows - visible : 0;
     if (top_line > last)
         top_line = last;
-    unsigned at = ciel_doc_line_offset(&doc, top_line);
+    ciel_text_row_t row = ciel_doc_row(&doc, width, top_line);
+    unsigned label = width ? ciel_doc_line(&doc, row.start) + 1 : top_line + 1;
     visible_count = 0;
-    while (visible_count < visible && at <= doc.length) {
-        starts[visible_count++] = at;
-        at = ciel_doc_line_end(&doc, at) + 1;
-    }
-    starts[visible_count] = at;
+    do {
+        rows[visible_count].start = row.start;
+        rows[visible_count].end = row.end;
+        rows[visible_count++].label = !row.start || ciel_doc_byte(&doc, row.start - 1) == '\n' ? label : 0;
+        if (row.next > row.end)
+            label++;
+    } while (visible_count < visible && ciel_doc_row_next(&doc, width, &row));
     if (!v->dirty) {
         if (top_line != old_top)
             ciel_widget_invalidate(v, 0, DOC, v->width, v->height - DOC);
@@ -372,7 +384,7 @@ static void prepare(ciel_widget_view_t *v, void *context)
 /* Paint, highlight and hit-test the same slice of a long active line. */
 static unsigned first_column(unsigned line, unsigned columns)
 {
-    return line == cursor_line && cursor_x >= columns ? cursor_x - columns + 1 : 0;
+    return !wrap && line == cursor_line && cursor_x >= columns ? cursor_x - columns + 1 : 0;
 }
 
 static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
@@ -416,18 +428,16 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
         int py = DOC + (int)y * 16;
         if (py >= canvas->ty + canvas->height || py + 16 <= canvas->ty)
             continue;
-        unsigned end = starts[y + 1] - 1;
-        unsigned start = ciel_doc_at_column(&doc, starts[y], end, first_column(top_line + y, columns));
-        if (end > start && end < doc.length && ciel_doc_byte(&doc, end - 1) == '\r')
-            end--;
+        unsigned end = rows[y].end;
+        unsigned start = ciel_doc_at_column(&doc, rows[y].start, end, first_column(top_line + y, columns));
         bool current = cursor_line == top_line + y;
         if (current) {
             ciel_canvas_fill(canvas, x0-5, py, w-x0, 16, theme->panel_light);
             ciel_canvas_fill(canvas, 0, py, 3, 16, theme->accent);
         }
-        if (x0 > 10) {
+        if (x0 > 10 && rows[y].label) {
             char number[11];
-            ciel_u32(number, top_line + y + 1);
+            ciel_u32(number, rows[y].label);
             ciel_canvas_text(canvas, x0-12-(int)strlen(number)*8, py, x0-10, number,
                              current ? theme->accent : theme->muted);
         }
@@ -449,13 +459,13 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
     }
     if (cursor_line >= top_line && cursor_line < top_line + visible_count &&
         columns)
-        ciel_canvas_fill(canvas, x0 + (int)(cursor_x < columns ? cursor_x : columns - 1) * 8,
+        ciel_canvas_fill(canvas, x0 + (int)(cursor_x < columns || wrap ? cursor_x : columns - 1) * 8,
                           DOC + (int)(cursor_line - top_line) * 16,
                           2, 16, theme->accent);
-    if (total_lines > visible_count && h > DOC + FOOT + 16) {
+    if (total_rows > visible_count && h > DOC + FOOT + 16) {
         unsigned range = h - DOC - FOOT;
-        unsigned thumb = 12 + (range - 12) * visible_count / total_lines;
-        unsigned pos = top_line * (range - thumb) / (total_lines - visible_count);
+        unsigned thumb = 12 + (range - 12) * visible_count / total_rows;
+        unsigned pos = top_line * (range - thumb) / (total_rows - visible_count);
         ciel_canvas_fill(canvas, w-7, DOC+pos, 5, thumb, theme->muted);
     }
 
@@ -466,13 +476,13 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
     char status[320] = "";
     char number[11];
     append(status, sizeof(status), "Ln ");
-    ciel_u32(number, cursor_line + 1);
+    ciel_u32(number, logical_line + 1);
     append(status, sizeof(status), number);
     append(status, sizeof(status), "/");
     ciel_u32(number, total_lines);
     append(status, sizeof(status), number);
     append(status, sizeof(status), "   Col ");
-    ciel_u32(number, cursor_x + 1);
+    ciel_u32(number, logical_x + 1);
     append(status, sizeof(status), number);
     append(status, sizeof(status), "  ");
     ciel_u32(number, doc.length);
@@ -674,6 +684,8 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
         find_match(false);
     else if (id == NUMBERS)
         options[0].checked = numbers = !numbers;
+    else if (id == WRAP)
+        options[1].checked = wrap = !wrap;
     else if (id == OPEN)
         pick_file(false);
     else if (id == NEW || id == CLOSE)
@@ -709,12 +721,12 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
 static unsigned position_at(int x, int y)
 {
     unsigned row = y > DOC ? (unsigned)(y - DOC) / 16 : 0;
-    unsigned offset = ciel_doc_line_offset(&doc, top_line + row);
-    unsigned end = ciel_doc_line_end(&doc, offset);
+    if (row >= visible_count)
+        return doc.length;
     unsigned column = first_column(top_line + row, columns_visible());
     if (x > margin())
         column += (unsigned)(x - margin()) / 8;
-    return ciel_doc_at_column(&doc, offset, end, column);
+    return ciel_doc_at_column(&doc, rows[row].start, rows[row].end, column);
 }
 
 /* Read into the unused end of the arena. Back up only bytes that would
@@ -833,6 +845,7 @@ static void shortcut(const ciel_gui_event_t *event)
     case 'g': action(&ui, NEXT_MATCH, NULL); break;
     case 'h': action(&ui, SUBSTITUTE, NULL); break;
     case 'l': action(&ui, GO_LINE, NULL); break;
+    case 'w': action(&ui, WRAP, NULL); break;
     case 'z': action(&ui, UNDO, NULL); break;
     case 'y': action(&ui, REDO, NULL); break;
     case 'c': action(&ui, COPY, NULL); break;
@@ -967,9 +980,9 @@ int main(int argc, char **argv)
             !event.ch && event.y >= DOC-4 && event.y < (int)ui.height - FOOT) {
             if (event.code & CIEL_GUI_MOUSE_LEFT) {
                 finding = false;
-                if (event.x >= (int)ui.width-9 && total_lines > visible_count &&
+                if (event.x >= (int)ui.width-9 && total_rows > visible_count &&
                     ui.height > DOC+FOOT) {
-                    top_line = event.y > DOC ? (event.y-DOC)*total_lines / (ui.height-DOC-FOOT) : 0;
+                    top_line = event.y > DOC ? (event.y-DOC)*total_rows / (ui.height-DOC-FOOT) : 0;
                     ui.dirty = true;
                     ciel_widget_flush(&ui);
                     continue;
@@ -1023,14 +1036,12 @@ int main(int argc, char **argv)
         } else if (event.code == CIEL_KEY_RIGHT && doc.cursor < doc.length) {
             doc.cursor = ciel_doc_next(&doc, doc.cursor);
         } else if (event.code == CIEL_KEY_UP) {
-            move_vertical(0);
+            move_vertical(false, 1);
         } else if (event.code == CIEL_KEY_DOWN) {
-            move_vertical(1);
+            move_vertical(true, 1);
         } else if (event.code == CIEL_KEY_PAGEUP ||
                    event.code == CIEL_KEY_PAGEDOWN) {
-            unsigned rows = rows_visible();
-            for (unsigned i = 0; i < rows; i++)
-                move_vertical(event.code == CIEL_KEY_PAGEDOWN);
+            move_vertical(event.code == CIEL_KEY_PAGEDOWN, rows_visible());
         } else if (event.code == CIEL_KEY_HOME) {
             doc.cursor = ciel_doc_line_start(&doc, doc.cursor);
         } else if (event.code == CIEL_KEY_END) {
@@ -1060,7 +1071,7 @@ int main(int argc, char **argv)
         if (!(event.mods & CIEL_MOD_SHIFT) &&
             !(event.mods & CIEL_MOD_CTRL))
             doc.anchor = doc.cursor;
-        if (local) {
+        if (local && !(wrap && (event.ch >= 32 || event.code == CIEL_KEY_TAB))) {
             follow = true;
             ciel_widget_invalidate(&ui, (int)ui.width-90, BAR+30, 90, 26);
             ui.dirty_footer = 22;
