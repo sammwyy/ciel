@@ -184,7 +184,7 @@ void wm_move(window_t *win, int x, int y)
      * Pending client damage is still expressed in the old coordinates. */
     if (win == top_window && !win->needs_redraw && !win->minimized &&
         !win->awaiting_frame && !full_redraw && !exposed_count) {
-        keep = compositor_move_client(wm_client_rect(win), x - old.x, y - old.y);
+        keep = compositor_move_window(old, x - old.x, y - old.y);
         if (rect_empty(keep)) {
             rect_t solid = wm_solid_content(win);
             rect_t moved = rect_make(solid.x + x - old.x, solid.y + y - old.y, solid.w, solid.h);

@@ -39,10 +39,14 @@ static uint32_t cursor_backup[CURSOR_W * CURSOR_H];
 static rect_t   cursor_rect;
 static bool     cursor_drawn;
 
-rect_t compositor_move_client(rect_t src, int dx, int dy)
+rect_t compositor_move_window(rect_t src, int dx, int dy)
 {
     if (!gfx_can_accel() || !shell_workspace_clear())
         return (rect_t){0};
+    /* Only the first two title rows contain transparent corner pixels.
+     * The remaining chrome can travel with the clean client in one blit. */
+    src.y += 2;
+    src.h -= 2;
     /* The old cursor is in VRAM but not in the restored back buffer. */
     if (!rect_empty(rect_intersect(src, cursor_rect))) {
         int skip = cursor_rect.y + cursor_rect.h - src.y;

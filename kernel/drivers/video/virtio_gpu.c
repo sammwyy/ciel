@@ -67,6 +67,7 @@ static dma_buffer_t rings, sprite;
 static queue_t control, pointer;
 static uint32_t gpu_frames, gpu_pixels, gpu_cursor_moves;
 static uint32_t virgl_copies;
+static rect_t copied;
 static display_scanout_t gpu;
 static bool queue_failed;
 static int cursor_x, cursor_y;
@@ -125,6 +126,7 @@ static void stop(void)
         panic("VirtIO GPU reset failed with live DMA");
     cursor_ready = cursor_moved = false;
     gpu.copy = NULL;
+    copied = (rect_t){0};
     dma_free(&sprite);
     dma_free(&rings);
 }
@@ -262,6 +264,12 @@ static bool transfer(unsigned id, rect_t area, unsigned width)
     return id == SCREEN ? stage(&control, &cmd, sizeof(cmd)) : submit(&control, &cmd, sizeof(cmd));
 }
 
+static rect_t cover(rect_t a, rect_t b)
+{
+    int x = MIN(a.x, b.x), y = MIN(a.y, b.y);
+    return rect_make(x, y, MAX(a.x + a.w, b.x + b.w) - x, MAX(a.y + a.h, b.y + b.h) - y);
+}
+
 /* VirGL copies cannot overlap. Stage both blits in a single command
  * buffer through a host-only texture (no second guest framebuffer). */
 static bool copy_region(rect_t dst, rect_t src)
@@ -275,11 +283,18 @@ static bool copy_region(rect_t dst, rect_t src)
         {COPY_REGION, SCRATCH, 0, 0, 0, 0, SCREEN, 0, src.x, src.y, 0, src.w, src.h, 1},
         {COPY_REGION, SCREEN, 0, dst.x, dst.y, 0, SCRATCH, 0, 0, 0, 0, dst.w, dst.h, 1}
     };
-    if (!submit(&control, &cmd, sizeof(cmd))) {
+    if (rect_empty(rect_intersect(src, dst))) {
+        cmd.save[1] = SCREEN;
+        cmd.save[3] = dst.x;
+        cmd.save[4] = dst.y;
+        cmd.bytes = sizeof(cmd.save);
+    }
+    if (!submit(&control, &cmd, sizeof(cmd) - sizeof(cmd.save) * 2 + cmd.bytes)) {
         gpu.copy = NULL;
         return false;
     }
     virgl_copies++;
+    copied = copied.w ? cover(copied, dst) : dst;
     return true;
 }
 
@@ -379,14 +394,11 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
     for (size_t i = 1; i < count; i++) {
         rect_t b = areas[i];
         pixels += b.w * b.h;
-        int right = MAX(r.x + r.w, b.x + b.w), bottom = MAX(r.y + r.h, b.y + b.h);
-        r.x = MIN(r.x, b.x);
-        r.y = MIN(r.y, b.y);
-        r.w = right - r.x;
-        r.h = bottom - r.y;
+        r = cover(r, b);
     }
     struct { header_t header; rect_t r; uint32_t id, padding; } flush =
-        { {.type = FLUSH}, r, SCREEN, 0 };
+        { {.type = FLUSH}, copied.w ? cover(r, copied) : r, SCREEN, 0 };
+    copied = (rect_t){0};
     /* Do not upload the space between an isolated clock and a window. */
     if ((gpu.copy || count <= 8) && (unsigned)(r.w * r.h) > pixels + pixels / 4) {
         for (size_t i = 0; i < count; i++)
