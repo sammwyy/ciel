@@ -405,6 +405,8 @@ def audio_layouts(iso, mem):
             assert size, vm.serial()[pos:]
             if expand:
                 assert int(size[2]) > int(mini_h)
+                vm.key("ctrl", "i")
+                vm.key("esc")  # Close Track info, not the player.
             else:
                 assert size.groups() == (mini_w, mini_h)
             time.sleep(.15)

@@ -55,18 +55,17 @@ static void cover(ciel_canvas_t *c, int x, int y, int size)
 
 static void sidebar(ciel_canvas_t *c, int side, int bottom)
 {
+    static const char *const tabs[] = {"Library", "Folders"};
     static const char *const names[] = {"All tracks", "Artists", "Albums", "Genres", "Play queue", "Favorites"};
     static const char *const icons[] = {"music", "user", "audio_file", "menu_folder", "play", "star"};
     bool folders = player.category == FOLDERS;
-    ciel_canvas_gradient(c, 0, BAR, side, bottom - BAR, 0xe2e9f4, 0xd1ddec);
-    ciel_canvas_frame(c, 0, BAR, side, bottom - BAR, EDGE);
-    for (int i = 0; i < 2; i++) {
-        int x = 3 + i * (side / 2 - 2);
-        bool active = folders == (i != 0);
-        ciel_canvas_button(c, x, BAR + 6, side / 2 - 3, 24, i ? "Folders" : "Library", active);
-        if (active)
-            ciel_canvas_fill(c, x + 1, BAR + 29, side / 2 - 5, 1, PALE);
-    }
+    int edges[] = {3, side / 2, side - 4};
+    int top = BAR + 30;
+    ciel_canvas_fill(c, 0, BAR, side - 1, top - BAR, c->theme->panel);
+    ciel_canvas_fill(c, 0, top - 1, side - 1, 1, c->theme->border);
+    ciel_canvas_gradient(c, 0, top, side - 1, bottom - top, c->theme->panel, 0xd1ddec);
+    ciel_canvas_tabs(c, edges, BAR + 5, 25, tabs, 2, folders);
+    ciel_canvas_fill(c, side - 1, BAR, 1, bottom - BAR, EDGE);
     int y = BAR + 38, count = folders ? player.folder_count : FOLDERS;
     for (int i = 0; i < count; i++) {
         y = sidebar_y(i);
@@ -110,14 +109,15 @@ ciel_box_t search_box(int w)
 
 static void table(ciel_canvas_t *c, int w, int bottom)
 {
-    int side = side_width(w), right = w - 17;
+    int side = side_width(w), right = w - 17, top = LIST_Y - 24;
     if (side && c->tx < side)
         sidebar(c, side, bottom);
     if (c->tx + c->width <= side)
         return;
-    ciel_canvas_fill(c, side, BAR, w - side, bottom - BAR, WHITE);
+    ciel_canvas_fill(c, side, LIST_Y, right - side, bottom - LIST_Y, WHITE);
     if (c->ty < LIST_Y) {
-        ciel_canvas_gradient(c, side, BAR, w - side, 36, 0xeaf0f9, PALE);
+        ciel_canvas_gradient(c, side, BAR, w - side, top - BAR, 0xeaf0f9, PALE);
+        ciel_canvas_fill(c, side, top - 1, w - side, 1, EDGE);
         ciel_canvas_button(c, side + 10, BAR + 6, 62, 24, "+ Add", player.picker.pid != 0);
         ciel_canvas_button(c, side + 82, BAR + 6, 84, 24, "- Remove", false);
         ciel_box_t box = search_box(w);
@@ -126,12 +126,14 @@ static void table(ciel_canvas_t *c, int w, int bottom)
         if (!edit && !*player.query)
             ciel_canvas_text(c, box.x + 6, BAR + 10, box.width - 12, "Search", c->theme->muted);
         const char *labels[] = {"Title", "Artist", player.category == GENRES ? "Genre" : "Album", "Time"};
+        ciel_canvas_gradient(c, side, top, right - side, 24, 0xf4f8ff, 0xcad7ea);
+        ciel_canvas_fill(c, side, LIST_Y - 1, right - side, 1, EDGE);
         for (int i = TITLE; i <= TIME; i++) {
             int left = column(w, i), end = i == TIME ? right : column(w, i + 1);
             if (end <= left)
                 continue;
-            ciel_canvas_gradient(c, left, LIST_Y - 24, end - left, 24, 0xf4f8ff, 0xcad7ea);
-            ciel_canvas_frame(c, left, LIST_Y - 24, end - left, 24, EDGE);
+            if (left > side)
+                ciel_canvas_fill(c, left, top, 1, 24, EDGE);
             ciel_canvas_text(c, left + (i ? 9 : 31), LIST_Y - 20, end - left - 10, labels[i], INK);
         }
     }
@@ -160,7 +162,7 @@ static void table(ciel_canvas_t *c, int w, int bottom)
     if (!player.shown)
         ciel_canvas_text(c, side + 15, LIST_Y + 12, right - side - 20,
                          *player.query ? "No matching tracks" : "No tracks in this view", c->theme->muted);
-    int top = LIST_Y - 24, rows = visible_rows(bottom + FOOT);
+    int rows = visible_rows(bottom + FOOT);
     ciel_canvas_fill(c, right, top, 17, bottom - top, 0xeff4fb);
     ciel_canvas_frame(c, right, top, 17, bottom - top, EDGE);
     ciel_canvas_button(c, right, top, 17, 17, "", false);
@@ -307,6 +309,38 @@ static void controls(ciel_canvas_t *c, int w, int h)
     }
 }
 
+static void details(ciel_canvas_t *c, int w, int h)
+{
+    const track_t *t = &player.tracks[player.current];
+    const ciel_audio_tags_t *tags = &t->tags;
+    int width = w > 538 ? 514 : w - 16, height = 204;
+    int x = (w-width)/2, y = BAR + (h-BAR-height)/2;
+    int size = width > 450 ? 146 : 96;
+    int col = x + size + 28;
+    ciel_canvas_fill(c, x+3, y+3, width, height, EDGE);
+    ciel_canvas_fill(c, x, y, width, height, WHITE);
+    ciel_canvas_frame(c, x, y, width, height, EDGE);
+    ciel_canvas_gradient(c, x+1, y+1, width-2, 29, 0x315e9c, 0x4578b6);
+    ciel_canvas_text(c, x+12, y+8, width-72, t->name, WHITE);
+    ciel_canvas_text(c, x+width-45, y+8, 32, "Esc", WHITE);
+    cover(c, x+14, y+32+(height-32-size)/2, size);
+    char rate[16] = "", duration[16] = "";
+    if (player.rate) {
+        ciel_u32(rate, player.rate);
+        ciel_strlcpy(rate+strlen(rate), " Hz", 4);
+    }
+    if (tags->seconds)
+        time_text(duration, tags->seconds);
+    const char *labels[] = {"Title", "Artist", "Album", "Genre", "Date", "Track", "Length", "Rate"};
+    const char *values[] = {tags->title, tags->artist, tags->album, tags->genre, tags->date,
+                            tags->track, duration, rate};
+    for (int i = 0; i < 8; i++) {
+        int row = y + 39 + i*20;
+        ciel_canvas_text(c, col, row, 60, labels[i], c->theme->muted);
+        ciel_canvas_text(c, col+64, row, x+width-col-72, *values[i] ? values[i] : "-", INK);
+    }
+}
+
 void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
 {
     (void)context;
@@ -315,6 +349,8 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         table(c, w, h - FOOT);
     if (player.mini || c->ty + c->height > h - FOOT)
         controls(c, w, h);
+    if (player.mode == DETAILS && player.current >= 0)
+        details(c, w, h);
     if (player.mode != SHORTCUTS)
         return;
     int width = w > 440 ? 406 : w - 20, height = 178;

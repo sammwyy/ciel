@@ -79,7 +79,9 @@ void ciel_canvas_tabs(ciel_canvas_t *c, const int *edges, int top, int height,
     const ciel_gui_theme_t *t = c->theme;
     for (int i = 0; i < count; i++) {
         bool active = i == selected;
-        int x = edges[i], w = edges[i + 1] - x, y = top + (active ? 0 : 2);
+        /* Adjacent tabs share one vertical stroke, not two full frames. */
+        int x = edges[i] - (i > 0 && labels[i - 1]);
+        int w = edges[i + 1] - x, y = top + (active ? 0 : 2);
         int h = top + height - y;
         if (x + w <= c->tx || x >= c->tx + c->width || !labels[i])
             continue;

@@ -20,7 +20,9 @@ static ciel_menu_item_t playback_menu[] = {
 static ciel_menu_item_t view_menu[] = {
     ITEM("Mini player  Ctrl+M", SWITCH), ITEM("Library", LIBRARY), ITEM("Folders", DIRECTORY)
 };
-static ciel_menu_item_t tools_menu[] = {ITEM("Bass boost", EQ), ITEM("Mute", MUTE)};
+static ciel_menu_item_t tools_menu[] = {
+    ITEM("Bass boost", EQ), ITEM("Mute", MUTE), ITEM("Track info   Ctrl+I", INFO)
+};
 static const ciel_menu_item_t help_menu[] = {ITEM("Keyboard help", HELP)};
 static const ciel_menu_t menus[] = {
     CIEL_MENU("File", file_menu), CIEL_MENU("Edit", edit_menu),
@@ -39,6 +41,7 @@ static void update_menus(void)
     playback_menu[6].checked = player.repeat;
     tools_menu[0].checked = player.bass;
     tools_menu[1].checked = player.volume.muted;
+    tools_menu[2].disabled = player.current < 0;
     view_menu[1].checked = player.category != FOLDERS;
     view_menu[2].checked = player.category == FOLDERS;
 }
@@ -174,6 +177,14 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
         break;
     case REMOVE: remove_track(); break;
     case HELP: player.mode = SHORTCUTS; break;
+    case INFO:
+        if (player.current >= 0) {
+            if (player.mini)
+                action(view, SWITCH, NULL);
+            if (!player.mini)
+                player.mode = DETAILS;
+        }
+        break;
     case QUIT: running = false; break;
     }
     reveal();
@@ -218,11 +229,13 @@ static void key(const ciel_gui_event_t *e)
     unsigned ch = e->ch;
     if (ch >= 'A' && ch <= 'Z')
         ch += 'a' - 'A';
-    if (player.mode == SHORTCUTS) {
+    if (player.mode == SHORTCUTS || player.mode == DETAILS) {
         player.mode = BROWSE;
         ui.dirty = true;
     } else if ((e->mods & CIEL_MOD_CTRL) && ch == 'm')
         action(&ui, SWITCH, NULL);
+    else if ((e->mods & CIEL_MOD_CTRL) && ch == 'i')
+        action(&ui, INFO, NULL);
     else if (player.mode == FIND) {
         if (e->code == CIEL_KEY_ESCAPE || e->code == CIEL_KEY_ENTER) {
             player.mode = BROWSE;
@@ -309,7 +322,7 @@ static void mouse(const ciel_gui_event_t *e)
     }
     if (!(e->code & CIEL_GUI_MOUSE_LEFT))
         return;
-    if (player.mode == SHORTCUTS) {
+    if (player.mode == SHORTCUTS || player.mode == DETAILS) {
         player.mode = BROWSE;
         ui.dirty = true;
         return;
@@ -317,6 +330,10 @@ static void mouse(const ciel_gui_event_t *e)
     if (player.mode == FIND) {
         player.mode = BROWSE;
         ui.dirty = true;
+    }
+    if (player.mini && x >= 7 && x < 62 && y < h - FOOT) {
+        action(&ui, INFO, NULL);
+        return;
     }
     if (y >= h - FOOT) {
         if (y >= h - 55 && y < h - 36 && x >= seek_left() && x < w - seek_left())
