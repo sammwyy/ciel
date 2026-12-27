@@ -8,6 +8,7 @@ int shell_disk_prompt(unsigned pid);
 void shell_disk_release(unsigned pid);
 bool shell_disk_key(const key_event_t *ev);
 void shell_disk_tick(void);
+void shell_media_cancel(void);
 
 void shell_build_desktop(void);
 void shell_preferences_changed(void);

@@ -1,7 +1,7 @@
 #include "diskman.h"
 #include "view.h"
 
-enum { OPEN = 100, PARENT, PROPERTIES, CLOSE, RESCAN, MAP };
+enum { OPEN = 100, PARENT, PROPERTIES, CLOSE, RESCAN, MAP, MEDIA };
 static ciel_widget_view_t ui;
 static disk_t rows[DISK_PAGE];
 static disk_view_t view = {.show_map = true};
@@ -96,8 +96,15 @@ static ciel_menu_item_t view_menu[] = {
     {.label = "Disk map", .action = MAP, .checked = true},
     {.label = "Refresh       F5", .action = RESCAN}
 };
+static ciel_menu_item_t media_menu[] = {
+    {.label = "Ask on connection", .action = MEDIA + CIEL_MEDIA_ASK},
+    {.label = "Mount read-only", .action = MEDIA + CIEL_MEDIA_READONLY},
+    {.label = "Leave unmounted", .action = MEDIA + CIEL_MEDIA_IGNORE}
+};
+static int media_policy, generation;
 static const ciel_menu_t menus[] = {
-    CIEL_MENU("Disk", disk_menu), CIEL_MENU("Volume", volume_menu), CIEL_MENU("View", view_menu)
+    CIEL_MENU("Disk", disk_menu), CIEL_MENU("Volume", volume_menu), CIEL_MENU("View", view_menu),
+    CIEL_MENU("Media", media_menu)
 };
 
 static unsigned actions[4], available;
@@ -131,6 +138,10 @@ static void collect_actions(void)
 static void options(void)
 {
     collect_actions();
+    for (int i = 0; i <= CIEL_MEDIA_IGNORE; i++) {
+        media_menu[i].checked = media_policy == i;
+        media_menu[i].disabled = !admin;
+    }
     disk_menu[0].disabled = !selected || !rows[selected].info.start;
     disk_menu[1].disabled = !available || actions[0] != CREATE;
     disk_menu[2].disabled = !count;
@@ -405,6 +416,12 @@ static void on_action(ciel_widget_view_t *v, unsigned id, void *context)
     (void)context;
     if (id == CLOSE)
         closing = true;
+    else if (id >= MEDIA && id <= MEDIA + CIEL_MEDIA_IGNORE) {
+        if (!ciel_ioctl(0, CIEL_IOCTL_MEDIA_SET, id - MEDIA)) {
+            media_policy = id - MEDIA;
+            message = "New media policy updated.";
+        }
+    }
     else if (id == MAP) {
         if (gap_length)
             rows[selected].gap_start = gap_length = 0;
@@ -553,10 +570,20 @@ int main(int argc, char **argv)
     ui.dirty = true;
     ciel_widget_flush(&ui);
     admin = !disk_authorize();
+    generation = ciel_ioctl(0, CIEL_IOCTL_DISK_GENERATION, 0);
+    media_policy = ciel_ioctl(0, CIEL_IOCTL_MEDIA_GET, 0);
+    ciel_gui_timer(ui.handle, 500);
     refresh();
     options();
     ciel_gui_event_t e;
     while (ciel_widget_pump(&ui, &e) == 1 && handle(e) && !closing) {
+        if (e.type == CIEL_GUI_TIMER) {
+            int current_generation = ciel_ioctl(0, CIEL_IOCTL_DISK_GENERATION, 0);
+            if (generation == current_generation || form || ui.popup.count || ui.menu.open >= 0)
+                continue;
+            generation = current_generation;
+            refresh();
+        }
         if (e.type == CIEL_GUI_HOVER)
             continue;
         options();

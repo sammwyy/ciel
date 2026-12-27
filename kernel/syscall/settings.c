@@ -60,6 +60,18 @@ void sys_ioctl(regs_t *frame)
         return;
     }
     switch (frame->ecx) {
+    case CIEL_IOCTL_DISK_GENERATION:
+        frame->eax = block_generation();
+        return;
+    case CIEL_IOCTL_MEDIA_GET:
+        frame->eax = preferences_media();
+        return;
+    case CIEL_IOCTL_MEDIA_SET:
+        if (process_disk_access(false) || frame->edx > CIEL_MEDIA_IGNORE)
+            break;
+        preferences_set_media(frame->edx);
+        frame->eax = 0;
+        return;
     case CIEL_IOCTL_DISK_LIST: {
         ciel_disk_info_t info;
         if (!copy_from_user(&info, frame->edx, sizeof(info)))

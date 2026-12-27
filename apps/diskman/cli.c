@@ -10,6 +10,7 @@ static void help(void)
     out("diskman list | shell | COMMAND DEVICE [ARGS]\n"
         "  mount | unmount | rw | ro | forget | delete\n"
         "  remember DEVICE NAME\n"
+        "  media ask | ro | ignore\n"
         "  create DEVICE MIB LABEL [fat16|fat32|ext2] [full|quick] [--no-mount]\n"
         "  Use device names from list. Unmount all partitions before edits.\n"
         "  FAT16: 4-2047 MiB. FAT32: 33+ MiB. EXT2: 4-16384 MiB.\n"
@@ -37,6 +38,13 @@ static int line(char *buf, unsigned capacity)
 
 static int command(int argc, char **argv, bool authorized)
 {
+    if (argc == 2 && !strcmp(argv[0], "media")) {
+        static const char *const policies[] = {"ask", "ro", "ignore"};
+        for (int i = 0; i <= CIEL_MEDIA_IGNORE; i++)
+            if (!strcmp(argv[1], policies[i]))
+                return authorized ? ciel_ioctl(0, CIEL_IOCTL_MEDIA_SET, i) : CIEL_ERR_ACCESS;
+        return CIEL_ERR_INVALID;
+    }
     static const char *const names[] = {
         "list", "mount", "unmount", "rw", "ro", "remember", "forget", "create", "delete"
     };

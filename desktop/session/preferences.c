@@ -27,6 +27,7 @@ static const struct {
     [PREF_HEIGHT] = {"height", 480, 4096},
     [PREF_DEPTH] = {"depth", 16, 32},
     [PREF_SHELL] = {"shell", 0, CIEL_SHELL_MASK},
+    [PREF_MEDIA] = {"media", CIEL_MEDIA_ASK, CIEL_MEDIA_IGNORE},
 };
 
 typedef struct {
@@ -40,6 +41,15 @@ static ciel_display_mode_t boot_mode, preferred;
 static unsigned initial_mouse, initial_volume;
 static bool initial_mute;
 static unsigned shell_flags;
+static unsigned media_policy;
+
+unsigned preferences_media(void) { return media_policy; }
+
+void preferences_set_media(unsigned policy)
+{
+    media_policy = policy;
+    preferences_set(PREF_MEDIA, policy);
+}
 
 unsigned preferences_shell(void)
 {
@@ -220,6 +230,7 @@ void preferences_load(void)
     if (r)
         klog("[prefs] using defaults: %s\n", fs_strerror(r));
     shell_flags = p.value[PREF_SHELL];
+    media_policy = p.value[PREF_MEDIA];
     desktop_colors = &desktop_palettes[p.value[PREF_THEME]];
     if (!desktop_set_wallpaper(p.value[PREF_BACKGROUND]))
         desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT);
@@ -245,6 +256,7 @@ void preferences_display(void)
 
 void preferences_logout(void)
 {
+    shell_media_cancel();
     pending.present = 0;
     audio_due = 0;
     desktop_colors = &desktop_palettes[CIEL_THEME_SKY];

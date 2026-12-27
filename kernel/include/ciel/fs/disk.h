@@ -9,5 +9,6 @@ fs_result_t disk_apply(const ciel_disk_request_t *request);
 fs_result_t disk_transfer(block_device_t *d, uint64_t at, unsigned count, void *data, bool write);
 void disk_restore_mounts(void);
 void disk_end_session(void);
+unsigned disk_arrival(block_device_t *disk, bool mount);
 
 #endif

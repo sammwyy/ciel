@@ -148,6 +148,32 @@ static bool has_partition(block_device_t *view, void *context)
     return false;
 }
 
+unsigned disk_arrival(block_device_t *disk, bool mount)
+{
+    disk->media_pending = false;
+    block_changed();
+    if (disk->removed || disk->refs || disk->busy || disk->protected_disk)
+        return 0;
+    if (!mount) {
+        if (disk->sector_size != 2048)
+            disk->partitioned = partition_scan(disk, has_partition, NULL) == FS_OK;
+        return 0;
+    }
+    storage_mount_device(disk);
+    storage_hide_profiles();
+    unsigned count = 0;
+    fs_node_t *dir = fs_child(fs_root(), "volumes");
+    for (fs_node_t *n = dir->children, *next; n; n = next) {
+        next = n->next;
+        mount_t *m = n->vnode.mount;
+        if (m && (m->device->parent ?: m->device) == disk) {
+            disk_restore_one(m);
+            count++;
+        }
+    }
+    return count;
+}
+
 fs_result_t disk_transfer(block_device_t *d, uint64_t at, unsigned count, void *data, bool write)
 {
     if (d->protected_disk || d->removed || d->write_error)
