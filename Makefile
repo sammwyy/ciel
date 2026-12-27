@@ -247,18 +247,22 @@ $(BUILD)/compile_commands.json: tools/compile_commands.py Makefile $(USER_RULES)
 
 # --- running ----------------------------------------------------------
 run run-serial run-headless runvnc vncweb: export ISO := $(RUN_ISO)
+# Keep Live sessions disposable, but back the home directory with a private
+# EXT2 image when e2fsprogs is available. Never select a host disk by probing.
+DATA ?= auto
+RUNNER = python3 tools/run_profile.py $(if $(filter test,$(PROFILE)),$(TEST_KERNEL) $(TEST_MEMBERS),$(KERNEL) $(MEMBERS)) $(BOOT_OPTIONS) --data "$(DATA)"
 run: $(RUN_ISO)
-	tools/run.sh
+	$(RUNNER)
 
 run-serial: $(RUN_ISO)
-	tools/run.sh --serial-stdio
+	$(RUNNER) --serial-stdio
 
 run-headless: $(RUN_ISO)
-	tools/run.sh --headless
+	$(RUNNER) --headless
 
 # Serve the display over VNC instead of opening a local window (VNC := address)
 runvnc: $(RUN_ISO)
-	tools/run.sh --vnc
+	$(RUNNER) --vnc
 
 # Serve password-protected VNC over HTTP/WebSocket on all interfaces (default :6080)
 vncweb: $(RUN_ISO)
