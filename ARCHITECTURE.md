@@ -533,7 +533,7 @@ projected, before catalog discovery. Its original `/volumes` name disappears.
 disk bundles with immutable factory directories, preferring factory names.
 Multi-link files on this profile are not writable through aliases. No boot
 copies factory content over user changes. An unusable selected profile
-stops startup. See [setup](README.md#storage).
+stops startup. See [setup](docs/guide.md#storage).
 
 **Accounts.** The v2 volume root is private to the kernel. `.ciel-accounts`
 contains up to 32 little-endian 92-byte UID/GID, username, display-name

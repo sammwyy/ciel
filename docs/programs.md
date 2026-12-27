@@ -44,7 +44,7 @@ For a personal install, copy the complete directory into `~/.apps/` in
 Ciel, then run `refresh` in the shell or call `ciel_app_refresh()`.
 Repeat after a change or removal. Close running instances before changing
 their bundle. Files shows hidden entries with Ctrl+H; Ctrl+Enter inspects
-a bundle. Personal installs persist with a [selected EXT2 profile](../README.md#storage);
+a bundle. Personal installs persist with a [selected EXT2 profile](guide.md#storage);
 the standard ISO keeps them in RAM for this session.
 
 ## Manifest
@@ -355,7 +355,7 @@ explicit application launches use a separate console, not a pipeline writer.
 `ciel_environment(block, capacity, 0)` returns the byte count of the inherited
 NUL-terminated `NAME=value` entries. Mode 1 replaces the block (1024 bytes
 maximum). `export` and `unset` update the copy for future command children.
-Aliases and history stay in the interactive shell. See [shell usage](../README.md#shell).
+Aliases and history stay in the interactive shell. See [shell usage](guide.md#shell).
 
 `ciel_account(CIEL_CURRENT_USER, &record)` returns 1 for the calling
 process's `ciel_user_t` (UID, primary GID, username, display name, flags).

@@ -1,0 +1,308 @@
+# Using Ciel
+
+[Boot](#boot) | [Desktop](#desktop) | [Shell](#shell) | [Filesystem](#filesystem) | [Storage](#storage) | [Testing](#testing)
+
+## Boot
+
+The [build instructions](../README.md#build-and-run) start the live ISO
+without a writable disk. On Fedora, install the build and emulation tools with:
+
+```sh
+sudo dnf install make gcc libgcc.i686 binutils nasm python3 xorriso \
+    qemu-system-x86 qemu-img dosfstools mtools e2fsprogs
+```
+
+Use `make run` for a window or `make run-serial` to also see the boot log
+in your terminal. Set `MEM=8` for an 8 MiB guest. If the host has no
+PipeWire backend, use `make run AUDIODEV=driver=none,id=ciel-audio`.
+
+| Build option | Effect |
+|---|---|
+| `make run BOOT=fast BOOT_TIMEOUT=0` | Skip the countdown and hide routine startup messages |
+| `make run BOOT=verbose BOOT_TIMEOUT=5` | Allow five seconds to choose a mode and show detailed progress |
+| `make run PROFILE=test` | Add Kernel self-test to the menu and install diagnostic programs in `/tests` |
+| `make run PROFILE=minimal` | Include only the BMP and WAV decoders |
+
+The BIOS menu accepts **Up**, **Down** and **Enter**. **Esc** stops
+automatic startup. Leave a nonzero `BOOT_TIMEOUT` to have time to press
+it. **F2** through **F7** select [firmware display modes](live.md#display-selection).
+From the text console, run `desktop` to start graphics. Returning to
+the text console requires a reboot.
+
+For remote display on the local machine, use `make runvnc VNC=127.0.0.1:100`
+or `make vncweb VNC_WEB_HOST=127.0.0.1` (HTTP port `6080`). Both launchers
+bind to all interfaces by default. Plain VNC does not require a password.
+
+## Desktop
+
+| Key | Action |
+|-----|--------|
+| `Win` (tap), `Ctrl+Esc` or `F12` | open / close the start menu |
+| `Up` `Down` | move through the focused categories or apps |
+| `Enter` | expand / collapse a category, launch the selected app |
+| `Right` / `Left` | focus the category's apps / return to the categories |
+| `Esc` | close the start menu or a context menu |
+| `Alt+Tab` | switch to the next window |
+| `Alt+F4` | close the focused window |
+| `Ctrl+Shift+Esc` | Task Manager |
+| `Win+D`, `Ctrl+Alt+D` | show the desktop / restore the windows |
+| `Win+E`, `Ctrl+Alt+F` | Files |
+| `Win+T`, `Ctrl+Alt+T` | Terminal |
+| `Win+I` | Settings |
+| `Win+Left` / `Win+Right` | tile the focused window into a screen half |
+| `Win+Up` / `Win+Down` | maximise / restore or minimise |
+
+Double-click a title bar to maximize a window. Drag the lower-right
+corner to resize it. In the taskbar, click the clock for the calendar,
+the memory gauge for Task Manager or the speaker to mute audio.
+
+### Files and documents
+
+Files opens in your home directory. Press **Ctrl+H** to show hidden
+entries, **F2** to rename a file and **F5** to refresh. Use the arrow
+keys, mouse wheel or Page Up/Down to move between pages of 64 entries.
+A `+` after the page number means more entries are available.
+
+Press **Ctrl+O** to choose an application for a document. Select
+**Open once** or **Always use**. To change a saved choice, open
+**Settings > Defaults**. See [document associations](programs.md#documents-and-defaults).
+
+Text Editor saves with **Ctrl+S**. It checks whether the file changed
+since it was opened. Files larger than 256 KiB, or too large for available
+memory, open read-only. Page Up/Down moves through 4 KiB sections.
+
+### Images and audio
+
+Run `view` or `play` in Terminal to open the bundled samples. Image Viewer
+supports BMP, PNG, JPEG and WebP. Media Player plays PCM16 WAV and Ogg
+Vorbis. Use **Space** to pause, **R** to restart and the timeline to seek
+in a WAV file. Ogg playback is forward-only.
+
+## Shell
+
+Each shell has its own working directory, history, aliases and environment.
+Up/Down recall commands, Tab completes local names and Ctrl+L clears the
+screen. `exit` or Ctrl+D at an empty prompt closes Terminal and ends its
+jobs. In the text console, exiting starts a fresh shell.
+
+In Terminal, drag to select text, press Ctrl+Shift+C to copy and Ctrl+V
+to paste. Page Up/Down and the mouse wheel scroll through recent output.
+
+### Commands
+
+`help` lists commands; `help grep` shows usage. `corebox --help` lists
+the local tools in `/system/bin/corebox.elf`. `ls /` and `corebox ls /`
+run the same code. Network commands use `/system/bin/netutils.elf`.
+The shell owns `cd`, `exit`, `history`, `source`, `export`, `unset`,
+`alias`, job control, lookup, document launch and authorized system actions.
+Built-ins cannot be pipeline stages or background jobs. To isolate a
+session change use `shell -c 'cd /tmp; pwd'`.
+
+```sh
+cd ~/documents
+echo "Draft" > notes.txt
+grep -n Draft notes.txt | head -n 5
+open notes.txt
+```
+
+`open` launches a graphical application. In the text console use `cat`
+to read the file or start the desktop first.
+
+| Task | Commands |
+|---|---|
+| Navigate | `pwd`, `cd`, `ls -la`, `tree` |
+| Manage files | `mkdir -p`, `touch`, `cp -r`, `mv`, `rm`, `stat` |
+| Process text | `cat`, `grep`, `head`, `tail`, `sort`, `wc` |
+| Check the system | `uname -a`, `sysinfo`, `free`, `date`, `uptime` |
+| Check the network | `ifconfig`, `ping`, `nslookup`, `httpget` |
+| Manage volumes | `mount`, `sync`, `unmount` |
+| End the session | `shutdown`, `reboot` |
+
+### Operators
+
+Stages run concurrently. Each pipe uses a 4 KiB ring regardless of input
+size. The shell waits for all stages and reports the last stage's exit
+status. Errors use descriptor 2, separate from the pipe.
+
+| Syntax | Meaning |
+|--------|---------|
+| `cmd > file` | write the output to a file (created or truncated) |
+| `cmd >> file` | append |
+| `cmd < file` | read the input from a file |
+| `cmd 2> file`, `cmd 2>> file` | redirect or append errors |
+| `a \| b` | pipe a's output into b |
+| `a & b`, `a ; b` | start a in the background, or wait for a before starting b |
+| `a && b` | run b only if a succeeded |
+| `a \|\| b` | run b only if a failed |
+
+Words honour `'single'` and `"double"` quotes and `\` escapes, and a leading
+`~` expands to the current user's directory (`/users/sammy` on Live).
+`whoami`, `id` and `users` show the login name, current identity and
+account list. `$USER`, `$HOME`, `$DISPLAY_NAME`, `$UID`, `$GROUP` and
+`$GID` are initialized by Ciel. Changing these variables does not change
+identity, permissions or the meaning of `~`. `$NAME` and `$?` expand outside
+single quotes without reparsing or word splitting. `alias show=echo` defines
+a single-word alias; `alias show=` removes it. `source FILE` runs one
+line at a time in this shell; nested source is not supported. `shell -c`
+does not print a prompt or accept background jobs.
+
+Use `jobs` for group IDs, Ctrl+Z to suspend, `bg [id]` and `fg [id]`
+to resume. Background terminal reads wait for foreground ownership.
+`kill PID` targets a process in this session. Children are collected
+automatically; `reap PID` handles an exited orphan.
+
+### Limits
+
+There are eight process slots system-wide, including Terminal and the shell.
+The interactive line limit is 511 bytes. External commands accept 16
+arguments including the name, fitting in the initial stack page. `cat`,
+`head` and `wc` stream input; `grep` accepts text lines up to 4096 bytes
+and patterns up to 192 bytes. `tail` retains at most 16 KiB and `sort`
+accepts up to 1024 lines in 16 KiB. Exceeding these limits reports an
+error, not a truncated result. This is not a POSIX scripting language.
+
+## Filesystem
+
+The standard ISO uses a volatile RAM profile. An [explicit data image](#storage)
+persists `/users`, `/config`, `/data` and managed additions to `/apps` without
+changing application paths. `/run` and `/tmp` stay in RAM. `/shared`
+persists on an authenticated profile and is visible to all its accounts.
+
+| Location | Purpose |
+|---|---|
+| `/system` | Protected OS: `bin` utilities, `lib` official shared libraries, `docs` embedded help |
+| `/apps` | Managed global `.app` directories, read-only after boot |
+| `/config`, `/data` | Global settings and mutable state, including `apps/<id>` on demand |
+| `/users/<name>` | Home (`~`) of the signed-in user: desktop, documents, downloads, pictures, music and videos |
+| `~/.apps`, `~/.bin` | Personal bundles and independent command executables |
+| `~/.config`, `~/.data`, `~/.cache` | Personal settings, data and regenerable cache, each with `apps/<id>` on demand |
+| `/shared` | Shared files |
+| `/volumes` | Read-only mounted filesystems; device names are not mount names |
+| `/run`, `/tmp` | Runtime state and scratch files respectively |
+
+### Applications and commands
+
+A bundle is a directory such as `/apps/editor.app/` with a text `manifest`
+and `main.elf`. The permanent ID (`org.ciel.editor`) is independent of both
+the physical folder and the visible name. Only add `bin/`, `lib/`,
+`assets/` or `locales/` when used. Files shows an installed bundle as one
+entry with its manifest icon and name. Double-click launches its graphical
+entry; Ctrl+Enter opens the folder. Ctrl+H toggles hidden files.
+
+Global bundles come from the OS image. To install a personal bundle,
+copy it into `~/.apps` and run `refresh`. Do the same after removal or
+changes. Personal software cannot claim an official `org.ciel.*` identity
+or override an installed global ID.
+
+The shell checks built-ins first. Use a slash for an explicit path
+(`./tool`, `../program.elf` or `/volumes/Storage/tool.elf`). Bare external
+names search protected `/system/bin`, then `~/.bin`, then personal and
+global `[commands]` exports, in that order. For competing exports within
+one scope the smallest ID in lexical order wins. File lookup tries the
+exact name and then `.elf`. `which` reports the result; `run` bypasses
+built-ins. The current directory is **not** implicitly on the search path.
+
+See [Building Ciel programs](programs.md) for INI syntax, installation,
+private libraries, resources, and the libciel API. A running bundle cannot be modified,
+renamed or removed until its last process exits.
+
+## Storage
+
+### Create an account volume
+
+Ciel boots from the CD and stores account data on a separate EXT2 disk.
+The following commands run on the host. Install `e2fsprogs` for `mkfs.ext2`.
+Use a new filename outside `build/` so `make clean` cannot erase your data.
+The [creation tool](../tools/create_data.py) refuses existing paths.
+
+Create the disk once. The tool prompts for each password and prints the
+filesystem UUID. Enter 15 to 127 printable ASCII characters. The sign-in
+screen uses the US keyboard layout.
+
+```sh
+data_uuid=$(python3 tools/create_data.py "$HOME/ciel-data.img" \
+    --user "alice:admins:Alice Example" --user "bob:users:Bob Example")
+```
+
+Build an ISO for that UUID and attach both images to QEMU:
+
+```sh
+make installed-iso DATA_UUID="$data_uuid" &&
+qemu-system-i386 -m 8 -vga std -boot d -cdrom build/ciel-installed.iso \
+    -drive file="$HOME/ciel-data.img",format=raw,if=ide,index=0
+```
+
+Use `--user NAME[:GROUP[:DISPLAY]]` once per account, up to 32. The
+default group is `users`; `admins` may also write `/config` and `/data`.
+All programs started by an administrator inherit those rights. Use a
+regular account for daily work. `--disable NAME` reserves a disabled
+account without a usable password. Names start with a lowercase letter
+and contain up to 31 lowercase letters, digits, hyphens or underscores.
+Display names use up to 47 printable ASCII characters. To change users,
+reboot. Account creation and password changes are not available in Ciel.
+
+### Reuse or update a profile
+
+To restart, reuse the same ISO and disk. To update Ciel, rebuild only the
+ISO. Recover the UUID from the offline image if needed:
+
+```sh
+data_uuid=$(blkid -s UUID -o value "$HOME/ciel-data.img")
+make installed-iso DATA_UUID="$data_uuid"
+```
+
+If the disk is missing, ambiguous or invalid, Ciel opens a locked recovery
+console instead of signing in as `sammy`. It accepts `mem`, `reboot` and
+`shutdown`. For a temporary live session, boot the standard ISO separately.
+
+Only use trusted images. A UUID identifies a volume but cannot authenticate
+its contents. Sign-in does not protect against offline reads or changes.
+Run `sync` and shut down from Ciel before detaching the disk. After an
+unclean stop, check it offline with `e2fsck -fn`. Ciel has no journal or
+automatic repair.
+
+For a disposable profile **without authentication**, use
+`python3 tools/create_data.py IMAGE --live` and pass the printed UUID
+to `make data-iso DATA_UUID=...`. This produces `build/ciel-data.iso`.
+
+### Removable media
+
+`make run` creates or reuses a sparse FAT32 image at `build/ciel-usb.img`.
+Put files in `build/usb-root/` before launch to copy them to the image
+using `mtools`. Override these paths with `USB_IMAGE` and `USB_SOURCE`.
+Connect USB devices before boot. See [supported controllers](live.md#pc-device-coverage).
+
+Direct volumes and MBR, extended MBR and GPT partitions can expose FAT16,
+FAT32 and EXT2. External mounts default to read-only. Files lists them under
+`/volumes` using a label, GPT name or `Storage`, with suffixes for duplicates.
+Mount names are not permanent identities. In the text console, use
+`unmount /volumes/Backup` after closing files. See the
+[storage contract and limits](../ARCHITECTURE.md#storage-contract).
+
+## Testing
+
+`make test` runs the host tests with ASan and UBSan when available.
+`make check` also boots QEMU, checks the production image and exercises
+the kernel self-test and userspace probes on `build/ciel-test.iso`.
+
+For a desktop change, start with the production ISO:
+
+```sh
+make
+python3 tests/qemu/qemu_test.py --iso build/ciel.iso --mem 8
+```
+
+The test opens Terminal and starts audio playback. The test image adds
+window isolation and editor checks:
+
+```sh
+make build/ciel-test.iso
+python3 tests/qemu/qemu_test.py --iso build/ciel-test.iso --mem 8 --probes
+```
+
+Run `make storage-test` separately. It uses disposable FAT and EXT2
+images, checks them offline, then tests disk and USB controllers in QEMU.
+All QEMU scenarios share QMP port `4455`.
+
+Use `make live-memory` to compare boots with and without a 16 MiB optional
+resource, and `make verify-reproducible` to compare two clean builds.

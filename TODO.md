@@ -27,7 +27,6 @@ in ring 0 and its migration requires runtime changes.
 | `kernel/drivers/video/vga_text.c` console logic | `kernel/tty/` | Phase 2: TTY core and console driver interface exist |
 | Bitmap allocator part of `kernel/arch/x86/pmm.c` | `kernel/mm/` | Phase 1: PMM split (needs code change, not a plain move) |
 | Public error codes and shared structs (new files) | `sdk/include/uapi/ciel/` | Once the existing syscall numbers need structured results |
-| README sections (build, shell, filesystem, testing) | `docs/` | Any time; pure documentation |
 
 ---
 
@@ -223,8 +222,8 @@ x87. The QEMU matrix does not imply support for arbitrary physical PCs.
 
 - [ ] Add a `LICENSE` file at the repository root.
 - [ ] Add CI: `make test`, `make check`, `make verify-reproducible`.
-- [ ] Split `README.md` (40 KB) into `docs/`: build, shell reference,
-      filesystem, testing. Keep README to overview and quick start.
+- [x] Move the shell, filesystem, storage and test instructions to the
+      [user guide](docs/guide.md). Keep the README focused on first boot.
 - [x] Keep `sammy` as a Live seed only. Provision authenticated personal
       profiles offline and expose runtime identity and paths through libciel.
 - [ ] Add session teardown, password rotation and account maintenance on

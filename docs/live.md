@@ -135,7 +135,7 @@ they include time spent signing in. The BIOS menu has a separate
 holds the menu. Leave a nonzero timeout to reliably select recovery options.
 
 `make installed-iso DATA_UUID=...` requires the `CIEL-DATA-2` format via
-`ciel.auth=`. See [provisioning](../README.md#storage). One account signs
+`ciel.auth=`. See [provisioning](guide.md#storage). One account signs
 in before catalog discovery or any shell or desktop launch. Only that
 home is projected under `/users`. `/shared` is persistent and writable
 across accounts. An installed selector never accepts a legacy Live disk,
