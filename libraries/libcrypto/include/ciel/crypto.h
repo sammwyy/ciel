@@ -10,6 +10,12 @@ unsigned ciel_crypto_features(void);
  * not a password. Keep it separate from the opaque wrapped key. */
 int ciel_tpm_seal(const uint8_t auth[32], const uint8_t key[32], ciel_sealed_key_t *out);
 int ciel_tpm_unseal(const uint8_t auth[32], const ciel_sealed_key_t *blob, uint8_t out[32]);
+/* Encrypted sessions, nonempty mask of SHA-256 PCRs 0..23 plus authorization.
+ * Requires entropy independent of the TPM. No password-session fallback. */
+int ciel_tpm_seal_pcr(const uint8_t auth[32], const uint8_t key[32], ciel_sealed_key_t *out,
+                      unsigned pcrs);
+int ciel_tpm_unseal_pcr(const uint8_t auth[32], const ciel_sealed_key_t *blob, uint8_t out[32],
+                        unsigned pcrs);
 
 /* Zero on success, negative Ciel error with output untouched on failure. */
 int ciel_random_bytes(void *out, size_t length);

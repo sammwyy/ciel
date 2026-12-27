@@ -213,6 +213,30 @@ int main(int argc, char **argv)
         sealed.bytes[5] ^= 1;
         if (!ciel_tpm_unseal(auth, &sealed, output))
             return 25;
+        if (ciel_tpm_seal_pcr(auth, key, &sealed, 1) != CIEL_ERR_UNSUPPORTED)
+            return 26;
+    }
+    if (argc == 2 && !strcmp(argv[1], "policy")) {
+        ciel_sealed_key_t sealed;
+        uint8_t auth[32], key[32], output[32] = {0};
+        unsigned mask = (1u << 0) | (1u << 7) | (1u << 16);
+        if (ciel_random_bytes(auth, 32) || ciel_random_bytes(key, 32))
+            return 40;
+        if (ciel_tpm_seal_pcr(auth, key, &sealed, 0) != CIEL_ERR_INVALID ||
+            ciel_tpm_seal_pcr(auth, key, &sealed, 1u << 24) != CIEL_ERR_INVALID)
+            return 41;
+        if (ciel_tpm_seal_pcr(auth, key, &sealed, mask))
+            return 42;
+        if (!ciel_tpm_unseal(auth, &sealed, output) ||
+            ciel_tpm_unseal_pcr(auth, &sealed, output, 1) != CIEL_ERR_ACCESS)
+            return 43;
+        auth[0] ^= 1;
+        if (ciel_tpm_unseal_pcr(auth, &sealed, output, mask) != CIEL_ERR_ACCESS ||
+            memcmp(output, (uint8_t[32]){0}, 32))
+            return 44;
+        auth[0] ^= 1;
+        if (ciel_tpm_unseal_pcr(auth, &sealed, output, mask) || memcmp(output, key, 32))
+            return 45;
     }
     return 0;
 #else

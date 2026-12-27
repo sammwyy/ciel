@@ -67,7 +67,10 @@ not the physical host generator. `ciel_crypto_features()` exposes the
 user-space crypto fast paths, not the algorithms negotiated for TLS.
 The kernel uses integer-only SHA-256 and DRBG code on every CPU.
 `python3 tests/qemu/tpm_test.py build/ciel-test.iso` uses `swtpm` with
-`-device tpm-tis` and `-device tpm-crb` and checks key protection and TPM-only entropy. This
+`-device tpm-tis` and `-device tpm-crb` and checks TPM-only entropy, legacy
+sealing and [PCR-bound keys](../libraries/libcrypto/README.md#tpm-key-storage).
+The latter require independent entropy and use SHA-256 policies, salted
+sessions and encrypted sensitive parameters. This
 does not establish compatibility with a particular physical TPM.
 
 Up to three idle CPUs can help decode and scale independent tile rows and

@@ -586,7 +586,10 @@ types) so a 64-bit port stays possible.
 - [x] Add TLS 1.3, shared crypto/TLS, x86 crypto dispatch, KDFs and AEAD.
 - [x] Back getrandom and /dev/urandom with a kernel DRBG; add TPM 2.0 FIFO seeding and sealing.
 - [x] Support direct TPM CRB with a shared PC Client MMIO buffer.
-- [ ] Add IP SAN support, encrypted TPM sessions and PCR policies.
+- [x] Expose Argon2id, pure Ed25519, X25519, SHA-3 and BLAKE2b in libcrypto.
+- [x] Protect PCR-bound keys with salted sessions and encrypted TPM parameters.
+- [ ] Validate PCR changes on physical TPMs and authenticate the storage parent.
+- [ ] Add IP SAN support.
 - [x] Use paged RAM files and offer a UUID-bound disposable EXT2 home for QEMU.
 - [x] Commands that reach into kernel internals (`crash`, network
       configuration, desktop control) become syscalls, device ioctls, or

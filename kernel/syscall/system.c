@@ -11,7 +11,12 @@
 
 void sys_tpm_key(regs_t *frame)
 {
-    bool seal = frame->eax == CIEL_SYS_TPM_SEAL;
+    bool seal = frame->eax == CIEL_SYS_TPM_SEAL || frame->eax == CIEL_SYS_TPM_SEAL_PCR;
+    bool policy = frame->eax == CIEL_SYS_TPM_SEAL_PCR || frame->eax == CIEL_SYS_TPM_UNSEAL_PCR;
+    if (policy && (!frame->esi || frame->esi > 0xffffff)) {
+        frame->eax = CIEL_ERR_INVALID;
+        return;
+    }
     uint8_t auth[32], key[32];
     ciel_sealed_key_t blob;
     unsigned length = seal ? sizeof(blob) : sizeof(key);
@@ -20,7 +25,7 @@ void sys_tpm_key(regs_t *frame)
         copy_from_user(auth, frame->ebx, sizeof(auth)) &&
         copy_from_user(seal ? (void *)key : (void *)&blob, frame->ecx,
                        seal ? sizeof(key) : sizeof(blob))) {
-        status = tpm_protect(seal, auth, key, &blob);
+        status = tpm_protect(seal, auth, key, &blob, policy ? frame->esi : 0);
         if (!status && !copy_to_user(frame->edx, seal ? (void *)&blob : (void *)key, length))
             status = CIEL_ERR_INVALID;
     }

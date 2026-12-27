@@ -15,6 +15,7 @@ ARCH_DRIVERS := \
     bus/pci.c \
     char/serial.c \
     char/tpm2.c \
+    char/tpm_session.c \
     char/virtio_rng.c \
     input/keyboard.c \
     input/mouse.c \

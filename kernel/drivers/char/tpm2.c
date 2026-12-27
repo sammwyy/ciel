@@ -5,18 +5,12 @@
 #include <ciel/device/tpm.h>
 #include <ciel/lib/string.h>
 #include <uapi/ciel/errors.h>
+#include "tpm_internal.h"
 
 enum { ACCESS = 0, STATUS = 0x18, FIFO = 0x24, ID = 0xf00 };
 enum { VALID = 0x80, READY = 0x40, START = 0x20, DATA = 0x10, EXPECT = 8 };
-enum { CREATE_PRIMARY = 0x131, CREATE = 0x153, LOAD = 0x157, UNSEAL = 0x15e,
-       FLUSH = 0x165, GET_RANDOM = 0x17b };
 static volatile uint8_t *const regs = (volatile uint8_t *)0xfed40000u;
 static bool present, crb;
-
-static unsigned word(const uint8_t *p) { return p[0] * 256u + p[1]; }
-static unsigned value(const uint8_t *p) { return word(p) << 16 | word(p+2); }
-static void put16(uint8_t *p, unsigned n) { p[0] = n >> 8; p[1] = n; }
-static void put32(uint8_t *p, unsigned n) { put16(p, n >> 16); put16(p+2, n); }
 
 static bool wait_bits(unsigned reg, unsigned mask, unsigned expected)
 {
@@ -38,8 +32,6 @@ static unsigned burst(void)
     }
     return 0;
 }
-
-typedef struct { uint8_t bytes[1024]; } packet_t;
 
 enum { LOC_CTRL = 8, INTF_ID = 0x30, CTRL_REQ = 0x40, CTRL_STS = 0x44,
        CTRL_CANCEL = 0x48, CTRL_START = 0x4c, CMD_SIZE = 0x58, CMD_ADDR = 0x5c,
@@ -147,14 +139,15 @@ done:
     return status;
 }
 
-static int submit(packet_t *packet, unsigned length, unsigned code)
+int tpm_submit(packet_t *packet, unsigned length, unsigned code)
 {
     if (!present)
         return CIEL_ERR_UNSUPPORTED;
     if (length < 10 || length > sizeof(*packet))
         return CIEL_ERR_INVALID;
     uint8_t *b = packet->bytes;
-    unsigned tag = code == GET_RANDOM || code == FLUSH ? 0x8001 : 0x8002;
+    unsigned tag = code == CREATE_PRIMARY || code == LOAD || code == CREATE || code == UNSEAL ?
+                   0x8002 : 0x8001;
     put16(b, tag);
     put32(b+2, length);
     put32(b+6, code);
@@ -190,7 +183,7 @@ int tpm_entropy(uint8_t seed[32])
     int result = CIEL_ERR_IO;
     for (unsigned i = 0; i < 8 && done < 32; i++) {
         put16(packet.bytes+10, 32-done);
-        int size = submit(&packet, 12, GET_RANDOM);
+        int size = tpm_submit(&packet, 12, GET_RANDOM);
         if (size < 0) {
             result = size;
             break;
@@ -220,7 +213,7 @@ static unsigned session(uint8_t *b, unsigned handle, const uint8_t *auth)
 
 static int handle(packet_t *p, unsigned size, unsigned code, unsigned *out)
 {
-    int n = submit(p, size, code);
+    int n = tpm_submit(p, size, code);
     if (n < 0)
         return n;
     if (n < 18 || p->bytes[10] != 0x80)
@@ -229,11 +222,11 @@ static int handle(packet_t *p, unsigned size, unsigned code, unsigned *out)
     return 0;
 }
 
-static void release(packet_t *p, unsigned object)
+void tpm_release(packet_t *p, unsigned object)
 {
     if (object) {
         put32(p->bytes+10, object);
-        submit(p, 14, FLUSH);
+        tpm_submit(p, 14, FLUSH);
     }
 }
 
@@ -256,58 +249,125 @@ static int primary(packet_t *p, unsigned *out)
  * noDA. Authorization must be an independent high-entropy 32-byte secret. */
 static const uint8_t sealed_template[] = {0,8, 0,11, 0,0,4,0x52, 0,0, 0,16};
 
-static unsigned object_size(const uint8_t *b, unsigned max)
+static unsigned public_area(uint8_t *out, const uint8_t *policy)
+{
+    memcpy(out, sealed_template, sizeof(sealed_template));
+    if (!policy)
+        return sizeof(sealed_template);
+    out[7] &= ~0x40; /* No password-only alternative to the PCR policy. */
+    put16(out+8, 32);
+    memcpy(out+10, policy, 32);
+    put16(out+42, 16);
+    return 44;
+}
+
+static unsigned object_size(const uint8_t *b, unsigned max, const uint8_t *policy)
 {
     if (max < 2)
         return 0;
+    uint8_t prefix[44];
+    unsigned len = public_area(prefix, policy);
     unsigned priv = word(b)+2;
-    if (priv <= 2 || priv+48 > max || word(b+priv) != 46 ||
-        memcmp(b+priv+2, sealed_template, sizeof(sealed_template)) ||
-        word(b+priv+14) != 32)
+    if (priv <= 2 || priv+len+36 > max || word(b+priv) != len+34 ||
+        memcmp(b+priv+2, prefix, len) || word(b+priv+2+len) != 32)
         return 0;
-    return priv+48;
+    return priv+len+36;
 }
 
-int tpm_protect(bool seal, const uint8_t auth[32], uint8_t key[32], ciel_sealed_key_t *blob)
+static void object_name(uint8_t name[34], const uint8_t *public)
+{
+    put16(name, 11);
+    sha256(public+2, word(public), name+2);
+}
+
+/* CreatePrimary response starts with handle, parameterSize, then outPublic.
+ * Only accept the P-256 storage template and full-size coordinates. */
+static bool parent_info(const packet_t *packet, uint8_t name[34], uint8_t point[65])
+{
+    const uint8_t *b = packet->bytes, *pub = b+18;
+    if (value(b+2) < 110 || value(b+14) < 92 || value(b+14) > value(b+2)-18 ||
+        word(pub) != 90 || word(pub+2) != 0x23 || word(pub+4) != 11 ||
+        word(pub+10) || word(pub+20) != 3 || word(pub+24) != 32 || word(pub+58) != 32)
+        return false;
+    object_name(name, pub);
+    point[0] = 4;
+    memcpy(point+1, pub+26, 32);
+    memcpy(point+33, pub+60, 32);
+    return true;
+}
+
+int tpm_protect(bool seal, const uint8_t auth[32], uint8_t key[32], ciel_sealed_key_t *blob,
+                unsigned pcrs)
 {
     if (!present)
         return CIEL_ERR_UNSUPPORTED;
     packet_t packet;
+    tpm_session_t s = {0};
+    uint8_t name[34], point[65], digest[32];
+    const uint8_t *policy = pcrs ? digest : NULL;
     uint8_t *b = packet.bytes;
     unsigned parent = 0, object = 0;
-    unsigned size = seal ? 0 : object_size(blob->bytes, sizeof(*blob));
-    if (!seal && !size)
-        return CIEL_ERR_INVALID;
     int result = primary(&packet, &parent);
     if (result)
         goto done;
-    unsigned at = session(b, parent, NULL);
+    if (pcrs) {
+        result = CIEL_ERR_IO;
+        if (!parent_info(&packet, name, point))
+            goto done;
+        result = tpm_start(&packet, parent, point, true, &s);
+        if (result)
+            goto done;
+        result = tpm_policy(&packet, s.handle, pcrs, digest);
+        if (result)
+            goto done;
+        if (seal) {
+            tpm_release(&packet, s.handle);
+            secret_clear(&s, sizeof(s));
+            result = tpm_start(&packet, parent, point, false, &s);
+            if (result)
+                goto done;
+        }
+    }
     if (seal) {
+        unsigned at = pcrs ? SESSION_PARAMS : session(b, parent, NULL);
         put16(b+at, 68);
         put16(b+at+2, 32);
         memcpy(b+at+4, auth, 32);
         put16(b+at+36, 32);
         memcpy(b+at+38, key, 32);
-        put16(b+at+70, 14);
-        memcpy(b+at+72, sealed_template, sizeof(sealed_template));
-        memset(b+at+84, 0, 8);
-        int n = submit(&packet, at+92, CREATE);
+        unsigned len = public_area(b+at+72, policy);
+        put16(b+at+70, len+2);
+        memset(b+at+72+len, 0, 8);
+        int n = pcrs ? tpm_authorized(&packet, &s, CREATE, parent, name, NULL, 80+len) :
+                       tpm_submit(&packet, at+80+len, CREATE);
         result = n < 0 ? n : CIEL_ERR_IO;
         if (n < 14 || value(b+10) > (unsigned)n-14)
             goto done;
-        size = object_size(b+14, value(b+10));
+        unsigned size = object_size(b+14, value(b+10), policy);
         if (!size || size > sizeof(*blob))
             goto done;
         memset(blob, 0, sizeof(*blob));
         memcpy(blob->bytes, b+14, size);
         result = 0;
     } else {
+        unsigned size = object_size(blob->bytes, sizeof(*blob), policy);
+        if (!size) {
+            result = pcrs ? CIEL_ERR_ACCESS : CIEL_ERR_INVALID;
+            goto done;
+        }
+        unsigned at = session(b, parent, NULL);
         memcpy(b+at, blob->bytes, size);
         result = handle(&packet, at+size, LOAD, &object);
         if (result)
             goto done;
-        at = session(b, object, auth);
-        int n = submit(&packet, at, UNSEAL);
+        int n;
+        if (pcrs) {
+            object_name(name, blob->bytes+2+word(blob->bytes));
+            n = tpm_authorized(&packet, &s, UNSEAL, object, name, auth, 0);
+        } else {
+            at = session(b, object, auth);
+            n = tpm_submit(&packet, at, UNSEAL);
+        }
         result = n < 0 ? n : CIEL_ERR_IO;
         if (n >= 48 && value(b+10) == 34 && word(b+14) == 32) {
             memcpy(key, b+16, 32);
@@ -315,8 +375,10 @@ int tpm_protect(bool seal, const uint8_t auth[32], uint8_t key[32], ciel_sealed_
         }
     }
 done:
-    release(&packet, object);
-    release(&packet, parent);
+    tpm_release(&packet, s.handle);
+    tpm_release(&packet, object);
+    tpm_release(&packet, parent);
+    secret_clear(&s, sizeof(s));
     secret_clear(&packet, sizeof(packet));
     return result;
 }

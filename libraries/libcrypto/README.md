@@ -138,3 +138,21 @@ boot attestation or a non-exportable signing key. Password sessions assume a
 trusted TPM bus and hypervisor: parameters are **not encrypted in transit**.
 Do not use this interface against an observer of that bus. Unsupported
 hardware returns an error, never a software replacement for a protected key.
+
+For a new PCR-bound object use `ciel_tpm_seal_pcr(auth, key, &blob, mask)`
+and `ciel_tpm_unseal_pcr(auth, &blob, key, mask)`. Store the nonzero mask
+alongside the blob: bit N selects PCR N (0..23) in the SHA-256 bank.
+The TPM evaluates PolicyPCR against current measurements and requires
+PolicyAuthValue as well. A password session cannot open this object.
+Changing the selection, firmware, boot measurements or TPM may permanently
+prevent recovery. Keep an independent recovery path. This does not measure
+Ciel at boot or establish that firmware measured a particular component.
+
+The PCR API uses a fresh P-256 salted session, SHA-256 HMACs, and TPM
+parameter encryption (`TPM_ALG_XOR` with KDFa) for Create's sensitive
+input and Unseal's output. A response is authenticated before disclosing
+the key. Session salt requires CPU or trusted VirtIO entropy, independent
+of the TPM bus; there is no automatic downgrade. This protects against
+passive bus observation, not active replacement of the unpinned storage
+parent or a hostile hypervisor. Use independent entropy for key and auth
+generation as well. Tested with disposable swtpm FIFO and CRB devices.

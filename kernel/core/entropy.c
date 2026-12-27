@@ -21,7 +21,7 @@ static int check(int status, uint32_t words[8])
     return status;
 }
 
-int device_entropy(uint8_t seed[32])
+static int collect(uint8_t seed[32], bool allow_tpm)
 {
     uint32_t input[2][8];
     int rdseed = check(arch_entropy(input[0], true), input[0]);
@@ -31,7 +31,7 @@ int device_entropy(uint8_t seed[32])
 #ifndef CIEL_HOST
         /* The TPM is a last resort: FIFO transactions cost more than a
          * hardware instruction and should not delay a healthy fast path. */
-        int tpm = check(tpm_entropy((uint8_t *)input[0]), input[0]);
+        int tpm = allow_tpm ? check(tpm_entropy((uint8_t *)input[0]), input[0]) : CIEL_ERR_UNSUPPORTED;
         if (!tpm) {
             sha256(input, sizeof(input), seed);
             secret_clear(input, sizeof(input));
@@ -51,4 +51,15 @@ int device_entropy(uint8_t seed[32])
     sha256(input, sizeof(input), seed);
     secret_clear(input, sizeof(input));
     return 0;
+}
+
+int device_entropy(uint8_t seed[32])
+{
+    return collect(seed, true);
+}
+
+/* A session protecting the TPM bus cannot be seeded from that same bus. */
+int independent_entropy(uint8_t seed[32])
+{
+    return collect(seed, false);
 }
