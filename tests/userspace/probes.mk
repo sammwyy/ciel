@@ -20,6 +20,13 @@ $(SDK_PROBES): tests/userspace/mathprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libdl.a
 	@mkdir -p $(@D)
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -o $@ -ldl $(if $(findstring staticmath,$@),-static -lmath,-lm)
 
+DIRECT_PROBES := $(addprefix $(TEST_STAGE)/direct_,$(addsuffix .elf,$(AUDIO_CODECS)))
+SDK_PROBES += $(DIRECT_PROBES)
+$(DIRECT_PROBES): $(TEST_STAGE)/direct_%.elf: tests/userspace/directcodec.c $(USER_LIB)/lib%.so \
+        sdk/i686-ciel-gcc libraries/media/include/ciel/decoder.h $(USER_SCRIPT) $(STATIC_LIBS) $(CRT)
+	@mkdir -p $(@D)
+	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -DCODEC=ciel_$*_decoder -o $@ -l$*
+
 # Loader fixtures cover both hash formats, transitive dependencies, TLS
 # models, symbol versions and an object larger than the page cache.
 FIXTURES := state chain tls rt gd consumer versioned versionconsumer large

@@ -1,6 +1,6 @@
 #include <ciel/api.h>
-#include <ciel/media.h>
 #include <ciel/string.h>
+#include "internal.h"
 
 static int index_fd(unsigned origin)
 {
@@ -84,20 +84,27 @@ int ciel_media_read(void *context, void *dst, unsigned n)
     return n;
 }
 
-const ciel_provider_t *ciel_media_find(unsigned family, ciel_input_t *in, int *handle)
+int media_probe_prefix(ciel_input_t *in)
 {
-    const ciel_provider_t *p = 0;
     if (!in->read)
-        return 0;
+        return -1;
     while (in->size < sizeof(in->prefix)) {
         unsigned n = sizeof(in->prefix) - in->size;
         int got = in->read(in->context, in->prefix + in->size, n);
         if (got < 0 || (unsigned)got > n)
-            return 0;
+            return -1;
         if (!got)
             break;
         in->size += got;
     }
+    return 0;
+}
+
+const ciel_provider_t *ciel_media_find(unsigned family, ciel_input_t *in, int *handle)
+{
+    const ciel_provider_t *p = 0;
+    if (media_probe_prefix(in))
+        return 0;
     *handle = scan(family, CIEL_DECODE, 0, 0, in, &p);
     return p;
 }

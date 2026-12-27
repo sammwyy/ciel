@@ -36,34 +36,37 @@ $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a: libraries/libraries.mk
 	$(RM) $@
 	$(AR) rcsD $@ $(filter %.o,$^)
 
-PUBLIC := c ciel math media image audio cielbmp cielwav
+AUDIO_CODECS := wav
+PUBLIC := c ciel math media image audio cielbmp
 ifneq ($(PROFILE),minimal)
-PUBLIC += cielstb cielwebp cielvorbis cielmp3 cielflac
+AUDIO_CODECS += vorbis mp3 flac
+PUBLIC += cielstb cielwebp
 endif
+PUBLIC += $(addprefix ciel,$(AUDIO_CODECS))
 MEDIA_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(PUBLIC)))
 PIC := $(USER_OBJ)/pic/libraries
 $(PIC)/libimage/webp_adapter.o: libraries/libimage/compressed.c $(USER_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -fPIC -DWEBP -c $< -o $@
 $(PIC)/libimage/decoders/%.o $(PIC)/libimage/compressed.o $(PIC)/libimage/webp_adapter.o \
-$(PIC)/libaudio/ogg.o $(PIC)/media/scratch.o: USER_CFLAGS += -Ilibraries/media/compat -Os
-$(PIC)/libaudio/ogg.o: USER_CFLAGS += -Wno-unused-function
-$(PIC)/libaudio/mp3.o $(PIC)/libaudio/flac.o: USER_CFLAGS += -Ilibraries/media/compat -Os -U__linux__ -Wno-unused-function
-$(PIC)/libaudio/flac_scratch.o: libraries/media/scratch.c $(USER_RULES)
+$(PIC)/media/scratch.o: USER_CFLAGS += -Ilibraries/media/compat -Os
+$(PIC)/codecs/%.o: USER_CFLAGS += -Ilibraries/media/compat -Os -U__linux__ -Wno-unused-function
+$(PIC)/codecs/flac_scratch.o: libraries/media/scratch.c $(USER_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -fPIC -Ilibraries/media/compat -DSCRATCH_KIB=128 -c $< -o $@
-$(SHARED)/libcielmp3.so.1: $(PIC)/libaudio/mp3.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
-$(SHARED)/libcielflac.so.1: $(PIC)/libaudio/flac.o $(PIC)/libaudio/flac_scratch.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+AUDIO_LIBS := $(addprefix $(SHARED)/libciel,$(addsuffix .so.1,$(AUDIO_CODECS)))
+$(AUDIO_LIBS): $(SHARED)/libciel%.so.1: $(PIC)/codecs/%.o $(SHARED)/libmedia.so.1 \
+                                        $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 libraries/codecs/exports.map
+$(SHARED)/libcielflac.so.1: $(PIC)/codecs/flac_scratch.o
 $(SHARED)/libcielstb.so.1: $(PIC)/libimage/compressed.o $(PIC)/libimage/decoders/stb_image.o \
                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
 $(SHARED)/libcielwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \
                              $(PIC)/media/scratch.o $(SHARED)/libc.so.1
-$(SHARED)/libcielvorbis.so.1: $(PIC)/libaudio/ogg.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libc.so.1: $(PIC)/libc/string.o
 $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arch/$(ARCH)/handlers.o \
                        $(PIC)/libciel/arch/$(ARCH)/session.o $(PIC)/libciel/paths.o \
                        $(PIC)/libciel/errors.o $(SHARED)/libc.so.1
-$(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(PIC)/media/decoder.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libimage.so.1: $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
 $(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
 $(SHARED)/libmath.so.1: $(USER_OBJ)/pic/libraries/libc/math.o
@@ -71,12 +74,15 @@ SDK_NAMES := $(patsubst $(SHARED)/%.so.1,$(USER_LIB)/%.so,$(filter-out $(SHARED)
 $(SDK_NAMES): $(USER_LIB)/%.so: $(SHARED)/%.so.1
 	@mkdir -p $(@D)
 	printf 'INPUT ( %s )\n' $(@F).1 > $@
+CODEC_LINKS := $(addprefix $(USER_LIB)/lib,$(addsuffix .so,$(AUDIO_CODECS)))
+$(CODEC_LINKS): $(USER_LIB)/lib%.so: $(SHARED)/libciel%.so.1 libraries/libraries.mk
+	@mkdir -p $(@D)
+	printf 'INPUT ( %s libmedia.so.1 )\n' $(notdir $<) > $@
 $(USER_LIB)/libm.a $(USER_LIB)/libm.so: libraries/libraries.mk
 	@mkdir -p $(@D)
 	printf 'INPUT ( libmath%s )\n' $(suffix $@) > $@
 $(MEDIA_LIBS): HASH_STYLE := sysv
 $(SHARED)/libcielbmp.so.1: $(PIC)/libimage/bmp.o
-$(SHARED)/libcielwav.so.1: $(PIC)/libaudio/wav.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
 REGISTRY := $(STAGE)/system/registry/libraries.idx
 $(REGISTRY): libraries/media/providers.txt tools/providers.py libraries/libraries.mk $(MEDIA_LIBS)
 	@mkdir -p $(@D)

@@ -1,0 +1,8 @@
+{
+    global:
+        ciel_audio_codec_v1;
+        ciel_*_decoder;
+        ciel_wav_open;
+        ciel_wav_read;
+    local: *;
+};

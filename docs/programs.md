@@ -844,6 +844,70 @@ must match the installed basename. A request for `.so.1` never tries
 Package versions in manifests, SONAME majors, ELF symbol versions
 (`ciel_dlvsym`) and provider ABI numbers are independent.
 
+### Audio: automatic or explicit
+
+Use `-laudio` and `<ciel/media.h>` for a player that discovers formats at
+runtime. `ciel_sound_open_file` picks an installed provider by content. An
+app that only handles MP3 can instead link `-lmp3` and include
+`<ciel/decoder.h>`. It needs neither `libaudio` nor a registry lookup.
+The SDK link scripts add `libmedia.so.1` for common stream operations and
+one provider, not a second copy of the codec.
+
+| SDK option | Accessor | Installed SONAME |
+|---|---|---|
+| `-lwav` | `ciel_wav_decoder()` | `libcielwav.so.1` |
+| `-lmp3` | `ciel_mp3_decoder()` | `libcielmp3.so.1` |
+| `-lvorbis` | `ciel_vorbis_decoder()` | `libcielvorbis.so.1` |
+| `-lflac` | `ciel_flac_decoder()` | `libcielflac.so.1` |
+
+These are Ciel APIs, not drop-in ABIs for similarly named host libraries.
+Use the actual SONAME with `ciel_dlopen`. With a borrowed accessor, keep
+the library loaded until `ciel_decoder_close`. Direct dependencies are
+mandatory at launch; only WAV is included in the minimal profile.
+
+```c
+#include <ciel/api.h>
+#include <ciel/decoder.h>
+
+int main(int argc, char **argv)
+{
+    if (argc != 2)
+        return 1;
+    int fd = ciel_open(argv[1]);
+    if (fd < 0)
+        return 2;
+    ciel_sound_t sound;
+    int status = ciel_decoder_open_file(ciel_mp3_decoder(), fd, &sound);
+    if (!status) {
+        int16_t pcm[256 * 2];
+        if (sound.total != UINT32_MAX)
+            status = ciel_decoder_seek(&sound, sound.total / 2);
+        if (!status && ciel_decoder_read(&sound, pcm, 256) <= 0)
+            status = -1;
+        ciel_decoder_close(&sound);
+    }
+    ciel_close(fd);
+    return status ? 3 : 0;
+}
+```
+
+```sh
+make sdk
+sdk/i686-ciel-gcc sample.c -o sample.elf -lmp3
+readelf -d sample.elf
+```
+
+The example decodes a block, not playback. `ciel_decoder_read` returns
+stereo PCM16 **frames**, not bytes; short reads are normal. For a callback
+reader use `ciel_decoder_open(codec, read, context, &sound)` instead; seek
+requires a file. A wrong explicit format fails without trying another
+decoder. `ciel_wav_open` and `ciel_wav_read` remain available to old clients.
+
+The runtime providers live in `libraries/codecs/`. Their named accessors
+and the loader's `ciel_audio_codec_v1` return the same provider table.
+Third-party decoder symbols and memory helpers are private. The older
+VFS-based test adapters in `tests/host/legacy_audio/` are not installed.
+
 ### Provider declarations
 
 `libraries/media/providers.txt` lists family, format, MIME, SONAME,

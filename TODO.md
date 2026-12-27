@@ -22,7 +22,7 @@ in ring 0 and its migration requires runtime changes.
 | `kernel/lib/printf.c` and `kernel/fs/path.c` | Provide userspace equivalents in `libraries/libc/` | Public C interfaces |
 | `kernel/gfx/` | Retain a minimal console renderer | Framebuffer device and desktop process |
 | `desktop/` | Run as a compositor process | Display handoff, input devices and IPC |
-| `libraries/libimage/decoders/` and `libraries/libaudio/decoders/` | Port more formats to ring 3 | Userspace allocation and file interfaces |
+| `libraries/libimage/decoders/` and `libraries/codecs/` | Port more formats to ring 3 | Userspace allocation and file interfaces |
 | `resources/icons/atlas.bin` | image files in the root filesystem | Phase 3: desktop loads icons at runtime |
 | `kernel/drivers/video/vga_text.c` console logic | `kernel/tty/` | Phase 2: TTY core and console driver interface exist |
 | Bitmap allocator part of `kernel/arch/x86/pmm.c` | `kernel/mm/` | Phase 1: PMM split (needs code change, not a plain move) |
@@ -142,6 +142,7 @@ in ring 0 and its migration requires runtime changes.
       process-scoped events. Block full writers, wake them when drained,
       report child exit, and allow a parent to kill its own child with Ctrl+C.
 - [x] Load PNG/JPEG/WebP and Ogg/Vorbis, MP3 and native FLAC decoders in userspace.
+- [x] Link WAV, MP3, Vorbis and FLAC directly through one SDK decoder contract.
 - [x] Show duration and remaining time and seek in MP3 and FLAC files.
 - [x] Seek Vorbis files by granule position and accelerate cold jumps in CBR Info MP3s.
 - [ ] Improve first seeks in unindexed VBR tracks, playlist formats and video thumbnails.

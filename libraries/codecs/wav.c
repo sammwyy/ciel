@@ -1,6 +1,6 @@
 #include <ciel/wav.h>
 #include <ciel/api.h>
-#include <ciel/media.h>
+#include "provider.h"
 
 static uint16_t le16(const uint8_t *bytes)
 {
@@ -116,10 +116,4 @@ static int seek_pcm(ciel_sound_t *s, int fd, unsigned frame)
 
 static void close_pcm(ciel_sound_t *s) { (void)s; }
 
-const ciel_provider_t *ciel_audio_codec_v1(void)
-{
-    static const ciel_audio_codec_t table = {
-        {1, sizeof(table), CIEL_DECODE, identify}, open_pcm, read_pcm, seek_pcm, close_pcm
-    };
-    return &table.base;
-}
+AUDIO_PROVIDER(wav, identify, open_pcm, read_pcm, seek_pcm, close_pcm, 0)

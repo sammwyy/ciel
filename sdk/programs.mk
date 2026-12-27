@@ -110,7 +110,7 @@ programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk
 
 .PHONY: sdk
 sdk: $(CRT) $(STATIC_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a \
-     $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a \
+     $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(CODEC_LINKS) \
      $(USER_LIB)/libmath.a $(USER_LIB)/libm.a $(USER_LIB)/libm.so $(SDK_NAMES)
 
 -include $(shell find $(USER_OBJ) -name '*.d' 2>/dev/null)

@@ -1,6 +1,6 @@
 #include <ciel/api.h>
-#include <ciel/media.h>
 #include <ciel/string.h>
+#include "provider.h"
 #define MINIMP3_IMPLEMENTATION
 #define MINIMP3_ONLY_MP3
 #define MINIMP3_NO_SIMD
@@ -305,11 +305,4 @@ static void close_mp3(ciel_sound_t *s)
     stream.active = 0;
 }
 
-const ciel_provider_t *ciel_audio_codec_v1(void)
-{
-    static const ciel_audio_file_codec_t table = {
-        {{1, sizeof(table), CIEL_DECODE, identify}, open_mp3, read_mp3, seek_mp3, close_mp3},
-        prepare_mp3
-    };
-    return &table.codec.base;
-}
+AUDIO_PROVIDER(mp3, identify, open_mp3, read_mp3, seek_mp3, close_mp3, prepare_mp3)

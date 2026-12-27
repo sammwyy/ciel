@@ -1,6 +1,6 @@
 #include <ciel/api.h>
-#include <ciel/media.h>
 #include <ciel/string.h>
+#include "provider.h"
 
 static int file_read_bytes(uint8_t *dst, unsigned count);
 static unsigned file_offset(void);
@@ -213,11 +213,4 @@ static void close_ogg(ciel_sound_t *s)
     active = 0;
 }
 
-const ciel_provider_t *ciel_audio_codec_v1(void)
-{
-    static const ciel_audio_file_codec_t table = {
-        {{1, sizeof(table), CIEL_DECODE, identify}, open_ogg, read_ogg, seek_ogg, close_ogg},
-        prepare_ogg
-    };
-    return &table.codec.base;
-}
+AUDIO_PROVIDER(vorbis, identify, open_ogg, read_ogg, seek_ogg, close_ogg, prepare_ogg)

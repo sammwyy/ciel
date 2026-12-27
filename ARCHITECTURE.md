@@ -850,9 +850,10 @@ libraries/
   libgfx/             tile drawing, font rendering and icon cache
   libui/              text-cell UI, widget layout, events and signals
   libimage/           image API and BMP, PNG/JPEG and WebP providers
-  libaudio/           sound API and WAV, Vorbis, MP3 and FLAC providers
+  libaudio/           automatic audio selection and compatibility API
+  codecs/             independent WAV, Vorbis, MP3 and FLAC providers
   libtls/             verified TLS client, CA roots and freestanding BearSSL port
-  media/              provider index, shared interfaces and decoder workspace
+  media/              provider index, direct decoder API and shared stream lifecycle
 sdk/
   include/uapi/       public headers shared with the kernel
   crt/                process entry, constructors and destructors

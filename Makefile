@@ -113,7 +113,7 @@ $(BUILD)/kernel/fs/vfs.c.o: $(ROOTFS_HEADER)
 $(BUILD)/kernel/fs/vfs.c.o: CFLAGS += -I$(BUILD)/generated
 
 # --- host unit tests --------------------------------------------------
-HOST_CODECS := libraries/libaudio/decoders libraries/libimage/decoders
+HOST_CODECS := tests/host/legacy_audio libraries/libimage/decoders
 HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) system/shell/parse.c system/shell/regex.c \
                       kernel/proc/elf/loader.c kernel/mm/policy.c kernel/core/digest.c \
                       $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \

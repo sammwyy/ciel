@@ -1,7 +1,7 @@
 #include <ciel/api.h>
 #include <ciel/heap.h>
-#include <ciel/media.h>
 #include <ciel/string.h>
+#include "provider.h"
 #define DR_FLAC_IMPLEMENTATION
 #define DR_FLAC_NO_STDIO
 #define DR_FLAC_NO_OGG
@@ -120,10 +120,4 @@ static int seek_flac(ciel_sound_t *s, int fd, unsigned frame)
     return 0;
 }
 
-const ciel_provider_t *ciel_audio_codec_v1(void)
-{
-    static const ciel_audio_codec_t table = {
-        {1, sizeof(table), CIEL_DECODE, identify}, open_flac, read_flac, seek_flac, close_flac
-    };
-    return &table.base;
-}
+AUDIO_PROVIDER(flac, identify, open_flac, read_flac, seek_flac, close_flac, 0)
