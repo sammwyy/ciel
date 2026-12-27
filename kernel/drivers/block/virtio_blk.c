@@ -10,6 +10,7 @@
 #include <ciel/device/driver.h>
 #include <ciel/kernel.h>
 #include <arch/io.h>
+#include <arch/platform.h>
 #include <ciel/device/pci.h>
 #include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
@@ -84,7 +85,10 @@ static void virtio_status(uint8_t status)
  * ring and payload accesses. Only one chain (head zero) is in flight. */
 static bool virtio_wait_used(void)
 {
-    for (uint32_t i = 0; i < VIRTIO_TIMEOUT; i++) {
+    /* An fsync can outlive a million PAUSEs under KVM. Also bound
+     * early-boot and IRQ-masked waits where ticks cannot advance. */
+    uint64_t start = timer_ticks();
+    for (uint32_t i = 0; i < (128u << 20); i++) {
         uint16_t used = __atomic_load_n(&state.used->index, __ATOMIC_ACQUIRE);
         if (used != state.last_used) {
             if (used != (uint16_t)(state.last_used + 1) ||
@@ -93,6 +97,8 @@ static bool virtio_wait_used(void)
             state.last_used = used;
             return true;
         }
+        if (!(i & 4095) && timer_ticks() - start >= VIRTIO_TIMEOUT_MS)
+            break;
         __asm__ volatile("pause");
     }
     return false;
@@ -131,7 +137,9 @@ static bool virtio_request(bool write, uint64_t sector, void *buffer)
     outw((uint16_t)(state.io + 0x10), 0);
 
     if (!virtio_wait_used()) {
-        klog("[virt] timeout or invalid completion, taking %s offline\n", state.block.name);
+        klog("[virt] %s on %s, request %u used %u expected %u; taking device offline\n",
+             state.used->index == state.last_used ? "timeout" : "invalid completion",
+             state.block.name, state.request->type, state.used->index, (uint16_t)(next + 1));
         block_remove(&state.block);
         return false;
     }

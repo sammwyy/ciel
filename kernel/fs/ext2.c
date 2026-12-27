@@ -38,7 +38,7 @@ typedef struct {
 
 typedef struct {
     super_t sb;
-    uint32_t size, groups;
+    uint32_t size, groups, next_block;
     uint64_t descriptors;
     bool dirty;
 } ext_t;
@@ -211,6 +211,10 @@ static fs_result_t bitmap(mount_t *m, bool inode, bool dir, bool allocate, uint3
         uint64_t bits = block(e, inode ? g.inodes : g.blocks);
         uint64_t first = base + (uint64_t)j * step;
         unsigned k = allocate ? 0 : *number - first;
+        /* Sequential growth shouldn't rescan the occupied bitmap prefix
+         * for every block. Freeing an earlier block rewinds the hint. */
+        if (allocate && !inode && e->next_block >= first && e->next_block < first + step)
+            k = e->next_block - first;
         for (; k < step && first + k < limit; k++) {
             uint8_t byte;
             TRY(get(m, bits + k / 8, &byte, 1));
@@ -239,6 +243,8 @@ static fs_result_t bitmap(mount_t *m, bool inode, bool dir, bool allocate, uint3
             TRY(put(m, e->descriptors + j * 32ULL, &g, sizeof(g)));
             TRY(put(m, 1024 + 12, &e->sb.free_blocks, 8));
             *number = first + k;
+            if (!inode)
+                e->next_block = allocate ? *number + 1 : 0;
             return FS_OK;
         }
         return FS_ERR_CORRUPT;

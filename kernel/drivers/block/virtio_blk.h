@@ -4,7 +4,7 @@
 #define VIRTIO_VENDOR             0x1AF4
 #define VIRTIO_BLK_LEGACY         0x1001
 #define VIRTIO_REQUEST_BYTES      1024
-#define VIRTIO_TIMEOUT             1000000u
+#define VIRTIO_TIMEOUT_MS          3000u
 
 #define VIRTIO_STATUS_ACK          1
 #define VIRTIO_STATUS_DRIVER       2
