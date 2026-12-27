@@ -39,6 +39,19 @@ def main():
             vm.cleanup()
     print("Pentium without APIC and Pentium III: x87/SSE isolation and math: OK")
 
+    vm = Ciel(args.test_iso, mem=8, verbose=False, cpus=2)
+    try:
+        vm.start(extra=("-accel", "tcg", "-cpu", "max"))
+        vm.select_boot_mode("text")
+        assert vm.wait_for_serial("text console ready"), vm.serial()
+        assert "AVX2 (XSAVE)" in vm.serial(), vm.serial()
+        for _ in range(2):
+            vm.run_program("fpu")
+    finally:
+        vm.stop()
+        vm.cleanup()
+    print("AVX2: clean and preserved YMM state across dispatches: OK")
+
     vm = Ciel(args.test_iso, mem=8, vga="vmware", verbose=False)
     try:
         vm.start(extra=("-cpu", "pentium,-apic"))

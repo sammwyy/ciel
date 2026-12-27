@@ -61,8 +61,7 @@ struct kernel_thread {
     kernel_thread_t *wait_next;
     thread_wait_queue_t *waiting_on;
     char name[24];
-    /* Fits both the legacy x87 image and the aligned FXSAVE format. */
-    uint8_t fpu[512] __attribute__((aligned(16)));
+    void *fpu;
 };
 
 extern void arch_context_switch(thread_context_t *from,
@@ -298,9 +297,14 @@ static kernel_thread_t *thread_spawn_internal(const char *name,
     if (!entry)
         return NULL;
 
-    uint8_t *stack = (uint8_t *)kmalloc(THREAD_STACK_SIZE);
+    /* Allocate only the selected format, only for live threads. The stack
+     * grows down from its original top, below the aligned register image. */
+    size_t bytes = arch_fpu_size();
+    uint8_t *stack = kmalloc(THREAD_STACK_SIZE + bytes + FPU_ALIGNMENT - 1);
     if (!stack)
         return NULL;
+    void *fpu = (void *)ALIGN_UP((uintptr_t)stack + THREAD_STACK_SIZE, FPU_ALIGNMENT);
+    memset(fpu, 0, bytes);
 
     bool saved = spin_lock_irqsave(&pool_lock);
     for (size_t i = 0; i < ARRAY_SIZE(threads); i++) {
@@ -310,6 +314,7 @@ static kernel_thread_t *thread_spawn_internal(const char *name,
 
         memset(thread, 0, sizeof(*thread));
         thread->stack = stack;
+        thread->fpu = fpu;
         thread->entry = entry;
         thread->arg = arg;
         thread->bsp_only = bsp_only;

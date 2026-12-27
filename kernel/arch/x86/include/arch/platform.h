@@ -77,6 +77,8 @@ void cpu_brand_string(char *out, size_t size);
 void cpu_vendor_string(char *out, size_t size);
 
 /* The boot CPU selects one save format for all schedulable cores. */
+enum { FPU_ALIGNMENT = 64, FPU_MAX_BYTES = 832 };
+extern bool arch_avx2;
 bool arch_cpu_init(bool bootstrap);
 bool arch_has_lapic(void);
 uint32_t arch_cycle_sample(void);

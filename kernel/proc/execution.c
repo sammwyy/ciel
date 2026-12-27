@@ -10,7 +10,7 @@
 #define PROCESS_SLICE_TICKS 5
 
 process_t *proc_current;
-static uint8_t kernel_fx[512] __attribute__((aligned(16)));
+static uint8_t kernel_fx[FPU_MAX_BYTES] __attribute__((aligned(FPU_ALIGNMENT)));
 static bool user_fx_active;
 
 static size_t next_slot;
@@ -22,14 +22,14 @@ bool process_fpu_fault(void)
     if (!proc_current || user_fx_active)
         return false;
     if (!proc_current->fpu) {
-        proc_current->fpu = kcalloc(1, arch_fpu_size() + 15);
+        proc_current->fpu = kcalloc(1, arch_fpu_size() + FPU_ALIGNMENT - 1);
         if (!proc_current->fpu)
             return false;
-        arch_fpu_reset_image((void *)ALIGN_UP((uintptr_t)proc_current->fpu, 16u));
+        arch_fpu_reset_image((void *)ALIGN_UP((uintptr_t)proc_current->fpu, FPU_ALIGNMENT));
     }
     arch_user_fpu_enable();
     arch_fpu_save(kernel_fx);
-    arch_fpu_restore((void *)ALIGN_UP((uintptr_t)proc_current->fpu, 16u));
+    arch_fpu_restore((void *)ALIGN_UP((uintptr_t)proc_current->fpu, FPU_ALIGNMENT));
     user_fx_active = true;
     return true;
 }
@@ -127,7 +127,7 @@ void process_schedule(void)
     }
     arch_user_fpu_enable();
     if (user_fx_active) {
-        arch_fpu_save((void *)ALIGN_UP((uintptr_t)p->fpu, 16u));
+        arch_fpu_save((void *)ALIGN_UP((uintptr_t)p->fpu, FPU_ALIGNMENT));
         arch_fpu_restore(kernel_fx);
         user_fx_active = false;
     }

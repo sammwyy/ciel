@@ -64,12 +64,22 @@ static void test_pixels(void)
         bool ok = row[0] == 0 && row[n + 1] == n + 1;
         for (unsigned i = 1; i <= n; i++)
             ok &= row[i] == i + 2;
-        check(ok, "unaligned overlapping SSE2 pixel copy");
+        check(ok, "unaligned overlapping SIMD pixel copy");
         arch_fill_pixels(row + 1, 0x123456, n);
         ok = row[0] == 0 && row[n + 1] == n + 1;
         for (unsigned i = 1; i <= n; i++)
             ok &= row[i] == 0x123456;
-        check(ok, "clipped SSE2 fill");
+        check(ok, "clipped SIMD fill");
+    }
+    if (arch_avx2) {
+        uint32_t prior[8], restored[8];
+        __asm__ volatile("vmovdqu %%ymm0,%0; vmovdqu %1,%%ymm0"
+                         : "=m"(prior) : "m"(row));
+        arch_fill_pixels(row + 32, 0x123456, 64);
+        arch_copy_pixels(row + 16, row + 32, 64);
+        __asm__ volatile("vmovdqu %%ymm0,%0; vmovdqu %1,%%ymm0"
+                         : "=m"(restored) : "m"(prior));
+        check(!memcmp(restored, row, sizeof(restored)), "pixel paths preserve live YMM0");
     }
 }
 

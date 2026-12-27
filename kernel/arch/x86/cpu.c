@@ -60,6 +60,31 @@ enum {
 
 static uint32_t features;
 bool arch_erms;
+bool arch_avx2;
+
+static bool use_fxsave(void)
+{
+    return (features & (CPU_FXSR | CPU_SSE)) == (CPU_FXSR | CPU_SSE);
+}
+
+/* Standard XSAVE layout: legacy area, 64-byte header, YMM high halves.
+ * Do not enable unrelated host features such as AVX-512 or AMX in XCR0. */
+static bool avx2_supported(unsigned max_leaf, unsigned leaf1_ecx)
+{
+    const unsigned xsave_avx = (1u << 26) | (1u << 28);
+    if (!use_fxsave() || !(features & CPU_SSE2) || max_leaf < 0xd ||
+        (leaf1_ecx & xsave_avx) != xsave_avx)
+        return false;
+    uint32_t a, b, c, d;
+    cpuid(7, &a, &b, &c, &d);
+    if (!(b & (1u << 5)))
+        return false;
+    cpuid(0xd, &a, &b, &c, &d);
+    if ((a & 7) != 7)
+        return false;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0xd), "c"(2));
+    return b == 576 && a == FPU_MAX_BYTES - 576;
+}
 
 /* Short BSP profiling intervals can include time with PIT interrupts masked. */
 uint32_t arch_cycle_sample(void)
@@ -105,11 +130,6 @@ bool arch_has_lapic(void)
     return (features & CPU_APIC) != 0;
 }
 
-static bool use_fxsave(void)
-{
-    return (features & (CPU_FXSR | CPU_SSE)) == (CPU_FXSR | CPU_SSE);
-}
-
 bool arch_pixel_simd(void)
 {
     if (!use_fxsave() || !(features & CPU_SSE2))
@@ -128,6 +148,7 @@ bool arch_cpu_init(bool bootstrap)
     cpuid(0, &a, &b, &c, &d);
     if (a < 1)
         return false;
+    unsigned max_leaf = a;
     if (bootstrap && a >= 7) {
         cpuid(7, &a, &b, &c, &d);
         arch_erms = (b & (1u << 9)) != 0;
@@ -140,6 +161,10 @@ bool arch_cpu_init(bool bootstrap)
     else if ((features ^ d) & (CPU_FXSR | CPU_SSE | CPU_SSE2 | CPU_APIC | CPU_MSR | CPU_PAT))
         return false;
 
+    if (bootstrap)
+        arch_avx2 = avx2_supported(max_leaf, c);
+    else if (arch_avx2 && !avx2_supported(max_leaf, c))
+        return false;
     if (arch_wc_available())
         init_pat();
     uint32_t cr0;
@@ -153,7 +178,11 @@ bool arch_cpu_init(bool bootstrap)
         uint32_t cr4;
         __asm__ volatile("movl %%cr4, %0" : "=r"(cr4));
         cr4 |= (1u << 9) | (1u << 10); /* OSFXSR, OSXMMEXCPT */
+        if (arch_avx2)
+            cr4 |= 1u << 18; /* OSXSAVE */
         __asm__ volatile("movl %0, %%cr4" : : "r"(cr4));
+        if (arch_avx2)
+            __asm__ volatile("xsetbv" :: "c"(0), "a"(7), "d"(0) : "memory");
         uint32_t mxcsr = 0x1f80;
         __asm__ volatile("ldmxcsr %0" : : "m"(mxcsr));
     }
@@ -164,18 +193,22 @@ const char *arch_fpu_name(void)
 {
     if (!use_fxsave())
         return "x87 (FNSAVE)";
+    if (arch_avx2)
+        return "AVX2 (XSAVE)";
     return features & CPU_SSE2 ? "SSE2 (FXSAVE)" : "SSE (FXSAVE)";
 }
 
 size_t arch_fpu_size(void)
 {
-    return use_fxsave() ? 512 : 108;
+    return arch_avx2 ? FPU_MAX_BYTES : use_fxsave() ? 512 : 108;
 }
 
 void arch_fpu_reset_image(void *zeroed)
 {
     uint32_t *words = zeroed;
     words[0] = 0x037f;
+    if (arch_avx2)
+        words[512 / 4] = 7; /* XSTATE_BV: initialized x87, SSE and YMM. */
     if (use_fxsave())
         words[6] = 0x1f80;
     else
@@ -184,7 +217,9 @@ void arch_fpu_reset_image(void *zeroed)
 
 void arch_fpu_save(void *image)
 {
-    if (use_fxsave())
+    if (arch_avx2)
+        __asm__ volatile("xsave (%0)" :: "r"(image), "a"(7), "d"(0) : "memory");
+    else if (use_fxsave())
         __asm__ volatile("fxsave (%0)" : : "r"(image) : "memory");
     else
         __asm__ volatile("fnsave (%0)" : : "r"(image) : "memory");
@@ -192,7 +227,9 @@ void arch_fpu_save(void *image)
 
 void arch_fpu_restore(const void *image)
 {
-    if (use_fxsave())
+    if (arch_avx2)
+        __asm__ volatile("xrstor (%0)" :: "r"(image), "a"(7), "d"(0) : "memory");
+    else if (use_fxsave())
         __asm__ volatile("fxrstor (%0)" : : "r"(image) : "memory");
     else
         __asm__ volatile("frstor (%0)" : : "r"(image) : "memory");
