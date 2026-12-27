@@ -18,7 +18,8 @@ def main():
         assert vm.wait_for_serial("[tty] text console ready"), vm.serial()
 
         # A second process must reuse code with fresh mutable state.
-        vm.run_program("chainprobe")
+        log = vm.run_program("chainprobe")
+        assert "[page] chainprobe.elf first text page from medium" in log, log
         log = vm.run_program("chainprobe")
         assert "reused libcielstate.so read-only pages" in log, log
         for probe in ("chainopen", "chainclose", "tlsprobe", "gdprobe",

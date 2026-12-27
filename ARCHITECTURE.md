@@ -255,6 +255,10 @@ can still stall this loop.
   executable `DT_NEEDED` roots. Once unreachable, a library's private pages
   are unmapped and freed. Unused immutable frames may be reused or
   evicted; editable files leave the cache before their bundle is unpinned.
+  Crossing the idle frame budget evicts the least recently released
+  libraries first. Under pressure the BSP drops idle libraries before
+  reclaiming blocked processes' immutable ISO code, including SDK
+  executables with dynamic imports. Link metadata is never demand-paged.
   `DT_FINI` and `DT_FINI_ARRAY` callbacks are validated and invoked by
   `libciel` in ring 3, in reverse dependency order on clean exit or before
   `dlclose` unmaps a library. Faults and kills skip destructors.

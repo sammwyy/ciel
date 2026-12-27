@@ -124,13 +124,26 @@ void process_prefetch_text(void)
 
 void process_reclaim_text(void)
 {
+    /* Recheck after idle library eviction. Keep blocked tasks' return
+     * instructions hot unless we are also reclaiming the block cache. */
+    uint64_t available = pmm_free_bytes();
+    if (available >= 512 * 1024)
+        return;
+    unsigned need = (512 * 1024 - available) / PAGE_SIZE;
     for (unsigned i = 0; i < PROCESS_MAX; i++) {
         process_t *p = &proc_table[i];
         if (p->state != PROCESS_BLOCKED || !p->code.file)
             continue;
         p->read_ahead = 0;
         for (uintptr_t page = ALIGN_DOWN(p->code.address, PAGE_SIZE);
-             page < p->code.address + p->code.memsz; page += PAGE_SIZE)
+             page < p->code.address + p->code.memsz; page += PAGE_SIZE) {
+            if (!(p->space.table[(page - USER_BASE) / PAGE_SIZE] & 1) ||
+                (available >= 128 * 1024 && page == ALIGN_DOWN(p->frame.eip, PAGE_SIZE)))
+                continue;
             user_space_unmap(&p->space, page);
+            available += PAGE_SIZE;
+            if (!--need)
+                return;
+        }
     }
 }

@@ -111,6 +111,7 @@ typedef struct {
     elf_header_t *header;
     uint32_t revision;
     unsigned users;
+    unsigned last_idle;
     uintptr_t base;
     uint32_t span;
     void **frames;

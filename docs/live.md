@@ -382,7 +382,7 @@ Releasing a heap allocation allows reuse but does not
 guarantee the heap returns an arena to the PMM. Active library frames,
 DMA, display buffers and the single kernel icon atlas are not disposable.
 
-On x86, the static SDK script marks the pure executable segment with
+On x86, both SDK linker scripts mark the pure executable segment with
 `PF_CIEL_TEXT` (`0x10000000`). Constants used by syscall copy-in are
 separate. Only immutable ISO text uses demand paging. Non-present user
 read faults save the process frame and return to the BSP, which fills a
@@ -390,7 +390,9 @@ zeroed frame on the next dispatch, copies the exact file intersection
 and clears write permission before retrying. The fault handler itself
 never issues disk I/O. The retained file is dropped on exit, kill or
 failed spawn. Stack growth is bounded to 64 KiB with a guard before TLS.
-Dynamic ELFs, shared libraries and non-ISO sources still load by segment:
+SDK executables with dynamic imports can also fault in code and PLT pages.
+Their constants, dynamic tables and relocation records stay resident in
+a separate segment. Shared libraries and non-ISO sources still load by segment:
 linking reads dynamic tables synchronously, and general kernel copy-in
 cannot yet suspend and resume arbitrary faults. No swap or page-out of
 dirty state. Without `CIEL_DEMAND_TEXT` the segment path remains usable.

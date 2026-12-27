@@ -166,11 +166,8 @@ bool elf_user_load(fs_node_t *file, elf_program_t *program, elf_backing_t *backi
     const elf32_phdr_t *phdrs = (const elf32_phdr_t *)program->segments;
     bool executable_entry = false;
     const elf32_phdr_t *lazy = NULL;
-    bool dynamic = false;
     for (size_t i = 0; i < ehdr->e_phnum; i++) {
         const elf32_phdr_t *ph = &phdrs[i];
-        if (ph->p_type == PT_DYNAMIC)
-            dynamic = true;
         if (ph->p_type != PT_LOAD ||
             (ph->p_memsz == 0 && ph->p_filesz == 0))
             continue;
@@ -208,9 +205,6 @@ bool elf_user_load(fs_node_t *file, elf_program_t *program, elf_backing_t *backi
     }
     if (!executable_entry)
         return false;
-    if (dynamic)
-        lazy = NULL;
-
     for (size_t i = 0; i < ehdr->e_phnum; i++) {
         const elf32_phdr_t *ph = &phdrs[i];
         if (ph == lazy) {

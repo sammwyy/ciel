@@ -5,6 +5,7 @@ static const char *const runtime_names[] = {
 };
 
 shared_library_t *libraries;
+static unsigned idle_clock;
 
 uint32_t library_span(uintptr_t base)
 {
@@ -310,12 +311,27 @@ void release_mask(uint32_t mask)
 {
     for (unsigned i = 0; mask && i < LIB_LIMIT; i++) {
         shared_library_t *lib = &libraries[i];
-        if ((mask & (1u << i)) && !--lib->users &&
-            (!lib->ready || !lib->file->readonly || pmm_free_bytes() < 512 * 1024))
+        if (!(mask & (1u << i)) || --lib->users)
+            continue;
+        if (!lib->ready || !lib->file->readonly || pmm_free_bytes() < 512 * 1024)
             forget(lib);
+        else
+            lib->last_idle = ++idle_clock;
     }
-    if (mask && dynlink_pages(false) > (pmm_free_bytes() < 8 * 1024 * 1024 ? 64u : 256u))
-        dynlink_reclaim();
+    /* Evict whole idle objects, not the entire cache on a single miss. */
+    unsigned limit = pmm_free_bytes() < 8 * 1024 * 1024 ? 64u : 256u;
+    while (mask && dynlink_pages(false) > limit) {
+        shared_library_t *oldest = NULL;
+        for (unsigned i = 0; i < LIB_LIMIT; i++) {
+            shared_library_t *lib = &libraries[i];
+            if (lib->frames && !lib->users &&
+                (!oldest || idle_clock - lib->last_idle > idle_clock - oldest->last_idle))
+                oldest = lib;
+        }
+        if (!oldest)
+            break;
+        forget(oldest);
+    }
 }
 
 void dynlink_release(dynlink_state_t *state)
