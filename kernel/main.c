@@ -106,6 +106,29 @@ static void boot_note(const char *fmt, ...)
     console_set_color(CONSOLE_LGRAY, CONSOLE_BLACK);
 }
 
+static void boot_adapter(const char *label, unsigned class_code)
+{
+    const pci_device_t *first = NULL;
+    for (size_t i = 0; i < device_count(); i++) {
+        const kernel_device_t *dev = device_at(i);
+        const pci_device_t *pci = dev->bus_data;
+        if (dev->bus != DEVICE_BUS_PCI || !pci || pci->class_code != class_code ||
+            (class_code == 4 && pci->subclass != 1 && pci->subclass != 3) ||
+            (class_code == 2 && pci->subclass != 0))
+            continue;
+        if (dev->bound) {
+            boot_step(label, "%s (%04x:%04x)", dev->driver->name, pci->vendor_id, pci->device_id);
+            return;
+        }
+        if (!first)
+            first = pci;
+    }
+    if (first)
+        boot_step(label, "No active driver (%04x:%04x)", first->vendor_id, first->device_id);
+    else
+        boot_step(label, "Not detected");
+}
+
 static void boot_fail(const char *fmt, ...) PRINTFLIKE(1, 2);
 
 static void boot_fail(const char *fmt, ...)
@@ -258,8 +281,10 @@ void kmain(uint32_t magic, uint32_t info_addr)
     if (!root_status && !catalog_refresh())
         boot_warn("Insufficient memory to load the application catalog.");
     driver_init_phase(INIT_FALLBACK);
+    boot_adapter("Audio", 4);
+    boot_adapter("Ethernet", 2);
     bool network = net_init();
-    if (network)
+    if (net_available())
         net_async_init();
     size_t bound = 0;
     for (size_t i = 0; i < device_count(); i++)

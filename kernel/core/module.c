@@ -226,8 +226,12 @@ static bool activate(const record_t *records, unsigned count, unsigned i,
     else
         klog("[mod ] read or digest failure\n");
     kfree(image);
-    if (ok)
-        *done |= 1u << i;
+    if (ok) {
+        for (unsigned j = 0; j < count; j++)
+            if (!records[j].path[63] && !strcmp(records[j].path, r->path) &&
+                !memcmp(records[j].hash, r->hash, sizeof(r->hash)))
+                *done |= 1u << j;
+    }
     return ok;
 }
 

@@ -5,6 +5,7 @@
 
 #define E1000_VENDOR 0x8086
 #define E1000_DEVICE 0x100e
+#define E1000_82545EM 0x100f
 #define RX_COUNT 32
 #define TX_COUNT 32
 #define BUFFER_SIZE 2048
@@ -16,8 +17,8 @@
 #define REG_RCTL  0x0100
 #define REG_TCTL  0x0400
 #define REG_TIPG  0x0410
-#define REG_RAL   0x540
-#define REG_RAH   0x544
+#define REG_RAL   0x5400
+#define REG_RAH   0x5404
 #define REG_RDBAL 0x2800
 #define REG_RDBAH 0x2804
 #define REG_RDLEN 0x2808

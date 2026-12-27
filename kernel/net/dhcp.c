@@ -50,6 +50,7 @@ static bool send_dhcp(uint8_t message, uint32_t requested, uint32_t server)
     *cursor++ = 255;
     size_t dhcp_length = sizeof(pkt) - sizeof(pkt.options) +
                          (size_t)(cursor - pkt.options);
+    dhcp_length = MAX(dhcp_length, 300u); /* BOOTP minimum, zero padded */
     uint8_t frame[IP_HDR + UDP_HDR + sizeof(dhcp_pkt_t)];
     ip_hdr_t *ip = (ip_hdr_t *)frame;
     udp_hdr_t *udp = (udp_hdr_t *)(frame + IP_HDR);
@@ -75,10 +76,11 @@ static bool parse_dhcp(const uint8_t *payload, size_t length, uint8_t wanted,
                        uint32_t *address, uint32_t *mask,
                        uint32_t *gateway, uint32_t *dns, uint32_t *server)
 {
-    if (length < sizeof(dhcp_pkt_t) - 312 || payload[0] != 2)
-        return false;
     const dhcp_pkt_t *pkt = (const dhcp_pkt_t *)payload;
-    if (pkt->xid != net_be32(net.xid) || pkt->hlen != 6 ||
+    if (length < sizeof(*pkt) - sizeof(pkt->options) + 4 || pkt->op != 2)
+        return false;
+    if (memcmp(pkt->options, "\x63\x82\x53\x63", 4) ||
+        pkt->xid != net_be32(net.xid) || pkt->hlen != 6 ||
         memcmp(pkt->chaddr, net.mac, 6) != 0)
         return false;
     uint8_t type = 0;
@@ -89,7 +91,7 @@ static bool parse_dhcp(const uint8_t *payload, size_t length, uint8_t wanted,
             cursor++;
             continue;
         }
-        if (cursor + 1 >= end || cursor + 2 + cursor[1] > end)
+        if (end - cursor < 2 || end - cursor - 2 < cursor[1])
             break;
         if (*cursor == 53 && cursor[1] == 1)
             type = cursor[2];
@@ -130,6 +132,22 @@ void net_dhcp_receive(const uint8_t *payload, size_t length)
     }
 }
 
+static bool exchange_step(uint8_t message, uint32_t requested, uint32_t server)
+{
+    /* A virtual switch can finish connecting after the NIC is ready. */
+    for (unsigned attempt = 0; attempt < 3; attempt++) {
+        send_dhcp(message, requested, server);
+        uint64_t deadline = timer_ticks() + 1000;
+        while (timer_ticks() < deadline) {
+            net_poll();
+            if (message == 1 ? net.dhcp_offer_received : net.config.configured)
+                return true;
+            arch_idle();
+        }
+    }
+    return false;
+}
+
 bool net_dhcp_exchange(void)
 {
     net.xid = 0x4349454Cu ^ (uint32_t)timer_ticks();
@@ -137,23 +155,9 @@ bool net_dhcp_exchange(void)
     net.config.dns = 0;
     net.config.configured = false;
     net.dhcp_offer_received = false;
-    send_dhcp(1, 0, 0);
-    uint64_t deadline = timer_ticks() + 3000;
-    while (timer_ticks() < deadline && !net.dhcp_offer_received) {
-        net_poll();
-        arch_idle();
-    }
-    if (!net.dhcp_offer_received) {
+    if (!exchange_step(1, 0, 0)) {
         klog("[net ] DHCP offer timeout\n");
         return false;
     }
-    send_dhcp(3, net.dhcp_offer, net.dhcp_server);
-    deadline = timer_ticks() + 3000;
-    while (timer_ticks() < deadline) {
-        net_poll();
-        arch_idle();
-        if (net.config.configured)
-            return true;
-    }
-    return false;
+    return exchange_step(3, net.dhcp_offer, net.dhcp_server);
 }

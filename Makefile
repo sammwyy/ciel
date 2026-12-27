@@ -176,7 +176,7 @@ $(NIC_MODULE): kernel/drivers/net/e1000.c Makefile
 -include $(NIC_MODULE:.ko=.d)
 $(DRIVER_INDEX): $(NIC_MODULE) tools/drivers.py
 	@mkdir -p $(@D)
-	python3 tools/drivers.py $@ 8086:100e=$<
+	python3 tools/drivers.py $@ 8086:100e,8086:100f=$<
 endif
 
 $(BUILD)/generated/runtime.h: Makefile libraries/libraries.mk sdk/programs.mk

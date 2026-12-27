@@ -22,6 +22,8 @@ void     pci_config_write16(uint8_t bus, uint8_t slot, uint8_t func,
 
 /* Read base address register `bar` (0-5) with the flag bits masked off. */
 uint32_t pci_bar(const pci_device_t *dev, int bar);
+/* A port BAR whose whole register range fits in x86 I/O space. */
+uint16_t pci_io_bar(const pci_device_t *dev, unsigned bar, size_t bytes);
 /* Identity-mapped memory BAR; reject I/O, RAM and addresses above 4 GiB. */
 volatile void *pci_mmio(const pci_device_t *dev, unsigned bar, size_t bytes);
 bool     pci_enable_io(const pci_device_t *dev);

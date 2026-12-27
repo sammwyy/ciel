@@ -10,13 +10,18 @@ for spec in specs:
     pci, fields = spec.split("=")
     path, *deps = fields.split(",")
     name = path.split("/system/drivers/")[1]
-    vendor, device = (int(x, 16) for x in pci.split(":"))
+    ids = sorted({tuple(int(x, 16) for x in pair.split(":")) for pair in pci.split(",")})
     if name in entries or len(name.encode()) >= 64 or len(entries) >= 16:
         raise ValueError(spec)
-    entries[name] = vendor, device, deps, hashlib.sha256(Path(path).read_bytes()).digest()
-names = sorted(entries)
+    entries[name] = ids, deps, hashlib.sha256(Path(path).read_bytes()).digest()
+# Keep one record per PCI match. Dependencies refer to the first record
+# for a module, even if it has several hardware IDs.
+records = [(name, pair) for name in sorted(entries) for pair in entries[name][0]]
+if len(records) > 16:
+    raise ValueError("driver index exceeds 16 PCI matches")
+names = [name for name, _ in records]
 with Path(out).open("wb") as stream:
-    for name in names:
-        vendor, device, deps, digest = entries[name]
+    for name, (vendor, device) in records:
+        _, deps, digest = entries[name]
         mask = sum(1 << names.index(d) for d in set(deps))
         stream.write(struct.pack("<HHI64s32s", vendor, device, mask, name.encode(), digest))

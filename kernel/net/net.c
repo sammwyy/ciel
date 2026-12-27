@@ -59,9 +59,17 @@ void net_poll(void)
             continue;
         const ip_hdr_t *ip = (const ip_hdr_t *)payload;
         size_t header = (size_t)(ip->version_ihl & 0x0F) * 4;
-        if (header < IP_HDR || header > payload_length ||
-            (net.config.configured && ip->dst != net_be32(net.config.address)) ||
-            (!net.config.configured && ip->dst != net_be32(0xFFFFFFFFu)))
+        if (header < IP_HDR || header > payload_length)
+            continue;
+        if (!net.config.configured) {
+            /* NAT DHCP servers can unicast the offer to the proposed IP.
+             * Only pass lease packets to the transaction/MAC checks. */
+            if (ip->protocol != 17 || payload_length - header < UDP_HDR)
+                continue;
+            const udp_hdr_t *udp = (const udp_hdr_t *)(payload + header);
+            if (net_be16(udp->src) != DHCP_SERVER || net_be16(udp->dst) != DHCP_CLIENT)
+                continue;
+        } else if (ip->dst != net_be32(net.config.address))
             continue;
         net_receive_ipv4(ip, payload + header, payload_length - header);
     }

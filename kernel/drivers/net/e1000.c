@@ -73,7 +73,7 @@ static bool e1000_match(const kernel_device_t *device)
         return false;
     const pci_device_t *pci = (const pci_device_t *)device->bus_data;
     return pci && pci->vendor_id == E1000_VENDOR &&
-           pci->device_id == E1000_DEVICE;
+           (pci->device_id == E1000_DEVICE || pci->device_id == E1000_82545EM);
 }
 
 static void e1000_irq(regs_t *regs)

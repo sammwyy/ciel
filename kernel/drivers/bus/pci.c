@@ -95,6 +95,17 @@ uint32_t pci_bar(const pci_device_t *dev, int bar)
     return value & ~0xFu;     /* memory space */
 }
 
+uint16_t pci_io_bar(const pci_device_t *dev, unsigned bar, size_t bytes)
+{
+    if (!dev || bar > 5 || !bytes)
+        return 0;
+    uint32_t raw = pci_config_read32(dev->bus, dev->slot, dev->func, 0x10 + 4 * bar);
+    uint32_t base = raw & ~3u;
+    if ((raw & 3) != 1 || !base || base >= 0x10000 || bytes > 0x10000 - base)
+        return 0;
+    return pci_enable_io(dev) ? (uint16_t)base : 0;
+}
+
 volatile void *pci_mmio(const pci_device_t *dev, unsigned bar, size_t bytes)
 {
     if (!dev || bar > 5 || !bytes)

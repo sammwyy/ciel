@@ -59,6 +59,8 @@ def main():
                      "-device", "e1000,netdev=primary"))
     assert "realtek bound" not in log, log
     assert "[mod ] loaded network/e1000.ko" in log and "(DHCP)" in log, log
+    log = boot(iso, ("-nic", "user,model=e1000-82545em,restrict=on"))
+    assert "8086:100f" in log and "(DHCP)" in log, log
     print("Live root identity, recovery and PCI module integrity: OK")
 
 
