@@ -3,6 +3,7 @@
 #include <ciel/string.h>
 #include <ciel/text.h>
 #include <ciel/widgets.h>
+#include "draft.h"
 
 static char *grow_document(void *context, unsigned *size)
 {
@@ -20,6 +21,7 @@ static ciel_widget_view_t ui;
 static char path[CIEL_PATH_MAX];
 static unsigned top_line;
 static bool modified, dragging, closing;
+static unsigned draft_ticks;
 static char message[64];
 static int source = -1;
 static int watch = -1;
@@ -87,6 +89,17 @@ static void changed(void)
 {
     modified = 1;
     message[0] = '\0';
+    if (!draft_ticks && !ciel_gui_timer(ui.handle, 1000))
+        draft_ticks = 3;
+}
+
+static void forget_draft(void)
+{
+    if (draft_ticks) {
+        ciel_gui_timer(ui.handle, 0);
+        draft_ticks = 0;
+    }
+    draft_clear();
 }
 
 static unsigned selection_start(void)
@@ -147,6 +160,7 @@ static bool unused_path(const char *stem, char candidate[CIEL_PATH_MAX])
 
 static void switch_document(const char *name, int fd)
 {
+    forget_draft();
     if (source >= 0)
         ciel_close(source);
     source = fd;
@@ -574,6 +588,7 @@ static bool save_to(const char *name, int expected)
         source = ciel_open(path);
     stale = false;
     modified = false;
+    forget_draft();
     message[0] = 0;
     if (source < 0) {
         readonly = true;
@@ -586,9 +601,10 @@ static void open_document(const char *name, bool initial);
 
 static void proceed(unsigned action)
 {
-    if (action == CLOSE)
+    if (action == CLOSE) {
+        forget_draft();
         closing = true;
-    else if (action == OPEN)
+    } else if (action == OPEN)
         open_document(target, false);
     else if (action == NEW)
         switch_document("", -1);
@@ -873,6 +889,12 @@ int main(int argc, char **argv)
     ciel_widget_menus(&ui, menus, sizeof(menus) / sizeof(menus[0]));
     ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
     ciel_ioctl(0, CIEL_IOCTL_WINDOW_CONFIRM_CLOSE, ui.handle);
+    if (argc == 1 && draft_restore(&doc)) {
+        unsigned end = ciel_doc_line_end(&doc, 0);
+        crlf = end && end < doc.length && ciel_doc_byte(&doc, end-1) == '\r';
+        modified = true;
+        ciel_strlcpy(message, "Recovered draft. Ctrl+S saves a new copy.", sizeof(message));
+    }
     render();
     ciel_gui_event_t event;
     while (!closing) {
@@ -898,6 +920,14 @@ int main(int argc, char **argv)
             continue;
         if (event.type == CIEL_GUI_CLOSE)
             break;
+        if (event.type == CIEL_GUI_TIMER && draft_ticks && !--draft_ticks) {
+            ciel_gui_timer(ui.handle, 0);
+            if (modified && !draft_save(&doc)) {
+                ciel_strlcpy(message, "Cannot update recovery draft. Save manually.", sizeof(message));
+                render();
+            }
+            continue;
+        }
         if (event.type == CIEL_GUI_CLOSE_REQUEST) {
             ui.popup.count = 0;
             if (mode == PICKING) {

@@ -85,7 +85,7 @@ RAW_ELFS := $(TEST_STAGE)/hello.elf \
 $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS)
 
 $(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libimage.so.1
-$(STAGE)/apps/editor.app/main.elf: $(USER_LIB)/libtext.a
+$(STAGE)/apps/editor.app/main.elf: $(USER_OBJ)/apps/editor/draft.o $(USER_LIB)/libtext.a
 $(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libaudio.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libmedia.so.1 \
     $(addprefix $(USER_OBJ)/apps/media_player/,library.o playback.o view.o)
 $(APP_ELFS): HASH_STYLE := sysv

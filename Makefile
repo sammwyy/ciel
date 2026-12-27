@@ -312,6 +312,7 @@ check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/https_test.py $(TEST_ISO)
 	python3 tests/qemu/live_test.py $(BUILD)
 	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
+	python3 tests/qemu/editor_recovery_test.py $(TEST_ISO)
 	python3 tests/qemu/session_test.py $(BUILD)
 	python3 tests/qemu/accounts_test.py $(BUILD)
 	python3 tests/qemu/user_process_test.py --iso $(TEST_ISO)

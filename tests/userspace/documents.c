@@ -61,6 +61,26 @@ static int dated_listing(void)
 /* Exercise both sides of the editor's editable size boundary. */
 int main(int argc, char **argv)
 {
+    if (argc > 1 && (!strcmp(argv[1], "draft") || !strcmp(argv[1], "recovered"))) {
+        char original[164], copy[165], path[CIEL_PATH_MAX];
+        memset(original, 'a', 160);
+        memcpy(original+160, "\r\nok", 4);
+        if (!strcmp(argv[1], "draft"))
+            return ciel_replace_file("/tmp/draft.txt", -1, original, sizeof(original)) ? 1 : 0;
+        int fd = ciel_open("/tmp/draft.txt");
+        if (fd < 0 || ciel_read(fd, copy, sizeof(copy)) != sizeof(original) || ciel_close(fd) ||
+            memcmp(copy, original, sizeof(original)) ||
+            ciel_path(CIEL_PATH_DOCUMENTS, "recovered.txt", path, sizeof(path)))
+            return 2;
+        fd = ciel_open(path);
+        if (fd < 0 || ciel_read(fd, copy, sizeof(copy)) != sizeof(copy) || ciel_close(fd))
+            return 3;
+        unsigned at = 0;
+        while (at < 160 && copy[at] == 'a')
+            at++;
+        return at > 0 && at < 160 && copy[at] == 'x' &&
+               !memcmp(copy+at+1, original+at, sizeof(original)-at) ? 75 : 4;
+    }
     if (argc > 1 && !strcmp(argv[1], "unicode")) {
         if (!document_index())
             return 2;

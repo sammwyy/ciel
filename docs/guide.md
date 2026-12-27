@@ -186,6 +186,16 @@ the file, the editor keeps your edits and suggests an unused `copy.txt`
 or numbered copy in Documents. **Ctrl+R** confirms replacement of the
 selected version only. **Esc** cancels. When opening another document or
 closing with unsaved edits, **Ctrl+D** discards them; **Esc** keeps them.
+
+Three seconds after an edit, Text Editor snapshots the unsaved bytes in
+its per-user app data, separately from the original. After an unexpected
+exit, launch `edit` **without a filename** to recover one inactive draft
+as a modified, unnamed document. Ctrl+S asks where to save it. Saving or
+explicitly discarding an edit clears its draft. Live RAM drafts do not
+survive a reboot; persistent profiles store the text unencrypted. Recovery
+has eight slots and needs 16 bytes of spare document capacity plus space
+for the snapshot. Save manually if the editor reports a recovery error.
+
 Files larger than 256 KiB, or too large for available memory, open
 read-only. Page Up/Down moves through 4 KiB sections.
 
