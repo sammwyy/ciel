@@ -1,6 +1,16 @@
 # Static runtime and shared media libraries for Ciel programs.
 UI_LIBS := $(USER_LIB)/libui.a $(USER_LIB)/libgfx.a
 STATIC_LIBS := $(USER_LIB)/libciel.a $(USER_LIB)/libc.a
+BEAR := third_party/bearssl
+BEAR_SRC := $(wildcard $(BEAR)/src/*/*.c)
+BEAR_OBJ := $(patsubst %.c,$(USER_OBJ)/%.o,$(BEAR_SRC))
+SSL_OBJ := $(filter $(USER_OBJ)/$(BEAR)/src/ssl/%,$(BEAR_OBJ))
+$(BEAR_OBJ) $(USER_OBJ)/libraries/libtls/client.o: private USER_CFLAGS += \
+    -Os -ffunction-sections -fdata-sections -I$(BEAR)/inc -I$(BEAR)/src \
+    -Ilibraries/libtls/compat -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 \
+    -DBR_USE_UNIX_TIME=0 -DBR_AES_X86NI=0 -DBR_SSE2=0 -DBR_RDRAND=1
+$(USER_LIB)/libcrypto.a: $(filter-out $(SSL_OBJ),$(BEAR_OBJ))
+$(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client.o $(SSL_OBJ)
 $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libui/chooser.o \
                      $(USER_OBJ)/libraries/libui/input.o $(USER_OBJ)/libraries/libui/file_dialog.o \
                      $(USER_OBJ)/libraries/libui/file_portal.o \
@@ -20,7 +30,8 @@ $(USER_LIB)/libc.a: $(USER_OBJ)/libraries/libc/string.o
 # Recreate each archive so removed members cannot survive an incremental build.
 $(USER_LIB)/libdl.a: $(USER_OBJ)/libraries/libciel/dl.o
 $(USER_LIB)/libmath.a: $(USER_OBJ)/libraries/libc/math.o
-$(UI_LIBS) $(STATIC_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a: libraries/libraries.mk
+$(UI_LIBS) $(STATIC_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
+$(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a: libraries/libraries.mk
 	@mkdir -p $(@D)
 	$(RM) $@
 	$(AR) rcsD $@ $(filter %.o,$^)

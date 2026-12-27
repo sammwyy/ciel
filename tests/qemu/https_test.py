@@ -1,0 +1,94 @@
+"""Local TLS interoperability without relying on public DNS or Internet access."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+
+from qemu_test import Ciel
+
+
+def certificates(root):
+    def openssl(*args):
+        subprocess.run(["openssl", *args], cwd=root, check=True, stderr=subprocess.PIPE)
+
+    for name in ("ca", "server"):
+        openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256",
+                "-out", name + ".key")
+    openssl("req", "-new", "-x509", "-key", "ca.key", "-subj", "/CN=Local Test CA",
+            "-days", "2", "-addext", "basicConstraints=critical,CA:TRUE", "-out", "ca.pem")
+    (root / "extensions").write_text("subjectAltName=DNS:files.test\nextendedKeyUsage=serverAuth\n")
+    openssl("req", "-new", "-key", "server.key", "-subj", "/CN=files.test", "-out", "server.csr")
+    openssl("x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key",
+            "-days", "1", "-extfile", "extensions", "-out", "server.pem")
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(root / "server.pem", root / "server.key")
+    return ctx
+
+
+def run(iso, root):
+    requests = []
+    context = certificates(root)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/ca":
+                data = (root / "ca.pem").read_bytes()
+            elif self.path in ("/upgrade", "/downgrade"):
+                self.send_response(302)
+                location = f"https://files.test:{port}/data" if self.path == "/upgrade" else origin + "/data"
+                self.send_header("Location", location)
+                self.end_headers()
+                return
+            else:
+                requests.append((self.path, self.headers.get("User-Agent")))
+                data = b"verified stream\n" * 2000
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    plain = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    secure = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    secure.socket = context.wrap_socket(secure.socket, server_side=True)
+    port = secure.server_port
+    for server in (plain, secure):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    vm = Ciel(iso, mem=8, verbose=False)
+
+    def command(line, status=0):
+        start = len(vm.serial())
+        vm.line(line)
+        assert vm.wait_for_serial(f"ring 3 exit status {status}\n", 12, start), \
+            (line, vm.serial()[start:])
+
+    try:
+        vm.start(extra=["-cpu", "max", "-netdev", "user,id=lan", "-device", "e1000,netdev=lan"])
+        vm.select_boot_mode("text")
+        assert vm.wait_for_serial("text console ready"), vm.serial()
+        origin = f"http://10.0.2.2:{plain.server_port}"
+        route = f"--resolve files.test:{port}:10.0.2.2"
+        url = f"https://files.test:{port}/data"
+        command(f"wget -qO /tmp/ca {origin}/ca")
+        command(f"curl {route} -o /tmp/out {url}", 1)
+        command(f"curl --cacert /tmp/ca {route} -o /tmp/out {url}".replace("files.test", "wrong.test"), 1)
+        assert not requests
+        command(f"curl -L --cacert /tmp/ca {route} -o /tmp/out {url[:-4]}downgrade", 1)
+        command(f"curl --cacert /tmp/ca {route} -o /tmp/out {url}")
+        command(f"wget --ca-certificate /tmp/ca {route} -O /tmp/copy {origin}/upgrade")
+        assert [agent.split('/')[0] for _, agent in requests] == ["curl", "wget"], requests
+        vm.run_program("sessionprobe", args="https", status=66)
+        print("8 MiB TLS: trust, DNS identity, redirects and multi-record downloads: OK")
+    finally:
+        vm.stop()
+        vm.cleanup()
+        for server in (plain, secure):
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        run(sys.argv[1], Path(tmp))

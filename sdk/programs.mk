@@ -14,7 +14,8 @@ USER_CFLAGS := -m32 -march=i586 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
                -Isdk/include/uapi -Ilibraries/libc/include -Ilibraries/libciel/include \
                -Ilibraries/libgfx/include -Ilibraries/libui/include \
-               -Ilibraries/libimage/include -Ilibraries/libaudio/include -Ilibraries/media/include
+               -Ilibraries/libimage/include -Ilibraries/libaudio/include -Ilibraries/media/include \
+               -Ilibraries/libtls/include
 USER_LDFLAGS := -m elf_i386 -nostdlib -z noexecstack --build-id=none
 ifeq ($(PROFILE),debug)
 USER_CFLAGS += -g -Og
@@ -71,7 +72,8 @@ $(USER_OBJ)/system/%.o: USER_CFLAGS += -Os -Isystem/shell/include -ffunction-sec
 $(UTIL_ELFS) $(APP_ELFS): private USER_LDFLAGS += --gc-sections
 $(STAGE)/system/bin/corebox.elf: $(patsubst %.c,$(USER_OBJ)/%.o,$(wildcard system/coreutils/*.c)) \
                                   $(USER_OBJ)/system/shell/regex.o
-$(STAGE)/system/bin/netutils.elf: $(USER_OBJ)/system/netutils/main.o $(USER_OBJ)/system/netutils/http.o
+$(STAGE)/system/bin/netutils.elf: $(USER_OBJ)/system/netutils/main.o $(USER_OBJ)/system/netutils/http.o \
+                                 $(USER_LIB)/libtls.a $(USER_LIB)/libcrypto.a $(LIBGCC)
 $(STAGE)/system/bin/file_dialog.elf: $(USER_OBJ)/system/file_dialog.o $(UI_LIBS)
 $(STAGE)/system/bin/shell.elf: $(addprefix $(USER_OBJ)/system/shell/,shell.o parse.o commands.o stream.o)
 $(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
@@ -92,7 +94,7 @@ $(PROGRAMS): $(USER_SCRIPT) $(STATIC_SCRIPT) $(USER_RULES)
 	$(LD) $(USER_LDFLAGS) -T $(if $(shared_inputs),$(USER_SCRIPT),$(STATIC_SCRIPT)) -o $@ \
 		$(if $(shared_inputs),-z now --no-dynamic-linker --hash-style=$(HASH_STYLE) -rpath-link $(dir $(firstword $(shared_inputs)))) \
 		$(filter $(CRT),$^) $(filter-out $(CRT),$(filter %.o,$^)) \
-		$(filter %.a,$^) $(shared_inputs)
+		--start-group $(filter %.a,$^) --end-group $(shared_inputs)
 	$(save_debug)
 
 HASH_STYLE := gnu
@@ -108,6 +110,7 @@ programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk
 
 .PHONY: sdk
 sdk: $(CRT) $(STATIC_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a \
+     $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a \
      $(USER_LIB)/libmath.a $(USER_LIB)/libm.a $(USER_LIB)/libm.so $(SDK_NAMES)
 
 -include $(shell find $(USER_OBJ) -name '*.d' 2>/dev/null)

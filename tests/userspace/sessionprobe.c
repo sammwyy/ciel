@@ -110,6 +110,22 @@ static int descriptors(void)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "https")) {
+        static const char pattern[] = "verified stream\n";
+        char block[512];
+        for (unsigned i = 0; i < 2; i++) {
+            int fd = ciel_open(i ? "/tmp/copy" : "/tmp/out");
+            unsigned total = 0;
+            int n;
+            while ((n = ciel_read(fd, block, sizeof(block))) > 0)
+                for (int j = 0; j < n; j++)
+                    if (block[j] != pattern[total++ % (sizeof(pattern) - 1)])
+                        return 15;
+            if (n || total != 2000 * (sizeof(pattern) - 1) || ciel_close(fd))
+                return 16;
+        }
+        return 66;
+    }
     if (argc == 2 && !strcmp(argv[1], "http")) {
         char block[1024];
         int fd = ciel_open("/tmp/data"), n;

@@ -299,6 +299,7 @@ check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
 	python3 tests/qemu/network_test.py $(TEST_ISO)
+	python3 tests/qemu/https_test.py $(TEST_ISO)
 	python3 tests/qemu/live_test.py $(BUILD)
 	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
 	python3 tests/qemu/session_test.py $(BUILD)

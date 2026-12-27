@@ -1,16 +1,19 @@
 #include "../cli.h"
+#include <ciel/tls_client.h>
 
 /* One invocation owns one connection. Only headers and a single read block
  * are buffered; the body goes directly to a file, pipe or terminal. */
 static struct {
     bool wget, head, include, verbose, follow, fail, silent, show_error, remote;
-    const char *name, *url, *output;
+    const char *name, *url, *output, *ca, *resolve;
     int redirects;
 } opt;
 static char host[128], path[256], location[384], line[1024];
 static char block[CIEL_NET_BLOCK];
 static int pos, end;
 static bool progress_shown;
+static bool secure;
+static ciel_tls_t *tls;
 
 static int problem(const char *message)
 {
@@ -53,6 +56,15 @@ static bool options(int argc, char **argv)
             continue;
         }
         if (p[1] == '-') {
+            if (eq(p, "--cacert") || eq(p, "--ca-certificate") || eq(p, "--resolve")) {
+                if (++i == argc || !*argv[i])
+                    return false;
+                if (eq(p, "--resolve"))
+                    opt.resolve = argv[i];
+                else
+                    opt.ca = argv[i];
+                continue;
+            }
             if (opt.wget && eq(p, "--spider")) {
                 opt.head = true;
                 continue;
@@ -108,12 +120,17 @@ static bool options(int argc, char **argv)
     return opt.url && (!opt.output || *opt.output);
 }
 
+static bool matches(const char *s, const char *key);
+
 static bool parse_url(const char *url, bool redirect)
 {
-    bool absolute = !strncmp(url, "http://", 7);
+    bool https = matches(url, "https://");
+    bool absolute = https || matches(url, "http://");
+    if (absolute)
+        secure = https;
     unsigned used = 0;
     if (absolute || !redirect || !strncmp(url, "//", 2)) {
-        url += absolute ? 7 : !strncmp(url, "//", 2) ? 2 : 0;
+        url += https ? 8 : absolute ? 7 : !strncmp(url, "//", 2) ? 2 : 0;
         unsigned n = 0;
         while (*url && *url != '/' && *url != '?' && *url != '#') {
             if (n + 1 >= sizeof(host) || *url <= ' ' || *url == '@')
@@ -148,7 +165,8 @@ static int more(void)
 {
     if (pos == end && end > 0) {
         pos = 0;
-        end = ciel_network(CIEL_NET_READ, host, path, block);
+        end = tls ? ciel_tls_read(tls, block, sizeof(block)) :
+                    ciel_network(CIEL_NET_READ, host, path, block);
     }
     return end - pos;
 }
@@ -304,6 +322,55 @@ static int body(int fd, bool chunked, bool known, uint64_t left)
     }
 }
 
+static void disconnect(void)
+{
+    if (tls) {
+        ciel_tls_close(tls);
+        tls = NULL;
+    } else
+        ciel_network(CIEL_NET_CLOSE, host, path, block);
+}
+
+static int https_request(const char *agent)
+{
+    char name[sizeof(host)], endpoint[sizeof(host)];
+    ciel_strlcpy(name, host, sizeof(name));
+    unsigned n = 0;
+    while (name[n] && name[n] != ':')
+        n++;
+    const char *port = name[n] ? host + n : ":443";
+    name[n] = 0;
+    if (n + strlen(port) >= sizeof(endpoint))
+        return problem("host too long");
+    memcpy(endpoint, name, n);
+    ciel_strlcpy(endpoint + n, port, sizeof(endpoint) - n);
+    unsigned len = strlen(endpoint);
+    /* Override routing only. The URL still determines SNI, Host and identity. */
+    if (opt.resolve && !strncmp(opt.resolve, endpoint, len) && opt.resolve[len] == ':') {
+        const char *address = opt.resolve + len + 1;
+        n = ciel_strlcpy(endpoint, address, sizeof(endpoint));
+        if (!n || n + strlen(port) >= sizeof(endpoint))
+            return problem("invalid address override");
+        ciel_strlcpy(endpoint + n, port, sizeof(endpoint) - n);
+    }
+    int r = ciel_tls_open(&tls, name, endpoint, opt.ca);
+    if (r)
+        return problem(ciel_tls_error(r));
+    const char *parts[] = {opt.head ? "HEAD " : "GET ", path, " HTTP/1.0\r\nHost: ",
+                           host, "\r\nUser-Agent: ", agent, "\r\nConnection: close\r\n\r\n"};
+    unsigned used = 0;
+    for (unsigned i = 0; i < sizeof(parts) / sizeof(*parts); i++) {
+        unsigned size = ciel_strlcpy(line + used, parts[i], sizeof(line) - used);
+        if (size >= sizeof(line) - used)
+            return problem("request too long");
+        used += size;
+    }
+    if (ciel_tls_write(tls, line, used))
+        return problem("TLS write failed");
+    end = ciel_tls_read(tls, block, sizeof(block));
+    return 0;
+}
+
 static int transfer(int fd)
 {
     const char *agent = opt.wget ? "wget/" CIEL_VERSION " (Ciel)" :
@@ -311,13 +378,18 @@ static int transfer(int fd)
                         "httpget/" CIEL_VERSION " (Ciel)";
     for (;;) {
         if ((opt.wget && !opt.silent) || opt.verbose) {
-            text(2, opt.head ? "HEAD http://" : "GET http://");
+            text(2, opt.head ? "HEAD " : "GET ");
+            text(2, secure ? "https://" : "http://");
             text(2, host);
             text(2, path);
             text(2, "\n");
         }
         pos = 0;
-        end = ciel_http_request(opt.head ? CIEL_NET_HEAD : CIEL_NET_GET, host, path, agent, block);
+        if (secure) {
+            if (https_request(agent))
+                return 1;
+        } else
+            end = ciel_http_request(opt.head ? CIEL_NET_HEAD : CIEL_NET_GET, host, path, agent, block);
         if (end <= 0)
             return problem(end == CIEL_ERR_BUSY ? "HTTP connection busy" : "request failed or timed out");
         bool chunked = false, known = false;
@@ -329,9 +401,9 @@ static int transfer(int fd)
                                         code == 307 || code == 308)) {
             if (!opt.redirects--)
                 return problem("too many redirects");
-            ciel_network(CIEL_NET_CLOSE, host, path, block);
-            if (matches(location, "https://"))
-                return problem("redirect requires HTTPS; TLS is unavailable");
+            disconnect();
+            if (secure && matches(location, "http://"))
+                return problem("refusing HTTPS downgrade");
             if (!parse_url(location, true))
                 return problem("invalid redirect");
             continue;
@@ -351,10 +423,8 @@ int http(int argc, char **argv)
 {
     if (!options(argc, argv))
         return 2;
-    if (matches(opt.url, "https://"))
-        return problem("HTTPS requires TLS; only HTTP is available");
     if (!parse_url(opt.url, false))
-        return problem("expected http://HOST[:PORT]/PATH");
+        return problem("expected http:// or https://HOST[:PORT]/PATH");
     char filename[CIEL_NAME_MAX], stage[CIEL_PATH_MAX];
     if (opt.remote && !opt.output && !(opt.wget && opt.head)) {
         const char *base = path, *p = path;
@@ -384,7 +454,7 @@ int http(int argc, char **argv)
             return problem(ciel_strerror(fd));
     }
     int status = transfer(fd);
-    ciel_network(CIEL_NET_CLOSE, host, path, block);
+    disconnect();
     if (file) {
         if (!status) {
             int r = ciel_ioctl(fd, CIEL_IOCTL_FILE_SYNC, 0);

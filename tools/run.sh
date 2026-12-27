@@ -62,9 +62,11 @@ case ${ACCEL:-auto} in
     auto)
         if [[ -r /dev/kvm && -w /dev/kvm ]] && "$QEMU" -accel help 2>&1 | grep -qx kvm; then
             args+=(-accel kvm -accel tcg -cpu max)
+        else
+            args+=(-accel tcg -cpu max)
         fi ;;
     kvm) args+=(-accel kvm -cpu host) ;;
-    tcg) args+=(-accel tcg) ;;
+    tcg) args+=(-accel tcg -cpu max) ;;
     *) echo "ACCEL must be auto, kvm or tcg" >&2; exit 1 ;;
 esac
 
