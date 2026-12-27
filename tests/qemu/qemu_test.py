@@ -267,6 +267,13 @@ def main():
         if args.probes:
             for probe in ("gui_security", "surfaceprobe", "stream"):
                 vm.run_program(probe)
+            vm.start_jobs("run /tests/surfaceprobe.elf theme", "'Appearance'")
+            start = len(vm.serial())
+            vm.key("ctrl", "tab")
+            vm.key("2")
+            vm.key("ret")
+            assert vm.wait_for_serial("ring 3 exit status 34\n", 10, start), vm.serial()[start:]
+            print("Settings-only palette update and live libui repaint: OK")
             # Exercise the registered menu actions, not a hard-coded close
             # shortcut. Esc closes Properties without closing the app.
             start = len(vm.serial())

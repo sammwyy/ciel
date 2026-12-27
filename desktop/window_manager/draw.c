@@ -49,8 +49,9 @@ void wm_draw_window(window_t *win, rect_t damage)
     int     fy      = win->frame.y;
     int     fw      = win->frame.w;
     int     fh      = win->frame.h;
-    color_t border  = focused ? RGB(0x2f, 0x4b, 0x82) : RGB(0x76, 0x89, 0xa5);
-    color_t inner   = focused ? RGB(0xbd, 0xd3, 0xee) : RGB(0xe2, 0xe8, 0xf2);
+    const desktop_palette_t *t = desktop_colors;
+    color_t border  = focused ? t->frame : COLOR_BORDER;
+    color_t inner   = focused ? t->bevel : COLOR_WINDOW_BG;
 
     /* Only a cached window needs a complete new snapshot. Direct rendering
      * must not overwrite higher windows outside the damaged rectangle. */
@@ -73,23 +74,12 @@ void wm_draw_window(window_t *win, rect_t damage)
 
     /* Glossy early-2000s titlebar with subtly rounded top corners */
     int gloss_h = 8;
-    if (focused) {
-        gfx_gradient_v(fx, fy + 2, fw, gloss_h,
-                       RGB(0x88, 0xa8, 0xdc), RGB(0x58, 0x7b, 0xb6));
-        gfx_gradient_v(fx, fy + 2 + gloss_h, fw,
-                       TITLEBAR_HEIGHT - 2 - gloss_h,
-                       RGB(0x46, 0x67, 0xa4), RGB(0x5e, 0x80, 0xbc));
-        gfx_hline(fx + 2, fy + 1, fw - 4, RGB(0xba, 0xd2, 0xf4));
-        gfx_hline(fx + 2, fy, fw - 4, border);
-    } else {
-        gfx_gradient_v(fx, fy + 2, fw, gloss_h,
-                       RGB(0xd4, 0xde, 0xec), RGB(0xb4, 0xc3, 0xd8));
-        gfx_gradient_v(fx, fy + 2 + gloss_h, fw,
-                       TITLEBAR_HEIGHT - 2 - gloss_h,
-                       RGB(0xa6, 0xb7, 0xcf), RGB(0xb8, 0xc7, 0xdc));
-        gfx_hline(fx + 2, fy + 1, fw - 4, RGB(0xee, 0xf4, 0xfc));
-        gfx_hline(fx + 2, fy, fw - 4, border);
-    }
+    color_t title = focused ? t->title : t->inactive;
+    gfx_gradient_v(fx, fy + 2, fw, gloss_h, focused ? t->gloss : COLOR_PANEL, title);
+    gfx_gradient_v(fx, fy + 2 + gloss_h, fw, TITLEBAR_HEIGHT - 2 - gloss_h,
+                   focused ? t->title_base : t->recess, title);
+    gfx_hline(fx + 2, fy + 1, fw - 4, focused ? t->bevel : COLOR_PANEL_LIGHT);
+    gfx_hline(fx + 2, fy, fw - 4, border);
 
     /* Rounded corner edge pixels */
     gfx_pixel(fx + 1, fy + 1, border);
@@ -103,8 +93,7 @@ void wm_draw_window(window_t *win, rect_t damage)
     gfx_vline(fx + fw - 2, fy + TITLEBAR_HEIGHT, fh - TITLEBAR_HEIGHT - 1,
               inner);
     gfx_hline(fx + 1, fy + fh - 2, fw - 2, inner);
-    gfx_hline(fx + 1, fy + TITLEBAR_HEIGHT - 1, fw - 2,
-              focused ? RGB(0x30, 0x4c, 0x82) : border);
+    gfx_hline(fx + 1, fy + TITLEBAR_HEIGHT - 1, fw - 2, border);
 
     /* Center the caption in the frame, independently of the controls. */
     rect_t title_area = rect_make(fx + 26, fy, fw - 26 - 3 * BUTTON_SIZE - 4,
@@ -116,16 +105,15 @@ void wm_draw_window(window_t *win, rect_t damage)
     int title_x = fx + (fw - gfx_text_width(win->title)) / 2;
     int title_y = fy + (TITLEBAR_HEIGHT - FONT_H) / 2;
     if (focused)
-        gfx_text(title_x + 1, title_y + 1, win->title, RGB(0x1e, 0x33, 0x5c));
-    gfx_text(title_x, title_y, win->title,
-             focused ? RGB(0xff, 0xff, 0xff) : RGB(0xec, 0xf1, 0xf8));
+        gfx_text(title_x + 1, title_y + 1, win->title, t->shadow);
+    color_t glyph = focused ? COLOR_ACCENT_TEXT : COLOR_TEXT_DARK;
+    gfx_text(title_x, title_y, win->title, glyph);
     gfx_clip_pop();
 
     /* Minimalist flat early-2000s caption buttons like ref.png */
     rect_t  close = wm_close_button_rect(win);
     rect_t  mini  = wm_minimize_button_rect(win);
     rect_t  maxi  = wm_maximize_button_rect(win);
-    color_t glyph = focused ? RGB(0xff, 0xff, 0xff) : RGB(0xe2, 0xe9, 0xf4);
     draw_maximize_glyph(maxi, glyph);
     draw_button_glyph(close, true, glyph);
     draw_button_glyph(mini, false, glyph);
@@ -139,7 +127,7 @@ draw_content:
 
     /* Resize grip: 3x3 diagonal dot triangle in bottom-right corner */
     rect_t  grip = wm_resize_grip_rect(win);
-    color_t dot  = focused ? RGB(0x6e, 0x82, 0xa0) : COLOR_BORDER;
+    color_t dot  = focused ? COLOR_TEXT_DIM : COLOR_BORDER;
     for (int row = 0; row < 3; row++)
         for (int col = 0; col <= row; col++)
             gfx_fill_rect(grip.x + grip.w - 5 - col * 4,

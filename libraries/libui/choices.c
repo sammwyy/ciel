@@ -12,7 +12,7 @@ void ciel_canvas_combo(ciel_canvas_t *c, ciel_box_t b, const char *text,
     int x = b.x, y = b.y, w = b.width, h = b.height;
     if (w < 24 || h < 18)
         return;
-    ciel_canvas_fill(c, x, y, w, h, enabled ? 0xffffff : t->panel_light);
+    ciel_canvas_fill(c, x, y, w, h, enabled ? t->surface : t->background);
     ciel_canvas_frame(c, x, y, w, h, enabled && focused ? t->accent : t->border);
     ciel_canvas_text(c, x + 7, y + (h - 16) / 2, w - (enabled ? 36 : 12), text,
                      enabled ? t->foreground : t->muted);
@@ -54,7 +54,7 @@ void ciel_canvas_choices(ciel_canvas_t *c, ciel_combo_layout_t l, ciel_combo_t s
         if (i == s.highlight)
             ciel_canvas_fill(c, b.x + 1, y, w, ROW, c->theme->selection);
         ciel_canvas_text(c, b.x + 7, y + 3, w - 10, label,
-                         i == s.highlight ? 0xffffff : c->theme->foreground);
+                         i == s.highlight ? c->theme->accent_text : c->theme->foreground);
     }
     if (l.rows < l.count && l.rows >= 2) {
         ciel_canvas_button(c, b.x + b.width - 23, b.y + 1, 22, ROW, "^", false);
@@ -142,7 +142,7 @@ void ciel_canvas_radios(ciel_canvas_t *c, ciel_radios_t g, const char *const *la
             int r = radius[k], x = b.x + 8;
             ciel_canvas_fill(c, x - r, y + k, 2*r + 1, 1, c->theme->border);
             if (k && k != 14)
-                ciel_canvas_fill(c, x - r + 1, y + k, 2*r - 1, 1, 0xffffff);
+                ciel_canvas_fill(c, x - r + 1, y + k, 2*r - 1, 1, c->theme->surface);
             if (i == selected && k >= 4 && k <= 10) {
                 int dot = k == 4 || k == 10 ? 1 : 3;
                 ciel_canvas_fill(c, x - dot, y + k, 2*dot + 1, 1, c->theme->accent);
@@ -173,7 +173,7 @@ void ciel_canvas_dialog(ciel_canvas_t *c, ciel_dialog_t d)
     if (d.title) {
         ciel_canvas_frame(c, x, y, w, h, t->accent);
         ciel_canvas_gradient(c, x + 1, y + 1, w - 2, 23, t->accent_light, t->accent);
-        ciel_canvas_text(c, x + 12, y + 5, w - 28, d.title, 0xffffff);
+        ciel_canvas_text(c, x + 12, y + 5, w - 28, d.title, t->accent_text);
     }
     for (int i = 0; i < 2; i++) {
         const char *label = i ? d.accept : d.cancel;

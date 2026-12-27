@@ -77,6 +77,21 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_NET_POLL:
         frame->eax = network_settings(frame);
         return;
+    case CIEL_IOCTL_THEME_GET:
+        frame->eax = desktop_theme_id();
+        return;
+    case CIEL_IOCTL_THEME_SET:
+        frame->eax = desktop_set_theme(process_current_pid(), frame->edx);
+        return;
+    case CIEL_IOCTL_THEME_PREVIEW: {
+        ciel_theme_preview_t sample;
+        if (!copy_from_user(&sample.preset, frame->edx, sizeof(sample.preset)) ||
+            sample.preset >= CIEL_THEME_COUNT)
+            break;
+        sample.colors = desktop_palettes[sample.preset].ui;
+        frame->eax = copy_to_user(frame->edx, &sample, sizeof(sample)) ? 0 : -1;
+        return;
+    }
     case CIEL_IOCTL_WALLPAPER_GET:
         frame->eax = desktop_wallpaper_mode();
         return;

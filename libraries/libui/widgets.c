@@ -174,10 +174,9 @@ void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
         return;
     const ciel_gui_theme_t *theme = canvas->theme;
     ciel_canvas_gradient(canvas, x + 1, y + 1, width - 2, height - 2,
-                         active ? 0xd8e8fcu : 0xf4f8fdu,
-                         active ? 0xa6c4ecu : 0xd0dcecu);
-    ciel_canvas_fill(canvas, x + 1, y + 1, width - 2, 1,
-                     active ? 0xeef5ffu : 0xffffffu);
+                         active ? theme->background : theme->panel_light,
+                         active ? ciel_color_midpoint(theme->panel, theme->accent_light) : theme->panel);
+    ciel_canvas_fill(canvas, x + 1, y + 1, width - 2, 1, theme->surface);
     ciel_canvas_frame(canvas, x, y, width, height,
                        active ? theme->accent : theme->border);
     if (label) {
@@ -193,6 +192,7 @@ int ciel_widget_open(ciel_widget_view_t *view, const char *title,
 {
     if (!view || ciel_gui_theme(&view->theme) < 0)
         return -1;
+    view->custom_theme = false;
     view->handle = -1;
     view->on_layout = NULL;
     view->on_prepare = NULL;
@@ -440,6 +440,17 @@ int ciel_widget_flush(ciel_widget_view_t *view)
     return 0;
 }
 
+int ciel_widget_read(ciel_widget_view_t *view, ciel_gui_event_t *event)
+{
+    if (!view || !event)
+        return -1;
+    int n = ciel_gui_event(view->handle, event);
+    if (n == 1 && event->type == CIEL_GUI_THEME_CHANGED && !view->custom_theme &&
+        !ciel_gui_theme(&view->theme))
+        view->dirty = true;
+    return n;
+}
+
 int ciel_widget_pump(ciel_widget_view_t *view, ciel_gui_event_t *event)
 {
     if (!view || !event)
@@ -448,13 +459,13 @@ int ciel_widget_pump(ciel_widget_view_t *view, ciel_gui_event_t *event)
         ciel_wait_item_t window = {CIEL_WAIT_WINDOW, view->handle, CIEL_EVENT, 0};
         if (ciel_wait_many(&window, 1, 0) > 0) {
             view->batch++;
-            return ciel_gui_event(view->handle, event);
+            return ciel_widget_read(view, event);
         }
     }
     if (ciel_widget_flush(view))
         return -1;
     view->batch = 1;
-    return ciel_gui_event(view->handle, event);
+    return ciel_widget_read(view, event);
 }
 
 int ciel_widget_next(ciel_widget_view_t *view, int fd, unsigned *ready, ciel_gui_event_t *event)
@@ -472,7 +483,7 @@ int ciel_widget_next(ciel_widget_view_t *view, int fd, unsigned *ready, ciel_gui
         if (!items[0].ready)
             return 0;
     }
-    return ciel_gui_event(view->handle, event);
+    return ciel_widget_read(view, event);
 }
 
 static bool interactive(ciel_widget_kind_t kind)
@@ -524,6 +535,8 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
 {
     if (!view || !event)
         return -1;
+    if (event->type == CIEL_GUI_THEME_CHANGED)
+        return 1;
     if (event->type == CIEL_GUI_BLUR || (event->type == CIEL_GUI_MOUSE &&
         !(event->mods & CIEL_GUI_MOUSE_LEFT)))
         view->dragging = -1;
@@ -677,8 +690,10 @@ void ciel_widget_close(ciel_widget_view_t *view)
 void ciel_widget_theme(ciel_widget_view_t *view,
                         const ciel_gui_theme_t *theme)
 {
-    if (view && theme) {
-        view->theme = *theme;
+    if (view && (theme || !ciel_gui_theme(&view->theme))) {
+        view->custom_theme = theme != NULL;
+        if (theme)
+            view->theme = *theme;
         view->dirty = true;
     }
 }

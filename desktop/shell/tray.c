@@ -82,18 +82,18 @@ void shell_draw_tray(void)
     int fill = total ? (int)((uint64_t)used * (gauge_w - 2) / total) : 0;
     color_t level = used * 10 >= total * 9 ? COLOR_DANGER :
                     used * 4 >= total * 3 ? RGB(0xe0, 0x9a, 0x38) : COLOR_OK;
-    gfx_fill_rect(gx, gy, gauge_w, gauge_h, RGB(0xe6, 0xee, 0xf8));
+    gfx_fill_rect(gx, gy, gauge_w, gauge_h, COLOR_WINDOW_BG);
     gfx_fill_rect(gx + 1, gy + 1, CLAMP(fill, 1, gauge_w - 2), gauge_h - 2,
                   level);
-    gfx_rect(gx, gy, gauge_w, gauge_h, RGB(0x6c, 0x84, 0xa8));
+    gfx_rect(gx, gy, gauge_w, gauge_h, COLOR_BORDER);
 
     char clock[16];
     format_clock(clock, sizeof(clock));
     rect_t c = shell_tray_item_rect(TRAY_CLOCK);
     shell_draw_bevel_divider(c.x - 4, c.y + 2, c.h - 4);
     if (shell_popup_current() == POPUP_CALENDAR)
-        shell_draw_glossy_pill(c, RGB(0xc4, 0xd8, 0xf6), RGB(0x9b, 0xbc, 0xe9),
-                         RGB(0xec, 0xf5, 0xff), RGB(0x4e, 0x76, 0xb2));
+        shell_draw_glossy_pill(c, desktop_colors->bevel, desktop_colors->button,
+                               COLOR_PANEL_LIGHT, COLOR_TITLE_ACTIVE);
     widget_text_centered(c, clock, COLOR_TEXT_DARK);
 }
 

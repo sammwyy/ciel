@@ -32,7 +32,7 @@ void ciel_canvas_checkbox(ciel_canvas_t *c, int x, int y, int w,
     if (w < 16)
         return;
     const ciel_gui_theme_t *t = c->theme;
-    ciel_canvas_fill(c, x, y, 16, 16, 0xffffff);
+    ciel_canvas_fill(c, x, y, 16, 16, t->surface);
     ciel_canvas_frame(c, x, y, 16, 16, active ? t->accent : t->border);
     if (checked)
         for (int i = 0; i <= 9; i++)
@@ -52,15 +52,15 @@ void ciel_canvas_slider(ciel_canvas_t *c, int x, int y, int w, unsigned at,
 {
     if (knob < 4 || w < knob)
         return;
-    ciel_canvas_fill(c, x, y - 3, w, 7, 0xffffff);
+    ciel_canvas_fill(c, x, y - 3, w, 7, c->theme->surface);
     ciel_canvas_frame(c, x, y - 3, w, 7, c->theme->border);
-    ciel_canvas_gradient(c, x + 1, y - 2, w - 2, 4, 0x7187a6, 0xc5d6eb);
+    ciel_canvas_gradient(c, x + 1, y - 2, w - 2, 4, c->theme->border, c->theme->panel);
     ciel_box_t thumb = ciel_slider_thumb(x, y, w, at, total, knob);
     if (!thumb.width)
         return;
     ciel_canvas_button(c, thumb.x, thumb.y, thumb.width, thumb.height, NULL, false);
     for (int i = 4; i < knob - 3; i += 3)
-        ciel_canvas_fill(c, thumb.x + i, y - 4, 1, 9, 0x69737e);
+        ciel_canvas_fill(c, thumb.x + i, y - 4, 1, 9, c->theme->muted);
 }
 
 int ciel_tab_at(const int *edges, int count, int x)
@@ -107,9 +107,9 @@ void ciel_canvas_tabs(ciel_canvas_t *c, const int *edges, int top, int height,
         if (x + w <= c->tx || x >= c->tx + c->width || !labels[i])
             continue;
         ciel_canvas_gradient(c, x, y, w, h, active ? t->background : t->panel,
-                             active ? t->panel : 0xc0cee4);
+                             active ? t->panel : ciel_color_midpoint(t->panel, t->border));
         ciel_canvas_frame(c, x, y, w, h, t->border);
-        ciel_canvas_fill(c, x + 1, y + 1, w - 2, 1, 0xffffff);
+        ciel_canvas_fill(c, x + 1, y + 1, w - 2, 1, t->surface);
         if (active)
             ciel_canvas_fill(c, x + 1, top + height - 2, w - 2, 4, t->panel);
         int pad = (w - (int)strlen(labels[i]) * 8) / 2;

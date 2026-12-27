@@ -42,6 +42,12 @@ typedef struct ciel_canvas {
     const ciel_font_t *font; /* NULL selects the built-in bitmap. */
 } ciel_canvas_t;
 
+/* Average XRGB channels independently, without carrying into adjacent bytes. */
+static inline uint32_t ciel_color_midpoint(uint32_t a, uint32_t b)
+{
+    return (a & b) + (((a ^ b) & 0xfefefeu) >> 1);
+}
+
 void ciel_canvas_fill(ciel_canvas_t *canvas, int x, int y, int width,
                        int height, uint32_t color);
 void ciel_canvas_frame(ciel_canvas_t *canvas, int x, int y, int width,

@@ -28,7 +28,7 @@ typedef struct {
     uint32_t paint_start;
     uint32_t timer_interval;
     unsigned hover_height;
-    bool hovering, focused, dialog, confirm_close;
+    bool hovering, focused, dialog, confirm_close, theme_changed;
     uint64_t next_timer;
 } gui_client_t;
 
@@ -228,9 +228,15 @@ static void user_draw(window_t *window, rect_t area)
             line[end] = 0;
             unsigned a = attr ? attr[col] : 7;
             int x = area.x + col * FONT_W, y = area.y + row * FONT_H;
-            if (a >> 4)
-                gfx_fill_rect(x, y, (end - col) * FONT_W, FONT_H, palette[a >> 4]);
-            gfx_text(x, y, line + col, a == 7 ? COLOR_TERMINAL_TEXT : palette[a & 15]);
+            if (a >> 4) {
+                color_t bg = a == CIEL_CELL_SELECTION ? COLOR_SELECTION :
+                             a == CIEL_CELL_CURSOR ? desktop_colors->cursor : palette[a >> 4];
+                gfx_fill_rect(x, y, (end - col) * FONT_W, FONT_H, bg);
+            }
+            color_t fg = a == 7 ? COLOR_TERMINAL_TEXT : a == 10 ? desktop_colors->prompt :
+                         a == 14 ? desktop_colors->cursor : a == CIEL_CELL_CURSOR ? COLOR_TERMINAL_BG :
+                         a == CIEL_CELL_SELECTION ? COLOR_ACCENT_TEXT : palette[a & 15];
+            gfx_text(x, y, line + col, fg);
             line[end] = saved;
             col = end;
         }
@@ -353,6 +359,7 @@ rect_t wm_solid_content(window_t *win)
 
 void desktop_user_window_init(void)
 {
+    desktop_colors = &desktop_palettes[CIEL_THEME_SKY];
     available = true;
 }
 
@@ -520,7 +527,7 @@ int desktop_user_window_ready(uint32_t pid, int handle)
     gui_client_t *client = client_for(pid);
     if (handle != 1 || !client)
         return -1;
-    return client->head != client->tail;
+    return client->head != client->tail || (client->window && client->theme_changed);
 }
 
 int desktop_user_window_next(uint32_t pid, int handle, ciel_gui_event_t *event)
@@ -530,6 +537,11 @@ int desktop_user_window_next(uint32_t pid, int handle, ciel_gui_event_t *event)
         return -1;
     if (process_activation_event(pid)) {
         *event = (ciel_gui_event_t){ .type = CIEL_GUI_ACTIVATE };
+        return 1;
+    }
+    if (client->window && client->theme_changed) {
+        client->theme_changed = false;
+        *event = (ciel_gui_event_t){.type = CIEL_GUI_THEME_CHANGED};
         return 1;
     }
     if (client->head == client->tail)
@@ -698,21 +710,34 @@ int desktop_user_window_surface_update(uint32_t pid, int handle,
     return 0;
 }
 
+unsigned desktop_theme_id(void)
+{
+    return desktop_colors - desktop_palettes;
+}
+
+int desktop_set_theme(uint32_t pid, unsigned preset)
+{
+    const char *id = process_app_id(pid);
+    gui_client_t *owner = client_for(pid);
+    if (!owner || !owner->window || !id || strcmp(id, "org.ciel.control_panel") ||
+        preset >= CIEL_THEME_COUNT)
+        return -1;
+    if (preset == desktop_theme_id())
+        return 0;
+    desktop_colors = &desktop_palettes[preset];
+    wm_invalidate_all();
+    /* Coalesce without consuming input queue slots or dropping keystrokes. */
+    for (unsigned i = 0; i < ARRAY_SIZE(clients); i++)
+        if (clients[i] && clients[i]->window) {
+            clients[i]->theme_changed = true;
+            process_gui_wake(clients[i]->pid);
+        }
+    return 0;
+}
+
 void desktop_user_window_theme(ciel_gui_theme_t *theme)
 {
-    *theme = (ciel_gui_theme_t){
-        .revision = 2,
-        .background = COLOR_WINDOW_BG, .surface = COLOR_PANEL_LIGHT,
-        .foreground = COLOR_TEXT, .muted = COLOR_TEXT_DIM,
-        .accent = COLOR_ACCENT_DARK, .accent_text = RGB(0xff, 0xff, 0xff),
-        .border = COLOR_BORDER, .selection = COLOR_SELECTION,
-        .danger = COLOR_DANGER,
-        .panel = COLOR_PANEL, .panel_light = COLOR_PANEL_LIGHT,
-        .terminal_bg = COLOR_TERMINAL_BG,
-        .terminal_text = COLOR_TERMINAL_TEXT,
-        .folder = COLOR_FOLDER, .file = COLOR_FILE,
-        .accent_light = COLOR_ACCENT,
-    };
+    *theme = desktop_colors->ui;
 }
 
 int desktop_user_window_blit(uint32_t pid, int handle, const uint32_t *pixels,

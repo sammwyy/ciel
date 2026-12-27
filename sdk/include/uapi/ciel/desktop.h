@@ -12,6 +12,10 @@
 #define CIEL_GUI_COLS 80u
 #define CIEL_GUI_ROWS 32u
 #define CIEL_GUI_TEXT_SIZE (CIEL_GUI_COLS * CIEL_GUI_ROWS)
+/* The text-cell compositor resolves these attributes against the current
+ * palette, including cells retained across a session theme change. */
+#define CIEL_CELL_SELECTION 0x4fu
+#define CIEL_CELL_CURSOR    0xe0u
 #define CIEL_GUI_IMAGE_WIDTH 320u
 #define CIEL_GUI_IMAGE_HEIGHT 192u
 #define CIEL_GUI_SURFACE_MAX_WIDTH 4096u
@@ -51,6 +55,7 @@ typedef struct {
 #define CIEL_GUI_BLUR 11u  /* focus lost or a press outside the client */
 #define CIEL_GUI_FRAME 12u /* one-shot animation tick, code = desktop clock in ms */
 #define CIEL_GUI_CLOSE_REQUEST 13u /* opt-in; window remains live until gui_close */
+#define CIEL_GUI_THEME_CHANGED 14u /* reload the system palette */
 
 #define CIEL_KEY_BACKSPACE 8u
 #define CIEL_KEY_TAB 9u
@@ -107,6 +112,11 @@ typedef struct {
     uint32_t panel, panel_light, terminal_bg, terminal_text;
     uint32_t folder, file, accent_light;
 } ciel_gui_theme_t;
+
+typedef struct {
+    uint32_t preset;
+    ciel_gui_theme_t colors;
+} ciel_theme_preview_t;
 
 #define CIEL_DIRENT_FILE 1u
 #define CIEL_DIRENT_DIR  2u

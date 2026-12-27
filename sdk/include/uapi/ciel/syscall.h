@@ -136,6 +136,9 @@
 #define CIEL_IOCTL_WALLPAPER_GET 0x5702u
 #define CIEL_IOCTL_WINDOW_DIALOG 0x5703u /* system icon name; place beside same-app window */
 #define CIEL_IOCTL_WINDOW_CONFIRM_CLOSE 0x5704u /* window handle; request rather than force close */
+#define CIEL_IOCTL_THEME_GET 0x5705u
+#define CIEL_IOCTL_THEME_SET 0x5706u
+#define CIEL_IOCTL_THEME_PREVIEW 0x5707u /* ciel_theme_preview_t *, read only */
 #define CIEL_IOCTL_DISPLAY_MODE 0x4401u
 #define CIEL_IOCTL_DISPLAY_ROOMY 0x4402u
 #define CIEL_IOCTL_DISPLAY_LIST 0x4403u

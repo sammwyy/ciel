@@ -821,6 +821,18 @@ navigation and Settings for combo boxes and radio groups.
 Use `ciel_grid_column` for headers and `ciel_grid_hit` for body cells.
 Their edges and absolute row indices match `ciel_canvas_grid`; repeated
 edges hide a column. `ciel_canvas_selection` uses the desktop theme.
+
+Use `ciel_tabs_layout` with `count + 1` edges and `ciel_tabs_event` for
+mouse selection and Ctrl+Tab cycling in either direction. `ciel_widget_read`,
+`ciel_widget_pump` and `ciel_widget_next` reload the system palette and
+mark the view dirty on `CIEL_GUI_THEME_CHANGED`, unless the view uses
+`ciel_widget_theme` to override it. Pass `NULL` to drop an override and
+resume following the desktop. Raw event loops must reload the palette
+with `ciel_gui_theme` themselves. Its revision describes the ABI, not the
+number of changes. Only the system Settings bundle can select a preset.
+For previews, set `ciel_theme_preview_t.preset` and pass the structure by
+address to `CIEL_IOCTL_THEME_PREVIEW` on fd 0. The returned `colors` can be
+used on a local canvas without changing the session or waking other windows.
 For resizable panes keep a zero-initialized `ciel_split_t` per divider.
 Pass mouse, blur, key and resize events to `ciel_split_event` before pane
 input. Use `ciel_split_extent` for both layout and hit tests, and draw

@@ -203,6 +203,7 @@ struct ciel_widget_view {
     ciel_menubar_t menu;
     ciel_popup_t popup;
     ciel_gui_theme_t theme;
+    bool custom_theme;
     ciel_widget_t nodes[CIEL_WIDGET_LIMIT];
     void (*on_layout)(ciel_widget_view_t *view, void *context);
     void (*on_prepare)(ciel_widget_view_t *view, void *context);
@@ -241,12 +242,15 @@ void ciel_widget_invalidate(ciel_widget_view_t *view, int x, int y, int width, i
 /* Reflow the affected siblings and descendants. Custom layouts run on flush. */
 void ciel_widget_minimum(ciel_widget_view_t *view, unsigned index, unsigned width, unsigned height);
 void ciel_widget_value(ciel_widget_view_t *view, unsigned index, unsigned value, unsigned maximum);
+/* Read input and refresh the palette on CIEL_GUI_THEME_CHANGED. */
+int ciel_widget_read(ciel_widget_view_t *view, ciel_gui_event_t *event);
 /* Block for input after painting, then drain a bounded batch before painting again. */
 int ciel_widget_pump(ciel_widget_view_t *view, ciel_gui_event_t *event);
 /* 1 = window event, 0 = descriptor only, negative = error. Check ready
  * in either successful case. Pass a negative descriptor for GUI only. */
 int ciel_widget_next(ciel_widget_view_t *view, int fd, unsigned *ready, ciel_gui_event_t *event);
 int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event);
+/* A NULL override returns the view to live system colors. */
 void ciel_widget_theme(ciel_widget_view_t *view,
                         const ciel_gui_theme_t *theme);
 void ciel_widget_close(ciel_widget_view_t *view);

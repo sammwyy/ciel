@@ -68,15 +68,15 @@ static void draw_item(const menu_item_t *item, rect_t r, bool hot)
 {
     int y = r.y + r.h / 2;
     if (!item->label) {
-        gfx_hline(r.x + 4, y, r.w - 8, 0x8496b0);
-        gfx_hline(r.x + 4, y + 1, r.w - 8, 0xffffff);
+        gfx_hline(r.x + 4, y, r.w - 8, COLOR_BORDER);
+        gfx_hline(r.x + 4, y + 1, r.w - 8, COLOR_PANEL_LIGHT);
         return;
     }
     if (hot) {
-        gfx_gradient_v(r.x, r.y, r.w, r.h, 0x467bd2, 0x2455a9);
-        gfx_rect(r.x, r.y, r.w, r.h, 0x25559d);
+        gfx_gradient_v(r.x, r.y, r.w, r.h, COLOR_SELECTION, COLOR_ACCENT_DARK);
+        gfx_rect(r.x, r.y, r.w, r.h, desktop_colors->frame);
     }
-    color_t ink = hot ? 0xffffff : !item->action && !item->count ? 0x60758e : 0x111d30;
+    color_t ink = hot ? COLOR_ACCENT_TEXT : !item->action && !item->count ? COLOR_TEXT_DIM : COLOR_TEXT;
     if (item->icon && !widget_icon_name(r.x + 9, y - 8, 16, item->icon))
         widget_icon(r.x + 9, y - 8, 16, ICON_APP);
     size_t chars = (r.w - (item->badge ? 64 : item->count ? 52 : 38)) / FONT_W;
@@ -98,8 +98,8 @@ void cascade_draw(const cascade_t *menu)
     for (int d = 0; d < menu->depth; d++) {
         const menu_panel_t *p = menu->panels + d;
         rect_t r = p->frame;
-        widget_panel(r, 0xdce4f2, 0x405a81);
-        gfx_gradient_v(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 0xe8edf7, 0xd3dceb);
+        widget_panel(r, COLOR_PANEL, desktop_colors->frame);
+        gfx_gradient_v(r.x + 2, r.y + 2, r.w - 4, r.h - 4, COLOR_WINDOW_BG, COLOR_PANEL);
         for (int i = p->first; i < p->first + p->limit; i++)
             draw_item(p->items + i, row(p, i), i == p->hot);
         if (p->count > p->limit)

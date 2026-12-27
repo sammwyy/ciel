@@ -54,7 +54,7 @@ static void right(ciel_canvas_t *c, int x, int y, int width, const char *text, u
 static void triangle(ciel_canvas_t *c, int x, int y, bool down)
 {
     for (int i = 0; i < 5; i++)
-        ciel_canvas_fill(c, x - 4 + i, y + (down ? i : 4 - i), 9 - 2 * i, 1, 0x142341);
+        ciel_canvas_fill(c, x - 4 + i, y + (down ? i : 4 - i), 9 - 2 * i, 1, c->theme->foreground);
 }
 
 static void graph(ciel_canvas_t *c, int x, int y, int w, int h, const uint8_t *data)
@@ -62,12 +62,13 @@ static void graph(ciel_canvas_t *c, int x, int y, int w, int h, const uint8_t *d
     if (w < 8 || h < 8 || c->tx >= x + w || c->ty >= y + h ||
         c->tx + c->width <= x || c->ty + c->height <= y)
         return;
-    ciel_canvas_fill(c, x, y, w, h, 0xfbfcff);
+    ciel_canvas_fill(c, x, y, w, h, c->theme->surface);
+    uint32_t grid = ciel_color_midpoint(c->theme->border, c->theme->panel);
     int step = h < 50 ? 9 : 16;
     for (int dx = w - 3; dx > 1; dx -= step)
-        ciel_canvas_fill(c, x + dx, y + 2, 1, h - 4, 0xb3c6e2);
+        ciel_canvas_fill(c, x + dx, y + 2, 1, h - 4, grid);
     for (int dy = h - 3; dy > 1; dy -= step)
-        ciel_canvas_fill(c, x + 2, y + dy, w - 4, 1, 0xb3c6e2);
+        ciel_canvas_fill(c, x + 2, y + dy, w - 4, 1, grid);
     ciel_canvas_frame(c, x, y, w, h, c->theme->border);
     /* Anchor the newest sample to the right. Draw connected segments even
      * when adjacent samples land in the same column of a small graph. */
@@ -85,7 +86,7 @@ static void graph(ciel_canvas_t *c, int x, int y, int w, int h, const uint8_t *d
                 int next = col == px ? py :
                     last_y + (py - last_y) * (col - last_x) / (px - last_x);
                 int top = prev < next ? prev : next;
-                ciel_canvas_fill(c, col, top, 1, prev + next - 2 * top + 2, 0x183bb4);
+                ciel_canvas_fill(c, col, top, 1, prev + next - 2 * top + 2, c->theme->accent);
                 prev = next;
             }
         }
@@ -124,8 +125,8 @@ static void header(ciel_canvas_t *c, int x, int w, const char *label, bool sorte
     if (w < 1)
         return;
     const ciel_gui_theme_t *t = c->theme;
-    ciel_canvas_gradient(c, x, TABLE + 1, w, HEADER - 1, t->background, 0xcdd9ec);
-    ciel_canvas_fill(c, x, TABLE + 1, 1, HEADER - 1, 0xffffff);
+    ciel_canvas_gradient(c, x, TABLE + 1, w, HEADER - 1, t->panel_light, t->panel);
+    ciel_canvas_fill(c, x, TABLE + 1, 1, HEADER - 1, t->surface);
     ciel_canvas_fill(c, x + w - 1, TABLE + 1, 1, HEADER - 1, t->border);
     ciel_canvas_fill(c, x, TABLE + HEADER, w, 1, t->border);
     int pad = w <= 68 ? 4 : 9;
@@ -228,7 +229,7 @@ static void table(ciel_canvas_t *c, int w, int h)
 {
     int bottom = h - FOOTER, visible = visible_rows(h);
     const ciel_gui_theme_t *t = c->theme;
-    ciel_canvas_fill(c, 6, TABLE, w - 12, bottom - TABLE, 0xffffff);
+    ciel_canvas_fill(c, 6, TABLE, w - 12, bottom - TABLE, t->surface);
     ciel_canvas_frame(c, 6, TABLE, w - 12, bottom - TABLE, t->border);
     if (tm.tab == DEVICES)
         device_table(c, w, visible);
@@ -360,7 +361,7 @@ static void footer(ciel_canvas_t *c, int w, int h)
         right(c, w - 154, y + 10, 138, "Last 60 samples", t->muted);
     ciel_canvas_gradient(c, 0, h - 24, w, 24, t->background, t->panel);
     ciel_canvas_fill(c, 0, h - 24, w, 1, t->border);
-    ciel_canvas_fill(c, 0, h - 23, w, 1, 0xffffff);
+    ciel_canvas_fill(c, 0, h - 23, w, 1, t->panel_light);
     if (tm.message)
         ciel_canvas_text(c, 11, h - 19, w - 170, tm.message, t->danger);
     else if (tm.tab == GRAPHICS)
@@ -444,7 +445,7 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     }
     if (c->ty <= TABLE) {
         ciel_canvas_fill(c, 0, TABLE - 6, w, 1, t->border);
-        ciel_canvas_fill(c, 0, TABLE - 5, w, 1, 0xffffff);
+        ciel_canvas_fill(c, 0, TABLE - 5, w, 1, t->panel_light);
         ciel_canvas_tabs(c, tab_edges(w), 31, 26, w < 490 ? small_tabs : tabs, TABS, tm.tab);
     }
     if (c->ty + c->height > TABLE && c->ty < h - FOOTER) {

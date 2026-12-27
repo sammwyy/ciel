@@ -79,11 +79,11 @@ static void draw_desktop_label(rect_t cell, const char *name, bool selected)
         int px = cell.x + (cell.w - w) / 2;
         int ph = lines * FONT_H + 3;
         gfx_gradient_v(px + 1, y - 1, w - 2, ph,
-                       RGB(0x56, 0x88, 0xde), RGB(0x3a, 0x69, 0xc2));
-        gfx_hline(px + 1, y - 2, w - 2, RGB(0x2a, 0x52, 0x9c));
-        gfx_hline(px + 1, y - 1 + ph, w - 2, RGB(0x2a, 0x52, 0x9c));
-        gfx_vline(px, y - 1, ph, RGB(0x2a, 0x52, 0x9c));
-        gfx_vline(px + w - 1, y - 1, ph, RGB(0x2a, 0x52, 0x9c));
+                       COLOR_SELECTION, COLOR_ACCENT_DARK);
+        gfx_hline(px + 1, y - 2, w - 2, desktop_colors->frame);
+        gfx_hline(px + 1, y - 1 + ph, w - 2, desktop_colors->frame);
+        gfx_vline(px, y - 1, ph, desktop_colors->frame);
+        gfx_vline(px + w - 1, y - 1, ph, desktop_colors->frame);
     }
     shadow_text(cell.x + (cell.w - (int)first * FONT_W) / 2, y, name, first);
     if (second)
@@ -100,7 +100,7 @@ void shell_draw_desktop_icons(void)
         bool selected = (int)i == desktop_selected;
         if (selected)
             gfx_blend_rect(cell.x + (cell.w - 46) / 2, cell.y + 1, 46, 44,
-                           RGB(0x88, 0xb8, 0xf6), 85);
+                           desktop_colors->bevel, 85);
         app_icon_draw(cell.x + (cell.w - 40) / 2, cell.y + 3, 40,
                       desktop_icons[i]);
         draw_desktop_label(cell, desktop_icons[i]->name, selected);

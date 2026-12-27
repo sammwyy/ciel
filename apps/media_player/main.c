@@ -514,7 +514,7 @@ int main(int argc, char **argv)
             interval = next;
             ticks = 0;
         }
-        if (ciel_gui_event(ui.handle, &e) != 1 || e.type == CIEL_GUI_CLOSE)
+        if (ciel_widget_read(&ui, &e) != 1 || e.type == CIEL_GUI_CLOSE)
             break;
         if (player.picker.pid)
             pick();

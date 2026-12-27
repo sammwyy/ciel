@@ -96,7 +96,7 @@ static void draw_image(ciel_canvas_t *canvas, int w, int h)
                               ((px / 16 + py / 16) & 1) ?
                               0x9a9aa2u : 0xe1e1e5u);
     ciel_canvas_frame(canvas, x - 1, y - 1, draw_w + 2, draw_h + 2,
-                       0x4c5b72u);
+                       canvas->theme->muted);
     ciel_canvas_image(canvas, x, y, draw_w, draw_h, pixels,
                        image_width, image_height);
 }
@@ -105,7 +105,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
 {
     (void)context;
     int w = view->width, h = view->height;
-    ciel_canvas_fill(canvas, 0, 0, w, h, 0x202530u);
+    ciel_canvas_fill(canvas, 0, 0, w, h, view->theme.terminal_bg);
     if (canvas->ty < 28) {
         ciel_canvas_fill(canvas, 0, 0, w, 28, view->theme.panel);
         ciel_canvas_replay(canvas, &toolbar);
@@ -127,9 +127,9 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
         ciel_u32(number, image_height);
         ciel_strlcpy(dimensions + strlen(dimensions), number,
                       sizeof(dimensions) - strlen(dimensions));
-        ciel_canvas_text(canvas, 10, h - 21, 88, dimensions, 0xe0e3ebu);
+        ciel_canvas_text(canvas, 10, h - 21, 88, dimensions, view->theme.terminal_text);
         if (w >= 248)
-            ciel_canvas_text(canvas, w - 120, h - 21, 108, "Fit to window", 0xb1bfd4u);
+            ciel_canvas_text(canvas, w - 120, h - 21, 108, "Fit to window", view->theme.panel);
     }
 }
 

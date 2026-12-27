@@ -43,7 +43,7 @@ int main(void)
     }
 
     ciel_gui_event_t event;
-    while (ciel_gui_event(ui.handle, &event) == 1) {
+    while (ciel_widget_read(&ui, &event) == 1) {
         if (event.type == CIEL_GUI_CLOSE ||
             (event.type == CIEL_GUI_KEY && event.code == CIEL_KEY_ESCAPE))
             break;

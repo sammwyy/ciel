@@ -83,12 +83,12 @@ int main(void)
     ciel_gui_timer(ui.handle, 1000);
     show_info();
     ciel_gui_event_t event;
-    while (ciel_gui_event(ui.handle, &event) == 1) {
+    while (ciel_widget_read(&ui, &event) == 1) {
         if (event.type == CIEL_GUI_CLOSE ||
             (event.type == CIEL_GUI_KEY &&
              event.code == CIEL_KEY_ESCAPE))
             break;
-        if (event.type == CIEL_GUI_TIMER ||
+        if (event.type == CIEL_GUI_TIMER || event.type == CIEL_GUI_THEME_CHANGED ||
             event.type == CIEL_GUI_RESIZE ||
             (event.type == CIEL_GUI_KEY &&
              (event.ch == 'r' || event.ch == 'R')))

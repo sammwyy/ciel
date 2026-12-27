@@ -135,7 +135,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     const ciel_gui_theme_t *theme = &view->theme;
     if (canvas->ty >= 48)
         return;
-    ciel_canvas_fill(canvas, 12, 12, view->width - 24, 36, 0x1c222du);
+    ciel_canvas_fill(canvas, 12, 12, view->width - 24, 36, theme->terminal_bg);
     ciel_canvas_frame(canvas, 12, 12, view->width - 24, 36,
                        theme->border);
     int length = strlen(evaluated ? result : expression);

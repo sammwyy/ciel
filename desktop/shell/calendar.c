@@ -39,10 +39,10 @@ void shell_draw_calendar(rect_t r)
         return;
     }
     int wd = weekday(now.year, now.month, now.day);
-    gfx_text(r.x + 48, r.y + 5, days[wd], RGB(0xf2, 0xf4, 0xf7));
+    gfx_text(r.x + 48, r.y + 5, days[wd], COLOR_ACCENT_TEXT);
     ksnprintf(line, sizeof(line), "%u %s %u", now.day, months[now.month - 1],
               now.year);
-    gfx_text(r.x + 48, r.y + 22, line, RGB(0xc8, 0xcf, 0xe6));
+    gfx_text(r.x + 48, r.y + 22, line, COLOR_PANEL_LIGHT);
 
     int gx = r.x + 12, gy = r.y + 50;
     static const char *const heads[] = { "Su", "Mo", "Tu", "We", "Th", "Fr",
@@ -59,7 +59,7 @@ void shell_draw_calendar(rect_t r)
         ksnprintf(line, sizeof(line), "%2d", d);
         if (d == now.day) {
             gfx_fill_rect(cx + 2, cy - 1, 24, 18, COLOR_ACCENT_DARK);
-            gfx_text(cx + 6, cy, line, RGB(0xff, 0xff, 0xff));
+            gfx_text(cx + 6, cy, line, COLOR_ACCENT_TEXT);
         } else {
             gfx_text(cx + 6, cy, line, COLOR_TEXT);
         }

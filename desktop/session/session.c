@@ -53,6 +53,7 @@ bool desktop_step(void *context)
     bool moved;
     bool dirty = shell_poll_desktop(&moved);
     if (shell_logout_requested()) {
+        desktop_colors = &desktop_palettes[CIEL_THEME_SKY];
         icon_cache_clear();
         return true;
     }

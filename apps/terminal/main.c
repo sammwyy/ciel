@@ -184,7 +184,7 @@ static void present(void)
             unsigned at = r * cols + i;
             cells[at] = row(line)->ch[i];
             bool cursor = !scrollback && line == y && i == (x == cols ? x - 1 : x);
-            colors[at] = selected(at) ? 0x4f : cursor ? 0xe0 : row(line)->color[i];
+            colors[at] = selected(at) ? CIEL_CELL_SELECTION : cursor ? CIEL_CELL_CURSOR : row(line)->color[i];
         }
     }
     ciel_gui_cells(window, cells, colors, cols, rows);

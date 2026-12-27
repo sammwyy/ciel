@@ -6,7 +6,7 @@ static const struct {
     const char *key, *title, *icon, *description;
 } sections[SECTION_COUNT] = {
     [DISPLAY] = {"display", "Display", "monitor", "Change screen resolution and color depth."},
-    [APPEARANCE] = {"appearance", "Appearance", "palette", "Choose your desktop background."},
+    [APPEARANCE] = {"appearance", "Appearance", "palette", "Choose a background and theme."},
     [DEFAULTS] = {"defaults", "Defaults", "defaults", "Choose default apps and file associations."},
     [SOUNDS] = {"sounds", "Sounds", "sounds", "Adjust volume and mute audio output."},
     [MOUSE] = {"mouse", "Mouse", "mouse", "Adjust pointer speed."},
@@ -83,13 +83,13 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     int w = v->width, h = v->height, row = row_height();
     int cell = (w - 32) / COLUMNS;
     int size = small || row < 98 ? 32 : 48;
-    ciel_canvas_fill(c, 0, 0, w, h, 0xffffff);
+    ciel_canvas_fill(c, 0, 0, w, h, t->surface);
     for (int i = 0; i < 3; i++) {
         int y = BAR + 8 + i * row;
         if (c->ty >= y + row || c->ty + c->height <= y)
             continue;
         int line = 24 + (int)strlen(groups[i]) * 8;
-        ciel_canvas_text(c, 16, y, w - 32, groups[i], 0x101010);
+        ciel_canvas_text(c, 16, y, w - 32, groups[i], t->foreground);
         ciel_canvas_fill(c, line, y + 8, w - line - 16, 1, t->border);
         ciel_canvas_fill(c, line, y + 9, w - line - 16, 1, t->background);
         int iy = y + 18 + (row - 24 - size - 24) / 2;
@@ -102,10 +102,9 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             int lw = (int)strlen(label) * 8;
             ciel_canvas_icon(c, sections[index].icon, cx - size / 2, iy, size);
             if (selected == index)
-                ciel_canvas_gradient(c, cx - lw / 2 - 6, iy + size + 4, lw + 12,
-                                     21, 0x4676cc, 0x214fa9);
+                ciel_canvas_selection(c, (ciel_box_t){cx - lw / 2 - 6, iy + size + 4, lw + 12, 21});
             ciel_canvas_text(c, cx - lw / 2, iy + size + 6, lw, label,
-                             selected == index ? 0xffffff : 0x101010);
+                             selected == index ? t->accent_text : t->foreground);
         }
     }
     ciel_canvas_gradient(c, 0, h - BAR, w, BAR, t->background, t->panel);
@@ -117,7 +116,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         ciel_canvas_fill(c, x, y, 322, 158, t->background);
         ciel_canvas_frame(c, x, y, 322, 158, t->border);
         ciel_canvas_gradient(c, x + 1, y + 1, 320, 24, t->accent, t->selection);
-        ciel_canvas_text(c, x + 10, y + 5, 298, "Keyboard help", 0xffffff);
+        ciel_canvas_text(c, x + 10, y + 5, 298, "Keyboard help", t->accent_text);
         ciel_canvas_text(c, x + 14, y + 39, 298, "Arrows: select    Enter: open", t->foreground);
         ciel_canvas_text(c, x + 14, y + 62, 298, "Ctrl+R: Display   Ctrl+D: Defaults", t->foreground);
         ciel_canvas_text(c, x + 14, y + 85, 298, "Esc: close the active window", t->foreground);

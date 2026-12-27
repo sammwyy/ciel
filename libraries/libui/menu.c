@@ -160,11 +160,11 @@ static void paint_menu(ciel_widget_view_t *v, ciel_canvas_t *c)
         for (int i = 0; i < b->count; i++) {
             int x = title_x(b, i), w = title_x(b, i + 1) - x;
             if (i == b->open || i == b->hot) {
-                ciel_canvas_gradient(c, x, 1, w, BAR - 2, 0x5486db, 0x2957ab);
+                ciel_canvas_selection(c, (ciel_box_t){x, 1, w, BAR - 2});
                 ciel_canvas_frame(c, x, 1, w, BAR - 2, t->accent);
             }
             ciel_canvas_text(c, x + 9, 4, w - 16, b->menus[i].label,
-                             i == b->open || i == b->hot ? 0xffffff : 0x101010);
+                             i == b->open || i == b->hot ? t->accent_text : t->foreground);
         }
     }
     if (b->open < 0 || c->ty >= BAR + popup_height(b) + 2)
@@ -179,9 +179,9 @@ static void paint_menu(ciel_widget_view_t *v, ciel_canvas_t *c)
         int y = BAR + PAD + ROW * i;
         const ciel_menu_item_t *entry = &m->items[i];
         bool hot = !entry->disabled && b->item == i;
-        uint32_t ink = entry->disabled ? t->border : hot ? 0xffffff : t->foreground;
+        uint32_t ink = entry->disabled ? t->border : hot ? t->accent_text : t->foreground;
         if (hot)
-            ciel_canvas_gradient(c, x + PAD, y, w - 2 * PAD, ROW, 0x5082d8, 0x2b58af);
+            ciel_canvas_selection(c, (ciel_box_t){x + PAD, y, w - 2 * PAD, ROW});
         if (entry->checked)
             ciel_canvas_fill(c, x + 10, y + 9, 5, 5, ink);
         ciel_canvas_text(c, x + 24, y + 4, w - 30, entry->label, ink);

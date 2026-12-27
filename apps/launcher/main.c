@@ -229,32 +229,32 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *ctx)
     ciel_canvas_icon(c, run ? "terminal" : "search", 14, 9, 32);
     ciel_canvas_text(c, 57, 18, w - 70, run ? "Enter a command, application or path." :
                      "Search for applications, folders and files.", t->foreground);
-    ciel_canvas_fill(c, 14, 49, w - 28, 28, 0xffffff);
-    ciel_canvas_frame(c, 14, 49, w - 28, 28, 0x406aaa);
+    ciel_canvas_fill(c, 14, 49, w - 28, 28, t->surface);
+    ciel_canvas_frame(c, 14, 49, w - 28, 28, t->accent);
     int len = strlen(query), cols = (w - 48) / 8;
     const char *shown = query + (len > cols ? len - cols : 0);
     int pixels = strlen(shown) * 8;
     if (replace)
-        ciel_canvas_fill(c, 20, 54, pixels, 18, 0x315da5);
+        ciel_canvas_fill(c, 20, 54, pixels, 18, t->selection);
     else
         ciel_canvas_fill(c, 21 + pixels, 54, 1, 18, t->foreground);
-    ciel_canvas_text(c, 20, 55, w - 42, shown, replace ? 0xffffff : t->foreground);
-    ciel_canvas_fill(c, 14, TOP, w - 28, visible * ROW + 2, 0xffffff);
+    ciel_canvas_text(c, 20, 55, w - 42, shown, replace ? t->accent_text : t->foreground);
+    ciel_canvas_fill(c, 14, TOP, w - 28, visible * ROW + 2, t->surface);
     ciel_canvas_frame(c, 14, TOP, w - 28, visible * ROW + 2, t->border);
     for (int i = first; i < count && i < first + visible; i++) {
         int y = TOP + 1 + (i - first) * ROW;
         result_t *r = results + i;
         if (i == selected)
-            ciel_canvas_fill(c, 15, y, w - 30, ROW, 0x305fae);
+            ciel_canvas_selection(c, (ciel_box_t){15, y, w - 30, ROW});
         ciel_canvas_icon(c, r->icon, 22, y + 4, 16);
         ciel_canvas_text(c, 46, y + 4, w - 66, *r->name ? r->name : r->value,
-                         i == selected ? 0xffffff : t->foreground);
+                         i == selected ? t->accent_text : t->foreground);
     }
     const char *hint = error ? error : selected >= 0 ? results[selected].value :
                        searching ? "Searching..." : partial ? "Partial results. Refine your search." :
                        count ? "Arrows to select, Tab to complete" : *query ? "No matches" :
                        run ? "Recent commands appear here." : "Start typing to search.";
-    ciel_canvas_text(c, 14, h - 65, w - 28, hint, error ? 0x992d23 : t->muted);
+    ciel_canvas_text(c, 14, h - 65, w - 28, hint, error ? t->danger : t->muted);
     ciel_canvas_button(c, w - 184, h - 39, 80, 28, run ? "Run" : "Open", true);
     ciel_canvas_button(c, w - 94, h - 39, 80, 28, "Cancel", false);
 }

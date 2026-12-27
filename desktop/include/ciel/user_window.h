@@ -44,5 +44,7 @@ int desktop_user_window_surface_tile(uint32_t pid,
 int desktop_user_window_surface_update(uint32_t pid, int handle,
                                        uint32_t commit);
 void desktop_user_window_theme(ciel_gui_theme_t *theme);
+unsigned desktop_theme_id(void);
+int desktop_set_theme(uint32_t pid, unsigned preset);
 
 #endif

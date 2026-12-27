@@ -257,26 +257,26 @@ void shell_draw_popup(void)
     if (popup_kind == POPUP_CALENDAR) {
         shell_draw_calendar(r);
     } else {
-        widget_panel(r, RGB(0xf8, 0xfa, 0xfe), RGB(0x4c, 0x6b, 0x9e));
+        widget_panel(r, COLOR_PANEL_LIGHT, desktop_colors->frame);
         for (size_t i = 0; i < popup_count; i++) {
             rect_t item = popup_item_rect(i);
             if (!popup_items[i].label) {
                 gfx_hline(item.x + 4, item.y + 4, item.w - 8,
-                          RGB(0xc4, 0xd2, 0xe4));
+                          desktop_colors->inactive);
                 continue;
             }
             bool hot = (int)i == popup_hot;
             if (hot) {
                 gfx_gradient_v(item.x, item.y, item.w, item.h,
-                               RGB(0x55, 0x85, 0xdb), RGB(0x3a, 0x67, 0xbe));
-                gfx_rect(item.x, item.y, item.w, item.h, RGB(0x2f, 0x55, 0xa0));
+                               COLOR_SELECTION, COLOR_ACCENT_DARK);
+                gfx_rect(item.x, item.y, item.w, item.h, desktop_colors->frame);
             }
             if (popup_items[i].icon)
                 widget_icon_name(item.x + 6, item.y + (item.h - 16) / 2, 16,
                                  popup_items[i].icon);
             gfx_text(item.x + 30, item.y + (item.h - FONT_H) / 2,
                      popup_items[i].label,
-                     hot ? RGB(0xff, 0xff, 0xff) : COLOR_TEXT);
+                     hot ? COLOR_ACCENT_TEXT : COLOR_TEXT);
         }
     }
     gfx_clip_pop();

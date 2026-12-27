@@ -48,7 +48,7 @@ void ciel_chooser_paint(const ciel_chooser_t *c, ciel_widget_view_t *view, ciel_
     ciel_canvas_frame(canvas, x, y, WIDTH, HEIGHT, t->border);
     ciel_canvas_gradient(canvas, x + 1, y + 1, WIDTH - 2, 27, t->accent, t->selection);
     ciel_canvas_text(canvas, x + 10, y + 7, WIDTH - 100,
-                     open ? "Open with..." : "Choose default", 0xffffff);
+                     open ? "Open with..." : "Choose default", t->accent_text);
     if (c->first)
         ciel_canvas_button(canvas, x + WIDTH - 72, y + 3, 30, 22, "<", false);
     if (c->more)
@@ -60,9 +60,9 @@ void ciel_chooser_paint(const ciel_chooser_t *c, ciel_widget_view_t *view, ciel_
         ciel_canvas_fill(canvas, x + 8, row, WIDTH - 16, ROW, active ? t->selection : t->panel_light);
         ciel_canvas_icon(canvas, app->icon, x + 14, row + 5, 24);
         ciel_canvas_text(canvas, x + 46, row + 1, WIDTH - 60, app->name,
-                         active ? 0xffffff : t->foreground);
+                         active ? t->accent_text : t->foreground);
         ciel_canvas_text(canvas, x + 46, row + 17, WIDTH - 60, app->id,
-                         active ? 0xffffff : t->muted);
+                         active ? t->accent_text : t->muted);
     }
     const ciel_handler_t *item = &c->items[c->selected];
     if (other)

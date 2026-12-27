@@ -87,20 +87,20 @@ void shell_draw_power(void)
     shell_damage.overlay_visible = true;
     gfx_clip_reset();
     rect_t r = dialog();
-    widget_panel(r, 0xdce5f4, 0x27406d);
-    gfx_gradient_v(r.x + 1, r.y + 1, r.w - 2, 24, 0x7396d2, 0x30569d);
+    widget_panel(r, COLOR_PANEL, desktop_colors->frame);
+    gfx_gradient_v(r.x + 1, r.y + 1, r.w - 2, 24, COLOR_TITLE_ACTIVE, COLOR_ACCENT_DARK);
     const char *label = logout ? "Log Out" : "Shut Down";
-    widget_text_centered(rect_make(r.x, r.y, r.w, 26), label, 0xffffff);
+    widget_text_centered(rect_make(r.x, r.y, r.w, 26), label, COLOR_ACCENT_TEXT);
     widget_icon_name(r.x + 18, r.y + 44, 40, logout ? "logout" : "power");
     gfx_text(r.x + 74, r.y + 43, logout ? "Log out and return to the login screen?" :
              "Shut down or restart Ciel?", COLOR_TEXT);
     gfx_text(r.x + 74, r.y + 67, "Unsaved changes will be lost.", COLOR_TEXT_DIM);
-    gfx_hline(r.x + 12, r.y + 96, r.w - 24, 0x96aac4);
-    gfx_hline(r.x + 12, r.y + 97, r.w - 24, 0xffffff);
+    gfx_hline(r.x + 12, r.y + 96, r.w - 24, COLOR_BORDER);
+    gfx_hline(r.x + 12, r.y + 97, r.w - 24, COLOR_PANEL_LIGHT);
     for (int i = 0; i < (logout ? 2 : 3); i++) {
         rect_t b = button(i);
-        shell_draw_glossy_pill(b, 0xffffff, selected == i ? 0x97beee : 0xc5d2e7,
-                               0xffffff, selected == i ? 0x234e96 : 0x71829b);
+        shell_draw_glossy_pill(b, COLOR_PANEL_LIGHT, selected == i ? desktop_colors->button : COLOR_PANEL,
+                               COLOR_PANEL_LIGHT, selected == i ? COLOR_ACCENT_DARK : COLOR_BORDER);
         widget_text_centered(b, i == 0 ? "Cancel" : i == 1 ? label : "Restart", COLOR_TEXT);
     }
 }

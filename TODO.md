@@ -65,9 +65,10 @@ in ring 0 and its migration requires runtime changes.
       at 8/16 MiB in QEMU.
 - [ ] Finish the remaining visual/input work: cross-window drag/drop,
       accessible focus, general Unicode text editing and scalable
-      rendering. Add a trusted theme-setting service and notify views of
-      palette changes; only wallpaper presets and per-view overrides
-      exist today. Add authorization for global settings changes.
+      rendering. Add authorization for other global settings changes.
+- [x] Allow Settings to select session palettes and notify open libui views.
+- [x] Share the active palette across desktop decorations, shell menus,
+      taskbar, Terminal, widgets and application controls.
 - [ ] Move DHCP/DNS/ping requests from blocking settings ioctls to a
       process-scoped asynchronous service; retain pointer validation,
       bounded requests and a responsive kernel loop on network timeouts.
@@ -665,7 +666,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
       and timers per handle, and let dialogs close independently while
       preserving existing one-window clients.
 - [ ] Share typed clipboard offers and drag-and-drop across applications.
-- [ ] Add proportional fonts, scaling and live theme changes.
+- [ ] Add proportional fonts, scaling and persistent per-user themes.
 - [ ] `desktop/` builds to a standalone system binary.
 - [ ] Define the client protocol: connect, create/destroy window, attach
       shared-memory buffer, damage, title, input and focus events, close

@@ -148,10 +148,11 @@ static int tree_rows(ciel_canvas_t *c, ciel_tree_t t, int hit_y)
         if (c && y + t.step > c->ty && y - 9 < c->ty + c->height) {
             if (p->divider) {
                 ciel_canvas_fill(c, t.x + 3, y - 9, t.width - 5, 1, c->theme->border);
-                ciel_canvas_fill(c, t.x + 3, y - 8, t.width - 5, 1, 0xffffff);
+                ciel_canvas_fill(c, t.x + 3, y - 8, t.width - 5, 1, c->theme->surface);
             }
             if (p->current) {
-                ciel_canvas_gradient(c, t.x, y, t.width, t.step, 0xe8edf6, 0xc4d1e5);
+                ciel_canvas_gradient(c, t.x, y, t.width, t.step, c->theme->panel_light,
+                                     ciel_color_midpoint(c->theme->panel, c->theme->border));
                 ciel_canvas_frame(c, t.x, y, t.width, t.step, c->theme->border);
             }
             int x = t.x + 6 + p->indent * 12;

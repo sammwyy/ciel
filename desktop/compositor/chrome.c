@@ -333,8 +333,8 @@ void widget_icon(int x, int y, int size, icon_t icon)
 void widget_panel(rect_t r, color_t fill, color_t border)
 {
     gfx_fill_rect(r.x, r.y, r.w, r.h, fill);
-    gfx_bevel(r.x + 1, r.y + 1, r.w - 2, r.h - 2, RGB(0xf8, 0xfa, 0xfe),
-              RGB(0xb4, 0xc4, 0xd9));
+    gfx_bevel(r.x + 1, r.y + 1, r.w - 2, r.h - 2, COLOR_PANEL_LIGHT,
+              desktop_colors->inactive);
     gfx_rect(r.x, r.y, r.w, r.h, border);
 }
 

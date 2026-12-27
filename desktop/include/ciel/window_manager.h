@@ -6,34 +6,8 @@
 #include <ciel/gfx/graphics.h>
 #include <ciel/device/input.h>
 #include <ciel/kernel.h>
+#include <ciel/theme.h>
 #include <ciel/types.h>
-
-/* Theme */
-
-#define COLOR_DESKTOP_TOP     RGB(0x14, 0x35, 0x7c)
-#define COLOR_DESKTOP_BOTTOM  RGB(0x5b, 0x91, 0xd9)
-#define COLOR_TASKBAR         RGB(0xc2, 0xd4, 0xec)
-#define COLOR_TASKBAR_EDGE    RGB(0x47, 0x76, 0xba)
-#define COLOR_ACCENT          RGB(0x52, 0x7a, 0xc2)
-#define COLOR_ACCENT_DARK     RGB(0x37, 0x5d, 0xa2)
-#define COLOR_PANEL           RGB(0xd8, 0xe2, 0xf0)
-#define COLOR_PANEL_LIGHT     RGB(0xf2, 0xf6, 0xfc)
-#define COLOR_BORDER          RGB(0x7c, 0x93, 0xb2)
-#define COLOR_TEXT            RGB(0x14, 0x1e, 0x30)
-#define COLOR_TEXT_DIM        RGB(0x50, 0x62, 0x7c)
-#define COLOR_TEXT_DARK       RGB(0x0e, 0x17, 0x26)
-#define COLOR_WINDOW_BG       RGB(0xe4, 0xeb, 0xf4)
-#define COLOR_TITLE_ACTIVE    RGB(0x6e, 0x8f, 0xc5)
-#define COLOR_TITLE_INACTIVE  RGB(0xb2, 0xc1, 0xd6)
-#define COLOR_TERMINAL_BG     RGB(0x0d, 0x13, 0x1f)
-#define COLOR_TERMINAL_TEXT   RGB(0xdc, 0xe8, 0xf6)
-#define COLOR_TERMINAL_PROMPT RGB(0x6e, 0xe7, 0xb7)
-#define COLOR_TERMINAL_ERROR  RGB(0xff, 0x8a, 0x8a)
-#define COLOR_SELECTION       RGB(0x46, 0x76, 0xcc)
-#define COLOR_FOLDER          RGB(0x60, 0x98, 0xe4)
-#define COLOR_FILE            RGB(0xe6, 0xed, 0xf7)
-#define COLOR_DANGER          RGB(0xd6, 0x3a, 0x3a)
-#define COLOR_OK              RGB(0x4c, 0xb8, 0x74)
 
 #define TASKBAR_HEIGHT 30
 #define TITLEBAR_HEIGHT 22

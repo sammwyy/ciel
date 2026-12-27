@@ -58,6 +58,12 @@ In Terminal, run `settings` by itself or with a section name:
 `hardware`, `drives`, `network`, `users`, `datetime`, or `about`.
 For example, `settings network` opens just the Network window.
 
+**Settings > Appearance > Theme** changes colors for this session. Use
+Ctrl+Tab to cycle display tabs, then 1, 2 or 3 to preview Sky, Pine or Sand.
+Apply updates the taskbar, Start menu, window frames, graphical Terminal,
+dialogs and open system-themed applications. The wallpaper, icon artwork
+and text-mode console are independent. Signing out restores Sky.
+
 Open **Settings > Display > Screen** or press **Ctrl+R** in Settings.
 The **Current** line shows the active mode. Choose a resolution, then a
 color depth where available. **Apply** commits changes and keeps the

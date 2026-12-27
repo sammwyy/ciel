@@ -324,8 +324,49 @@ static int old_palette_is_bounded(void)
            old.guard == 0x13579bdfu;
 }
 
-int main(void)
+static int live_theme(void)
 {
+    if (ciel_widget_open(&ui, "Palette listener", 240, 144) < 0 ||
+        ciel_widget_flush(&ui) || ciel_ioctl(0, CIEL_IOCTL_THEME_SET, CIEL_THEME_PINE) >= 0 ||
+        ciel_gui_timer(ui.handle, 1000))
+        return 31;
+    ciel_gui_theme_t original = ui.theme;
+    ciel_theme_preview_t preview = {.preset = CIEL_THEME_COUNT};
+    if (ciel_ioctl(0, CIEL_IOCTL_THEME_PREVIEW, (uintptr_t)&preview) >= 0)
+        return 38;
+    preview.preset = CIEL_THEME_PINE;
+    if (ciel_ioctl(0, CIEL_IOCTL_THEME_PREVIEW, (uintptr_t)&preview) ||
+        preview.colors.accent == original.accent || ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0) != CIEL_THEME_SKY)
+        return 39;
+    if (ciel_app_launch("org.ciel.control_panel", "appearance") <= 0)
+        return 32;
+    ciel_gui_event_t e;
+    unsigned seconds = 0;
+    while (seconds < 10 && ciel_widget_read(&ui, &e) == 1) {
+        if (e.type == CIEL_GUI_TIMER)
+            seconds++;
+        if (e.type != CIEL_GUI_THEME_CHANGED)
+            continue;
+        if (ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0) != CIEL_THEME_PINE ||
+            memcmp(&ui.theme, &preview.colors, sizeof(ui.theme)) || ui.theme.terminal_bg == original.terminal_bg ||
+            ui.theme.terminal_text == original.terminal_text || !ui.dirty || ciel_widget_flush(&ui))
+            return 33;
+        ciel_widget_theme(&ui, &original);
+        if (!ui.custom_theme || ui.theme.accent != original.accent)
+            return 36;
+        ciel_widget_theme(&ui, NULL);
+        if (ui.custom_theme || ui.theme.accent == original.accent)
+            return 37;
+        ciel_widget_close(&ui);
+        return 34;
+    }
+    return 35;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && !strcmp(argv[1], "theme"))
+        return live_theme();
     int handle = ciel_gui_open("Surface test", 240, 180);
     if (handle < 0)
         return 1;

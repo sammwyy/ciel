@@ -151,7 +151,7 @@ void shell_draw_tooltip(void)
     shell_damage.overlay_visible = true;
     gfx_clip_reset();
     rect_t r = tooltip_rect;
-    gfx_fill_rect(r.x, r.y, r.w, r.h, RGB(0xff, 0xf8, 0xd8));
+    gfx_fill_rect(r.x, r.y, r.w, r.h, desktop_colors->tooltip);
     gfx_rect(r.x, r.y, r.w, r.h, COLOR_TEXT_DARK);
     gfx_text(r.x + 6, r.y + 3, tooltip_text, COLOR_TEXT_DARK);
 }

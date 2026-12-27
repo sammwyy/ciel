@@ -651,13 +651,13 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
     int w = view->width, h = view->height;
     paint_browser(canvas, &browser);
     if (notice[0])
-        ciel_canvas_gradient(canvas, 0, h - STATUS_H + 2, w, STATUS_H - 2, 0xe8eef8, 0xd2deee);
+        ciel_canvas_gradient(canvas, 0, h - STATUS_H + 2, w, STATUS_H - 2, theme->background, theme->panel);
     if (mode == MODE_CHOOSER) {
         ciel_chooser_paint(&chooser, view, canvas);
     } else if (mode == MODE_HISTORY) {
         int width = address_end(w) - ADDRESS_X;
         int top = BAR + TOOLBAR - 7, n = history_rows();
-        ciel_canvas_fill(canvas, ADDRESS_X, top, width, n * ROW_H + 2, 0xffffff);
+        ciel_canvas_fill(canvas, ADDRESS_X, top, width, n * ROW_H + 2, theme->surface);
         ciel_canvas_frame(canvas, ADDRESS_X, top, width, n * ROW_H + 2, theme->border);
         for (int i = 0; i < n; i++) {
             unsigned index = history_count - 1 - i;
@@ -665,7 +665,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
             if (index == history_pick)
                 ciel_canvas_fill(canvas, ADDRESS_X + 1, y, width - 2, ROW_H, theme->selection);
             ciel_canvas_text(canvas, ADDRESS_X + 6, y + 3, width - 12, history[index],
-                             index == history_pick ? 0xffffff : theme->foreground);
+                             index == history_pick ? theme->accent_text : theme->foreground);
         }
     } else if (mode == MODE_HELP) {
         static const char *const lines[] = {

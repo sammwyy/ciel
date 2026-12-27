@@ -8,6 +8,8 @@ static ciel_widget_view_t ui;
 static enum section current;
 static const char *heading, *symbol;
 static int value, saved;
+static int palette, saved_palette;
+static ciel_theme_preview_t sample;
 static ciel_audio_settings_t original_audio;
 static ciel_system_info_t system_info;
 static ciel_user_t user;
@@ -223,7 +225,7 @@ static void paint_network(ciel_canvas_t *canvas, int x, int content, int h)
             ciel_canvas_fill(canvas, input_x, y,
                               content - (compact ? 84 : 152),
                               compact ? 22 : 30,
-                              0xf4f3f6u);
+                              theme->surface);
             ciel_canvas_frame(canvas, input_x, y,
                                content - (compact ? 84 : 152),
                                compact ? 22 : 30,
@@ -423,7 +425,7 @@ static bool changed(void)
         return strcmp(tip, saved_tip) != 0;
     if (current == SOUNDS)
         return audio.volume != original_audio.volume || audio.muted != original_audio.muted;
-    return value != saved || (screen() && display_changed());
+    return value != saved || (screen() && (display_changed() || palette != saved_palette));
 }
 
 static bool apply(void)
@@ -432,6 +434,13 @@ static bool apply(void)
         return true;
     if (screen() && !display_apply())
         return false;
+    if (screen() && palette != saved_palette) {
+        if (ciel_ioctl(0, CIEL_IOCTL_THEME_SET, palette) < 0) {
+            status("Could not apply theme");
+            return false;
+        }
+        saved_palette = palette;
+    }
     if (current == USERS) {
         if (ciel_replace_file(tip_path, tip_fd, tip, strlen(tip))) {
             status("Cannot save tip. Reopen Users and try again.");
@@ -476,17 +485,17 @@ static const int tab_edges[] = {9, 115, 221, 327};
 
 static int tab_count(void)
 {
-    return current == NETWORK ? 3 : screen() || (current == USERS && *tip_path) ? 2 : 1;
+    return current == NETWORK || screen() ? 3 : current == USERS && *tip_path ? 2 : 1;
 }
 
 static void draw_tabs(ciel_canvas_t *c, int w, int h)
 {
     static const char *const network_tabs[] = {"Status", "IP settings", "Diagnostics"};
-    static const char *const screen_tabs[] = {"Screen", "Background"};
+    static const char *const screen_tabs[] = {"Screen", "Background", "Theme"};
     const ciel_gui_theme_t *t = c->theme;
     ciel_canvas_fill(c, 0, 0, w, h, t->panel);
     ciel_canvas_frame(c, 6, 34, w - 12, h - 77, t->border);
-    ciel_canvas_frame(c, 7, 35, w - 14, h - 79, 0xffffff);
+    ciel_canvas_frame(c, 7, 35, w - 14, h - 79, t->panel_light);
     const char *other[] = {heading, "My tip"};
     ciel_canvas_tabs(c, tab_edges, 8, 27, screen() ? screen_tabs :
                      current == NETWORK ? network_tabs : other, tab_count(), page);
@@ -498,6 +507,36 @@ static void draw_tabs(ciel_canvas_t *c, int w, int h)
             ciel_canvas_text(c, w - 70, h - 28, 42, "Apply", t->border);
     } else
         ciel_canvas_button(c, w - 88, h - 34, 76, 28, "Close", false);
+}
+
+static void select_palette(int preset)
+{
+    ciel_theme_preview_t next = {.preset = preset};
+    if (!ciel_ioctl(0, CIEL_IOCTL_THEME_PREVIEW, (uintptr_t)&next)) {
+        sample = next;
+        palette = preset;
+    }
+}
+
+static void preview_palette(ciel_canvas_t *canvas, int width, int height)
+{
+    int w = width - 76, h = 120, x = 38, y = 35 + (height - 226 - h) / 2;
+    if (w < 184 || y < 40 || canvas->ty >= y + h + 3 || canvas->ty + canvas->height <= y)
+        return;
+    ciel_canvas_t c = *canvas;
+    const ciel_gui_theme_t *t = c.theme = &sample.colors;
+    ciel_canvas_fill(&c, x + 3, y + 3, w, h, canvas->theme->border);
+    ciel_canvas_fill(&c, x, y, w, h, t->panel);
+    ciel_canvas_frame(&c, x, y, w, h, t->accent);
+    ciel_canvas_gradient(&c, x + 1, y + 1, w - 2, 22, t->accent_light, t->accent);
+    ciel_canvas_icon(&c, "terminal", x + 6, y + 4, 16);
+    ciel_canvas_text(&c, x + 28, y + 4, w - 36, "Terminal", t->accent_text);
+    ciel_canvas_fill(&c, x + 1, y + 23, w - 2, 60, t->terminal_bg);
+    ciel_canvas_text(&c, x + 10, y + 31, w - 20, "Ciel shell", t->terminal_text);
+    ciel_canvas_text(&c, x + 10, y + 52, w - 20, "~ $", t->terminal_text);
+    ciel_canvas_fill(&c, x + 42, y + 52, 8, 16, t->terminal_text);
+    ciel_canvas_button(&c, x + 8, y + 88, 110, 26, "Terminal", true);
+    ciel_canvas_button(&c, x + 122, y + 88, 58, 26, "Files", false);
 }
 
 static void preview(ciel_canvas_t *c, int w, int h)
@@ -528,10 +567,19 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     const ciel_gui_theme_t *t = c->theme;
     draw_tabs(c, w, h);
     if (screen()) {
-        preview(c, w, h);
+        if (page == 2)
+            preview_palette(c, w, h);
+        else
+            preview(c, w, h);
         if (!page)
             display_paint(c, x, w - 44, h);
-        else {
+        else if (page == 2) {
+            static const char *const names[] = {"Sky", "Pine", "Sand"};
+            ciel_canvas_text(c, x, h - 181, w - 44, "Desktop and application colors", t->foreground);
+            for (int i = 0; i < CIEL_THEME_COUNT; i++)
+                ciel_canvas_button(c, x + i * 100, h - 150, 94, 28, names[i], palette == i);
+            ciel_canvas_text(c, x, h - 105, w - 44, "1-3: select a theme for this session", t->muted);
+        } else {
             static const char *const names[] = {"Default", "Solid", "Gradient"};
             ciel_canvas_text(c, x, h - 181, w - 44, "Desktop background", t->foreground);
             for (int i = 0; i < 3; i++)
@@ -547,14 +595,14 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         ciel_canvas_text(c, x + 42, 74, w - 90, ciel_get_user(), t->muted);
         ciel_canvas_text(c, x, 111, w - 44, "Anyone who fails to log in can see this tip.", t->foreground);
         ciel_canvas_text(c, x, 131, w - 44, "Never include your password.", t->foreground);
-        ciel_canvas_fill(c, x, 166, w - 44, 28, 0xffffff);
+        ciel_canvas_fill(c, x, 166, w - 44, 28, t->surface);
         ciel_canvas_frame(c, x, 166, w - 44, 28, t->border);
         int n = strlen(tip) * 8;
         if (tip_selected)
-            ciel_canvas_fill(c, x + 6, 171, n, 18, 0x395f9e);
+            ciel_canvas_fill(c, x + 6, 171, n, 18, t->selection);
         else
             ciel_canvas_fill(c, x + 6 + n, 171, 1, 18, t->foreground);
-        ciel_canvas_text(c, x + 6, 172, w - 56, tip, tip_selected ? 0xffffff : t->foreground);
+        ciel_canvas_text(c, x + 6, 172, w - 56, tip, tip_selected ? t->accent_text : t->foreground);
         ciel_canvas_text(c, x, 204, w - 44, "Up to 48 characters. Leave blank to remove.", t->muted);
     } else {
         ciel_canvas_icon(c, symbol, x, 51, 48);
@@ -623,10 +671,13 @@ static void click(ciel_gui_event_t e)
             network_click(e, 22);
         if (page == 2 && y >= 124 && y < 156 && x < 150)
             start_network(CIEL_IOCTL_NET_DNS);
-    } else if (screen() && page == 1 && y >= h - 150 && y < h - 122 &&
-               x < 300 && x % 100 < 94)
-        value = x / 100;
-    else if (current == MOUSE && y >= 123 && y < 152 && x < 296 && x % 74 < 68)
+    } else if (screen() && page && y >= h - 150 && y < h - 122 &&
+               x < 300 && x % 100 < 94) {
+        if (page == 2)
+            select_palette(x / 100);
+        else
+            value = x / 100;
+    } else if (current == MOUSE && y >= 123 && y < 152 && x < 296 && x % 74 < 68)
         value = x / 74 + 1;
     else if (current == KEYBOARD) {
         int selection = ciel_radio_at(layouts, e.x, e.y);
@@ -650,6 +701,18 @@ static bool handle(ciel_gui_event_t e)
 {
     if (e.type == CIEL_GUI_CLOSE)
         return false;
+    if (screen() && e.type == CIEL_GUI_THEME_CHANGED) {
+        bool pending = palette != saved_palette;
+        saved_palette = ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0);
+        if (!pending)
+            select_palette(saved_palette);
+        return true;
+    }
+    if (screen() && e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_TAB && (e.mods & CIEL_MOD_CTRL)) {
+        display_collapse();
+        page = (page + ((e.mods & CIEL_MOD_SHIFT) ? 2 : 1)) % 3;
+        return true;
+    }
     if (e.type == CIEL_GUI_HANDLERS_CHANGED && current == DEFAULTS) {
         if (choosing)
             status("Applications changed. Choose again.");
@@ -710,6 +773,8 @@ static bool handle(ciel_gui_event_t e)
             return false;
         else if (e.code == CIEL_KEY_ENTER)
             return editable() && !apply();
+        else if (screen() && page == 2 && e.ch >= '1' && e.ch <= '3')
+            select_palette(e.ch - '1');
         else if (current == USERS && *tip_path) {
             if (e.code == CIEL_KEY_TAB)
                 page = !page;
@@ -737,6 +802,8 @@ int settings_dialog(enum section section, const char *title, const char *icon)
         h = ciel_widget_roomy() ? 438 : 394;
         page = current == APPEARANCE;
         value = ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0);
+        saved_palette = ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0);
+        select_palette(saved_palette);
         display_load();
     } else if (current == DEFAULTS) {
         w = 436;

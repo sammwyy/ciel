@@ -78,8 +78,8 @@ void shell_draw_glossy_pill(rect_t r, color_t top, color_t bot,
 
 void shell_draw_bevel_divider(int x, int y, int h)
 {
-    gfx_vline(x, y, h, RGB(0x6e, 0x86, 0xaa));
-    gfx_vline(x + 1, y, h, RGB(0xe8, 0xf0, 0xfc));
+    gfx_vline(x, y, h, COLOR_BORDER);
+    gfx_vline(x + 1, y, h, COLOR_PANEL_LIGHT);
 }
 
 static void draw_grip_dots(int x, int y)
@@ -88,8 +88,8 @@ static void draw_grip_dots(int x, int y)
         for (int col = 0; col < 2; col++) {
             int dx = x + col * 4;
             int dy = y + row * 4;
-            gfx_pixel(dx, dy, RGB(0x5b, 0x72, 0x98));
-            gfx_pixel(dx + 1, dy + 1, RGB(0xf2, 0xf7, 0xff));
+            gfx_pixel(dx, dy, COLOR_TEXT_DIM);
+            gfx_pixel(dx + 1, dy + 1, COLOR_PANEL_LIGHT);
         }
     }
 }
@@ -101,33 +101,30 @@ void shell_draw_taskbar(void)
     gfx_clip_reset();
     gfx_clip_push(bar);
 
-    /* Early-2000s glossy ice-silver taskbar gradient matching ref.png */
+    const desktop_palette_t *t = desktop_colors;
     int mid = bar.h / 2;
-    gfx_gradient_v(bar.x, bar.y + 2, bar.w, mid - 2,
-                   RGB(0xd8, 0xe4, 0xf4), RGB(0xbc, 0xcf, 0xea));
+    gfx_gradient_v(bar.x, bar.y + 2, bar.w, mid - 2, COLOR_PANEL, t->bar_top);
     gfx_gradient_v(bar.x, bar.y + mid, bar.w, bar.h - mid - 1,
-                   RGB(0xb3, 0xc7, 0xe6), RGB(0x9c, 0xb4, 0xd8));
-    gfx_hline(bar.x, bar.y, bar.w, COLOR_TASKBAR_EDGE);
-    gfx_hline(bar.x, bar.y + 1, bar.w, RGB(0xf0, 0xf6, 0xff));
-    gfx_hline(bar.x, bar.y + bar.h - 1, bar.w, RGB(0x73, 0x8f, 0xba));
+                   t->bar_middle, t->bar_bottom);
+    gfx_hline(bar.x, bar.y, bar.w, COLOR_ACCENT);
+    gfx_hline(bar.x, bar.y + 1, bar.w, COLOR_PANEL_LIGHT);
+    gfx_hline(bar.x, bar.y + bar.h - 1, bar.w, COLOR_BORDER);
 
-    /* Glossy sky-blue Start button with Ciel swallow emblem */
+    /* Glossy Start button with Ciel swallow emblem */
     rect_t start = shell_start_button_rect();
     if (shell_menu_visible()) {
-        shell_draw_glossy_pill(start, RGB(0x46, 0x72, 0xc0), RGB(0x27, 0x4b, 0x8e),
-                         RGB(0x7a, 0xa2, 0xe0), RGB(0x1f, 0x3b, 0x72));
+        shell_draw_glossy_pill(start, COLOR_SELECTION, t->frame, t->gloss, t->shadow);
         widget_icon_name(start.x + 6, start.y + (start.h - 16) / 2, 16,
                          "ciel_white");
     } else {
-        shell_draw_glossy_pill(start, RGB(0xf0, 0xf7, 0xff), RGB(0x88, 0xb2, 0xea),
-                         RGB(0xff, 0xff, 0xff), RGB(0x46, 0x70, 0xb0));
+        shell_draw_glossy_pill(start, COLOR_PANEL_LIGHT, t->button, COLOR_ACCENT_TEXT, t->title);
         gfx_gradient_v(start.x + 2, start.y + start.h / 2, start.w - 4,
                        start.h - start.h / 2 - 1,
-                       RGB(0xa6, 0xc8, 0xf2), RGB(0x86, 0xb0, 0xe8));
+                       t->bevel, t->button);
         widget_icon(start.x + 6, start.y + (start.h - 16) / 2, 16, ICON_CIEL);
     }
     gfx_text(start.x + 27, start.y + (start.h - FONT_H) / 2, "Start",
-             shell_menu_visible() ? RGB(0xff, 0xff, 0xff) : RGB(0x0c, 0x22, 0x52));
+             shell_menu_visible() ? COLOR_ACCENT_TEXT : COLOR_TEXT_DARK);
 
     /* Early-2000s grip dots + Quick Launch icons + divider */
     draw_grip_dots(start.x + start.w + 5, bar.y + 7);
@@ -146,13 +143,10 @@ void shell_draw_taskbar(void)
         if (!task_button_visible(r))
             break;
         bool active = (w == focused) && !w->minimized;
-        if (active) {
-            shell_draw_glossy_pill(r, RGB(0xc4, 0xd8, 0xf5), RGB(0x98, 0xba, 0xe8),
-                             RGB(0xeb, 0xf4, 0xff), RGB(0x4d, 0x75, 0xb2));
-        } else {
-            shell_draw_glossy_pill(r, RGB(0xf0, 0xf4, 0xfa), RGB(0xc9, 0xd6, 0xe8),
-                             RGB(0xff, 0xff, 0xff), RGB(0x82, 0x97, 0xb5));
-        }
+        if (active)
+            shell_draw_glossy_pill(r, t->bevel, t->button, COLOR_PANEL_LIGHT, t->title);
+        else
+            shell_draw_glossy_pill(r, COLOR_PANEL_LIGHT, COLOR_PANEL, COLOR_ACCENT_TEXT, COLOR_BORDER);
         if (!w->icon_name ||
             !widget_icon_name(r.x + 5, r.y + (r.h - 16) / 2, 16, w->icon_name))
             widget_icon(r.x + 5, r.y + (r.h - 16) / 2, 16, ICON_APP);
