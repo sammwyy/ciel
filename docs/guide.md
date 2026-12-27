@@ -80,6 +80,13 @@ rewrites recognized values when saving. `theme` is 0/1/2 for Sky/Pine/Sand,
 US/ES, `mouse` is 1 through 4, `volume` is 0 through 100 and `muted` is
 0 or 1. Set `width`, `height` and `depth` together for a display preference.
 
+The **Shell** row in Settings controls desktop shortcuts (visibility and
+single-click opening), Quick Launch, clock seconds, longer notices and hover
+tips. **Privacy** can stop recording opened documents or hide the list in
+Start without deleting it. Use Start > Recent Files to clear earlier entries.
+These switches share the per-user `shell` bit mask. Press **1** or **2** to
+toggle an option, **Enter** to save, or **Esc** to discard changes.
+
 Open **Settings > Display > Screen** or press **Ctrl+R** in Settings.
 The **Current** line shows the active mode. Choose a resolution, then a
 color depth where available. **Apply** commits changes and keeps the
@@ -326,7 +333,7 @@ to read the file or start the desktop first.
 | Check the system | `uname -a`, `sysinfo`, `free`, `date`, `uptime` |
 | Check the network | `ifconfig`, `dhcp`, `ping`, `nslookup` |
 | Transfer HTTP or HTTPS data | `curl`, `wget`, `httpget` |
-| Manage volumes | `mount`, `sync`, `unmount` |
+| Manage volumes | `diskman list`, `diskman shell`, `mount`, `sync`, `unmount` |
 | End the session | `shutdown`, `reboot` |
 
 ### Network tools
@@ -444,7 +451,7 @@ persists on an authenticated profile and is visible to all its accounts.
 | `~/.apps`, `~/.bin` | Personal bundles and independent command executables |
 | `~/.config`, `~/.data`, `~/.cache` | Personal settings, data and regenerable cache, each with `apps/<id>` on demand |
 | `/shared` | Shared files |
-| `/volumes` | Read-only mounted filesystems; device names are not mount names |
+| `/volumes` | External filesystems, read-only by default; device names are not mount names |
 | `/run`, `/tmp` | Runtime state and scratch files respectively |
 
 ### Applications and commands
@@ -539,6 +546,51 @@ automatic repair.
 For a disposable profile **with the public Live login**, use
 `python3 tools/create_data.py IMAGE --live` and pass the printed UUID
 to `make data-iso DATA_UUID=...`. This produces `build/ciel-data.iso`.
+
+### Disk Manager
+
+Open **Settings > Disks** or run `diskman`. The list and disk map share
+the selection. Click a partition, its parent disk or an unallocated region;
+right-click for its commands. The legend distinguishes read-only, writable,
+offline, unallocated, reserved and repair states. **F5** refreshes the list.
+Use the arrow keys or wheel to move through disks, and number keys to invoke
+the corresponding toolbar actions from left to right.
+
+Only members of `admins` can approve disk access. The system asks once per
+instance, not once per command. **Ctrl+Enter** grants disk management until
+exit; **Esc**, plain **Enter** or a timeout leave the app in view-only mode.
+This is not a password challenge. The public Live account is an administrator;
+do not rely on a public demo session to protect attached data.
+
+In the text console, use `diskman list` for inspection without a prompt or
+`diskman shell` for multiple operations with one approval. Use `help` and
+`exit` inside Diskman. For a single command, prefix the following with
+`diskman` and replace `DEVICE` with a name from `list`:
+
+| Command | Effect |
+| --- | --- |
+| `mount DEVICE` / `unmount DEVICE` | Attach read-only / sync and detach an idle filesystem |
+| `rw DEVICE` / `ro DEVICE` | Allow writes for the login session / sync and return to read-only |
+| `remember DEVICE Work` / `forget DEVICE` | Save `/volumes/Work` for all users / remove the saved name for next mount |
+| `create DEVICE MIB LABEL` | Create a FAT16 primary partition on an eligible disk, then use `mount` on the new partition |
+| `delete DEVICE` | Remove an unmounted Ciel partition after confirming the target; this is not a secure erase |
+
+Writes enabled with `rw` apply to **all applications in the current session**,
+not just Diskman. Close open files before switching modes or unmounting.
+All partitions on a disk must be unmounted before editing the table.
+Creation supports zero-filled disks or Ciel's own MBR layout, 512-byte
+sectors, 5-256 MiB total, up to four primary volumes of at least 4 MiB.
+Labels use up to 11 uppercase letters, digits or underscores. The command
+uses the largest eligible region; the map also lets you choose a specific
+region. Foreign tables including GPT are never rewritten. Back up important
+data first; partition edits are not power-loss atomic.
+
+Remembered names use letters, digits, `_` and `-` (up to 31 characters).
+They are machine settings, not part of `desktop.conf`. They survive reboot
+with a writable profile disk and last only until shutdown with RAMFS.
+At boot Ciel still discovers supported volumes automatically, read-only.
+The saved name overrides the detected name only for a unique matching
+identity and an unused destination. It never restores write access.
 
 ### Removable media
 

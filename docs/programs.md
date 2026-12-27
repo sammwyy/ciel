@@ -119,6 +119,29 @@ exclude the whole bundle.
   missing names, including transitive dependencies. Optional `dlopen`
   providers are not startup dependencies.
 
+## Disk management permission
+
+`[permissions]` accepts `disk=prompt`. This is a request, not a grant.
+Only the catalog desktop executable of the factory `org.ciel.diskman`
+bundle on the system mount can currently ask. GUI and CLI share that ELF.
+They remain in ring 3. Inspection with `CIEL_IOCTL_DISK_LIST` is public;
+set `index` in `ciel_disk_info_t`, starting at zero, until it returns zero.
+
+An eligible administrator process polls `CIEL_IOCTL_DISK_ACCESS` while it
+returns `CIEL_AGAIN`. Approval is captured by the desktop or physical text
+console, not read from standard input. Only one process can own access.
+Closing or killing it clears ownership; the grant is neither passed to
+children nor recorded on disk. A normal app cannot issue disk operations
+by presenting a PID or copying a manifest.
+
+`CIEL_IOCTL_DISK_APPLY` takes a snapshot and mount operation from
+[disk.h](../sdk/include/uapi/ciel/disk.h). Refresh after a mutation.
+`CIEL_IOCTL_DISK_READ` and `CIEL_IOCTL_DISK_WRITE` transfer up to 4096
+bytes through a checked buffer using the registration, not the display
+name. Protected disks reject both. Sector writes require a completely
+unmounted writable disk and a working flush method. The legacy path-only
+unmount operation is denied; shell `umount` delegates to Diskman.
+
 ## Documents and defaults
 
 In Files, right-click a document and choose **Open with...**, or press

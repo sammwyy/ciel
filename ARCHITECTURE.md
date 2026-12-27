@@ -584,6 +584,23 @@ mount after the last close. USB polls for disconnect; there is no general
 hotplug re-enumeration. Removing the selected profile does not silently
 redirect writes to RAM.
 
+Diskman builds and validates its limited primary MBR layout and FAT16
+metadata in ring 3, publishing sector zero last. The kernel owns device
+registration, protected-media checks, bounded sector transfers, flushes,
+partition re-scans and VFS operations. A single process-scoped disk grant
+avoids concurrent partition editors. The disk holding the system root or
+a recognized profile is protected as a whole. The grant permits changes
+to **any** eligible external disk, so it is not a sandbox for Diskman itself.
+
+`kernel/fs/mount_rules.c` stores up to 16 records in `.ciel-mounts` at
+the unprojected profile root or in a private RAMFS directory. Records are
+two NUL-terminated fields (40 bytes for the identity and 32 for the mount
+name). An EXT2 UUID or FAT serial is preferred, then a GPT partition GUID
+or MBR signature plus start LBA. These identify media; they do not prove
+authenticity. Missing, malformed, conflicting or duplicate matches never
+replace other mounts. Policy is limited to names under `/volumes`, not
+arbitrary destinations, execution or automatic write access.
+
 **USB.** `drivers/usb/usb.c` selects a boot HID or SCSI BOT interface on
 each direct device. One BOT transport owns `usb0`. HID interrupt IN data
 feeds the keyboard layout and mouse event queues shared with PS/2.
