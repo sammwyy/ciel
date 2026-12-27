@@ -9,9 +9,12 @@ static void help(void)
 {
     out("diskman list | shell | COMMAND DEVICE [ARGS]\n"
         "  mount | unmount | rw | ro | forget | delete\n"
-        "  remember DEVICE NAME   create DEVICE MIB LABEL\n"
+        "  remember DEVICE NAME\n"
+        "  create DEVICE MIB LABEL [fat16|fat32|ext2] [full|quick] [--no-mount]\n"
         "  Use device names from list. Unmount all partitions before edits.\n"
-        "  FAT16: 4-2047 MiB. Labels: 1-11 uppercase letters, digits or underscores.\n");
+        "  FAT16: 4-2047 MiB. FAT32: 33+ MiB. EXT2: 4-16384 MiB.\n"
+        "  Defaults: FAT16, full check, mount read-only under /volumes.\n"
+        "  Labels: 1-11 uppercase letters, digits or underscores.\n");
 }
 
 int disk_authorize(void)
@@ -41,7 +44,8 @@ static int command(int argc, char **argv, bool authorized)
     while (action < sizeof(names) / sizeof(*names) && strcmp(argv[0], names[action]))
         action++;
     if (action == sizeof(names) / sizeof(*names) ||
-        argc != (!action ? 1 : action == CREATE ? 4 : action == CIEL_DISK_REMEMBER ? 3 : 2))
+        (action == CREATE ? (argc < 4 || argc > 7) :
+         argc != (!action ? 1 : action == CIEL_DISK_REMEMBER ? 3 : 2)))
         return CIEL_ERR_INVALID;
     if (action && !authorized)
         return CIEL_ERR_ACCESS;
@@ -62,23 +66,48 @@ static int command(int argc, char **argv, bool authorized)
         out(d->start ? "  " : "");
         out(d->name); out("  "); out(mib); out(" MiB  "); out(disk_state(&disk));
         if (*d->mount) {
+            out("  "); out(d->filesystem);
             out("  /volumes/"); out(d->mount); out("  "); out(d->identity);
             if (d->flags & CIEL_DISK_SAVED)
                 out("  [saved]");
         }
         out("\n");
     }
-    unsigned size = 0;
+    format_t format = {0};
     const char *name = NULL;
     if (d->flags & CIEL_DISK_PROTECTED)
         return CIEL_ERR_ACCESS;
     if (action == CREATE) {
         for (const char *p = argv[2]; *p; p++) {
-            if (*p < '0' || *p > '9' || size > MAX_FAT16_MIB / 10)
+            if (*p < '0' || *p > '9' || format.mib > 209715)
                 return CIEL_ERR_INVALID;
-            size = size * 10 + *p - '0';
+            format.mib = format.mib * 10 + *p - '0';
         }
         name = argv[3];
+        int i = 4;
+        static const char *const formats[] = {"fat16", "fat32", "ext2"};
+        for (unsigned f = 0; f < FORMAT_COUNT; f++)
+            if (i < argc && !strcmp(argv[i], formats[f])) {
+                format.type = f;
+                i++;
+                break;
+            }
+        if (i < argc && (!strcmp(argv[i], "quick") || !strcmp(argv[i], "full"))) {
+            format.quick = !strcmp(argv[i], "quick");
+            i++;
+        }
+        if (i < argc && !strcmp(argv[i], "--no-mount")) {
+            format.skip_mount = true;
+            i++;
+        }
+        if (i != argc)
+            return CIEL_ERR_INVALID;
+        if (format.quick) {
+            char confirm[32];
+            out("Quick format can destroy unchecked data. Type the device name to confirm: ");
+            if (line(confirm, sizeof(confirm)) <= 0 || strcmp(confirm, d->name))
+                return CIEL_ERR_ACCESS;
+        }
     } else if (action == CIEL_DISK_REMEMBER)
         name = argv[2];
     else if (action == DELETE_VOLUME) {
@@ -89,9 +118,9 @@ static int command(int argc, char **argv, bool authorized)
         if (line(confirm, sizeof(confirm)) <= 0 || strcmp(confirm, d->name))
             return CIEL_ERR_ACCESS;
     }
-    if (action == CREATE && disk.blank)
+    if (action == CREATE && disk.blank && !format.quick)
         out("Checking the entire disk for existing data before writing...\n");
-    int result = disk_operate(&disk, action, name, size, NULL);
+    int result = disk_operate(&disk, action, name, format, NULL);
     if (!result) {
         out("Done: "); out(d->name); out("\n");
     }
@@ -102,7 +131,8 @@ static int report(int status)
 {
     if (status) {
         out("diskman: ");
-        out(status == CIEL_ERR_NOT_EMPTY ? "Disk contains data. No changes made." : ciel_strerror(status));
+        out(status == CIEL_ERR_NOT_EMPTY ? "Disk contains data. No changes made." :
+            status == MOUNT_FAILED ? "Created but not mounted. Try mount." : ciel_strerror(status));
         out("\n");
     }
     return status != 0;
@@ -123,12 +153,12 @@ int disk_cli(int argc, char **argv)
     out(r ? "Disk Manager - view only\n" : "Disk Manager - disk access until exit\n");
     help();
     for (;;) {
-        char buf[128], *args[5];
+        char buf[128], *args[8];
         unsigned count = 0;
         out("diskman> ");
         if (line(buf, sizeof(buf)) < 0)
             return 0;
-        for (char *p = buf; *p && count < 5;) {
+        for (char *p = buf; *p && count < 8;) {
             if (*p == ' ') {
                 p++;
                 continue;

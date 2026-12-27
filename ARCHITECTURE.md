@@ -594,8 +594,12 @@ mount after the last close. USB polls for disconnect; there is no general
 hotplug re-enumeration. Removing the selected profile does not silently
 redirect writes to RAM.
 
-Diskman builds and validates its limited primary MBR layout and FAT16
-metadata in ring 3, publishing sector zero last. The kernel owns device
+Diskman builds and validates its limited primary MBR layout and FAT16,
+FAT32 or EXT2 metadata in ring 3, publishing sector zero last. Its EXT2
+formatter uses 4 KiB blocks, 128-byte inodes and at most 128 groups so the
+descriptor table fits in the same 4 KiB workspace as each bitmap. After
+publication it matches the new partition by device registration, offset
+and size before requesting a read-only mount. The kernel owns device
 registration, protected-media checks, bounded sector transfers, flushes,
 partition re-scans and VFS operations. A single process-scoped disk grant
 avoids concurrent partition editors. The disk holding the system root or

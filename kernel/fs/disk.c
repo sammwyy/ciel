@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/fs/disk.h>
+#include <ciel/fs/fat.h>
 #include <ciel/fs/partition.h>
 
 typedef struct {
@@ -63,7 +64,10 @@ static int lookup(ciel_disk_info_t *info, scan_t *scan, block_device_t **device)
         mount_t *m = mounted(disk, info->start);
         if (m) {
             strlcpy(info->mount, m->root->name, sizeof(info->mount));
-            strlcpy(info->filesystem, m->fs->name, sizeof(info->filesystem));
+            const char *format = m->fs->name;
+            if (m->fs == &fat_fs)
+                format = ((fat_t *)m->data)->width == 2 ? "fat16" : "fat32";
+            strlcpy(info->filesystem, format, sizeof(info->filesystem));
             disk_identity(m, info);
             if (m->writable)
                 info->flags |= CIEL_DISK_WRITABLE;

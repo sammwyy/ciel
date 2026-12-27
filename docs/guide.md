@@ -596,18 +596,40 @@ In the text console, use `diskman list` for inspection without a prompt or
 | `mount DEVICE` / `unmount DEVICE` | Attach read-only / sync and detach an idle filesystem |
 | `rw DEVICE` / `ro DEVICE` | Allow writes for the login session / sync and return to read-only |
 | `remember DEVICE Work` / `forget DEVICE` | Save `/volumes/Work` for all users / remove the saved name for next mount |
-| `create DEVICE MIB LABEL` | Create a FAT16 primary partition on an eligible disk, then use `mount` on the new partition |
+| `create DEVICE MIB LABEL [FORMAT] [MODE] [--no-mount]` | Create a primary partition; default to `fat16`, `full` and immediate read-only mounting |
 | `delete DEVICE` | Remove an unmounted Ciel partition after confirming the target; this is not a secure erase |
 
 Writes enabled with `rw` apply to **all applications in the current session**,
 not just Diskman. Close open files before switching modes or unmounting.
 All partitions on a disk must be unmounted before editing the table.
-Creation supports zero-filled disks or Ciel's own MBR layout, 512-byte
-sectors, 5 MiB to just under 2 TiB total, up to four primary volumes of
-4-2047 MiB each. The first MiB is reserved. For example, on a fresh 2 GiB
-disk select **New volume** (2047 MiB), let the full empty check finish,
-then right-click the new partition and choose **Mount**. Escape cancels
-the check without writing. **Mount** alone never formats a disk.
+Creation supports new disks or Ciel's own MBR layout, 512-byte sectors,
+5 MiB to just under 2 TiB total and up to four primary volumes. The
+first MiB is reserved. **Mount** alone never formats a disk.
+
+On a fresh 2 GiB disk, right-click **Uninitialized > New volume**. Check
+the device and available space. Enter a label such as `DATA` and a size
+up to 2047 MiB. Use **Tab** and the arrow keys or click the radio buttons:
+
+| Filesystem | Volume size | Typical use |
+| --- | --- | --- |
+| `fat16` | 4-2047 MiB | Small removable disks |
+| `fat32` | 33 MiB and up | Larger disks shared with other systems |
+| `ext2` | 4-16384 MiB | Native links and Unix filesystem tools |
+
+**Full** reads the entire new disk and refuses nonzero data before writing.
+On a Ciel MBR it checks readability of the selected free region instead.
+**Esc** cancels during the scan. This is not a secure erase.
+**Quick** writes only filesystem metadata and the partition table. On a new
+disk it checks the first MiB plus 4 KiB and the last 32 KiB, not the rest.
+Unrecognized data elsewhere can be lost. Use this only for known empty
+or disposable space. Confirm with **Format** or **Ctrl+Enter**, or type
+the device name in the CLI. Example: `diskman create ata0 2047 DATA ext2 quick`.
+
+Leave **Mount at /volumes/DATA** checked to mount immediately in read-only
+mode. Conflicting labels receive a suffix. Use **Volume > Enable writes**
+to allow changes. Unchecking this option (CLI `--no-mount`) skips the
+immediate mount, not normal discovery on the next boot.
+
 Labels use up to 11 uppercase letters, digits or underscores. The command
 uses the largest eligible region; the map also lets you choose a specific
 region. Foreign tables including GPT are never rewritten. Back up important

@@ -105,9 +105,6 @@ def large_disk(build):
                     assert "KERNEL PANIC" not in vm.serial()
                 else:
                     raise AssertionError(vm.serial()[start:])
-            time.sleep(.4)
-            vm.key("down")
-            vm.key("1")
             assert vm.wait_for_serial("/volumes/DATA", 8, start), vm.serial()[start:]
         finally:
             vm.stop()
@@ -124,7 +121,63 @@ def large_disk(build):
         print("8 MiB: 2 GiB ATA disk, 2047 MiB FAT16 create and mount: OK")
 
 
+def formats(build):
+    with tempfile.TemporaryDirectory() as tmp:
+        disk = Path(tmp) / "formats.img"
+        with disk.open("xb") as f:
+            f.truncate(200 << 20)
+        vm = Ciel(str(build / "ciel.iso"), mem=8, verbose=False)
+        try:
+            vm.start([disk])
+            vm.select_boot_mode("text")
+            assert vm.wait_for_serial("text console ready")
+            start_manager(vm, "diskman shell")
+
+            def command(line, confirm=None):
+                start = len(vm.serial())
+                vm.line(line)
+                if confirm:
+                    assert vm.wait_for_serial("confirm:", 5, start), vm.serial()[start:]
+                    vm.line(confirm)
+                assert vm.wait_for_serial("diskman> ", 12, start), vm.serial()[start:]
+                return vm.serial()[start:]
+
+            assert "diskman:" in command("create ata0 32 DATA fat32")
+            assert "diskman:" in command("create ata0 33 DATA fat32 quick", "ata1")
+            with disk.open("rb") as f:
+                assert not any(f.read(2 << 20))
+            assert "/volumes/DATA" in command("create ata0 33 DATA fat32 quick", "ata0")
+            assert "Done:" in command("unmount ata0p1")
+            assert "/volumes/WORK" in command("create ata0 166 WORK ext2 quick", "ata0")
+            assert "Done:" in command("rw ata0p2")
+            vm.line("exit")
+            vm.line("echo roundtrip > /volumes/WORK/check")
+            vm.line("shutdown")
+            assert vm.proc.wait(timeout=15) == 0
+        finally:
+            vm.stop()
+            vm.cleanup()
+        with disk.open("rb") as f:
+            table = f.read(512)
+            for i, (kind, offset, mib) in enumerate(((0x0c, 1, 33), (0x83, 34, 166))):
+                assert struct.unpack_from("<B3xII", table, 450 + i * 16) == (kind, offset * 2048, mib * 2048)
+                volume = Path(tmp) / f"p{i}.img"
+                with volume.open("xb") as part:
+                    for j in range(0, mib, 128):
+                        f.seek((offset + j) << 20)
+                        part.seek(j << 20)
+                        part.write(f.read(1 << 20))
+                    part.truncate(mib << 20)
+                if not i:
+                    subprocess.run(["fsck.fat", "-n", volume], check=True)
+                else:
+                    subprocess.run(["e2fsck", "-fn", volume], check=True)
+                    assert b"roundtrip" in subprocess.check_output(["debugfs", "-R", "cat check", volume])
+    print("8 MiB: quick FAT32 and EXT2, consent, auto-mount and write: OK")
+
+
 def run(build):
+    formats(build)
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
         disk, profile = home / "empty.img", home / "profile.img"
@@ -141,8 +194,19 @@ def run(build):
             start = start_manager(vm)
             vm.key("f10")
             vm.key("ret")  # Disk > New volume
+            for key in ("tab", "tab", "tab", "tab", "spc"):
+                vm.key(key)  # Opt out of automatic mounting to test manual mount.
             vm.key("ret")
-            time.sleep(1)
+            # A full scan consumes input until publication. Wait for the
+            # actual partition rather than assuming a particular ATA speed.
+            deadline = time.monotonic() + 20
+            with disk.open("rb", buffering=0) as f:
+                while True:
+                    f.seek(446)
+                    if struct.unpack("<4xB3xII", f.read(16)) == (4, 2048, 11 * 2048):
+                        break
+                    assert time.monotonic() < deadline, vm.serial()[start:]
+                    time.sleep(.1)
             vm.key("down")
             vm.key("shift", "f10")
             vm.key("down")

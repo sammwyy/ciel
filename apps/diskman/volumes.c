@@ -5,6 +5,7 @@
 #define MIB_SECTORS 2048u
 #define TABLE 446
 #define MARKER "CIEL-MBR-1"
+static uint8_t buf[4096];
 
 static uint16_t get16(const uint8_t *p) { return p[0] | p[1] << 8; }
 static uint32_t get32(const uint8_t *p) { return get16(p) | (uint32_t)get16(p + 2) << 16; }
@@ -68,7 +69,8 @@ static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan, 
             continue;
         }
         uint32_t at = get32(entry + 8), n = get32(entry + 12);
-        if (entry[0] || (entry[4] != 4 && entry[4] != 6) || at % MIB_SECTORS ||
+        if (entry[0] || (entry[4] != 4 && entry[4] != 6 && entry[4] != 0x0c && entry[4] != 0x83) ||
+            at % MIB_SECTORS ||
             n % MIB_SECTORS || n < 4 * MIB_SECTORS || at >= disk->disk_sectors ||
             n > disk->disk_sectors - at)
             return false;
@@ -111,71 +113,122 @@ int disk_list(unsigned index, disk_t *disk, bool authorized)
     return r;
 }
 
-static int verify_empty(const ciel_disk_info_t *disk, disk_progress_t progress)
+static int check_range(const ciel_disk_info_t *disk, unsigned start, unsigned length,
+                       bool empty, disk_progress_t progress)
 {
-    static uint8_t buf[4096];
-    for (unsigned at = 0; at < disk->disk_sectors;) {
+    for (unsigned at = 0; at < length;) {
         if (progress && !(at % (4 * MIB_SECTORS)) &&
-            !progress(at / MIB_SECTORS, disk->disk_sectors / MIB_SECTORS))
+            !progress(at / MIB_SECTORS, length / MIB_SECTORS))
             return DISK_CANCELLED;
-        unsigned n = disk->disk_sectors - at;
+        unsigned n = length - at;
         if (n > 8)
             n = 8;
-        if (!transfer(disk, at, buf, n, false))
+        if (!transfer(disk, start + at, buf, n, false))
             return CIEL_ERR_IO;
-        if (!zeroes(buf, n * 512))
+        if (empty && !zeroes(buf, n * 512))
             return CIEL_ERR_NOT_EMPTY;
         at += n;
     }
     return 0;
 }
 
-static bool format_fat16(const ciel_disk_info_t *disk, uint32_t at, unsigned sectors,
-                         uint32_t serial, const char *name)
+static bool format_fat(const ciel_disk_info_t *disk, uint32_t at, unsigned sectors,
+                       uint32_t serial, const char *name, bool fat32)
 {
     unsigned per = 1;
-    while (sectors / per > 65524)
-        per *= 2;
-    unsigned fat = (sectors / per + 257) / 256;
+    if (fat32) {
+        while (per < 8 && sectors / per > 131072)
+            per *= 2;
+        while (per < 64 && sectors / per > 2097152)
+            per *= 2;
+    } else {
+        while (sectors / per > 65524)
+            per *= 2;
+    }
+    unsigned entries = fat32 ? 128 : 256, reserved = fat32 ? 32 : 1;
+    unsigned fat = (sectors / per + entries + 1) / entries;
+    unsigned root = reserved + 2 * fat, end = root + (fat32 ? per : 32);
+    unsigned clusters = (sectors - (fat32 ? root : end)) / per;
+    if (clusters < 4085 || (clusters >= 65525) != fat32 || clusters >= 0xffffff0)
+        return false;
     uint8_t boot[512] = {0xeb, 0x3c, 0x90};
     memcpy(boot + 3, "CIEL    ", 8);
     put16(boot + 11, 512);
     boot[13] = per;
-    put16(boot + 14, 1);
+    put16(boot + 14, reserved);
     boot[16] = 2;
-    put16(boot + 17, 512);
+    if (fat32) {
+        boot[1] = 0x58;
+        put32(boot + 36, fat);
+        put32(boot + 44, 2);
+        put16(boot + 48, 1);
+        put16(boot + 50, 6);
+    } else {
+        put16(boot + 17, 512);
+        put16(boot + 22, fat);
+    }
     if (sectors < 65536)
         put16(boot + 19, sectors);
     else
         put32(boot + 32, sectors);
     boot[21] = 0xf8;
-    put16(boot + 22, fat);
     put16(boot + 24, 63);
     put16(boot + 26, 255);
     put32(boot + 28, at);
-    boot[36] = 0x80;
-    boot[38] = 0x29;
-    put32(boot + 39, serial);
-    memset(boot + 43, ' ', 11);
-    memcpy(boot + 43, name, strlen(name));
-    memcpy(boot + 54, "FAT16   ", 8);
+    uint8_t *ext = boot + (fat32 ? 64 : 36);
+    ext[0] = 0x80;
+    ext[2] = 0x29;
+    put32(ext + 3, serial);
+    memset(ext + 7, ' ', 11);
+    memcpy(ext + 7, name, strlen(name));
+    memcpy(ext + 18, fat32 ? "FAT32   " : "FAT16   ", 8);
     put16(boot + 510, 0xaa55);
-    uint8_t buf[512] = {0};
-    for (unsigned i = 0; i < 2 * fat + 32; i++) {
-        if (!i || i == fat)
-            put32(buf, 0xfffffff8);
-        if (i == 2 * fat) {
-            memcpy(buf, boot + 43, 11);
-            buf[11] = 8;
+    /* Fill both tables, root and FAT32 backups in one pass. Publish the
+     * primary boot sector only after all metadata writes have completed. */
+    for (unsigned i = 1; i < end;) {
+        unsigned n = end - i > 8 ? 8 : end - i;
+        memset(buf, 0, sizeof(buf));
+        for (unsigned j = 0; j < n; j++) {
+            unsigned sector = i + j;
+            uint8_t *p = buf + j * 512;
+            if (sector == reserved || sector == reserved + fat) {
+                put32(p, fat32 ? 0x0ffffff8 : 0xfffffff8);
+                if (fat32) {
+                    put32(p + 4, 0xffffffff);
+                    put32(p + 8, 0x0fffffff);
+                }
+            } else if (sector == root) {
+                memcpy(p, ext + 7, 11);
+                p[11] = 8;
+            } else if (fat32 && (sector == 1 || sector == 7)) {
+                put32(p, 0x41615252);
+                put32(p + 484, 0x61417272);
+                put32(p + 488, clusters - 1);
+                put32(p + 492, 3);
+                put32(p + 508, 0xaa550000);
+            } else if (fat32 && sector == 6)
+                memcpy(p, boot, sizeof(boot));
         }
-        if (!transfer(disk, at + 1 + i, buf, 1, true))
+        if (!transfer(disk, at + i, buf, n, true))
             return false;
-        memset(buf, 0, 12);
+        i += n;
     }
     return transfer(disk, at, boot, 1, true);
 }
 
-int disk_operate(const disk_t *target, unsigned action, const char *name, unsigned size,
+static int mount_new(const ciel_disk_info_t *disk, unsigned at, unsigned sectors)
+{
+    /* Re-enumerate after publishing the table. Row numbers can change. */
+    for (unsigned i = 0; ; i++) {
+        ciel_disk_request_t req = {.target.index = i, .action = CIEL_DISK_MOUNT};
+        if (ciel_ioctl(0, CIEL_IOCTL_DISK_LIST, (uintptr_t)&req.target) != 1)
+            return MOUNT_FAILED;
+        if (req.target.device == disk->device && req.target.start == at && req.target.sectors == sectors)
+            return ciel_ioctl(0, CIEL_IOCTL_DISK_APPLY, (uintptr_t)&req) ? MOUNT_FAILED : 0;
+    }
+}
+
+int disk_operate(const disk_t *target, unsigned action, const char *name, format_t format,
                  disk_progress_t progress)
 {
     const ciel_disk_info_t *disk = &target->info;
@@ -191,28 +244,43 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, unsign
         checksum(mbr) != target->signature)
         return CIEL_ERR_BUSY;
     if (action == CREATE) {
-        if (disk->start || size < 4 || size > plan.length || size > MAX_FAT16_MIB || !name || !*name ||
-            strlen(name) > 11)
+        unsigned size = format.mib;
+        if (disk->start || size < 4 || size > plan.length || format.type >= FORMAT_COUNT ||
+            (format.type == FORMAT_FAT32 && size < MIN_FAT32_MIB) ||
+            (format.type == FORMAT_FAT16 && size > MAX_FAT16_MIB) ||
+            (format.type == FORMAT_EXT2 && size > MAX_EXT2_MIB) ||
+            !name || !*name || strlen(name) > 11)
             return CIEL_ERR_INVALID;
         for (const char *p = name; *p; p++)
             if (!(*p >= 'A' && *p <= 'Z') && !(*p >= '0' && *p <= '9') && *p != '_')
                 return CIEL_ERR_INVALID;
+        uint32_t at = plan.start * MIB_SECTORS, n = size * MIB_SECTORS;
+        int r = 0;
+        if (!format.quick)
+            r = check_range(disk, plan.blank ? 0 : at, plan.blank ? disk->disk_sectors : n,
+                            plan.blank, progress);
+        else if (plan.blank) {
+            /* A missing MBR is not proof of an empty device. Refuse
+             * nonzero partition headers, boot records and backup GPTs. */
+            r = check_range(disk, 0, MIB_SECTORS + 8, true, NULL);
+            if (!r)
+                r = check_range(disk, disk->disk_sectors - 64, 64, true, NULL);
+        }
+        if (r)
+            return r;
+        if (!transfer(disk, 0, buf, 1, false) || memcmp(buf, mbr, sizeof(mbr)))
+            return CIEL_ERR_BUSY;
         if (plan.blank) {
-            int r = verify_empty(disk, progress);
-            if (r)
-                return r;
-            /* Another manager could have initialized the device during a long scan. */
-            if (!transfer(disk, 0, mbr, 1, false) || !zeroes(mbr, sizeof(mbr)))
-                return CIEL_ERR_BUSY;
             memcpy(mbr, MARKER, sizeof(MARKER));
             put32(mbr + 440, serial());
             put16(mbr + 510, 0xaa55);
         }
-        uint32_t at = plan.start * MIB_SECTORS, n = size * MIB_SECTORS;
-        if (!format_fat16(disk, at, n, serial() ^ at, name))
+        bool ext2 = format.type == FORMAT_EXT2, fat32 = format.type == FORMAT_FAT32;
+        if (ext2 ? !format_ext2(disk, at, size, name, buf) :
+                   !format_fat(disk, at, n, serial() ^ at, name, fat32))
             return CIEL_ERR_IO;
         uint8_t *entry = mbr + TABLE + plan.slot * 16;
-        entry[4] = size < 32 ? 4 : 6;
+        entry[4] = ext2 ? 0x83 : fat32 ? 0x0c : size < 32 ? 4 : 6;
         put32(entry + 8, at);
         put32(entry + 12, n);
     } else {
@@ -228,7 +296,10 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, unsign
         if (i == 4)
             return CIEL_ERR_INVALID;
     }
-    /* Publish the table only after both FAT copies and the root are durable. */
+    /* Publish the table only after the new filesystem is durable. */
     put32(mbr + 16, checksum(mbr));
-    return transfer(disk, 0, mbr, 1, true) ? 0 : CIEL_ERR_IO;
+    if (!transfer(disk, 0, mbr, 1, true))
+        return CIEL_ERR_IO;
+    return action == CREATE && !format.skip_mount ?
+        mount_new(disk, plan.start * MIB_SECTORS, format.mib * MIB_SECTORS) : 0;
 }
