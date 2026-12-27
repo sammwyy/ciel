@@ -91,6 +91,21 @@ with tempfile.TemporaryDirectory() as tmp:
                                           "::Demo Folder/Long shared name.txt"])
         assert result[1021:1028] == b"changed" and len(result) == 270 * 1024 + 123
     for size in (1024, 4096):
+        linux = Path(tmp) / f"linux{size}.img"
+        root = Path(tmp) / f"root{size}"
+        root.mkdir()
+        (root / "sample.txt").write_text("hello")
+        run("mkfs.ext4", "-q", "-b", str(size), "-d", root, "-O", "metadata_csum,64bit", linux, "32M")
+        run(sys.argv[1], linux, "512", "linux-ext4")
+        with linux.open("r+b") as f:
+            f.seek(1024 + 120)
+            f.write(b"bad-label")
+        run(sys.argv[1], linux, "512", "reject")
+        inline = Path(tmp) / f"inline{size}.img"
+        run("mkfs.ext4", "-q", "-O", "none,filetype,extent,large_file",
+            "-b", str(size), inline, "32M")
+        run(sys.argv[1], inline, "512", "write")
+        run("e2fsck", "-fn", inline)
         image = Path(tmp) / f"ext{size}.img"
         run("mkfs.ext2", "-q", "-b", str(size), image, "32M")
         run(sys.argv[1], image, "512", "write")

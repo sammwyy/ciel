@@ -1,5 +1,5 @@
-/* Classic ext2 and the 32-bit, journal-free ext4 profile with inline
- * extent trees. Never interpret an unsupported mapping as block pointers. */
+/* Classic ext2 and ext4 with inline extent trees. Modern Linux layouts
+ * are read-only: no journal replay or changes to checksummed metadata. */
 #include <ciel/mm/heap.h>
 #include <ciel/fs/storage.h>
 #include <ciel/lib/string.h>
@@ -23,7 +23,10 @@ typedef struct {
     uint32_t reserved[3];
 } group_t;
 
-enum { EXTENTS = 0x80000, FEATURE_EXTENTS = 0x40 };
+enum {
+    EXTENTS = 0x80000, FEATURE_EXTENTS = 0x40, DESC64 = 0x80, FLEX_BG = 0x200,
+    CSUM_SEED = 0x2000, METADATA_CSUM = 0x400
+};
 
 typedef struct {
     uint32_t logical;
@@ -58,6 +61,7 @@ typedef struct {
 typedef struct {
     super_t sb;
     uint32_t size, groups, next_block;
+    uint32_t seed;
     uint64_t descriptors;
     bool dirty;
 } ext_t;
@@ -116,15 +120,41 @@ static uint64_t block(ext_t *e, uint32_t number)
     return (uint64_t)number * e->size;
 }
 
+static uint32_t crc32c(uint32_t crc, const void *buf, unsigned len)
+{
+    const uint8_t *p = buf;
+    while (len--) {
+        crc ^= *p++;
+        for (unsigned i = 0; i < 8; i++)
+            crc = (crc >> 1) ^ (0x82f63b78u & -(crc & 1));
+    }
+    return crc;
+}
+
 static fs_result_t group(mount_t *m, unsigned index, group_t *g)
 {
     ext_t *e = m->data;
     if (index >= e->groups)
         return FS_ERR_CORRUPT;
-    TRY(get(m, e->descriptors + index * 32ULL, g, sizeof(*g)));
+    unsigned stride = e->sb.incompat & DESC64 ? 64 : 32;
+    uint8_t raw[64];
+    TRY(get(m, e->descriptors + (uint64_t)index * stride, raw, stride));
+    if (stride == 64 && memcmp(raw + 32, (uint8_t[12]){0}, 12))
+        return FS_ERR_UNSUPPORTED;
+    memcpy(g, raw, sizeof(*g));
+    if (e->sb.ro & METADATA_CSUM) {
+        uint16_t sum;
+        memcpy(&sum, raw + 30, 2);
+        memset(raw + 30, 0, 2);
+        if ((uint16_t)crc32c(crc32c(e->seed, &index, 4), raw, stride) != sum)
+            return FS_ERR_CORRUPT;
+    }
     uint64_t first = e->sb.first + (uint64_t)index * e->sb.bpg;
     uint64_t end = first + e->sb.bpg;
-    if (end > e->sb.blocks)
+    if (e->sb.incompat & FLEX_BG) {
+        first = e->sb.first;
+        end = e->sb.blocks;
+    } else if (end > e->sb.blocks)
         end = e->sb.blocks;
     if (g->blocks < first || g->inodes <= g->blocks || g->table <= g->inodes ||
         g->table + (uint64_t)e->sb.ipg * e->sb.inode_size / e->size > end)
@@ -145,15 +175,32 @@ static fs_result_t inode_pos(mount_t *m, uint32_t ino, uint64_t *pos)
 
 static fs_result_t read_inode(mount_t *m, uint32_t ino, inode_t *i)
 {
+    ext_t *e = m->data;
     uint64_t pos;
     TRY(inode_pos(m, ino, &pos));
-    TRY(get(m, pos, i, sizeof(*i)));
+    if (e->sb.ro & METADATA_CSUM) {
+        uint8_t raw[256];
+        TRY(get(m, pos, raw, e->sb.inode_size));
+        memcpy(i, raw, sizeof(*i));
+        uint16_t low, high = 0;
+        memcpy(&low, raw + 124, 2);
+        memset(raw + 124, 0, 2);
+        bool full = e->sb.inode_size == 256 && raw[128] >= 4;
+        if (full) {
+            memcpy(&high, raw + 130, 2);
+            memset(raw + 130, 0, 2);
+        }
+        uint32_t seed = crc32c(crc32c(e->seed, &ino, 4), &i->generation, 4);
+        uint32_t sum = crc32c(seed, raw, e->sb.inode_size);
+        if ((uint16_t)sum != low || (full && sum >> 16 != high))
+            return FS_ERR_CORRUPT;
+    } else
+        TRY(get(m, pos, i, sizeof(*i)));
     if (!i->links || i->deleted)
         return FS_ERR_CORRUPT;
     if (i->acl || i->flags & 0x100c || i->fragment)
         return FS_ERR_UNSUPPORTED;
     if (i->flags & EXTENTS) {
-        ext_t *e = m->data;
         inline_tree_t *tree = &i->tree;
         if (!(e->sb.incompat & FEATURE_EXTENTS) || tree->depth)
             return FS_ERR_UNSUPPORTED;
@@ -199,9 +246,17 @@ static fs_result_t mount_ext(mount_t *m)
     if (s.magic != 0xef53)
         return FS_ERR_FORMAT;
     if (s.rev != 1 || s.log_block > 2 || s.log_frag != s.log_block || s.fpg != s.bpg ||
-        (s.compat & ~0x38u) || (s.incompat & ~FEATURE_EXTENTS) != 2 || (s.ro & ~3u) ||
+        (s.compat & ~0x103cu) || (s.incompat & ~(FEATURE_EXTENTS | DESC64 | FLEX_BG | CSUM_SEED)) != 2 ||
+        (s.ro & ~0x46bu) ||
         (s.inode_size != 128 && s.inode_size != 256))
         return FS_ERR_UNSUPPORTED;
+    /* Never replay a journal or modify checksummed metadata. The normal
+     * Linux layout is only a reader, even on a writable block device. */
+    bool modern = (s.compat & ~0x38u) || (s.incompat & ~(FEATURE_EXTENTS | 2)) || (s.ro & ~3u);
+    if (modern && (!(s.incompat & FEATURE_EXTENTS) || s.state != 1))
+        return FS_ERR_UNSUPPORTED;
+    if (modern && m->writable)
+        return FS_ERR_ROFS;
     m->needs_recovery = s.state != 1;
     if (m->needs_recovery && m->writable)
         return FS_ERR_CORRUPT;
@@ -217,6 +272,24 @@ static fs_result_t mount_ext(mount_t *m)
         return FS_ERR_NOMEM;
     m->data = e;
     e->sb = s;
+    if (modern) {
+        uint8_t raw[1024];
+        TRY(get(m, 1024, raw, sizeof(raw)));
+        if ((s.incompat & DESC64) && (raw[254] != 64 || raw[255] ||
+            memcmp(raw + 336, (uint8_t[12]){0}, 12)))
+            return FS_ERR_UNSUPPORTED;
+        if (s.ro & METADATA_CSUM) {
+            uint32_t sum;
+            memcpy(&sum, raw + 1020, 4);
+            if (raw[373] != 1 || crc32c(~0u, raw, 1020) != sum)
+                return FS_ERR_CORRUPT;
+            if (s.incompat & CSUM_SEED)
+                memcpy(&e->seed, raw + 624, 4);
+            else
+                e->seed = crc32c(~0u, s.uuid, sizeof(s.uuid));
+        }
+        m->root->readonly = true;
+    }
     if (s.incompat & FEATURE_EXTENTS)
         m->fs = &ext4_fs;
     e->size = size;

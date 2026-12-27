@@ -62,7 +62,7 @@ static void exercise(block_device_t *d)
     assert(!fs_create(dir, "Long shared name two.txt", &node));
     assert(!fs_write(node, "other", 5));
     assert(!fs_remove_node(node, false));
-    if (m->fs == &ext2_fs) {
+    if (m->fs == &ext2_fs || m->fs == &ext4_fs) {
         const char *target = "./././././././././././././././././././././././Long shared name.txt";
         assert(!fs_symlink(dir, "short", "Long shared name.txt"));
         assert(!fs_symlink(dir, "long", target));
@@ -99,7 +99,7 @@ static void exercise(block_device_t *d)
     file_close(watch);
     assert(!storage_probe(d, false, &m));
     assert(!fs_resolve(m->root, "Demo Folder/Long shared name.txt", &node));
-    if (m->fs == &ext2_fs) {
+    if (m->fs == &ext2_fs || m->fs == &ext4_fs) {
         fs_node_t *resolved;
         assert(!fs_walk(m->root, "Demo Folder/shortcut", true, &resolved) && resolved == node);
         assert(!fs_walk(m->root, "Demo Folder/long", true, &resolved) && resolved == node);
@@ -147,6 +147,15 @@ int main(int argc, char **argv)
         assert(!memcmp(original, chunk, sizeof(chunk)));
         file_close(out);
         assert(!fs_remove_node(node, false));
+        assert(!storage_unmount(m));
+    } else if (!strcmp(argv[3], "linux-ext4")) {
+        mount_t *m;
+        assert(storage_probe(&d, true, NULL) == FS_ERR_ROFS);
+        assert(!storage_probe(&d, false, &m) && m->fs == &ext4_fs && m->root->readonly);
+        fs_node_t *node;
+        char data[5];
+        assert(!fs_resolve(m->root, "sample.txt", &node));
+        assert(fs_read_at(node, 0, data, sizeof(data)) && !memcmp(data, "hello", 5));
         assert(!storage_unmount(m));
     } else if (!strcmp(argv[3], "dirty")) {
         assert(storage_probe(&d, true, NULL) == FS_ERR_CORRUPT);

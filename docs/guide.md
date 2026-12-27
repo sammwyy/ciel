@@ -674,9 +674,12 @@ drives read data CDs and DVDs with ISO 9660 or Joliet, not UDF-only discs,
 audio tracks or DVD video playback. See [supported controllers](live.md#pc-device-coverage).
 
 Direct volumes and MBR, extended MBR and GPT partitions can expose FAT16,
-FAT32, EXT2, a restricted EXT4 profile and read-only NTFS. Standard Linux
-EXT4 volumes with journals, 64-bit block numbers or metadata checksums are
-not supported. NTFS requires a clean NTFS 3.x volume with 512-byte sectors,
+FAT32, EXT2, a restricted EXT4 profile and read-only NTFS. Clean Linux
+EXT4 volumes using journals, 64-byte group descriptors or metadata checksums
+can be read but not modified. Block numbers must fit in 32 bits; nested
+extent trees and indexed directories are not supported. Volumes requiring
+journal replay must first be recovered elsewhere.
+NTFS requires a clean NTFS 3.x volume with 512-byte sectors,
 1 KiB file records and 4 KiB indexes. No NTFS formatting, writes, compressed
 or encrypted streams, reparse points or sparse files are supported.
 External mounts default to read-only. Files lists them under

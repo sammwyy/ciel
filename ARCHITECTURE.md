@@ -674,8 +674,11 @@ stop. There is no repair, journal replay or automatic formatting in Ciel.
 EXT4 adds the `extents` incompatibility flag to this restricted profile.
 Only depth-zero extent trees with up to four initialized runs per inode
 are supported. Allocation merges contiguous runs; unrepresentable growth
-returns no space. There is no support for journal, 64bit, flex_bg or
-metadata_csum. System and profile selection remain EXT2-only.
+returns no space. Clean Linux EXT4 layouts using a journal, 64bit descriptors,
+flex_bg or metadata_csum mount read-only. Block numbers still have to fit
+in 32 bits. When metadata_csum is set, the driver checks CRC32C on the
+superblock, group descriptors and inodes, not directory blocks. No journal
+replay is attempted. System and profile selection remain EXT2-only.
 
 NTFS is read-only. The driver validates multi-sector fixups, reads MFT
 records via data runs, and enumerates `$I30` keys in the root and allocated
