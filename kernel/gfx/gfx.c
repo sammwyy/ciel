@@ -413,17 +413,24 @@ void gfx_rect(int x, int y, int w, int h, color_t color)
 
 void gfx_gradient_v(int x, int y, int w, int h, color_t top, color_t bottom)
 {
-    if (h <= 0)
+    rect_t area = rect_intersect(rect_make(x, y, w, h), clip);
+    if (!fb.active || rect_empty(area))
         return;
     int r0 = (int)RGB_R(top), g0 = (int)RGB_G(top), b0 = (int)RGB_B(top);
     int r1 = (int)RGB_R(bottom), g1 = (int)RGB_G(bottom), b1 = (int)RGB_B(bottom);
 
-    for (int i = 0; i < h; i++) {
+    /* Interpolate relative to the original rectangle, not the dirty strip. */
+    for (int py = area.y; py < area.y + area.h; py++) {
+        int i = py - y;
         int r = r0 + (r1 - r0) * i / h;
         int g = g0 + (g1 - g0) * i / h;
         int b = b0 + (b1 - b0) * i / h;
-        gfx_hline(x, y + i, w, RGB(r, g, b));
+        color_t *row = fb.back + (size_t)py * fb.width + area.x;
+        color_t color = RGB(r, g, b);
+        for (int j = 0; j < area.w; j++)
+            row[j] = color;
     }
+    gfx_mark_dirty(area.x, area.y, area.w, area.h);
 }
 
 void gfx_bevel(int x, int y, int w, int h, color_t light, color_t dark)

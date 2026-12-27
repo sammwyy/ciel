@@ -147,12 +147,14 @@ void shell_draw_wallpaper_art(rect_t space)
     int w = space.w, h = space.h;
     int wave1[64], wave2[64], wave3[64], wave4[64];
     int16_t thick1[64], thick2[64];
+    uint8_t horizontal[64];
 
     for (int x0 = area.x; x0 < area.x + area.w; x0 += 64) {
         int cw = MIN(64, area.x + area.w - x0);
         for (int i = 0; i < cw; i++) {
             int x = x0 + i;
             int t = (x * 4096) / w;
+            horizontal[i] = t >> 4;
             /* Sub-pixel Y positions in 1/16 px units with smooth 12-bit sine */
             int s1 = sin_lut_fine(-608 + (t * 238) / 256);
             int s2 = sin_lut_fine(352 + (t * 176) / 256);
@@ -184,8 +186,7 @@ void shell_draw_wallpaper_art(rect_t space)
             int rb = 156 + (74 * v) / 256;
 
             for (int i = 0; i < cw; i++) {
-                int x = x0 + i;
-                int tx = (x * 256) / w;
+                int tx = horizontal[i];
                 int r = lr + ((rr - lr) * tx) / 256;
                 int g = lg + ((rg - lg) * tx) / 256;
                 int b = lb + ((rb - lb) * tx) / 256;
