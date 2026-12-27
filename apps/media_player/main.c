@@ -250,7 +250,7 @@ static void key(const ciel_gui_event_t *e)
         unsigned delta = player.rate * 5, frame = player.played_frames;
         if (player.total_frames)
             seek_to(e->code == CIEL_KEY_LEFT ? (frame > delta ? frame - delta : 0) :
-                    (frame + delta > player.total_frames ? player.total_frames : frame + delta));
+                    (player.total_frames - frame < delta ? player.total_frames : frame + delta));
         if (player.error)
             ui.dirty = true;
     } else if (!player.mini) {
@@ -291,7 +291,7 @@ static void mouse(const ciel_gui_event_t *e)
     }
     bool released = (e->mods >> 8) & CIEL_GUI_MOUSE_LEFT;
     if (seek_drag && released) {
-        int border = player.mini ? 10 : 62;
+        int border = seek_left() + SEEK_KNOB / 2;
         unsigned span = w - 2 * border;
         unsigned point = x < border ? 0 : x > w - border ? span : (unsigned)(x - border);
         seek_drag = false;
@@ -316,7 +316,7 @@ static void mouse(const ciel_gui_event_t *e)
         ui.dirty = true;
     }
     if (y >= h - FOOT) {
-        if (y >= h - 55 && y < h - 36)
+        if (y >= h - 55 && y < h - 36 && x >= seek_left() && x < w - seek_left())
             seek_drag = true;
         else if (y >= h - 31 && y < h - 8) {
             if (w >= 360 && x >= w - 128 && x < w - 57) {

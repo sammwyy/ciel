@@ -40,8 +40,8 @@ $(PIC)/libaudio/mp3.o $(PIC)/libaudio/flac.o: USER_CFLAGS += -Ilibraries/media/c
 $(PIC)/libaudio/flac_scratch.o: libraries/media/scratch.c $(USER_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -fPIC -Ilibraries/media/compat -DSCRATCH_KIB=128 -c $< -o $@
-$(SHARED)/libcielmp3.so.1: $(PIC)/libaudio/mp3.o $(SHARED)/libmedia.so.1 $(SHARED)/libc.so.1
-$(SHARED)/libcielflac.so.1: $(PIC)/libaudio/flac.o $(PIC)/libaudio/flac_scratch.o $(SHARED)/libmedia.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libcielmp3.so.1: $(PIC)/libaudio/mp3.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libcielflac.so.1: $(PIC)/libaudio/flac.o $(PIC)/libaudio/flac_scratch.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libcielstb.so.1: $(PIC)/libimage/compressed.o $(PIC)/libimage/decoders/stb_image.o \
                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
 $(SHARED)/libcielwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \

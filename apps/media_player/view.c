@@ -192,9 +192,7 @@ int control_x(int w, int action)
     return w - (player.mini || w < 500 ? 238 : 276) + (action - SHUFFLE) * 37;
 }
 
-enum { SEEK_KNOB = 18 };
-
-static int seek_left(void)
+int seek_left(void)
 {
     return player.mini ? 10 : 62;
 }
@@ -211,10 +209,11 @@ void invalidate_position(ciel_widget_view_t *v, unsigned previous)
         ciel_widget_invalidate(v, now.x, now.y, now.width, now.height);
     }
     if (player.rate && previous / player.rate != player.played_frames / player.rate) {
-        if (!player.mini)
+        if (!player.mini) {
             ciel_widget_invalidate(v, 10, h - 54, 50, 16);
-        else if (w >= 300)
-            ciel_widget_invalidate(v, w - 115, (h - FOOT) / 2 - 8, 48, 16);
+            ciel_widget_invalidate(v, w - 58, h - 54, 56, 16);
+        } else if (w >= 300)
+            ciel_widget_invalidate(v, w - 115, (h - FOOT) / 2 - 18, 112, 36);
     }
 }
 
@@ -225,8 +224,15 @@ static void controls(ciel_canvas_t *c, int w, int h)
                         t ? t->title : "No track";
     char elapsed[16], duration[16] = "--:--", info[128] = "";
     time_text(elapsed, player.rate ? player.played_frames / player.rate : 0);
-    if (player.total_frames && player.rate)
-        time_text(duration, (player.total_frames + player.rate / 2) / player.rate);
+    char remaining[17] = "-";
+    bool known = player.total_frames && player.rate;
+    if (known) {
+        unsigned seconds = player.total_frames / player.rate +
+                           (player.total_frames % player.rate >= player.rate / 2);
+        unsigned played = player.played_frames / player.rate;
+        time_text(duration, seconds);
+        time_text(remaining + 1, seconds > played ? seconds - played : 0);
+    }
     if (t && *t->artist) {
         ciel_strlcpy(info, t->artist, sizeof(info));
         if (!player.mini || *t->album)
@@ -251,13 +257,16 @@ static void controls(ciel_canvas_t *c, int w, int h)
         ciel_canvas_text(c, x + 1, y - 18, room - 1, title, INK);
         ciel_canvas_text(c, x, y + 2, room, info, INK);
         if (w >= 300) {
-            ciel_canvas_text(c, w - 115, y - 8, 48, elapsed, INK);
-            ciel_canvas_text(c, w - 67, y - 8, 8, "/", INK);
-            ciel_canvas_text(c, w - 51, y - 8, 48, duration, INK);
+            int ty = known && y >= 18 ? y - 18 : y - 8;
+            ciel_canvas_text(c, w - 115, ty, 48, elapsed, INK);
+            ciel_canvas_text(c, w - 67, ty, 8, "/", INK);
+            ciel_canvas_text(c, w - 51, ty, 48, duration, INK);
+            if (known && y >= 18)
+                ciel_canvas_text(c, w - 59, y + 2, 56, remaining, INK);
         }
     } else {
         ciel_canvas_text(c, 10, h - 54, 50, elapsed, INK);
-        ciel_canvas_text(c, w - 52, h - 54, 50, duration, INK);
+        ciel_canvas_text(c, w - 58, h - 54, 56, known ? remaining : duration, INK);
         if (player.error || player.notice)
             info[0] = 0;
         ciel_strlcpy(info + strlen(info), title, sizeof(info) - strlen(info));
@@ -315,7 +324,7 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     ciel_canvas_fill(c, x, y, width, height, PALE);
     ciel_canvas_frame(c, x, y, width, height, EDGE);
     const char *lines[] = {"Music Player", "Ctrl+M   Mini player / Library", "Space    Pause / Resume",
-        "[ / ]    Previous / Next", "Arrows   Seek in WAV / select track",
+        "[ / ]    Previous / Next", "Arrows   Seek 5 sec / select track",
         "Ctrl+F   Search     Ctrl+O   Add", "EQ       Bass boost    Esc   Close help"};
     for (int i = 0; i < 7; i++)
         ciel_canvas_text(c, x + 12, y + 12 + 22 * i, width - 24, lines[i], INK);

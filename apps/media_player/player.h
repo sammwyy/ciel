@@ -4,7 +4,7 @@
 #include <ciel/file_dialog.h>
 
 enum { MAX_TRACKS = 64, MAX_FOLDERS = 12, BAR = CIEL_MENU_HEIGHT,
-       LIST_Y = BAR + 60, ROW = 21, FOOT = 60, MINI_W = 412, MINI_H = 142 };
+       LIST_Y = BAR + 60, ROW = 21, FOOT = 60, MINI_W = 412, MINI_H = 142, SEEK_KNOB = 18 };
 enum { ALL, ARTISTS, ALBUMS, GENRES, QUEUE, FAVORITES, FOLDERS };
 enum { TITLE, ARTIST, ALBUM, TIME, GENRE };
 enum { PREVIOUS = 1, PLAY, STOP, NEXT, SHUFFLE, REPEAT, EQ, MUTE, SWITCH,
@@ -52,6 +52,7 @@ int side_width(int w);
 ciel_box_t search_box(int w);
 int column(int w, int col);
 int control_x(int w, int action);
+int seek_left(void);
 int sidebar_y(int index);
 int visible_rows(int h);
 void invalidate_position(ciel_widget_view_t *view, unsigned previous);

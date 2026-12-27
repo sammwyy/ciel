@@ -33,7 +33,21 @@ static int decode(const char *path)
         }
     }
     ciel_sound_close(&sound);
-    return n || frames < 2000 || !peak || ciel_close(fd) ? 5 : 0;
+    if (n || frames < 2000 || !peak)
+        return 5;
+    if (memcmp(path + strlen(path) - 3, "ogg", 3)) {
+        if (ciel_seek(fd, 0) || ciel_sound_open_file(fd, &sound) || sound.total != frames)
+            return 6;
+        int16_t reference[256];
+        if (ciel_sound_read(&sound, reference, 128) != 128 ||
+            ciel_sound_seek(&sound, fd, frames - 31) ||
+            ciel_sound_read(&sound, pcm, 128) != 31 || sound.frames_remaining ||
+            ciel_sound_seek(&sound, fd, 17) || ciel_sound_read(&sound, pcm, 111) != 111 ||
+            memcmp(reference + 34, pcm, 111 * 4))
+            return 7;
+        ciel_sound_close(&sound);
+    }
+    return ciel_close(fd) ? 8 : 0;
 }
 
 int main(int argc, char **argv)

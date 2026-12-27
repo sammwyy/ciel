@@ -31,6 +31,11 @@ typedef struct {
     int (*seek)(ciel_sound_t *, int fd, unsigned frame);
     void (*close)(ciel_sound_t *);
 } ciel_audio_codec_t;
+/* Optional v1 tail. Streaming callers never need a seekable descriptor. */
+typedef struct {
+    ciel_audio_codec_t codec;
+    int (*prepare)(ciel_sound_t *, int fd);
+} ciel_audio_file_codec_t;
 struct ciel_sound {
     ciel_input_t input;
     int handle;
@@ -42,6 +47,8 @@ struct ciel_sound {
 int ciel_formats(unsigned family, unsigned caps, ciel_format_t *out, unsigned capacity);
 int ciel_image_decode(media_read_fn, void *, uint32_t *, unsigned, unsigned *, unsigned *);
 int ciel_sound_open(media_read_fn, void *, ciel_sound_t *);
+/* Borrows a regular file positioned at the beginning until sound_close. */
+int ciel_sound_open_file(int fd, ciel_sound_t *);
 int ciel_sound_read(ciel_sound_t *, int16_t *, unsigned);
 int ciel_sound_seek(ciel_sound_t *, int fd, unsigned frame);
 void ciel_sound_close(ciel_sound_t *);

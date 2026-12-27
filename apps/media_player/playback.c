@@ -11,11 +11,6 @@ static unsigned pending, pending_at;
 static int draining;
 static int low[2];
 
-static int read_file(void *context, void *buffer, unsigned length)
-{
-    return ciel_read(*(int *)context, buffer, length);
-}
-
 void close_track(void)
 {
     ciel_sound_close(&wav);
@@ -48,7 +43,7 @@ void start_track(int index)
         player.error = "Cannot open audio file";
         return;
     }
-    if (ciel_sound_open(read_file, &fd, &wav) < 0) {
+    if (ciel_sound_open_file(fd, &wav) < 0) {
         player.error = "Unsupported or damaged audio";
         close_track();
         return;
@@ -56,7 +51,8 @@ void start_track(int index)
     player.total_frames = wav.frames_remaining == UINT32_MAX ? 0 : wav.frames_remaining;
     player.rate = wav.sample_rate;
     if (player.total_frames)
-        t->seconds = (player.total_frames + player.rate / 2) / player.rate;
+        t->seconds = player.total_frames / player.rate +
+                     (player.total_frames % player.rate >= player.rate / 2);
     ciel_pcm_format_t format = { wav.sample_rate, 2, 16 };
     audio = ciel_pcm_open(&format);
     if (audio < 0) {
@@ -128,8 +124,11 @@ void seek_to(unsigned frame)
     if (fd < 0 || !wav.channels || frame > player.total_frames || !player.total_frames)
         return;
     unsigned was_paused = player.paused;
-    if (ciel_sound_seek(&wav, fd, frame) < 0)
+    if (ciel_sound_seek(&wav, fd, frame) < 0) {
+        player.error = "Cannot seek in this track";
+        close_track();
         return;
+    }
     if (audio >= 0)
         ciel_audio_control(audio, CIEL_AUDIO_CLOSE);
     audio = -1;
@@ -144,6 +143,7 @@ void seek_to(unsigned frame)
     submitted = frame;
     player.played_frames = frame;
     pending = pending_at = draining = 0;
+    low[0] = low[1] = 0;
     player.finished = false;
     player.paused = was_paused;
     if (player.paused)
