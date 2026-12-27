@@ -10,6 +10,29 @@
 
 typedef struct ciel_widget_view ciel_widget_view_t;
 
+/* Commands and text remain owned by the caller. No framebuffer is cached. */
+typedef enum {
+    CIEL_DRAW_FILL, CIEL_DRAW_FRAME, CIEL_DRAW_GRADIENT, CIEL_DRAW_TEXT,
+    CIEL_DRAW_ICON, CIEL_DRAW_BUTTON, CIEL_DRAW_TOOL
+} ciel_draw_op_t;
+typedef struct {
+    ciel_draw_op_t op;
+    int16_t x, y, w, h;
+    const char *label, *icon;
+    uint32_t color, bottom;
+} ciel_draw_command_t;
+typedef struct {
+    ciel_draw_command_t *commands;
+    unsigned count, capacity;
+} ciel_display_list_t;
+typedef struct { const char *label, *icon; } ciel_tool_t;
+
+bool ciel_display_append(ciel_display_list_t *list, ciel_draw_command_t command);
+void ciel_canvas_replay(ciel_canvas_t *canvas, const ciel_display_list_t *list);
+int ciel_toolbar_layout(ciel_display_list_t *list, const ciel_tool_t *tools,
+                        unsigned count, int width, bool compact);
+int ciel_toolbar_at(const ciel_display_list_t *list, int x, int y);
+
 #define CIEL_MENU_HEIGHT 24
 typedef struct {
     const char *label;

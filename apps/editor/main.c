@@ -147,23 +147,71 @@ static void move_vertical(int down)
     cursor = next + (column < end - next ? column : end - next);
 }
 
-static const char *const toolbar_icons[] = {
-    "save", "new", "undo", "redo", "cut", "copy", "paste",
+static const ciel_tool_t tools[] = {
+    {"Save", "save"}, {"New", "new"}, {"Undo", "undo"}, {"Redo", "redo"},
+    {"Cut", "cut"}, {"Copy", "copy"}, {"Paste", "paste"}
 };
-static const char *const toolbar_labels[] = {
-    "Save", "New", "Undo", "Redo", "Cut", "Copy", "Paste",
-};
-
-static int button_width(unsigned index, int width)
-{
-    return width < 424 ? 25 : 26 + (int)strlen(toolbar_labels[index]) * 8;
-}
+enum { TOOL_COUNT = sizeof(tools) / sizeof(tools[0]) };
+static ciel_draw_command_t commands[TOOL_COUNT];
+static ciel_display_list_t toolbar = {commands, 0, TOOL_COUNT};
 
 static void append(char *target, size_t cap, const char *part)
 {
     size_t used = strlen(target);
     if (used < cap)
         ciel_strlcpy(target + used, part, cap - used);
+}
+
+/* Compute document positions once per frame, not once per 64x64 tile. */
+static unsigned cursor_line, cursor_x, total_lines;
+static unsigned starts[CIEL_GUI_SURFACE_MAX_HEIGHT / 16 + 1], visible_count;
+static bool follow;
+
+static void prepare(ciel_widget_view_t *v, void *context)
+{
+    (void)context;
+    static unsigned toolbar_width;
+    if (toolbar_width != v->width) {
+        toolbar_width = v->width;
+        ciel_toolbar_layout(&toolbar, tools, TOOL_COUNT, toolbar_width, toolbar_width < 424);
+    }
+    unsigned old_top = top_line, old_line = cursor_line;
+    cursor_line = 0;
+    cursor_x = cursor - line_start(cursor);
+    total_lines = 1;
+    for (unsigned i = 0; i < length; i++)
+        if (byte_at(i) == '\n') {
+            total_lines++;
+            if (i < cursor)
+                cursor_line++;
+        }
+    unsigned visible = v->height > 66 ? (v->height - 66) / 16 : 1;
+    if (follow && cursor_line < top_line)
+        top_line = cursor_line;
+    else if (follow && cursor_line >= top_line + visible)
+        top_line = cursor_line - visible + 1;
+    follow = false;
+    if (top_line >= total_lines)
+        top_line = total_lines - 1;
+    unsigned at = 0;
+    for (unsigned i = 0; i < top_line; i++)
+        at = line_end(at) + 1;
+    visible_count = 0;
+    while (visible_count < visible && at <= length) {
+        starts[visible_count++] = at;
+        at = line_end(at) + 1;
+    }
+    starts[visible_count] = at;
+    if (!v->dirty) {
+        if (top_line != old_top)
+            ciel_widget_invalidate(v, 0, 28, v->width, v->height - 28);
+        else {
+            if (old_line >= top_line && old_line - top_line < visible_count)
+                ciel_widget_invalidate(v, 0, 36 + (old_line - top_line) * 16, v->width, 16);
+            if (cursor_line >= top_line && cursor_line - top_line < visible_count)
+                ciel_widget_invalidate(v, 0, 36 + (cursor_line - top_line) * 16, v->width, 16);
+        }
+    }
 }
 
 static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
@@ -175,32 +223,15 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     ciel_canvas_fill(canvas, 0, 0, w, h, 0xf0eff4u);
     ciel_canvas_fill(canvas, 0, 0, w, 28, theme->panel);
     ciel_canvas_fill(canvas, 0, 27, w, 1, theme->border);
-    int button_x = 4;
-    for (unsigned i = 0; i < 7; i++) {
-        int button_w = button_width(i, w);
-        if (button_x + button_w > w - 4)
-            break;
-        ciel_canvas_button(canvas, button_x, 3, button_w, 22, NULL, false);
-        ciel_canvas_icon(canvas, toolbar_icons[i], button_x + 3, 6, 16);
-        if (button_w > 25)
-            ciel_canvas_text(canvas, button_x + 22, 6, button_w - 24,
-                              toolbar_labels[i], theme->foreground);
-        button_x += button_w + 3;
-    }
-    unsigned cursor_line = 0;
-    for (unsigned i = 0; i < cursor; i++)
-        if (byte_at(i) == '\n')
-            cursor_line++;
-    unsigned visible = h > 66 ? (h - 28 - 22 - 16) / 16 : 1;
+    if (canvas->ty < 28)
+        ciel_canvas_replay(canvas, &toolbar);
     unsigned columns = w > 16 ? (w - 16) / 8 : 1;
-    unsigned row = 0, start = 0;
-    while (row < top_line && start < length) {
-        if (byte_at(start++) == '\n')
-            row++;
-    }
     char line[96];
-    for (unsigned y = 0; y < visible && 28 + 8 + (int)y * 16 + 16 <= h - 22; y++) {
-        unsigned end = line_end(start);
+    for (unsigned y = 0; y < visible_count; y++) {
+        int py = 36 + (int)y * 16;
+        if (py >= canvas->ty + canvas->height || py + 16 <= canvas->ty)
+            continue;
+        unsigned start = starts[y], end = starts[y + 1] - 1;
         if (anchor != cursor) {
             unsigned lo = selection_start(), hi = selection_end();
             if (lo < end && hi > start) {
@@ -229,23 +260,17 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
         line[n] = '\0';
         ciel_canvas_text(canvas, 8, 36 + (int)y * 16, w - 16,
                           line, theme->foreground);
-        if (end == length)
-            break;
-        start = end + 1;
     }
-    unsigned cursor_x = cursor - line_start(cursor);
-    if (cursor_line >= top_line && cursor_line < top_line + visible &&
+    if (cursor_line >= top_line && cursor_line < top_line + visible_count &&
         columns)
         ciel_canvas_fill(canvas, 8 + (int)(cursor_x < columns ? cursor_x : columns - 1) * 8,
                           36 + (int)(cursor_line - top_line) * 16,
                           2, 16, theme->accent_light);
 
+    if (canvas->ty + canvas->height <= h - 22)
+        return;
     ciel_canvas_fill(canvas, 0, h - 22, w, 22, theme->panel);
     ciel_canvas_fill(canvas, 0, h - 22, w, 1, theme->border);
-    unsigned total_lines = 1;
-    for (unsigned i = 0; i < length; i++)
-        if (byte_at(i) == '\n')
-            total_lines++;
     char status[320] = "";
     char number[11];
     append(status, sizeof(status), modified ? "*" : " ");
@@ -278,23 +303,9 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     }
 }
 
-static void follow_cursor(void)
-{
-    unsigned line = 0;
-    for (unsigned i = 0; i < cursor; i++)
-        if (byte_at(i) == '\n')
-            line++;
-    unsigned visible = ui.height > 66 ?
-        (ui.height - 28 - 22 - 16) / 16 : 1;
-    if (line < top_line)
-        top_line = line;
-    else if (line >= top_line + visible)
-        top_line = line - visible + 1;
-}
-
 static void render(void)
 {
-    follow_cursor();
+    follow = true;
     ui.dirty = true;
     ciel_widget_flush(&ui);
 }
@@ -426,6 +437,7 @@ int main(int argc, char **argv)
     if (ciel_widget_open(&ui, "Text Editor",
                           roomy ? 660 : 500, roomy ? 400 : 320) < 0)
         return 1;
+    ui.on_prepare = prepare;
     ui.on_paint = paint;
     render();
     ciel_gui_event_t event;
@@ -458,17 +470,9 @@ int main(int argc, char **argv)
         }
         if (event.type == CIEL_GUI_MOUSE && (event.code & 1) &&
             event.y >= 3 && event.y < 25 && event.x >= 4) {
-            int x = 4;
-            for (unsigned i = 0; i < 7; i++) {
-                int width = button_width(i, ui.width);
-                if (x + width > (int)ui.width - 4)
-                    break;
-                if (event.x >= x && event.x < x + width) {
-                    toolbar_action(i);
-                    break;
-                }
-                x += width + 3;
-            }
+            int tool = ciel_toolbar_at(&toolbar, event.x, event.y);
+            if (tool >= 0)
+                toolbar_action(tool);
             continue;
         }
         if (event.type == CIEL_GUI_MOUSE &&
@@ -499,6 +503,11 @@ int main(int argc, char **argv)
             continue;
         if (event.code == CIEL_KEY_ESCAPE)
             break;
+        bool local = cursor == anchor && !(event.mods & (CIEL_MOD_CTRL | CIEL_MOD_SHIFT)) &&
+                     ((event.ch >= 32 && event.ch < 127) || event.code == CIEL_KEY_TAB ||
+                      event.code == CIEL_KEY_LEFT || event.code == CIEL_KEY_RIGHT ||
+                      event.code == CIEL_KEY_UP || event.code == CIEL_KEY_DOWN ||
+                      event.code == CIEL_KEY_HOME || event.code == CIEL_KEY_END);
         if (readonly && source >= 0 && event.code == CIEL_KEY_PAGEDOWN &&
             offset + 4096 < file_size) {
             load_page(offset + 4096);
@@ -563,7 +572,12 @@ int main(int argc, char **argv)
         if (!(event.mods & CIEL_MOD_SHIFT) &&
             !(event.mods & CIEL_MOD_CTRL))
             anchor = cursor;
-        render();
+        if (local) {
+            follow = true;
+            ui.dirty_footer = 22;
+            ciel_widget_flush(&ui);
+        } else
+            render();
     }
     ciel_widget_close(&ui);
     return 0;
