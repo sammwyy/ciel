@@ -38,6 +38,8 @@ struct xhci {
     uint32_t *input;
     ring_t commands, events;
     slot_t *slots[MAX_SLOTS + 1];
+    unsigned ports;
+    uint8_t seen[256];
     bool failed;
 };
 
@@ -150,7 +152,7 @@ static int command(xhci_t *h, unsigned type, unsigned slot, uintptr_t input)
 static bool connected(usb_device_t *d)
 {
     slot_t *s = d->host;
-    return !s->hc->failed && (s->hc->op[256 + d->port * 4] & 3) == 3;
+    return !s->hc->failed && (s->hc->op[256 + d->port * 4] & (3 | (1 << 17))) == 3;
 }
 
 static uint32_t *context(xhci_t *h, unsigned index)
@@ -269,8 +271,14 @@ static void port_start(xhci_t *h, unsigned port)
 {
     static const usb_ops_t ops = {"xhci", connected, control, configure, bulk, poll};
     volatile uint32_t *reg = h->op + 256 + 4 * port;
-    if (!(*reg & 1))
+    if (!(*reg & 1)) {
+        h->seen[port] = false;
         return;
+    }
+    if (h->seen[port])
+        return;
+    h->seen[port] = true;
+    *reg = (*reg & (1 << 9)) | (1 << 17);
     if (!(*reg & 2)) {
         *reg = (*reg & (1 << 9)) | 16;
         for (unsigned i = 0; i < 100 && (*reg & 16); i++)
@@ -313,6 +321,23 @@ static void port_start(xhci_t *h, unsigned port)
         dma_free(&s->memory);
         kfree(s);
     }
+}
+
+static void scan_ports(void *context)
+{
+    xhci_t *h = context;
+    for (unsigned id = 1; !h->failed && id <= h->count; id++) {
+        slot_t *s = h->slots[id];
+        if (!s || !s->usb.offline || command(h, DISABLE_SLOT, id, 0) <= 0)
+            continue;
+        h->slots[id] = NULL;
+        h->dcbaa[id] = 0;
+        h->seen[s->usb.port] = false;
+        dma_free(&s->memory);
+        kfree(s);
+    }
+    for (unsigned i = 0; !h->failed && i < h->ports; i++)
+        port_start(h, i);
 }
 
 static bool ownership(volatile uint32_t *cap)
@@ -391,8 +416,10 @@ static bool xhci_start(const pci_device_t *pci)
     op[0] = 1;
     if (!wait_mask(op + 1, 1, 0))
         return false;
-    for (unsigned i = 0; !h->failed && i < cap[1] >> 24; i++)
-        port_start(h, i);
+    h->ports = cap[1] >> 24;
+    scan_ports(h);
+    if (!h->failed)
+        usb_watch(h, scan_ports);
     return !h->failed;
 }
 

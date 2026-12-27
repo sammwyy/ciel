@@ -32,6 +32,7 @@ _Static_assert(sizeof(periodic_t) == 256, "one page for the 15 EHCI root ports")
 typedef struct {
     volatile uint32_t *regs;
     dma_buffer_t mem;
+    unsigned count, seen;
     usb_device_t ports[];
 } ehci_t;
 
@@ -46,7 +47,7 @@ static bool wait_bits(volatile uint32_t *reg, unsigned mask, unsigned expected)
 static bool connected(usb_device_t *d)
 {
     ehci_t *h = d->host;
-    return (h->regs[17 + d->port] & 5) == 5;
+    return (h->regs[17 + d->port] & 7) == 5;
 }
 
 static void prepare(qtd_t *q, unsigned pid, unsigned n, unsigned toggle, uintptr_t buf)
@@ -204,9 +205,10 @@ static bool ownership(const pci_device_t *p, unsigned offset)
     return true;
 }
 
+static void scan_ports(void *context);
+
 static bool ehci_start(const pci_device_t *pci)
 {
-    static const usb_ops_t ops = {"ehci", connected, control, configure, bulk, poll};
     volatile uint32_t *cap = pci_mmio(pci, 0, 4096);
     if (!cap || !ownership(pci, (cap[2] >> 8) & 255) || !pci_enable_bus_master(pci))
         return false;
@@ -234,10 +236,27 @@ static bool ehci_start(const pci_device_t *pci)
     for (unsigned i = 0; i < ports; i++)
         op[17 + i] |= 1 << 12;
     timer_sleep(25);
-    for (unsigned i = 0; i < ports; i++) {
-        volatile uint32_t *port = op + 17 + i;
-        if (!(*port & 1))
+    h->count = ports;
+    scan_ports(h);
+    usb_watch(h, scan_ports);
+    return true;
+}
+
+static void scan_ports(void *context)
+{
+    static const usb_ops_t ops = {"ehci", connected, control, configure, bulk, poll};
+    ehci_t *h = context;
+    for (unsigned i = 0; i < h->count; i++) {
+        volatile uint32_t *port = h->regs + 17 + i;
+        usb_device_t *d = &h->ports[i];
+        if (!(*port & 1)) {
+            h->seen &= ~(1u << i);
             continue;
+        }
+        if ((*port & (1 << 13)) || ((h->seen & (1u << i)) && !(*port & 2)) ||
+            (d->ops && (!d->offline || d->hid)))
+            continue;
+        h->seen |= 1u << i;
         *port = (*port & ~4u) | (1 << 8);
         timer_sleep(55);
         *port &= ~(1u << 8);
@@ -246,15 +265,14 @@ static bool ehci_start(const pci_device_t *pci)
             *port |= 1 << 13; /* port owner: companion */
             continue;
         }
-        usb_device_t *d = &h->ports[i];
         *d = (usb_device_t){.ops = &ops, .host = h, .port = i, .ep0 = 64, .speed = 3};
         if (!usb_enumerate(d, i + 1)) {
+            d->offline = true;
             klog("[ehci] port %u enumeration failed: address=%u HID=%u in=%u\n",
                  i, d->address, d->hid, d->in.packet);
             *port &= ~4u;
         }
     }
-    return true;
 }
 
 USB_HOST(ehci, 0x20, INIT_HOST);

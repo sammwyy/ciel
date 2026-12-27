@@ -1,4 +1,4 @@
-/* Direct-attached USB devices, discovered at boot and polled on the BSP. */
+/* Direct-attached USB devices, discovered at boot and rescanned on the BSP. */
 #ifndef CIEL_USB_H
 #define CIEL_USB_H
 

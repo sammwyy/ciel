@@ -7,6 +7,10 @@
 
 static block_device_t *disks;
 static uint32_t next_registration;
+static unsigned generation;
+
+unsigned block_generation(void) { return generation; }
+void block_changed(void) { generation++; }
 
 bool block_device_register(block_device_t *device)
 {
@@ -22,6 +26,7 @@ bool block_device_register(block_device_t *device)
     device->next_disk = NULL;
     device->registration = ++next_registration;
     *tail = device;
+    block_changed();
     return true;
 }
 
@@ -160,6 +165,7 @@ void block_remove(block_device_t *d)
     if (*link)
         *link = d->next_disk;
     d->removed = true;
+    block_changed();
     if (!d->busy)
         block_invalidate(d);
 }

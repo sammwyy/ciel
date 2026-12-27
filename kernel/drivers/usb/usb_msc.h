@@ -3,6 +3,7 @@
 #define CIEL_USB_MSC_H
 
 #include <ciel/fs/block.h>
+#include <ciel/sched/sync.h>
 
 typedef bool (*usb_msc_bulk_fn)(void *context, void *buffer, size_t length);
 
@@ -14,6 +15,8 @@ typedef struct {
     uint8_t  lun;
     uint32_t block_size;
     uint32_t block_count;
+    uint32_t tag;
+    kmutex_t lock;
 } usb_msc_transport_t;
 
 /* Initialize a BOT disk after USB enumeration and READ CAPACITY. */

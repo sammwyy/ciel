@@ -28,6 +28,7 @@ typedef struct {
 struct usb_device {
     const usb_ops_t *ops;
     void *host;
+    block_device_t *disk;
     usb_device_t *next;
     unsigned port, address, ep0, speed;
     uint8_t interface, hid, keys[8];
@@ -36,6 +37,7 @@ struct usb_device {
 };
 
 bool usb_enumerate(usb_device_t *d, unsigned address);
+void usb_watch(void *host, void (*scan)(void *));
 
 /* EHCI must route low/full-speed ports before the companion is probed. */
 #define USB_HOST(controller, interface_id, stage)                              \

@@ -1,12 +1,29 @@
 #include "host.h"
 #include <arch/platform.h>
 #include <ciel/device/input.h>
+#include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
 #include <ciel/device/usb.h>
 
-static usb_device_t *devices, *storage;
-static usb_msc_transport_t transport;
-static block_device_t disk;
+static usb_device_t *devices;
+static struct {
+    usb_msc_transport_t transport;
+    block_device_t disk;
+} media[4];
+static struct {
+    void *host;
+    void (*scan)(void *);
+} hosts[12];
+static unsigned host_count;
+static bool scanning;
+
+void usb_watch(void *host, void (*scan)(void *))
+{
+    if (host_count < ARRAY_SIZE(hosts)) {
+        hosts[host_count].host = host;
+        hosts[host_count++].scan = scan;
+    }
+}
 
 static bool bulk_in(void *ctx, void *data, size_t n)
 {
@@ -51,7 +68,7 @@ static bool endpoints(usb_device_t *d, uint8_t *config, unsigned total)
                     desc[8] != 0x27 || desc[9] != 0x06 || desc[10] != 1 || desc[11])
                     continue;
                 d->hid = 3;
-            } else if (storage || p[5] != 8 || p[6] != 6 || p[7] != 0x50)
+            } else if (p[5] != 8 || p[6] != 6 || p[7] != 0x50)
                 continue;
             selected = true;
             d->interface = p[2];
@@ -105,16 +122,26 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
             return false;
         klog("[%s] boot %s ready\n", ops->name, d->hid == 1 ? "keyboard" : "mouse");
     } else {
-        transport = (usb_msc_transport_t){
+        unsigned index = 0;
+        while (index < ARRAY_SIZE(media) && (media[index].transport.context || media[index].disk.refs))
+            index++;
+        if (index == ARRAY_SIZE(media))
+            return false;
+        char name[12];
+        ksnprintf(name, sizeof(name), "usb%u", index);
+        usb_msc_transport_t *transport = &media[index].transport;
+        block_device_t *disk = &media[index].disk;
+        *transport = (usb_msc_transport_t){
             .context = d, .bulk_in = bulk_in, .bulk_out = bulk_out,
             .reset = reset, .block_size = BLOCK_SECTOR_SIZE
         };
-        if (!reset(d) || !usb_msc_probe(&disk, &transport, "usb0") ||
-            !block_device_register(&disk)) {
+        if (!reset(d) || !usb_msc_probe(disk, transport, name) || !block_device_register(disk)) {
+            transport->context = NULL;
             klog("[%s] mass storage probe failed\n", ops->name);
             return false;
         }
-        storage = d;
+        d->disk = disk;
+        disk->media_pending = scanning;
         klog("[%s] USB mass storage ready\n", ops->name);
     }
     d->next = devices;
@@ -160,27 +187,46 @@ bool usb_needs_poll(void)
 
 void usb_poll(void)
 {
-    for (usb_device_t *d = devices; d; d = d->next) {
-        if (d->offline || (d == storage && disk.busy))
+    static uint64_t due;
+    bool busy = false;
+    for (usb_device_t **link = &devices; *link;) {
+        usb_device_t *d = *link;
+        if (d->disk && d->disk->busy) {
+            busy = true;
+            link = &d->next;
             continue;
+        }
         uint8_t data[64] = {0};
         if (d->ops->connected(d)) {
-            if (!d->hid)
+            if (!d->hid) {
+                link = &d->next;
                 continue;
+            }
             int n = d->ops->poll(d, data);
             if (n >= 0) {
                 if (n)
                     report(d, data, n);
+                link = &d->next;
                 continue;
             }
         }
+        *link = d->next;
         d->offline = true;
-        if (d == storage)
-            block_remove(&disk);
-        else if (d->hid == 3)
+        if (d->disk) {
+            block_remove(d->disk);
+            ((usb_msc_transport_t *)d->disk->private_data)->context = NULL;
+            d->disk = NULL;
+        } else if (d->hid == 3)
             mouse_hid_report(0, 0, 0, 0);
         else
             report(d, data, 8);
         klog("[%s] %s device removed\n", d->ops->name, d->hid ? "HID" : "storage");
+    }
+    if (!busy && !scanning && host_count && timer_ticks() >= due) {
+        scanning = true;
+        for (unsigned i = 0; i < host_count; i++)
+            hosts[i].scan(hosts[i].host);
+        scanning = false;
+        due = timer_ticks() + 250;
     }
 }

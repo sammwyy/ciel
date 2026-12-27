@@ -52,6 +52,7 @@ typedef struct {
     dma_buffer_t memory;
     usb_device_t devices[UHCI_PORT_COUNT];
     uint32_t periodic;
+    unsigned seen;
     irq_listener_t listener;
 } uhci_t;
 
@@ -96,7 +97,7 @@ static void schedule(uhci_t *h, uint32_t first)
 static bool connected(usb_device_t *d)
 {
     uhci_t *h = d->host;
-    return (inw(h->io + UHCI_PORTSC + 2 * d->port) & UHCI_PORT_CONNECT) != 0;
+    return (inw(h->io + UHCI_PORTSC + 2 * d->port) & 3) == UHCI_PORT_CONNECT;
 }
 
 static bool submit(usb_device_t *d, unsigned count)
@@ -211,9 +212,36 @@ static int poll(usb_device_t *d, uint8_t *report)
     return n;
 }
 
-static bool uhci_start(const pci_device_t *pci)
+static void scan_ports(void *context)
 {
     static const usb_ops_t ops = {"uhci", connected, control, configure, bulk, poll};
+    uhci_t *h = context;
+    for (unsigned i = 0; i < UHCI_PORT_COUNT; i++) {
+        uint16_t port = h->io + UHCI_PORTSC + 2 * i;
+        usb_device_t *d = &h->devices[i];
+        if (!(inw(port) & UHCI_PORT_CONNECT)) {
+            h->seen &= ~(1u << i);
+            continue;
+        }
+        /* Periodic HID descriptors remain linked in the controller's schedule. */
+        if (((h->seen & (1u << i)) && !(inw(port) & 2)) || (d->ops && (!d->offline || d->hid)))
+            continue;
+        h->seen |= 1u << i;
+        outw(port, UHCI_PORT_RESET | 2); /* clear connect-change before addressing */
+        timer_sleep(50);
+        outw(port, UHCI_PORT_ENABLE);
+        timer_sleep(10);
+        *d = (usb_device_t){.host = h, .ops = &ops, .port = i, .ep0 = 8,
+                            .speed = (inw(port) & 0x100) ? 2 : 1};
+        if (!usb_enumerate(d, i + 1)) {
+            d->offline = true;
+            outw(port, 0);
+        }
+    }
+}
+
+static bool uhci_start(const pci_device_t *pci)
+{
     uint32_t io = pci_bar(pci, 4);
     if (!io || io > 0xffe0 || !(pci_config_read32(pci->bus, pci->slot, pci->func, 0x20) & 1) ||
         !pci_enable_io(pci) || !pci_enable_bus_master(pci))
@@ -235,25 +263,12 @@ static bool uhci_start(const pci_device_t *pci)
     outw(io + UHCI_FRAME, 0);
     outb(io + UHCI_SOF, 64);
     outw(io + UHCI_CMD, UHCI_CMD_RUN | UHCI_CMD_CONFIG | UHCI_CMD_MAXP);
-    unsigned active = 0, hid = 0;
-    for (unsigned i = 0; i < UHCI_PORT_COUNT; i++) {
-        uint16_t port = io + UHCI_PORTSC + 2 * i;
-        if (!(inw(port) & UHCI_PORT_CONNECT))
-            continue;
-        outw(port, UHCI_PORT_RESET);
-        timer_sleep(50);
-        outw(port, UHCI_PORT_ENABLE);
-        timer_sleep(10);
-        usb_device_t *d = &h->devices[i];
-        *d = (usb_device_t){.host = h, .ops = &ops, .port = i, .ep0 = 8,
-                            .speed = (inw(port) & 0x100) ? 2 : 1};
-        if (usb_enumerate(d, i + 1)) {
-            active++;
-            if (d->hid)
-                hid |= 1u << i;
-        } else
-            outw(port, 0);
-    }
+    scan_ports(h);
+    usb_watch(h, scan_ports);
+    unsigned hid = 0;
+    for (unsigned i = 0; i < UHCI_PORT_COUNT; i++)
+        if (h->devices[i].hid && !h->devices[i].offline)
+            hid |= 1u << i;
     /* Only wake the BSP for completed interrupt IN reports. The loop
      * consumes and rearms them, including after a missed IRQ. */
     h->listener = (irq_listener_t){.ack = acknowledge, .context = h};
@@ -264,14 +279,7 @@ static bool uhci_start(const pci_device_t *pci)
         outw(io + UHCI_INTR, 1u << 2);
         klog("[uhci] HID wakeups on IRQ %u\n", pci->irq_line);
     }
-    if (!active) {
-        outw(io + UHCI_CMD, 0);
-        timer_sleep(3);
-        if (inw(io + UHCI_STATUS) & UHCI_STATUS_HALTED)
-            dma_free(&h->memory);
-        kfree(h);
-    }
-    return active != 0;
+    return true;
 }
 
 USB_HOST(uhci, 0x00, INIT_COMPANION);

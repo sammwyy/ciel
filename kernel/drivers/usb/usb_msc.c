@@ -24,6 +24,7 @@
 #define SCSI_READ_CAPACITY   0x25
 #define SCSI_READ10          0x28
 #define SCSI_WRITE10         0x2A
+#define SCSI_SYNC_CACHE      0x35
 
 typedef struct PACKED {
     uint32_t signature;
@@ -42,20 +43,11 @@ typedef struct PACKED {
     uint8_t  status;
 } msc_csw_t;
 
-typedef struct {
-    usb_msc_transport_t *transport;
-    uint32_t tag;
-    block_device_t block;
-    kmutex_t lock;
-} msc_disk_t;
-
-static msc_disk_t disk;
-
 /* Bulk transfers occasionally stall or time out on real controllers under
  * load; a single glitch used to surface as a hard failure (e.g. a decoder
  * giving up on a file mid-read). Retry the whole command a few times,
  * resetting the device between attempts, before reporting failure. */
-static bool transfer(msc_disk_t *msc, uint8_t command, uint32_t lba,
+static bool transfer(usb_msc_transport_t *msc, uint8_t command, uint32_t lba,
                      void *data, uint32_t length, bool write)
 {
     bool locked = thread_current() != NULL;
@@ -69,34 +61,31 @@ static bool transfer(msc_disk_t *msc, uint8_t command, uint32_t lba,
         cbw.tag = ++msc->tag;
         cbw.transfer_length = length;
         cbw.flags = write ? 0 : 0x80;
-        cbw.lun = msc->transport->lun;
-        cbw.command_length = 10;
+        cbw.lun = msc->lun;
+        cbw.command_length = command == SCSI_TEST_UNIT_READY ? 6 : 10;
         cbw.command[0] = command;
         cbw.command[2] = (uint8_t)(lba >> 24);
         cbw.command[3] = (uint8_t)(lba >> 16);
         cbw.command[4] = (uint8_t)(lba >> 8);
         cbw.command[5] = (uint8_t)lba;
-        cbw.command[7] = (uint8_t)(length / msc->transport->block_size >> 8);
-        cbw.command[8] = (uint8_t)(length / msc->transport->block_size);
+        cbw.command[7] = (uint8_t)(length / msc->block_size >> 8);
+        cbw.command[8] = (uint8_t)(length / msc->block_size);
 
-        bool ok = msc->transport->bulk_out(msc->transport->context, &cbw,
-                                           MSC_CBW_LENGTH);
+        bool ok = msc->bulk_out(msc->context, &cbw, MSC_CBW_LENGTH);
         if (ok && length && data) {
-            usb_msc_bulk_fn transfer_fn = write ? msc->transport->bulk_out :
-                                                  msc->transport->bulk_in;
-            ok = transfer_fn(msc->transport->context, data, length);
+            usb_msc_bulk_fn transfer_fn = write ? msc->bulk_out : msc->bulk_in;
+            ok = transfer_fn(msc->context, data, length);
         }
         if (ok) {
             msc_csw_t csw;
             memset(&csw, 0, sizeof(csw));
-            ok = msc->transport->bulk_in(msc->transport->context, &csw,
-                                         MSC_CSW_LENGTH);
+            ok = msc->bulk_in(msc->context, &csw, MSC_CSW_LENGTH);
             if (ok)
                 result = csw.signature == MSC_CSW_SIGNATURE &&
-                         csw.tag == cbw.tag && csw.status == 0;
+                         csw.tag == cbw.tag && csw.status == 0 && !csw.residue;
         }
-        if (!result && msc->transport->reset)
-            msc->transport->reset(msc->transport->context);
+        if (!result && msc->reset)
+            msc->reset(msc->context);
     }
     if (locked)
         kmutex_unlock(&msc->lock);
@@ -112,7 +101,7 @@ static uint32_t be32(const uint8_t *p)
 static bool msc_read(block_device_t *device, uint64_t lba, void *buffer,
                      uint32_t sectors)
 {
-    msc_disk_t *msc = device ? device->private_data : NULL;
+    usb_msc_transport_t *msc = device ? device->private_data : NULL;
     if (!msc || !buffer || lba + sectors > device->sector_count ||
         lba + sectors < lba || sectors > MSC_MAX_TRANSFER)
         return false;
@@ -123,7 +112,7 @@ static bool msc_read(block_device_t *device, uint64_t lba, void *buffer,
 static bool msc_write(block_device_t *device, uint64_t lba, const void *buffer,
                       uint32_t sectors)
 {
-    msc_disk_t *msc = device ? device->private_data : NULL;
+    usb_msc_transport_t *msc = device ? device->private_data : NULL;
     if (!msc || !buffer || lba + sectors > device->sector_count ||
         lba + sectors < lba || sectors > MSC_MAX_TRANSFER)
         return false;
@@ -131,25 +120,28 @@ static bool msc_write(block_device_t *device, uint64_t lba, const void *buffer,
                     sectors * device->sector_size, true);
 }
 
+static bool msc_flush(block_device_t *device)
+{
+    return transfer(device->private_data, SCSI_SYNC_CACHE, 0, NULL, 0, true);
+}
+
 bool usb_msc_init(block_device_t *device, usb_msc_transport_t *transport,
                   const char *name)
 {
     if (!device || !transport || !transport->bulk_in ||
-        !transport->bulk_out || transport->block_size != BLOCK_SECTOR_SIZE ||
+        !transport->bulk_out || (transport->block_size != 512 &&
+        transport->block_size != 2048 && transport->block_size != 4096) ||
         transport->block_count == 0)
         return false;
-    memset(&disk, 0, sizeof(disk));
-    kmutex_init(&disk.lock);
-    disk.transport = transport;
-    disk.block.sector_count = transport->block_count;
-    disk.block.sector_size = transport->block_size;
-    disk.block.read_only = false;
-    disk.block.private_data = &disk;
-    disk.block.read = msc_read;
-    disk.block.write = msc_write;
-    ksnprintf(disk.block.name, sizeof(disk.block.name), "%s",
-              name ? name : "usb0");
-    *device = disk.block;
+    kmutex_init(&transport->lock);
+    *device = (block_device_t){.sector_count = transport->block_count,
+        .sector_size = transport->block_size, .private_data = transport, .read = msc_read,
+        .read_only = transport->block_size == 2048};
+    if (!device->read_only) {
+        device->write = msc_write;
+        device->flush = msc_flush;
+    }
+    ksnprintf(device->name, sizeof(device->name), "%s", name ? name : "usb0");
     return true;
 }
 
@@ -160,20 +152,17 @@ bool usb_msc_probe(block_device_t *device, usb_msc_transport_t *transport,
         !transport->bulk_out || transport->block_size == 0)
         return false;
 
-    msc_disk_t probe;
-    memset(&probe, 0, sizeof(probe));
-    kmutex_init(&probe.lock);
-    probe.transport = transport;
-    if (!transfer(&probe, SCSI_TEST_UNIT_READY, 0, NULL, 0, false))
+    kmutex_init(&transport->lock);
+    if (!transfer(transport, SCSI_TEST_UNIT_READY, 0, NULL, 0, false))
         return false;
 
     uint8_t capacity[8];
-    if (!transfer(&probe, SCSI_READ_CAPACITY, 0, capacity, sizeof(capacity),
+    if (!transfer(transport, SCSI_READ_CAPACITY, 0, capacity, sizeof(capacity),
                   false))
         return false;
     uint32_t last_lba = be32(capacity);
     uint32_t block_size = be32(capacity + 4);
-    if (block_size != BLOCK_SECTOR_SIZE || last_lba == UINT32_MAX)
+    if (last_lba == UINT32_MAX)
         return false;
     transport->block_size = block_size;
     transport->block_count = last_lba + 1;
