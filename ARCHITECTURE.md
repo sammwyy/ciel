@@ -19,7 +19,7 @@ code.
 The desktop compositor still runs in ring 0. The console and Terminal
 each launch `/system/bin/shell.elf` in ring 3. Other programs run through
 a command, an explicit ELF path or the desktop menu.
-The boot processor can run up to eight user processes. PIT preemption keeps the
+The boot processor can run up to eight user processes. Timer preemption keeps the
 console responsive when a user program loops. They have console I/O and filesystem access
 through private integer descriptors over RAM and mounted filesystems.
 User programs can create child processes with `spawn` and wait for their
@@ -35,7 +35,7 @@ exit without blocking the boot processor.
 | Processes           | Eight slots, distinct address spaces and kernel stacks; BSP-only scheduling |
 | Threads             | Kernel threads, `THREAD_MAX` = 32, 16 KiB stacks             |
 | SMP                 | APs brought up via ACPI MADT + LAPIC INIT/SIPI               |
-| Interrupts          | 8259 PIC, PIT timer                                          |
+| Interrupts          | 8259 PIC, PIT or calibrated BSP LAPIC timer                   |
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
 | Filesystem          | RAM namespace, ISO9660 or EXT2 system, FAT16/FAT32, optional EXT2 profile |
 | Network             | Polling Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel |
@@ -114,13 +114,15 @@ retain parentage for wait but are not terminal jobs.
 
 The boot CPU checks CPUID, x87 and PSE before paging. Without a local
 APIC the scheduler uses CPU 0 and the PIC; it does not access LAPIC MMIO.
-CPUs with both FXSR and SSE use FXSAVE/FXRSTOR (512 bytes). Older CPUs use
+AVX2 CPUs with a compatible XSAVE layout use 832-byte, 64-byte aligned
+images with XCR0 limited to x87, SSE and YMM. Otherwise CPUs with both
+FXSR and SSE use FXSAVE/FXRSTOR (512 bytes). Older CPUs use
 the 108-byte FNSAVE/FRSTOR format with a full x87 tag word. All scheduled
 cores must agree on the context format. SSE2 is not a prerequisite.
 The first user FP instruction per dispatch traps to switch that state.
 Kernel C uses general registers only. Wide XRGB rows can use two x86
 assembly routines when SSE2 and OSFXSR are available and CR0.TS is clear.
-They save and restore the only vector register they touch (XMM0). The
+They save and restore the only vector register they touch (XMM0 or YMM0). The
 original kernel state is restored on every return to the BSP loop, including
 faults and waits. CPUID leaf 7 EBX bit 9 selects enhanced REP strings
 for bulk copies and byte fills; neither path changes the i586 build baseline.
@@ -176,7 +178,7 @@ still use `driver_register` and `driver_unregister` at runtime.
 
 ### 1.4 Scheduling
 
-Kernel threads have private stacks and are preemptible from the PIT. On the
+Kernel threads have private stacks and are preemptible by the BSP timer. On the
 boot processor, `kernel/sched/loop.c` owns the idle loop and pumps bounded
 audio, bus, async, thread, process, filesystem and timer work before calling
 an optional UI tick. `tty_step()` and `desktop_step()` handle only their
@@ -184,25 +186,28 @@ respective input and display state; the same loop advances workers when no
 UI callback is installed. The boot flow changes from text to graphics by
 returning from the text loop and starting the desktop loop.
 
-- The PIT runs at 1 kHz during active execution. At idle the BSP can
-  program a single mode-0 interval up to 16 ms (4 ms with polled USB HID),
+- The calibrated ARAT LAPIC or fallback PIT runs at 1 kHz when active.
+  At idle the BSP programs one interval up to 50 ms (4 ms with polled USB HID),
   shortened for thread, wait set, kernel timer and desktop deadlines.
   An IRQ can wake the BSP sooner: latch the remaining count before
   restoring periodic preemption. Active playback, queued reads, runnable
   work and captured pointer motion retain the short tick. Idle time is
   elapsed guest milliseconds, not the number of timer interrupts.
 - The loop calls `process_schedule()` for one READY ring-3 job at a time
-  for at most 5 ms. PIT interrupts save the user register frame and resume
+  for at most 5 ms. Timer interrupts save the user register frame and resume
   the kernel loop; a syscall that reaches the deadline also yields before
   returning to ring 3. Each job retains its address space and kernel stack
   across slices. Jobs cannot run on application processors.
 - Application processors run `thread_run(4)` cooperatively, then register
   as idle under the pool lock and sleep with `sti; hlt`. Spawning or
   waking an unpinned worker sends one targeted IPI. The BSP still polls
-  sleeping-thread deadlines on the PIT; APs have no periodic local timer.
+  sleeping-thread deadlines; APs have no periodic local timer.
+  `parallel_for` lends idle AP stacks to a synchronous batch of disjoint
+  tile rows or wallpaper stripes. The BSP also claims work, cancels late
+  invitations under the pool lock and joins all active readers before return.
 - The BSP can preempt ring-3 jobs while an AP runs kernel workers; APs do not
   enter ring 3 until they have their own TSS and privilege-transition stack.
-- PIT preemption can transfer control to another worker before `thread_run()`
+- Timer preemption can transfer control to another worker before `thread_run()`
   resumes; its pending state is committed for the worker that actually
   returned to the scheduler.
 - `thread_spawn_pinned()` restricts a thread to the boot processor because the

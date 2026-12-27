@@ -280,7 +280,8 @@ driver fallbacks and the environments tested.
 
 - [ ] IOAPIC support; the kernel routes device IRQs through the 8259 PIC
       while running multiple CPUs.
-- [ ] Per-CPU LAPIC timer for scheduling ticks instead of the PIT.
+- [x] BSP LAPIC calibration, idle one-shots, UHCI completion IRQs and XSAVE/AVX2.
+- [ ] AP scheduling timers and EHCI/xHCI completion IRQs.
 - [ ] HPET or TSC-based monotonic clock.
 
 ### PC platform boundaries
@@ -380,6 +381,8 @@ types) so a 64-bit port stays possible.
 - [x] Graphics: DISPI, EDID and BIOS VBE in XRGB8888 and RGB565.
 - [x] Live mode selection in Settings with DISPI and VMware SVGA II.
 - [x] VirtIO VGA 2D scanout, hardware cursor and optional VirGL texture copies.
+- [x] Parallel tile decode/scale, wallpaper stripes, VirGL resize blits and small fenced 2D uploads.
+- [ ] Parallel tile compression, larger overlapping transfers, resident window textures and shader blending.
 - [x] VirtualBox VBVA damage notifications and primary QXL VGA mode changes.
 - [x] Storage: AHCI SATA disks and ATAPI optical boot, with legacy ATA PIO.
 - [x] USB: boot HID and BOT on UHCI, high-speed EHCI and xHCI root ports.

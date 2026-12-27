@@ -95,10 +95,15 @@ cursor move is outstanding. The two split queues cost a
 single 4 KiB page; the optional 64x64 cursor uses another 16 KiB. A failed
 resource or queue setup falls back to the linear framebuffer. RGB565 uses
 that framebuffer directly. Mode changes reset DMA before releasing pages.
+On 2D devices with INTx and at least 6 MiB free, a 256 KiB staging region
+allows small updates to outlive the frame. Ciel checks the returned fence
+before flushing or reusing that region. Larger frames retain direct DMA.
 
 `make run VGA=virgl` requires QEMU `virtio-vga-gl`, GTK with GL support and
 a working host OpenGL renderer. A VirGL context copies clean window content
-through a temporary host texture to handle overlapping moves. Ciel still
+through a temporary host texture to handle overlapping moves. A clean
+topmost resize with a hardware cursor can retain the original content there
+and issue scaled blits until a new client frame arrives. Ciel still
 draws widgets in software; this is not a user-space OpenGL implementation.
 If the host uses a software renderer such as llvmpipe, the default 2D mode
 can be faster. If QEMU cannot initialize GL, use `make run VGA=virtio`.

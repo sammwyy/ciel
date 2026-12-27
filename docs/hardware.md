@@ -39,16 +39,18 @@ the active accelerator.
 | x87 | Floating point on the oldest supported CPUs | Required; `FNSAVE` / `FRSTOR` on the baseline path |
 | FXSR + SSE | Preserve x87 and SSE application state with `FXSAVE` / `FXRSTOR` | Without both, use the x87 format |
 | SSE2 | Copy and fill 32-bit pixel rows at least 64 pixels wide | Scalar for short rows or when SIMD state is unavailable |
+| XSAVE + AVX2 | Check AVX, AVX2 and the CPUID.0D YMM layout, enable XCR0=7 and use 256-bit rows | FXSAVE or x87 on older processors; no AVX-512 state |
 | ERMS | Enhanced `REP MOVSB` / `STOSB` for kernel copies and fills of at least 128 bytes | Ordinary byte and word operations |
 | TSC | Measure loader, linker, page-in and optical read costs | Cycle timings report zero without TSC; the PIT still keeps time |
 | MSR + PAT | Enable write combining on eligible firmware framebuffer pages | Also needs SSE, SSE2 and memory for page tables; otherwise keep default caching |
 | Local APIC | Start secondary CPUs and wake idle workers with targeted interrupts | Single CPU and 8259 PIC without a local APIC |
 | ACPI MADT | Enumerate processors and locate the local APIC | Boot CPU only without a usable table |
-| PIT + `HLT` | Sleep until an interrupt or the next deadline | 1 kHz when active; idle intervals up to 16 ms, or 4 ms with polled USB input |
+| PIT / LAPIC + `HLT` | Calibrate an always-running local timer against IRQ0; use one-shots up to 50 ms when idle | PIT if ARAT or calibration fails. Active preemption at 1 kHz; polled HID caps sleep at 4 ms |
+| PCI INTx | UHCI input completions and staged VirtIO uploads wake the BSP | Polling for EHCI/xHCI, missing IRQ routing or direct DMA |
 
-Additional CPUs can run unpinned kernel workers. User processes, the
-filesystem and desktop still run on the boot CPU. Ciel does not use AVX
-or AVX2, even if the host supports them.
+Up to three idle CPUs can help decode and scale independent tile rows and
+render wallpaper stripes. The BSP retains filesystem, application and desktop
+ownership. The test ISO reports `preview TSC ticks/frame` for a clipped scale.
 
 Implementation: [CPU detection](../kernel/arch/x86/cpu.c),
 [pixel routines](../kernel/arch/x86/pixels.S),
@@ -75,8 +77,8 @@ These settings apply to [the launcher](../tools/run.sh), not a direct
 | Adapter or launcher option | Implemented path | Tested scope and limits |
 |---|---|---|
 | BIOS VBE / `VGA=std` | Firmware framebuffer or Bochs DISPI, CPU uploads and software cursor | QEMU, including XRGB8888 and RGB565 |
-| `VGA=virtio` | VirtIO VGA 2D, batched DMA transfers, asynchronous flush and hardware cursor | QEMU; 32-bit scanout with linear framebuffer fallback. Not standalone `virtio-gpu-pci`. |
-| `VGA=virgl` | VirGL texture copies for clean window moves | QEMU GTK with OpenGL; tested with software rendering. Not an application OpenGL API. |
+| `VGA=virtio` | Batched direct DMA, optional fenced staging, asynchronous flush and hardware cursor | QEMU; 32-bit scanout with linear framebuffer fallback. Not standalone `virtio-gpu-pci`. |
+| `VGA=virgl` | Texture copies for clean moves and a retained texture during eligible resizes | QEMU GTK with OpenGL. Software mirror, not a shader compositor or an application OpenGL API. |
 | `VGA=vmware` | SVGA II FIFO copies, fills and hardware cursor when advertised | QEMU emulation; not a VMware Workstation validation |
 | VBoxVGA / VBoxSVGA | DISPI plus VBVA dirty rectangles when HGSMI accepts the ring | VirtualBox 7.2.8; CPU still writes pixels. Falls back to DISPI. |
 | VMSVGA | SVGA II framebuffer write tracking | VirtualBox 7.2.8; not the QEMU FIFO path |
@@ -99,7 +101,7 @@ explains the difference between guest presentations and visible updates.
 | Pentium without APIC, Pentium III, low RAM and mode switching | `make check` |
 | Idle timer interrupts and wakeup, PS/2 vs USB | `python3 tests/qemu/idle_test.py` (TCG) or add `--accel kvm` |
 | Visible drag cadence and actual accelerator | `MEM=8 CPUS=2 python3 tests/qemu/drag_display.py` |
-| VirGL texture copies | `VGA=virgl python3 tests/qemu/drag_display.py` |
+| VirGL moves, scaled Settings pixels and upload volume | `MEM=16 VGA=virgl python3 tests/qemu/drag_display.py` |
 | VBoxVGA, VBoxSVGA and VMSVGA | `python3 tests/vbox_display.py` on a [VirtualBox host](live.md#virtualbox) |
 
 When changing a capability, update its detection conditions, fallback and

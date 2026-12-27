@@ -39,7 +39,7 @@ make run-serial MEM=4
 ```
 
 `make run` prefers KVM and VirtIO VGA for local windows, with TCG and
-standard VGA as alternatives. Ciel detects SSE2 for graphics and ERMS for
+standard VGA as alternatives. Ciel detects AVX2 or SSE2 for graphics and ERMS for
 bulk memory operations at boot. Neither extension nor a 3D GPU is required.
 See the [hardware and acceleration matrix](docs/hardware.md) for CPU
 requirements, driver support and how to check which paths are active.
