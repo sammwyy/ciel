@@ -122,6 +122,11 @@ void sys_gui_surface_update(regs_t *frame)
         process_current_pid(), frame->ebx, frame->ecx);
 }
 
+void sys_preview(regs_t *frame)
+{
+    frame->eax = process_preview(frame->ebx, frame->ecx, frame->edx, frame->esi);
+}
+
 void sys_icon(regs_t *frame)
 {
     char name[CIEL_ICON_KEY_MAX];

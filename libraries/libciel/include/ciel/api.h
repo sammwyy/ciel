@@ -129,6 +129,9 @@ int ciel_gui_surface_update(int handle, unsigned commit);
 int ciel_gui_theme(ciel_gui_theme_t *theme);
 /* Copy a system icon, rendered at size x size, as ARGB words. */
 int ciel_icon(const char *name, unsigned size, uint32_t *pixels);
+/* Advisory same-user thumbnails. Never use these pixels to verify file contents. */
+int ciel_preview_get(int fd, uint32_t *pixels, unsigned capacity, unsigned *width, unsigned *height);
+int ciel_preview_put(int fd, const uint32_t *pixels, unsigned width, unsigned height);
 int ciel_proclist(unsigned index, ciel_process_info_t *info);
 int ciel_process_memory(unsigned pid, ciel_memory_info_t *info);
 int ciel_task_info(unsigned pid, ciel_task_info_t *info);

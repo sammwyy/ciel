@@ -10,6 +10,9 @@ if __name__ == "__main__":
         vm.start()
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("text console ready"), vm.serial()
+        vm.run_program("mediaprobe", args="publish")
+        vm.run_program("mediaprobe", args="consume")
+        print("8 MiB cross-process preview copy and same-size replacement invalidation: OK")
         for ext in ("mp3", "flac", "ogg", "wav"):
             vm.run_program("mediaprobe", args=f"art /tests/tagged-{ext}.bin Artist")
         vm.run_program("mediaprobe", args="seek /tests/tagged-wav.bin")

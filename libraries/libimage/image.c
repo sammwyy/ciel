@@ -1,6 +1,29 @@
 #include <ciel/api.h>
 #include <ciel/media.h>
 
+static int read_image(void *context, void *dst, unsigned length)
+{
+    return ciel_read(*(int *)context, dst, length);
+}
+
+int ciel_image_preview(int fd, uint32_t *pixels, unsigned capacity, unsigned *width, unsigned *height)
+{
+    if (!pixels || !capacity || !width || !height)
+        return CIEL_ERR_INVALID;
+    if (!ciel_preview_get(fd, pixels, capacity, width, height))
+        return 0;
+    if (ciel_seek(fd, 0))
+        return CIEL_ERR_IO;
+    int result = ciel_image_thumbnail(read_image, &fd, pixels, capacity, width, height);
+    /* A JPEG outside the reduced decoder's profile may still fit the
+     * normal decoder (e.g. a small progressive JPEG). */
+    if (result && !ciel_seek(fd, 0))
+        result = ciel_image_decode(read_image, &fd, pixels, capacity, width, height);
+    if (!result)
+        ciel_preview_put(fd, pixels, *width, *height);
+    return result;
+}
+
 int ciel_image_decode(media_read_fn read, void *ctx, uint32_t *pixels,
                       unsigned capacity, unsigned *width, unsigned *height)
 {

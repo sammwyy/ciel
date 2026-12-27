@@ -209,6 +209,7 @@ void process_end_session(void)
         KASSERT(proc_table[i].state == PROCESS_UNUSED || proc_table[i].state == PROCESS_EXITED);
     memset(proc_table, 0, sizeof(proc_table));
     dynlink_reclaim();
+    preview_reclaim();
     clipboard_clear();
 }
 

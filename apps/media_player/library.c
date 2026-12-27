@@ -333,22 +333,20 @@ void remove_track(void)
     rebuild();
 }
 
-static int read_image(void *context, void *dst, unsigned length)
-{
-    return ciel_read(*(int *)context, dst, length);
-}
-
 static int decode_cover(void *ctx, media_read_fn read, void *source)
 {
-    (void)ctx;
     unsigned base = slots * sizeof(track_t);
     unsigned max = CIEL_GUI_IMAGE_WIDTH * CIEL_GUI_IMAGE_HEIGHT;
     if (max > (CIEL_ARENA_MAX - base) / 4)
         max = (CIEL_ARENA_MAX - base) / 4;
     track_t *arena = ciel_resize_arena(base + max * 4);
     uint32_t *pixels = arena ? (uint32_t *)(arena + slots) : NULL;
-    if (!pixels || ciel_image_thumbnail(read, source, pixels, max,
-                                        &player.image_w, &player.image_h)) {
+    int result = -1;
+    if (pixels && read)
+        result = ciel_image_thumbnail(read, source, pixels, max, &player.image_w, &player.image_h);
+    else if (pixels)
+        result = ciel_image_preview(*(int *)ctx, pixels, max, &player.image_w, &player.image_h);
+    if (result) {
         player.cover = NULL;
         ciel_resize_arena(base);
         return -1;
@@ -376,7 +374,7 @@ void load_cover(int folder, int track)
         int fd = ciel_open(path);
         if (fd < 0)
             continue;
-        decode_cover(NULL, read_image, &fd);
+        decode_cover(&fd, NULL, NULL);
         ciel_close(fd);
         if (player.cover)
             break;

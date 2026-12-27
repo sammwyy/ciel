@@ -134,10 +134,11 @@ in ring 0 and its migration requires runtime changes.
       `mmap`/`brk`, file descriptor and TTY/pipe semantics, clocks,
       signals, per-thread TLS, `clone`/`futex` equivalents, and errno.
       Test an actual glibc-built program before claiming compatibility.
+- [x] Demand-page immutable ISO executable text, including dynamic SDK programs,
+      and evict cold idle libraries first when exceeding the cache budget.
 - [ ] Measure a real glibc image against the 4–16 MiB boot targets.
-      Replace the pinned code cache with file-backed paging and reclaim,
-      and allocate more than twelve libraries where memory allows. The
-      current loader still holds the initrd and cached code in RAM.
+      Page in active shared library code on demand; currently only idle
+      images can be evicted from the 32-slot library cache.
 - [x] Bridge a Terminal's child stdin/stdout through bounded queues and
       process-scoped events. Block full writers, wake them when drained,
       report child exit, and allow a parent to kill its own child with Ctrl+C.
@@ -648,7 +649,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Add literal replacements, CRLF navigation and line jumps.
 - [x] Share split panes, grid hit testing and themed row selections in libui.
 - [ ] Add editor tabs, wrapping, recovery and syntax highlighting.
-- [ ] Share a bounded thumbnail cache across applications with revision and user isolation.
+- [x] Share a bounded thumbnail cache across applications with revision and user isolation.
 - [ ] Expose notifications and support multiple windows per process.
       Resolve handles by PID and window, route events, waits, surfaces
       and timers per handle, and let dialogs close independently while

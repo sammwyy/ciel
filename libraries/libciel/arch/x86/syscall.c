@@ -303,6 +303,25 @@ int ciel_icon(const char *name, unsigned size, uint32_t *pixels)
     return invoke(CIEL_SYS_ICON, (unsigned)name, size, (unsigned)pixels);
 }
 
+int ciel_preview_get(int fd, uint32_t *pixels, unsigned capacity, unsigned *width, unsigned *height)
+{
+    if (!width || !height)
+        return CIEL_ERR_INVALID;
+    int result = invoke4(CIEL_SYS_PREVIEW, fd, (unsigned)pixels, capacity, 0);
+    if (result < 0)
+        return result;
+    *width = result & 65535;
+    *height = (unsigned)result >> 16;
+    return 0;
+}
+
+int ciel_preview_put(int fd, const uint32_t *pixels, unsigned width, unsigned height)
+{
+    if (!width || width > CIEL_GUI_IMAGE_WIDTH || !height || height > CIEL_GUI_IMAGE_HEIGHT)
+        return CIEL_ERR_INVALID;
+    return invoke4(CIEL_SYS_PREVIEW, fd, (unsigned)pixels, width * height, width | height << 16);
+}
+
 int ciel_proclist(unsigned index, ciel_process_info_t *info)
 {
     return invoke(CIEL_SYS_PROCLIST, index, (unsigned)info, 0);

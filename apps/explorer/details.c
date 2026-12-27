@@ -56,11 +56,6 @@ void file_size(char out[24], uint64_t bytes)
     ciel_strlcpy(out + n, units[unit], 24 - n);
 }
 
-static int read_image(void *context, void *dst, unsigned length)
-{
-    return ciel_read(*(int *)context, dst, length);
-}
-
 /* Selection must not start a PCM stream or load a decoder. Read at most
  * one short header plus the start of the first frame after an ID3 tag. */
 void audio_summary(browser_t *b, const char *path)
@@ -114,12 +109,12 @@ void thumbnail(browser_t *b, const char *path, unsigned cache_bytes)
         return;
     int lib = ciel_dlopen("libimage.so.1");
     if (lib > 0) {
-        __typeof__(&ciel_image_decode) decode = ciel_dlsym(lib, "ciel_image_decode");
+        __typeof__(&ciel_image_preview) decode = ciel_dlsym(lib, "ciel_image_preview");
         unsigned limit = CIEL_GUI_IMAGE_WIDTH * CIEL_GUI_IMAGE_HEIGHT;
         uint8_t *arena = decode ? ciel_resize_arena(cache_bytes + limit * 4) : NULL;
         if (arena) {
             uint32_t *pixels = (uint32_t *)(arena + cache_bytes);
-            if (!decode(read_image, &fd, pixels, limit, &b->image_w, &b->image_h))
+            if (!decode(fd, pixels, limit, &b->image_w, &b->image_h))
                 b->pixels = pixels;
             unsigned used = b->pixels ? b->image_w * b->image_h * 4 : 0;
             ciel_resize_arena(cache_bytes + used);

@@ -48,6 +48,8 @@ int ciel_formats(unsigned family, unsigned caps, ciel_format_t *out, unsigned ca
 int ciel_image_decode(media_read_fn, void *, uint32_t *, unsigned, unsigned *, unsigned *);
 /* Decode baseline JPEG at reduced resolution; other formats use normal limits. */
 int ciel_image_thumbnail(media_read_fn, void *, uint32_t *, unsigned, unsigned *, unsigned *);
+/* Uses the advisory preview cache. Supply a separate seekable descriptor. */
+int ciel_image_preview(int fd, uint32_t *, unsigned, unsigned *, unsigned *);
 typedef struct {
     char title[64], artist[40], album[40], genre[24], date[12], track[12];
     unsigned seconds;

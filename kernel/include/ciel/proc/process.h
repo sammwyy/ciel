@@ -96,6 +96,8 @@ int process_replace(const char *path, int expected, const void *data, unsigned s
 int process_file_current(const char *path, int expected);
 int process_file_sync(int fd);
 int process_file_size(int fd, uint64_t *size);
+int process_preview(int fd, uintptr_t pixels, unsigned capacity, unsigned dimensions);
+void preview_reclaim(void);
 int process_file_open(const char *path, uint32_t flags);
 int64_t process_file_seek(int fd, uint64_t offset);
 int process_file_close(int fd);

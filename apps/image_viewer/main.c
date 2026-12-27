@@ -42,6 +42,8 @@ static void load_image(const char *name)
     int result = ciel_image_decode(read_file, &fd, pixels,
                                   CIEL_GUI_IMAGE_WIDTH * CIEL_GUI_IMAGE_HEIGHT,
                                   &width, &height);
+    if (!result)
+        ciel_preview_put(fd, pixels, width, height);
     ciel_close(fd);
     if (result < 0) {
         if (bytes)

@@ -149,8 +149,34 @@ static int playlists(void)
     return 0;
 }
 
+static int previews(int publish)
+{
+    const char *path = "/tmp/preview.bin";
+    if (publish && ciel_replace_file(path, -1, "a", 1))
+        return 81;
+    int fd = ciel_open(path);
+    unsigned w, h;
+    if (fd < 0)
+        return 82;
+    const uint32_t source[] = {0xff112233, 0xff445566};
+    if (publish)
+        return ciel_preview_put(fd, source, 2, 1) ? 83 : 0;
+    if (!ciel_preview_get(fd, pixels, 1, &w, &h) || pixels[0] ||
+        ciel_preview_get(fd, pixels, 2, &w, &h) || w != 2 || h != 1 ||
+        memcmp(pixels, source, sizeof(source)))
+        return 84;
+    if (ciel_replace_file(path, fd, "b", 1) ||
+        ciel_preview_get(fd, pixels, 2, &w, &h) != CIEL_ERR_NOT_FOUND)
+        return 85;
+    return ciel_close(fd);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "publish"))
+        return previews(1);
+    if (argc == 2 && !strcmp(argv[1], "consume"))
+        return previews(0);
     if (argc == 2 && !strcmp(argv[1], "playlists"))
         return playlists();
     if (argc == 4 && !strcmp(argv[1], "art"))

@@ -1002,6 +1002,20 @@ by 1, 2, 4 or 8 into at most 192 x 192 pixels, with a 6 KiB work buffer
 and a 2 MiB input budget. PNG, WebP and BMP use the regular image limits
 and installed providers. See `apps/media_player/library.c` for the callback.
 
+For a preview of a file, `ciel_image_preview(fd, pixels, capacity, &w, &h)`
+checks a shared cache before decoding. Use a separate readable descriptor;
+the offset after a miss is unspecified. `ciel_preview_get` and
+`ciel_preview_put` copy ARGB pixels and check the descriptor's original
+revision and user ID. These are untrusted hints from applications under
+the same account. Image Viewer publishes pixels but always decodes the
+original file itself. Explorer and Music Player can reuse folder artwork.
+
+The kernel retains at most four previews (128 KiB combined on compact
+systems, otherwise 256 KiB), drops them below 768 KiB free or on logout,
+and never pins a file or mount. Mounted files also require the same VFS
+generation because on-disk revisions may be reused after node eviction.
+Cache admission failure does not turn a successful decode into an error.
+
 ### Provider declarations
 
 `libraries/media/providers.txt` lists family, format, MIME, SONAME,

@@ -94,6 +94,7 @@ SYSCALL(GUI_SURFACE_CONFIG, sys_gui_surface_config)
 SYSCALL(GUI_SURFACE_TILE, sys_gui_surface_tile)
 SYSCALL(GUI_SURFACE_UPDATE, sys_gui_surface_update)
 SYSCALL(ICON, sys_icon)
+SYSCALL(PREVIEW, sys_preview)
 SYSCALL(GUI_THEME, sys_gui_theme)
 SYSCALL(GUI_TIMER, sys_gui_timer)
 
