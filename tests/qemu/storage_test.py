@@ -118,7 +118,9 @@ def check_root(work, build):
         vm.start([disk])
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("text console ready"), vm.serial()
-        assert "(ext2) read-only" in vm.serial(), vm.serial()
+        root = f"[root] root=UUID={uuid.UUID(identity).hex} via "
+        assert any(line.startswith(root) and line.endswith("(ext2, read-only)")
+                   for line in vm.serial().splitlines()), vm.serial()
         assert "selected-ext2-root" in vm.run_program("cat", args="/system/proof")
     finally:
         vm.stop()
