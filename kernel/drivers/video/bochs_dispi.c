@@ -122,6 +122,7 @@ static void bochs_dispi_disable(void)
 static void register_dispi(void)
 {
     driver = (display_driver_t){
+        .name = "DISPI",
         .probe = bochs_dispi_probe, .supports = supports, .set_mode = bochs_dispi_set_mode,
         .disable = bochs_dispi_disable
     };

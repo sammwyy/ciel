@@ -9,6 +9,7 @@
 #include <ciel/boot_info.h>
 #include <ciel/kernel.h>
 #include <ciel/types.h>
+#include <uapi/ciel/desktop.h>
 #include <uapi/ciel/settings.h>
 
 typedef uint32_t color_t;
@@ -51,12 +52,14 @@ typedef bool (*display_cursor_fn)(int x, int y, cursor_pixel_fn pixel, unsigned 
  * Stop must release the device's reference before the back buffer changes. */
 typedef struct {
     bool (*present)(const fb_info_t *fb, const rect_t *areas, size_t count);
+    bool (*poll)(void);
     bool (*copy)(rect_t dst, rect_t src);
     display_cursor_fn cursor;
     void (*stop)(void);
 } display_scanout_t;
 
 typedef struct {
+    const char *name;
     bool (*probe)(uintptr_t *address);
     bool (*supports)(uint16_t width, uint16_t height, uint16_t bpp);
     bool (*set_mode)(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pitch);
@@ -69,6 +72,8 @@ typedef struct {
     display_cursor_fn cursor;
 } display_driver_t;
 void gfx_register_display(const display_driver_t *driver);
+extern ciel_scanout_stats_t scanout_stats;
+void gfx_scanout_stats(ciel_scanout_stats_t *out);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
 bool             gfx_init(int width, int height, const boot_framebuffer_t *display);
 bool             gfx_modes(ciel_display_modes_t *list);
@@ -80,6 +85,7 @@ int              gfx_height(void);
 
 /* Presentation */
 uint32_t gfx_present(void);
+void gfx_poll(void);
 void gfx_stop_scanout(void);
 bool gfx_cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h);
 void gfx_enable_wc(void);

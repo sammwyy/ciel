@@ -255,8 +255,9 @@ static void graphics(ciel_canvas_t *c, int w, int h)
     }
     const ciel_frame_stats_t *s = &tm.graphics;
     int room = h - FOOTER - y;
-    int step = room < 150 ? 17 : 21;
-    int chart = room - 6 * step;
+    bool detail = room >= 170 && tm.scanout.renderer[0];
+    int step = detail && room < 210 ? room / 10 : room < 150 ? 17 : 21;
+    int chart = room - (detail ? 10 : 6) * step;
     metric(c, x, y, width, "Desktop presentations", tm.fps[tm.samples - 1], " fps");
     y += step;
     if (chart > 30) {
@@ -274,6 +275,18 @@ static void graphics(ciel_canvas_t *c, int w, int h)
     metric(c, right_x, y + 3 * step, col, "Over 16 ms", s->slow_frames, "");
     metric(c, x, y + 4 * step, col, "Cancelled", s->cancelled, "");
     metric(c, right_x, y + 4 * step, col, "Moves merged", s->merged_moves, "");
+    if (detail) {
+        const ciel_scanout_stats_t *d = &tm.scanout;
+        metric(c, x, y + 5 * step, col, "DMA", d->dma_pixels / 256, " KiB");
+        metric(c, right_x, y + 5 * step, col, "GPU copies", d->copies, "");
+        metric(c, x, y + 6 * step, col, "Queue kicks", d->kicks, "");
+        metric(c, right_x, y + 6 * step, col, "Timer IRQs", d->timer_irqs, "");
+        metric(c, x, y + 7 * step, col, "Commands", d->commands, "");
+        metric(c, right_x, y + 7 * step, col, "GPU fills", d->fills, "");
+        ciel_canvas_text(c, x, y + 8 * step, col, d->renderer, c->theme->foreground);
+        right(c, right_x, y + 8 * step, col, d->hardware_cursor ? "Hardware cursor" :
+              "Software cursor", c->theme->foreground);
+    }
 }
 
 static void charts(ciel_canvas_t *c, int w, int h)
@@ -324,7 +337,9 @@ static void footer(ciel_canvas_t *c, int w, int h)
         append(ram, sizeof(ram), " MiB");
     }
     int ram_width = (int)strlen(ram) * 8;
-    int gw = ((processes ? left : w) - 106 - ram_width) / 2;
+    bool show_pat = tm.tab == GRAPHICS && w >= 490;
+    int available = processes ? left : show_pat ? w - 116 : w;
+    int gw = (available - 106 - ram_width) / 2;
     if (gw > 110)
         gw = 110;
     if (gw < 24)
@@ -339,7 +354,7 @@ static void footer(ciel_canvas_t *c, int w, int h)
         ciel_canvas_button(c, w - BUTTON - 10, y + 4, BUTTON, 28, can_end ? "End Process" : "", false);
         if (!can_end)
             ciel_canvas_text(c, w - BUTTON - 1, y + 10, 90, "End Process", t->border);
-    } else if (tm.tab == GRAPHICS && w >= 490)
+    } else if (show_pat)
         right(c, w - 154, y + 10, 138, tm.graphics.write_combining ? "PAT: WC" : "PAT: default", t->muted);
     else if (w - 2 * gw - ram_width >= 254)
         right(c, w - 154, y + 10, 138, "Last 60 samples", t->muted);

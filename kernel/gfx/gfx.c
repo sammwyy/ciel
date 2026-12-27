@@ -23,6 +23,15 @@ static const boot_info_t *firmware;
 static size_t back_pages;
 static const display_driver_t *adapter;
 static const display_scanout_t *scanout;
+ciel_scanout_stats_t scanout_stats;
+
+void gfx_scanout_stats(ciel_scanout_stats_t *out)
+{
+    *out = scanout_stats;
+    const char *name = scanout ? (scanout->copy ? "VirGL" : "VirtIO 2D") :
+                       adapter ? adapter->name : "VBE";
+    strlcpy(out->renderer, name, sizeof(out->renderer));
+}
 static rect_t    clip_stack[CLIP_STACK_DEPTH];
 static int       clip_depth;
 static rect_t    clip;
@@ -274,7 +283,7 @@ static void copy_row(volatile uint32_t *dst, const uint32_t *src, int width)
         dst[x] = src[x];
 }
 
-/* Move only clean pixels. Mirror the device copy in ordinary RAM so later
+    /* Move only clean pixels. Mirror the device copy in ordinary RAM so later
  * partial repaints and cursor restoration still see the canonical frame. */
 bool gfx_move_rect(rect_t src, int x, int y)
 {
@@ -284,6 +293,7 @@ bool gfx_move_rect(rect_t src, int x, int y)
         MAX(src.x, x) > fb.width - src.w || MAX(src.y, y) > fb.height - src.h ||
         !(scanout ? scanout->copy(dst, src) : adapter->accel(dst, &src, 0)))
         return false;
+    scanout_stats.copies++;
     for (int i = 0; i < src.h; i++) {
         int row = y > src.y ? src.h - 1 - i : i;
         uint32_t *from = fb.back + (src.y + row) * fb.width + src.x;
@@ -402,7 +412,24 @@ bool gfx_cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
     if (!adapter)
         return false;
     display_cursor_fn cursor = scanout ? scanout->cursor : adapter->cursor;
-    return cursor && cursor(x, y, pixel, w, h);
+    scanout_stats.hardware_cursor = cursor && cursor(x, y, pixel, w, h);
+    return scanout_stats.hardware_cursor;
+}
+
+static void fallback(void)
+{
+    gfx_stop_scanout();
+    scanout_stats.fallbacks++;
+    klog("[gfx ] scanout failed, restoring linear framebuffer\n");
+    gfx_mark_all_dirty();
+}
+
+void gfx_poll(void)
+{
+    if (scanout && scanout->poll && !scanout->poll()) {
+        fallback();
+        gfx_present();
+    }
 }
 
 uint32_t gfx_present(void)
@@ -416,15 +443,15 @@ uint32_t gfx_present(void)
             dirty_count = 0;
             return 0; /* No CPU upload to the linear framebuffer. */
         }
-        gfx_stop_scanout();
-        klog("[gfx ] scanout failed, restoring linear framebuffer\n");
-        gfx_mark_all_dirty();
+        fallback();
     }
     uint32_t pixels = 0;
     rect_t skip = {0};
     if (solid.w && gfx_can_accel() &&
-        adapter->accel(solid, NULL, fb.back[solid.y * fb.width + solid.x]))
+        adapter->accel(solid, NULL, fb.back[solid.y * fb.width + solid.x])) {
         skip = solid;
+        scanout_stats.fills++;
+    }
     solid = (rect_t){0};
     for (size_t i = 0; i < dirty_count; i++) {
         if (!skip.w) {

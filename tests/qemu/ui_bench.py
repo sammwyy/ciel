@@ -126,7 +126,7 @@ def drag(vm, symbols, repeats, full_hd):
     for _ in range(repeats):
         before = frame_stats(vm, symbols)
         if vm.vga == "virtio":
-            dma = counters_at(vm, symbols, "gpu_pixels", 1)
+            dma = counters_at(vm, symbols, "scanout_stats", 3)
         start = time.monotonic()
         for i in range(160):
             move(5 if (i + 10) % 40 < 20 else -5, 2 if i % 40 < 20 else -2)
@@ -136,9 +136,9 @@ def drag(vm, symbols, repeats, full_hd):
         seconds = time.monotonic() - start
         n = delta[0]
         if vm.vga == "virtio":
-            uploaded, = changes(counters_at(vm, symbols, "gpu_pixels", 1), dma)
+            cmds, kicks, uploaded = changes(counters_at(vm, symbols, "scanout_stats", 3), dma)
             assert n and uploaded and not delta[5], delta
-            print(f"VirtIO: {uploaded//n} DMA pixels/frame")
+            print(f"VirtIO: {uploaded//n} DMA pixels/frame, {cmds} commands, {kicks} kicks")
         else:
             assert n and delta[5], delta
         print(f"{n/seconds:.1f} fps, compose {delta[3]/n:.1f} ms, present {delta[4]/n:.1f} ms, "

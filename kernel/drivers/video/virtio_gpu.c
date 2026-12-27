@@ -1,6 +1,7 @@
 /* Modern PCI VirtIO GPU on virtio-vga. The VGA BAR remains usable after
  * reset; only the compositor's contiguous back buffer is shared with DMA. */
 #include "virtio_gpu.h"
+#include <arch/platform.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/dma.h>
 
@@ -11,7 +12,7 @@ enum {
     CTX_CREATE = 0x200, CTX_ATTACH = 0x202, CREATE_3D = 0x204, SUBMIT_3D = 0x207,
     VIRGL = 1, CONTEXT = 1, SCRATCH = 3, COPY_REGION = (13 << 16) | 17,
     BGRA = 1, BGRX = 2, SCREEN = 1, CURSOR = 2, SIDE = 64,
-    NEXT = 1, WRITE = 2, QUEUE_SIZE = 8, SPINS = 2000000
+    NEXT = 1, WRITE = 2, QUEUE_SIZE = 16, SPINS = 2000000
 };
 
 typedef struct {
@@ -34,8 +35,7 @@ typedef struct {
     uint32_t context, padding;
 } header_t;
 
-/* One outstanding chain per queue. Command memory stays device-owned
- * through completion, including when the caller's stack is unwound. */
+/* Eight independent descriptor pairs per queue, all in one DMA page. */
 typedef struct {
     descriptor_t desc[QUEUE_SIZE];
     struct { uint16_t flags, index, ring[QUEUE_SIZE]; } avail;
@@ -43,17 +43,22 @@ typedef struct {
         uint16_t flags, index;
         struct { uint32_t id, length; } ring[QUEUE_SIZE];
     } used;
-    uint32_t request[36];
-    header_t response;
-} ring_t;
+    struct {
+        uint32_t request[36];
+        header_t response;
+    } slot[QUEUE_SIZE / 2];
+} __attribute__((aligned(16))) ring_t;
 
 typedef struct {
     ring_t *ring;
     volatile uint16_t *notify;
     uint16_t index, number;
+    unsigned pending, staged;
+    uint32_t started;
 } queue_t;
 
 _Static_assert(sizeof(common_t) == 56 && sizeof(header_t) == 24, "VirtIO wire layout");
+_Static_assert(sizeof(ring_t) % 16 == 0 && 2 * sizeof(ring_t) <= PAGE_SIZE, "queue storage");
 
 static volatile common_t *common;
 static volatile uint8_t *notifications;
@@ -150,38 +155,77 @@ static bool setup_queue(queue_t *q, unsigned number)
     return common->enable == 1;
 }
 
-static bool submit(queue_t *q, const void *request, size_t bytes)
+static bool reap(queue_t *q, bool wait)
 {
     ring_t *r = q->ring;
-    if (queue_failed || bytes > sizeof(r->request))
+    if (queue_failed)
         return false;
-    memcpy(r->request, request, bytes);
-    r->response.type = 0;
-    /* The cursor queue has no writable response descriptor. */
-    bool reply = q == &control;
-    r->desc[0] = (descriptor_t){(uintptr_t)r->request, bytes, reply ? NEXT : 0, 1};
-    r->desc[1] = (descriptor_t){(uintptr_t)&r->response, sizeof(header_t), WRITE, 0};
-    unsigned slot = q->index % QUEUE_SIZE;
-    r->avail.ring[slot] = 0;
-    __atomic_store_n(&r->avail.index, (uint16_t)(q->index + 1), __ATOMIC_RELEASE);
-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    *q->notify = q->number;
-    for (unsigned i = 0; i < SPINS; i++) {
+    for (unsigned i = 0; q->pending; i++) {
         uint16_t used = __atomic_load_n(&r->used.index, __ATOMIC_ACQUIRE);
         if (used != q->index) {
+            unsigned pos = q->index % QUEUE_SIZE;
+            unsigned id = r->used.ring[pos].id, len = r->used.ring[pos].length;
+            if ((uint16_t)(used - q->index) > QUEUE_SIZE / 2 || id >= QUEUE_SIZE ||
+                (id & 1) || !(q->pending & (1u << id)))
+                goto failed;
+            q->pending &= ~(1u << id);
             q->index++;
-            if (used != q->index || r->used.ring[slot].id) {
-                queue_failed = true;
-                return false;
-            }
-            return reply ? r->used.ring[slot].length == sizeof(header_t) &&
-                           r->response.type == OK_NODATA : !r->used.ring[slot].length;
+            if (q == &control ? len != sizeof(header_t) ||
+                r->slot[id / 2].response.type != OK_NODATA : len != 0)
+                goto failed;
+            continue;
         }
+        if (!wait && (uint32_t)timer_ticks() - q->started < 250)
+            return true;
+        if (!wait || i >= SPINS)
+            goto failed;
         __asm__ volatile("pause");
     }
-    klog("[vgpu] queue %u timeout, command %x\n", q->number, r->request[0]);
+    return true;
+failed:
+    klog("[vgpu] queue %u command failed or timed out\n", q->number);
     queue_failed = true;
     return false;
+}
+
+static bool kick(queue_t *q, bool wait)
+{
+    unsigned count = q->staged;
+    q->staged = 0;
+    q->started = timer_ticks();
+    for (unsigned i = 0; i < count; i++)
+        q->pending |= 1u << (2 * i);
+    __atomic_store_n(&q->ring->avail.index, (uint16_t)(q->index + count), __ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    *q->notify = q->number;
+    scanout_stats.commands += count;
+    scanout_stats.kicks++;
+    return !wait || reap(q, true);
+}
+
+static bool stage(queue_t *q, const void *request, size_t bytes)
+{
+    ring_t *r = q->ring;
+    if (!reap(q, true) || bytes > sizeof(r->slot[0].request) ||
+        (q->staged == ARRAY_SIZE(r->slot) && !kick(q, true)))
+        return false;
+    unsigned n = q->staged++, id = n * 2;
+    memcpy(r->slot[n].request, request, bytes);
+    r->slot[n].response.type = 0;
+    r->desc[id] = (descriptor_t){(uintptr_t)r->slot[n].request, bytes, q == &control ? NEXT : 0, id + 1};
+    r->desc[id + 1] = (descriptor_t){(uintptr_t)&r->slot[n].response, sizeof(header_t), WRITE, 0};
+    r->avail.ring[(q->index + n) % QUEUE_SIZE] = id;
+    return true;
+}
+
+static bool submit(queue_t *q, const void *request, size_t bytes)
+{
+    return stage(q, request, bytes) && kick(q, true);
+}
+
+static bool poll(void)
+{
+    return !rings.virt || (reap(&control, false) && reap(&pointer, false));
 }
 
 /* Use native texture coordinates for both resources. Y_0_TOP would flip
@@ -215,7 +259,7 @@ static bool transfer(unsigned id, rect_t area, unsigned width)
 {
     struct { header_t header; rect_t r; uint64_t offset; uint32_t id, padding; } cmd =
         { {.type = TRANSFER}, area, (area.y * width + area.x) * 4, id, 0 };
-    return submit(&control, &cmd, sizeof(cmd));
+    return id == SCREEN ? stage(&control, &cmd, sizeof(cmd)) : submit(&control, &cmd, sizeof(cmd));
 }
 
 /* VirGL copies cannot overlap. Stage both blits in a single command
@@ -309,7 +353,7 @@ static bool cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
         header_t header;
         uint32_t output, x, y, reserved, id, hot_x, hot_y, padding;
     } cmd = { {.type = cursor_moved ? MOVE_CURSOR : UPDATE_CURSOR}, 0, x, y, 0, CURSOR, 0, 0, 0 };
-    if (!submit(&pointer, &cmd, sizeof(cmd)))
+    if (!stage(&pointer, &cmd, sizeof(cmd)) || !kick(&pointer, first))
         goto failed;
     if (first)
         klog("[vgpu] hardware cursor enabled\n");
@@ -344,7 +388,7 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
     struct { header_t header; rect_t r; uint32_t id, padding; } flush =
         { {.type = FLUSH}, r, SCREEN, 0 };
     /* Do not upload the space between an isolated clock and a window. */
-    if ((gpu.copy || count <= 8) && (unsigned)(r.w * r.h) > 2 * pixels) {
+    if ((gpu.copy || count <= 8) && (unsigned)(r.w * r.h) > pixels + pixels / 4) {
         for (size_t i = 0; i < count; i++)
             if (!transfer(SCREEN, areas[i], fb->width))
                 return false;
@@ -353,15 +397,19 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
             return false;
         pixels = r.w * r.h;
     }
-    if (!submit(&control, &flush, sizeof(flush)))
+    /* Retire every DMA read before recycling fb->back. Only the host
+     * resource notification can overlap composition of the next frame. */
+    if (!kick(&control, true) || !stage(&control, &flush, sizeof(flush)) ||
+        !kick(&control, false))
         return false;
     gpu_frames++;
     gpu_pixels += pixels;
+    scanout_stats.dma_pixels += pixels;
     return true;
 }
 
 const display_scanout_t *virtio_gpu_probe(const pci_device_t *pci)
 {
-    gpu = (display_scanout_t){.present = present, .cursor = cursor, .stop = stop};
+    gpu = (display_scanout_t){.present = present, .cursor = cursor, .stop = stop, .poll = poll};
     return capabilities(pci) && pci_enable_bus_master(pci) ? &gpu : NULL;
 }

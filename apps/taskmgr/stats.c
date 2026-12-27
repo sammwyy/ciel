@@ -81,11 +81,24 @@ void sample_devices(void)
 static void sample_graphics(unsigned elapsed)
 {
     static ciel_frame_stats_t previous_frame;
+    static ciel_scanout_stats_t previous;
+    ciel_scanout_stats_t device;
     ciel_frame_stats_t now;
     tm.interval = 0;
     tm.fps[tm.samples] = 0;
     if (ciel_ioctl(0, CIEL_IOCTL_FRAME_STATS, (uintptr_t)&now))
         return;
+    if (!ciel_ioctl(0, CIEL_IOCTL_SCANOUT_STATS, (uintptr_t)&device)) {
+        tm.scanout = device;
+        tm.scanout.commands -= previous.commands;
+        tm.scanout.kicks -= previous.kicks;
+        tm.scanout.dma_pixels -= previous.dma_pixels;
+        tm.scanout.copies -= previous.copies;
+        tm.scanout.fills -= previous.fills;
+        tm.scanout.timer_irqs -= previous.timer_irqs;
+        tm.scanout.fallbacks -= previous.fallbacks;
+        previous = device;
+    }
     if (tm.samples && elapsed) {
         tm.interval = elapsed;
 #define DELTA(field) tm.graphics.field = now.field - previous_frame.field

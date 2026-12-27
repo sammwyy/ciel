@@ -3,6 +3,7 @@
 #include <ciel/audio/audio.h>
 #include <ciel/core/bus.h>
 #include <ciel/fs/block.h>
+#include <ciel/gfx/graphics.h>
 #include <ciel/proc/dynlink.h>
 #include <ciel/mm/memory.h>
 #include <ciel/fs/vfs.h>
@@ -14,6 +15,7 @@
 
 bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
 {
+    gfx_poll();
     audio_poll();
     process_audio_wake();
     /* Keep deferred work bounded so input and drawing get a turn. */

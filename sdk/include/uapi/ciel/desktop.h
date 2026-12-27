@@ -28,6 +28,14 @@ typedef struct {
     uint32_t pixels, commits, paint_ms, uploaded, changed, cancelled;
     uint32_t merged_moves, upload_bytes, write_combining;
 } ciel_frame_stats_t;
+
+/* Separate from FRAME_STATS so older callers retain their original buffer size.
+ * Counters are cumulative from boot; the strings and flags are live state. */
+typedef struct {
+    uint32_t commands, kicks, dma_pixels, copies, fills, fallbacks;
+    uint32_t timer_irqs, hardware_cursor;
+    char renderer[20];
+} ciel_scanout_stats_t;
 #define CIEL_GUI_THEME_V1_SIZE 40u
 
 #define CIEL_GUI_KEY    1u

@@ -210,6 +210,7 @@ static bool match(const kernel_device_t *dev)
 static bool bind(kernel_device_t *dev)
 {
     driver = (display_driver_t){
+        .name = "SVGA II",
         .probe = probe, .supports = supports, .set_mode = set_mode,
         .disable = disable, .update = update, .adopt = adopt, .cursor = cursor
     };

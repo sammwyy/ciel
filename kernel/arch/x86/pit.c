@@ -12,13 +12,17 @@
 #define PIT_BASE_HZ  1193182u
 
 static volatile uint64_t ticks;
+static volatile uint32_t timer_irqs;
 static uint32_t          tick_hz = TIMER_HZ;
 
 static void timer_isr(regs_t *regs)
 {
     UNUSED(regs);
     ticks++;
+    timer_irqs++;
 }
+
+uint32_t timer_interrupts(void) { return timer_irqs; }
 
 void timer_init(uint32_t frequency)
 {

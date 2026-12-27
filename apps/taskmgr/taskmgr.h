@@ -24,6 +24,7 @@ typedef struct {
     unsigned threads, bound, self;
     ciel_load_info_t load;
     ciel_frame_stats_t graphics;
+    ciel_scanout_stats_t scanout;
     unsigned interval;
     uint8_t fps[HISTORY];
     uint8_t cpu[HISTORY], mem[HISTORY];

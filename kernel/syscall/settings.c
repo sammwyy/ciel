@@ -92,6 +92,13 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_FRAME_STATS:
         frame->eax = copy_to_user(frame->edx, &frame_stats, sizeof(frame_stats)) ? 0 : -1;
         return;
+    case CIEL_IOCTL_SCANOUT_STATS: {
+        ciel_scanout_stats_t stats;
+        gfx_scanout_stats(&stats);
+        stats.timer_irqs = timer_interrupts();
+        frame->eax = copy_to_user(frame->edx, &stats, sizeof(stats)) ? 0 : -1;
+        return;
+    }
     case CIEL_IOCTL_DISPLAY_ROOMY:
         frame->eax = memory_policy()->cache_windows && gfx_width() >= 760 &&
                      pmm_free_bytes() >= 4 * 1024 * 1024;
