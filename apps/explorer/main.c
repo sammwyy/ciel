@@ -10,7 +10,7 @@ enum {
     ACTION_NEW_FILE, ACTION_RENAME, ACTION_COPY, ACTION_CUT, ACTION_PASTE,
     ACTION_LOCATION, ACTION_FILTER, ACTION_DETAILS, ACTION_LIST, ACTION_TREE, ACTION_PLACES,
     ACTION_HIDDEN, ACTION_OPEN_WITH, ACTION_VOLUMES, ACTION_DEFAULTS, ACTION_HELP,
-    ACTION_CLOSE, ACTION_ROOT, ACTION_PROPERTIES, ACTION_RUN,
+    ACTION_CLOSE, ACTION_ROOT, ACTION_PROPERTIES, ACTION_RUN, ACTION_SHORTCUT,
 };
 enum { MODE_BROWSE, MODE_NEW_DIR, MODE_NEW_FILE, MODE_RENAME,
        MODE_DELETE, MODE_LOCATION, MODE_CHOOSER, MODE_FILTER,
@@ -20,7 +20,7 @@ enum { MODE_BROWSE, MODE_NEW_DIR, MODE_NEW_FILE, MODE_RENAME,
 static ciel_menu_item_t file_items[] = {
     ITEM("Open", OPEN), ITEM("Open with...", OPEN_WITH), ITEM("New folder", NEW_DIR),
     ITEM("New file", NEW_FILE), ITEM("Rename", RENAME), ITEM("Delete", DELETE),
-    ITEM("Properties", PROPERTIES), ITEM("Close", CLOSE)
+    ITEM("Properties", PROPERTIES), ITEM("Create desktop link", SHORTCUT), ITEM("Close", CLOSE)
 };
 static ciel_menu_item_t edit_items[] = {
     ITEM("Cut", CUT), ITEM("Copy", COPY), ITEM("Paste", PASTE), ITEM("Edit as text", EDIT)
@@ -73,7 +73,7 @@ static unsigned drag_source;
 static unsigned last_click = MAX_ENTRIES, last_click_ms;
 static char form[PATH_CAP], notice[96];
 static ciel_chooser_t chooser;
-static char opener[CIEL_NAME_MAX];
+static char opener[PATH_CAP];
 static void refresh(void);
 static void set_notice(const char *text);
 
@@ -100,7 +100,7 @@ static void join_path(const char *name, char path[PATH_CAP])
 
 static bool bundle_info(const entry_t *entry, ciel_app_info_t *app)
 {
-    if (entry->file.type != CIEL_DIRENT_DIR || !has_suffix(entry->file.name, ".app"))
+    if (entry->file.type != CIEL_DIRENT_DIR || (!entry->link && !has_suffix(entry->file.name, ".app")))
         return false;
     char path[PATH_CAP];
     join_path(entry->file.name, path);
@@ -179,7 +179,7 @@ static bool matches(const char *name)
 
 static int compare(const entry_t *a, const entry_t *b)
 {
-    if (browser.sort < 0 && a->file.type != b->file.type)
+    if (browser.sort < 0 && (a->file.type == CIEL_DIRENT_DIR) != (b->file.type == CIEL_DIRENT_DIR))
         return a->file.type == CIEL_DIRENT_DIR ? -1 : 1;
     if (browser.sort == COL_SIZE && a->file.size != b->file.size)
         return a->file.size > b->file.size ? 1 : -1;
@@ -229,14 +229,31 @@ static void read_page(unsigned skip, bool resume)
             skip--;
             continue;
         }
-        describe_entry(&entry);
+        if (entry.file.type == CIEL_DIRENT_SYMLINK) {
+            char path[PATH_CAP];
+            ciel_dirent_t link = entry.file;
+            join_path(link.name, path);
+            entry.link = true;
+            entry.broken = ciel_stat(path, &entry.file) != 1;
+            if (entry.broken) {
+                entry.file = link;
+                entry.icon = "warning";
+            } else {
+                describe_entry(&entry);
+                ciel_strlcpy(entry.file.name, link.name, sizeof(entry.file.name));
+            }
+        } else
+            describe_entry(&entry);
         /* Resolve manifests once per listing, never per 64x64 paint tile. */
         ciel_app_info_t app;
         if (bundle_info(&entry, &app)) {
-            ciel_strlcpy(entry.app_name, app.name, sizeof(entry.app_name));
+            if (!entry.link)
+                ciel_strlcpy(entry.app_name, app.name, sizeof(entry.app_name));
             ciel_strlcpy(entry.app_icon, app.icon, sizeof(entry.app_icon));
             entry.type = "Application";
         }
+        if (entry.link)
+            entry.type = entry.broken ? "Broken link" : "Symbolic link";
         if (count == MAX_ENTRIES) {
             pending = entry;
             more = true;
@@ -389,6 +406,10 @@ static void enter_selected(void)
         return;
     char path[PATH_CAP];
     join_path(entries[selected].file.name, path);
+    if (entries[selected].broken) {
+        set_notice("Cannot resolve link target");
+        return;
+    }
     if (entries[selected].file.type == CIEL_DIRENT_DIR) {
         ciel_app_info_t app;
         if (bundle_info(&entries[selected], &app) && app.graphical) {
@@ -512,6 +533,7 @@ static void update_menus(void)
     file_items[0].disabled = file_items[4].disabled = file_items[5].disabled = nothing;
     file_items[1].disabled = edit_items[3].disabled = no_file;
     file_items[6].disabled = nothing;
+    file_items[7].disabled = nothing || (browser.marked & (browser.marked - 1));
     edit_items[0].disabled = edit_items[1].disabled = nothing;
     view_items[0].checked = !browser.simple;
     view_items[1].checked = browser.simple;
@@ -604,7 +626,7 @@ static void properties(ciel_canvas_t *c, ciel_box_t b)
         memcpy(date + 5, digits + 4, 2);
         memcpy(date + 8, digits + 6, 3);
     }
-    const char *labels[] = {"Name", "Folder", "Type", "Size", "Modified", "Opens with"};
+    const char *labels[] = {"Name", "Folder", "Type", "Size", "Modified", e->link ? "Target" : "Opens with"};
     const char *values[] = {e->file.name, cwd, e->type, size, date, opener};
     for (int i = 0; i < 6; i++) {
         int y = b.y + 33 + i * 21;
@@ -633,6 +655,7 @@ static void context_menu(int x, int y, bool item)
     items[n++] = (ciel_popup_item_t){"Paste     Ctrl+V", "paste", ACTION_PASTE};
     if (item) {
         if (!(browser.marked & (browser.marked - 1))) {
+            items[n++] = (ciel_popup_item_t){"Create desktop link", "desktop", ACTION_SHORTCUT};
             items[n++] = (ciel_popup_item_t){"Rename        F2", "rename", ACTION_RENAME};
             items[n++] = (ciel_popup_item_t){"Delete       Del", "delete", ACTION_DELETE};
         }
@@ -827,8 +850,12 @@ static int paste_item(const char *source, bool move)
     /* Retry collisions with an unused sibling. Keep the original suffix
      * so that a copy still opens with the same application. */
     ciel_dirent_t info;
-    if (ciel_stat(source, &info) != 1)
-        return CIEL_ERR_NOT_FOUND;
+    if (ciel_stat(source, &info) != 1) {
+        char link[PATH_CAP];
+        if (ciel_readlink(source, link, sizeof(link)) < 0)
+            return CIEL_ERR_NOT_FOUND;
+        info.type = CIEL_DIRENT_SYMLINK;
+    }
     const char *dot = name + strlen(name);
     if (info.type == CIEL_DIRENT_FILE)
         for (const char *p = name + 1; *p; p++)
@@ -949,6 +976,18 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
             set_notice("Select a single item first");
         } else if (id == ACTION_OPEN_WITH) {
             choose_document(path);
+        } else if (id == ACTION_SHORTCUT) {
+            char link[PATH_CAP];
+            if (ciel_path(CIEL_PATH_DESKTOP, display_name(&entries[selected]), link, sizeof(link)))
+                set_notice("Invalid desktop link name");
+            else {
+                int r = ciel_symlink(path, link);
+                set_notice(r ? ciel_strerror(r) : "Desktop link created");
+            }
+        } else if (id == ACTION_PROPERTIES && entries[selected].link) {
+            if (ciel_readlink(path, opener, sizeof(opener)) < 0)
+                ciel_strlcpy(opener, "Unavailable", sizeof(opener));
+            mode = MODE_PROPERTIES;
         } else if (id == ACTION_PROPERTIES) {
             ciel_handler_t handler;
             int r = ciel_handler(CIEL_DOCUMENT, path, CIEL_DEFAULT_HANDLER, &handler);

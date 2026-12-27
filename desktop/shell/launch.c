@@ -42,12 +42,3 @@ void shell_launch_role(const char *role)
 {
     launch_result(process_open("/", CIEL_ROLE, role, NULL, NULL));
 }
-
-void shell_launch_program(const app_entry_t *app)
-{
-    if (!app || !app->exec) {
-        desktop_notify("Executable unavailable");
-        return;
-    }
-    shell_launch_id(app->id);
-}

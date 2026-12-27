@@ -22,6 +22,7 @@ typedef struct {
 
 /* Indexed strings remain valid only until the next successful refresh. */
 bool catalog_refresh(void);
+void catalog_seed_desktop(void);
 uint32_t catalog_generation(void);
 const app_entry_t *catalog_entries(size_t *count);
 const app_entry_t *catalog_find(const char *id);

@@ -545,7 +545,9 @@ types) so a 64-bit port stays possible.
 - [x] Refresh the active Files directory and warn about external document
       changes in Text Editor, with a separate-copy recovery action.
 - [ ] Discover newly attached USB devices and support safe remount.
-- [ ] Resolve symbolic links with bounded traversal and namespace checks.
+- [x] Resolve symbolic links with bounded traversal and namespace checks
+      on RAMFS and EXT2. Show the current user's desktop directory and
+      seed removable app links once per profile.
 
 ### IPC
 

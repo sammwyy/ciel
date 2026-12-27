@@ -90,7 +90,9 @@ exclude the whole bundle.
   `org.ciel.*` is reserved for global software. A global ID takes precedence
   over the same personal ID; duplicate IDs in one scope are excluded.
 - `[desktop]` requires `exec`. Without it the bundle has no graphical entry.
-  `category` defaults to Programs; `shortcut=1` requests a desktop icon.
+  `category` defaults to Programs. For global `org.ciel.*` applications,
+  `shortcut=1` requests a symlink to the bundle when the profile is first
+  seeded, not a permanent icon. `refresh` never creates shortcuts.
   Use `system:<name>` from [the atlas](../desktop/icons.h) or a relative
   path to a square, uncompressed, bottom-up 24/32-bit BMP up to 64x64.
   `roles` lists actions, not defaults. `single_instance` is `true`,
@@ -652,6 +654,14 @@ including after errors. Exit releases outstanding descriptors.
 - `ciel_seek(fd, uint64_t absolute)` returns the new `int64_t` position
   or `-1`. On i386 the offset enters in EDX:ECX and returns in EDX:EAX.
   `ciel_stat` and `ciel_readdir` use a 64-bit `ciel_dirent_t.size`.
+- `ciel_symlink(target, path)` stores a path verbatim in a new RAMFS or
+  EXT2 link; existing names are not overwritten. `ciel_readlink(path, buf,
+  capacity)` returns its length excluding the final NUL, which must fit.
+  `ciel_readdir` reports `CIEL_DIRENT_SYMLINK` without following the link.
+  `ciel_stat`, file opens and document activation follow up to 16 links;
+  relative targets start in the containing directory. Copy, rename and
+  unlink act on the link itself. Bundle manifests and executable members
+  still require direct paths. Use `CIEL_PATH_DESKTOP` for desktop links.
 - `ciel_opendir(path)` opens a directory descriptor. `ciel_readdir(fd, &entry)`
   returns 1 for an entry, 0 at the end, negative on error. Close it like a
   file. Reopen to refresh after directory changes; iteration is not a snapshot.

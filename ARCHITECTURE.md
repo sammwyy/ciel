@@ -285,7 +285,10 @@ can still stall this loop.
   manifest, its path and export records. Immutable targets need only metadata
   during discovery; editable targets also undergo the ELF header probe.
   `refresh` builds a replacement index before releasing the old one. The
-  desktop rebuilds menus and shortcuts on generation changes. Launch checks
+  desktop rebuilds menus on catalog changes. Visible icons come only from
+  `CIEL_PATH_DESKTOP`; a per-profile seed marker keeps deleted defaults
+  from returning. Structural VFS changes refresh the displayed page, not
+  every paint or file write. Launch checks
   the manifest revision and re-resolves the target, not a cached node pointer.
   See [the manifest and resolution rules](docs/programs.md#manifest).
 - `kernel/fs/handlers.c` resolves session actions against that same catalog.
@@ -482,6 +485,13 @@ inactive entries after dispatch. EXT2 compares inode numbers within a
 mount; FAT keeps the directory record separate from the first cluster,
 which can change or be zero for empty files.
 
+`fs_resolve` does not follow symbolic links in trusted paths such as
+bundle members. `fs_walk` follows user links through normal namespace
+lookups, relative to the link's parent or the VFS root. It allows 16
+expansions and allocates one reusable path buffer only on encountering
+a link. Rename, copy, readlink and removal do not follow the final name.
+Directory enumeration exposes links without recursively visiting targets.
+
 Process slots reference `file_t` objects. One open retains one name and
 mount, access flags, a 64-bit offset and a chain cursor. `file_share`
 shares that state, unlike another open. RAM unlink drops the namespace
@@ -634,10 +644,11 @@ freeing the tail. FAT32 updates the primary FSInfo hints when recognized.
 
 EXT2 supports revision 1, 1/2/4 KiB blocks, 128/256-byte inodes, directory
 file types, sparse files, direct through triple-indirect addressing and
-regular-file hard links. Block numbers and allocated sector counts remain
+regular-file hard links. Symbolic links use the native inode payload below
+60 bytes and a data block for longer Ciel paths. Block numbers and allocated sector counts remain
 32-bit. `large_file` is required above 2 GiB. The feature masks allow
 `ext_attr`, `resize_inode`, `dir_index`, `sparse_super` and `large_file`,
-but not actual indexed directories, external attributes, symlinks, extents
+but not actual indexed directories, external attributes, extents
 or journals. Unsupported entries can stop iteration. The allocator updates
 bitmaps and group/superblock counts and initializes blocks before publishing
 references. Mutations first clear and flush the clean bit; sync flushes

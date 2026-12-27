@@ -84,8 +84,20 @@ static bool load(ciel_file_dialog_t *d, const char *path, unsigned page)
     unsigned skip = page * CIEL_FILE_PAGE, count = 0;
     int result;
     while ((result = ciel_readdir(fd, &entry)) == 1) {
-        if (entry.name[0] == '.' || (entry.type != CIEL_DIRENT_DIR &&
-            (d->mode == CIEL_FILE_FOLDER || !matches(entry.name, d->filter))))
+        if (entry.name[0] == '.')
+            continue;
+        ciel_dirent_t target;
+        const char *name = entry.name;
+        if (entry.type == CIEL_DIRENT_SYMLINK) {
+            char link[CIEL_PATH_MAX];
+            if (ciel_path_join(full, entry.name, link, sizeof(link)) || ciel_stat(link, &target) != 1)
+                continue;
+            entry.type = target.type;
+            entry.size = target.size;
+            name = target.name;
+        }
+        if (entry.type != CIEL_DIRENT_DIR &&
+            (d->mode == CIEL_FILE_FOLDER || !matches(name, d->filter)))
             continue;
         if (skip) {
             skip--;

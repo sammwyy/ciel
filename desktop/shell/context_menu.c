@@ -8,6 +8,8 @@
 
 typedef enum {
     ACT_NONE,
+    ACT_OPEN_ITEM,
+    ACT_DESKTOP_FOLDER,
     ACT_LAUNCH,        /* arg: application ID */
     ACT_SETTINGS,      /* arg: section name */
     ACT_ROLE,
@@ -98,7 +100,7 @@ void shell_open_desktop_menu(int x, int y)
     shell_popup_close();
     popup_count = 0;
     popup_add("Terminal", "terminal", ACT_ROLE, "terminal");
-    popup_add("Files", "folder", ACT_ROLE, "file_manager");
+    popup_add("Open Desktop folder", "folder", ACT_DESKTOP_FOLDER, NULL);
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Display settings", "display", ACT_SETTINGS, "display");
     popup_add("Appearance", "wallpaper", ACT_SETTINGS, "appearance");
@@ -111,13 +113,12 @@ void shell_open_desktop_menu(int x, int y)
     popup_show_menu(x, y);
 }
 
-void shell_open_icon_menu(int x, int y, const app_entry_t *app)
+void shell_open_icon_menu(int x, int y, const char *icon)
 {
     shell_popup_close();
     popup_count = 0;
-    popup_add("Open", app->icon_name, ACT_LAUNCH, app->id);
-    popup_add(NULL, NULL, ACT_NONE, NULL);
-    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
+    popup_add("Open", icon, ACT_OPEN_ITEM, NULL);
+    popup_add("Open Desktop folder", "folder", ACT_DESKTOP_FOLDER, NULL);
     popup_show_menu(x, y);
 }
 
@@ -177,6 +178,12 @@ static bool window_alive(window_t *target)
 static void run_action(action_t action, const char *arg, window_t *win)
 {
     switch (action) {
+    case ACT_OPEN_ITEM:
+        shell_open_selected();
+        break;
+    case ACT_DESKTOP_FOLDER:
+        shell_open_path(known_path(CIEL_PATH_DESKTOP));
+        break;
     case ACT_LAUNCH:
         shell_launch_id(arg);
         break;

@@ -391,6 +391,28 @@ const app_entry_t *catalog_entries(size_t *size)
     return entries;
 }
 
+void catalog_seed_desktop(void)
+{
+    fs_node_t *desktop, *config, *marker;
+    if (fs_resolve(fs_root(), known_path(CIEL_PATH_DESKTOP), &desktop) ||
+        fs_resolve(fs_root(), known_path(CIEL_PATH_USER_CONFIG), &config) ||
+        desktop->type != FS_DIR || config->type != FS_DIR ||
+        fs_lookup(config, "desktop.seed", &marker) != FS_ERR_NOENT)
+        return;
+    for (size_t i = 0; i < count; i++) {
+        const app_entry_t *app = &entries[i];
+        if (!app->shortcut || !app->exec || app->personal || app->compatibility ||
+            strncmp(app->id, "org.ciel.", 9) || strchr(app->name, '/') ||
+            !strcmp(app->name, ".") || !strcmp(app->name, ".."))
+            continue;
+        fs_result_t r = fs_symlink(desktop, app->name, app->bundle);
+        if (r && r != FS_ERR_EXIST)
+            return;
+    }
+    /* Keep the marker outside Desktop so an empty Desktop stays empty. */
+    fs_create(config, "desktop.seed", NULL);
+}
+
 static fs_node_t *installed(const app_entry_t *app)
 {
     fs_node_t *dir;

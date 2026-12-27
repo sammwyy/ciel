@@ -192,6 +192,7 @@ static void start_session(bool relogin)
         kernel_loop_run(tty_step, NULL);
         panic("locked recovery exited");
     }
+    catalog_seed_desktop();
     preferences_load();
 }
 

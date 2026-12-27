@@ -46,8 +46,30 @@ bind to all interfaces by default. Plain VNC does not require a password.
 
 ## Desktop
 
-**Win+I** opens Settings. Click once to select an icon and read its
-description. Double-click or press Enter to open it.
+The desktop shows the non-hidden entries in `~/desktop` (lowercase).
+Double-click or press Enter to open an item. Page Up/Down or the mouse
+wheel over empty space switches pages. Right-click and choose **Open
+Desktop folder** to rename, copy or remove items in Files. In any folder,
+use **Create desktop link** on a file, folder or installed app.
+
+An arrow marks a symbolic link. Broken links remain visible with a warning.
+Files > Properties and `readlink` show the stored target. Moving, copying
+or deleting the link does not move, copy or delete its target. Relative
+targets start at the link's own directory. For example:
+
+```sh
+ln -s ../documents ~/desktop/Documents
+readlink ~/desktop/Documents
+ls -l ~/desktop
+```
+
+RAMFS and EXT2 store real symlinks; FAT volumes can be targets but cannot
+store them. Defaults are links created once per profile (tracked by
+`~/.config/desktop.seed`). Existing names are not overwritten. Deleting
+all icons leaves an empty desktop, including after a new login. A fresh
+Live boot starts a new RAM profile.
+
+**Win+I** opens Settings.
 Each section opens independently. Opening it again focuses the existing
 window; closing Settings leaves the other windows open. Right-click the
 desktop for **Display settings** and **Appearance**. The tray menu offers
@@ -581,7 +603,11 @@ Writes enabled with `rw` apply to **all applications in the current session**,
 not just Diskman. Close open files before switching modes or unmounting.
 All partitions on a disk must be unmounted before editing the table.
 Creation supports zero-filled disks or Ciel's own MBR layout, 512-byte
-sectors, 5-256 MiB total, up to four primary volumes of at least 4 MiB.
+sectors, 5 MiB to just under 2 TiB total, up to four primary volumes of
+4-2047 MiB each. The first MiB is reserved. For example, on a fresh 2 GiB
+disk select **New volume** (2047 MiB), let the full empty check finish,
+then right-click the new partition and choose **Mount**. Escape cancels
+the check without writing. **Mount** alone never formats a disk.
 Labels use up to 11 uppercase letters, digits or underscores. The command
 uses the largest eligible region; the map also lets you choose a specific
 region. Foreign tables including GPT are never rewritten. Back up important

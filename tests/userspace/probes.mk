@@ -4,7 +4,7 @@ PROBES := $(RAW_PROBES) fdtest documents identity ipcprobe spin spawn spawn_bada
           surfaceprobe displayprobe actionsprobe stream libprobe libtamper chainprobe \
           chainopen chainclose tlsprobe gdprobe gd_consumer_probe versionprobe \
           versionopen largeprobe bundleprobe profileprobe manylibs mediaprobe formats livebytes activation sessionprobe \
-          watchprobe httpprobe preferences diskprobe
+          watchprobe httpprobe preferences diskprobe desktoplinks
 $(TEST_STAGE)/httpprobe.elf: $(HTTP_LINK)
 $(TEST_STAGE)/documents.elf: $(USER_LIB)/libtext.a
 $(TEST_STAGE)/formats.elf: $(SHARED)/libmedia.so.1

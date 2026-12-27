@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/audio/audio.h>
+#include <ciel/fs/path.h>
 #include <ciel/mm/memory.h>
 #include <ciel/net/net.h>
 #include <ciel/lib/printf.h>
@@ -52,11 +53,17 @@ static bool tooltip_build(int target)
 {
     if (target >= HOVER_ICON) {
         size_t i = (size_t)(target - HOVER_ICON);
-        const app_entry_t *app = shell_desktop_icon(i);
-        if (!app)
+        const char *label = shell_desktop_label(i);
+        if (!label)
             return false;
-        ksnprintf(tooltip_text, sizeof(tooltip_text), "%s",
-                  app->summary && app->summary[0] ? app->summary : app->name);
+        char path[FS_PATH_MAX], destination[FS_PATH_MAX];
+        fs_node_t *node;
+        path_join(known_path(CIEL_PATH_DESKTOP), label, path, sizeof(path));
+        if (!fs_resolve(fs_root(), path, &node) && node->type == FS_SYMLINK &&
+            !fs_readlink(node, destination))
+            ksnprintf(tooltip_text, sizeof(tooltip_text), "%s -> %s", label, destination);
+        else
+            strlcpy(tooltip_text, label, sizeof(tooltip_text));
         return true;
     }
     if (target >= HOVER_TASK) {

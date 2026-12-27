@@ -1,4 +1,5 @@
 #include "explorer.h"
+#include <ciel/file_icons.h>
 #include <ciel/string.h>
 #include <ciel/text.h>
 
@@ -195,6 +196,12 @@ static void draw_row(ciel_canvas_t *c, const browser_t *b, unsigned i, int y, in
         ciel_canvas_selection(c, (ciel_box_t){start + 6, y, width - 7, ROW_H});
     if (c->tx < col[COL_SIZE] && c->tx + c->width > start) {
         ciel_canvas_icon(c, display_icon(e), start + 10, y + 3, 16);
+        if (e->link) {
+            ciel_canvas_fill(c, start + 9, y + 11, 9, 9, c->theme->surface);
+            for (int j = 0; j < 7; j++)
+                ciel_canvas_fill(c, start + 10 + ciel_link_arrow[j][0], y + 12 + j,
+                                 ciel_link_arrow[j][1], 1, e->broken ? c->theme->danger : c->theme->accent);
+        }
         ciel_canvas_text(c, start + 32, y + 3, col[COL_SIZE] - start - 37,
                          display_name(e), ink);
     }

@@ -1,14 +1,24 @@
 #include "internal.h"
+#include <ciel/fs/path.h>
+#include <ciel/mm/heap.h>
+#include <uapi/ciel/file_icons.h>
 
 #define DOUBLE_CLICK_MS 450
 
-#define DESKTOP_MAX_ICONS 8
 #define DESKTOP_CELL_W    86
 #define DESKTOP_CELL_H    84
 
-/* Desktop shortcuts: apps whose manifest says shortcut=1. */
-static const app_entry_t *desktop_icons[DESKTOP_MAX_ICONS];
-static size_t   desktop_icon_count;
+typedef struct {
+    char name[FS_NAME_MAX];
+    const char *icon;
+    bool link, broken;
+} desktop_item_t;
+
+static desktop_item_t *desktop_icons;
+static size_t desktop_icon_count, capacity, page, page_size;
+static bool more;
+static uint32_t namespace_version;
+static uint64_t next_refresh;
 static int      desktop_selected = -1;
 static int      desktop_last_click = -1;
 static uint64_t desktop_last_click_time;
@@ -24,32 +34,111 @@ static rect_t desktop_icon_rect(size_t index)
                      DESKTOP_CELL_W, DESKTOP_CELL_H - 6);
 }
 
+static const char *item_icon(const fs_node_t *node)
+{
+    if (node->type == FS_DIR) {
+        const app_entry_t *app = path_has_suffix(node->name, ".app") ? catalog_owner(node) : NULL;
+        if (app && !strcmp(path_basename(app->bundle), node->name))
+            return app->icon_name;
+        return "folder";
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(ciel_file_icons); i++)
+        if (path_has_suffix(node->name, ciel_file_icons[i].suffix))
+            return ciel_file_icons[i].icon;
+    return "file";
+}
+
+static size_t visible_slots(void)
+{
+    rect_t space = wm_workspace();
+    return MAX(1, (space.h - 16) / DESKTOP_CELL_H) *
+           MAX(1, (space.w - 4) / (DESKTOP_CELL_W + 6));
+}
+
+static bool load_page(void)
+{
+    namespace_version = fs_namespace_generation();
+    page_size = visible_slots();
+    more = false;
+    bool changed = false;
+    size_t count = 0, skip = page * page_size;
+    fs_node_t *dir;
+    if (!(preferences_shell() & CIEL_HIDE_ICONS) &&
+        !fs_resolve(fs_root(), known_path(CIEL_PATH_DESKTOP), &dir) && dir->type == FS_DIR) {
+        fs_iter_t it = {0};
+        for (fs_node_t *n; (n = fs_next(dir, &it)); ) {
+            if (n->name[0] == '.')
+                continue;
+            if (skip) {
+                skip--;
+                continue;
+            }
+            if (count == page_size) {
+                more = true;
+                break;
+            }
+            if (count == capacity) {
+                desktop_item_t *items = krealloc(desktop_icons, (count + 8) * sizeof(*items));
+                if (!items)
+                    break;
+                desktop_icons = items;
+                capacity += 8;
+            }
+            desktop_item_t item = {.link = n->type == FS_SYMLINK};
+            strlcpy(item.name, n->name, sizeof(item.name));
+            /* fs_next lends a transient entry, not a catalog bundle node. */
+            if (item.link || (n->type == FS_DIR && path_has_suffix(n->name, ".app")))
+                item.broken = fs_walk(dir, item.name, true, &n) != FS_OK;
+            item.icon = item.broken ? "warning" : item_icon(n);
+            desktop_item_t *old = &desktop_icons[count];
+            if (count >= desktop_icon_count || old->icon != item.icon || old->link != item.link ||
+                old->broken != item.broken || strcmp(old->name, item.name))
+                changed = true;
+            *old = item;
+            count++;
+        }
+    }
+    if (!count && page) {
+        page = 0;
+        return load_page();
+    }
+    changed |= desktop_icon_count != count;
+    desktop_icon_count = count;
+    if (changed)
+        desktop_selected = desktop_last_click = -1;
+    return changed;
+}
+
 size_t shell_build_desktop_icons(void)
 {
     desktop_selected = desktop_last_click = -1;
-    size_t count = 0;
-    const app_entry_t *apps = catalog_entries(&count);
-    desktop_icon_count = 0;
-    if (preferences_shell() & CIEL_HIDE_ICONS)
-        return 0;
-    /* Keep a stable, task oriented order rather than the menu's. */
-    static const char *const preferred[] = {
-        APP_FILES, APP_TERMINAL, "org.ciel.editor", APP_TASKMGR,
-        APP_SETTINGS,
-    };
-    for (size_t p = 0; p < ARRAY_SIZE(preferred); p++) {
-        const app_entry_t *app = catalog_find(preferred[p]);
-        if (app && app->shortcut && desktop_icon_count < DESKTOP_MAX_ICONS)
-            desktop_icons[desktop_icon_count++] = app;
-    }
-    for (size_t i = 0; i < count && desktop_icon_count < DESKTOP_MAX_ICONS; i++) {
-        bool listed = false;
-        for (size_t j = 0; j < desktop_icon_count; j++)
-            listed |= desktop_icons[j] == &apps[i];
-        if (apps[i].shortcut && !listed)
-            desktop_icons[desktop_icon_count++] = &apps[i];
-    }
+    desktop_icon_count = page = 0;
+    load_page();
     return desktop_icon_count;
+}
+
+void shell_icons_tick(void)
+{
+    if (page_size == visible_slots() &&
+        (namespace_version == fs_namespace_generation() || timer_ticks() < next_refresh))
+        return;
+    next_refresh = timer_ticks() + 150;
+    if (load_page()) {
+        shell_tooltip_hide();
+        shell_popup_close();
+        wm_expose_rect(wm_workspace());
+    }
+}
+
+static void switch_page(bool forward)
+{
+    if (forward ? !more : !page)
+        return;
+    page = forward ? page + 1 : page - 1;
+    desktop_selected = desktop_last_click = -1;
+    shell_tooltip_hide();
+    load_page();
+    wm_expose_rect(wm_workspace());
 }
 
 static void shadow_text(int x, int y, const char *text, size_t n)
@@ -103,9 +192,20 @@ void shell_draw_desktop_icons(void)
         if (selected)
             gfx_blend_rect(cell.x + (cell.w - 46) / 2, cell.y + 1, 46, 44,
                            desktop_colors->bevel, 85);
-        app_icon_draw(cell.x + (cell.w - 40) / 2, cell.y + 3, 40,
-                      desktop_icons[i]);
-        draw_desktop_label(cell, desktop_icons[i]->name, selected);
+        const desktop_item_t *item = desktop_icons + i;
+        int x = cell.x + (cell.w - 40) / 2, y = cell.y + 3;
+        if (!widget_icon_name(x, y, 40, item->icon))
+            widget_icon(x, y, 40, ICON_APP);
+        if (item->link) {
+            y += 25;
+            x -= 2;
+            widget_panel(rect_make(x, y, 18, 18), COLOR_PANEL_LIGHT, desktop_colors->frame);
+            for (int j = 0; j < 7; j++)
+                gfx_fill_rect(x + 2 + 2 * ciel_link_arrow[j][0], y + 2 + j * 2,
+                              2 * ciel_link_arrow[j][1], 2,
+                              item->broken ? desktop_colors->ui.danger : COLOR_ACCENT_DARK);
+        }
+        draw_desktop_label(cell, item->name, selected);
     }
 }
 
@@ -128,15 +228,31 @@ void shell_desktop_select(int index)
     desktop_selected = index;
 }
 
+void shell_open_selected(void)
+{
+    if (desktop_selected < 0 || (size_t)desktop_selected >= desktop_icon_count)
+        return;
+    char path[FS_PATH_MAX];
+    path_join(known_path(CIEL_PATH_DESKTOP), desktop_icons[desktop_selected].name, path, sizeof(path));
+    fs_node_t *node;
+    fs_result_t r = fs_walk(fs_root(), path, true, &node);
+    if (r)
+        desktop_notify("%s", r == FS_ERR_LOOP ? "Symbolic link cycle" : fs_strerror(r));
+    else
+        shell_open_path(path);
+}
+
 void shell_handle_desktop_click(const mouse_event_t *ev)
 {
+    if (ev->wheel)
+        switch_page(ev->wheel < 0);
     if (!ev->pressed)
         return;
     int icon = shell_desktop_icon_at(ev->x, ev->y);
     shell_desktop_select(icon);
     if (ev->pressed & MOUSE_RIGHT) {
         if (icon >= 0)
-            shell_open_icon_menu(ev->x, ev->y, desktop_icons[icon]);
+            shell_open_icon_menu(ev->x, ev->y, desktop_icons[icon].icon);
         else
             shell_open_desktop_menu(ev->x, ev->y);
         return;
@@ -147,7 +263,7 @@ void shell_handle_desktop_click(const mouse_event_t *ev)
     if (icon >= 0 && ((preferences_shell() & CIEL_SINGLE_CLICK) ||
         (icon == desktop_last_click && now - desktop_last_click_time < DOUBLE_CLICK_MS))) {
         desktop_last_click = -1;
-        shell_launch_program(desktop_icons[icon]);
+        shell_open_selected();
         return;
     }
     desktop_last_click = icon;
@@ -156,15 +272,25 @@ void shell_handle_desktop_click(const mouse_event_t *ev)
 
 bool shell_desktop_icon_key(const key_event_t *ev)
 {
-    /* With no window focused, Enter opens the selected desktop icon. */
-    if (!wm_focused() && desktop_selected >= 0 && ev->code == KEY_ENTER) {
-        shell_launch_program(desktop_icons[desktop_selected]);
+    if (wm_focused())
+        return false;
+    if (ev->code == KEY_PAGEUP || ev->code == KEY_PAGEDOWN) {
+        switch_page(ev->code == KEY_PAGEDOWN);
+        return true;
+    }
+    if (desktop_selected >= 0 && ev->code == KEY_ENTER) {
+        shell_open_selected();
+        return true;
+    }
+    if (desktop_icon_count && (ev->code == KEY_DOWN || ev->code == KEY_UP || ev->code == KEY_HOME)) {
+        int index = ev->code == KEY_HOME ? 0 : desktop_selected + (ev->code == KEY_DOWN ? 1 : -1);
+        shell_desktop_select(CLAMP(index, 0, (int)desktop_icon_count - 1));
         return true;
     }
     return false;
 }
 
-const app_entry_t *shell_desktop_icon(size_t index)
+const char *shell_desktop_label(size_t index)
 {
-    return index < desktop_icon_count ? desktop_icons[index] : NULL;
+    return index < desktop_icon_count ? desktop_icons[index].name : NULL;
 }

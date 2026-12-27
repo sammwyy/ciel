@@ -93,6 +93,7 @@ bool shell_poll_desktop(bool *moved)
         dirty = true;
     }
 
+    shell_icons_tick();
     shell_disk_tick();
     /* Keyboard */
     key_event_t key;

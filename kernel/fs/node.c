@@ -3,6 +3,12 @@
 
 static size_t     node_count;
 static uint32_t   generation;
+static uint32_t   namespace_generation;
+
+uint32_t fs_namespace_generation(void)
+{
+    return namespace_generation;
+}
 
 /* Every structural or content change bumps the generation counter so that
  * open file explorer windows can notice work done from a terminal. */
@@ -57,7 +63,7 @@ void vfs_node_link(fs_node_t *dir, fs_node_t *node)
     node->next = *pp;
     *pp        = node;
     dir->modified = fs_clock_ms();
-    dir->revision = vfs_touch_generation();
+    namespace_generation = dir->revision = vfs_touch_generation();
     vfs_notify(node, CIEL_WATCH_CREATE);
 }
 
@@ -76,7 +82,7 @@ void vfs_node_unlink(fs_node_t *node)
     node->next    = NULL;
     node->parent  = NULL;
     dir->modified = fs_clock_ms();
-    dir->revision = vfs_touch_generation();
+    namespace_generation = dir->revision = vfs_touch_generation();
 }
 
 void fs_hold(fs_node_t *node)

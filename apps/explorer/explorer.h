@@ -14,6 +14,7 @@ enum { COL_NAME, COL_SIZE, COL_TYPE, COL_DATE, COL_END };
 typedef struct {
     ciel_dirent_t file;
     uint32_t date;
+    bool link, broken;
     const char *icon, *type;
     char app_name[CIEL_NAME_MAX], app_icon[CIEL_ICON_KEY_MAX];
 } entry_t;
@@ -42,7 +43,7 @@ static inline const char *display_name(const entry_t *e)
 
 static inline const char *display_icon(const entry_t *e)
 {
-    return e->app_name[0] ? e->app_icon : e->icon;
+    return e->app_icon[0] ? e->app_icon : e->icon;
 }
 void describe_entry(entry_t *entry);
 void file_size(char out[24], uint64_t bytes);

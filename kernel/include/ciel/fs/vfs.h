@@ -154,6 +154,7 @@ size_t     fs_total_bytes(void);
 /* Bumped by every mutation; lets the file explorer notice changes made
  * from a terminal without polling the whole tree. */
 uint32_t fs_generation(void);
+uint32_t fs_namespace_generation(void);
 
 const char *fs_strerror(fs_result_t err);
 int fs_public_error(fs_result_t err);

@@ -1,34 +1,19 @@
 #include "explorer.h"
 #include <ciel/media.h>
+#include <ciel/file_icons.h>
 #include <ciel/string.h>
 
 void describe_entry(entry_t *e)
 {
-    static const struct {
-        const char *suffix, *icon, *type;
-    } formats[] = {
-        {".txt", "text", "Text file"}, {".md", "text", "Markdown"},
-        {".log", "text", "Log file"}, {".ini", "settings", "INI config"},
-        {".conf", "settings", "Config"}, {".c", "text", "C source"},
-        {".h", "text", "C header"}, {".pdf", "file", "PDF document"},
-        {".bmp", "image_file", "BMP image"}, {".png", "image_file", "PNG image"},
-        {".jpg", "image_file", "JPEG image"}, {".jpeg", "image_file", "JPEG image"},
-        {".webp", "image_file", "WebP image"}, {".wav", "audio_file", "WAV audio"},
-        {".mp3", "audio_file", "MP3 audio"}, {".flac", "audio_file", "FLAC audio"},
-        {".ogg", "audio_file", "Ogg audio"}, {".elf", "app", "Program"},
-        {".so", "chip", "Library"}, {".so.1", "chip", "Library"},
-        {".iso", "disk", "ISO image"}, {".img", "drive", "Disk image"},
-        {".zip", "file", "ZIP archive"}, {".tar", "file", "TAR archive"}
-    };
     bool folder = e->file.type == CIEL_DIRENT_DIR;
     e->type = folder ? "Folder" : "File";
     e->icon = folder ? "folder" : "file";
     if (folder)
         return;
-    for (unsigned i = 0; i < sizeof(formats) / sizeof(*formats); i++) {
-        if (has_suffix(e->file.name, formats[i].suffix)) {
-            e->type = formats[i].type;
-            e->icon = formats[i].icon;
+    for (unsigned i = 0; i < sizeof(ciel_file_icons) / sizeof(*ciel_file_icons); i++) {
+        if (has_suffix(e->file.name, ciel_file_icons[i].suffix)) {
+            e->type = ciel_file_icons[i].type;
+            e->icon = ciel_file_icons[i].icon;
             break;
         }
     }
