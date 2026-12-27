@@ -273,6 +273,17 @@ Only the latter spelling with no arguments runs the old line-reader demo.
 `ping`, `nslookup`, `httpget`, `ifconfig`, `dhcp`, `curl` and `wget`
 resolve to `netutils.elf`. The same tools run as `netutils COMMAND ...`.
 
+For HTTP or verified HTTPS, include `<ciel/http.h>` and link `-lhttp`
+(`-static -lhttp -ltls -lcrypto` for static builds). `ciel_http_fetch`
+accepts a `ciel_http_options_t` with an absolute URL and optional body,
+header and request callbacks. It returns the final status or -1, with a
+borrowed error string. Each body callback receives a binary slice, without
+chunk framing. Consume it before returning; nonzero cancels. Set `follow`
+and a redirect budget explicitly. HTTPS cannot redirect to plaintext.
+The client is synchronous and uses channel zero; do not nest transfers.
+The command-line tools keep progress, path selection and staged writes
+outside this library.
+
 For a raw HTTP response, call `ciel_network(CIEL_NET_GET, host, path, block)`
 or use `CIEL_NET_HEAD`. Supply a `CIEL_NET_BLOCK` byte buffer. The return
 value is a byte count, not a string length. Repeat with `CIEL_NET_READ`

@@ -20,6 +20,7 @@ $(SHARED)/libcrypto.so.1 $(SHARED)/libtls.so.1: private USER_LDFLAGS += --gc-sec
 ifeq ($(PROFILE),minimal)
 $(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client.o $(SSL_OBJ)
 TLS_LINK := $(USER_LIB)/libtls.a $(USER_LIB)/libcrypto.a $(LIBGCC)
+HTTP_LINK := $(USER_LIB)/libhttp.a $(TLS_LINK)
 else
 MBED := third_party/mbedtls
 TLS_UNUSED := psa_crypto_aead aes gcm chachapoly chacha20 poly1305
@@ -45,7 +46,9 @@ $(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client-static.o
 $(SHARED)/libtls.so.1: $(TLS_PIC) $(SHARED)/libcrypto.so.1 $(SHARED)/libciel.so.1 \
                         $(SHARED)/libc.so.1 libraries/libtls/exports.map $(LIBGCC)
 TLS_LINK := $(SHARED)/libtls.so.1 $(LIBGCC)
+HTTP_LINK := $(SHARED)/libhttp.so.1
 endif
+$(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
 $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libui/chooser.o \
                      $(USER_OBJ)/libraries/libui/input.o $(USER_OBJ)/libraries/libui/file_dialog.o \
                      $(USER_OBJ)/libraries/libui/file_portal.o \
@@ -66,7 +69,7 @@ $(USER_LIB)/libc.a: $(USER_OBJ)/libraries/libc/string.o $(USER_OBJ)/libraries/li
 $(USER_LIB)/libdl.a: $(USER_OBJ)/libraries/libciel/dl.o
 $(USER_LIB)/libmath.a: $(USER_OBJ)/libraries/libc/math.o
 $(UI_LIBS) $(STATIC_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
-$(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a: libraries/libraries.mk
+$(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a: libraries/libraries.mk
 	@mkdir -p $(@D)
 	$(RM) $@
 	$(AR) rcsD $@ $(filter %.o,$^)
@@ -75,11 +78,13 @@ AUDIO_CODECS := wav
 PUBLIC := c ciel math media image audio cielbmp crypto
 ifneq ($(PROFILE),minimal)
 AUDIO_CODECS += vorbis mp3 flac
-PUBLIC += cielstb cielwebp tls
+PUBLIC += cielstb cielwebp tls http
 endif
 PUBLIC += $(addprefix ciel,$(AUDIO_CODECS))
 MEDIA_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(PUBLIC)))
 PIC := $(USER_OBJ)/pic/libraries
+$(SHARED)/libhttp.so.1: $(PIC)/libhttp/client.o $(SHARED)/libtls.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+$(PIC)/libhttp/client.o $(USER_OBJ)/libraries/libhttp/client.o: private USER_CFLAGS += -Os
 $(PIC)/libimage/webp_adapter.o: libraries/libimage/compressed.c $(USER_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -fPIC -DWEBP -c $< -o $@

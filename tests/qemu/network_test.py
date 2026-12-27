@@ -91,6 +91,8 @@ def run(iso):
             ("GET", "/redirect", wget), ("GET", "/data", wget), ("GET", "/chunks", curl),
             ("HEAD", "/head", curl), ("HEAD", "/head", wget),
         ], server.agents
+        vm.run_program("httpprobe", args=f"{url}/chunks", status=76)
+        print("libhttp callback cancellation, reuse and dechunked payload: OK")
         command(f"wget -qO /tmp/short {url}/short", 1)
         vm.run_program("sessionprobe", args="http", status=65)
         start = len(vm.serial())
