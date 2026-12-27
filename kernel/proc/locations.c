@@ -13,12 +13,14 @@ int process_chdir(const char *path)
     char absolute[FS_PATH_MAX];
     fs_node_t *dir;
     path_join(process_cwd(), path, absolute, sizeof(absolute));
-    if (!proc_current || !*absolute || fs_resolve(fs_root(), absolute, &dir) != FS_OK ||
-        dir->type != FS_DIR)
-        return -1;
+    if (!proc_current || !*absolute)
+        return CIEL_ERR_INVALID;
+    fs_result_t r = fs_resolve(fs_root(), absolute, &dir);
+    if (r || dir->type != FS_DIR)
+        return r ? fs_public_error(r) : CIEL_ERR_NOT_DIRECTORY;
     char *copy = kstrdup(absolute);
     if (!copy)
-        return -1;
+        return CIEL_ERR_NO_MEMORY;
     kfree(proc_current->cwd);
     proc_current->cwd = copy;
     return 0;

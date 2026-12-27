@@ -1,4 +1,6 @@
 #include "internal.h"
+#include <ciel/kernel.h>
+#include <uapi/ciel/errors.h>
 
 #include "rootfs.h"
 
@@ -63,6 +65,25 @@ void fs_seal(void)
         if (dir)
             dir->readonly = true;
     }
+}
+
+int fs_public_error(fs_result_t err)
+{
+    static const int8_t errors[] = {
+        [FS_ERR_NOENT] = CIEL_ERR_NOT_FOUND, [FS_ERR_EXIST] = CIEL_ERR_EXISTS,
+        [FS_ERR_NOTDIR] = CIEL_ERR_NOT_DIRECTORY, [FS_ERR_ISDIR] = CIEL_ERR_IS_DIRECTORY,
+        [FS_ERR_NOTEMPTY] = CIEL_ERR_NOT_EMPTY, [FS_ERR_INVAL] = CIEL_ERR_INVALID,
+        [FS_ERR_NOMEM] = CIEL_ERR_NO_MEMORY, [FS_ERR_NAMETOOLONG] = CIEL_ERR_NAME_TOO_LONG,
+        [FS_ERR_LOOP] = CIEL_ERR_LOOP, [FS_ERR_ROOT] = CIEL_ERR_ACCESS,
+        [FS_ERR_ROFS] = CIEL_ERR_READ_ONLY, [FS_ERR_IO] = CIEL_ERR_IO,
+        [FS_ERR_CORRUPT] = CIEL_ERR_CORRUPT, [FS_ERR_FORMAT] = CIEL_ERR_FORMAT,
+        [FS_ERR_UNSUPPORTED] = CIEL_ERR_UNSUPPORTED, [FS_ERR_BUSY] = CIEL_ERR_BUSY,
+        [FS_ERR_CROSSDEV] = CIEL_ERR_CROSS_DEVICE, [FS_ERR_NOSPACE] = CIEL_ERR_NO_SPACE,
+        [FS_ERR_REMOVED] = CIEL_ERR_DEVICE_REMOVED,
+    };
+    if (err == FS_OK)
+        return 0;
+    return (unsigned)err < ARRAY_SIZE(errors) && errors[err] ? errors[err] : CIEL_ERR_IO;
 }
 
 fs_node_t *fs_root(void)

@@ -37,10 +37,10 @@ int main(void)
     }
     ok &= strcmp(text, "eed") == 0;
     ok &= ciel_rename(copy, moved) == 0;
-    ok &= ciel_copy(source, moved) == -1;
-    ok &= ciel_rename(source, "/apps/forbidden") == -1;
-    ok &= ciel_rename(source, "/system/forbidden") == -1;
-    ok &= ciel_rename(source, "/volumes/forbidden") == -1;
+    ok &= ciel_copy(source, moved) == CIEL_ERR_EXISTS;
+    ok &= ciel_rename(source, "/apps/forbidden") == CIEL_ERR_CROSS_DEVICE;
+    ok &= ciel_rename(source, "/system/forbidden") == CIEL_ERR_CROSS_DEVICE;
+    ok &= ciel_rename(source, "/volumes/forbidden") == CIEL_ERR_READ_ONLY;
     int invalid;
     __asm__ volatile("int $0x80" : "=a"(invalid)
                      : "a"(CIEL_SYS_COPY), "b"(source),

@@ -65,7 +65,7 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "read")) {
         char buf[5];
         return ciel_read(0, buf, sizeof(buf)) != 5 || memcmp(buf, "hello", 5) ||
-               ciel_read(3, buf, 1) != -1;
+               ciel_read(3, buf, 1) != CIEL_ERR_BAD_DESCRIPTOR;
     }
     if (argc == 2 && !strcmp(argv[1], "large"))
         return exact("/tmp/early", "error\nerror\nerror\n") ||

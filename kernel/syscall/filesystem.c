@@ -19,23 +19,23 @@ static int fs_action(unsigned op, uintptr_t arg, uintptr_t other)
         !process_location(CIEL_PATH_CWD, name, path))
         return -1;
     switch (op) {
-    case CIEL_FS_TOUCH: return fs_touch(fs_root(), path, NULL) ? -1 : 0;
-    case CIEL_FS_MKDIRS: return fs_mkdir_p(fs_root(), path, NULL) ? -1 : 0;
-    case CIEL_FS_REMOVE_TREE: return fs_remove(fs_root(), path, true) ? -1 : 0;
+    case CIEL_FS_TOUCH: return fs_public_error(fs_touch(fs_root(), path, NULL));
+    case CIEL_FS_MKDIRS: return fs_public_error(fs_mkdir_p(fs_root(), path, NULL));
+    case CIEL_FS_REMOVE_TREE: return fs_public_error(fs_remove(fs_root(), path, true));
     case CIEL_FS_COPY:
     case CIEL_FS_MOVE:
         if (!copy_string(other, name, sizeof(name)) || !*name ||
             !process_location(CIEL_PATH_CWD, name, dest))
             return -1;
-        return (op == CIEL_FS_COPY ? fs_copy(fs_root(), path, dest, true) :
-                                    fs_move(fs_root(), path, dest)) ? -1 : 0;
+        return fs_public_error(op == CIEL_FS_COPY ? fs_copy(fs_root(), path, dest, true) :
+                                                   fs_move(fs_root(), path, dest));
     case CIEL_FS_MODIFIED:
         return fs_resolve(fs_root(), path, &node) ? -1 : (int)node->modified;
     case CIEL_FS_UNMOUNT:
         if (fs_resolve(fs_root(), path, &node) || !node->vnode.mount ||
             node->vnode.mount->root != node)
             return -1;
-        return storage_unmount(node->vnode.mount) ? -1 : 0;
+        return fs_public_error(storage_unmount(node->vnode.mount));
     default: return -1;
     }
 }
@@ -47,8 +47,9 @@ static int stat_user_path(const regs_t *frame)
     if (!copy_user_path(frame->ebx, frame->ecx, path))
         return -1;
     fs_node_t *node;
-    if (fs_resolve(fs_root(), path, &node) != FS_OK)
-        return -1;
+    fs_result_t r = fs_resolve(fs_root(), path, &node);
+    if (r)
+        return fs_public_error(r);
     ciel_dirent_t entry = {
         .type = node->type == FS_DIR ? CIEL_DIRENT_DIR : CIEL_DIRENT_FILE,
         .size = fs_size(node),
@@ -135,7 +136,7 @@ void sys_open(regs_t *frame)
 
 void sys_sync(regs_t *frame)
 {
-    frame->eax = storage_sync_all() ? (uint32_t)-1 : 0;
+    frame->eax = fs_public_error(storage_sync_all());
 }
 
 void sys_close(regs_t *frame)

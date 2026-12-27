@@ -116,6 +116,6 @@
  * wait: EBX child PID, ECX optional pointer to a 32-bit exit status. */
 
 /* Negative return values indicate syscall errors. */
-#define CIEL_ERR_INVALID (-1)
+#include "errors.h"
 
 #endif /* CIEL_UAPI_SYSCALL_H */

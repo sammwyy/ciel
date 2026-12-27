@@ -20,14 +20,14 @@ int process_file_open(const char *path, uint32_t flags)
         }
     }
     if (available < 0)
-        return -1;
+        return CIEL_ERR_NO_DESCRIPTORS;
     fs_node_t *node;
     fs_result_t result = fs_resolve(fs_root(), path, &node);
     if (result == FS_ERR_NOENT && (flags & CIEL_O_CREAT))
         result = fs_create(fs_root(), path, &node);
-    if (result != FS_OK || file_open(node, flags, &proc_current->files[available]) != FS_OK)
-        return -1;
-    return available;
+    if (!result)
+        result = file_open(node, flags, &proc_current->files[available]);
+    return result ? fs_public_error(result) : available;
 }
 
 file_t *proc_descriptor(int fd)
@@ -85,15 +85,21 @@ int process_transfer(regs_t *frame)
     file_t *f = proc_descriptor(frame->ebx);
     bool write = frame->eax == CIEL_SYS_WRITE;
     unsigned n = MIN(frame->edx, 1024u);
-    if (!f || !process_user_buffer(frame->ecx, n, !write))
+    if (!f)
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    if (!process_user_buffer(frame->ecx, n, !write))
         return -1;
     void *buf = (void *)frame->ecx;
     if (!f->channel) {
-        if (write)
-            return file_write(f, buf, n);
+        if (f->directory)
+            return CIEL_ERR_IS_DIRECTORY;
+        if (write ? !(f->flags & 3) : (f->flags & 3) == CIEL_O_WRONLY)
+            return CIEL_ERR_ACCESS;
         char bounce[1024];
-        int count = file_read(f, bounce, n);
-        if (count > 0)
+        int count = write ? file_write(f, buf, n) : file_read(f, bounce, n);
+        if (count < 0)
+            return fs_public_error(-count);
+        if (!write && count > 0)
             memcpy(buf, bounce, count);
         return count;
     }
@@ -125,22 +131,25 @@ int process_tty(int fd, unsigned op, unsigned value)
 int process_opendir(const char *path)
 {
     fs_node_t *dir;
-    if (!proc_current || fs_resolve(fs_root(), path, &dir))
-        return -1;
+    fs_result_t r = fs_resolve(fs_root(), path, &dir);
+    if (r)
+        return fs_public_error(r);
     for (int i = 3; i < (int)ARRAY_SIZE(proc_current->files); i++)
-        if (!proc_current->files[i])
-            return file_opendir(dir, &proc_current->files[i]) ? -1 : i;
-    return -1;
+        if (!proc_current->files[i]) {
+            r = file_opendir(dir, &proc_current->files[i]);
+            return r ? fs_public_error(r) : i;
+        }
+    return CIEL_ERR_NO_DESCRIPTORS;
 }
 
 int process_readdir(int fd, ciel_dirent_t *entry)
 {
     file_t *file = proc_descriptor(fd);
     if (!file || !file->directory)
-        return -1;
+        return CIEL_ERR_BAD_DESCRIPTOR;
     fs_node_t *node = fs_next(file->node, file->directory);
     if (!node)
-        return file->directory->error == FS_ERR_NOENT ? 0 : -1;
+        return file->directory->error == FS_ERR_NOENT ? 0 : fs_public_error(file->directory->error);
     *entry = (ciel_dirent_t){ .type = node->type, .size = fs_size(node) };
     strlcpy(entry->name, node->name, sizeof(entry->name));
     return 1;
@@ -155,14 +164,14 @@ int process_file_mkdir(const char *path)
 {
     if (!proc_current || path[0] != '/')
         return -1;
-    return fs_mkdir(fs_root(), path, NULL) == FS_OK ? 0 : -1;
+    return fs_public_error(fs_mkdir(fs_root(), path, NULL));
 }
 
 int process_file_unlink(const char *path)
 {
     if (!proc_current || path[0] != '/')
         return -1;
-    return fs_remove(fs_root(), path, false) == FS_OK ? 0 : -1;
+    return fs_public_error(fs_remove(fs_root(), path, false));
 }
 
 int process_file_transfer(const char *source, const char *destination,
@@ -172,21 +181,23 @@ int process_file_transfer(const char *source, const char *destination,
         !destination || destination[0] != '/')
         return -1;
     fs_node_t *node, *existing;
-    if (fs_resolve(fs_root(), source, &node) != FS_OK ||
-        node == fs_root() ||
-        fs_resolve(fs_root(), destination, &existing) != FS_ERR_NOENT)
-        return -1;
+    fs_result_t r = fs_resolve(fs_root(), source, &node);
+    if (r || node == fs_root())
+        return r ? fs_public_error(r) : CIEL_ERR_ACCESS;
+    r = fs_resolve(fs_root(), destination, &existing);
+    if (r != FS_ERR_NOENT)
+        return r ? fs_public_error(r) : CIEL_ERR_EXISTS;
     fs_result_t result = copy ?
         fs_copy(fs_root(), source, destination, true) :
         fs_move(fs_root(), source, destination);
-    return result == FS_OK ? 0 : -1;
+    return fs_public_error(result);
 }
 
 int process_file_close(int fd)
 {
     file_t *file = proc_descriptor(fd);
     if (!file)
-        return -1;
+        return CIEL_ERR_BAD_DESCRIPTOR;
     proc_current->files[fd] = NULL;
     file_close(file);
     return 0;

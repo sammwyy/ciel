@@ -141,6 +141,7 @@ size_t     fs_total_bytes(void);
 uint32_t fs_generation(void);
 
 const char *fs_strerror(fs_result_t err);
+int fs_public_error(fs_result_t err);
 
 /* Lookup */
 fs_result_t fs_resolve(fs_node_t *cwd, const char *path, fs_node_t **out);

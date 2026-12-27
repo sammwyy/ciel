@@ -8,12 +8,13 @@
 #include <ciel/session.h>
 #include <ciel/syscall.h>
 
+const char *ciel_strerror(int error);
 int ciel_open(const char *path);
 int ciel_open_flags(const char *path, unsigned flags);
 int ciel_mkdir(const char *path);
 int ciel_chdir(const char *path);
 int ciel_unlink(const char *path);
-/* No-overwrite path operations; return -1 when the target already exists. */
+/* No-overwrite path operations; return CIEL_ERR_EXISTS on collision. */
 int ciel_rename(const char *source, const char *destination);
 int ciel_copy(const char *source, const char *destination);
 int ciel_clipboard_set(const void *data, unsigned length, unsigned kind);

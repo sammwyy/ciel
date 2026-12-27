@@ -13,7 +13,7 @@ void syscall_dispatch(regs_t *frame)
     unsigned number = frame->eax;
     if ((frame->cs & 3) != 3 || !process_active() ||
         number >= ARRAY_SIZE(handlers) || !handlers[number]) {
-        frame->eax = (uint32_t)-1;
+        frame->eax = CIEL_ERR_NO_SYSCALL;
         return;
     }
     handlers[number](frame);

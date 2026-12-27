@@ -21,11 +21,11 @@ int main(int argc, char **argv)
         if (a[i] != b[i])
             return 3;
     int ok = ciel_read(first, rest, sizeof(rest)) == 0 &&
-             ciel_write(first, "x", 1) == -1;
+             ciel_write(first, "x", 1) == CIEL_ERR_ACCESS;
     ok = ok && ciel_close(first) == 0 &&
-         ciel_read(first, rest, sizeof(rest)) == -1 &&
+         ciel_read(first, rest, sizeof(rest)) == CIEL_ERR_BAD_DESCRIPTOR &&
          ciel_close(second) == 0 &&
-         ciel_open("/not-found") == -1;
+         ciel_open("/not-found") == CIEL_ERR_NOT_FOUND;
 
     if (!ok)
         return 1;

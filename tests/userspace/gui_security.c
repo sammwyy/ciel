@@ -11,8 +11,8 @@ int main(void)
              ciel_gui_present(1, (const char *)0x00100000u, 1, 1) == -1 &&
              ciel_gui_event(1, (ciel_gui_event_t *)0x00100000u) == -1 &&
              ciel_open_flags("/apps/terminal.app/main.elf",
-                              CIEL_O_WRONLY | CIEL_O_TRUNC) == -1 &&
-             ciel_unlink("/apps/terminal.app/main.elf") == -1 &&
+                              CIEL_O_WRONLY | CIEL_O_TRUNC) == CIEL_ERR_READ_ONLY &&
+             ciel_unlink("/apps/terminal.app/main.elf") == CIEL_ERR_READ_ONLY &&
              ciel_stat("/apps/terminal.app/main.elf", &entry) == 1 &&
              ciel_sysinfo((ciel_system_info_t *)0x00100000u) == -1 &&
              ciel_sysinfo(&info) == 0 && info.memory_total_kib > 0 &&

@@ -84,9 +84,10 @@ int64_t file_seek(file_t *file, uint64_t offset)
 
 int file_read(file_t *file, void *data, size_t size)
 {
-    if (!file || !file->node || file->directory || (file->flags & 3) == CIEL_O_WRONLY || size > INT32_MAX ||
-        !storage_online(file->node->vnode.mount))
-        return -1;
+    if (!file || !file->node || file->directory || (file->flags & 3) == CIEL_O_WRONLY || size > INT32_MAX)
+        return -FS_ERR_INVAL;
+    if (!storage_online(file->node->vnode.mount))
+        return -FS_ERR_REMOVED;
     uint64_t end = fs_size(file->node);
     if (file->offset >= end || !size)
         return 0;
@@ -105,10 +106,10 @@ int file_read(file_t *file, void *data, size_t size)
 int file_write(file_t *file, const void *data, size_t size)
 {
     if (!file || !file->node || !(file->flags & 3) || size > INT32_MAX)
-        return -1;
+        return -FS_ERR_INVAL;
     uint64_t pos = file->flags & CIEL_O_APPEND ? fs_size(file->node) : file->offset;
     if (pos > 0x7fffffffffffffffULL - size)
-        return -1;
+        return -FS_ERR_INVAL;
     if (file->revision != file->node->revision)
         file->cursor = (fs_cursor_t){0};
     int n = fs_transfer(file->node, &file->cursor, pos, (void *)data, size, true);
