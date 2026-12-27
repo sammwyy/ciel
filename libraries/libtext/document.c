@@ -1,0 +1,241 @@
+#include <ciel/document.h>
+#include <ciel/string.h>
+#include <ciel/text.h>
+
+enum { STRIDE = 4096 };
+
+static void move_gap(ciel_document_t *d, unsigned at)
+{
+    unsigned width = d->capacity - d->length;
+    if (at < d->gap)
+        memmove(d->data + at + width, d->data + at, d->gap - at);
+    else if (at > d->gap)
+        memmove(d->data + d->gap, d->data + d->gap + width, at - d->gap);
+    d->gap = at;
+}
+
+bool ciel_doc_reset(ciel_document_t *d, unsigned length)
+{
+    if (length > d->capacity)
+        return false;
+    d->gap = d->length = length;
+    d->anchor = d->cursor = 0;
+    if (d->history)
+        d->history->applied = d->history->recorded = 0;
+    if (d->lines)
+        d->lines->valid = 0;
+    return true;
+}
+
+char *ciel_doc_flatten(ciel_document_t *d)
+{
+    move_gap(d, d->length);
+    return d->data;
+}
+
+bool ciel_doc_reserve(ciel_document_t *d, unsigned size)
+{
+    if (size <= d->capacity)
+        return true;
+    if (!d->grow)
+        return false;
+    char *grown = d->grow(d->context, &size);
+    if (!grown)
+        return false;
+    unsigned suffix = d->length - d->gap;
+    if (suffix)
+        memmove(grown + size - suffix, grown + d->capacity - suffix, suffix);
+    d->capacity = size;
+    d->data = grown;
+    return true;
+}
+
+static void replace_range(ciel_document_t *d, unsigned at, unsigned remove, const char *text, unsigned size)
+{
+    move_gap(d, at);
+    d->length -= remove;
+    if (size)
+        memcpy(d->data + at, text, size);
+    d->length += size;
+    d->cursor = d->anchor = d->gap = at + size;
+    if (d->lines && d->lines->valid > at / STRIDE)
+        d->lines->valid = at / STRIDE;
+}
+
+bool ciel_doc_edit(ciel_document_t *d, unsigned at, unsigned remove, const char *text, unsigned size)
+{
+    if ((size && !text) || at > d->length || remove > d->length - at ||
+        size > ~0u - (d->length - remove) || !ciel_doc_reserve(d, d->length - remove + size))
+        return false;
+    ciel_history_t *h = d->history;
+    if (h && (remove > sizeof(h->bytes) || size > sizeof(h->bytes) - remove)) {
+        h->applied = h->recorded = 0;
+    } else if (h) {
+        unsigned bytes = remove + size, applied = h->applied;
+        ciel_edit_t *edits = h->edits;
+        char *history = h->bytes;
+        unsigned used = applied ? edits[applied - 1].offset + edits[applied - 1].removed +
+                                  edits[applied - 1].added : 0;
+        unsigned drop = 0, skip = 0;
+        while (applied - drop >= sizeof(h->edits) / sizeof(*edits) ||
+               used - skip + bytes > sizeof(h->bytes)) {
+            skip += edits[drop].removed + edits[drop].added;
+            drop++;
+        }
+        if (drop) {
+            applied -= drop;
+            used -= skip;
+            memmove(history, history + skip, used);
+            memmove(edits, edits + drop, applied * sizeof(*edits));
+            for (unsigned i = 0; i < applied; i++)
+                edits[i].offset -= skip;
+        }
+        edits[applied++] = (ciel_edit_t){at, remove, size, used};
+        h->recorded = h->applied = applied;
+        for (unsigned i = 0; i < remove; i++)
+            history[used++] = ciel_doc_byte(d, at + i);
+        if (size)
+            memcpy(history + used, text, size);
+    }
+    replace_range(d, at, remove, text, size);
+    return true;
+}
+
+bool ciel_doc_replay(ciel_document_t *d, bool redo)
+{
+    ciel_history_t *h = d->history;
+    if (!h || (redo ? h->applied == h->recorded : !h->applied))
+        return false;
+    ciel_edit_t e = h->edits[redo ? h->applied++ : --h->applied];
+    replace_range(d, e.at, redo ? e.removed : e.added,
+                  h->bytes + e.offset + (redo ? e.removed : 0),
+                  redo ? e.added : e.removed);
+    return true;
+}
+
+bool ciel_doc_matches(const ciel_document_t *d, unsigned at, const char *query, unsigned n)
+{
+    if (!query || !n || at > d->length || n > d->length - at)
+        return false;
+    for (unsigned i = 0; i < n; i++)
+        if (ciel_doc_byte(d, at + i) != query[i])
+            return false;
+    return true;
+}
+
+unsigned ciel_doc_line_start(const ciel_document_t *d, unsigned position)
+{
+    if (position > d->length)
+        position = d->length;
+    while (position && ciel_doc_byte(d, position - 1) != '\n')
+        position--;
+    return position;
+}
+
+unsigned ciel_doc_line_end(const ciel_document_t *d, unsigned position)
+{
+    if (position > d->length)
+        return d->length;
+    while (position < d->length && ciel_doc_byte(d, position) != '\n')
+        position++;
+    return position;
+}
+
+static unsigned checkpoint(const ciel_document_t *d, unsigned block)
+{
+    ciel_line_index_t *index = d->lines;
+    unsigned count = index->valid ? index->before[index->valid - 1] : 0;
+    while (index->valid < block) {
+        unsigned start = index->valid * STRIDE;
+        for (unsigned i = start; i < start + STRIDE; i++)
+            count += ciel_doc_byte(d, i) == '\n';
+        index->before[index->valid++] = count;
+    }
+    return index->before[block - 1];
+}
+
+static unsigned blocks(const ciel_document_t *d, unsigned end)
+{
+    if (!d->lines)
+        return 0;
+    unsigned n = sizeof(d->lines->before) / sizeof(*d->lines->before);
+    return end / STRIDE < n ? end / STRIDE : n;
+}
+
+unsigned ciel_doc_line(const ciel_document_t *d, unsigned at)
+{
+    if (at > d->length)
+        at = d->length;
+    unsigned block = blocks(d, at);
+    unsigned line = block ? checkpoint(d, block) : 0;
+    for (unsigned i = block * STRIDE; i < at; i++)
+        line += ciel_doc_byte(d, i) == '\n';
+    return line;
+}
+
+unsigned ciel_doc_line_offset(const ciel_document_t *d, unsigned line)
+{
+    unsigned max = blocks(d, d->length), block = 0;
+    while (line && block < max && checkpoint(d, block + 1) < line)
+        block++;
+    unsigned at = block * STRIDE;
+    if (block)
+        line -= d->lines->before[block - 1];
+    while (line && at < d->length)
+        if (ciel_doc_byte(d, at++) == '\n')
+            line--;
+    return at;
+}
+
+/* The gap can fall inside a sequence after a byte-preserving paste or undo. */
+unsigned ciel_doc_next(const ciel_document_t *d, unsigned at)
+{
+    if (at >= d->length)
+        return d->length;
+    if (ciel_doc_byte(d, at) == '\r' && at + 1 < d->length && ciel_doc_byte(d, at + 1) == '\n')
+        return at + 2;
+    if ((uint8_t)ciel_doc_byte(d, at) < 128)
+        return at + 1;
+    char bytes[4];
+    unsigned n = d->length - at < 4 ? d->length - at : 4;
+    for (unsigned i = 0; i < n; i++)
+        bytes[i] = ciel_doc_byte(d, at + i);
+    uint32_t ch;
+    return at + ciel_utf8_decode(bytes, n, &ch);
+}
+
+unsigned ciel_doc_prev(const ciel_document_t *d, unsigned at)
+{
+    if (at > d->length)
+        return d->length;
+    if (at >= 2 && ciel_doc_byte(d, at-1) == '\n' && ciel_doc_byte(d, at-2) == '\r')
+        return at - 2;
+    char bytes[4];
+    unsigned n = at < 4 ? at : 4;
+    for (unsigned i = 0; i < n; i++)
+        bytes[i] = ciel_doc_byte(d, at - n + i);
+    return at - n + ciel_utf8_prev(bytes, n);
+}
+
+unsigned ciel_doc_columns(const ciel_document_t *d, unsigned at, unsigned end)
+{
+    if (end > d->length)
+        end = d->length;
+    unsigned count = 0;
+    for (; at < end; at = ciel_doc_next(d, at))
+        count++;
+    return count;
+}
+
+unsigned ciel_doc_at_column(const ciel_document_t *d, unsigned at, unsigned end, unsigned column)
+{
+    if (end > d->length)
+        end = d->length;
+    if (at > end)
+        return end;
+    if (end > at && end < d->length && ciel_doc_byte(d, end) == '\n' && ciel_doc_byte(d, end - 1) == '\r')
+        end--;
+    while (column-- && at < end)
+        at = ciel_doc_next(d, at);
+    return at;
+}

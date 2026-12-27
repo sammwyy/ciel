@@ -13,7 +13,7 @@ USER_CFLAGS := -m32 -march=i586 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -fno-stack-protector -fno-asynchronous-unwind-tables \
                -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
                -Isdk/include/uapi -Ilibraries/libc/include -Ilibraries/libciel/include \
-               -Ilibraries/libgfx/include -Ilibraries/libui/include \
+               -Ilibraries/libgfx/include -Ilibraries/libui/include -Ilibraries/libtext/include \
                -Ilibraries/libimage/include -Ilibraries/libaudio/include -Ilibraries/media/include \
                -Ilibraries/libtls/include -Ilibraries/libcrypto/include -Ilibraries/libhttp/include
 USER_LDFLAGS := -m elf_i386 -nostdlib -z noexecstack --build-id=none
@@ -85,6 +85,7 @@ RAW_ELFS := $(TEST_STAGE)/hello.elf \
 $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS)
 
 $(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libimage.so.1
+$(STAGE)/apps/editor.app/main.elf: $(USER_LIB)/libtext.a
 $(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libaudio.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libmedia.so.1 \
     $(addprefix $(USER_OBJ)/apps/media_player/,library.o playback.o view.o)
 $(APP_ELFS): HASH_STYLE := sysv
@@ -109,7 +110,7 @@ $(SHARED_LIBS): $(USER_RULES)
 programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk
 
 .PHONY: sdk
-sdk: $(CRT) $(STATIC_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a \
+sdk: $(CRT) $(STATIC_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \
      $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(CODEC_LINKS) \
      $(USER_LIB)/libmath.a $(USER_LIB)/libm.a $(USER_LIB)/libm.so $(SDK_NAMES)
 

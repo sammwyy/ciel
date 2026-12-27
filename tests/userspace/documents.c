@@ -1,5 +1,26 @@
 #include <ciel/api.h>
+#include <ciel/document.h>
 #include <ciel/string.h>
+
+static bool document_index(void)
+{
+    static char data[12288];
+    static ciel_history_t history;
+    ciel_line_index_t lines;
+    ciel_document_t d = {.data = data, .capacity = sizeof(data), .history = &history, .lines = &lines};
+    memset(data, 'a', sizeof(data));
+    data[4095] = data[8192] = '\n';
+    if (!ciel_doc_reset(&d, sizeof(data)) || ciel_doc_line(&d, d.length) != 2 ||
+        ciel_doc_line_offset(&d, 1) != 4096 || ciel_doc_line_offset(&d, 2) != 8193 ||
+        ciel_doc_edit(&d, 1, 0, "x", 1))
+        return false;
+    if (!ciel_doc_edit(&d, 4094, 5, "\r\n", 2) || ciel_doc_line_offset(&d, 2) != 8190 ||
+        ciel_doc_prev(&d, 4096) != 4094 || ciel_doc_next(&d, 4094) != 4096)
+        return false;
+    return ciel_doc_replay(&d, false) && ciel_doc_line_offset(&d, 2) == 8193 &&
+           ciel_doc_replay(&d, true) && ciel_doc_line_offset(&d, 2) == 8190 &&
+           ciel_doc_line(&d, d.length) == 2 && ciel_doc_flatten(&d)[8189] == '\n';
+}
 
 static int matches(unsigned kind, const char *name, const char *expected)
 {
@@ -30,6 +51,8 @@ static int dated_listing(void)
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "unicode")) {
+        if (!document_index())
+            return 2;
         const char sample[] = "uno uno\r\n\xc3\xb1\xc3\xbc\r\n";
         return ciel_replace_file("/tmp/unicode.txt", -1, sample, sizeof(sample)-1) ? 1 : 0;
     }

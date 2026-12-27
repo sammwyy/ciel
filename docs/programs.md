@@ -564,6 +564,15 @@ For `expected == -1` it returns 1 if the path is absent. This check is
 advisory: use `ciel_replace_file` with the same descriptor to check again
 at save time, not a separate truncate and write.
 
+`<ciel/document.h>` and `-ltext` provide a gap buffer with byte selections,
+UTF-8 and CRLF movement, literal matching and optional undo/redo. Start
+with a zeroed `ciel_document_t` and provide `.data` and `.capacity` or
+a `.grow` callback. `ciel_doc_reset` adopts an initial byte count;
+`ciel_doc_flatten` returns contiguous bytes, not a NUL-terminated string.
+Each document may own a `ciel_history_t` (128 changes, 8 KiB payload) and
+a `ciel_line_index_t` (one checkpoint per 4 KiB up to 256 KiB). Larger
+edits clear history. Neither the library nor its index owns the storage.
+
 `ciel_resize_arena(bytes)` grows or shrinks a single application-owned
 region in pages up to `CIEL_ARENA_MAX`. Growth returns a stable address,
 or NULL without losing the existing mapping. Size zero releases it. It
