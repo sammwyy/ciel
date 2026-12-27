@@ -67,6 +67,7 @@ void process_text_fault(regs_t *frame, uintptr_t address)
 
 bool proc_page_in(process_t *p)
 {
+    uint32_t begin = arch_cycle_sample();
     elf_backing_t *code = &p->code;
     uintptr_t page = code->pending;
     uintptr_t start = MAX(page, code->address);
@@ -80,6 +81,8 @@ bool proc_page_in(process_t *p)
         return false;
     user_space_readonly(&p->space, page);
     code->pending = 0;
+    load_stats.page_cycles += arch_cycle_sample() - begin;
+    load_stats.pages++;
     if (page == ALIGN_DOWN(code->address, PAGE_SIZE))
         klog("[page] %s first text page from medium\n", p->executable);
     return true;

@@ -351,7 +351,8 @@ static bool stream_read(block_device_t *d, uint64_t lba, void *out, uint32_t cou
 {
     unsigned *reads = d->private_data;
     (*reads)++;
-    memset(out, (uint8_t)lba, d->sector_size * count);
+    for (unsigned i = 0; i < count; i++)
+        memset((uint8_t *)out + i * d->sector_size, (uint8_t)(lba + i), d->sector_size);
     return true;
 }
 
@@ -378,7 +379,15 @@ static void test_stream_cache(void)
     CHECK(block_stream_bytes(&cd, 129 * 2048, data, 1, &hint) && reads == 131);
     block_invalidate(&cd);
     CHECK(block_stream_bytes(&cd, 129 * 2048, data, 1, &hint) && reads == 132 && data[0] == 129);
+    mount_t mount = {.device = &cd, .fs = &iso9660_fs};
+    fs_node_t file = {.type = FS_FILE, .vnode = {.mount = &mount, .id = 10}, .size = 65536};
+    uint8_t page[4096 + 23];
+    CHECK(fs_read_at(&file, 4096, page, sizeof(page)) && reads == 134);
+    CHECK(page[0] == 12 && page[2047] == 12 && page[2048] == 13 &&
+          page[4095] == 13 && page[4096] == 14 && page[4118] == 14);
+    CHECK(fs_read_at(&file, 8192, page, 1) && page[0] == 14 && reads == 134);
     block_remove(&cd);
+    CHECK(!fs_read_at(&file, 0, page, 4096));
     CHECK(!block_stream_bytes(&cd, 129 * 2048, data, 1, &hint));
 }
 

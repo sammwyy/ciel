@@ -4,6 +4,7 @@
 #include <ciel/mm/memory.h>
 
 static uint32_t next_pid = 1;
+load_stats_t load_stats;
 
 static bool pid_in_use(uint32_t pid)
 {
@@ -142,10 +143,15 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
     *missing = 0;
     p->libraries->missing_out = missing;
     elf_program_t program;
+    uint32_t start = arch_cycle_sample();
     bool loaded = elf_user_load(file, &program, &p->code, map_image_page, &p->space,
                                 protect_image_page, &entry);
-    if (loaded)
+    uint32_t mapped = arch_cycle_sample();
+    load_stats.elf_cycles += mapped - start;
+    if (loaded) {
         loaded = dynlink_load(&program, sizeof(program), &p->space, p->libraries);
+        load_stats.link_cycles += arch_cycle_sample() - mapped;
+    }
     p->libraries->missing_out = NULL;
     if (loaded)
         loaded = prepare_user_stack(argc, argv, &p->user_sp);

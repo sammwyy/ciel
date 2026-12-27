@@ -21,10 +21,19 @@ APPS = {"Task Manager": ["ctrl", "shift", "esc"], "Settings": ["meta_l", "i"],
         "Calculator": ["ret"], "Music Player": ["ret"]}
 
 
-def frame_stats(vm, symbols):
-    address = re.search(r"^(\w+) B frame_stats$", symbols, re.M)[1]
-    raw = vm.cmd("human-monitor-command", **{"command-line": f"xp /14wx 0x{address}"})
+def counters_at(vm, symbols, name, count):
+    address = re.search(rf"^(\w+) [Bb] {name}$", symbols, re.M)[1]
+    raw = vm.cmd("human-monitor-command", **{"command-line": f"xp /{count}wx 0x{address}"})
     return [int(word, 16) for word in re.findall(r"0x[0-9a-fA-F]+", raw)]
+
+
+def frame_stats(vm, symbols):
+    return counters_at(vm, symbols, "frame_stats", 14)
+
+
+def load_stats(vm, symbols):
+    return (counters_at(vm, symbols, "load_stats", 4) +
+            counters_at(vm, symbols, "optical_stats", 3))
 
 
 def changes(after, before):
@@ -122,14 +131,12 @@ def drag(vm, symbols, repeats, full_hd):
     print("Workspace restored after drag and close: OK")
     if vm.vga == "vmware":
         for name in ("svga_copies", "svga_fills"):
-            address = re.search(rf"^(\w+) b {name}$", symbols, re.M)[1]
-            result = vm.cmd("human-monitor-command", **{"command-line": f"xp /1wx 0x{address}"})
-            count = int(result.split()[-1], 16)
+            count, = counters_at(vm, symbols, name, 1)
             assert count and "blit timeout" not in vm.serial(), vm.serial()
             print(f"{name}: {count}")
 
 
-def measure(vm, kernel, repeats, app, dragging, full_hd, playback):
+def measure(vm, kernel, repeats, app, dragging, full_hd, playback, profile):
     symbols = subprocess.check_output(["nm", "-an", kernel], text=True)
     counters = dict(re.findall(r"^(\w+) b (used_frames|stat_used)$", symbols, re.M))
 
@@ -180,6 +187,8 @@ def measure(vm, kernel, repeats, app, dragging, full_hd, playback):
                 vm.type(title)
                 time.sleep(.3)
             pos = len(vm.serial())
+            if profile:
+                initial = load_stats(vm, symbols)
             if playback:
                 vm.key("ret")
                 assert vm.wait_for_serial("opened stereo PCM", start=pos), vm.serial()[pos:]
@@ -195,6 +204,11 @@ def measure(vm, kernel, repeats, app, dragging, full_hd, playback):
                 # Exclude overlays and the animated playback position.
                 bottom = 375 if title == "Music Player" else 480
                 opened.append(sample(keys, (40, 44, 510, bottom)))
+            if profile:
+                elf, link, fault, pages, io, commands, sectors = changes(load_stats(vm, symbols), initial)
+                print(f"  {title} (M TSC ticks): ELF {elf/1e6:.2f}, link {link/1e6:.2f}, "
+                      f"page-in {fault/1e6:.2f} ({pages} pages); "
+                      f"ATAPI {io/1e6:.2f} ({commands} commands, {sectors} sectors)")
             log = vm.serial()[pos:]
             assert re.search(rf"opened window \d+ '{re.escape(title)}'", log), log
             if title == "Music Player":
@@ -220,6 +234,7 @@ if __name__ == "__main__":
     parser.add_argument("--iso", type=Path, default=Path("build/ciel.iso"))
     parser.add_argument("--mem", type=int, default=8)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--profile", action="store_true", help="report loader and optical counters")
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument("--drag", action="store_true")
     scenario.add_argument("--playback", action="store_true", help="sample demo track redraws")
@@ -235,7 +250,8 @@ if __name__ == "__main__":
                    vga="none" if args.full_hd else "vmware" if args.svga else "std")
     try:
         measure(machine, args.iso.with_suffix(".elf"), args.repeats,
-                "Music Player" if args.playback else args.app, args.drag, args.full_hd, args.playback)
+                "Music Player" if args.playback else args.app, args.drag, args.full_hd,
+                args.playback, args.profile)
     finally:
         machine.stop()
         machine.cleanup()

@@ -106,8 +106,18 @@ static int transfer_iso(fs_node_t *node, fs_cursor_t *cursor, uint64_t off,
     /* Keep small files hot, but do not evict the catalog and directories
      * while streaming a long track. ISO extents need no FAT chain cursor. */
     uint32_t *hint = cursor && node->size >= 32 * 1024 ? &cursor->index : NULL;
-    return block_stream_bytes(node->vnode.mount->device, (uint64_t)node->vnode.id * 2048 + off,
-                              buf, len, hint) ? (int)len : -FS_ERR_IO;
+    block_device_t *dev = node->vnode.mount->device;
+    uint64_t pos = (uint64_t)node->vnode.id * 2048 + off;
+    /* A page-in already provides a contiguous destination. Avoid bouncing
+     * complete sectors through a single streaming cache slot. */
+    size_t whole = hint && !(pos % 2048) && len >= 4096 ? len / 2048 : 0;
+    if (whole && !block_read(dev, pos / 2048, buf, whole))
+        return -FS_ERR_IO;
+    size_t done = whole * 2048;
+    if (done < len && !block_stream_bytes(dev, pos + done, (uint8_t *)buf + done,
+                                          len - done, hint))
+        return -FS_ERR_IO;
+    return (int)len;
 }
 
 const filesystem_t iso9660_fs = {

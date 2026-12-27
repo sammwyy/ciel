@@ -778,7 +778,7 @@ For an optional before/after comparison, keep the matching unstripped
 Pillow and `nm`. Run each app separately for cold memory measurements:
 
 ```sh
-python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --app Settings
+python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --app Settings --profile
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --app "Task Manager"
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --drag
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --drag --svga
@@ -794,6 +794,14 @@ wall-clock estimates from QMP input to the first captured matching image
 of a stable client region at 800x600, including emulation and capture.
 Calculator and Music Player start from Run; timing starts on Enter. Omit
 `--app` to exercise all six windows sequentially in one session.
+
+`--profile` samples cumulative counters around each opening (including the
+capture interval). ELF mapping, initial dynamic linking and demand page-ins
+are separate phases. The IDE ATAPI counter includes reads inside these
+phases **and** other optical traffic; do not add it to the phase totals.
+Times are approximate millions of guest timestamp-counter ticks, not
+milliseconds or instruction counts. Short samples use unsigned 32-bit
+deltas; CPUs without TSC report zero timings.
 
 `--drag` instead sends 80 relative moves per second while holding the
 Task Manager title bar. Compare the same memory profile: 8 MiB uses a

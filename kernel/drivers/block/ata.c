@@ -11,6 +11,7 @@
 #include <ciel/fs/block.h>
 #include <ciel/device/driver.h>
 #include <arch/io.h>
+#include <arch/platform.h>
 #include <ciel/kernel.h>
 #include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
@@ -36,6 +37,9 @@ static const ata_position_t positions[ATA_MAX_DEVICES] = {
 
 static ata_disk_t      disks[ATA_MAX_DEVICES];
 static block_device_t  devices[ATA_MAX_DEVICES];
+struct {
+    uint32_t cycles, commands, sectors;
+} optical_stats;
 
 static uint8_t ata_status(const ata_disk_t *disk)
 {
@@ -106,7 +110,7 @@ static bool packet(ata_disk_t *disk, uint8_t opcode, uint32_t lba,
     uint16_t io = disk->position.io;
     uint8_t cmd[12] = { opcode, 0, lba >> 24, lba >> 16, lba >> 8, lba };
     if (opcode == 0x28)
-        cmd[8] = 1;
+        cmd[8] = length / 2048;
     outb(io + 6, 0xa0 | (disk->position.slave << 4));
     for (unsigned i = 0; i < 4; i++)
         inb(disk->position.control);
@@ -134,12 +138,22 @@ static bool packet(ata_disk_t *disk, uint8_t opcode, uint32_t lba,
 static bool optical_read(block_device_t *dev, uint64_t lba, void *buffer, uint32_t count)
 {
     uint8_t *out = buffer;
-    while (count--) {
-        if (lba >= dev->sector_count || !packet(dev->private_data, 0x28, lba++, out, 2048)) {
+    if (lba >= dev->sector_count || count > dev->sector_count - lba)
+        return false;
+    while (count) {
+        /* Keep the PIO byte count below 64 KiB and bound each command. */
+        unsigned sectors = MIN(count, 8u);
+        uint32_t begin = arch_cycle_sample();
+        if (!packet(dev->private_data, 0x28, lba, out, sectors * 2048)) {
             block_remove(dev);
             return false;
         }
-        out += 2048;
+        optical_stats.cycles += arch_cycle_sample() - begin;
+        optical_stats.commands++;
+        optical_stats.sectors += sectors;
+        lba += sectors;
+        count -= sectors;
+        out += sectors * 2048;
     }
     return true;
 }

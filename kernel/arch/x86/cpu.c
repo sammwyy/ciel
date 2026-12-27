@@ -53,11 +53,21 @@ void cpu_brand_string(char *out, size_t size)
 
 enum {
     CPU_FPU = 1u << 0, CPU_PSE = 1u << 3, CPU_APIC = 1u << 9,
-    CPU_MSR = 1u << 5, CPU_PAT = 1u << 16,
+    CPU_TSC = 1u << 4, CPU_MSR = 1u << 5, CPU_PAT = 1u << 16,
     CPU_FXSR = 1u << 24, CPU_SSE = 1u << 25, CPU_SSE2 = 1u << 26,
 };
 
 static uint32_t features;
+
+/* Short BSP profiling intervals can include time with PIT interrupts masked. */
+uint32_t arch_cycle_sample(void)
+{
+    if (!(features & CPU_TSC))
+        return 0;
+    uint32_t lo;
+    __asm__ volatile("rdtsc" : "=a"(lo) :: "edx", "memory");
+    return lo;
+}
 
 bool arch_wc_available(void)
 {

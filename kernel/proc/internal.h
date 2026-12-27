@@ -12,6 +12,12 @@
 
 #define PROCESS_KERNEL_STACK_FRAMES 4
 
+/* Cumulative QMP samples; not part of the user ABI. */
+typedef struct {
+    uint32_t elf_cycles, link_cycles, page_cycles, pages;
+} load_stats_t;
+extern load_stats_t load_stats;
+
 typedef struct {
     uint64_t start, deadline;
     bool changed;

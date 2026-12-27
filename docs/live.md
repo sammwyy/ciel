@@ -23,6 +23,9 @@ The generator emits names without ISO version suffixes in that namespace.
 The reader supports single extents, not interleaving, multi-extent files,
 Rock Ridge links or arbitrary third-party ISO layouts. Legacy ATAPI PIO
 uses READ CAPACITY and READ(10), 2048-byte sectors and bounded polling.
+For files of at least 32 KiB, aligned reads of two or more whole sectors
+go directly into the destination (including 4 KiB text faults). IDE groups
+up to eight sectors per packet. Short reads and tails use the sector cache.
 
 ## Display selection
 
