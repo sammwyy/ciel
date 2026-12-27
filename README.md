@@ -113,7 +113,9 @@ make storage-test  # Disposable disk images and USB devices
 
 Run the [QEMU suites](docs/guide.md#testing) one at a time. Both use port `4455`. The account
 tests need `e2fsprogs`, the local HTTPS test needs `openssl`, and storage
-tests also need `dosfstools` and `mtools`. Install `swtpm` for the optional
+tests also need `dosfstools`, `mtools`, `exfatprogs` and `genisoimage`.
+Install the `ntfs-3g` tools for the NTFS interoperability tests and
+`swtpm` for the optional
 TPM FIFO and CRB integration tests; each uses a disposable software TPM.
 See [boot diagnostics](docs/live.md), [build profiles](docs/live.md#profiles)
 and the [roadmap](TODO.md).
@@ -127,4 +129,5 @@ derives from Liberation Mono. Media decoders use [stb_image](third_party/stb/),
 [minimp3](third_party/minimp3/), [TJpgDec](third_party/tjpgd/) and
 [dr_flac](third_party/dr_libs/dr_flac.h). Cryptography and TLS use
 [BearSSL](third_party/bearssl/), [SHA-Intrinsics](third_party/sha-intrinsics/)
-and [Mbed TLS](third_party/mbedtls/).
+and [Mbed TLS](third_party/mbedtls/). The exFAT driver and formatter use
+[FatFs R0.16](third_party/fatfs/) by ChaN.

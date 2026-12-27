@@ -37,7 +37,7 @@ exit without blocking the boot processor.
 | SMP                 | APs brought up via ACPI MADT + LAPIC INIT/SIPI               |
 | Interrupts          | 8259 PIC, PIT or calibrated BSP LAPIC timer                   |
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
-| Filesystem          | RAM namespace, ISO9660 or EXT2 system, optional EXT2 profile, FAT16/32, restricted EXT4 and read-only NTFS |
+| Filesystem          | RAM namespace, ISO9660 or EXT2 system, optional EXT2 profile, FAT16/32, exFAT, restricted EXT4 and NTFS, read-only UDF |
 | Network             | Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel, TLS 1.3/1.2 in user space (1.2 only on minimal) |
 | Graphics            | VirtIO VGA, DISPI, SVGA II or firmware; optional VirGL copies and hardware cursors |
 
@@ -598,7 +598,7 @@ never enable writes. Removing the selected profile does not silently
 redirect writes to RAM.
 
 Diskman builds and validates managed primary MBR or GPT layouts and FAT16,
-FAT32, EXT2 or EXT4 metadata in ring 3, publishing sector zero last. GPT
+FAT32, exFAT, EXT2, EXT4 or NTFS metadata in ring 3, publishing sector zero last. GPT
 updates validate both headers and both arrays, write the backup first,
 and reserve a 16 KiB process arena for the 128 entries. A recovered or
 foreign table is not editable. The shared EXT2/EXT4
@@ -615,7 +615,8 @@ to **any** eligible external disk, so it is not a sandbox for Diskman itself.
 `kernel/fs/mount_rules.c` stores up to 16 records in `.ciel-mounts` at
 the unprojected profile root or in a private RAMFS directory. Records are
 two NUL-terminated fields (40 bytes for the identity and 32 for the mount
-name). An EXT2/EXT4 UUID or FAT serial is preferred, then a GPT partition GUID
+name). EXT2/EXT4 UUIDs and FAT, exFAT or NTFS serials identify volumes.
+For eligible volumes without those IDs the fallback is a GPT partition GUID
 or MBR signature plus start LBA. These identify media; they do not prove
 authenticity. Missing, malformed, conflicting or duplicate matches never
 replace other mounts. Policy is limited to names under `/volumes`, not
@@ -644,7 +645,7 @@ RTL8139 uses an 8 KiB receive ring with spill space and four TX addresses.
 RTL8168/8169 use separate RX/TX descriptor rings with explicit ownership
 transfer. These latter devices still need physical PHY and MAC validation.
 
-**Writers and recovery.** `storage.c` probes ISO 9660, FAT, NTFS and the
+**Writers and recovery.** `storage.c` probes UDF, ISO 9660, FAT, exFAT, NTFS and the
 shared EXT2/EXT4 backend. Discovered
 volumes start read-only. The internal writable probe requires write and
 flush operations. FAT16/32 use mirrored tables, a per-open chain cursor
@@ -669,23 +670,54 @@ updates before restoring it. A dirty volume cannot become writable.
 These orders reduce risk, not guarantee atomicity: interruption during
 rename, allocation or truncation can leave stale counts, duplicate names
 or lost blocks. Use offline `fsck.fat -n` or `e2fsck -fn` after an unclean
-stop. There is no repair, journal replay or automatic formatting in Ciel.
+stop. There is no automatic repair or formatting.
 
-EXT4 adds the `extents` incompatibility flag to this restricted profile.
-Only depth-zero extent trees with up to four initialized runs per inode
-are supported. Allocation merges contiguous runs; unrepresentable growth
-returns no space. Clean Linux EXT4 layouts using a journal, 64bit descriptors,
-flex_bg or metadata_csum mount read-only. Block numbers still have to fit
-in 32 bits. When metadata_csum is set, the driver checks CRC32C on the
-superblock, group descriptors and inodes, not directory blocks. No journal
-replay is attempted. System and profile selection remain EXT2-only.
+exFAT uses FatFs R0.16 on a partition-scoped block adapter, separate from
+the original FAT driver. It uses one filesystem window per mount, UTF-8
+names and 64-bit sizes. The kernel validates boot checksums and geometry
+and maintains the volume dirty flag. The formatter builds only a filesystem
+inside the approved partition; the kernel does not link the formatter.
+Ten logical drives, one FAT, a contiguous bitmap and 512-byte sectors are
+supported. There is no TexFAT or uninitialized stream support.
 
-NTFS is read-only. The driver validates multi-sector fixups, reads MFT
+EXT4 reads initialized extents through depth five. Diskman's journaled
+profile may promote four inline extents to one external leaf (340 runs),
+then collapse it on truncate. Journal-free writes remain inline only.
+On volumes of at least 16 MiB the formatter creates inode 8 with a contiguous
+4 MiB JBD2 journal. `jbd.c` stages at most 32 blocks per transaction, including
+file data. It flushes the descriptor and escaped blocks, marks recovery,
+publishes the log start, flushes the commit, checkpoints the home blocks and
+then clears the log and recovery flag. Read-only discovery overlays a pending
+commit without writing. Only the classic single-transaction 4 KiB layout
+is supported, not wrapped logs, revokes, checksummed tags or external journals.
+Clean Linux layouts with 64bit descriptors, flex_bg or metadata_csum are
+read-only. Block numbers must fit in 32 bits. CRC32C covers the superblock,
+group descriptors and inodes, not directory or extent blocks. The installed
+disk root and persistent profile still use EXT2.
+
+The NTFS driver validates multi-sector fixups, reads MFT
 records via data runs, and enumerates `$I30` keys in the root and allocated
 index blocks selected by the bitmap. It does not scan unlinked records.
 It supports 1 KiB records, 4 KiB index blocks and up to 16 MiB of index
 allocation per directory. Attribute lists and advanced streams are not
-supported. A dirty NTFS volume must be recovered elsewhere.
+supported. Foreign volumes are read-only; Windows `$LogFile` is never
+replayed. Diskman uses constant metadata from `tools/ntfs_seed.py` (no
+bootstrap code or host volume) and generates the VBR, serial, geometry,
+allocation map, label, mirrors and logs at format time. Regenerate the
+committed tables with `python3 tools/ntfs_seed.py > apps/diskman/ntfs_seed.h`.
+The managed writer checks the fixed layout, record shapes, allocations and
+log state before enabling writes. It can allocate records 64 through 255,
+one contiguous data run per file and one `$I30` leaf per directory.
+The root's named `$Ciel` stream stores up to sixteen 4 KiB redo pages and
+a checksummed commit sector. Ciel flushes the pages before publishing the
+commit, marks both volume records dirty during checkpoint, and clears the
+commit after a successful flush. Replaying a transaction is idempotent;
+read-only mounts use an overlay. This protocol is not Windows journal support.
+
+Optical UDF reads validate descriptor tags, CRCs and partition bounds.
+The supported subset uses one physical partition, short or long allocation
+descriptors or embedded data, FE/EFE file entries and CS0 names. There is
+no VAT, sparing, metadata partition, allocation continuation or UDF writer.
 
 **Profile selection.** `tools/create_data.py` provisions a new regular file,
 by default 32 MiB. `--live` explicitly requests legacy `CIEL-DATA-1` plus

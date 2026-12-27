@@ -569,7 +569,7 @@ console instead of signing in as `sammy`. It accepts `mem`, `reboot` and
 Only use trusted images. A UUID identifies a volume but cannot authenticate
 its contents. Sign-in does not protect against offline reads or changes.
 Run `sync` and shut down from Ciel before detaching the disk. After an
-unclean stop, check it offline with `e2fsck -fn`. Ciel has no journal or
+unclean stop, check it offline with `e2fsck -fn`. The EXT2 profile has no journal or
 automatic repair.
 
 For a disposable profile **with the public Live login**, use
@@ -626,7 +626,9 @@ or click the radio buttons. Existing tables cannot be converted in place.
 | `fat16` | 4-2047 MiB | Small removable disks |
 | `fat32` | 33 MiB and up | Larger disks shared with other systems |
 | `ext2` | 4-16384 MiB | Native links and Unix filesystem tools |
-| `ext4` | 4-16384 MiB | Limited 32-bit format without a journal, four inline extents per inode |
+| `ext4` | 4-16384 MiB | 4 MiB internal JBD2 journal from 16 MiB up; smaller volumes have no journal |
+| `exfat` | 4 MiB and up | Removable storage, including files larger than 4 GiB |
+| `ntfs` | 64-16384 MiB | Experimental Ciel-managed data volumes; see limits below |
 
 **Full** reads the entire new disk and refuses nonzero data before writing.
 On a Ciel MBR or GPT it checks readability of the selected free region instead.
@@ -670,18 +672,32 @@ change boot discovery or grant write access. Always unmount before unplugging.
 
 USB mass storage is supported on direct UHCI, EHCI and xHCI root ports.
 SD cards can also use a compatible PCI SDHCI slot. IDE and AHCI optical
-drives read data CDs and DVDs with ISO 9660 or Joliet, not UDF-only discs,
-audio tracks or DVD video playback. See [supported controllers](live.md#pc-device-coverage).
+drives read ISO 9660, Joliet and UDF data discs. UDF requires a single
+physical partition with 2048-byte blocks; a bridge to ISO 9660 is not
+required. No audio tracks or DVD video playback. See
+[supported controllers](live.md#pc-device-coverage).
 
 Direct volumes and MBR, extended MBR and GPT partitions can expose FAT16,
-FAT32, EXT2, a restricted EXT4 profile and read-only NTFS. Clean Linux
-EXT4 volumes using journals, 64-byte group descriptors or metadata checksums
-can be read but not modified. Block numbers must fit in 32 bits; nested
-extent trees and indexed directories are not supported. Volumes requiring
-journal replay must first be recovered elsewhere.
-NTFS requires a clean NTFS 3.x volume with 512-byte sectors,
-1 KiB file records and 4 KiB indexes. No NTFS formatting, writes, compressed
-or encrypted streams, reparse points or sparse files are supported.
+FAT32, exFAT, EXT2, EXT4 and NTFS. Use disposable media for the new
+writers and keep backups. They are not general-purpose repair tools.
+
+- **exFAT:** 512-byte sectors, one FAT and a contiguous allocation bitmap.
+  No TexFAT. Partially initialized files are not opened. Unmount cleanly;
+  after interruption use `fsck.exfat` offline before enabling writes.
+- **EXT4:** Diskman's journaled format uses 4 KiB blocks and up to 340
+  extents per file. The smaller journal-free format supports four.
+  Clean Linux layouts with 64-byte group descriptors or metadata checksums
+  are read-only. Indexed directories and general Linux journal recovery
+  are not supported. Recover incompatible dirty volumes on Linux.
+- **NTFS:** Diskman's 3.1 format uses 512-byte sectors, 1 KiB file records
+  and 4 KiB indexes. It reserves 192 user records across the volume, one
+  index block per directory and one contiguous allocation per file. A
+  directory or file can run out of space before the disk is full. Do not
+  delete the root's `$Ciel` recovery stream. Foreign NTFS volumes and
+  layouts modified by other systems may be readable but cannot be safely
+  written by this driver. Windows log replay, sparse, compressed and
+  encrypted files, attribute lists and reparse points are not supported.
+
 External mounts default to read-only. Files lists them under
 `/volumes` using a label, GPT name or `Storage`, with suffixes for duplicates.
 Mount names are not permanent identities. In the text console, use
@@ -711,9 +727,10 @@ make build/ciel-test.iso
 python3 tests/qemu/qemu_test.py --iso build/ciel-test.iso --mem 8 --probes
 ```
 
-Run `make storage-test` separately. It uses disposable FAT, EXT2, EXT4
-and optical images and tests disk and USB controllers in QEMU. Install
-`mkfs.ntfs` and `ntfscp` to include the NTFS read-only test.
+Run `make storage-test` separately. In addition to dosfstools, mtools,
+e2fsprogs and xorriso, install exfatprogs and genisoimage. The NTFS
+scenarios need `mkfs.ntfs`, `ntfscp`, `ntfscat`, `ntfsfix` and
+`ntfsresize` from the ntfs-3g tools. All images are disposable.
 All QEMU scenarios share QMP port `4455`.
 
 Use `make live-memory` to compare boots with and without a 16 MiB optional

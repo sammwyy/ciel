@@ -168,7 +168,8 @@ the separate HDA tests capture output to a temporary WAV file.
 
 - AHCI: ICH9 on Q35, SATA disks and 2048-byte ATAPI media. No NCQ, port
   multipliers, SATA disk hot-swap or native SATA bootloader. Data CD/DVD
-  insertion is polled on non-system IDE and AHCI optical drives. El Torito
+  insertion is polled on non-system IDE and AHCI optical drives. ISO 9660,
+  Joliet and physical-partition UDF are read-only. El Torito
   still requires the BIOS to read the initial optical image.
 - PCI SDHCI: single-block PIO, 3.3 V, one data line, SD v2 cards.
   No MMC, SDIO, UHS or DMA. QEMU `sdhci-pci` and `sd-card` exercise FAT I/O.

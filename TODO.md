@@ -537,11 +537,15 @@ types) so a 64-bit port stays possible.
 - [x] Writable FAT16/32 and EXT2 with an explicitly selected EXT2 profile.
 - [x] Create managed MBR/GPT volumes, with mirrored GPT tables and CRC validation.
 - [x] Read and write a journal-free EXT4 profile with inline extents.
-- [ ] Extend EXT4 to deeper extent trees, metadata checksums, 64bit and journal recovery.
+- [x] Format and recover a bounded JBD2 profile; promote and collapse an extent leaf.
+- [ ] Support general JBD2 recovery, deeper writable trees and checksummed EXT4 writes.
+- [x] Mount, write and format single-FAT exFAT with 512-byte sectors.
 - [x] Mount clean NTFS 3.x volumes read-only and read ordinary data streams.
-- [ ] NTFS formatting, metadata allocation, journal handling and safe writes.
+- [x] Format and write bounded NTFS data volumes with Ciel redo recovery.
+- [ ] Handle Windows NTFS logs, general allocation runs and index splits.
 - [x] Read plain ISO 9660 and Joliet data discs on IDE and AHCI.
-- [ ] UDF support for DVDs without an ISO 9660 bridge.
+- [x] Read physical-partition UDF DVDs without an ISO 9660 bridge.
+- [ ] Read UDF virtual, sparable and metadata partition maps.
 - [ ] Support deferred unlink on disk, concurrent VFS execution beyond the
       BSP, and recovery beyond offline filesystem checks.
 - [ ] Expose typed device enumeration and inspection to applications.
