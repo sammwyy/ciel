@@ -159,7 +159,8 @@ in ring 0 and its migration requires runtime changes.
 
 The target is a usable text or graphical session on i386 PCs with 4-16 MiB
 of physical RAM. The minimum CPU target is Pentium with CPUID, PSE and
-x87. The QEMU matrix does not imply support for arbitrary physical PCs.
+x87. The [hardware matrix](docs/hardware.md) tracks active CPU paths,
+driver fallbacks and the environments tested.
 
 - [x] Retire the fixed native-app arena and its physical-memory reservation.
       The 8 MiB GUI now has room for the executable archive and a back buffer
@@ -378,6 +379,8 @@ types) so a 64-bit port stays possible.
 - [x] Keep private register maps and transport headers next to their drivers.
 - [x] Graphics: DISPI, EDID and BIOS VBE in XRGB8888 and RGB565.
 - [x] Live mode selection in Settings with DISPI and VMware SVGA II.
+- [x] VirtIO VGA 2D scanout, hardware cursor and optional VirGL texture copies.
+- [x] VirtualBox VBVA damage notifications and primary QXL VGA mode changes.
 - [x] Storage: AHCI SATA disks and ATAPI optical boot, with legacy ATA PIO.
 - [x] USB: boot HID and BOT on UHCI, high-speed EHCI and xHCI root ports.
 - [x] Intel HDA analog playback and RTL8139 DHCP on QEMU.
@@ -411,7 +414,7 @@ types) so a 64-bit port stays possible.
 
 #### Not yet prioritized
 
-- [ ] VirtIO GPU: support virtual displays without relying on Bochs DISPI.
+- [ ] Support standalone `virtio-gpu-pci` without the VirtIO VGA DISPI fallback.
 
 ---
 

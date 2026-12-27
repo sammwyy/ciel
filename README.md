@@ -4,7 +4,7 @@ Ciel is a desktop operating system for 32-bit x86 PCs. The same live CD
 boots to a text console with 4 MiB of RAM or a graphical desktop with
 8 MiB in QEMU.
 
-[Build and run](#build-and-run) | [User guide](docs/guide.md) | [Hardware](docs/live.md#pc-device-coverage) | [Architecture](ARCHITECTURE.md) | [SDK](docs/programs.md)
+[Build and run](#build-and-run) | [User guide](docs/guide.md) | [Hardware](docs/hardware.md) | [Architecture](ARCHITECTURE.md) | [SDK](docs/programs.md)
 
 ![Ciel running in QEMU with 16 MiB of RAM. Files lists the installed applications and Terminal shows how the shell resolves the edit command.](docs/desktop.png)
 
@@ -33,16 +33,16 @@ disk and a serial log at `build/ciel-serial.log`. Install `qemu-img` and
 
 ```sh
 make run MEM=8
-make run VGA=virgl    # Optional VirGL texture copies (GTK + OpenGL)
-make run VGA=vmware   # VMware SVGA II FIFO
+make run ACCEL=kvm CPUS=2  # Require KVM and expose the host CPU
 make run VGA=std      # Original VGA / DISPI path
 make run-serial MEM=4
 ```
 
-Local windows default to VirtIO VGA when QEMU provides it. Ciel notifies
-QEMU when a frame is complete instead of waiting for a VGA refresh poll.
-The default needs neither OpenGL nor a discrete GPU. See
-[display drivers](docs/live.md#changing-the-active-display) for fallbacks.
+`make run` prefers KVM and VirtIO VGA for local windows, with TCG and
+standard VGA as alternatives. Ciel detects SSE2 for graphics and ERMS for
+bulk memory operations at boot. Neither extension nor a 3D GPU is required.
+See the [hardware and acceleration matrix](docs/hardware.md) for CPU
+requirements, driver support and how to check which paths are active.
 
 The ISO uses BIOS El Torito boot. It does not support UEFI or direct USB
 boot. [Device support](docs/live.md#pc-device-coverage) lists the emulated

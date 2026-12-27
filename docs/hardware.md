@@ -1,0 +1,106 @@
+# Hardware and acceleration
+
+Ciel targets 32-bit Pentium-class PCs with a legacy BIOS, CPUID, x87 and
+PSE. The QEMU tests cover a text console at 4 MiB and a desktop at 8 MiB.
+These are guest RAM budgets, not requirements for the host.
+
+**Which layer decides?** QEMU chooses how to execute the guest CPU (KVM or
+TCG) and which devices to expose. Ciel chooses its CPU routines and display
+driver from what the guest can see. KVM does not imply GPU acceleration,
+and seeing SSE2 in the guest does not prove KVM is running.
+
+## Check a running system
+
+After `make run`, inspect `build/ciel-serial.log` on the host. With
+`make run-serial`, the same messages go to the terminal. Example:
+
+```text
+[boot] FPU: SSE2 (FXSAVE)
+[cpu ] pixel rows: SSE2, memory: ERMS
+[boot] CPUs online: 2
+[vgpu] 2D scanout 800x600, shared back buffer
+[vgpu] hardware cursor enabled
+```
+
+`scalar` means Ciel chose the baseline implementation for that operation.
+Check **Task Manager > Graphics** for the current renderer, cursor, PAT
+mapping, DMA traffic, GPU copies, queue notifications and timer interrupts.
+The boot log records initialization; a later mode change or device failure
+can switch the active path. To confirm KVM, use QMP `query-kvm` or the
+[visible drag benchmark](../tests/qemu/drag_display.py), which reports
+the active accelerator.
+
+## CPU and platform
+
+| Capability | What Ciel uses it for | Requirement or fallback |
+|---|---|---|
+| CPUID | Discover the CPU and instruction sets | Required at boot |
+| PSE | Map physical memory with 4 MiB pages | Required at boot |
+| x87 | Floating point on the oldest supported CPUs | Required; `FNSAVE` / `FRSTOR` on the baseline path |
+| FXSR + SSE | Preserve x87 and SSE application state with `FXSAVE` / `FXRSTOR` | Without both, use the x87 format |
+| SSE2 | Copy and fill 32-bit pixel rows at least 64 pixels wide | Scalar for short rows or when SIMD state is unavailable |
+| ERMS | Enhanced `REP MOVSB` / `STOSB` for kernel copies and fills of at least 128 bytes | Ordinary byte and word operations |
+| TSC | Measure loader, linker, page-in and optical read costs | Cycle timings report zero without TSC; the PIT still keeps time |
+| MSR + PAT | Enable write combining on eligible firmware framebuffer pages | Also needs SSE, SSE2 and memory for page tables; otherwise keep default caching |
+| Local APIC | Start secondary CPUs and wake idle workers with targeted interrupts | Single CPU and 8259 PIC without a local APIC |
+| ACPI MADT | Enumerate processors and locate the local APIC | Boot CPU only without a usable table |
+| PIT + `HLT` | Sleep until an interrupt or the next deadline | 1 kHz when active; idle intervals up to 16 ms, or 4 ms with polled USB input |
+
+Additional CPUs can run unpinned kernel workers. User processes, the
+filesystem and desktop still run on the boot CPU. Ciel does not use AVX
+or AVX2, even if the host supports them.
+
+Implementation: [CPU detection](../kernel/arch/x86/cpu.c),
+[pixel routines](../kernel/arch/x86/pixels.S),
+[bulk memory](../kernel/arch/x86/include/arch/memory.h),
+[framebuffer mapping](../kernel/arch/x86/paging.c),
+[SMP](../kernel/arch/x86/smp.c) and [idle deadlines](../kernel/sched/loop.c).
+
+## QEMU launcher
+
+These settings apply to [the launcher](../tools/run.sh), not a direct
+`qemu-system-i386` invocation. Combine them, for example:
+`make run MEM=8 CPUS=2 ACCEL=kvm VGA=virtio`.
+
+| Setting | Behavior |
+|---|---|
+| `ACCEL=auto` (default) | If QEMU supports KVM and `/dev/kvm` is accessible, try KVM then TCG with `-cpu max`. Otherwise use QEMU's default accelerator and CPU. |
+| `ACCEL=kvm` | Require KVM and use `-cpu host`. No TCG fallback. |
+| `ACCEL=tcg` | Force software CPU emulation, even on a KVM host. |
+| `CPUS=1` (default) | Number of virtual CPUs offered to Ciel. Check `CPUs online` for how many started. |
+| `VGA` unset | Prefer VirtIO VGA for local windows when advertised. Use standard VGA otherwise, including headless and VNC runs. |
+
+## Display support
+
+| Adapter or launcher option | Implemented path | Tested scope and limits |
+|---|---|---|
+| BIOS VBE / `VGA=std` | Firmware framebuffer or Bochs DISPI, CPU uploads and software cursor | QEMU, including XRGB8888 and RGB565 |
+| `VGA=virtio` | VirtIO VGA 2D, batched DMA transfers, asynchronous flush and hardware cursor | QEMU; 32-bit scanout with linear framebuffer fallback. Not standalone `virtio-gpu-pci`. |
+| `VGA=virgl` | VirGL texture copies for clean window moves | QEMU GTK with OpenGL; tested with software rendering. Not an application OpenGL API. |
+| `VGA=vmware` | SVGA II FIFO copies, fills and hardware cursor when advertised | QEMU emulation; not a VMware Workstation validation |
+| VBoxVGA / VBoxSVGA | DISPI plus VBVA dirty rectangles when HGSMI accepts the ring | VirtualBox 7.2.8; CPU still writes pixels. Falls back to DISPI. |
+| VMSVGA | SVGA II framebuffer write tracking | VirtualBox 7.2.8; not the QEMU FIFO path |
+| `VGA=qxl` | Primary QXL VGA aperture with DISPI mode changes | QEMU with SPICE; no native QXL drawing commands or secondary adapters |
+| Intel GMA 950, Intel HD, AMD Radeon | BIOS VBE only if the firmware provides a compatible mode | No native drivers or physical GPU validation |
+
+See [display selection and recovery](live.md#display-selection) and
+[PC device coverage](live.md#pc-device-coverage) for storage, USB, audio,
+networking and VM configuration. Emulated device tests do not establish
+compatibility with every physical PC.
+
+## Verification
+
+Build with `make -j16` and run QEMU tests one at a time (QMP port `4455`).
+The [benchmark guide](programs.md#test-a-change) lists dependencies and
+explains the difference between guest presentations and visible updates.
+
+| Check | Command |
+|---|---|
+| Pentium without APIC, Pentium III, low RAM and mode switching | `make check` |
+| Idle timer interrupts and wakeup, PS/2 vs USB | `python3 tests/qemu/idle_test.py` (TCG) or add `--accel kvm` |
+| Visible drag cadence and actual accelerator | `MEM=8 CPUS=2 python3 tests/qemu/drag_display.py` |
+| VirGL texture copies | `VGA=virgl python3 tests/qemu/drag_display.py` |
+| VBoxVGA, VBoxSVGA and VMSVGA | `python3 tests/vbox_display.py` on a [VirtualBox host](live.md#virtualbox) |
+
+When changing a capability, update its detection conditions, fallback and
+verification here. Keep unimplemented work in the [roadmap](../TODO.md).

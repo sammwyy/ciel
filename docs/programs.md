@@ -618,7 +618,14 @@ For animation, call `ciel_widget_request_frame(&view)` and handle
 unsigned differences for elapsed time, update state, invalidate the
 changed area and request another tick only while animating. Requests
 coalesce, pause on minimize and do not replace `ciel_gui_timer`. This is
-a software clock (16 ms), not a hardware vertical blank notification.
+a software clock (16/17/17 ms for 60 Hz), not a hardware vertical blank notification.
+
+Use `ciel_widget_minimum` to change a widget's minimum dimensions.
+The built-in layout reflows its siblings and descends into changed branches,
+invalidating old and new bounds. Custom layouts still run on the next full
+flush. List keyboard selection invalidates only the old and new rows unless
+the viewport scrolls. While dragging a resize grip the window manager
+previews the committed tiled image; the app gets the final resize on release.
 
 Keep static drawing commands in a caller-owned `ciel_display_list_t`.
 The command array and referenced strings must outlive replay. Check
@@ -792,6 +799,8 @@ python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --drag --svga
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --drag --virtio
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 64 --drag --full-hd
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --playback
+python3 tests/qemu/idle_test.py
+python3 tests/qemu/idle_test.py --accel kvm
 ```
 
 The first run reports the change in physical frames and allocated heap
@@ -838,7 +847,11 @@ after Music Player opens its demo PCM stream. This skips the first layout
 and includes the transition to stopped. Compare changed tiles as well as
 submitted tiles; the number of timer callbacks can vary between runs.
 
-Task Manager > Graphics samples `CIEL_IOCTL_FRAME_STATS` once per second.
+Task Manager > Graphics also samples `CIEL_IOCTL_SCANOUT_STATS` for renderer,
+cursor plane, DMA volume, GPU copies, queue notifications and timer IRQs.
+These are boot counters; the renderer and cursor flag describe the current
+mode. Taller windows show the additional rows. The existing
+`CIEL_IOCTL_FRAME_STATS` sample is unchanged.
 The counters in `ciel_frame_stats_t` are session totals; subtract unsigned
 readings across wrap. The tab shows totals for the sample interval except
 for FPS. App paint measures elapsed time from begin to commit (including

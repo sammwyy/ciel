@@ -88,7 +88,10 @@ VirtIO boot choice is bounded at 1280x800, or smaller on low memory.
 This driver requires the VGA-compatible device (`1af4:1050`, class 0300),
 not a secondary `virtio-gpu-pci` adapter. It uses DISPI for the VGA fallback.
 At 32 bpp it attaches the contiguous compositor buffer to a VirtIO resource,
-transfers damage and flushes once per frame. The two split queues cost a
+transfers damage and flushes once per frame. Up to eight dirty transfers
+share one queue notification. The guest waits for transfer completion
+before reusing the pixel buffer, but can continue while the host flush or
+cursor move is outstanding. The two split queues cost a
 single 4 KiB page; the optional 64x64 cursor uses another 16 KiB. A failed
 resource or queue setup falls back to the linear framebuffer. RGB565 uses
 that framebuffer directly. Mode changes reset DMA before releasing pages.
@@ -99,6 +102,12 @@ through a temporary host texture to handle overlapping moves. Ciel still
 draws widgets in software; this is not a user-space OpenGL implementation.
 If the host uses a software renderer such as llvmpipe, the default 2D mode
 can be faster. If QEMU cannot initialize GL, use `make run VGA=virtio`.
+
+`make run VGA=qxl` uses the primary QXL adapter's VGA aperture, including
+DISPI runtime modes when available. This works with a SPICE display
+backend but does not submit QXL drawing orders or support secondary QXL
+devices. Intel GMA 950, Intel HD and AMD Radeon currently rely on a
+compatible BIOS VBE framebuffer; Ciel does not program their native engines.
 
 Workstation can track framebuffer writes directly. QEMU's SVGA II model
 uses FIFO commands and only accepts 32-bit runtime modes. Ciel takes
@@ -164,7 +173,11 @@ Use legacy BIOS, an IDE optical drive and the Live ISO. VirtualBox 7.2.8
 on Linux reached the 800x600x32 desktop and opened Task Manager with
 8 MiB of RAM, 16 MiB of VRAM and 3D disabled on all three controllers:
 
-- VBoxVGA and VBoxSVGA (`80ee:beef`) use DISPI. The serial log should
+- VBoxVGA and VBoxSVGA (`80ee:beef`) use DISPI and probe for HGSMI.
+  When the host accepts VBVA, Ciel uses the last 128 KiB of available
+  VRAM for adapter information and a dirty-rectangle ring. The CPU still
+  writes pixels. Insufficient VRAM, rejected setup or ring congestion
+  leave conventional DISPI write tracking in place. The serial log should
   report `16384 KiB VRAM`. A 32-bit data port read returns the byte
   count; the Bochs size register instead counts monitors on these devices.
 - VMSVGA (`15ad:0405`) uses SVGA II with framebuffer write tracking
@@ -172,6 +185,10 @@ on Linux reached the 800x600x32 desktop and opened Task Manager with
 
 To repeat the check, boot the default entry, sign in to the Live session
 and press Ctrl+Shift+Esc. Check both the window and the mode in the COM1 log.
+Alternatively, run `python3 tests/vbox_display.py` on a VirtualBox host.
+Set `VBOXMANAGE` to the executable path if needed. It creates isolated
+diskless VMs in a new directory under `build/`, expects VBVA on both
+DISPI controllers, and leaves screenshots and serial logs there.
 
 ### VMware Workstation
 

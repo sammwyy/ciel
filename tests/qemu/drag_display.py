@@ -17,6 +17,7 @@ from ui_bench import changes, counters_at, frame_stats
 
 def measure(vm, screen):
     assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+    print("Accelerator:", "KVM" if vm.cmd("query-kvm")["enabled"] else "TCG")
     width, height = map(int, re.search(r"desktop starting \((\d+)x(\d+)", vm.serial()).groups())
     absolute = "absolute tablet ready" in vm.serial()
     if os.getenv("VGA") in ("virtio", "virgl", "vmware"):

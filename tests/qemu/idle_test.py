@@ -1,0 +1,50 @@
+"""Check bounded PIT idle and wakeup on a quiet desktop, optionally with KVM."""
+import argparse
+from pathlib import Path
+import subprocess
+import time
+
+from qemu_test import Ciel
+from ui_bench import counters_at
+
+
+def measure(iso, accel, tablet):
+    symbols = subprocess.check_output(["nm", "-an", Path(iso).with_suffix(".elf")], text=True)
+    vm = Ciel(iso, mem=8, vga="virtio", verbose=False)
+    args = ["-accel", accel, "-nic", "none"]
+    if accel == "kvm":
+        args += ["-cpu", "host"]
+    if tablet:
+        args += ["-device", "piix3-usb-uhci,id=host", "-device", "usb-tablet,bus=host.0"]
+    try:
+        vm.start(extra=args)
+        assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+        assert vm.cmd("query-kvm")["enabled"] == (accel == "kvm")
+        assert ("absolute tablet ready" in vm.serial()) == tablet, vm.serial()
+        time.sleep(.5)
+
+        def sample():
+            return [counters_at(vm, symbols, name, 1)[0]
+                    for name in ("ticks", "timer_irqs", "idle_ticks")]
+
+        start = sample()
+        time.sleep(2)
+        elapsed, irqs, halted = [(b - a) & 0xffffffff for a, b in zip(start, sample())]
+        print(f"{accel}, {'tablet' if tablet else 'PS/2'}: {elapsed} guest ms, "
+              f"{halted} idle ms, {irqs * 1000 / max(1, elapsed):.1f} timer IRQ/s")
+        assert 1500 < elapsed < 2750 and halted > elapsed * .8
+        assert 0 < irqs < elapsed * (.5 if tablet else .25)
+        vm.key("ctrl", "shift", "esc")
+        assert vm.wait_for_serial("opened window 1 'Task Manager'"), vm.serial()
+    finally:
+        vm.stop()
+        vm.cleanup()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--iso", default="build/ciel.iso")
+    parser.add_argument("--accel", choices=["tcg", "kvm"], default="tcg")
+    options = parser.parse_args()
+    for usb in (False, True):
+        measure(options.iso, options.accel, usb)

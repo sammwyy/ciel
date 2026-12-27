@@ -118,8 +118,12 @@ CPUs with both FXSR and SSE use FXSAVE/FXRSTOR (512 bytes). Older CPUs use
 the 108-byte FNSAVE/FRSTOR format with a full x87 tag word. All scheduled
 cores must agree on the context format. SSE2 is not a prerequisite.
 The first user FP instruction per dispatch traps to switch that state.
-Kernel code uses general registers only. The original kernel state is
-restored on every return to the BSP loop, including faults and waits.
+Kernel C uses general registers only. Wide XRGB rows can use two x86
+assembly routines when SSE2 and OSFXSR are available and CR0.TS is clear.
+They save and restore the only vector register they touch (XMM0). The
+original kernel state is restored on every return to the BSP loop, including
+faults and waits. CPUID leaf 7 EBX bit 9 selects enhanced REP strings
+for bulk copies and byte fills; neither path changes the i586 build baseline.
 
 ### 1.3 Kernel subsystems
 
@@ -180,6 +184,13 @@ respective input and display state; the same loop advances workers when no
 UI callback is installed. The boot flow changes from text to graphics by
 returning from the text loop and starting the desktop loop.
 
+- The PIT runs at 1 kHz during active execution. At idle the BSP can
+  program a single mode-0 interval up to 16 ms (4 ms with polled USB HID),
+  shortened for thread, wait set, kernel timer and desktop deadlines.
+  An IRQ can wake the BSP sooner: latch the remaining count before
+  restoring periodic preemption. Active playback, queued reads, runnable
+  work and captured pointer motion retain the short tick. Idle time is
+  elapsed guest milliseconds, not the number of timer interrupts.
 - The loop calls `process_schedule()` for one READY ring-3 job at a time
   for at most 5 ms. PIT interrupts save the user register frame and resume
   the kernel loop; a syscall that reaches the deadline also yields before
@@ -407,6 +418,19 @@ unpublished updates or a framebuffer readback. Pending damage falls back
 to drawing the whole moved window. The desktop back
 buffer is presented once after composing windows, overlays and the cursor;
 this is not a hardware page flip or a vertical blank guarantee.
+Solid tiles share a BSP-owned slab of up to 32 colors, released on the
+last reference. Additional colors use normal heap allocations. Surface
+accounting charges logical bytes even for shared slots. During grip resize
+the compositor scales committed tiles directly into clipped rows without
+a full-size texture allocation. Text-cell clients keep live resize events.
+
+The executable linker reuses a validated export view only during one PLT
+pass. Read-only library pages that happen to be physically contiguous
+can share a bounded read. Demand-loaded images queue their entry page
+for first dispatch. The BSP can speculatively read one sequential page
+after UI work when memory and deadlines permit. Reads themselves are
+still synchronous; the filesystem never runs on secondary CPUs.
+
 The heap starts with a 256 KiB arena and normally grows in increments
 of at least 64 KiB. Both can fall back to smaller contiguous runs under
 pressure. Empty arenas other than the bootstrap arena return to the PMM.
