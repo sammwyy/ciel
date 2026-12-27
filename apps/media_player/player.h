@@ -51,6 +51,7 @@ int column(int w, int col);
 int control_x(int w, int action);
 int sidebar_y(int index);
 int visible_rows(int h);
+void invalidate_position(ciel_widget_view_t *view, unsigned previous);
 void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context);
 
 #endif

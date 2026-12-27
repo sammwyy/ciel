@@ -191,6 +191,32 @@ int control_x(int w, int action)
     return w - (player.mini || w < 500 ? 238 : 276) + (action - SHUFFLE) * 37;
 }
 
+enum { SEEK_KNOB = 18 };
+
+static int seek_left(void)
+{
+    return player.mini ? 10 : 62;
+}
+
+void invalidate_position(ciel_widget_view_t *v, unsigned previous)
+{
+    int w = v->width, h = v->height, x = seek_left();
+    ciel_box_t old = ciel_slider_thumb(x, h - 46, w - x * 2, previous,
+                                      player.total_frames, SEEK_KNOB);
+    ciel_box_t now = ciel_slider_thumb(x, h - 46, w - x * 2, player.played_frames,
+                                      player.total_frames, SEEK_KNOB);
+    if (old.x != now.x) {
+        ciel_widget_invalidate(v, old.x, old.y, old.width, old.height);
+        ciel_widget_invalidate(v, now.x, now.y, now.width, now.height);
+    }
+    if (player.rate && previous / player.rate != player.played_frames / player.rate) {
+        if (!player.mini)
+            ciel_widget_invalidate(v, 10, h - 54, 50, 16);
+        else if (w >= 300)
+            ciel_widget_invalidate(v, w - 115, (h - FOOT) / 2 - 8, 48, 16);
+    }
+}
+
 static void controls(ciel_canvas_t *c, int w, int h)
 {
     const track_t *t = player.current < 0 ? NULL : &player.tracks[player.current];
@@ -209,7 +235,7 @@ static void controls(ciel_canvas_t *c, int w, int h)
     ciel_canvas_gradient(c, 0, top, w, h - top, 0xe6edf8, 0xcddaea);
     ciel_canvas_fill(c, 0, h - FOOT, w, 1, EDGE);
     ciel_canvas_fill(c, 0, h - FOOT + 1, w, 1, WHITE);
-    int bar = player.mini ? 10 : 62;
+    int bar = seek_left();
     if (player.mini) {
         int size = h - FOOT - 10;
         if (size > 54)
@@ -237,7 +263,7 @@ static void controls(ciel_canvas_t *c, int w, int h)
         int available = control_x(w, SHUFFLE) - 171;
         ciel_canvas_text(c, 165, h - 26, available, (int)strlen(info) * 8 <= available ? info : title, INK);
     }
-    ciel_canvas_slider(c, bar, h - 46, w - bar * 2, player.played_frames, player.total_frames, 18);
+    ciel_canvas_slider(c, bar, h - 46, w - bar * 2, player.played_frames, player.total_frames, SEEK_KNOB);
     int y = h - 31;
     const char *icons[] = {NULL, "prev", !t || player.paused || player.finished || player.error ?
                            "play" : "pause", "stop", "next", NULL, "refresh", NULL,

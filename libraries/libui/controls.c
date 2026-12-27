@@ -40,6 +40,13 @@ void ciel_canvas_checkbox(ciel_canvas_t *c, int x, int y, int w,
     ciel_canvas_text(c, x + 22, y, w - 22, label, t->foreground);
 }
 
+ciel_box_t ciel_slider_thumb(int x, int y, int w, unsigned at, unsigned total, int knob)
+{
+    if (knob < 4 || w < knob || !total)
+        return (ciel_box_t){0};
+    return (ciel_box_t){x + scaled(w - knob, at, total), y - 7, knob, 14};
+}
+
 void ciel_canvas_slider(ciel_canvas_t *c, int x, int y, int w, unsigned at,
                         unsigned total, int knob)
 {
@@ -48,12 +55,12 @@ void ciel_canvas_slider(ciel_canvas_t *c, int x, int y, int w, unsigned at,
     ciel_canvas_fill(c, x, y - 3, w, 7, 0xffffff);
     ciel_canvas_frame(c, x, y - 3, w, 7, c->theme->border);
     ciel_canvas_gradient(c, x + 1, y - 2, w - 2, 4, 0x7187a6, 0xc5d6eb);
-    if (!total)
+    ciel_box_t thumb = ciel_slider_thumb(x, y, w, at, total, knob);
+    if (!thumb.width)
         return;
-    x += scaled(w - knob, at, total);
-    ciel_canvas_button(c, x, y - 7, knob, 14, NULL, false);
+    ciel_canvas_button(c, thumb.x, thumb.y, thumb.width, thumb.height, NULL, false);
     for (int i = 4; i < knob - 3; i += 3)
-        ciel_canvas_fill(c, x + i, y - 4, 1, 9, 0x69737e);
+        ciel_canvas_fill(c, thumb.x + i, y - 4, 1, 9, 0x69737e);
 }
 
 int ciel_tab_at(const int *edges, int count, int x)

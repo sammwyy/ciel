@@ -88,13 +88,20 @@ static void category(int id)
     ui.dirty = true;
 }
 
+static void invalidate_volume(void)
+{
+    int x = control_x(ui.width, MUTE);
+    if (x >= 0)
+        ciel_widget_invalidate(&ui, x, (int)ui.height - 31, 88, 23);
+}
+
 static void volume(int x)
 {
     int value = (x - ((int)ui.width - 125)) * 100 / 64;
     player.volume.volume = value < 0 ? 0 : value > 100 ? 100 : value;
     player.volume.muted = 0;
     ciel_ioctl(0, CIEL_IOCTL_AUDIO_SET, (unsigned)&player.volume);
-    ui.dirty_footer = FOOT;
+    invalidate_volume();
 }
 
 static void action(ciel_widget_view_t *view, unsigned id, void *context)
@@ -227,7 +234,8 @@ static void key(const ciel_gui_event_t *e)
         if (player.total_frames)
             seek_to(e->code == CIEL_KEY_LEFT ? (frame > delta ? frame - delta : 0) :
                     (frame + delta > player.total_frames ? player.total_frames : frame + delta));
-        ui.dirty_footer = FOOT;
+        if (player.error)
+            ui.dirty = true;
     } else if (!player.mini) {
         if (ch == 'f' && (e->mods & CIEL_MOD_CTRL))
             action(&ui, SEARCH, NULL);
@@ -267,7 +275,8 @@ static void mouse(const ciel_gui_event_t *e)
         seek_drag = false;
         if (player.total_frames)
             seek_to(player.total_frames / span * point + (player.total_frames % span) * point / span);
-        ui.dirty_footer = FOOT;
+        if (player.error)
+            ui.dirty = true;
     }
     if (volume_drag && (released || (e->mods & CIEL_GUI_MOUSE_LEFT))) {
         volume(x);
@@ -394,6 +403,7 @@ int main(int argc, char **argv)
     update_menus();
     if (ciel_gui_timer(ui.handle, 40) < 0 || ciel_widget_flush(&ui) < 0)
         running = false;
+    unsigned shown_frames = player.played_frames;
     ciel_gui_event_t e;
     unsigned ticks = 0;
     while (running && ciel_gui_event(ui.handle, &e) == 1) {
@@ -403,22 +413,27 @@ int main(int argc, char **argv)
             bool done = player.finished;
             const char *error = player.error;
             int current = player.current;
+            unsigned total = player.total_frames;
             send_samples();
-            if (done != player.finished || current != player.current || error != player.error) {
+            if (current != player.current || error != player.error ||
+                total != player.total_frames) {
                 ui.dirty = true;
                 reveal();
+            } else if (done != player.finished) {
+                ciel_widget_invalidate(&ui, control_x(ui.width, PLAY), (int)ui.height - 31, 33, 23);
+                if (!player.mini) {
+                    for (int i = 0; i < visible_rows(ui.height) && i + player.scroll < player.shown; i++)
+                        if (player.rows[i + player.scroll] == current)
+                            ciel_widget_invalidate(&ui, side_width(ui.width) + 7, LIST_Y + i * ROW + 2, 16, 16);
+                }
             }
             if (++ticks % 5 == 0) {
                 ciel_audio_settings_t volume = player.volume;
                 ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET, (unsigned)&player.volume);
-                if ((!player.paused && !player.finished && !player.error) ||
-                    memcmp(&volume, &player.volume, sizeof(volume))) {
-                    if (player.mini)
-                        ui.dirty = true;
-                    else
-                        ui.dirty_footer = FOOT;
-                }
-            }
+                if (memcmp(&volume, &player.volume, sizeof(volume)))
+                    invalidate_volume();
+            } else if (!ui.dirty && !ui.partial)
+                continue;
         } else if (e.type == CIEL_GUI_RESIZE) {
             ciel_gui_size_t size;
             if (!ciel_gui_surface_size(ui.handle, &size)) {
@@ -434,10 +449,14 @@ int main(int argc, char **argv)
             else if (e.type == CIEL_GUI_MOUSE)
                 mouse(&e);
         }
+        /* A seek or unrelated input may repaint the slider between ticks. */
+        if (!ui.dirty && shown_frames != player.played_frames)
+            invalidate_position(&ui, shown_frames);
         if (ui.dirty || ui.partial || ui.dirty_header || ui.dirty_footer) {
             update_menus();
             if (ciel_widget_flush(&ui) < 0)
                 break;
+            shown_frames = player.played_frames;
         }
     }
     close_track();

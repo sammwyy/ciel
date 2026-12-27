@@ -211,6 +211,8 @@ void ciel_canvas_progress(ciel_canvas_t *canvas, int x, int y, int width, int he
                           unsigned value, unsigned maximum);
 void ciel_canvas_slider(ciel_canvas_t *canvas, int x, int center, int width,
                         unsigned value, unsigned maximum, int knob);
+ciel_box_t ciel_slider_thumb(int x, int center, int width,
+                             unsigned value, unsigned maximum, int knob);
 void ciel_canvas_tabs(ciel_canvas_t *canvas, const int *edges, int y, int height,
                       const char *const *labels, int count, int selected);
 int ciel_tab_at(const int *edges, int count, int x);

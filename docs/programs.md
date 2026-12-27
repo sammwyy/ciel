@@ -777,6 +777,7 @@ python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --app Settings
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --app "Task Manager"
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --drag
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 64 --drag --full-hd
+python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --playback
 ```
 
 The first run reports the change in physical frames and allocated heap
@@ -795,6 +796,11 @@ and resizes the client to 1024x768 before starting the motion loop.
 Composition and presentation times in the
 benchmark are averages per desktop presentation; FPS includes cursor
 updates, not physical monitor refreshes.
+
+`--playback` samples desktop counters for 2.05 seconds starting 650 ms
+after Music Player opens its demo PCM stream. This skips the first layout
+and includes the transition to stopped. Compare changed tiles as well as
+submitted tiles; the number of timer callbacks can vary between runs.
 
 Task Manager > Graphics samples `CIEL_IOCTL_FRAME_STATS` once per second.
 The counters in `ciel_frame_stats_t` are session totals; subtract unsigned

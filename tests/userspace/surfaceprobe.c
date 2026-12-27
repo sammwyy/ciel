@@ -38,6 +38,11 @@ static void changed(ciel_widget_view_t *view, unsigned id, void *context)
 
 static int controls(void)
 {
+    ciel_box_t thumb = ciel_slider_thumb(10, 30, 210, 2000000000u, 4000000000u, 10);
+    if (thumb.x != 110 || thumb.y != 23 || thumb.width != 10 ||
+        ciel_slider_thumb(10, 30, 210, 101, 100, 10).x != 210 ||
+        ciel_slider_thumb(10, 30, 210, 0, 0, 10).width)
+        return 0;
     ciel_combo_t combo;
     ciel_combo_layout_t layout = {{10, 140, 130, 25}, 50, 4};
     ciel_combo_open(&combo, layout, 16);

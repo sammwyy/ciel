@@ -21,14 +21,19 @@ APPS = {"Task Manager": ["ctrl", "shift", "esc"], "Settings": ["meta_l", "i"],
         "Calculator": ["ret"], "Music Player": ["ret"]}
 
 
-def drag(vm, symbols, repeats, full_hd):
+def frame_stats(vm, symbols):
     address = re.search(r"^(\w+) B frame_stats$", symbols, re.M)[1]
+    raw = vm.cmd("human-monitor-command", **{"command-line": f"xp /14wx 0x{address}"})
+    return [int(word, 16) for word in re.findall(r"0x[0-9a-fA-F]+", raw)]
+
+
+def changes(after, before):
+    return [(a - b) % 2**32 for a, b in zip(after, before)]
+
+
+def drag(vm, symbols, repeats, full_hd):
     width, height = (1920, 1080) if full_hd else (800, 600)
     assert f"[gfx ] {width}x{height}x32 back buffer" in vm.serial(), vm.serial()
-
-    def stats():
-        raw = vm.cmd("human-monitor-command", **{"command-line": f"xp /14wx 0x{address}"})
-        return [int(word, 16) for word in re.findall(r"0x[0-9a-fA-F]+", raw)]
 
     def move(x, y):
         vm.cmd("input-send-event", events=[
@@ -92,13 +97,13 @@ def drag(vm, symbols, repeats, full_hd):
     travel(-32, 0)
     time.sleep(.15)
     for _ in range(repeats):
-        before = stats()
+        before = frame_stats(vm, symbols)
         start = time.monotonic()
         for i in range(160):
             move(5 if (i + 10) % 40 < 20 else -5, 2 if i % 40 < 20 else -2)
             time.sleep(max(0, start + (i + 1) / 80 - time.monotonic()))
-        after = stats()
-        delta = [(a - b) % 2**32 for a, b in zip(after, before)]
+        after = frame_stats(vm, symbols)
+        delta = changes(after, before)
         seconds = time.monotonic() - start
         n = delta[0]
         assert n and delta[5], delta
@@ -112,7 +117,7 @@ def drag(vm, symbols, repeats, full_hd):
     print("Workspace restored after drag and close: OK")
 
 
-def measure(vm, kernel, repeats, app, dragging, full_hd):
+def measure(vm, kernel, repeats, app, dragging, full_hd, playback):
     symbols = subprocess.check_output(["nm", "-an", kernel], text=True)
     counters = dict(re.findall(r"^(\w+) b (used_frames|stat_used)$", symbols, re.M))
 
@@ -163,9 +168,21 @@ def measure(vm, kernel, repeats, app, dragging, full_hd):
                 vm.type(title)
                 time.sleep(.3)
             pos = len(vm.serial())
-            # Exclude overlays and the animated playback position.
-            bottom = 375 if title == "Music Player" else 480
-            opened.append(sample(keys, (40, 44, 510, bottom)))
+            if playback:
+                vm.key("ret")
+                assert vm.wait_for_serial("opened stereo PCM", start=pos), vm.serial()[pos:]
+                # Exclude the initial library layout; include the final stop indicator.
+                time.sleep(.65)
+                before = frame_stats(vm, symbols)
+                time.sleep(2.05)
+                delta = changes(frame_stats(vm, symbols), before)
+                assert delta[6] and delta[9], delta
+                print(f"Playback: {delta[6]} commits, {delta[7]} ms paint, "
+                      f"{delta[8]} tiles sent, {delta[9]} changed, {delta[12]} bytes")
+            else:
+                # Exclude overlays and the animated playback position.
+                bottom = 375 if title == "Music Player" else 480
+                opened.append(sample(keys, (40, 44, 510, bottom)))
             log = vm.serial()[pos:]
             assert re.search(rf"opened window \d+ '{re.escape(title)}'", log), log
             if title == "Music Player":
@@ -180,7 +197,8 @@ def measure(vm, kernel, repeats, app, dragging, full_hd):
             if not i:
                 print(f"{title}: physical +{used-base} KiB, heap +{allocated-heap:.1f} KiB, "
                       f"physical after close {memory()[0]-base:+} KiB")
-        print(f"  open median {statistics.median(opened):.0f} ms", [round(x) for x in opened])
+        if opened:
+            print(f"  open median {statistics.median(opened):.0f} ms", [round(x) for x in opened])
         if selection:
             print(f"  select median {statistics.median(selection):.0f} ms", [round(x) for x in selection])
 
@@ -190,15 +208,18 @@ if __name__ == "__main__":
     parser.add_argument("--iso", type=Path, default=Path("build/ciel.iso"))
     parser.add_argument("--mem", type=int, default=8)
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--drag", action="store_true")
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--drag", action="store_true")
+    scenario.add_argument("--playback", action="store_true", help="sample demo track redraws")
+    scenario.add_argument("--app", choices=APPS, help="measure one application after fresh boot")
     parser.add_argument("--full-hd", action="store_true", help="drag a 1024x768 client at 1920x1080")
-    parser.add_argument("--app", choices=APPS, help="measure one application after fresh boot")
     args = parser.parse_args()
     if args.full_hd and (not args.drag or args.mem < 64):
         parser.error("--full-hd requires --drag and --mem 64 or more")
     machine = Ciel(str(args.iso), mem=args.mem, verbose=False, vga="none" if args.full_hd else "std")
     try:
-        measure(machine, args.iso.with_suffix(".elf"), args.repeats, args.app, args.drag, args.full_hd)
+        measure(machine, args.iso.with_suffix(".elf"), args.repeats,
+                "Music Player" if args.playback else args.app, args.drag, args.full_hd, args.playback)
     finally:
         machine.stop()
         machine.cleanup()
