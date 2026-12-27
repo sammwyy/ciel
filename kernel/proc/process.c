@@ -1,7 +1,7 @@
 #include "internal.h"
-#include <ciel/heap.h>
-#include <ciel/mm.h>
-#include <ciel/user_audio.h>
+#include <ciel/mm/heap.h>
+#include <ciel/mm/memory.h>
+#include <ciel/audio/user_audio.h>
 #include <ciel/user_window.h>
 
 process_t proc_table[PROCESS_MAX];

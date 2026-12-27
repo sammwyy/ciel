@@ -11,17 +11,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <ciel/fs.h>
-#include <ciel/catalog.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/fs/catalog.h>
 #include <ciel/codec.h>
 #include <ciel/image.h>
-#include <ciel/memory_policy.h>
-#include <ciel/elf.h>
-#include <ciel/path.h>
+#include <ciel/mm/memory_policy.h>
+#include <ciel/proc/elf.h>
+#include <ciel/fs/path.h>
 #include <ciel/sh.h>
 #include <ciel/regex.h>
-#include <ciel/storage.h>
-#include <ciel/tar.h>
+#include <ciel/fs/storage.h>
+#include <ciel/fs/tar.h>
 #include <uapi/ciel/syscall.h>
 #include "../../kernel/drivers/net/rtl_ring.h"
 

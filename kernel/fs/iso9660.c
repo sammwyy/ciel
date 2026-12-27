@@ -1,7 +1,7 @@
 /* ISO 9660 with a Joliet supplementary descriptor. One extent per file.
  * Only a directory record and the shared sector cache are needed to walk it. */
-#include <ciel/storage.h>
-#include <ciel/string.h>
+#include <ciel/fs/storage.h>
+#include <ciel/lib/string.h>
 
 static bool both32(const uint8_t *p, uint32_t *out)
 {

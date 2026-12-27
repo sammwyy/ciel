@@ -2,7 +2,7 @@
 #ifndef CIEL_QUEUE_H
 #define CIEL_QUEUE_H
 
-#include <ciel/sync.h>
+#include <ciel/sched/sync.h>
 #include <ciel/types.h>
 
 typedef struct {

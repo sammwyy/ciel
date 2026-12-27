@@ -1,10 +1,10 @@
 /* Boot and recovery console. Firmware graphics mode has no VGA text plane. */
 
-#include <ciel/console.h>
-#include <ciel/driver.h>
-#include <ciel/gfx.h>
-#include <ciel/io.h>
-#include <ciel/string.h>
+#include <ciel/tty/console.h>
+#include <ciel/device/driver.h>
+#include <ciel/gfx/graphics.h>
+#include <arch/io.h>
+#include <ciel/lib/string.h>
 
 #define VGA_MEM    ((volatile uint16_t *)0xB8000)
 #define VGA_COLS   80

@@ -1,6 +1,6 @@
 #include "internal.h"
-#include <ciel/heap.h>
-#include <ciel/string.h>
+#include <ciel/mm/heap.h>
+#include <ciel/lib/string.h>
 
 static window_t *bottom_window;
 static window_t *top_window;

@@ -2,9 +2,9 @@
 #define CIEL_DYNLINK_H
 
 #include <ciel/types.h>
-#include <ciel/fs.h>
+#include <ciel/fs/vfs.h>
 #include <uapi/ciel/tls.h>
-#include <ciel/user_vm.h>
+#include <ciel/mm/user_vm.h>
 
 #define DYNLINK_INIT_LIMIT 32u
 #define DYNLINK_FINI_LIMIT 32u

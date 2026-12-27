@@ -5,14 +5,14 @@
  */
 
 #include "virtio_blk.h"
-#include <ciel/block.h>
-#include <ciel/dma.h>
-#include <ciel/driver.h>
+#include <ciel/fs/block.h>
+#include <ciel/mm/dma.h>
+#include <ciel/device/driver.h>
 #include <ciel/kernel.h>
-#include <ciel/io.h>
-#include <ciel/pci.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
+#include <arch/io.h>
+#include <ciel/device/pci.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
 
 typedef struct PACKED {
     uint64_t address;

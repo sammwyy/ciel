@@ -1,7 +1,7 @@
 /* Repaint damaged window surfaces in z-order and present the cursor last. */
 #include <ciel/compositor.h>
 #include <ciel/desktop_shell.h>
-#include <ciel/input.h>
+#include <ciel/device/input.h>
 #include <ciel/window_manager.h>
 
 /* Mouse cursor */

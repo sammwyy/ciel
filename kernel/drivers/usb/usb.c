@@ -1,8 +1,8 @@
 #include "host.h"
-#include <ciel/arch.h>
-#include <ciel/input.h>
-#include <ciel/string.h>
-#include <ciel/usb.h>
+#include <arch/platform.h>
+#include <ciel/device/input.h>
+#include <ciel/lib/string.h>
+#include <ciel/device/usb.h>
 
 static usb_device_t *devices, *storage;
 static usb_msc_transport_t transport;

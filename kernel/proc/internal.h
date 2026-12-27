@@ -1,13 +1,13 @@
 #ifndef CIEL_PROCESS_INTERNAL_H
 #define CIEL_PROCESS_INTERNAL_H
 
-#include <ciel/catalog.h>
-#include <ciel/channel.h>
-#include <ciel/dynlink.h>
-#include <ciel/elf.h>
-#include <ciel/net.h>
-#include <ciel/process.h>
-#include <ciel/string.h>
+#include <ciel/fs/catalog.h>
+#include <ciel/tty/channel.h>
+#include <ciel/proc/dynlink.h>
+#include <ciel/proc/elf.h>
+#include <ciel/net/net.h>
+#include <ciel/proc/process.h>
+#include <ciel/lib/string.h>
 #include <uapi/ciel/syscall.h>
 
 #define PROCESS_KERNEL_STACK_FRAMES 4

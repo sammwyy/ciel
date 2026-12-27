@@ -3,7 +3,7 @@
 #define CIEL_DRIVER_H
 
 #include <ciel/kernel.h>
-#include <ciel/pci.h>
+#include <ciel/device/pci.h>
 #include <ciel/types.h>
 
 #define DRIVER_MAX 32

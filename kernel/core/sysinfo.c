@@ -1,12 +1,12 @@
 /* System information provider used by the shell and the desktop. */
 
-#include <ciel/arch.h>
-#include <ciel/gfx.h>
-#include <ciel/heap.h>
-#include <ciel/mm.h>
-#include <ciel/printf.h>
-#include <ciel/sysinfo.h>
-#include <ciel/string.h>
+#include <arch/platform.h>
+#include <ciel/gfx/graphics.h>
+#include <ciel/mm/heap.h>
+#include <ciel/mm/memory.h>
+#include <ciel/lib/printf.h>
+#include <ciel/core/sysinfo.h>
+#include <ciel/lib/string.h>
 
 void sys_info_get(sys_info_t *out)
 {

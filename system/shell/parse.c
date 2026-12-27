@@ -15,7 +15,7 @@
 #include <ciel/sh.h>
 #include <ciel/string.h>
 #ifdef CIEL_HOST
-#include <ciel/fs.h>
+#include <ciel/fs/vfs.h>
 #endif
 
 #define MAX_TOKENS 256

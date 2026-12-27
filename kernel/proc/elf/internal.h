@@ -1,12 +1,12 @@
 #ifndef CIEL_ELF_INTERNAL_H
 #define CIEL_ELF_INTERNAL_H
-#include <ciel/dynlink.h>
-#include <ciel/fs.h>
-#include <ciel/heap.h>
+#include <ciel/proc/dynlink.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/mm/heap.h>
 #include <ciel/kernel.h>
-#include <ciel/mm.h>
-#include <ciel/string.h>
-#include <ciel/storage.h>
+#include <ciel/mm/memory.h>
+#include <ciel/lib/string.h>
+#include <ciel/fs/storage.h>
 
 #define LIB_START (USER_BASE + 0x100000u)
 #define LIB_END USER_TLS_BASE

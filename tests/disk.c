@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ciel/storage.h>
+#include <ciel/fs/storage.h>
 #include <uapi/ciel/syscall.h>
 
 static bool read_image(block_device_t *d, uint64_t lba, void *buf, uint32_t count)

@@ -2,7 +2,7 @@
 #define CIEL_RTL_RING_H
 
 #include <ciel/kernel.h>
-#include <ciel/string.h>
+#include <ciel/lib/string.h>
 
 /* RTL8169/8168 use 16-byte descriptors, with ownership in the first word.
  * Keep CPU buffer addresses out of the descriptor readback path. */

@@ -1,7 +1,7 @@
 /* SHA-256 (FIPS 180-4) for bounded boot artifacts. The expected index
  * digest comes from the boot handoff, never from the selected volume. */
-#include <ciel/module.h>
-#include <ciel/string.h>
+#include <ciel/core/module.h>
+#include <ciel/lib/string.h>
 
 static uint32_t ror(uint32_t x, unsigned n)
 {

@@ -1,9 +1,9 @@
 #include "internal.h"
-#include <ciel/input.h>
-#include <ciel/audio.h>
-#include <ciel/gfx.h>
-#include <ciel/memory_policy.h>
-#include <ciel/mm.h>
+#include <ciel/device/input.h>
+#include <ciel/audio/audio.h>
+#include <ciel/gfx/graphics.h>
+#include <ciel/mm/memory_policy.h>
+#include <ciel/mm/memory.h>
 #include <ciel/window_manager.h>
 #include <uapi/ciel/settings.h>
 

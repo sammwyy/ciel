@@ -8,13 +8,13 @@
  * while being confined to their own frame.
  */
 
-#include <ciel/gfx.h>
-#include <ciel/bus.h>
-#include <ciel/heap.h>
-#include <ciel/io.h>
+#include <ciel/gfx/graphics.h>
+#include <ciel/core/bus.h>
+#include <ciel/mm/heap.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/string.h>
-#include <ciel/user_vm.h>
+#include <ciel/lib/string.h>
+#include <ciel/mm/user_vm.h>
 
 #define CLIP_STACK_DEPTH 16
 

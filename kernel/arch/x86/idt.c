@@ -1,13 +1,13 @@
 /* Interrupt descriptor table and the C side of the interrupt dispatcher. */
 
-#include <ciel/arch.h>
-#include <ciel/io.h>
+#include <arch/platform.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/process.h>
-#include <ciel/runloop.h>
-#include <ciel/string.h>
-#include <ciel/syscall.h>
-#include <ciel/thread.h>
+#include <ciel/proc/process.h>
+#include <ciel/sched/runloop.h>
+#include <ciel/lib/string.h>
+#include <ciel/proc/syscall.h>
+#include <ciel/sched/thread.h>
 
 #define IDT_ENTRIES 256
 

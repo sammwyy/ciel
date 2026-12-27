@@ -6,9 +6,9 @@
  */
 
 #include <ciel/kernel.h>
-#include <ciel/mm.h>
-#include <ciel/spinlock.h>
-#include <ciel/string.h>
+#include <ciel/mm/memory.h>
+#include <ciel/sched/spinlock.h>
+#include <ciel/lib/string.h>
 
 #define MAX_FRAMES  (1u << 20) /* 4 GiB / 4 KiB */
 #define BITMAP_WORDS (MAX_FRAMES / 32)

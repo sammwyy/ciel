@@ -1,11 +1,11 @@
 /* Session document policy. Only the catalog owns app records; queries return
  * snapshots so a refresh cannot invalidate a chooser's selection. */
-#include <ciel/catalog.h>
-#include <ciel/heap.h>
+#include <ciel/fs/catalog.h>
+#include <ciel/mm/heap.h>
 #include <ciel/kernel.h>
-#include <ciel/path.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
+#include <ciel/fs/path.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
 #include <uapi/ciel/formats.h>
 
 #define CONFIG_LIMIT 8192

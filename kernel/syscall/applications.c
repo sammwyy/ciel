@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/catalog.h>
+#include <ciel/fs/catalog.h>
 #include <ciel/user_window.h>
 
 static int app_info(const regs_t *frame)

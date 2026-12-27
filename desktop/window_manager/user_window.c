@@ -1,10 +1,10 @@
-#include <ciel/arch.h>
-#include <ciel/gfx.h>
-#include <ciel/heap.h>
-#include <ciel/memory_policy.h>
-#include <ciel/mm.h>
-#include <ciel/process.h>
-#include <ciel/string.h>
+#include <arch/platform.h>
+#include <ciel/gfx/graphics.h>
+#include <ciel/mm/heap.h>
+#include <ciel/mm/memory_policy.h>
+#include <ciel/mm/memory.h>
+#include <ciel/proc/process.h>
+#include <ciel/lib/string.h>
 #include <ciel/window_manager.h>
 #include <ciel/user_window.h>
 

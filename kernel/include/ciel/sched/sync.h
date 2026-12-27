@@ -2,7 +2,7 @@
 #ifndef CIEL_SYNC_H
 #define CIEL_SYNC_H
 
-#include <ciel/thread.h>
+#include <ciel/sched/thread.h>
 #include <ciel/types.h>
 
 typedef struct {

@@ -1,8 +1,8 @@
 #ifndef CIEL_CODEC_H
 #define CIEL_CODEC_H
 
-#include <ciel/audio.h>
-#include <ciel/fs.h>
+#include <ciel/audio/audio.h>
+#include <ciel/fs/vfs.h>
 
 typedef struct audio_decoder audio_decoder_t;
 

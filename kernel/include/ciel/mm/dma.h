@@ -2,7 +2,7 @@
 #ifndef CIEL_DMA_H
 #define CIEL_DMA_H
 
-#include <ciel/mm.h>
+#include <ciel/mm/memory.h>
 #include <ciel/types.h>
 
 typedef struct {

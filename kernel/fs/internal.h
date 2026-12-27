@@ -1,9 +1,9 @@
 #ifndef CIEL_VFS_INTERNAL_H
 #define CIEL_VFS_INTERNAL_H
 
-#include <ciel/fs.h>
-#include <ciel/storage.h>
-#include <ciel/string.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/fs/storage.h>
+#include <ciel/lib/string.h>
 
 uint32_t vfs_touch_generation(void);
 fs_node_t *vfs_node_alloc(const char *name, fs_type_t type);

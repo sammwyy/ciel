@@ -1,12 +1,12 @@
 /* Poll one non-NCQ command per port. No caller-owned memory is exposed to DMA. */
 #include "ahci.h"
-#include <ciel/arch.h>
-#include <ciel/block.h>
-#include <ciel/dma.h>
-#include <ciel/driver.h>
-#include <ciel/heap.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
+#include <arch/platform.h>
+#include <ciel/fs/block.h>
+#include <ciel/mm/dma.h>
+#include <ciel/device/driver.h>
+#include <ciel/mm/heap.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
 
 typedef struct {
     volatile uint32_t *regs;

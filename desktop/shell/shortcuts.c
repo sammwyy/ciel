@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/audio.h>
+#include <ciel/audio/audio.h>
 #include <ciel/user_window.h>
 
 /* Input handling */

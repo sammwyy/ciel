@@ -1,7 +1,7 @@
 #ifndef CIEL_CATALOG_H
 #define CIEL_CATALOG_H
 
-#include <ciel/fs.h>
+#include <ciel/fs/vfs.h>
 
 typedef struct app_command {
     const char *name, *exec;

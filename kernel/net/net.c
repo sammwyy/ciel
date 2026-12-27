@@ -1,11 +1,11 @@
 /* Networking core: device state, frame dispatch and public utilities. */
 
-#include <ciel/ethernet.h>
-#include <ciel/bus.h>
+#include <ciel/net/ethernet.h>
+#include <ciel/core/bus.h>
 #include <ciel/kernel.h>
-#include <ciel/net.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
+#include <ciel/net/net.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
 
 #include "net_internal.h"
 

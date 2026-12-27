@@ -1,8 +1,8 @@
 /* File operations run on the BSP, between user slices. An open description
  * owns one node reference regardless of the number of descriptor aliases. */
-#include <ciel/fs.h>
-#include <ciel/heap.h>
-#include <ciel/storage.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/mm/heap.h>
+#include <ciel/fs/storage.h>
 #include <uapi/ciel/syscall.h>
 
 fs_result_t file_open(fs_node_t *node, unsigned flags, file_t **out)

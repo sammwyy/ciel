@@ -2,9 +2,9 @@
 #ifndef CIEL_NET_INTERNAL_H
 #define CIEL_NET_INTERNAL_H
 
-#include <ciel/net.h>
+#include <ciel/net/net.h>
 #include <ciel/kernel.h>
-#include <ciel/arch.h>
+#include <arch/platform.h>
 
 #define NET_MTU       1500
 #define ETH_HDR       14

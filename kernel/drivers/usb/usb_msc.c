@@ -7,9 +7,9 @@
  */
 
 #include <ciel/kernel.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
-#include <ciel/sync.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/sync.h>
 #include "usb_msc.h"
 
 #define MSC_CBW_SIGNATURE 0x43425355u

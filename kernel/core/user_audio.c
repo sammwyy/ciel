@@ -1,6 +1,6 @@
-#include <ciel/audio.h>
+#include <ciel/audio/audio.h>
 #include <ciel/kernel.h>
-#include <ciel/user_audio.h>
+#include <ciel/audio/user_audio.h>
 
 static uint32_t owner_pid;
 static ciel_pcm_format_t input_format;

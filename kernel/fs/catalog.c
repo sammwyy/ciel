@@ -1,11 +1,11 @@
 /* BSP-owned installation index. Strings point into one private, tokenized
  * copy per manifest; never retain pointers into editable ramfs files. */
-#include <ciel/catalog.h>
-#include <ciel/elf.h>
-#include <ciel/heap.h>
+#include <ciel/fs/catalog.h>
+#include <ciel/proc/elf.h>
+#include <ciel/mm/heap.h>
 #include <ciel/kernel.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
 
 static app_entry_t *entries;
 static size_t count;

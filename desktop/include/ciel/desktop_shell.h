@@ -1,7 +1,7 @@
 #ifndef CIEL_DESKTOP_SHELL_H
 #define CIEL_DESKTOP_SHELL_H
 
-#include <ciel/gfx.h>
+#include <ciel/gfx/graphics.h>
 
 void shell_build_desktop(void);
 /* Returns whether the scene needs repainting. Mouse motion alone only

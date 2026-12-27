@@ -1,15 +1,15 @@
-#include <ciel/arch.h>
-#include <ciel/audio.h>
-#include <ciel/catalog.h>
-#include <ciel/console.h>
-#include <ciel/input.h>
-#include <ciel/mm.h>
-#include <ciel/process.h>
-#include <ciel/speaker.h>
-#include <ciel/storage.h>
-#include <ciel/string.h>
-#include <ciel/thread.h>
-#include <ciel/tty.h>
+#include <arch/platform.h>
+#include <ciel/audio/audio.h>
+#include <ciel/fs/catalog.h>
+#include <ciel/tty/console.h>
+#include <ciel/device/input.h>
+#include <ciel/mm/memory.h>
+#include <ciel/proc/process.h>
+#include <ciel/audio/speaker.h>
+#include <ciel/fs/storage.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/thread.h>
+#include <ciel/tty/tty.h>
 
 static int shell;
 static bool graphical, transition;

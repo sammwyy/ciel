@@ -2,8 +2,8 @@
  * Keeping the physical-address assumption behind this API lets a future VM
  * layer change mappings without changing PCI drivers. */
 
-#include <ciel/dma.h>
-#include <ciel/string.h>
+#include <ciel/mm/dma.h>
+#include <ciel/lib/string.h>
 
 bool dma_alloc(dma_buffer_t *buffer, size_t size)
 {

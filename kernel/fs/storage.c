@@ -1,12 +1,12 @@
 /* Mounted backends keep references to their block device. Partition
  * views therefore live as long as the mount, not just the probe. */
 
-#include <ciel/fs.h>
-#include <ciel/heap.h>
-#include <ciel/partition.h>
-#include <ciel/printf.h>
-#include <ciel/storage.h>
-#include <ciel/string.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/mm/heap.h>
+#include <ciel/fs/partition.h>
+#include <ciel/lib/printf.h>
+#include <ciel/fs/storage.h>
+#include <ciel/lib/string.h>
 
 static bool valid_label(char *label)
 {

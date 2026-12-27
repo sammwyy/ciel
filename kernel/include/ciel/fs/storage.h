@@ -2,8 +2,8 @@
 #ifndef CIEL_STORAGE_H
 #define CIEL_STORAGE_H
 
-#include <ciel/block.h>
-#include <ciel/fs.h>
+#include <ciel/fs/block.h>
+#include <ciel/fs/vfs.h>
 
 /* Discover direct, MBR/EBR and GPT volumes without enabling writes. */
 size_t storage_mount_device(block_device_t *device);

@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/net.h>
+#include <ciel/net/net.h>
 #include <uapi/ciel/settings.h>
 
 uint32_t network_settings(unsigned request, uintptr_t arg)

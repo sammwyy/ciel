@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/mm.h>
+#include <ciel/mm/memory.h>
 
 bool process_stack_fault(uintptr_t address, uintptr_t sp)
 {

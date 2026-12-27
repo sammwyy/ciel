@@ -1,7 +1,7 @@
 /* Ethernet framing over the active device. */
 
-#include <ciel/ethernet.h>
-#include <ciel/string.h>
+#include <ciel/net/ethernet.h>
+#include <ciel/lib/string.h>
 
 #include "net_internal.h"
 

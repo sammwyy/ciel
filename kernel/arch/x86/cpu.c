@@ -1,8 +1,8 @@
 /* CPUID helpers plus machine reset / power-off. */
 
-#include <ciel/arch.h>
-#include <ciel/io.h>
-#include <ciel/string.h>
+#include <arch/platform.h>
+#include <arch/io.h>
+#include <ciel/lib/string.h>
 
 static inline void cpuid(uint32_t leaf, uint32_t *a, uint32_t *b, uint32_t *c,
                          uint32_t *d)

@@ -1,9 +1,9 @@
 /* Minimal TCP client used by the HTTP helper. */
 
-#include <ciel/arch.h>
-#include <ciel/string.h>
-#include <ciel/timer.h>
-#include <ciel/printf.h>
+#include <arch/platform.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/timer.h>
+#include <ciel/lib/printf.h>
 
 #include "net_internal.h"
 

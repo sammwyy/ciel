@@ -1,16 +1,16 @@
-#include <ciel/arch.h>
-#include <ciel/async.h>
-#include <ciel/audio.h>
-#include <ciel/bus.h>
-#include <ciel/block.h>
-#include <ciel/dynlink.h>
-#include <ciel/mm.h>
-#include <ciel/fs.h>
-#include <ciel/process.h>
-#include <ciel/runloop.h>
-#include <ciel/thread.h>
-#include <ciel/timer.h>
-#include <ciel/usb.h>
+#include <arch/platform.h>
+#include <ciel/core/async.h>
+#include <ciel/audio/audio.h>
+#include <ciel/core/bus.h>
+#include <ciel/fs/block.h>
+#include <ciel/proc/dynlink.h>
+#include <ciel/mm/memory.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/proc/process.h>
+#include <ciel/sched/runloop.h>
+#include <ciel/sched/thread.h>
+#include <ciel/sched/timer.h>
+#include <ciel/device/usb.h>
 
 bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
 {

@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/storage.h>
+#include <ciel/fs/storage.h>
 
 static int location(const regs_t *frame)
 {

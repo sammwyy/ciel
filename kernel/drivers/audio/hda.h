@@ -1,7 +1,7 @@
 #ifndef CIEL_HDA_H
 #define CIEL_HDA_H
 
-#include <ciel/pci.h>
+#include <ciel/device/pci.h>
 
 bool hda_init(const pci_device_t *pci);
 bool hda_start(unsigned rate);

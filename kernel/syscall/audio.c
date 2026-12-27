@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/user_audio.h>
+#include <ciel/audio/user_audio.h>
 
 void sys_audio_open(regs_t *frame)
 {

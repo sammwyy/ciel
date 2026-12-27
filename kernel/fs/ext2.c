@@ -1,8 +1,8 @@
 /* Classic little-endian ext2, revision 1. No journal, extents, indexed
  * directories, compression, external attributes or 64-bit block numbers. */
-#include <ciel/heap.h>
-#include <ciel/storage.h>
-#include <ciel/string.h>
+#include <ciel/mm/heap.h>
+#include <ciel/fs/storage.h>
+#include <ciel/lib/string.h>
 
 typedef struct __attribute__((packed)) {
     uint32_t inodes, blocks, reserved, free_blocks, free_inodes, first, log_block;

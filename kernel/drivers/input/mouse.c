@@ -6,10 +6,10 @@
  * window manager.
  */
 
-#include <ciel/arch.h>
-#include <ciel/driver.h>
-#include <ciel/input.h>
-#include <ciel/io.h>
+#include <arch/platform.h>
+#include <ciel/device/driver.h>
+#include <ciel/device/input.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
 
 #define PS2_DATA   0x60

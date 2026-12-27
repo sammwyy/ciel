@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/printf.h>
+#include <ciel/lib/printf.h>
 
 /* Sakamoto's day-of-week, 0 = Sunday. */
 static int weekday(int y, int m, int d)

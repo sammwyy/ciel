@@ -1,6 +1,6 @@
-#include <ciel/arch.h>
-#include <ciel/io.h>
-#include <ciel/mm.h>
+#include <arch/platform.h>
+#include <arch/io.h>
+#include <ciel/mm/memory.h>
 
 void arch_early_init(void)
 {

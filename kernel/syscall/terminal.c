@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/tty.h>
+#include <ciel/tty/tty.h>
 
 void sys_pair(regs_t *frame)
 {

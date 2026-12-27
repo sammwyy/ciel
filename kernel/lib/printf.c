@@ -4,9 +4,9 @@
  * anything but <ciel/string.h> and the heap interface.
  */
 
-#include <ciel/heap.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
+#include <ciel/mm/heap.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
 
 typedef struct {
     char  *buf;

@@ -1,8 +1,8 @@
 #include "internal.h"
-#include <ciel/audio.h>
-#include <ciel/mm.h>
-#include <ciel/net.h>
-#include <ciel/printf.h>
+#include <ciel/audio/audio.h>
+#include <ciel/mm/memory.h>
+#include <ciel/net/net.h>
+#include <ciel/lib/printf.h>
 
 #define TOOLTIP_DELAY   600
 

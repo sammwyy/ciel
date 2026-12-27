@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/syscall.h>
+#include <ciel/proc/syscall.h>
 
 /* Some calls suspend the process or return a second result in EDX. */
 static void (*const handlers[])(regs_t *) = {

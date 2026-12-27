@@ -12,9 +12,9 @@
  */
 
 #include <ciel/kernel.h>
-#include <ciel/mm.h>
-#include <ciel/string.h>
-#include <ciel/user_vm.h>
+#include <ciel/mm/memory.h>
+#include <ciel/lib/string.h>
+#include <ciel/mm/user_vm.h>
 
 #define PDE_PRESENT   (1u << 0)
 #define PDE_WRITABLE  (1u << 1)

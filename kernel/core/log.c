@@ -4,9 +4,9 @@
  * screen stays readable; the boot sequence in main.c decides what the user
  * sees on the console. */
 
-#include <ciel/console.h>
+#include <ciel/tty/console.h>
 #include <ciel/kernel.h>
-#include <ciel/printf.h>
+#include <ciel/lib/printf.h>
 
 void klog(const char *fmt, ...)
 {

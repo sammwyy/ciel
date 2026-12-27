@@ -1,10 +1,10 @@
 /* Lifetime and frame pacing of the graphical session. */
-#include <ciel/arch.h>
+#include <arch/platform.h>
 #include <ciel/compositor.h>
 #include <ciel/desktop.h>
 #include <ciel/desktop_shell.h>
-#include <ciel/input.h>
-#include <ciel/storage.h>
+#include <ciel/device/input.h>
+#include <ciel/fs/storage.h>
 #include <ciel/user_window.h>
 #include <ciel/window_manager.h>
 

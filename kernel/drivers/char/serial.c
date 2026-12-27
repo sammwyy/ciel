@@ -4,9 +4,9 @@
  * automated tests observe what the kernel is doing.
  */
 
-#include <ciel/console.h>
-#include <ciel/driver.h>
-#include <ciel/io.h>
+#include <ciel/tty/console.h>
+#include <ciel/device/driver.h>
+#include <arch/io.h>
 
 #define COM1 0x3F8
 

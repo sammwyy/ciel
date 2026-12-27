@@ -6,9 +6,9 @@
  * rollover race.
  */
 
-#include <ciel/arch.h>
-#include <ciel/io.h>
-#include <ciel/string.h>
+#include <arch/platform.h>
+#include <arch/io.h>
+#include <ciel/lib/string.h>
 
 #define CMOS_ADDR 0x70
 #define CMOS_DATA 0x71

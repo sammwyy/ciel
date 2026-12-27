@@ -6,13 +6,13 @@
  * graphics stack is up.
  */
 
-#include <ciel/arch.h>
-#include <ciel/console.h>
-#include <ciel/gfx.h>
-#include <ciel/io.h>
+#include <arch/platform.h>
+#include <ciel/tty/console.h>
+#include <ciel/gfx/graphics.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
 
 static bool panicking;
 

@@ -1,6 +1,6 @@
 #include "internal.h"
-#include <ciel/console.h>
-#include <ciel/heap.h>
+#include <ciel/tty/console.h>
+#include <ciel/mm/heap.h>
 
 int process_file_open(const char *path, uint32_t flags)
 {

@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/process.h>
+#include <ciel/proc/process.h>
 
 /* Launching */
 

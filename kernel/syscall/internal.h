@@ -1,8 +1,8 @@
 #ifndef CIEL_SYSCALL_INTERNAL_H
 #define CIEL_SYSCALL_INTERNAL_H
 
-#include <ciel/process.h>
-#include <ciel/string.h>
+#include <ciel/proc/process.h>
+#include <ciel/lib/string.h>
 #include <uapi/ciel/syscall.h>
 
 bool copy_from_user(void *out, uintptr_t address, size_t bytes);

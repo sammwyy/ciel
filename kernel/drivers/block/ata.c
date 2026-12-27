@@ -8,12 +8,12 @@
  */
 
 #include "ata.h"
-#include <ciel/block.h>
-#include <ciel/driver.h>
-#include <ciel/io.h>
+#include <ciel/fs/block.h>
+#include <ciel/device/driver.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
 
 typedef struct {
     uint16_t io;

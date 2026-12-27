@@ -1,8 +1,8 @@
-#include <ciel/channel.h>
-#include <ciel/console.h>
-#include <ciel/heap.h>
-#include <ciel/process.h>
-#include <ciel/string.h>
+#include <ciel/tty/channel.h>
+#include <ciel/tty/console.h>
+#include <ciel/mm/heap.h>
+#include <ciel/proc/process.h>
+#include <ciel/lib/string.h>
 #include <ciel/user_window.h>
 
 /* One reference per open description, not per dup. Only the BSP touches

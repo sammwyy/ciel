@@ -1,8 +1,8 @@
 /* Shared FAT16/FAT32 geometry and chain traversal. */
-#include <ciel/fat.h>
-#include <ciel/heap.h>
-#include <ciel/string.h>
-#include <ciel/vfat.h>
+#include <ciel/fs/fat.h>
+#include <ciel/mm/heap.h>
+#include <ciel/lib/string.h>
+#include <ciel/fs/vfat.h>
 
 static fs_result_t mount_fat(mount_t *m)
 {

@@ -1,8 +1,8 @@
 #include "internal.h"
-#include <ciel/sysinfo.h>
-#include <ciel/mm.h>
-#include <ciel/heap.h>
-#include <ciel/runloop.h>
+#include <ciel/core/sysinfo.h>
+#include <ciel/mm/memory.h>
+#include <ciel/mm/heap.h>
+#include <ciel/sched/runloop.h>
 
 void sys_sysinfo(regs_t *frame)
 {

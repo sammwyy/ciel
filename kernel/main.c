@@ -7,32 +7,32 @@
  * never returns.
  */
 
-#include <ciel/arch.h>
-#include <ciel/async.h>
-#include <ciel/block.h>
-#include <ciel/bus.h>
-#include <ciel/catalog.h>
-#include <ciel/storage.h>
-#include <ciel/console.h>
+#include <arch/platform.h>
+#include <ciel/core/async.h>
+#include <ciel/fs/block.h>
+#include <ciel/core/bus.h>
+#include <ciel/fs/catalog.h>
+#include <ciel/fs/storage.h>
+#include <ciel/tty/console.h>
 #include <ciel/desktop.h>
-#include <ciel/driver.h>
-#include <ciel/fs.h>
-#include <ciel/gfx.h>
-#include <ciel/heap.h>
+#include <ciel/device/driver.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/gfx/graphics.h>
+#include <ciel/mm/heap.h>
 #include <ciel/kernel.h>
-#include <ciel/memory_policy.h>
-#include <ciel/module.h>
-#include <ciel/mm.h>
-#include <ciel/net.h>
+#include <ciel/mm/memory_policy.h>
+#include <ciel/core/module.h>
+#include <ciel/mm/memory.h>
+#include <ciel/net/net.h>
 #include <ciel/boot_info.h>
-#include <ciel/printf.h>
-#include <ciel/runloop.h>
-#include <ciel/selftest.h>
-#include <ciel/smp.h>
-#include <ciel/string.h>
-#include <ciel/thread.h>
-#include <ciel/timer.h>
-#include <ciel/tty.h>
+#include <ciel/lib/printf.h>
+#include <ciel/sched/runloop.h>
+#include <ciel/core/selftest.h>
+#include <ciel/sched/smp.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/thread.h>
+#include <ciel/sched/timer.h>
+#include <ciel/tty/tty.h>
 
 typedef struct {
     int width;

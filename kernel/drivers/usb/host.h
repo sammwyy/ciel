@@ -2,7 +2,7 @@
 #define CIEL_USB_HOST_H
 
 #include "usb_msc.h"
-#include <ciel/driver.h>
+#include <ciel/device/driver.h>
 
 typedef struct {
     uint8_t type, request;

@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <ciel/fs.h>
-#include <ciel/heap.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/mm/heap.h>
 
 /* Heap */
 

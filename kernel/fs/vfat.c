@@ -1,7 +1,7 @@
-#include <ciel/fat.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
-#include <ciel/vfat.h>
+#include <ciel/fs/fat.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
+#include <ciel/fs/vfat.h>
 
 static const uint8_t slots[] = {1,3,5,7,9,14,16,18,20,22,24,28,30};
 

@@ -9,20 +9,20 @@
  * boot sequence can report it on screen.
  */
 
-#include <ciel/arch.h>
-#include <ciel/fs.h>
-#include <ciel/gfx.h>
-#include <ciel/heap.h>
-#include <ciel/io.h>
+#include <arch/platform.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/gfx/graphics.h>
+#include <ciel/mm/heap.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/mm.h>
-#include <ciel/path.h>
-#include <ciel/queue.h>
-#include <ciel/runloop.h>
-#include <ciel/selftest.h>
-#include <ciel/string.h>
-#include <ciel/sync.h>
-#include <ciel/thread.h>
+#include <ciel/mm/memory.h>
+#include <ciel/fs/path.h>
+#include <ciel/sched/queue.h>
+#include <ciel/sched/runloop.h>
+#include <ciel/core/selftest.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/sync.h>
+#include <ciel/sched/thread.h>
 
 static int checks;
 static int failures;

@@ -1,8 +1,8 @@
-#include <ciel/fs.h>
+#include <ciel/fs/vfs.h>
 #include <ciel/kernel.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
-#include <ciel/tar.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
+#include <ciel/fs/tar.h>
 
 #define TAR_BLOCK_SIZE 512
 

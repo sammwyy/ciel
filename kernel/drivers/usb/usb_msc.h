@@ -2,7 +2,7 @@
 #ifndef CIEL_USB_MSC_H
 #define CIEL_USB_MSC_H
 
-#include <ciel/block.h>
+#include <ciel/fs/block.h>
 
 typedef bool (*usb_msc_bulk_fn)(void *context, void *buffer, size_t length);
 

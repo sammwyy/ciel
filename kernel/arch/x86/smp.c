@@ -1,17 +1,17 @@
 /* SMP application-processor bring-up - see ciel/smp.h for the scope of
  * what this does (and deliberately does not yet do). */
 
-#include <ciel/acpi.h>
-#include <ciel/arch.h>
-#include <ciel/heap.h>
-#include <ciel/io.h>
+#include <arch/acpi.h>
+#include <arch/platform.h>
+#include <ciel/mm/heap.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/lapic.h>
-#include <ciel/mm.h>
-#include <ciel/smp.h>
-#include <ciel/string.h>
-#include <ciel/thread.h>
-#include <ciel/timer.h>
+#include <arch/lapic.h>
+#include <ciel/mm/memory.h>
+#include <ciel/sched/smp.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/thread.h>
+#include <ciel/sched/timer.h>
 
 #define AP_STACK_SIZE (16u * 1024u)
 

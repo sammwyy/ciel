@@ -5,9 +5,9 @@
  * Ciel runs in ring 0 with identity-mapped paging.
  */
 
-#include <ciel/arch.h>
+#include <arch/platform.h>
 #include <ciel/kernel.h>
-#include <ciel/string.h>
+#include <ciel/lib/string.h>
 
 typedef struct PACKED {
     uint16_t limit_low;

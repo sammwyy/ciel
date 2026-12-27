@@ -1,5 +1,5 @@
-#include <ciel/console.h>
-#include <ciel/printf.h>
+#include <ciel/tty/console.h>
+#include <ciel/lib/printf.h>
 
 static const console_backend_t *backend;
 static void (*debug_putc)(char);

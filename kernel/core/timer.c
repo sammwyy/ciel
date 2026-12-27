@@ -1,10 +1,10 @@
 /* Fixed-size deferred timer service. */
 
-#include <ciel/arch.h>
+#include <arch/platform.h>
 #include <ciel/kernel.h>
-#include <ciel/io.h>
-#include <ciel/string.h>
-#include <ciel/timer.h>
+#include <arch/io.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/timer.h>
 
 static ktimer_t timers[KTIMER_MAX];
 

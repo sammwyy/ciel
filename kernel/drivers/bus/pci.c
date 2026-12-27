@@ -4,12 +4,12 @@
  * address of its linear framebuffer out of BAR0.
  */
 
-#include <ciel/io.h>
-#include <ciel/driver.h>
+#include <arch/io.h>
+#include <ciel/device/driver.h>
 #include <ciel/kernel.h>
-#include <ciel/mm.h>
-#include <ciel/pci.h>
-#include <ciel/user_vm.h>
+#include <ciel/mm/memory.h>
+#include <ciel/device/pci.h>
+#include <ciel/mm/user_vm.h>
 
 #define PCI_CONFIG_ADDRESS 0xCF8
 #define PCI_CONFIG_DATA    0xCFC

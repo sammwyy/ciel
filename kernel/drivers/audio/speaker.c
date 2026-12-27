@@ -1,6 +1,6 @@
-#include <ciel/arch.h>
-#include <ciel/io.h>
-#include <ciel/speaker.h>
+#include <arch/platform.h>
+#include <arch/io.h>
+#include <ciel/audio/speaker.h>
 
 #define PIT_CHANNEL2 0x42
 #define PIT_COMMAND  0x43

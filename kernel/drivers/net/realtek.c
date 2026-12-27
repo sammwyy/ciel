@@ -1,10 +1,10 @@
 /* Polling Realtek Ethernet. The 8139 byte ring and 816x descriptor engines
  * share the station address and PCI setup, not a DMA layout. */
 #include "rtl_ring.h"
-#include <ciel/arch.h>
-#include <ciel/dma.h>
-#include <ciel/driver.h>
-#include <ciel/ethernet.h>
+#include <arch/platform.h>
+#include <ciel/mm/dma.h>
+#include <ciel/device/driver.h>
+#include <ciel/net/ethernet.h>
 
 enum {
     TSD = 0x10, TX_BASE = 0x20, RX_BUFFER = 0x30, CMD = 0x37, POLL = 0x38,

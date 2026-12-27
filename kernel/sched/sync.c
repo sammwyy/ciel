@@ -6,7 +6,7 @@
  */
 
 #include <ciel/kernel.h>
-#include <ciel/sync.h>
+#include <ciel/sched/sync.h>
 
 void kmutex_init(kmutex_t *mutex)
 {

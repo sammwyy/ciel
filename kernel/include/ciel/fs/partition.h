@@ -1,7 +1,7 @@
 #ifndef CIEL_PARTITION_H
 #define CIEL_PARTITION_H
-#include <ciel/block.h>
-#include <ciel/fs.h>
+#include <ciel/fs/block.h>
+#include <ciel/fs/vfs.h>
 
 typedef bool (*partition_fn)(block_device_t *, void *);
 /* Validate the complete table before exposing any borrowed views. */

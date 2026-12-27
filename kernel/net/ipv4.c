@@ -1,6 +1,6 @@
 /* IPv4 routing, packet construction and protocol dispatch. */
 
-#include <ciel/string.h>
+#include <ciel/lib/string.h>
 
 #include "net_internal.h"
 

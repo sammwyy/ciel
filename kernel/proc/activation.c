@@ -1,9 +1,9 @@
 #include "internal.h"
-#include <ciel/heap.h>
-#include <ciel/lapic.h>
-#include <ciel/path.h>
-#include <ciel/smp.h>
-#include <ciel/thread.h>
+#include <ciel/mm/heap.h>
+#include <arch/lapic.h>
+#include <ciel/fs/path.h>
+#include <ciel/sched/smp.h>
+#include <ciel/sched/thread.h>
 #include <ciel/user_window.h>
 
 /* A single pending document belongs to the process, not the lossy mouse

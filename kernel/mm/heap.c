@@ -8,11 +8,11 @@
  * of being fixed at boot.
  */
 
-#include <ciel/heap.h>
+#include <ciel/mm/heap.h>
 #include <ciel/kernel.h>
-#include <ciel/mm.h>
-#include <ciel/spinlock.h>
-#include <ciel/string.h>
+#include <ciel/mm/memory.h>
+#include <ciel/sched/spinlock.h>
+#include <ciel/lib/string.h>
 
 #define HEAP_MAGIC      0x4E4F5641u /* "CIEL" */
 #define HEAP_ALIGN      8u

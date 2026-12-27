@@ -54,7 +54,8 @@ CC        := gcc
 LD        := ld
 OBJCOPY   := objcopy
 
-INCLUDES := -Ikernel/include -Isdk/include -Iboot/common/include -Idesktop/include
+KERNEL_INCLUDES := -Ikernel/include -Ikernel/arch/$(ARCH)/include -Isdk/include -Iboot/common/include
+INCLUDES := $(KERNEL_INCLUDES) -Idesktop/include
 
 # Freestanding 32-bit code: no libc, no SSE/MMX,
 # no PIC, and no stack protector.  -mgeneral-regs-only keeps the compiler
@@ -65,7 +66,7 @@ CFLAGS := -m32 -march=i586 -std=gnu11 -Os -g -ffunction-sections -fdata-sections
           -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mgeneral-regs-only \
           -Wall -Wextra -Wno-unused-parameter -Wno-address-of-packed-member \
           $(INCLUDES)
-ASFLAGS := -m32 -g -Ikernel/include -Isdk/include -Iboot/common/include
+ASFLAGS := -m32 -g $(KERNEL_INCLUDES)
 ifeq ($(ARCH),x86)
 CFLAGS += -DCIEL_DEMAND_TEXT
 endif
@@ -125,7 +126,7 @@ HOST_SAN := $(shell echo 'int main(void){return 0;}' | \
               $(CC) -fsanitize=address,undefined -x c - -o /dev/null \
               >/dev/null 2>&1 && echo -fsanitize=address,undefined)
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
-               -DCIEL_HOST=1 -Ikernel/include -Isdk/include -Iboot/common/include -Isystem/shell/include \
+               -DCIEL_HOST=1 $(KERNEL_INCLUDES) -Isystem/shell/include \
                $(addprefix -I,$(addsuffix /include,$(HOST_CODECS))) \
                -Itests/host -I$(BUILD)/generated $(HOST_SAN)
 $(BUILD)/kernel/fs/catalog.c.o: CFLAGS += -DCIEL_TARGET='"$(ARCH)"'
@@ -249,16 +250,19 @@ usb-image:
 	tools/make_usb_image.sh
 
 # --- tests ------------------------------------------------------------
-$(HOST_BIN): $(HOST_SRCS) $(ROOTFS_HEADER) kernel/drivers/net/rtl_ring.h \
-             $(wildcard kernel/include/ciel/*.h system/shell/include/ciel/*.h) \
-             $(wildcard $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) $(wildcard tests/host/*.h)
+HOST_HEADERS := $(wildcard kernel/include/ciel/*.h kernel/include/ciel/*/*.h \
+                kernel/arch/$(ARCH)/include/arch/*.h kernel/fs/*.h kernel/proc/elf/*.h \
+                system/shell/include/ciel/*.h tests/host/ciel/*.h tests/host/*.h \
+                sdk/include/uapi/ciel/*.h $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) \
+                kernel/drivers/net/rtl_ring.h
+$(HOST_BIN): $(HOST_SRCS) $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) -o $@
 
 test: $(HOST_BIN)
 	@$(HOST_BIN)
 
-$(BUILD)/tests/disk: tests/disk.c $(filter-out tests/host/test_main.c,$(HOST_SRCS)) $(ROOTFS_HEADER) $(wildcard kernel/include/ciel/*.h)
+$(BUILD)/tests/disk: tests/disk.c $(filter-out tests/host/test_main.c,$(HOST_SRCS)) $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
 

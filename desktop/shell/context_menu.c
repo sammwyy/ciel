@@ -1,6 +1,6 @@
 #include "internal.h"
-#include <ciel/audio.h>
-#include <ciel/printf.h>
+#include <ciel/audio/audio.h>
+#include <ciel/lib/printf.h>
 
 #define POPUP_MAX_ITEMS 12
 #define POPUP_ITEM_H    22

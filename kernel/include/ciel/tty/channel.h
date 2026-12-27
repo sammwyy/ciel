@@ -1,5 +1,5 @@
 #pragma once
-#include <ciel/fs.h>
+#include <ciel/fs/vfs.h>
 #include <uapi/ciel/session.h>
 
 typedef struct channel channel_t;

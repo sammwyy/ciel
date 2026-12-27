@@ -1,10 +1,10 @@
-#include <ciel/elf.h>
-#include <ciel/fs.h>
+#include <ciel/proc/elf.h>
+#include <ciel/fs/vfs.h>
 #include <ciel/kernel.h>
-#include <ciel/string.h>
+#include <ciel/lib/string.h>
 #ifndef CIEL_HOST
-#include <ciel/storage.h>
-#include <ciel/user_vm.h>
+#include <ciel/fs/storage.h>
+#include <ciel/mm/user_vm.h>
 #endif
 
 #define EI_NIDENT   16

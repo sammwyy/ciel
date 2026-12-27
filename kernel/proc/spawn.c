@@ -1,7 +1,7 @@
 #include "internal.h"
-#include <ciel/heap.h>
-#include <ciel/io.h>
-#include <ciel/mm.h>
+#include <ciel/mm/heap.h>
+#include <arch/io.h>
+#include <ciel/mm/memory.h>
 
 static uint32_t next_pid = 1;
 

@@ -1,7 +1,7 @@
 /* Queue range reads on the BSP. Pump one quantum per tick so there is no
  * outstanding worker touching a buffer after cancellation or close. */
-#include <ciel/fs.h>
-#include <ciel/heap.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/mm/heap.h>
 
 struct fs_io_request {
     struct fs_io_request *next;

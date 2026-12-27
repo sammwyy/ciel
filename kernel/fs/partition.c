@@ -1,7 +1,7 @@
-#include <ciel/heap.h>
-#include <ciel/partition.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
+#include <ciel/mm/heap.h>
+#include <ciel/fs/partition.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
 
 /* Only occupied spans are retained. EBR sectors participate in the same
  * overlap check as data, which also rejects cyclic EBR chains. */

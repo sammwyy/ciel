@@ -1,4 +1,4 @@
-#include <ciel/bus.h>
+#include <ciel/core/bus.h>
 #include <ciel/kernel.h>
 
 #define BUS_MAX_LISTENERS 32

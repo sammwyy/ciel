@@ -11,11 +11,11 @@
  */
 
 #include "bochs_dispi.h"
-#include <ciel/driver.h>
-#include <ciel/gfx.h>
-#include <ciel/io.h>
+#include <ciel/device/driver.h>
+#include <ciel/gfx/graphics.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/pci.h>
+#include <ciel/device/pci.h>
 
 static void dispi_write(uint16_t index, uint16_t value)
 {

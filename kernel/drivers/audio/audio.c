@@ -1,15 +1,15 @@
 #include "hda.h"
-#include <ciel/audio.h>
-#include <ciel/arch.h>
-#include <ciel/bus.h>
-#include <ciel/dma.h>
-#include <ciel/driver.h>
-#include <ciel/io.h>
+#include <ciel/audio/audio.h>
+#include <arch/platform.h>
+#include <ciel/core/bus.h>
+#include <ciel/mm/dma.h>
+#include <ciel/device/driver.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/pci.h>
-#include <ciel/spinlock.h>
-#include <ciel/string.h>
-#include <ciel/timer.h>
+#include <ciel/device/pci.h>
+#include <ciel/sched/spinlock.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/timer.h>
 
 #define AC97_CLASS       0x04
 #define AC97_SUBCLASS    0x01

@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/arch.h>
+#include <arch/platform.h>
 
 /* Last titlebar press, for double-click maximise. */
 static window_t *last_title_window;

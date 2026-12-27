@@ -6,13 +6,13 @@
  * stall input or rendering.
  */
 
-#include <ciel/arch.h>
-#include <ciel/heap.h>
-#include <ciel/io.h>
-#include <ciel/net.h>
-#include <ciel/printf.h>
-#include <ciel/string.h>
-#include <ciel/thread.h>
+#include <arch/platform.h>
+#include <ciel/mm/heap.h>
+#include <arch/io.h>
+#include <ciel/net/net.h>
+#include <ciel/lib/printf.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/thread.h>
 
 #define NET_JOB_QUEUE 16
 #define NET_JOB_TEXT  128

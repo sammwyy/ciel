@@ -1,7 +1,7 @@
 #ifndef CIEL_E1000_H
 #define CIEL_E1000_H
 
-#include <ciel/ethernet.h>
+#include <ciel/net/ethernet.h>
 
 #define E1000_VENDOR 0x8086
 #define E1000_DEVICE 0x100e

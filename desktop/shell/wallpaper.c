@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/bus.h>
+#include <ciel/core/bus.h>
 
 static desktop_wallpaper_mode_t wallpaper_mode = DESKTOP_WALLPAPER_DEFAULT;
 static color_t wallpaper_top = COLOR_DESKTOP_TOP;

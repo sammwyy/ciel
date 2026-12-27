@@ -2,9 +2,9 @@
 #ifndef CIEL_WINDOW_MANAGER_H
 #define CIEL_WINDOW_MANAGER_H
 
-#include <ciel/catalog.h>
-#include <ciel/gfx.h>
-#include <ciel/input.h>
+#include <ciel/fs/catalog.h>
+#include <ciel/gfx/graphics.h>
+#include <ciel/device/input.h>
 #include <ciel/kernel.h>
 #include <ciel/types.h>
 

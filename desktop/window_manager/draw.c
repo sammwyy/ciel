@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/string.h>
+#include <ciel/lib/string.h>
 
 /* Drawing */
 

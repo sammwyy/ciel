@@ -1,12 +1,12 @@
 /* One DMA schedule per UHCI controller. */
 #include "host.h"
-#include <ciel/arch.h>
-#include <ciel/dma.h>
-#include <ciel/heap.h>
-#include <ciel/io.h>
+#include <arch/platform.h>
+#include <ciel/mm/dma.h>
+#include <ciel/mm/heap.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/pci.h>
-#include <ciel/string.h>
+#include <ciel/device/pci.h>
+#include <ciel/lib/string.h>
 
 #define UHCI_PORT_COUNT  2
 #define UHCI_TD_COUNT    64

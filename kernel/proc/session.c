@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/heap.h>
+#include <ciel/mm/heap.h>
 
 void process_console_key(unsigned pid, char c)
 {

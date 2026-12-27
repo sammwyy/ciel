@@ -1,15 +1,15 @@
 /* Polling Intel PRO/1000 driver for QEMU's 82540EM device. */
 
-#include <ciel/arch.h>
-#include <ciel/dma.h>
-#include <ciel/driver.h>
+#include <arch/platform.h>
+#include <ciel/mm/dma.h>
+#include <ciel/device/driver.h>
 #include "e1000.h"
-#include <ciel/heap.h>
-#include <ciel/io.h>
+#include <ciel/mm/heap.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/module.h>
-#include <ciel/pci.h>
-#include <ciel/string.h>
+#include <ciel/core/module.h>
+#include <ciel/device/pci.h>
+#include <ciel/lib/string.h>
 
 typedef struct PACKED {
     uint64_t addr;

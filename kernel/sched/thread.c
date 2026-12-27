@@ -16,15 +16,15 @@
  * a global to race on.
  */
 
-#include <ciel/arch.h>
-#include <ciel/heap.h>
-#include <ciel/io.h>
+#include <arch/platform.h>
+#include <ciel/mm/heap.h>
+#include <arch/io.h>
 #include <ciel/kernel.h>
-#include <ciel/lapic.h>
-#include <ciel/smp.h>
-#include <ciel/spinlock.h>
-#include <ciel/string.h>
-#include <ciel/thread.h>
+#include <arch/lapic.h>
+#include <ciel/sched/smp.h>
+#include <ciel/sched/spinlock.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/thread.h>
 
 #define SMP_MAX_CPUS 32 /* matches ACPI_MAX_CPUS (ciel/acpi.h) */
 

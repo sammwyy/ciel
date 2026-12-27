@@ -3,7 +3,7 @@
  * address is covered by the identity map like everything else, so it is
  * used directly as a pointer. */
 
-#include <ciel/lapic.h>
+#include <arch/lapic.h>
 #include <ciel/kernel.h>
 
 #define LAPIC_REG_ID     0x020

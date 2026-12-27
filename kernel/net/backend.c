@@ -1,4 +1,4 @@
-#include <ciel/ethernet.h>
+#include <ciel/net/ethernet.h>
 
 static const ethernet_backend_t *active;
 

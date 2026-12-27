@@ -1,10 +1,10 @@
 /* xHCI root ports, single interrupter polled from the BSP. Commands and
  * bulk transfers are synchronous; HID interrupt TRBs stay queued. */
 #include "host.h"
-#include <ciel/arch.h>
-#include <ciel/dma.h>
-#include <ciel/heap.h>
-#include <ciel/string.h>
+#include <arch/platform.h>
+#include <ciel/mm/dma.h>
+#include <ciel/mm/heap.h>
+#include <ciel/lib/string.h>
 
 enum {
     TRBS = 64, MAX_SLOTS = 32, CYCLE = 1, IOC = 32, IMMEDIATE = 64, DIR_IN = 1 << 16,

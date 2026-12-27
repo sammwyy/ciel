@@ -1,8 +1,8 @@
 #include "internal.h"
-#include <ciel/audio.h>
-#include <ciel/mm.h>
-#include <ciel/net.h>
-#include <ciel/printf.h>
+#include <ciel/audio/audio.h>
+#include <ciel/mm/memory.h>
+#include <ciel/net/net.h>
+#include <ciel/lib/printf.h>
 
 #define CLOCK_WIDTH     56
 #define TRAY_ICON_W     22

@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/catalog.h>
+#include <ciel/fs/catalog.h>
 
 static int spawn_user_process(const regs_t *frame)
 {

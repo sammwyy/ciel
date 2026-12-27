@@ -8,7 +8,7 @@
 #define CIEL_THREAD_H
 
 #include <ciel/kernel.h>
-#include <ciel/arch.h>
+#include <arch/platform.h>
 #include <ciel/types.h>
 
 #define THREAD_MAX       32

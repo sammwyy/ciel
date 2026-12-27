@@ -1,8 +1,8 @@
 /* Intel HD Audio: one analog playback path, polled CORB/RIRB and cyclic PCM. */
 #include "hda.h"
-#include <ciel/arch.h>
-#include <ciel/dma.h>
-#include <ciel/string.h>
+#include <arch/platform.h>
+#include <ciel/mm/dma.h>
+#include <ciel/lib/string.h>
 
 #define REG8(off)  (*(volatile uint8_t *)(base + (off)))
 #define REG16(off) (*(volatile uint16_t *)(base + (off)))

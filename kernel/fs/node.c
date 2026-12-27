@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/heap.h>
+#include <ciel/mm/heap.h>
 
 static size_t     node_count;
 static uint32_t   generation;

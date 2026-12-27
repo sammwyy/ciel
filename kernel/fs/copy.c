@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/heap.h>
+#include <ciel/mm/heap.h>
 
 static fs_result_t copy_node(fs_node_t *src, fs_node_t *dst_dir,
                              const char *new_name, bool recursive,

@@ -1,7 +1,7 @@
 #include "internal.h"
-#include <ciel/heap.h>
-#include <ciel/path.h>
-#include <ciel/printf.h>
+#include <ciel/mm/heap.h>
+#include <ciel/fs/path.h>
+#include <ciel/lib/printf.h>
 
 const char *process_cwd(void)
 {

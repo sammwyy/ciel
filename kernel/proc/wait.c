@@ -1,6 +1,6 @@
 #include "internal.h"
-#include <ciel/heap.h>
-#include <ciel/user_audio.h>
+#include <ciel/mm/heap.h>
+#include <ciel/audio/user_audio.h>
 #include <ciel/user_window.h>
 
 NORETURN void process_block_audio(regs_t *frame, uint32_t maximum)

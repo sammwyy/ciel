@@ -1,8 +1,8 @@
 #include "internal.h"
-#include <ciel/heap.h>
-#include <ciel/memory_policy.h>
-#include <ciel/mm.h>
-#include <ciel/string.h>
+#include <ciel/mm/heap.h>
+#include <ciel/mm/memory_policy.h>
+#include <ciel/mm/memory.h>
+#include <ciel/lib/string.h>
 
 bool wm_surface_resize(window_t *win)
 {

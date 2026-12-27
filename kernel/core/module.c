@@ -1,12 +1,12 @@
 /* Boot-only ELF32 ET_REL loader. No user syscall or search path reaches it. */
-#include <ciel/arch.h>
-#include <ciel/dma.h>
-#include <ciel/driver.h>
-#include <ciel/ethernet.h>
-#include <ciel/fs.h>
-#include <ciel/heap.h>
-#include <ciel/module.h>
-#include <ciel/string.h>
+#include <arch/platform.h>
+#include <ciel/mm/dma.h>
+#include <ciel/device/driver.h>
+#include <ciel/net/ethernet.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/mm/heap.h>
+#include <ciel/core/module.h>
+#include <ciel/lib/string.h>
 
 enum { MAX_SECTIONS = 48, MAX_MODULES = 16, MAX_OBJECT = 128 * 1024 };
 enum { PROGBITS = 1, SYMTAB = 2, STRTAB = 3, NOTE = 7, NOBITS = 8, REL = 9 };

@@ -1,7 +1,7 @@
 /* The root uses heap-backed bytes or directly borrows immutable initrd data. */
-#include <ciel/heap.h>
-#include <ciel/storage.h>
-#include <ciel/string.h>
+#include <ciel/mm/heap.h>
+#include <ciel/fs/storage.h>
+#include <ciel/lib/string.h>
 
 static size_t total_bytes;
 

@@ -2,9 +2,9 @@
 #define CIEL_PROCESS_H
 
 #include <ciel/kernel.h>
-#include <ciel/arch.h>
-#include <ciel/fs.h>
-#include <ciel/input.h>
+#include <arch/platform.h>
+#include <ciel/fs/vfs.h>
+#include <ciel/device/input.h>
 #include <ciel/types.h>
 #include <uapi/ciel/desktop.h>
 #include <uapi/ciel/session.h>

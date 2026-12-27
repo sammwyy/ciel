@@ -1,11 +1,11 @@
 #ifndef CIEL_SHELL_INTERNAL_H
 #define CIEL_SHELL_INTERNAL_H
 
-#include <ciel/arch.h>
+#include <arch/platform.h>
 #include <ciel/desktop.h>
 #include <ciel/desktop_shell.h>
 #include <ciel/window_manager.h>
-#include <ciel/string.h>
+#include <ciel/lib/string.h>
 
 #define QUICK_COUNT     3
 

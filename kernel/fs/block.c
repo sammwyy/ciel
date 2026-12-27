@@ -1,7 +1,7 @@
-#include <ciel/block.h>
-#include <ciel/heap.h>
+#include <ciel/fs/block.h>
+#include <ciel/mm/heap.h>
 #include <ciel/kernel.h>
-#include <ciel/string.h>
+#include <ciel/lib/string.h>
 
 static block_device_t *disks;
 

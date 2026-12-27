@@ -1,10 +1,10 @@
 /* High-speed root ports. Asynchronous QH for control/BOT; a periodic
  * schedule keeps HID NAKs out of the synchronous transfer path. */
 #include "host.h"
-#include <ciel/arch.h>
-#include <ciel/dma.h>
-#include <ciel/heap.h>
-#include <ciel/string.h>
+#include <arch/platform.h>
+#include <ciel/mm/dma.h>
+#include <ciel/mm/heap.h>
+#include <ciel/lib/string.h>
 
 enum { RUN = 1, RESET = 2, PERIODIC = 16, ASYNC = 32, HALTED = 4096,
        PERIODIC_ON = 1 << 14, ASYNC_ON = 1 << 15, ACTIVE = 128, IN = 256, SETUP = 512 };

@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <ciel/printf.h>
+#include <ciel/lib/printf.h>
 
 #define MENU_WIDTH      160
 #define MENU_SUBMENU_W  220

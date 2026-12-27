@@ -1,8 +1,8 @@
 /* Window and shell decoration drawn directly on the framebuffer. */
 
-#include <ciel/gfx.h>
+#include <ciel/gfx/graphics.h>
 #include <ciel/kernel.h>
-#include <ciel/string.h>
+#include <ciel/lib/string.h>
 #include <ciel/window_manager.h>
 #include "../icons.h"
 

@@ -1,8 +1,8 @@
 /* Small DNS A-record resolver. */
 
-#include <ciel/arch.h>
-#include <ciel/string.h>
-#include <ciel/timer.h>
+#include <arch/platform.h>
+#include <ciel/lib/string.h>
+#include <ciel/sched/timer.h>
 
 #include "net_internal.h"
 

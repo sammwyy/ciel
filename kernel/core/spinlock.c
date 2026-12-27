@@ -1,5 +1,5 @@
-#include <ciel/spinlock.h>
-#include <ciel/io.h>
+#include <ciel/sched/spinlock.h>
+#include <arch/io.h>
 
 void spin_init(spinlock_t *lock)
 {

@@ -1,7 +1,7 @@
 #ifndef CIEL_FAT_H
 #define CIEL_FAT_H
 
-#include <ciel/storage.h>
+#include <ciel/fs/storage.h>
 
 typedef struct {
     uint64_t table, root, data, table_bytes;
