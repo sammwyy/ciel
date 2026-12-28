@@ -59,6 +59,11 @@ static int command(ciel_vt_t *vt, unsigned c, unsigned cols, unsigned rows,
 {
     unsigned p = vt->params[0], n = p ? p : 1;
     if (vt->private_mode) {
+        if (p == 1049 && (c == 'h' || c == 'l')) {
+            if (vt->alternate == (c == 'h'))
+                return CIEL_VT_SKIP;
+            return c == 'h' ? CIEL_VT_ENTER : CIEL_VT_LEAVE;
+        }
         if (p != 25 || (c != 'h' && c != 'l'))
             return CIEL_VT_SKIP;
         vt->hidden = c == 'l';
@@ -68,7 +73,28 @@ static int command(ciel_vt_t *vt, unsigned c, unsigned cols, unsigned rows,
     vt->y = limit(y, rows - 1);
     unsigned line = vt->y * cols;
     unsigned at = line + vt->x;
+    unsigned bottom = vt->lower ? vt->lower : rows;
     switch (c) {
+    case 'r': {
+        unsigned last = vt->index && vt->params[1] ? vt->params[1] : rows;
+        if (n >= last || last > rows)
+            return CIEL_VT_SKIP;
+        vt->upper = n - 1;
+        vt->lower = last == rows ? 0 : last;
+        vt->x = vt->y = 0;
+        break;
+    }
+    case 'L': case 'M': case 'S': case 'T':
+        vt->first = (c == 'L' || c == 'M') ? vt->y : vt->upper;
+        if (vt->first < vt->upper || vt->first >= bottom)
+            return CIEL_VT_SKIP;
+        vt->end = bottom;
+        vt->scroll = limit(n, bottom - vt->first);
+        if (c == 'L' || c == 'T')
+            vt->scroll = -vt->scroll;
+        if (c == 'L' || c == 'M')
+            vt->x = 0;
+        return CIEL_VT_SCROLL;
     case 's':
         vt->saved_x = vt->x;
         vt->saved_y = vt->y;
@@ -122,6 +148,8 @@ int ciel_vt_feed(ciel_vt_t *vt, unsigned char c, unsigned cols, unsigned rows,
 {
     if (!cols || !rows || cols > 65535 || rows > 65535)
         return CIEL_VT_SKIP;
+    if (vt->upper >= rows || vt->lower > rows)
+        vt->upper = vt->lower = 0;
     if (c == 24 || c == 26) {
         vt->state = TEXT;
         return CIEL_VT_SKIP;
@@ -138,6 +166,19 @@ int ciel_vt_feed(ciel_vt_t *vt, unsigned char c, unsigned cols, unsigned rows,
         vt->params[0] = vt->index = vt->private_mode = 0;
         return CIEL_VT_SKIP;
     }
+    if (vt->state == TEXT && c == '\n' && (vt->upper || vt->lower || vt->alternate)) {
+        if (y + 1 == (vt->lower ? vt->lower : rows)) {
+            vt->params[0] = vt->private_mode = 0;
+            int action = command(vt, 'S', cols, rows, x, y);
+            vt->x = 0;
+            return action;
+        }
+        if (y + 1 >= rows) {
+            vt->x = 0;
+            vt->y = rows - 1;
+            return CIEL_VT_MOVE;
+        }
+    }
     if (vt->state == TEXT)
         return CIEL_VT_TEXT;
     if (vt->state == ESC || vt->state == CHARSET) {
@@ -153,6 +194,12 @@ int ciel_vt_feed(ciel_vt_t *vt, unsigned char c, unsigned cols, unsigned rows,
             vt->state = CHARSET;
         else if (c == '7' || c == '8')
             return command(vt, c == '7' ? 's' : 'u', cols, rows, x, y);
+        else if (c == 'M' || c == 'D') {
+            unsigned bottom = vt->lower ? vt->lower : rows;
+            if (c == 'M')
+                return command(vt, y == vt->upper ? 'T' : 'A', cols, rows, x, y);
+            return command(vt, y + 1 == bottom ? 'S' : 'B', cols, rows, x, y);
+        }
         return CIEL_VT_SKIP;
     }
     if (c >= 0x40 && c <= 0x7e) {

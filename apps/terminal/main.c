@@ -10,7 +10,7 @@
 static struct row {
     char ch[CIEL_GUI_COLS];
     uint8_t color[CIEL_GUI_COLS];
-} screen[ROWS];
+} screen[ROWS], *alternate;
 static unsigned first, top, scrollback, x, y, cols, rows, color = 7;
 static ciel_vt_t vt = CIEL_VT_INIT;
 static int window, master, anchor = -1, selection;
@@ -19,20 +19,22 @@ static unsigned queued;
 
 static struct row *row(unsigned n)
 {
+    if (alternate)
+        return alternate + n;
     return &screen[(first + n) % ROWS];
 }
 
 static void erase(unsigned n, unsigned from)
 {
     memset(row(n)->ch + from, ' ', CIEL_GUI_COLS - from);
-    memset(row(n)->color + from, 7, CIEL_GUI_COLS - from);
+    memset(row(n)->color + from, color, CIEL_GUI_COLS - from);
 }
 
 static void clear(void)
 {
     first = top = scrollback = x = y = 0;
     anchor = -1;
-    for (unsigned i = 0; i < ROWS; i++)
+    for (unsigned i = 0; i < (alternate ? CIEL_GUI_ROWS : ROWS); i++)
         erase(i, 0);
 }
 
@@ -42,6 +44,9 @@ static void resize(unsigned w, unsigned h)
         return;
     cols = w > CIEL_GUI_COLS ? CIEL_GUI_COLS : w;
     rows = h > CIEL_GUI_ROWS ? CIEL_GUI_ROWS : h;
+    vt.upper = vt.lower = 0;
+    if (alternate && y >= rows)
+        y = rows - 1;
     if (y >= top + rows)
         top = y + 1 - rows;
     if (top + rows > ROWS)
@@ -51,6 +56,50 @@ static void resize(unsigned w, unsigned h)
     scrollback = 0;
     anchor = -1;
     ciel_tty(master, CIEL_TTY_RESIZE, (rows << 16) | cols);
+}
+
+static void switch_screen(bool enter)
+{
+    static ciel_vt_t primary;
+    static unsigned saved_first, saved_top;
+    if (enter) {
+        alternate = ciel_resize_arena(CIEL_GUI_ROWS * sizeof(*alternate));
+        if (!alternate)
+            return;
+        primary = vt;
+        primary.x = x;
+        primary.y = y - top;
+        saved_first = first;
+        saved_top = top;
+        vt = (ciel_vt_t){.fg = 7, .alternate = 1};
+        color = 7;
+        clear();
+    } else {
+        alternate = NULL;
+        ciel_resize_arena(0);
+        vt = primary;
+        color = ciel_vt_color(&vt);
+        first = saved_first;
+        top = saved_top + rows > ROWS ? ROWS - rows : saved_top;
+        x = vt.x < cols ? vt.x : cols - 1;
+        y = top + (vt.y < rows ? vt.y : rows - 1);
+        anchor = -1;
+    }
+}
+
+static void shift_rows(void)
+{
+    unsigned count = vt.scroll > 0 ? vt.scroll : -vt.scroll;
+    for (unsigned i = 0; i < vt.end - vt.first; i++) {
+        unsigned dest = vt.scroll > 0 ? vt.first + i : vt.end - i - 1;
+        if (i + count >= vt.end - vt.first)
+            erase(top + dest, 0);
+        else
+            *row(top + dest) = *row(top + dest + vt.scroll);
+    }
+    x = vt.x;
+    y = top + vt.y;
+    anchor = -1;
 }
 
 static void newline(void)
@@ -70,6 +119,9 @@ static void display(unsigned char c)
 {
     switch (ciel_vt_feed(&vt, c, cols, rows, x, y - top)) {
     case CIEL_VT_TEXT: break;
+    case CIEL_VT_ENTER: switch_screen(true); return;
+    case CIEL_VT_LEAVE: switch_screen(false); return;
+    case CIEL_VT_SCROLL: shift_rows(); return;
     case CIEL_VT_STYLE:
         color = ciel_vt_color(&vt);
         return;
@@ -117,7 +169,7 @@ static void display(unsigned char c)
     if (c < 32)
         return;
     if (x == cols)
-        newline();
+        display('\n');
     row(y)->ch[x] = c;
     row(y)->color[x++] = color;
 }

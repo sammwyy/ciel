@@ -1518,6 +1518,14 @@ static void test_vt(void)
     CHECK(ciel_vt_feed(&vt, '8', 20, 5, 0, 0) == CIEL_VT_MOVE && vt.x == 19 && vt.y == 4);
     CHECK(vt_sequence(&vt, "\033]0;title\033\\", 0, 0) == CIEL_VT_SKIP);
     CHECK(vt_sequence(&vt, "\033[1;;;;;;;;;;;;;2HZ", 0, 0) == CIEL_VT_TEXT);
+    CHECK(vt_sequence(&vt, "\033[3;17r", 8, 9) == CIEL_VT_MOVE && !vt.x && !vt.y);
+    CHECK(vt_sequence(&vt, "\n", 4, 16) == CIEL_VT_SCROLL &&
+          vt.first == 2 && vt.end == 17 && vt.scroll == 1 && !vt.x);
+    CHECK(vt_sequence(&vt, "\033M", 4, 2) == CIEL_VT_SCROLL && vt.scroll == -1 && vt.x == 4);
+    CHECK(vt_sequence(&vt, "\033[99L", 0, 13) == CIEL_VT_SCROLL && vt.scroll == -4);
+    CHECK(vt_sequence(&vt, "\033[?1049h", 0, 0) == CIEL_VT_ENTER);
+    vt.alternate = 1;
+    CHECK(vt_sequence(&vt, "\033[?1049l", 0, 0) == CIEL_VT_LEAVE);
 }
 
 int main(void)

@@ -9,10 +9,14 @@ typedef struct {
     uint8_t fg, bg, bold, inverse;
     unsigned saved_x, saved_y;
     unsigned x, y, first, end;
+    unsigned upper, lower; /* zero lower means the current screen height */
+    int scroll;
+    uint8_t alternate;
 } ciel_vt_t;
 
 #define CIEL_VT_INIT { .fg = 7 }
-enum { CIEL_VT_TEXT, CIEL_VT_SKIP, CIEL_VT_MOVE, CIEL_VT_ERASE, CIEL_VT_STYLE, CIEL_VT_CURSOR };
+enum { CIEL_VT_TEXT, CIEL_VT_SKIP, CIEL_VT_MOVE, CIEL_VT_ERASE, CIEL_VT_STYLE, CIEL_VT_CURSOR,
+       CIEL_VT_SCROLL, CIEL_VT_ENTER, CIEL_VT_LEAVE };
 int ciel_vt_feed(ciel_vt_t *vt, unsigned char c, unsigned cols, unsigned rows,
                  unsigned x, unsigned y);
 uint8_t ciel_vt_color(const ciel_vt_t *vt);
