@@ -20,8 +20,12 @@ int isatty(int fd)
 
 static const struct termios defaults = {
     .c_cflag = CS8,
-    .c_cc = {[VMIN] = 1, [VINTR] = 3, [VEOF] = 4, [VERASE] = 127, [VSUSP] = 26}
+    .c_cc = {[VMIN] = 1, [VINTR] = 3, [VEOF] = 4, [VERASE] = 127, [VSUSP] = 26, [VKILL] = 21}
 };
+
+/* PTYs and the local console have no physical serial rate. */
+speed_t cfgetispeed(const struct termios *mode) { (void)mode; return B38400; }
+speed_t cfgetospeed(const struct termios *mode) { return cfgetispeed(mode); }
 
 int tcgetattr(int fd, struct termios *mode)
 {
@@ -31,8 +35,10 @@ int tcgetattr(int fd, struct termios *mode)
     *mode = defaults;
     mode->c_cc[VMIN] = flags >> CIEL_TTY_MIN_SHIFT;
     mode->c_cc[VTIME] = flags >> CIEL_TTY_TIME_SHIFT;
+    mode->c_iflag = (flags >> CIEL_TTY_INPUT_SHIFT) & 15;
     mode->c_lflag = (flags & CIEL_TTY_LINE ? ICANON : 0) | (flags & CIEL_TTY_ECHO ? ECHO : 0) |
-                    (flags & CIEL_TTY_SIGNALS ? ISIG : 0);
+                    (flags & CIEL_TTY_SIGNALS ? ISIG : 0) |
+                    (flags & CIEL_TTY_ECHONL ? ECHONL : 0) | (flags & CIEL_TTY_NOFLSH ? NOFLSH : 0);
     return 0;
 }
 
@@ -61,10 +67,13 @@ int tcsetattr(int fd, int action, const struct termios *mode)
     if (action != TCSANOW && action != TCSADRAIN && action != TCSAFLUSH)
         return __result(CIEL_ERR_INVALID);
     unsigned flags = mode->c_lflag;
-    if (flags & ~(ICANON | ECHO | ISIG) || mode->c_iflag || mode->c_oflag ||
+    if (flags & ~(ICANON | ECHO | ISIG | ECHONL | NOFLSH) ||
+        mode->c_iflag & ~(ICRNL | INLCR | IGNCR | ISTRIP) || mode->c_oflag ||
         mode->c_cflag != CS8 || memcmp(mode->c_cc + VINTR, defaults.c_cc + VINTR, NCCS - VINTR))
         return __result(CIEL_ERR_UNSUPPORTED);
     return control(fd, CIEL_TTY_SET_ATTR, (flags & ICANON ? CIEL_TTY_LINE : 0) |
+                   (mode->c_iflag << CIEL_TTY_INPUT_SHIFT) |
+                   (flags & ECHONL ? CIEL_TTY_ECHONL : 0) | (flags & NOFLSH ? CIEL_TTY_NOFLSH : 0) |
                    (mode->c_cc[VMIN] << CIEL_TTY_MIN_SHIFT) |
                    (mode->c_cc[VTIME] << CIEL_TTY_TIME_SHIFT) |
                    (action == TCSANOW ? 0 : CIEL_TTY_WAIT_OUTPUT) |

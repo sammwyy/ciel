@@ -32,7 +32,7 @@ struct channel {
     ring_t *out, *in;
     unsigned refs, session, foreground, master, size;
     unsigned pending, eof;
-    uint8_t minimum, timeout;
+    uint8_t minimum, timeout, input_flags;
     bool raw, echo, signals, closed, console;
 };
 
@@ -160,19 +160,31 @@ static int output(channel_t *ch, const char *s, unsigned n)
 void channel_input(channel_t *ch, char c)
 {
     ring_t *q = ch->in;
+    if (ch->input_flags & CIEL_TTY_ISTRIP)
+        c &= 127;
+    if (c == '\r') {
+        if (ch->input_flags & CIEL_TTY_IGNCR)
+            return;
+        if (ch->input_flags & CIEL_TTY_ICRNL)
+            c = '\n';
+    } else if (c == '\n' && (ch->input_flags & CIEL_TTY_INLCR))
+        c = '\r';
     if (ch->signals && (c == 3 || c == 26) && ch->foreground) {
-        q->count = ch->pending = ch->eof = 0;
+        if (!(ch->input_flags & (CIEL_TTY_NOFLSH >> CIEL_TTY_INPUT_SHIFT)))
+            q->count = ch->pending = ch->eof = 0;
         if (ch->echo)
             output(ch, c == 3 ? "^C\n" : "^Z\n", 3);
         process_signal(ch->session, ch->foreground, c == 26 ? 0 : CIEL_SIGINT);
         return;
     }
-    if (!ch->raw && (c == 8 || c == 127)) {
-        if (ch->pending) {
+    if (!ch->raw && (c == 8 || c == 127 || c == 21)) {
+        while (ch->pending) {
             q->count--;
             ch->pending--;
             if (ch->echo)
                 output(ch, "\b", 1);
+            if (c != 21)
+                break;
         }
         return;
     }
@@ -185,7 +197,8 @@ void channel_input(channel_t *ch, char c)
             return;
         if (!push(q, &c, 1))
             return;
-        if (ch->echo)
+        if (ch->echo || (c == '\n' && !ch->raw &&
+                         (ch->input_flags & (CIEL_TTY_ECHONL >> CIEL_TTY_INPUT_SHIFT))))
             output(ch, &c, 1);
         if (!ch->raw)
             ch->pending = c == '\n' ? 0 : ch->pending + 1;
@@ -311,7 +324,8 @@ int channel_control(file_t *f, unsigned op, unsigned value)
         return (ch->raw ? 0 : CIEL_TTY_LINE) | (ch->echo ? CIEL_TTY_ECHO : 0) |
                (ch->signals ? CIEL_TTY_SIGNALS : 0) |
                (op == CIEL_TTY_GET_MODE ? 0 : (ch->minimum << CIEL_TTY_MIN_SHIFT) |
-                                               (ch->timeout << CIEL_TTY_TIME_SHIFT));
+                                               (ch->timeout << CIEL_TTY_TIME_SHIFT) |
+                                               (ch->input_flags << CIEL_TTY_INPUT_SHIFT));
     if (op == CIEL_TTY_DRAIN || (op == CIEL_TTY_SET_ATTR && (value & CIEL_TTY_WAIT_OUTPUT))) {
         if (ch->closed)
             return CIEL_ERR_IO;
@@ -336,13 +350,14 @@ int channel_control(file_t *f, unsigned op, unsigned value)
             value = CIEL_TTY_SIGNALS | (op == CIEL_TTY_RAW ? 0 : CIEL_TTY_LINE | CIEL_TTY_ECHO);
         unsigned allowed = CIEL_TTY_LINE | CIEL_TTY_ECHO | CIEL_TTY_SIGNALS;
         if (op == CIEL_TTY_SET_ATTR)
-            allowed |= 0xffff00u | CIEL_TTY_WAIT_OUTPUT | CIEL_TTY_DISCARD_INPUT;
+            allowed |= 0x3fffff00u | CIEL_TTY_WAIT_OUTPUT | CIEL_TTY_DISCARD_INPUT;
         if (value & ~allowed)
             return -1;
         if (value & CIEL_TTY_DISCARD_INPUT)
             ch->in->count = ch->pending = ch->eof = 0;
         ch->minimum = op == CIEL_TTY_SET_ATTR ? value >> CIEL_TTY_MIN_SHIFT : 1;
         ch->timeout = value >> CIEL_TTY_TIME_SHIFT;
+        ch->input_flags = value >> CIEL_TTY_INPUT_SHIFT;
         ch->raw = !(value & CIEL_TTY_LINE);
         ch->echo = value & CIEL_TTY_ECHO;
         ch->signals = value & CIEL_TTY_SIGNALS;
@@ -374,6 +389,7 @@ void channel_foreground(channel_t *ch, unsigned group)
     ch->raw = !group;
     ch->minimum = 1;
     ch->timeout = 0;
+    ch->input_flags = 0;
     ch->echo = group != 0;
     ch->signals = true;
     ch->pending = 0;
