@@ -1,4 +1,4 @@
-"""Build upstream C sources into a private copy of the Ciel test image."""
+"""Build upstream sources into a private copy of the Ciel test image."""
 import argparse
 import contextlib
 import hashlib
@@ -13,7 +13,7 @@ from qemu_test import Ciel
 
 
 @contextlib.contextmanager
-def source_port(name, digest, compile_port, *, disk=None, identity=None, argv=None):
+def source_port(name, digest, compile_port, *, disk=None, identity=None, argv=None, cxx=False):
     parser = argparse.ArgumentParser()
     parser.add_argument("archive", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build"))
@@ -34,7 +34,8 @@ def source_port(name, digest, compile_port, *, disk=None, identity=None, argv=No
         tests.mkdir(parents=True)
 
         def cc(*flags):
-            subprocess.run(["sdk/i686-ciel-gcc", *flags], check=True,
+            compiler = "sdk/i686-ciel-clang++" if cxx else "sdk/i686-ciel-gcc"
+            subprocess.run([compiler, *flags], check=True,
                            env={**os.environ, "CIEL_BUILD": str(build)})
 
         compile_port(work / name, tests, cc)
