@@ -128,6 +128,8 @@ void variables(void)
         assign("USER", ciel_get_user(), false);
     if (!lookup("HOSTNAME", false))
         assign("HOSTNAME", "ciel", false);
+    if (interactive && !lookup("TERM", false))
+        assign("TERM", "ciel", false);
     if (!lookup("HOME", false))
         assign("HOME", home, false);
     diagnostics = ciel_session(CIEL_SYS_CRASH, 0) == 0;
