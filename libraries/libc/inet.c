@@ -6,13 +6,67 @@
 #include <ciel/settings.h>
 #include "internal.h"
 
+const struct in6_addr in6addr_any = IN6ADDR_ANY_INIT;
+const struct in6_addr in6addr_loopback = IN6ADDR_LOOPBACK_INIT;
+
 uint16_t htons(uint16_t n) { return __builtin_bswap16(n); }
 uint16_t ntohs(uint16_t n) { return htons(n); }
 uint32_t htonl(uint32_t n) { return __builtin_bswap32(n); }
 uint32_t ntohl(uint32_t n) { return htonl(n); }
 
+static int parse6(const char *s, void *dst)
+{
+    uint8_t bytes[16] = {0};
+    unsigned used = 0, gap = 17;
+    if (*s == ':') {
+        if (*++s != ':')
+            return 0;
+        gap = 0;
+        s++;
+    }
+    while (*s) {
+        if (used >= 16 || !isxdigit(*s))
+            return 0;
+        const char *start = s;
+        unsigned part = 0;
+        while (isxdigit(*s)) {
+            if (s - start == 4)
+                return 0;
+            part = part * 16 + (isdigit(*s) ? *s - '0' : tolower(*s) - 'a' + 10);
+            s++;
+        }
+        if (*s == '.') {
+            if (used > 12 || !inet_pton(AF_INET, start, bytes + used))
+                return 0;
+            used += 4;
+            break;
+        }
+        bytes[used++] = part >> 8;
+        bytes[used++] = part;
+        if (!*s)
+            break;
+        if (*s++ != ':' || !*s)
+            return 0;
+        if (*s == ':') {
+            if (gap != 17)
+                return 0;
+            gap = used;
+            s++;
+        }
+    }
+    if (gap != 17 && used < 16) {
+        memmove(bytes + gap + 16 - used, bytes + gap, used - gap);
+        memset(bytes + gap, 0, 16 - used);
+    } else if (used != 16 || gap != 17)
+        return 0;
+    memcpy(dst, bytes, sizeof(bytes));
+    return 1;
+}
+
 int inet_pton(int family, const char *src, void *dst)
 {
+    if (family == AF_INET6)
+        return parse6(src, dst);
     if (family != AF_INET) {
         errno = EAFNOSUPPORT;
         return -1;
@@ -41,8 +95,49 @@ in_addr_t inet_addr(const char *src)
     return inet_pton(AF_INET, src, &address) == 1 ? address : INADDR_NONE;
 }
 
+static const char *format6(const uint8_t *bytes, char *dst, socklen_t size)
+{
+    char text[INET6_ADDRSTRLEN], *out = text;
+    unsigned start = 8, length = 1, run = 0;
+    for (unsigned i = 0; i < 8; i++) {
+        run = bytes[2*i] || bytes[2*i+1] ? 0 : run + 1;
+        if (run > length) {
+            length = run;
+            start = i + 1 - run;
+        }
+    }
+    for (unsigned i = 0; i < 8;) {
+        if (i == start) {
+            *out++ = ':';
+            *out++ = ':';
+            i += length;
+            continue;
+        }
+        if (out != text && out[-1] != ':')
+            *out++ = ':';
+        if (i == 6 && !start && length == 5 && bytes[10] == 255 && bytes[11] == 255) {
+            inet_ntop(AF_INET, bytes + 12, out, INET_ADDRSTRLEN);
+            out += strlen(out);
+            break;
+        }
+        unsigned value = bytes[2*i] * 256u + bytes[2*i+1];
+        for (int shift = 12; shift >= 0; shift -= 4)
+            if (!shift || (value >> shift))
+                *out++ = "0123456789abcdef"[(value >> shift) & 15];
+        i++;
+    }
+    if ((size_t)(out - text) >= size) {
+        errno = ENOSPC;
+        return NULL;
+    }
+    *out = 0;
+    return memcpy(dst, text, out - text + 1);
+}
+
 const char *inet_ntop(int family, const void *src, char *dst, socklen_t size)
 {
+    if (family == AF_INET6)
+        return format6(src, dst, size);
     if (family != AF_INET) {
         errno = EAFNOSUPPORT;
         return NULL;
@@ -111,8 +206,11 @@ int getaddrinfo(const char *host, const char *service, const struct addrinfo *hi
     int protocol = hints ? hints->ai_protocol : 0;
     if (flags & ~(AI_PASSIVE | AI_NUMERICHOST | AI_NUMERICSERV))
         return EAI_BADFLAGS;
-    if (hints && hints->ai_family && hints->ai_family != AF_INET)
+    int family = hints ? hints->ai_family : AF_UNSPEC;
+    if (family && family != AF_INET && family != AF_INET6)
         return EAI_FAMILY;
+    if (!family)
+        family = host && strchr(host, ':') ? AF_INET6 : AF_INET;
     if (type && type != SOCK_STREAM && type != SOCK_DGRAM)
         return EAI_SOCKTYPE;
     unsigned port = 0;
@@ -130,27 +228,41 @@ int getaddrinfo(const char *host, const char *service, const struct addrinfo *hi
                     return flags & AI_NUMERICSERV ? EAI_NONAME : EAI_SERVICE;
         }
     }
-    struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(port)};
-    int error = resolve(host, flags, &address.sin_addr);
-    if (error)
-        return error;
+    union { struct sockaddr_in v4; struct sockaddr_in6 v6; } address = {0};
+    size_t bytes = family == AF_INET ? sizeof(address.v4) : sizeof(address.v6);
+    if (family == AF_INET6) {
+        address.v6.sin6_family = family;
+        address.v6.sin6_port = htons(port);
+        if (!host)
+            address.v6.sin6_addr = flags & AI_PASSIVE ? in6addr_any : in6addr_loopback;
+        else if (!(flags & AI_NUMERICHOST) && !strcmp(host, "localhost"))
+            address.v6.sin6_addr = in6addr_loopback;
+        else if (!parse6(host, &address.v6.sin6_addr))
+            return EAI_NONAME;
+    } else {
+        address.v4.sin_family = family;
+        address.v4.sin_port = htons(port);
+        int error = resolve(host, flags, &address.v4.sin_addr);
+        if (error)
+            return error;
+    }
     struct addrinfo **tail = out;
     for (int kind = SOCK_STREAM; kind <= SOCK_DGRAM; kind++) {
         int proto = kind == SOCK_STREAM ? IPPROTO_TCP : IPPROTO_UDP;
         if ((type && kind != type) || (protocol && protocol != proto))
             continue;
-        struct addrinfo *info = calloc(1, sizeof(*info) + sizeof(address));
+        struct addrinfo *info = calloc(1, sizeof(*info) + bytes);
         if (!info) {
             freeaddrinfo(*out);
             *out = NULL;
             return EAI_MEMORY;
         }
-        info->ai_family = AF_INET;
+        info->ai_family = family;
         info->ai_socktype = kind;
         info->ai_protocol = proto;
-        info->ai_addrlen = sizeof(address);
+        info->ai_addrlen = bytes;
         info->ai_addr = (struct sockaddr *)(info + 1);
-        memcpy(info->ai_addr, &address, sizeof(address));
+        memcpy(info->ai_addr, &address, bytes);
         *tail = info;
         tail = &info->ai_next;
     }
