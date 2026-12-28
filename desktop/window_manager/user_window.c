@@ -32,6 +32,8 @@ typedef struct {
     uint32_t timer_interval;
     unsigned hover_height;
     bool hovering, focused, dialog, confirm_close, theme_changed;
+    bool key_edges;
+    key_event_t held[8];
     uint64_t next_timer;
 } gui_client_t;
 
@@ -159,6 +161,16 @@ int desktop_request_frame(uint32_t pid, int handle)
     if (!client || !client->window)
         return -1;
     client->frame_requested = true;
+    return 0;
+}
+
+int desktop_key_edges(uint32_t pid, int handle)
+{
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window)
+        return -1;
+    client->key_edges = true;
+    client->focused = client->window == wm_focused();
     return 0;
 }
 
@@ -300,9 +312,37 @@ static void user_draw(window_t *window, rect_t area)
     }
 }
 
+/* Only track presses actually routed to this window, never keys typed in
+ * a shell popup, password prompt or another application. */
+static void release_keys(gui_client_t *client)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(client->held); i++) {
+        key_event_t *k = &client->held[i];
+        if (k->code && !keyboard_held(k->scan, k->generation)) {
+            enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_KEY_RELEASE,
+                .code = k->code, .ch = (uint8_t)k->ch, .mods = k->mods });
+            k->code = 0;
+        }
+    }
+}
+
 static bool user_key(window_t *window, const key_event_t *key)
 {
     gui_client_t *client = window->priv;
+    if (client->key_edges) {
+        release_keys(client);
+        key_event_t *free = NULL;
+        for (unsigned i = 0; i < ARRAY_SIZE(client->held); i++) {
+            key_event_t *k = &client->held[i];
+            if (!k->code)
+                free = k;
+            else if (k->scan == key->scan && k->generation == key->generation)
+                return true;
+        }
+        if (!free)
+            return true;
+        *free = *key;
+    }
     enqueue(client, (ciel_gui_event_t){
         .type = CIEL_GUI_KEY, .code = key->code, .ch = (uint8_t)key->ch,
         .mods = key->mods,
@@ -339,8 +379,14 @@ static void user_resize(window_t *window, rect_t area)
 static bool user_tick(window_t *window)
 {
     gui_client_t *client = window->priv;
-    if (client->hover_height) {
+    if (client->hover_height || client->key_edges) {
         bool focused = wm_focused() == window;
+        if (client->key_edges) {
+            if (!focused)
+                memset(client->held, 0, sizeof(client->held));
+            else
+                release_keys(client);
+        }
         if (!focused && client->focused)
             enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_BLUR });
         client->focused = focused;

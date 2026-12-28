@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.snake
+name=Snake
+version=1.0.0
+summary=Gather apples in the orchard
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+snake=main.elf

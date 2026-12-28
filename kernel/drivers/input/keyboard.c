@@ -2,7 +2,7 @@
  *
  * The interrupt handler translates make codes into key events and pushes
  * them into a ring buffer that the desktop event loop drains.  Break codes
- * only update the modifier state.  The 0xE0 prefix selects the extended
+ * update the physical key state.  The 0xE0 prefix selects the extended
  * table used by the arrow/navigation keys.
  */
 
@@ -23,6 +23,10 @@ static volatile uint32_t    q_head, q_tail;
 static uint8_t              mods;
 static uint8_t              usb_mods;
 static bool                 extended;
+/* Odd while held. A quick release and second press between desktop ticks
+ * must not be mistaken for typematic repeat. USB has a separate namespace. */
+static volatile uint16_t generations[512];
+static uint16_t current_scan;
 static bool                 super_combo; /* a key was pressed while Win was held */
 static keyboard_layout_t    layout = KEYBOARD_LAYOUT_US;
 
@@ -85,6 +89,8 @@ static void push_event(uint16_t code, char ch)
     queue[q_head].code = code;
     queue[q_head].ch   = ch;
     queue[q_head].mods = mods | usb_mods;
+    queue[q_head].scan = current_scan;
+    queue[q_head].generation = generations[current_scan];
     q_head             = next;
     if (((mods | usb_mods) & KMOD_SUPER) && code != KEY_SUPER)
         super_combo = true;
@@ -122,7 +128,12 @@ static uint16_t function_key(uint8_t code)
     return KEY_NONE;
 }
 
-static void decode(uint8_t scancode)
+bool keyboard_held(uint16_t scan, uint16_t generation)
+{
+    return scan < ARRAY_SIZE(generations) && (generation & 1) && generations[scan] == generation;
+}
+
+static void decode(uint8_t scancode, bool usb)
 {
     if (scancode == 0xE0) {
         extended = true;
@@ -131,6 +142,9 @@ static void decode(uint8_t scancode)
 
     bool    released = (scancode & 0x80) != 0;
     uint8_t code     = scancode & 0x7F;
+    current_scan = code | (extended ? 128 : 0) | (usb ? 256 : 0);
+    if ((generations[current_scan] & 1) == released)
+        generations[current_scan]++;
 
     if (extended) {
         extended = false;
@@ -249,10 +263,10 @@ static void decode(uint8_t scancode)
 static void keyboard_isr(regs_t *regs)
 {
     UNUSED(regs);
-    decode(inb(KBD_DATA));
+    decode(inb(KBD_DATA), false);
 }
 
-void keyboard_hid_key(uint8_t usage, uint8_t modifiers)
+void keyboard_hid_key(uint8_t usage, uint8_t modifiers, bool released)
 {
     /* Map physical usages, not characters: both inputs share layout and caps. */
     static const uint8_t codes[] = {
@@ -277,7 +291,7 @@ void keyboard_hid_key(uint8_t usage, uint8_t modifiers)
     if (usage < ARRAY_SIZE(codes) && codes[usage]) {
         bool pending = extended;
         extended = (codes[usage] & 0x80) != 0;
-        decode(codes[usage] & 0x7f);
+        decode((codes[usage] & 0x7f) | (released ? 0x80 : 0), true);
         extended = pending;
     }
     irq_restore(saved);

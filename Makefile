@@ -246,7 +246,7 @@ $(SAMPLES):
 
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS) $(REGISTRY)
-LIVE_FILES += $(SKY_BANK) $(SKY_LICENSE)
+LIVE_FILES += $(ARCADE_FILES)
 $(STAGE)/apps/surftable.app/assets/%: apps/surftable/%
 	@mkdir -p $(@D)
 	cp $< $@
@@ -344,10 +344,18 @@ $(MIDI_TEST): tests/host/arcade/music.c libraries/libmidi/midi.c libraries/libmi
 	@mkdir -p $(@D)
 	$(CC) -std=c11 -Wall -Wextra -Werror -O1 $(HOST_SAN) -Ilibraries/libmidi/include $(filter %.c,$^) -o $@
 
-test: $(HOST_BIN) $(WIFI_TEST) $(MIDI_TEST) $(SKY_BANK)
+GAME_TESTS := $(addprefix $(BUILD)/tests/game-,$(GAMES))
+$(GAME_TESTS): $(BUILD)/tests/game-%: tests/host/arcade/play.c apps/%/main.c apps/arcade/arcade.h
+	@mkdir -p $(@D)
+	$(CC) -std=c11 -Wall -Wextra -Werror -O1 $(HOST_SAN) -DTEST_$* -Iapps -Iapps/arcade \
+		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
+		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -Wl,--gc-sections $< -o $@
+
+test: $(HOST_BIN) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(WIFI_TEST)
-	@$(MIDI_TEST) $(SKY_BANK)
+	@$(MIDI_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+	@for test in $(GAME_TESTS); do $$test || exit 1; done
 	@python3 tests/host/deflate_test.py
 	@python3 tests/host/archive_test.py
 	@python3 tests/host/image_codec_test.py

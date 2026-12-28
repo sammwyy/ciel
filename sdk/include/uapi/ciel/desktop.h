@@ -59,6 +59,7 @@ typedef struct {
 #define CIEL_GUI_DROP 15u      /* code=ticket, ch=kind, x/y=client drop point */
 #define CIEL_GUI_DRAG_SAVE 16u /* code=ticket, ch=kind; source writes to accepted folder */
 #define CIEL_GUI_TRAY 17u /* code=mouse button, x/y=screen anchor just above taskbar */
+#define CIEL_GUI_KEY_RELEASE 18u /* opt-in: code and ch from the matching key press */
 
 enum {
     CIEL_TRAY_ANCHOR = 1, /* place the restored window above the icon */

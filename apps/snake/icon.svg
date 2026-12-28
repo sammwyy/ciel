@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="192" height="192">
+  <defs>
+    <linearGradient id="coil" x2=".3" y2="1">
+      <stop stop-color="#f4ff8a"/><stop offset=".34" stop-color="#a2e529"/>
+      <stop offset=".76" stop-color="#36ad17"/><stop offset="1" stop-color="#107c38"/>
+    </linearGradient>
+    <radialGradient id="face" cx=".34" cy=".18" r=".85">
+      <stop stop-color="#f6ff95"/><stop offset=".55" stop-color="#a4ed28"/><stop offset="1" stop-color="#37a921"/>
+    </radialGradient>
+    <radialGradient id="apple" cx=".29" cy=".24" r=".75">
+      <stop stop-color="#ffcf87"/><stop offset=".34" stop-color="#ff6745"/>
+      <stop offset=".8" stop-color="#ef1e1c"/><stop offset="1" stop-color="#ad0821"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="31" cy="56" rx="29" ry="6" fill="#061027" opacity=".24"/>
+  <path d="M31 38Q50 41 59 31Q61 41 50 46Q61 51 54 56C44 63 6 62 3 51Q0 43 12 39Z" fill="url(#coil)" stroke="#124d23" stroke-width="2"/>
+  <path d="M7 47C13 40 42 39 51 46M9 51Q19 57 38 54" fill="none" stroke="#e3ff76" stroke-width="3" stroke-linecap="round"/>
+  <path d="M31 22C11 14 2 26 9 36C15 44 35 40 33 50Q24 55 14 47Q27 61 42 53C54 40 38 30 23 29Q18 28 30 25Z" fill="url(#coil)" stroke="#135628" stroke-width="2"/>
+  <path d="M10 29Q10 38 29 38Q42 39 39 51" fill="none" stroke="#ffde75" stroke-width="4"/>
+  <path d="M17 20C13 4 30 1 42 6Q49 9 50 15C62 20 58 32 45 33Q27 35 17 20Z" fill="url(#face)" stroke="#164c26" stroke-width="2.3"/>
+  <path d="M26 24Q38 32 55 23Q54 32 42 32Q33 32 26 24" fill="#fff5a2"/>
+  <path d="M24 22Q35 31 55 23" stroke="#305318" stroke-width="2" fill="none"/>
+  <path d="M48 26Q53 30 58 29L62 26L60 31L63 34Q51 34 48 26" fill="#d8213f"/>
+  <ellipse cx="33" cy="14" rx="6.5" ry="8" fill="#fff" stroke="#49791b" stroke-width="1.5"/>
+  <ellipse cx="35" cy="15" rx="4" ry="5.5" fill="#152234"/>
+  <circle cx="34" cy="12" r="1.9" fill="white"/><circle cx="50" cy="20" r="1.7" fill="#355818"/>
+  <path d="M47 43Q46 35 40 36Q41 42 47 43" fill="#bce91b" stroke="#236921" stroke-width="2"/>
+  <path d="M48 45Q49 38 53 36" stroke="#6c3817" stroke-width="3" fill="none"/>
+  <path d="M48 43C36 36 33 52 42 59Q45 61 48 59C57 65 66 44 56 42Q52 40 48 43" fill="url(#apple)" stroke="#96152c" stroke-width="2"/>
+  <ellipse cx="42" cy="47" rx="1.8" ry="3" fill="#ffecda"/>
+</svg>

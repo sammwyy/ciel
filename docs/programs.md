@@ -95,6 +95,11 @@ exclude the whole bundle.
   seeded, not a permanent icon. `refresh` never creates shortcuts.
   Use `system:<name>` from [the atlas](../desktop/icons.h) or a relative
   path to a square, uncompressed, bottom-up 24/32-bit BMP up to 64x64.
+  For transparent icons, use a 32-bit V4 or V5 BMP with `BI_BITFIELDS`
+  and explicit RGBA masks `00ff0000`, `0000ff00`, `000000ff`, `ff000000`.
+  `BI_RGB` remains opaque. The Games bundles include their SVG sources;
+  rebuild an icon with `magick -background none icon.svg -resize 48x48
+  -depth 8 -type TrueColorAlpha icon.bmp`. Ordinary builds use the BMP.
   `roles` lists actions, not defaults. `single_instance` is `true`,
   `argument` or `false` (default). Neither key belongs on a CLI-only bundle.
 - `[files]` requires a desktop entry and at least one of `extensions` or
@@ -1152,6 +1157,13 @@ Ctrl+A/C/X/V. Custom controls can share the same `ciel_input_edit_t` via
 same `ciel_box_t` for drawing and hit testing. Buffers belong to the caller;
 pasting takes one line and never truncates an over-capacity replacement.
 For mouse presses, `CIEL_MOUSE_KEYS(event.mods)` returns keyboard modifiers.
+
+For continuous movement, opt in once per window with
+`ciel_ioctl(0, CIEL_IOCTL_WINDOW_KEY_EDGES, handle)`. Instead of typematic
+repeats, each `CIEL_GUI_KEY` has a corresponding `CIEL_GUI_KEY_RELEASE`
+with the original code and character. Track at most eight simultaneous
+keys; clear held state on `CIEL_GUI_BLUR`. Use a window timer to move
+while a key is held. Normal text input does not need this setting.
 
 ### System file dialogs
 

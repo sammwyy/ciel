@@ -149,6 +149,14 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
     return true;
 }
 
+static bool has_key(const uint8_t *report, uint8_t usage)
+{
+    for (int i = 2; i < 8; i++)
+        if (report[i] == usage)
+            return true;
+    return false;
+}
+
 static void report(usb_device_t *d, const uint8_t *data, int n)
 {
     if (d->hid == 3 && n == 6) {
@@ -165,14 +173,13 @@ static void report(usb_device_t *d, const uint8_t *data, int n)
         for (int i = 2; i < 8; i++)
             if (data[i] && data[i] < 4)
                 return; /* rollover */
-        keyboard_hid_key(0, data[0]);
-        for (int i = 2; i < 8; i++) {
-            int j = 2;
-            while (j < 8 && d->keys[j] != data[i])
-                j++;
-            if (data[i] && j == 8)
-                keyboard_hid_key(data[i], data[0]);
-        }
+        keyboard_hid_key(0, data[0], false);
+        for (int i = 2; i < 8; i++)
+            if (d->keys[i] && !has_key(data, d->keys[i]))
+                keyboard_hid_key(d->keys[i], data[0], true);
+        for (int i = 2; i < 8; i++)
+            if (data[i] && !has_key(d->keys, data[i]))
+                keyboard_hid_key(data[i], data[0], false);
         memcpy(d->keys, data, 8);
     }
 }

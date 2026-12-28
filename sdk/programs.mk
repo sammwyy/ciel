@@ -69,6 +69,11 @@ $(STAGE)/apps/media_player.app/manifest: private BASE_MIME := audio/wav
 endif
 
 $(MAIN_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
+GAMES := snake
+GAME_ASSETS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets,$(GAMES)))
+$(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
+    $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(USER_LIB)/libmidi.a
+$(foreach name,$(GAMES) arcade,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/arcade
 SKY_BANK := $(STAGE)/system/sounds/sky.sf2
 $(SKY_BANK): third_party/fluidr3/sky.sf2
 	@mkdir -p $(@D)
@@ -77,6 +82,13 @@ SKY_LICENSE := $(STAGE)/system/docs/fluidr3.txt
 $(SKY_LICENSE): third_party/fluidr3/COPYING
 	@mkdir -p $(@D)
 	cp $< $@
+$(addsuffix /theme.mid,$(GAME_ASSETS)): $(STAGE)/apps/%.app/assets/theme.mid: tools/arcade_music.py
+	@mkdir -p $(@D)
+	python3 $< $* $@
+$(addsuffix /icon.bmp,$(GAME_ASSETS)): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
+	@mkdir -p $(@D)
+	cp $< $@
+ARCADE_FILES := $(SKY_BANK) $(SKY_LICENSE) $(addsuffix /theme.mid,$(GAME_ASSETS)) $(addsuffix /icon.bmp,$(GAME_ASSETS))
 $(USER_OBJ)/apps/control_panel/wireless.o: private USER_CFLAGS += -Ithird_party/bearssl/inc
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
                                          $(USER_OBJ)/apps/control_panel/wireless.o $(SHARED)/libcrypto.so.1 \
@@ -139,7 +151,7 @@ $(SHARED_LIBS): $(USER_RULES)
 	$(save_debug)
 
 .PHONY: programs
-programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) $(SKY_BANK) $(SKY_LICENSE) sdk
+programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) $(ARCADE_FILES) sdk
 
 .PHONY: sdk
 .PHONY: unicode-sdk

@@ -88,7 +88,7 @@ typedef struct {
     unsigned side, stride, bytes;
     unsigned row;
     uint8_t line[64 * 4];
-    bool failed;
+    bool failed, alpha;
 } bundle_icon_t;
 
 static bool bundle_icon(const char *key, bundle_icon_t *icon)
@@ -107,14 +107,25 @@ static bool bundle_icon(const char *key, bundle_icon_t *icon)
     memcpy(&format, data + 26, 4);
     memcpy(&compression, data + 30, 4);
     if (memcmp(data, "BM", 2) || header < 40 || offset < 54 || offset > file->size ||
-        !width || width > 64 || height != width || compression ||
+        !width || width > 64 || height != width ||
         (format != (24u << 16 | 1) && format != (32u << 16 | 1)))
         return false;
     unsigned bytes = format >> 19, stride = (width * bytes + 3) & ~3u;
+    /* BI_RGB's high byte is reserved, not alpha. Only accept explicit
+     * BGRA masks in a V4/V5 header so older opaque icons stay opaque. */
+    if (compression) {
+        const uint32_t bgra[] = {0xff0000, 0xff00, 0xff, 0xff000000};
+        uint32_t masks[4];
+        if (compression != 3 || bytes != 4 || (header != 108 && header != 124) ||
+            offset < 14+header || !fs_read_at(file, 54, masks, sizeof(masks)) ||
+            memcmp(masks, bgra, sizeof(masks)))
+            return false;
+    }
     if (stride * height > file->size - offset)
         return false;
     *icon = (bundle_icon_t){ .file = file, .offset = offset, .side = width,
-                             .stride = stride, .bytes = bytes, .row = height };
+                             .stride = stride, .bytes = bytes, .row = height,
+                             .alpha = compression != 0 };
     return true;
 }
 
@@ -132,7 +143,34 @@ static uint32_t sample_bundle(bundle_icon_t *icon, int size, int x, int y)
         icon->row = row;
     }
     const uint8_t *p = icon->line + x * icon->side / size * icon->bytes;
-    return 0xff000000u | (p[2] << 16) | (p[1] << 8) | p[0];
+    uint32_t alpha = icon->alpha ? p[3] : 255;
+    return (alpha << 24) | (p[2] << 16) | (p[1] << 8) | p[0];
+}
+
+/* Box-filter a row at a time. Read each source scanline once, without
+ * allocating a second icon or averaging transparent RGB into the edges. */
+static void reduce_bundle(bundle_icon_t *bmp, unsigned size, uint32_t *out)
+{
+    unsigned side = bmp->side;
+    for (unsigned y = 0; y < size; y++) {
+        struct { unsigned a, r, g, b; } sum[64] = {0};
+        unsigned start = y*side/size, end = (y+1)*side/size;
+        for (unsigned sy = start; sy < end; sy++)
+            for (unsigned x = 0; x < size; x++)
+                for (unsigned sx = x*side/size; sx < (x+1)*side/size; sx++) {
+                    uint32_t t = sample_bundle(bmp, side, sx, sy), a = t >> 24;
+                    sum[x].a += a;
+                    sum[x].r += a*((t >> 16)&255);
+                    sum[x].g += a*((t >> 8)&255);
+                    sum[x].b += a*(t&255);
+                }
+        for (unsigned x = 0; x < size; x++) {
+            unsigned n = (end-start)*((x+1)*side/size-x*side/size);
+            unsigned a = sum[x].a;
+            *out++ = a ? (a/n << 24) | (sum[x].r/a << 16) |
+                         (sum[x].g/a << 8) | sum[x].b/a : 0;
+        }
+    }
 }
 
 /* BSP-only MRU list. Revalidate bundle membership before a lookup; never
@@ -194,10 +232,13 @@ static const uint32_t *shared_icon(const char *name, int size, const custom_icon
         img->revision = revision;
         img->id = id;
         img->size = size;
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-                img->pixels[y * size + x] = v ? icon_sample(v, size, x, y) :
-                                                sample_bundle(bmp, size, x, y);
+        if (!v && bmp->alpha && bmp->side > (unsigned)size)
+            reduce_bundle(bmp, size, img->pixels);
+        else
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                    img->pixels[y * size + x] = v ? icon_sample(v, size, x, y) :
+                                                    sample_bundle(bmp, size, x, y);
         if (!v && bmp->failed) {
             kfree(img);
             return NULL;

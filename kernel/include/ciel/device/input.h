@@ -47,6 +47,7 @@ typedef struct {
     uint16_t code; /* KEY_* or the ASCII code of a printable key */
     char     ch;   /* printable character, or 0                  */
     uint8_t  mods;
+    uint16_t scan, generation; /* internal identity of this physical press */
 } key_event_t;
 
 #define MOUSE_LEFT   0x01
@@ -63,7 +64,8 @@ typedef struct {
     bool    moved;
 } mouse_event_t;
 
-void keyboard_hid_key(uint8_t usage, uint8_t modifiers);
+void keyboard_hid_key(uint8_t usage, uint8_t modifiers, bool released);
+bool keyboard_held(uint16_t scan, uint16_t generation);
 typedef enum { KEYBOARD_LAYOUT_US, KEYBOARD_LAYOUT_ES } keyboard_layout_t;
 void keyboard_set_layout(keyboard_layout_t layout);
 keyboard_layout_t keyboard_get_layout(void);

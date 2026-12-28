@@ -1,0 +1,112 @@
+#include "arcade.h"
+#include <midi.h>
+
+static midi_bank_t bank;
+static midi_player_t player;
+static uint8_t song[4096];
+static int song_size, audio = -1, pending, tail;
+static int16_t pcm[512];
+unsigned music = 70, effects = 85;
+bool muted;
+
+static int load(const char *path, void *data, unsigned cap)
+{
+    int fd = ciel_open(path);
+    if (fd < 0)
+        return 0;
+    unsigned used = 0;
+    while (used < cap) {
+        int n = ciel_read(fd, (uint8_t *)data+used, cap-used);
+        if (n <= 0)
+            break;
+        used += n;
+    }
+    ciel_close(fd);
+    return used;
+}
+
+void sound_init(void)
+{
+    char path[CIEL_PATH_MAX];
+    if (!ciel_path(CIEL_APP_BUNDLE, "assets/theme.mid", path, sizeof(path)))
+        song_size = load(path, song, sizeof(song));
+}
+
+void sound_stop(void)
+{
+    if (audio >= 0)
+        ciel_audio_control(audio, CIEL_AUDIO_CLOSE);
+    audio = -1;
+    pending = tail = 0;
+    effects_reset();
+}
+
+void sound(unsigned patch, unsigned key, unsigned ms)
+{
+    if (audio >= 0)
+        midi_effect(&player, patch, key, 112, ms);
+}
+
+bool sound_tick(void)
+{
+    if (audio < 0)
+        return false;
+    if (tail && !--tail) {
+        sound_stop();
+        return false;
+    }
+    int queued = ciel_audio_control(audio, CIEL_AUDIO_QUEUED);
+    /* Two AC'97 periods. Never block game input waiting for the mixer. */
+    while (queued >= 0 && queued < 4096) {
+        if (!pending) {
+            midi_render(&player, pcm, 256, tail ? 0 : music, effects);
+            effects_mix(pcm, 256, effects);
+            pending = 256;
+        }
+        int sent = ciel_pcm_write(audio, pcm+2*(256-pending), pending);
+        if (sent <= 0)
+            break;
+        pending -= sent;
+        queued += sent;
+    }
+    return true;
+}
+
+void sound_start(bool restart)
+{
+    if (restart) {
+        sound_stop();
+        player.bank = NULL;
+    }
+    if (audio >= 0 || muted || (!music && !effects) || !song_size)
+        return;
+    audio = ciel_audio_open(MIDI_RATE);
+    if (audio < 0)
+        return;
+    if (!bank.count) {
+        enum { CAP = 80*1024 };
+        void *data = ciel_resize_arena(CAP);
+        if (!data || !midi_bank_open(&bank, data, load("/system/sounds/sky.sf2", data, CAP))) {
+            ciel_resize_arena(0);
+            sound_stop();
+            return;
+        }
+    }
+    if (!player.bank && !midi_open(&player, &bank, song, song_size, true)) {
+        song_size = 0;
+        sound_stop();
+        return;
+    }
+    sound_tick();
+}
+
+void sound_finish(bool won)
+{
+    if (game.continuous)
+        cue(won ? VICTORY : FINISH);
+    else {
+        sound(4, won ? 76 : 45, 470);
+        sound(8, won ? 83 : 52, 290);
+    }
+    tail = 32;
+}

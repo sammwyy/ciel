@@ -1,5 +1,6 @@
 #include <ciel/api.h>
 #include <ciel/string.h>
+#include <stdbool.h>
 
 static const char id[] = "test.receiver";
 static const char first[] = "/tmp/first note.MD";
@@ -46,6 +47,21 @@ static int receiver(int argc, char **argv)
     return 12;
 }
 
+static int check_transparency(void)
+{
+    uint32_t pixels[16*16];
+    if (ciel_icon("@org.ciel.snake", 16, pixels))
+        return 0;
+    bool clear = false, solid = false, edge = false;
+    for (unsigned i = 0; i < 16*16; i++) {
+        unsigned a = pixels[i] >> 24;
+        clear |= a == 0;
+        solid |= a == 255;
+        edge |= a != 0 && a != 255;
+    }
+    return clear && solid && edge;
+}
+
 static int create(const char *path, const char *data)
 {
     int fd = ciel_open_flags(path, CIEL_O_WRONLY | CIEL_O_CREAT);
@@ -80,6 +96,8 @@ int main(int argc, char **argv)
     char path[CIEL_PATH_MAX];
     if (!ciel_path(CIEL_APP_ID, NULL, path, sizeof(path)))
         return receiver(argc, argv);
+    if (!check_transparency())
+        return 14;
     if (ciel_path(CIEL_PATH_USER_APPS, "receiver.app", path, sizeof(path)) ||
         ciel_mkdir(path) || ciel_chdir(path) ||
         ciel_copy("/tests/activation.elf", "main.elf") || write_icon(0x11) ||

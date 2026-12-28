@@ -199,6 +199,7 @@
 #define CIEL_IOCTL_FRAME_STATS 0x4405u
 #define CIEL_IOCTL_REQUEST_FRAME 0x4406u
 #define CIEL_IOCTL_SCANOUT_STATS 0x4407u
+#define CIEL_IOCTL_WINDOW_KEY_EDGES 0x4408u /* window handle: press/release instead of typematic */
 #define CIEL_KBD_US 0u
 #define CIEL_KBD_ES 1u
 

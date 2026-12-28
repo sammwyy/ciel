@@ -293,6 +293,18 @@ for the snapshot. Save manually if the editor reports a recovery error.
 Files larger than 256 KiB, or too large for available memory, open
 read-only. Page Up/Down moves through 4 KiB sections.
 
+### Games
+
+Start > Games lists offline games. **Enter** starts or pauses play,
+**F2** restarts, **M** toggles sound and **Esc** pauses or exits. Switching
+windows pauses play. **Options > Volume** adjusts music and effects
+separately without changing the system volume. **F10** opens the menu.
+Each game saves its best score and levels for music and effects per user.
+If the audio device is busy, pause and resume to try again.
+
+- **Snake** (`snake`): turn with the arrow keys or WASD. Eat apples to grow
+  and speed up. Avoid the walls and your own tail. Music: *The Orchard*.
+
 ### Web Browser
 
 Open **Start > Internet > Web Browser** or run `surftable` in a graphical
