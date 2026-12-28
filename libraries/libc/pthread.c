@@ -138,6 +138,37 @@ int pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *m)
     return lock ? lock : rc;
 }
 
+int pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *m, const struct timespec *until)
+{
+    if ((unsigned long)until->tv_nsec >= 1000000000)
+        return EINVAL;
+    unsigned seq = __atomic_load_n(&cond->sequence, __ATOMIC_ACQUIRE);
+    struct timespec now;
+    if (clock_gettime(CLOCK_REALTIME, &now))
+        return EINVAL;
+    uint64_t ms = 0;
+    if (until->tv_sec > now.tv_sec ||
+        (until->tv_sec == now.tv_sec && until->tv_nsec > now.tv_nsec)) {
+        uint64_t delta = (uint64_t)until->tv_sec - now.tv_sec;
+        int64_t ns = until->tv_nsec - now.tv_nsec;
+        ms = delta >= UINT64_MAX / 1000 ? UINT64_MAX : delta * 1000 +
+             (ns >= 0 ? (ns + 999999) / 1000000 : ns / 1000000);
+    }
+    pthread_mutex_unlock(m);
+    int rc = CIEL_ERR_TIMEOUT;
+    while (ms && rc == CIEL_ERR_TIMEOUT) {
+        unsigned part = ms > UINT_MAX ? UINT_MAX : (unsigned)ms;
+        rc = invoke(CIEL_SYS_WAIT_WORD, (uintptr_t)&cond->sequence, seq, part);
+        ms -= part;
+    }
+    int lock = pthread_mutex_lock(m);
+    if (lock)
+        return lock;
+    if (rc == CIEL_ERR_TIMEOUT)
+        return ETIMEDOUT;
+    return !rc || rc == CIEL_AGAIN ? 0 : rc == CIEL_ERR_NO_MEMORY ? ENOMEM : EINVAL;
+}
+
 static int signal_cond(pthread_cond_t *cond, int one)
 {
     __atomic_fetch_add(&cond->sequence, 1, __ATOMIC_RELEASE);

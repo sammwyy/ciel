@@ -1252,6 +1252,14 @@ python3 tests/qemu/kilo_port_test.py path/to/kilo-323d93b29bd89a2cb446de90c4ed4f
 python3 tests/qemu/duktape_port_test.py path/to/duktape-2.7.0.tar.xz
 ```
 
+`python3 tests/qemu/quickjs_port_test.py path/to/quickjs-2025-09-13-2.tar.xz`
+builds QuickJS separately, replacing its BSD `tm_gmtoff` expression with
+zero only in the temporary copy (Ciel local time is UTC). The engine runs
+classes, typed arrays, Unicode regular expressions, BigInt and async jobs
+without its Unix shell. The SDK provides `malloc_usable_size`, x87 rounding
+mode access and absolute `pthread_cond_timedwait` deadlines. The wall
+clock still has one-second precision; relative parking uses millisecond ticks.
+
 SQLite 3.50.4 uses the Unix VFS, in-memory temporary storage and
 `SQLITE_THREADSAFE=0` (single-threaded processes). Extension loading is
 disabled. A read-only fixture exercises `xFetch` with `PRAGMA mmap_size=65536`.
@@ -1323,7 +1331,10 @@ Only C++ programs link the archive. The SDK includes subsets of `<array>`,
 inline. `sort` uses iterative heapsort. `<map>` and `<set>` share an AVL
 tree with bidirectional iteration, lookup, insertion and erasure. `<memory>`
 includes move-only `unique_ptr` and `make_unique` for objects and arrays
-with default deletion. These are source-level facilities,
+with default deletion, plus same-type `shared_ptr`, `weak_ptr` and
+single-allocation `make_shared` with atomic counts. `<unordered_map>`
+has lazily allocated power-of-two buckets, stable node addresses and
+cached hashes for rehashing. These are source-level facilities,
 not a libstdc++ ABI: no streams, general allocator support or over-aligned
 vectors. `lower_bound` and `sort` require random-access iterators.
 

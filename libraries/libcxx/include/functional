@@ -1,5 +1,21 @@
 #pragma once
+#include <cstddef>
 namespace std {
+template<class T> struct equal_to {
+    constexpr bool operator()(const T &a, const T &b) const { return a == b; }
+};
+template<class T> struct hash {
+    size_t operator()(T value) const noexcept
+    {
+        static_assert(__is_integral(T) || __is_enum(T) || __is_pointer(T));
+        if constexpr (__is_pointer(T))
+            return reinterpret_cast<size_t>(value) >> 2;
+        else if constexpr (sizeof(T) > sizeof(size_t))
+            return size_t(value) ^ size_t(static_cast<unsigned long long>(value) >> 32);
+        else
+            return size_t(value);
+    }
+};
 template<class T> struct less {
     constexpr bool operator()(const T &a, const T &b) const { return a < b; }
 };

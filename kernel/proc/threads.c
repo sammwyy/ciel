@@ -104,7 +104,7 @@ uint64_t proc_threads_deadline(const process_t *p)
     if (g && g->saved)
         for (unsigned i = 0; i < ARRAY_SIZE(g->slots); i++) {
             const context_t *c = &g->slots[i];
-            if (c->wait == THREAD_TIMER)
+            if (c->wait == THREAD_TIMER || (c->wait == THREAD_WORD && c->deadline))
                 next = MIN(next, c->deadline);
             if (c->wait == THREAD_CHANNEL && c->read_timer.deadline)
                 next = MIN(next, c->read_timer.deadline);
@@ -149,6 +149,10 @@ bool proc_threads_pick(process_t *p)
             interrupt_wait(p, c);
         if (c->wait == THREAD_TIMER && now >= c->deadline)
             c->wait = THREAD_RUN;
+        if (c->wait == THREAD_WORD && c->deadline && now >= c->deadline) {
+            c->frame.eax = CIEL_ERR_TIMEOUT;
+            c->wait = THREAD_RUN;
+        }
         if (c->wait == THREAD_CHANNEL && c->read_timer.deadline && now >= c->read_timer.deadline)
             c->wait = THREAD_RUN;
         if (c->set && proc_wait_result(p, c->set, &c->frame)) {
@@ -305,6 +309,7 @@ int process_thread_call(regs_t *frame)
             return CIEL_ERR_INVALID;
         if (*(unsigned *)frame->ebx != frame->ecx)
             return CIEL_AGAIN;
+        p->threads->slots[p->threads->current].deadline = frame->edx ? timer_ticks() + frame->edx : 0;
         park(frame, THREAD_WORD, frame->ebx, false);
     case CIEL_SYS_WAKE_WORD:
         return wake(p, THREAD_WORD, frame->ebx, frame->ecx == 1);

@@ -1,5 +1,6 @@
 #include <ciel/api.h>
 #include <errno.h>
+#include <malloc.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -38,13 +39,17 @@ int main(void)
         if (posix_memalign((void **)&slots[i], align, 17 + i) ||
             (uintptr_t)slots[i] % align)
             return 6;
-        memset(slots[i], i, 17 + i);
+        size_t capacity = malloc_usable_size(slots[i]);
+        if (capacity < 17 + i)
+            return 9;
+        memset(slots[i], i, capacity);
     }
     for (unsigned i = 0; i < 60; i += 2)
         free(slots[i]);
     for (unsigned i = 1; i < 60; i += 2) {
+        size_t capacity = malloc_usable_size(slots[i]);
         unsigned char *p = realloc(slots[i], 7000);
-        if (!p || p[16 + i] != i || realloc(p, 16) != p || *p != i)
+        if (!p || p[capacity - 1] != i || realloc(p, 16) != p || *p != i)
             return 7;
         free(p);
     }

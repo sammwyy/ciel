@@ -77,6 +77,17 @@ static void *producer(void *arg)
 
 int main(void)
 {
+    struct timespec until;
+    if (clock_gettime(CLOCK_REALTIME, &until))
+        return 40;
+    until.tv_nsec += 10000000;
+    if (until.tv_nsec >= 1000000000) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000;
+    }
+    if (pthread_mutex_lock(&mutex) || pthread_cond_timedwait(&ready, &mutex, &until) != ETIMEDOUT ||
+        pthread_mutex_trylock(&mutex) != EBUSY || pthread_mutex_unlock(&mutex))
+        return 41;
     parent = getpid();
     pthread_t threads[3];
     ciel_task_info_t info;

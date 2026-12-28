@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <new>
 #include <utility>
 
 namespace std {
@@ -59,4 +60,115 @@ template<class T, class... Args> unique_ptr<T> make_unique(Args &&...args)
         return unique_ptr<T>(new T(std::forward<Args>(args)...));
     }
 }
+
+template<class T> class weak_ptr;
+namespace detail {
+/* One implicit weak reference survives until the managed destructor
+ * returns, even when the object itself holds the last explicit weak_ptr. */
+template<class T> struct counts {
+    unsigned strong = 1, weak = 1;
+    T *ptr;
+    bool local;
+    void release() noexcept
+    {
+        if (!__atomic_sub_fetch(&weak, 1, __ATOMIC_ACQ_REL)) {
+            this->~counts();
+            ::operator delete(this);
+        }
+    }
+    void drop() noexcept
+    {
+        if (__atomic_sub_fetch(&strong, 1, __ATOMIC_ACQ_REL))
+            return;
+        if (local)
+            ptr->~T();
+        else
+            delete ptr;
+        release();
+    }
+};
+}
+
+template<class T> class shared_ptr {
+    friend class weak_ptr<T>;
+    template<class U, class... A> friend shared_ptr<U> make_shared(A &&...);
+    detail::counts<T> *c = nullptr;
+public:
+    using element_type = T;
+    constexpr shared_ptr() noexcept = default;
+    constexpr shared_ptr(nullptr_t) noexcept {}
+    template<class U> explicit shared_ptr(U *) = delete;
+    explicit shared_ptr(T *ptr)
+    {
+        try {
+            c = new detail::counts<T>{1, 1, ptr, false};
+        } catch (...) {
+            delete ptr;
+            throw;
+        }
+    }
+    shared_ptr(const shared_ptr &rhs) noexcept : c(rhs.c)
+    {
+        if (c) __atomic_add_fetch(&c->strong, 1, __ATOMIC_RELAXED);
+    }
+    shared_ptr(shared_ptr &&rhs) noexcept : c(rhs.c) { rhs.c = nullptr; }
+    ~shared_ptr() { if (c) c->drop(); }
+    shared_ptr &operator=(shared_ptr rhs) noexcept { swap(rhs); return *this; }
+    void swap(shared_ptr &rhs) noexcept { std::swap(c, rhs.c); }
+    void reset() noexcept { shared_ptr{}.swap(*this); }
+    template<class U> void reset(U *) = delete;
+    void reset(T *ptr) { shared_ptr(ptr).swap(*this); }
+    T *get() const noexcept { return c ? c->ptr : nullptr; }
+    T &operator*() const noexcept { return *get(); }
+    T *operator->() const noexcept { return get(); }
+    explicit operator bool() const noexcept { return get() != nullptr; }
+    long use_count() const noexcept { return c ? __atomic_load_n(&c->strong, __ATOMIC_RELAXED) : 0; }
+    bool operator==(const shared_ptr &rhs) const noexcept { return get() == rhs.get(); }
+    bool operator!=(const shared_ptr &rhs) const noexcept { return !(*this == rhs); }
+};
+
+template<class T, class... A> shared_ptr<T> make_shared(A &&...args)
+{
+    using block = detail::counts<T>;
+    static_assert(alignof(T) <= 16, "over-aligned objects are unsupported");
+    constexpr size_t offset = (sizeof(block) + alignof(T) - 1) & ~(alignof(T) - 1);
+    void *mem = ::operator new(offset + sizeof(T));
+    shared_ptr<T> result;
+    try {
+        auto *p = ::new (static_cast<char *>(mem) + offset) T(std::forward<A>(args)...);
+        result.c = ::new (mem) block{1, 1, p, true};
+    } catch (...) {
+        ::operator delete(mem);
+        throw;
+    }
+    return result;
+}
+
+template<class T> class weak_ptr {
+    detail::counts<T> *c = nullptr;
+    void retain() noexcept { if (c) __atomic_add_fetch(&c->weak, 1, __ATOMIC_RELAXED); }
+public:
+    constexpr weak_ptr() noexcept = default;
+    weak_ptr(const shared_ptr<T> &rhs) noexcept : c(rhs.c) { retain(); }
+    weak_ptr(const weak_ptr &rhs) noexcept : c(rhs.c) { retain(); }
+    weak_ptr(weak_ptr &&rhs) noexcept : c(rhs.c) { rhs.c = nullptr; }
+    ~weak_ptr() { if (c) c->release(); }
+    weak_ptr &operator=(weak_ptr rhs) noexcept { swap(rhs); return *this; }
+    void swap(weak_ptr &rhs) noexcept { std::swap(c, rhs.c); }
+    void reset() noexcept { weak_ptr{}.swap(*this); }
+    long use_count() const noexcept { return c ? __atomic_load_n(&c->strong, __ATOMIC_RELAXED) : 0; }
+    bool expired() const noexcept { return !use_count(); }
+    shared_ptr<T> lock() const noexcept
+    {
+        shared_ptr<T> result;
+        unsigned n = use_count();
+        while (n) {
+            if (__atomic_compare_exchange_n(&c->strong, &n, n+1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                result.c = c;
+                break;
+            }
+        }
+        return result;
+    }
+};
 }

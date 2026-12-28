@@ -136,6 +136,7 @@ in ring 0 and its migration requires runtime changes.
 - [x] Provide an optional static i586 C++ runtime with SjLj exceptions.
 - [x] Ship header-only C++ containers, strings and algorithms in the optional SDK.
 - [x] Add AVL-backed map and set plus unique_ptr for objects and arrays.
+- [x] Add shared and weak ownership and unordered_map to the compact SDK.
 - [ ] Extend C++ RTTI, exception matching, allocators and streams.
 - [x] Demand-page immutable ISO executable text, including dynamic SDK programs,
       and evict cold idle libraries first when exceeding the cache budget.
@@ -762,6 +763,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Interrupt SQLite WAL transactions and checkpoints on EXT2 and EXT4.
 - [x] Run upstream TinyXML-2 xmltest from a temporary C++ image.
 - [x] Exercise the stock Duktape engine in an isolated JavaScript probe.
+- [x] Exercise QuickJS in a private image with Ciel UTC local time.
 - [ ] Package format and install location for third-party apps.
 - [ ] Users, groups and permission checks.
 - [ ] Move DNS and DHCP transactions to a userspace service.

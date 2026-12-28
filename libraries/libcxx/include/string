@@ -1,5 +1,6 @@
 #pragma once
 #include <cstring>
+#include <functional>
 #include <new>
 #include <utility>
 
@@ -100,5 +101,14 @@ public:
         return n ? n < 0 : a.used < b.used;
     }
     friend string operator+(string a, const string &b) { a += b; return a; }
+};
+template<> struct hash<string> {
+    size_t operator()(const string &s) const noexcept
+    {
+        size_t h = 2166136261u;
+        for (unsigned char c : s)
+            h = (h ^ c) * 16777619u;
+        return h;
+    }
 };
 }

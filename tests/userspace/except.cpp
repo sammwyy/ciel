@@ -5,6 +5,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 extern "C" {
@@ -76,6 +77,32 @@ int Item::live;
 
 static bool containers()
 {
+    {
+        std::weak_ptr<Item> weak;
+        std::unordered_map<std::string, std::shared_ptr<Item>> refs;
+        refs["key"] = std::make_shared<Item>(42);
+        weak = refs["key"];
+        auto copy = refs;
+        refs.clear();
+        auto held = weak.lock();
+        if (!held || held->n != 42 || held.use_count() != 2 || copy.erase("key") != 1)
+            return false;
+        held.reset();
+        if (!weak.expired() || weak.lock() || Item::live)
+            return false;
+        struct Collision { unsigned operator()(int) const { return 1; } };
+        std::unordered_map<int, int, Collision> table;
+        int *address = &table[0];
+        for (int i = 1; i < 128; ++i)
+            table.emplace(i, i);
+        if (&table[0] != address || table.insert({1, 0}).second || !table.erase(32))
+            return false;
+        int sum = 0;
+        for (const auto &kv : table)
+            sum += kv.second;
+        if (sum != 8128 - 32 || table.count(32))
+            return false;
+    }
     {
         std::map<int, std::unique_ptr<Item>> items;
         std::set<int> keys{3, 3, 7};

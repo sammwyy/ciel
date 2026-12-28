@@ -178,6 +178,11 @@ static void *allocate(size_t alignment, size_t size)
     return p;
 }
 
+size_t malloc_usable_size(void *ptr)
+{
+    return ptr ? ((block_t *)ptr)[-1].size : 0;
+}
+
 void *malloc(size_t size)
 {
     return allocate(16, size);
@@ -236,7 +241,8 @@ void *realloc(void *ptr, size_t size)
     pthread_mutex_unlock(&lock);
     void *p = malloc(size);
     if (p) {
-        memcpy(p, ptr, b->used);
+        /* The caller may have filled all bytes reported by malloc_usable_size. */
+        memcpy(p, ptr, b->size);
         free(ptr);
     }
     return p;

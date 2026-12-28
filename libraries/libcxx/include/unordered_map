@@ -1,0 +1,163 @@
+#pragma once
+#include <functional>
+#include <initializer_list>
+#include <new>
+#include <utility>
+
+namespace std {
+template<class K, class T, class Hash = hash<K>, class Equal = equal_to<K>> class unordered_map {
+public:
+    using key_type = K;
+    using mapped_type = T;
+    using value_type = pair<const K, T>;
+    using size_type = size_t;
+private:
+    struct node {
+        node *next;
+        size_t code;
+        value_type value;
+    };
+    node **slots = nullptr;
+    size_t capacity = 0, used = 0;
+    Hash hash_key{};
+    Equal equal{};
+    template<class V> class cursor {
+        friend class unordered_map;
+        const unordered_map *owner;
+        node *p;
+        cursor(const unordered_map *owner, node *p) : owner(owner), p(p) {}
+    public:
+        cursor() : owner(nullptr), p(nullptr) {}
+        V &operator*() const { return p->value; }
+        V *operator->() const { return &p->value; }
+        bool operator==(cursor rhs) const { return p == rhs.p; }
+        bool operator!=(cursor rhs) const { return p != rhs.p; }
+        cursor &operator++()
+        {
+            if (p->next)
+                p = p->next;
+            else
+                p = owner->first((p->code & (owner->capacity-1)) + 1);
+            return *this;
+        }
+        cursor operator++(int) { auto old = *this; ++*this; return old; }
+    };
+    node *first(size_t i) const
+    {
+        while (i < capacity && !slots[i])
+            ++i;
+        return i == capacity ? nullptr : slots[i];
+    }
+    node *lookup(const K &key, size_t code) const
+    {
+        if (capacity)
+            for (node *p = slots[code & (capacity-1)]; p; p = p->next)
+                if (p->code == code && equal(p->value.first, key))
+                    return p;
+        return nullptr;
+    }
+public:
+    using iterator = cursor<value_type>;
+    using const_iterator = cursor<const value_type>;
+    unordered_map() = default;
+    explicit unordered_map(size_t n) { reserve(n); }
+    unordered_map(initializer_list<value_type> list) : unordered_map(list.size())
+    {
+        for (const auto &item : list) insert(item);
+    }
+    unordered_map(const unordered_map &rhs) : unordered_map(rhs.used)
+    {
+        hash_key = rhs.hash_key;
+        equal = rhs.equal;
+        for (const auto &v : rhs) insert(v);
+    }
+    unordered_map(unordered_map &&rhs) { swap(rhs); }
+    ~unordered_map() { clear(); delete[] slots; }
+    unordered_map &operator=(unordered_map rhs) { swap(rhs); return *this; }
+    void swap(unordered_map &rhs)
+    {
+        std::swap(hash_key, rhs.hash_key);
+        std::swap(equal, rhs.equal);
+        std::swap(slots, rhs.slots);
+        std::swap(capacity, rhs.capacity);
+        std::swap(used, rhs.used);
+    }
+    size_t size() const noexcept { return used; }
+    bool empty() const noexcept { return !used; }
+    size_t bucket_count() const noexcept { return capacity; }
+    iterator begin() { return {this, first(0)}; }
+    iterator end() { return {this, nullptr}; }
+    const_iterator begin() const { return {this, first(0)}; }
+    const_iterator end() const { return {this, nullptr}; }
+    iterator find(const K &key) { return {this, lookup(key, hash_key(key))}; }
+    const_iterator find(const K &key) const { return {this, lookup(key, hash_key(key))}; }
+    size_t count(const K &key) const { return find(key) != end(); }
+    void reserve(size_t n)
+    {
+        if (n <= capacity)
+            return;
+        if (n > __PTRDIFF_MAX__ / sizeof(node *) / 2)
+            throw bad_alloc{};
+        size_t size = 4;
+        while (size < n) size *= 2;
+        node **next = new node *[size]();
+        /* Cached hashes keep the relink phase nonthrowing and references stable. */
+        for (size_t i = 0; i < capacity; i++) {
+            while (node *p = slots[i]) {
+                slots[i] = p->next;
+                node *&head = next[p->code & (size-1)];
+                p->next = head;
+                head = p;
+            }
+        }
+        delete[] slots;
+        slots = next;
+        capacity = size;
+    }
+    pair<iterator, bool> insert(value_type item)
+    {
+        size_t code = hash_key(item.first);
+        if (auto *p = lookup(item.first, code))
+            return {iterator(this, p), false};
+        reserve(used + 1);
+        node *&head = slots[code & (capacity-1)];
+        head = new node{head, code, std::move(item)};
+        ++used;
+        return {iterator(this, head), true};
+    }
+    template<class... Args> pair<iterator, bool> emplace(Args &&...args)
+    {
+        return insert(value_type(std::forward<Args>(args)...));
+    }
+    T &operator[](const K &key)
+    {
+        if (auto *p = lookup(key, hash_key(key)))
+            return p->value.second;
+        return insert({key, T{}}).first->second;
+    }
+    size_t erase(const K &key)
+    {
+        if (!capacity) return 0;
+        size_t code = hash_key(key);
+        for (node **link = &slots[code & (capacity-1)]; *link; link = &(*link)->next) {
+            node *p = *link;
+            if (p->code == code && equal(p->value.first, key)) {
+                *link = p->next;
+                delete p;
+                --used;
+                return 1;
+            }
+        }
+        return 0;
+    }
+    void clear() noexcept
+    {
+        for (size_t i = 0; i < capacity; i++)
+            while (node *p = slots[i]) {
+                slots[i] = p->next;
+                delete p;
+            }
+        used = 0;
+    }
+};
+}
