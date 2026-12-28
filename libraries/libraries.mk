@@ -68,6 +68,9 @@ HTTP_LINK := $(SHARED)/libhttp.so.1
 endif
 $(USER_OBJ)/libraries/libciel/transport.o $(USER_OBJ)/pic/libraries/libciel/transport.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/transport.o
+$(USER_OBJ)/libraries/libciel/deflate.o $(USER_OBJ)/pic/libraries/libciel/deflate.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/deflate.o
+$(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/deflate.o
 $(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o
 $(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
 $(USER_LIB)/libtext.a: $(USER_OBJ)/libraries/libtext/document.o $(USER_OBJ)/libraries/libtext/pool.o

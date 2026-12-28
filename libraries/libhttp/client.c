@@ -1,4 +1,5 @@
 #include <ciel/api.h>
+#include <ciel/deflate.h>
 #include <ciel/http.h>
 #include <ciel/string.h>
 #include <ciel/tls_client.h>
@@ -10,6 +11,7 @@ static char host[128], path[256], location[384], line[1024];
 static char block[CIEL_NET_BLOCK];
 static int pos, end, status;
 static bool secure, busy;
+static unsigned expanded_limit;
 static int stream = -1;
 static ciel_tls_t *tls;
 static const char *failure;
@@ -128,7 +130,7 @@ static bool length_value(const char *p, bool hex, uint64_t *size)
 }
 
 typedef struct {
-    bool chunked, known, persistent, partial, encoded;
+    bool chunked, known, persistent, partial, encoded, gzip, encoding_seen;
     uint64_t length, first, last, total;
     char tag[128];
 } response_t;
@@ -196,50 +198,89 @@ static int headers(response_t *r, bool ranged)
         } else if (ranged && code == 206 && matches(line, "content-range") && !line[13]) {
             if (!content_range(r, v))
                 return -1;
-        } else if (ranged && matches(line, "connection") && !line[10]) {
+        } else if (matches(line, "connection") && !line[10]) {
             if (!matches(v, "keep-alive") || v[10])
                 r->persistent = false;
-        } else if (ranged && matches(line, "content-encoding") && !line[16]) {
+        } else if (matches(line, "content-encoding") && !line[16]) {
+            if (r->encoding_seen)
+                return -1;
+            r->encoding_seen = true;
+            r->gzip = matches(v, "gzip") && !v[4];
             if (!matches(v, "identity") || v[8])
                 r->encoded = true;
-        } else if (ranged && code == 206 && matches(line, "etag") && !line[4]) {
-            if (*r->tag || !*v || ciel_strlcpy(r->tag, v, sizeof(r->tag)) >= sizeof(r->tag))
+        } else if (matches(line, "etag") && !line[4]) {
+            if (*r->tag || !*v)
                 return -1;
+            if (ciel_strlcpy(r->tag, v, sizeof(r->tag)) >= sizeof(r->tag))
+                r->tag[0] = '!'; /* Too long for If-Range. */
         } else if (matches(line, "location") && strlen(line) == 8 &&
                    ciel_strlcpy(location, v, sizeof(location)) >= sizeof(location))
             return -1;
     }
 }
 
-static int body(bool chunked, bool known, uint64_t left)
+typedef struct {
+    response_t *response;
+    uint64_t left;
+    bool trailer, done, interrupted;
+} source_t;
+
+static int pull(void *context, void *dst, unsigned size)
 {
-    for (;;) {
-        if (chunked) {
-            if (read_line() < 0 || !length_value(line, true, &left))
-                return problem("invalid HTTP chunk");
-            if (!left) {
-                int n;
-                while ((n = read_line()) > 0) {}
-                return n ? problem("incomplete trailer") : 0;
-            }
-        }
-        while (left || (!known && !chunked)) {
-            int n = more();
-            if (n <= 0)
-                return !n && !known && !chunked ? 0 : problem("incomplete response");
-            if ((known || chunked) && left < (unsigned)n)
-                n = (int)left;
-            if (opt.body && opt.body(opt.context, block + pos, n))
-                return problem("body callback cancelled");
-            pos += n;
-            if (known || chunked)
-                left -= n;
-        }
-        if (!chunked)
-            return 0;
-        if (read_line() != 0)
+    source_t *src = context;
+    response_t *r = src->response;
+    if (src->done || (r->known && !src->left))
+        return 0;
+    if (r->chunked && !src->left) {
+        if (src->trailer && read_line() != 0)
             return problem("invalid chunk ending");
+        if (read_line() < 0 || !length_value(line, true, &src->left))
+            return problem("invalid HTTP chunk");
+        src->trailer = true;
+        if (!src->left) {
+            int n;
+            while ((n = read_line()) > 0) {}
+            src->done = true;
+            return n ? problem("incomplete trailer") : 0;
+        }
     }
+    int n = more();
+    if (n <= 0) {
+        src->interrupted = true;
+        return !n && !r->known && !r->chunked ? 0 : problem("incomplete response");
+    }
+    if ((unsigned)n > size)
+        n = size;
+    if ((r->known || r->chunked) && src->left < (unsigned)n)
+        n = src->left;
+    if (dst)
+        memcpy(dst, block + pos, n);
+    pos += n;
+    if (r->known || r->chunked)
+        src->left -= n;
+    return n;
+}
+
+static int deliver(void *context, const void *data, unsigned n)
+{
+    (void)context;
+    return opt.body && opt.body(opt.context, data, n) ? problem("body callback cancelled") : 0;
+}
+
+static int body(source_t *src)
+{
+    if (expanded_limit && src->response->encoded) {
+        if (!src->response->gzip)
+            return problem("unsupported content encoding");
+        if (ciel_inflate((ciel_filter_t){src, pull, deliver}, CIEL_GZIP, expanded_limit))
+            return failure ? -1 : problem("invalid or oversized gzip response");
+        return 0;
+    }
+    int n;
+    while ((n = pull(src, NULL, sizeof(block))) > 0)
+        if (deliver(NULL, block + pos - n, n))
+            return -1;
+    return n;
 }
 
 static void disconnect(void)
@@ -303,7 +344,8 @@ static int request(const char *agent, const ciel_http_range_t *range, bool keep,
         ciel_u32(last, range->last);
     }
     const char *parts[] = {opt.head ? "HEAD " : "GET ", path, " HTTP/1.1\r\nHost: ",
-                           host, "\r\nUser-Agent: ", agent, "\r\nAccept-Encoding: identity",
+                           host, "\r\nUser-Agent: ", agent,
+                           expanded_limit && !range ? "\r\nAccept-Encoding: gzip" : "\r\nAccept-Encoding: identity",
                            range ? "\r\nRange: bytes=" : "", first, range ? "-" : "", last,
                            *tag ? "\r\nIf-Range: " : "", tag,
                            keep ? "\r\n\r\n" : "\r\nConnection: close\r\n\r\n"};
@@ -343,9 +385,11 @@ static bool strong_tag(const char *s)
     return *s == '"' && !s[1];
 }
 
-static int transfer(const ciel_http_range_t *range, unsigned count)
+static int transfer(const ciel_http_range_t *range, unsigned count, unsigned retries,
+                    const char *const *paths, unsigned extra)
 {
     char tag[128] = "";
+    ciel_http_range_t resume;
     uint64_t total = 0;
     const char *agent = opt.agent ? opt.agent : "Ciel/" CIEL_VERSION;
     if (!*agent || strlen(agent) >= CIEL_HTTP_AGENT_MAX)
@@ -359,7 +403,7 @@ static int transfer(const ciel_http_range_t *range, unsigned count)
         if (opt.request)
             opt.request(opt.context, secure, host, path);
         pos = 0;
-        if (request(agent, range, count > 1, tag))
+        if (request(agent, range, count > 1 || extra, tag))
             return -1;
         if (end <= 0)
             return problem(end == CIEL_ERR_BUSY ? "HTTP connection busy" : "request failed or timed out");
@@ -382,6 +426,7 @@ static int transfer(const ciel_http_range_t *range, unsigned count)
             continue;
         }
         status = code;
+        source_t src = {.response = &r, .left = r.length};
         if (range) {
             if (code != 206 || !r.partial || r.encoded || !r.known ||
                 r.first != range->first || r.last != range->last ||
@@ -395,23 +440,45 @@ static int transfer(const ciel_http_range_t *range, unsigned count)
                 ciel_strlcpy(tag, r.tag, sizeof(tag));
                 total = r.total;
             }
-            if (body(false, true, r.length))
+        } else if (opt.head || code == 204 || code == 304 || (opt.skip_error_body && code >= 400)) {
+            return 0;
+        }
+        if (body(&src)) {
+            if (!retries || !src.interrupted || !r.known || r.encoded || !src.left ||
+                r.length > UINT32_MAX || !strong_tag(r.tag) || (!range && code != 200))
                 return -1;
-            if (!--count)
-                return 0;
-            if (!r.persistent || pos != end)
-                disconnect();
-            range++;
+            if (!range) {
+                total = r.length;
+                ciel_strlcpy(tag, r.tag, sizeof(tag));
+            }
+            /* Only bytes actually accepted by the sink are committed. */
+            resume = (ciel_http_range_t){total - src.left, total - 1};
+            range = &resume;
+            count = 1;
+            retries--;
+            failure = NULL;
+            disconnect();
             continue;
         }
-        if (opt.head || code == 204 || code == 304 || (opt.skip_error_body && code >= 400))
+        if (range == &resume)
+            status = 200;
+        if (range && --count)
+            range++;
+        else if (extra && code == 200) {
+            const char *next = *paths++;
+            extra--;
+            if (!next || next[0] != '/' || next[1] == '/' || !parse_url(next, true))
+                return problem("invalid batch path");
+        } else
             return 0;
-        return body(r.chunked, r.known, r.length);
+        if (!r.persistent || (!r.known && !r.chunked) || pos != end)
+            disconnect();
     }
 }
 
 static int fetch(const ciel_http_options_t *options, const ciel_http_range_t *range,
-                 unsigned count, const char **error)
+                 unsigned count, unsigned retries, unsigned limit,
+                 const char *const *paths, unsigned extra, const char **error)
 {
     if (!options || !options->url || busy) {
         if (error)
@@ -421,7 +488,8 @@ static int fetch(const ciel_http_options_t *options, const ciel_http_range_t *ra
     busy = true;
     opt = *options;
     failure = NULL;
-    int result = transfer(range, count);
+    expanded_limit = limit;
+    int result = transfer(range, count, retries, paths, extra);
     disconnect();
     if (error)
         *error = failure;
@@ -432,7 +500,23 @@ static int fetch(const ciel_http_options_t *options, const ciel_http_range_t *ra
 
 int ciel_http_fetch(const ciel_http_options_t *options, const char **error)
 {
-    return fetch(options, NULL, 0, error);
+    return fetch(options, NULL, 0, 0, 0, NULL, 0, error);
+}
+
+int ciel_http_download(const ciel_http_options_t *options, unsigned limit, const char **error)
+{
+    return fetch(options, NULL, 0, 2, limit, NULL, 0, error);
+}
+
+int ciel_http_batch(const ciel_http_options_t *options, const char *const *paths,
+                    unsigned extra, const char **error)
+{
+    if (!options || options->head || options->follow || (extra && !paths)) {
+        if (error)
+            *error = "invalid batch";
+        return -1;
+    }
+    return fetch(options, NULL, 0, 0, 0, paths, extra, error);
 }
 
 int ciel_http_ranges(const ciel_http_options_t *options, const ciel_http_range_t *ranges,
@@ -445,5 +529,5 @@ int ciel_http_ranges(const ciel_http_options_t *options, const ciel_http_range_t
     for (unsigned i = 0; i < count; i++)
         if (ranges[i].first > ranges[i].last)
             return -1;
-    return fetch(options, ranges, count, error);
+    return fetch(options, ranges, count, 0, 0, NULL, 0, error);
 }

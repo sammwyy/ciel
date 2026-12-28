@@ -392,6 +392,10 @@ use `make run DATA=disk` or a [persistent profile](#storage) and save under
 `~/downloads`. `/tmp` always uses RAM.
 
 `curl -r FIRST-LAST` (or `--range`) requests one inclusive byte interval.
+`curl --compressed` and `wget --compressed` request gzip and verify up to
+64 MiB of expanded data. Do not combine this with a byte range. Ordinary
+downloads can resume a broken connection twice if the server supplies
+a strong ETag and honors If-Range. This does not append to existing files.
 Both 32-bit offsets are required. The server must return exactly that
 interval with status 206, Content-Range and Content-Length. A full response
 is not a substitute. This does not append to an existing partial file.

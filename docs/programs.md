@@ -309,6 +309,20 @@ The client is synchronous and uses channel zero; do not nest transfers.
 The command-line tools keep progress, path selection and staged writes
 outside this library.
 
+`ciel_http_batch` reuses a connection for the initial URL and a sequence
+of single-slash origin-relative paths. No cross-origin pooling or redirects.
+`ciel_http_download` can recover two interrupted fixed-length identity
+responses with a strong ETag. It requires an exact 206 suffix, identical
+total length and matching validator. A nonzero expansion limit opts into
+gzip with checksum verification. Stage output until the whole call succeeds.
+
+`<ciel/deflate.h>` in libciel offers streaming `ciel_deflate` and
+`ciel_inflate` filters for raw DEFLATE, zlib and single-member gzip.
+The encoder uses fixed codes and a block-local 4 KiB history; decoding
+supports stored, fixed and dynamic blocks with a 32 KiB window. No preset
+dictionaries. Provide a finite output budget and an EOF-delimited source.
+Run `python3 tests/host/deflate_test.py` for host interoperability checks.
+
 `ciel_http_ranges(&options, ranges, count, &error)` sends one GET per
 inclusive 32-bit interval of the same URL. The body callback receives the
 requested slices in order. Each must be an identity-encoded 206 with matching
@@ -380,9 +394,12 @@ loss recovery. Active closes retain the tuple and final ACK for 60 seconds
 without the receive ring. This bounded TIME_WAIT cache keeps at most 32
 entries, replacing the oldest under load. Up to three disjoint ranges
 of out-of-order payload share the receive ring. Socket streams negotiate
-SACK and report these ranges. On fast recovery the sender uses the nearest
-SACK edge to limit the first retransmission; this is not a full RFC 6675
-scoreboard. Data timeouts start at 400 ms and adapt to smoothed RTT and
+SACK and report these ranges. The sender tracks all reported bytes of
+the queued write in a lazy 512-byte scoreboard, repairs disjoint holes
+without waiting for partial ACKs and clears the scoreboard on timeout.
+This is not full RFC 6675 pipe estimation. Window scaling accepts peer
+shifts up to 14 and advertises zero locally for the small ring.
+Data timeouts start at 400 ms and adapt to smoothed RTT and
 variation (200-3000 ms before backoff). Retransmissions cancel ambiguous
 RTT samples. Legacy `CIEL_NET_*` HTTP jobs still use IPv4 and send one
 segment at a time. UDP port 49152 on both families, IPv4 UDP port 68 and

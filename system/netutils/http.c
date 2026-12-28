@@ -9,7 +9,7 @@ static struct {
     bool wget, head, include, verbose, follow, fail, silent, show_error, remote;
     const char *name, *url, *output, *ca, *resolve;
     int redirects;
-    bool ranged;
+    bool ranged, compressed;
     ciel_http_range_t range;
 } opt;
 static char path[256];
@@ -80,6 +80,10 @@ static bool options(int argc, char **argv)
             continue;
         }
         if (p[1] == '-') {
+            if (eq(p, "--compressed")) {
+                opt.compressed = true;
+                continue;
+            }
             if (eq(p, "--cacert") || eq(p, "--ca-certificate") || eq(p, "--resolve")) {
                 if (++i == argc || !*argv[i])
                     return false;
@@ -148,7 +152,7 @@ static bool options(int argc, char **argv)
             else return false;
         }
     }
-    return opt.url && (!opt.output || *opt.output) && !(opt.head && opt.ranged);
+    return opt.url && (!opt.output || *opt.output) && !((opt.head || opt.compressed) && opt.ranged);
 }
 
 static void request(void *ctx, bool https, const char *host, const char *target)
@@ -211,7 +215,7 @@ static int transfer(int fd, const char *url)
     };
     const char *failure;
     int code = opt.ranged ? ciel_http_ranges(&options, &opt.range, 1, &failure) :
-                            ciel_http_fetch(&options, &failure);
+                            ciel_http_download(&options, opt.compressed ? 64u * 1024 * 1024 : 0, &failure);
     if (code < 0)
         return problem(write_error ? write_error : failure);
     if (opt.fail && code >= 400) {

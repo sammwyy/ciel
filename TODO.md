@@ -675,7 +675,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Expose IPv4 sockets and DNS A resolution through libc and native descriptors.
 - [x] Multiplex outbound TCP channels, cache DNS records and expose streaming libhttp.
 - [x] Reuse HTTP/1.1 connections for validated byte-range batches; add curl -r.
-- [ ] Add general connection pooling, resumable files, gzip/deflate and HTTP/2.
+- [x] Stream native DEFLATE, zlib and gzip; batch same-origin GETs and resume interrupted transfers.
+- [ ] Add cross-call connection pooling, on-disk resume across restarts and HTTP/2.
 - [x] Exercise loopback and Ethernet UDP and TCP clients and servers in QEMU.
 - [x] Support nonblocking connects, SO_ERROR and TCP half-close.
 - [x] Respect TCP receive windows, probe zero windows and support socket
@@ -687,7 +688,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Verify HTTPS over IPv6 on TLS 1.2 and 1.3.
 - [x] Reassemble TCP gaps, report SACK blocks and estimate RTT for data retries.
 - [x] Support HTTP over IPv6 and query router-advertised IPv6 DNS servers.
-- [ ] Add a full sender SACK scoreboard, persistent settings, multiple
+- [x] Track all SACKed bytes per write, repair multiple holes and negotiate window scaling.
+- [ ] Add RFC 6675 pipe estimation, persistent settings, multiple
       interfaces and multiple SLAAC prefixes.
 
 ### Compositor and client protocol

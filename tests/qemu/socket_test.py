@@ -148,9 +148,10 @@ def routed(iso, wire, fast):
 
     def tcp(flags, ack, data=b"", offset=0, options=b""):
         if flags & 2:
-            options = b"\x02\x04\x02\x00\x04\x02\0\0"  # MSS 512, SACK permitted
+            options = b"\x02\x04\x02\x00\x04\x02\3\3\3\0\0\0"
         send6(6, struct.pack("!HHIIBBHHH", 4268, port, 700 if flags & 2 else 701 + offset,
-                             ack & 0xffffffff, 80 + 4 * len(options), flags, 8192, 0, 0) + options + data)
+                             ack & 0xffffffff, 80 + 4 * len(options), flags,
+                             1024 if flags & 2 else 512, 0, 0) + options + data)
 
     try:
         vm.start(extra=("-cpu", "pentium,-apic", "-netdev",
@@ -227,7 +228,7 @@ def routed(iso, wire, fast):
             seq = int.from_bytes(body[4:8], "big")
             payload = body[(body[12] >> 4) * 4:]
             if body[13] & 2:
-                assert body[20:22] == b"\4\2"
+                assert body[20:25] == b"\4\2\3\3\0"
                 base = seq + 1
                 tcp(18, base)
             elif payload:
@@ -239,13 +240,17 @@ def routed(iso, wire, fast):
                     continue
                 if offset != received:
                     if fast and dropped and received == 2048:
-                        option = b"\1\1\5\12" + struct.pack("!II", (base + 2304) & 0xffffffff,
-                                                             (base + offset + len(payload)) & 0xffffffff)
+                        edges = [2304, 3072] if offset == 2560 else [3328, offset + len(payload)]
+                        option = b"\1\1\5\12" + struct.pack("!II", *((base + n) & 0xffffffff for n in edges))
                         tcp(16, base + received, options=option)
                         duplicates += 1
                     continue
                 if fast and dropped and received == 2048:
                     assert duplicates == 3
+                    assert len(payload) == 256
+                    received = 3072
+                    continue  # Require the second repair before any partial ACK.
+                elif fast and dropped and received == 3072:
                     assert len(payload) == 256
                     received = 4096
                 else:

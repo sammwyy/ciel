@@ -1,4 +1,5 @@
 """HTTP body streaming and desktop progress during stalled network requests."""
+import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import re
@@ -23,6 +24,36 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.agents.append((self.command, self.path, self.headers.get_all("User-Agent")))
+        if self.path in ("/one", "/two"):
+            self.server.batch.append(self.client_address)
+            self.protocol_version = "HTTP/1.1"
+            self.close_connection = self.path == "/two"
+            self.send_response(200)
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            self.wfile.write(b"One\n" if self.path == "/one" else b"Two\n")
+            return
+        if self.path in ("/resume", "/changed"):
+            retry = self.headers.get("Range")
+            self.send_response(206 if retry else 200)
+            if retry:
+                assert retry == "bytes=4-7" and self.headers["If-Range"] == '"v1"'
+                self.send_header("Content-Range", "bytes 4-7/8")
+            self.send_header("Content-Length", "4" if retry else "8")
+            self.send_header("ETag", '"v2"' if retry and self.path == "/changed" else '"v1"')
+            self.end_headers()
+            self.wfile.write(b"Two\n" if retry else b"One\n")
+            return
+        if self.path == "/gzip":
+            assert self.headers["Accept-Encoding"] == "gzip"
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Content-Encoding", "gzip")
+            self.end_headers()
+            for byte in gzip.compress(b"One\nTwo\n"):
+                self.wfile.write(b"1\r\n%c\r\n" % byte)
+            self.wfile.write(b"0\r\n\r\n")
+            return
         if self.path in ("/first", "/second"):
             self.send_response(200)
             self.end_headers()
@@ -113,6 +144,11 @@ def run(iso):
         command(f"curl --range 0-3 -o /tmp/ignored {url}/first", 1)
         command("stat /tmp/ignored", 1)
         command(f"curl -r 4-3 {url}/first", 2)
+        server.batch = []
+        for path, mode in (("one", "batch"), ("resume", "retry"), ("changed", "changed"), ("gzip", "gzip")):
+            vm.run_program("httpprobe", args=f"{url}/{path} {mode}", status=76)
+        assert len(server.batch) == 2 and server.batch[0] == server.batch[1]
+        print("libhttp: keep-alive, resume, changed validator and chunked gzip: OK")
         print("libhttp cancellation, chunks, persistent ranges and changed ETag rejection: OK")
         command(f"wget -qO /tmp/short {url}/short", 1)
         vm.run_program("sessionprobe", args="http", status=65)

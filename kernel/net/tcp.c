@@ -24,16 +24,18 @@ typedef struct stream {
     endpoint_t *endpoint;
     unsigned attempts;
     bool passive, fin_sent;
-    uint16_t peer_window, flight, sent, closing_probes;
+    uint32_t peer_window;
+    uint16_t flight, sent, closing_probes;
     uint16_t mss, cwnd, threshold;
     unsigned char duplicates;
     bool recovery, active_close;
     uint32_t recover;
     /* Offsets relative to RCV.NXT. Payload stays in the receive ring. */
     span_t ahead[3];
-    uint16_t fin_at, sack_start;
-    uint8_t spans;
-    bool sack;
+    uint16_t fin_at, high_sack, retry;
+    uint8_t *score;
+    uint8_t spans, shift;
+    bool sack, scaled;
     uint32_t sample_at, sample_end;
     uint16_t srtt, variance;
     bool sampling;
@@ -154,10 +156,23 @@ static uint16_t tcp_checksum(uint32_t source, uint32_t destination,
 static unsigned options(stream_t *s, uint8_t flags, uint8_t *out)
 {
     if (flags & TCP_FLAG_SYN) {
-        if (!s->endpoint || (s->passive && !s->sack))
+        if (!s->endpoint)
             return 0;
-        memcpy(out, (uint8_t[]){4, 2, 0, 0}, 4);
-        return 4;
+        unsigned n = 0;
+        if (!s->passive || s->sack) {
+            out[n++] = 4;
+            out[n++] = 2;
+        }
+        /* This receive ring fits in 16 bits. Negotiate a zero local
+         * shift to let peers advertise their full send allowance. */
+        if (!s->passive || s->scaled) {
+            out[n++] = 3;
+            out[n++] = 3;
+            out[n++] = 0;
+        }
+        while (n & 3)
+            out[n++] = 0;
+        return n;
     }
     if (!s->sack || !s->spans || !(flags & TCP_FLAG_ACK))
         return 0;
@@ -238,6 +253,39 @@ static bool stream_matches(stream_t *s, ciel_endpoint_t from, ciel_endpoint_t to
     return s->ip == from.address && (!ep || (!ep->local.ipv6 && ep->local.address == to.address));
 }
 
+/* Index the original queued write, not the sliding ACK origin. One bit
+ * per byte handles arbitrary splits without allocating per SACK block. */
+static void mark_sacked(stream_t *s, unsigned start, unsigned end)
+{
+    if (!s->score && !(s->score = kcalloc(1, STREAM_SEND_MAX / 8)))
+        return;
+    start += s->sent;
+    end += s->sent;
+    s->high_sack = MAX(end, s->high_sack);
+    while (start < end && (start & 7)) {
+        s->score[start / 8] |= 1u << (start & 7);
+        start++;
+    }
+    if (end - start >= 8) {
+        memset(s->score + start / 8, 255, (end - start) / 8);
+        start = end & ~7u;
+    }
+    for (; start < end; start++)
+        s->score[start / 8] |= 1u << (start & 7);
+}
+
+static bool sacked(stream_t *s, unsigned offset)
+{
+    return offset < s->high_sack && (s->score[offset / 8] & (1u << (offset & 7)));
+}
+
+static void clear_score(stream_t *s)
+{
+    kfree(s->score);
+    s->score = NULL;
+    s->high_sack = s->retry = 0;
+}
+
 static void peer_options(stream_t *s, const uint8_t *data, unsigned header, bool syn)
 {
     for (unsigned at = TCP_HDR; at < header && data[at];) {
@@ -250,19 +298,19 @@ static void peer_options(stream_t *s, const uint8_t *data, unsigned header, bool
             unsigned size = data[at + 1] * 256u + data[at + 2];
             if (size)
                 s->mss = MIN(size, 1024u);
+        } else if (syn && kind == 3 && data[at] == 3) {
+            s->scaled = true;
+            s->shift = MIN(data[at + 1], 14u);
         } else if (syn && kind == 4 && data[at] == 2) {
             s->sack = true;
         } else if (!syn && kind == 5 && s->sack && data[at] >= 10 && (data[at] - 2) % 8 == 0) {
-            /* Only the first hole is retransmitted. Bound it by the nearest
-             * SACK edge, never treating selective ACKs as cumulative ones. */
             for (unsigned i = 1; i < data[at] - 1u; i += 8) {
                 uint32_t pair[2];
                 memcpy(pair, data + at + i, sizeof(pair));
                 uint32_t start = net_be32(pair[0]) - s->confirmed;
                 uint32_t end = net_be32(pair[1]) - s->confirmed;
-                if (start && start < end && end <= s->flight &&
-                    (!s->sack_start || start < s->sack_start))
-                    s->sack_start = start;
+                if (start && start < end && end <= s->flight)
+                    mark_sacked(s, start, end);
             }
         }
         at += data[at] - 1;
@@ -441,9 +489,10 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
     if ((flags & TCP_FLAG_ACK) && (ack == s->seq ||
         (s->endpoint && s->flight && ack - s->confirmed <= s->flight))) {
         unsigned advance = ack - s->confirmed;
+        unsigned advertised = (unsigned)net_be16(tcp->window) << s->shift;
         if (s->flight && !advance && !payload_length && sequence == s->ack &&
             !(flags & (TCP_FLAG_FIN | TCP_FLAG_SYN)) && s->peer_window &&
-            s->peer_window == net_be16(tcp->window)) {
+            s->peer_window == advertised) {
             if (!s->recovery && s->duplicates < 3)
                 s->duplicates++;
             else if (s->recovery)
@@ -452,7 +501,6 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
             s->duplicates = 0;
         if (s->flight && advance) {
             sample_rtt(s, ack);
-            s->sack_start = 0;
             s->flight -= advance;
             s->sent += advance;
             s->attempts = 0;
@@ -463,7 +511,7 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
                 if ((int32_t)(ack - s->recover) >= 0) {
                     s->recovery = false;
                     s->cwnd = s->threshold;
-                } else
+                } else if (s->sent >= s->retry)
                     s->duplicates = 3; /* Partial ACK: retransmit the next hole. */
             } else
                 s->cwnd = MIN(STREAM_SEND_MAX, s->cwnd + growth);
@@ -472,7 +520,7 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
         if (s->flight && header > TCP_HDR)
             peer_options(s, data, header, false);
         if (s->endpoint && sequence == s->ack) {
-            s->peer_window = net_be16(tcp->window);
+            s->peer_window = advertised;
             if (s->peer_window && !s->attempts && !s->flight)
                 s->deadline = 0;
         }
@@ -546,11 +594,37 @@ int net_tcp_receive(endpoint_t *ep, void *buffer, unsigned size, bool peek)
     return n;
 }
 
+static bool repair(stream_t *s, endpoint_t *ep, unsigned start, unsigned end)
+{
+    start = MAX(start, s->sent);
+    while (start < end && sacked(s, start))
+        start++;
+    if (start >= end || start - s->sent >= s->peer_window)
+        return false;
+    end = MIN(end, MIN(start + s->mss, s->sent + s->peer_window));
+    unsigned next = start + 1;
+    while (next < end && !sacked(s, next))
+        next++;
+    s->retry = next;
+    s->pending = false;
+    if (!net_send_tcp(s, s->confirmed + (start - s->sent), TCP_FLAG_ACK,
+                      ep->tx->data + start, next - start))
+        ep->error = CIEL_ERR_UNREACHABLE;
+    return true;
+}
+
 /* The queued write is its own retransmission buffer. sent is the cumulative
  * ACK offset; flight is the unacknowledged suffix of the transmitted bytes. */
 static void send_window(stream_t *s, endpoint_t *ep, uint64_t now)
 {
     if (s->flight && (now >= s->deadline || s->duplicates == 3)) {
+        if (!s->peer_window && !ep->released) {
+            s->deadline = now + 1000;
+            s->sampling = false;
+            if (!net_send_tcp(s, s->confirmed, TCP_FLAG_ACK, ep->tx->data + s->sent, 1))
+                ep->error = CIEL_ERR_UNREACHABLE;
+            return;
+        }
         if (s->attempts == 4) {
             ep->error = CIEL_ERR_TIMEOUT;
             return;
@@ -566,15 +640,16 @@ static void send_window(stream_t *s, endpoint_t *ep, uint64_t now)
             s->deadline = now + rto(s);
         } else {
             s->cwnd = s->mss;
-            s->sack_start = 0;
+            clear_score(s); /* A receiver can renege before cumulative ACK. */
             s->deadline = now + (rto(s) << ++s->attempts);
         }
-        s->pending = false;
-        if (!net_send_tcp(s, s->confirmed, TCP_FLAG_ACK, ep->tx->data + s->sent,
-                          MIN(s->mss, s->sack_start ? s->sack_start : s->flight)))
-            ep->error = CIEL_ERR_UNREACHABLE;
+        repair(s, ep, s->sent, s->sent + s->flight);
         return;
     }
+    /* Pace further repairs one per worker pass. Only holes below the
+     * highest reported byte qualify, never the unsignalled tail. */
+    if (s->recovery && s->retry < s->high_sack && repair(s, ep, s->retry, s->high_sack))
+        return;
     if (!s->flight && !s->peer_window && now >= s->deadline) {
         s->deadline = now + 1000;
         s->pending = false;
@@ -621,6 +696,7 @@ void net_tcp_step(endpoint_t *ep)
             s->pending = true;
         }
         if (ep->tx && s->sent == ep->tx->size) {
+            clear_score(s);
             kfree(ep->tx);
             ep->tx = NULL;
             s->sent = s->closing_probes = 0;
@@ -694,6 +770,7 @@ void net_tcp_release(endpoint_t *ep)
             }
         }
     }
+    clear_score(s);
     kfree(s->data);
     *s = (stream_t){0};
 }
