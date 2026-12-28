@@ -244,8 +244,8 @@ name before its extension; a move never overwrites. The clipboard holds up to
 The Places corner shows an audio file's name, format and, when recognized,
 sample rate and channels, without playing it.
 Files and Image Viewer can fit large baseline JPEG and noninterlaced
-8-bit RGB/RGBA PNG images during decoding. Other formats retain the
-320 x 192 decoder limit. Unsupported images retain their file
+8-bit RGB/RGBA PNG images during decoding. BMP and WebP previews need
+enough memory for the full-size picture. Unsupported images retain their file
 icon. **Modified** shows the recorded date or `-` if unavailable. ISO
 builds use a fixed recording date for reproducibility.
 

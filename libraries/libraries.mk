@@ -165,7 +165,8 @@ $(PIC)/libhttp/client.o $(USER_OBJ)/libraries/libhttp/client.o: private USER_CFL
 $(PIC)/libimage/webp_adapter.o: libraries/libimage/compressed.c $(USER_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -fPIC -DWEBP -c $< -o $@
-$(PIC)/libimage/decoders/%.o $(PIC)/libimage/compressed.o $(PIC)/libimage/webp_adapter.o \
+$(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(PIC)/libimage/decoders/stb_image.o $(PIC)/libimage/compressed.o \
 $(PIC)/media/scratch.o: USER_CFLAGS += -Ilibraries/media/compat -Os
 $(PIC)/codecs/%.o: USER_CFLAGS += -Ilibraries/media/compat -Os -U__linux__ -Wno-unused-function
 $(PIC)/codecs/flac_scratch.o: libraries/media/scratch.c $(USER_RULES)
@@ -178,7 +179,7 @@ $(SHARED)/libflac.so.1: $(PIC)/codecs/flac_scratch.o
 $(SHARED)/libcielstb.so.1: $(PIC)/libimage/compressed.o $(PIC)/libimage/decoders/stb_image.o \
                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
 $(SHARED)/libwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \
-                        $(PIC)/media/scratch.o $(SHARED)/libc.so.1 libraries/libimage/exports.map
+                        $(SHARED)/libc.so.1 libraries/libimage/exports.map
 $(SHARED)/libc.so.1: $(addprefix $(PIC)/libc/,$(LIBC_OBJECTS)) $(LIBGCC)
 $(SHARED)/libc.so.1: private USER_LDFLAGS += --exclude-libs ALL
 $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arch/$(ARCH)/handlers.o \
@@ -189,6 +190,7 @@ $(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(PIC)/media/decoder.o $(PIC)/m
 $(SHARED)/libimage.so.1: $(PIC)/libimage/thumbnail.o $(PIC)/libjpeg/jpeg.o \
                          $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o $(PIC)/libpng/png.o \
                          $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+$(PIC)/libimage/image.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(PIC)/libaudio/equalizer.o \
                         $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
 $(SHARED)/libmath.so.1: $(addprefix $(USER_OBJ)/pic/,$(MATH_OBJECTS))

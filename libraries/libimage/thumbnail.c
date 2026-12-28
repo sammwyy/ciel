@@ -1,5 +1,5 @@
 #include <ciel/api.h>
-#include <ciel/media.h>
+#include "internal.h"
 #include <ciel/string.h>
 #include <jpeg.h>
 #include <png.h>
@@ -35,11 +35,9 @@ static int fit(media_read_fn read, void *ctx, uint32_t *pixels, unsigned capacit
     if (input.size == 29 && png_profile(input.prefix))
         return png_fit(ciel_media_read, &input, pixels, capacity,
                             max_w, max_h, width, height, budget);
-    if (input.size < 2 || memcmp(input.prefix, "\xff\xd8", 2)) {
-        if (ciel_image_decode(ciel_media_read, &input, pixels, capacity, width, height))
-            return -1;
-        return *width <= max_w && *height <= max_h ? 0 : -1;
-    }
+    if (input.size < 2 || memcmp(input.prefix, "\xff\xd8", 2))
+        return image_provider_decode(ciel_media_read, &input, &pixels, capacity,
+                                     width, height, max_w, max_h, budget) ? -1 : 0;
     /* Keep full-resolution chroma reconstruction when no scaling is
      * necessary and a seekable input can retry the lightweight decoder. */
     if (read == read_file) {

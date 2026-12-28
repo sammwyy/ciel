@@ -1,8 +1,8 @@
 #include <ciel/bmp.h>
 #include <ciel/media.h>
 
-#define BMP_MAX_WIDTH 320u
-#define BMP_MAX_HEIGHT 192u
+#define BMP_MAX_WIDTH 4096u
+#define BMP_MAX_HEIGHT 4096u
 
 static uint16_t le16(const uint8_t *bytes)
 {
@@ -76,16 +76,20 @@ static int decode(void *object, uint32_t *pixels, unsigned capacity)
     unsigned w = bmp->w, h = bmp->h, bpp = bmp->bpp;
     if (!pixels || capacity < w * h)
         return -1;
-    uint8_t row[4 * BMP_MAX_WIDTH];
+    uint8_t row[1024];
     unsigned stride = (w * (bpp / 8) + 3) & ~3u;
     for (unsigned y = 0; y < h; y++) {
-        if (exact(bmp->read, bmp->context, row, stride) < 0)
-            return -1;
         unsigned dst = bmp->top_down ? y : h - 1 - y;
-        for (unsigned x = 0; x < w; x++) {
-            const uint8_t *pixel = row + x * (bpp / 8);
-            pixels[dst * w + x] = 0xff000000u | ((uint32_t)pixel[2] << 16) |
-                                  ((uint32_t)pixel[1] << 8) | pixel[0];
+        for (unsigned x = 0; x < w;) {
+            unsigned n = w - x > 256 ? 256 : w - x;
+            unsigned bytes = x + n == w ? stride - x * (bpp / 8) : n * (bpp / 8);
+            if (exact(bmp->read, bmp->context, row, bytes) < 0)
+                return -1;
+            for (unsigned i = 0; i < n; i++) {
+                const uint8_t *pixel = row + i * (bpp / 8);
+                pixels[dst * w + x++] = 0xff000000u | ((uint32_t)pixel[2] << 16) |
+                                        ((uint32_t)pixel[1] << 8) | pixel[0];
+            }
         }
     }
     return 0;

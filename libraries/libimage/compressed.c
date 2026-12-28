@@ -1,15 +1,15 @@
-#include <ciel/heap.h>
 #include <ciel/media.h>
 #include <ciel/string.h>
 #ifdef WEBP
+#include <stdlib.h>
 #include <webp.h>
-#define SIMPLEWEBP_CIEL
 #define SIMPLEWEBP_DISABLE_STDIO
 #include "../../third_party/simplewebp/simplewebp.h"
 static simplewebp *image;
 /* simplewebp requires random access to the compressed container. */
-static uint8_t input[128 * 1024];
+static uint8_t *input;
 #else
+#include <ciel/heap.h>
 #define STBI_NO_STDIO
 #include "../../third_party/stb/stb_image.h"
 
@@ -75,25 +75,40 @@ static int identify(const uint8_t *p, unsigned n)
 
 static int open_image(media_read_fn read, void *ctx, unsigned *w, unsigned *h, void **obj)
 {
-    scratch_reset();
 #ifdef WEBP
+    uint8_t header[12];
     unsigned length = 0;
-    while (length < sizeof(input)) {
-        unsigned want = sizeof(input) - length;
-        int n = read(ctx, input + length, want);
-        if (n < 0 || (unsigned)n > want)
+    while (length < sizeof(header)) {
+        int n = read(ctx, header + length, sizeof(header) - length);
+        if (n <= 0 || (unsigned)n > sizeof(header) - length)
             return -1;
-        if (!n)
+        length += n;
+    }
+    uint32_t bytes;
+    memcpy(&bytes, header + 4, sizeof(bytes));
+    if (!identify(header, length) || bytes < 4 || bytes > 8 * 1024 * 1024 - 8)
+        return -1;
+    bytes += 8;
+    input = malloc(bytes);
+    if (!input)
+        return -1;
+    memcpy(input, header, length);
+    while (length < bytes) {
+        unsigned want = bytes - length < 4096 ? bytes - length : 4096;
+        int n = read(ctx, input + length, want);
+        if (n <= 0 || (unsigned)n > want)
             break;
         length += n;
     }
-    if (length == sizeof(input))
+    if (length != bytes || simplewebp_load_from_memory(input, length, NULL, &image)) {
+        free(input);
+        input = NULL;
         return -1;
-    if (simplewebp_load_from_memory(input, length, NULL, &image))
-        return -1;
+    }
     simplewebp_get_dimensions(image, &width, &height);
     *obj = image;
 #else
+    scratch_reset();
     stream_t stream = { .read = read, .context = ctx };
     const stbi_io_callbacks callbacks = { read_chunk, skip_chunk, at_end };
     int x, y, channels;
@@ -111,7 +126,7 @@ static int open_image(media_read_fn read, void *ctx, unsigned *w, unsigned *h, v
 
 static int decode(void *obj, uint32_t *pixels, unsigned capacity)
 {
-    if (!obj || !width || !height || width > 320 || height > 192 ||
+    if (!obj || !width || !height || width > 4096 || height > 4096 ||
         capacity < width * height)
         return -1;
 #ifdef WEBP
@@ -131,8 +146,11 @@ static void close_image(void *obj)
     (void)obj;
 #ifdef WEBP
     simplewebp_unload(image);
-#endif
+    free(input);
+    input = NULL;
+#else
     scratch_reset();
+#endif
 }
 
 #ifdef WEBP

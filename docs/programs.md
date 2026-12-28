@@ -1849,7 +1849,15 @@ to 4096 x 4096 with an 8 MiB input budget. `ciel_image_thumbnail` uses
 JPEG uses a 6 KiB workspace, decoder scaling by 1, 2, 4 or 8 and a final
 tile resample. PNG uses the streaming zlib filter plus one source scanline,
 checking chunk CRCs and the Adler-32 trailer. Only publish pixels after
-success. Other formats use installed providers and their regular limits.
+success. Other formats use installed providers. Fitting a larger provider
+image requires temporary ARGB storage (up to 2 MiB for thumbnails, 8 MiB
+for fit). BMP reads in row segments, including 24-bit row padding.
+
+For editing, `ciel_image_load(fd, &pixels, &width, &height)` in `-limage`
+rewinds a borrowed descriptor and returns zero and a newly allocated
+straight-alpha ARGB buffer at native resolution, never a scaled preview.
+Release it with `free`. The maximum width and height are each 4096, subject
+to provider, process and physical memory limits.
 
 For a preview of a file, `ciel_image_preview(fd, pixels, capacity, &w, &h)`
 checks a shared cache before decoding. Use a separate readable descriptor;
@@ -1892,10 +1900,10 @@ reader returns a count, 0 at EOF or a negative error. Probing replays up
 to 64 bytes even for nonseekable readers. Once accepted, a failed decode
 is an error, not an attempt to rewind. The caller owns readers and output
 buffers. Images use one synchronous decode block, BMP reads a row at a
-time. Compressed input is bounded to 128 KiB and decoding must fit the
-engine's 768 KiB scratch arena. PNG and JPEG share one callback-driven
-stb_image build. WebP buffers a file smaller than 128 KiB because
-simplewebp needs random access. `ciel_sound_open`
+time. The fallback PNG and JPEG provider uses a callback-driven stb_image
+build with a 128 KiB input limit and a 768 KiB scratch arena. WebP allocates
+the RIFF container on demand (up to 8 MiB) because simplewebp needs random
+access, and releases it and the decoder workspace after use. `ciel_sound_open`
 retains its handle until `ciel_sound_close`; keep the stream object at
 the same address throughout. Read stereo PCM16 frames incrementally.
 Vorbis uses stb pushdata for callbacks and bounded pull reads for files,
