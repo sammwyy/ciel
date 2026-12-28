@@ -2,13 +2,15 @@
 #include <ciel/http.h>
 #include <ciel/string.h>
 #include <ciel/tls_client.h>
+#include <ciel/transport.h>
 #include <ciel/version.h>
 
 static ciel_http_options_t opt;
 static char host[128], path[256], location[384], line[1024];
 static char block[CIEL_NET_BLOCK];
 static int pos, end, status;
-static bool secure, busy, connected;
+static bool secure, busy;
+static int stream = -1;
 static ciel_tls_t *tls;
 static const char *failure;
 
@@ -64,7 +66,7 @@ static int more(void)
     if (pos == end && end > 0) {
         pos = 0;
         end = tls ? ciel_tls_read(tls, block, sizeof(block)) :
-                    ciel_tcp_read(0, block);
+                    ciel_stream_receive(stream, block, sizeof(block));
     }
     return end - pos;
 }
@@ -245,9 +247,9 @@ static void disconnect(void)
     if (tls) {
         ciel_tls_close(tls);
         tls = NULL;
-    } else if (connected)
-        ciel_tcp_close(0);
-    connected = false;
+    } else if (stream >= 0)
+        ciel_stream_disconnect(stream);
+    stream = -1;
 }
 
 static int connect_host(void)
@@ -255,8 +257,15 @@ static int connect_host(void)
     char name[sizeof(host)], endpoint[sizeof(host)];
     ciel_strlcpy(name, host, sizeof(name));
     unsigned n = 0;
-    while (name[n] && name[n] != ':')
-        n++;
+    if (name[0] == '[') {
+        const char *close = strchr(name, ']');
+        if (secure || !close || (close[1] && close[1] != ':'))
+            return problem("invalid host");
+        n = close + 1 - name;
+    } else {
+        while (name[n] && name[n] != ':')
+            n++;
+    }
     const char *port = name[n] ? host + n : secure ? ":443" : ":80";
     name[n] = 0;
     if (n + strlen(port) >= sizeof(endpoint))
@@ -273,10 +282,9 @@ static int connect_host(void)
         ciel_strlcpy(endpoint + n, port, sizeof(endpoint) - n);
     }
     if (!secure) {
-        int r = ciel_tcp_dial(0, endpoint);
-        if (r)
-            return problem(r == CIEL_ERR_BUSY ? "HTTP connection busy" : "connection failed");
-        connected = true;
+        stream = ciel_stream_dial(endpoint);
+        if (stream < 0)
+            return problem("connection failed");
         return 0;
     }
     int r = ciel_tls_open(&tls, name, endpoint, opt.ca);
@@ -287,7 +295,7 @@ static int connect_host(void)
 
 static int request(const char *agent, const ciel_http_range_t *range, bool keep, const char *tag)
 {
-    if (!tls && !connected && connect_host())
+    if (!tls && stream < 0 && connect_host())
         return -1;
     char first[11] = "", last[11] = "";
     if (range) {
@@ -312,12 +320,12 @@ static int request(const char *agent, const ciel_http_range_t *range, bool keep,
         end = ciel_tls_read(tls, block, sizeof(block));
     } else {
         for (unsigned sent = 0; sent < used;) {
-            int n = ciel_tcp_write(0, line + sent, used - sent);
+            int n = ciel_stream_transmit(stream, line + sent, used - sent);
             if (n <= 0)
                 return problem("HTTP write failed");
             sent += n;
         }
-        end = ciel_tcp_read(0, block);
+        end = ciel_stream_receive(stream, block, sizeof(block));
     }
     return 0;
 }

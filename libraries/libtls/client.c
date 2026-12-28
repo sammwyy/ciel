@@ -5,7 +5,7 @@
 #include <ciel/string.h>
 #include <ciel/tls_client.h>
 #include "anchors.h"
-#include "transport.h"
+#include <ciel/transport.h>
 
 struct ciel_tls {
     br_ssl_client_context client;
@@ -24,13 +24,13 @@ _Static_assert(sizeof(ciel_tls_t) <= CIEL_SHARED_MAX, "TLS workspace exceeds one
 static int receive(void *ctx, unsigned char *out, size_t size)
 {
     ciel_tls_t *t = ctx;
-    int n = tls_receive(t->fd, out, size);
+    int n = ciel_stream_receive(t->fd, out, size);
     return n > 0 ? n : -1; /* TCP EOF is not a TLS close_notify. */
 }
 
 static int transmit(void *ctx, const unsigned char *data, size_t size)
 {
-    return tls_transmit(((ciel_tls_t *)ctx)->fd, data, size);
+    return ciel_stream_transmit(((ciel_tls_t *)ctx)->fd, data, size);
 }
 
 static void subject(void *ctx, const void *bytes, size_t n)
@@ -132,7 +132,7 @@ static void release_client(ciel_tls_t *t)
 void ciel_tls_close(ciel_tls_t *t)
 {
     if (t) {
-        tls_disconnect(t->fd);
+        ciel_stream_disconnect(t->fd);
         release_client(t);
     }
 }
@@ -185,7 +185,7 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
         release_client(t);
         return error == BR_ERR_NO_RANDOM ? NO_ENTROPY : HANDSHAKE;
     }
-    int r = tls_dial(endpoint);
+    int r = ciel_stream_dial(endpoint);
     if (r < 0) {
         release_client(t);
         return r;

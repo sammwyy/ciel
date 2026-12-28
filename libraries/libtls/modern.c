@@ -7,7 +7,7 @@
 #include <mbedtls/ssl.h>
 #include <psa/crypto.h>
 #include "tls_roots.h"
-#include "transport.h"
+#include <ciel/transport.h>
 
 /* One process-owned TCP stream. Keep the allocator private to its owner. */
 struct ciel_tls {
@@ -89,13 +89,13 @@ static int random_bytes(void *ctx, unsigned char *dest, size_t n)
 static int receive(void *ctx, unsigned char *out, size_t size)
 {
     ciel_tls_t *t = ctx;
-    int n = tls_receive(t->fd, out, size);
+    int n = ciel_stream_receive(t->fd, out, size);
     return n > 0 ? n : MBEDTLS_ERR_SSL_CONN_EOF;
 }
 
 static int transmit(void *ctx, const unsigned char *data, size_t size)
 {
-    int n = tls_transmit(((ciel_tls_t *)ctx)->fd, data, size);
+    int n = ciel_stream_transmit(((ciel_tls_t *)ctx)->fd, data, size);
     return n > 0 ? n : MBEDTLS_ERR_SSL_CONN_EOF;
 }
 
@@ -166,7 +166,7 @@ void ciel_tls_close(ciel_tls_t *t)
     if (!t || !t->active)
         return;
     if (t->fd >= 0)
-        tls_disconnect(t->fd);
+        ciel_stream_disconnect(t->fd);
     mbedtls_ssl_free(&t->ssl);
     mbedtls_ssl_config_free(&t->config);
     mbedtls_x509_crt_free(&t->ca);
@@ -237,7 +237,7 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
         mbedtls_ssl_conf_ca_cb(&t->config, find_roots, NULL);
     if (mbedtls_ssl_setup(&t->ssl, &t->config) || mbedtls_ssl_set_hostname(&t->ssl, name))
         goto fail;
-    t->fd = tls_dial(endpoint);
+    t->fd = ciel_stream_dial(endpoint);
     if (t->fd < 0) {
         status = t->fd;
         goto fail;

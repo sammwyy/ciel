@@ -5,7 +5,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include <ciel/errors.h>
-#include "transport.h"
+#include <ciel/transport.h>
 
 static int dial(const char *host, const char *port, int family, int flags)
 {
@@ -38,7 +38,7 @@ static int dial(const char *host, const char *port, int family, int flags)
     return CIEL_ERR_UNREACHABLE;
 }
 
-int tls_dial(const char *endpoint)
+int ciel_stream_dial(const char *endpoint)
 {
     char name[128];
     if (strlcpy(name, endpoint, sizeof(name)) >= sizeof(name))
@@ -62,6 +62,6 @@ int tls_dial(const char *endpoint)
     return fd == CIEL_ERR_UNREACHABLE ? dial(name, port, AF_INET6, 0) : fd;
 }
 
-int tls_receive(int fd, void *data, unsigned size) { return recv(fd, data, size, 0); }
-int tls_transmit(int fd, const void *data, unsigned size) { return send(fd, data, size, MSG_NOSIGNAL); }
-void tls_disconnect(int fd) { close(fd); }
+int ciel_stream_receive(int fd, void *data, unsigned size) { return recv(fd, data, size, 0); }
+int ciel_stream_transmit(int fd, const void *data, unsigned size) { return send(fd, data, size, MSG_NOSIGNAL); }
+void ciel_stream_disconnect(int fd) { close(fd); }

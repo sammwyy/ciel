@@ -64,12 +64,13 @@ def run(iso, root, *, cpu, rng=False):
         address_family = socket.AF_INET6
 
     plain = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    plain6 = Server6(("::1", 0), Handler)
     secure = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     secure.socket = context.wrap_socket(secure.socket, server_side=True)
     secure6 = Server6(("::1", 0), Handler)
     secure6.socket = context.wrap_socket(secure6.socket, server_side=True)
     port = secure.server_port
-    for server in (plain, secure, secure6):
+    for server in (plain, plain6, secure, secure6):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     vm = Ciel(iso, mem=8, verbose=False)
 
@@ -116,12 +117,15 @@ def run(iso, root, *, cpu, rng=False):
         command(fetch6.replace("files.test", "wrong.test").replace("/tmp/out6", "/tmp/bad6"), 1)
         assert len(requests) == 3
         vm.run_program("sessionprobe", args="https6", status=66)
+        command(f"wget -qO /tmp/http6 http://[fd00::2]:{plain6.server_port}/data")
+        assert len(requests) == 4
+        vm.run_program("sessionprobe", args="http6", status=66)
         print(f"8 MiB {cpu} {version.name}: IPv6 HTTPS, DNS identity and payload: OK")
         print(f"8 MiB {cpu} {version.name}: trust, DNS identity, redirects and multi-record downloads: OK")
     finally:
         vm.stop()
         vm.cleanup()
-        for server in (plain, secure, secure6):
+        for server in (plain, plain6, secure, secure6):
             server.shutdown()
             server.server_close()
 

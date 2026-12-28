@@ -40,7 +40,7 @@ $(USER_LIB)/libcrypto.a: $(CRYPTO_CORE) $(SHA3_OBJ) $(MONO_LIB)
 $(SHARED)/libcrypto.so.1: $(CRYPTO_PIC) $(SHA3_OBJ) $(MONO_LIB) $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 libraries/libcrypto/exports.map $(LIBGCC)
 $(SHARED)/libcrypto.so.1 $(SHARED)/libtls.so.1: private USER_LDFLAGS += --gc-sections --exclude-libs ALL
 ifeq ($(PROFILE),minimal)
-$(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client.o $(USER_OBJ)/libraries/libtls/transport.o $(SSL_OBJ)
+$(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client.o $(SSL_OBJ)
 TLS_LINK := $(USER_LIB)/libtls.a $(USER_LIB)/libcrypto.a $(LIBGCC)
 HTTP_LINK := $(USER_LIB)/libhttp.a $(TLS_LINK)
 else
@@ -48,7 +48,6 @@ TLS_UNUSED := psa_crypto_aead aes gcm chachapoly chacha20 poly1305 sha3
 TLS_SRC := $(filter-out $(addprefix $(MBED)/library/,$(addsuffix .c,$(TLS_UNUSED))),$(wildcard $(MBED)/library/*.c))
 TLS_PIC := $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(TLS_SRC) libraries/libtls/modern.c libraries/libtls/provider.c)
 $(TLS_PIC): private USER_CFLAGS += $(MBED_FLAGS) -ffunction-sections -fdata-sections -I$(BUILD)/generated
-TLS_PIC += $(USER_OBJ)/pic/libraries/libtls/transport.o
 $(BUILD)/generated/tls_roots.h: tools/tls_roots.py libraries/libtls/cacert.pem
 	@mkdir -p $(@D)
 	python3 $^ > $@.tmp && mv $@.tmp $@
@@ -67,7 +66,9 @@ $(SHARED)/libtls.so.1: $(TLS_PIC) $(SHARED)/libcrypto.so.1 $(SHARED)/libciel.so.
 TLS_LINK := $(SHARED)/libtls.so.1 $(LIBGCC)
 HTTP_LINK := $(SHARED)/libhttp.so.1
 endif
-$(USER_OBJ)/libraries/libtls/transport.o $(USER_OBJ)/pic/libraries/libtls/transport.o: private USER_CFLAGS += -Ilibraries/libc/standard
+$(USER_OBJ)/libraries/libciel/transport.o $(USER_OBJ)/pic/libraries/libciel/transport.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/transport.o
+$(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o
 $(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
 $(USER_LIB)/libtext.a: $(USER_OBJ)/libraries/libtext/document.o $(USER_OBJ)/libraries/libtext/pool.o
 $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libui/chooser.o \
