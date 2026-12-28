@@ -326,8 +326,10 @@ in `sockaddr_in`; libc converts to Ciel's numeric endpoints.
 
 `AF_INET6` sockets have their own port space and use `sockaddr_in6`.
 `inet_pton`, `inet_ntop` and `getaddrinfo` support numeric IPv6, and explicit
-`AF_INET6` resolves `localhost` to `::1` and queries AAAA through the
-configured IPv4 resolver. A and AAAA share four cache entries, keyed by
+`AF_INET6` resolves `localhost` to `::1` and queries AAAA. When no IPv4
+resolver is configured the worker discovers one IPv6 recursive server
+via the router's RDNSS option and uses UDP/IPv6 until its lifetime expires.
+A and AAAA share four cache entries, keyed by
 server, name and type. Unspecified-family hostnames still use IPv4.
 With one Ethernet device Ciel derives a `fe80::/64` address from
 the MAC (modified EUI-64); scope 0 or 1 selects that link. The kernel uses
@@ -337,8 +339,10 @@ router solicitation. One autonomous /64 prefix and one default router
 are supported. A new SLAAC address stays tentative for a one-second
 duplicate probe. A first connect can return `ENETUNREACH` until discovery
 completes. No dual-stack mapping, fragmentation, extension headers,
-privacy addresses, DHCPv6 or public multicast API. Plain HTTP helpers
-remain IPv4. HTTPS uses sockets and tries AAAA if the IPv4 dial fails.
+privacy addresses, DHCPv6 or public multicast API. `libhttp` and `libtls`
+use sockets and try AAAA if the IPv4 dial fails. `<ciel/transport.h>`
+exposes the same `ciel_stream_dial("host:port")` helper. It returns an
+ordinary descriptor with five-second I/O timeouts or a negative Ciel error.
 Use `[fd00::2]:443` as the TLS endpoint to force a particular IPv6 route.
 The DNS name for SNI and certificate validation is independent of the route.
 
@@ -374,9 +378,14 @@ Three duplicate ACKs trigger fast retransmit; a partial ACK during
 recovery retransmits the next gap. Zero-window probes are separate from
 loss recovery. Active closes retain the tuple and final ACK for 60 seconds
 without the receive ring. This bounded TIME_WAIT cache keeps at most 32
-entries, replacing the oldest under load. There is no out-of-order
-receive queue or SACK. Native plain HTTP jobs still send
-one segment at a time. IPv4 UDP ports 68 and 49152 and
+entries, replacing the oldest under load. Up to three disjoint ranges
+of out-of-order payload share the receive ring. Socket streams negotiate
+SACK and report these ranges. On fast recovery the sender uses the nearest
+SACK edge to limit the first retransmission; this is not a full RFC 6675
+scoreboard. Data timeouts start at 400 ms and adapt to smoothed RTT and
+variation (200-3000 ms before backoff). Retransmissions cancel ambiguous
+RTT samples. Legacy `CIEL_NET_*` HTTP jobs still use IPv4 and send one
+segment at a time. UDP port 49152 on both families, IPv4 UDP port 68 and
 IPv4 TCP ports above 49152 are reserved for native
 services. For TCP, `shutdown(SHUT_WR)` queues FIN after outstanding data
 and leaves the socket readable. `SHUT_RD` discards input and `SHUT_RDWR`
@@ -404,7 +413,7 @@ copies outgoing segments before suspending the caller.
 Use `ciel_tcp_dial(channel, endpoint)`, `ciel_tcp_write(channel, data, n)`,
 `ciel_tcp_read(channel, block)` and `ciel_tcp_close(channel)` for independent
 IPv4 streams. Channels 0-3 are process-local, not file descriptors. Zero is
-also used by plain HTTP helpers. Each read needs `CIEL_NET_BLOCK`
+also used by the legacy kernel HTTP jobs. Each read needs `CIEL_NET_BLOCK`
 bytes; writes may return short counts. Close before reusing a channel.
 Eight live streams share one worker. Each allocates a 16 KiB receive ring
 with a 4 KiB fallback under memory pressure. A read may drain buffered
@@ -762,7 +771,22 @@ Add `MS_INVALIDATE` to drop shared pages across aliases after writeback.
 `fsync` also writes mapped changes. Last unmap attempts writeback but
 is **not** a durability guarantee. Under 512 KiB free, the BSP samples
 page access bits and reclaims cold shared file pages, writing at most one
-dirty page per pass. Private writes and anonymous pages are not swappable.
+dirty page per pass. A bounded clock scan also discards clean private
+file pages. A subsequent access reads the current file, not a snapshot.
+Dirty private file pages never get discarded or written to the file.
+
+`make -j16 ZRAM=1` builds a separate image in `build/zram/`. Below 384 KiB
+free, the BSP can pack cold private anonymous mapping pages with at most
+169 runs of identical 32-bit words. Four slots share a physical page
+reused from a victim. The pool is bounded by 64 frames and 1/32 of RAM;
+it allocates nothing up front. A singleton does not save memory. Guarded
+thread stacks, shared objects and poorly compressible pages stay resident.
+There is no disk swap. Restoring a page still requires a free frame.
+
+```sh
+make -j16 ZRAM=1 build/zram/ciel-test.iso
+python3 tests/qemu/compression_test.py build/zram/ciel-test.iso
+```
 
 `MAP_POPULATE` requests eager page-in instead. `PROT_NONE` reserves an
 anonymous private guard. Fixed addresses and executable mapping requests
@@ -1197,6 +1221,7 @@ python3 tests/qemu/sqlite_port_test.py path/to/sqlite-amalgamation-3500400.zip
 python3 tests/qemu/sqlite_port_test.py --journal path/to/sqlite-amalgamation-3500400.zip
 python3 tests/qemu/ncurses_port_test.py path/to/ncurses-6.5.tar.gz
 python3 tests/qemu/kilo_port_test.py path/to/kilo-323d93b29bd89a2cb446de90c4ed4fea1764176e.tar.gz
+python3 tests/qemu/duktape_port_test.py path/to/duktape-2.7.0.tar.xz
 ```
 
 SQLite 3.50.4 uses the Unix VFS, in-memory temporary storage and
@@ -1204,8 +1229,11 @@ SQLite 3.50.4 uses the Unix VFS, in-memory temporary storage and
 disabled. A read-only fixture exercises `xFetch` with `PRAGMA mmap_size=65536`.
 The WAL test uses a shared writable `-shm` index, holds a reader snapshot
 across a second process's commit, tests writer contention and truncates the
-WAL at checkpoint. Reopen checks the data and integrity. The separate
-interruption scenario uses a rollback journal, not WAL.
+WAL at checkpoint. Two more runs interrupt QEMU with the database open:
+after syncing an uncommitted WAL tail and after the first synced main-file
+write inside a checkpoint. Both must recover only committed rows, pass
+`integrity_check`, checkpoint and reopen. This tests specific durable
+boundaries, not torn sectors or every possible loss of device caches.
 The test creates a new disposable EXT2 image with
 e2fsprogs, checks writer contention and rollback, then interrupts the VM
 after flushing and syncing uncommitted database pages. After reboot SQLite
@@ -1218,7 +1246,10 @@ database `xSync` before stopping QEMU. SQLite still syncs its rollback journal.
 The ncurses 6.5 narrow build uses the host `tic` compiler, Ciel terminfo
 and an isolated test image. It exercises colors, screen updates, scrolling
 and input pushback on the console and graphical PTY. Kilo checks raw
-input, save and reopen against actual file contents. The port tests
+input, save and reopen against actual file contents. The Duktape 2.7.0
+probe uses the stock JavaScript engine's portable C date provider and
+tests closures, exceptions, JSON, dates, regular expressions and GC.
+The port tests
 use a Pentium with 8 MiB, verify the supplied archive digest and leave
 upstream code and binaries out of normal builds. These are integration
 probes, not complete upstream test suites.
@@ -1231,12 +1262,23 @@ not provide Unicode normalization, grapheme segmentation or new fonts.
 after encountering EOF.
 
 `make unicode-sdk UCD=/usr/share/unicode/ucd` builds an optional static
-`-lunicode` library from UnicodeData.txt, EastAsianWidth.txt and PropList.txt.
-Use the same UCD release for all three. `<wctype.h>` exposes category tests,
+`-lunicode` library from one complete local Unicode Character Database
+(tested with 17.0.0). `<wctype.h>` exposes category tests,
 simple one-scalar case mappings and `ciel_unicode_width`. The width helper
 counts wide/full-width printable characters as two cells and nonspacing,
 enclosing and format characters as zero; it does not measure whole grapheme
 clusters. The base libc and ISO do not link these tables or require UCD.
+
+`<ciel/unicode.h>` adds NFC/NFD normalization and default extended
+grapheme segmentation as a separate archive member. Pass arrays of
+Unicode scalar values, not UTF-8 bytes. `ciel_grapheme(src, count)`
+returns the first cluster length. `ciel_normalize(src, count, NULL, 0,
+CIEL_NFC)` measures workspace in scalars; pass a distinct output array
+of that capacity for the second call. The returned normalized length
+may be smaller. `SIZE_MAX` reports invalid input or insufficient space.
+Run `python3 tests/host/unicode_test.py /usr/share/unicode/ucd` for the
+UCD normalization and grapheme break vectors. This does not change
+the base editor's scalar navigation or add font shaping.
 
 ### Optional C++ SDK
 
@@ -1250,7 +1292,10 @@ unwinding, general `dynamic_cast`, multiple inheritance matching or
 cross-DSO throws. Use `extern "C"` around C headers without linkage guards.
 Only C++ programs link the archive. The SDK includes subsets of `<array>`,
 `<vector>`, `<string>`, `<utility>` and `<algorithm>`. Strings keep 15 bytes
-inline. `sort` uses iterative heapsort. These are source-level facilities,
+inline. `sort` uses iterative heapsort. `<map>` and `<set>` share an AVL
+tree with bidirectional iteration, lookup, insertion and erasure. `<memory>`
+includes move-only `unique_ptr` and `make_unique` for objects and arrays
+with default deletion. These are source-level facilities,
 not a libstdc++ ABI: no streams, general allocator support or over-aligned
 vectors. `lower_bound` and `sort` require random-access iterators.
 

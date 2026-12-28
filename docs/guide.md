@@ -399,8 +399,10 @@ is not a substitute. This does not append to an existing partial file.
 Requests use `curl/<version> (Ciel)`, `wget/<version> (Ciel)` or
 `httpget/<version> (Ciel)`, with Ciel's version, including on redirects.
 Separate commands can keep up to eight transfers open system-wide.
-HTTPS tries IPv4 first, then IPv6 if the connection fails; plain HTTP
-uses IPv4. HTTPS negotiates TLS 1.3 or TLS 1.2 with the bundled
+HTTP and HTTPS try IPv4 first, then IPv6 if the connection fails.
+Without an IPv4 DNS server, Ciel can use a recursive server announced
+by an IPv6 router. Plain HTTP accepts bracketed IPv6 addresses such as
+`http://[fd00::2]:8080/`. HTTPS negotiates TLS 1.3 or TLS 1.2 with the bundled
 Mozilla roots. It verifies a DNS hostname, certificate chain and validity
 dates. Use a UTC hardware clock and RDSEED, RDRAND, a FIFO or CRB TPM 2.0 or a trusted
 VirtIO entropy device (`-device virtio-rng-pci,disable-modern=on` in QEMU,

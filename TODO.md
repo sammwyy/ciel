@@ -132,8 +132,10 @@ in ring 0 and its migration requires runtime changes.
 - [x] Demand-page private file views and sparse named shared memory.
 - [x] Add coherent writable shared file pages, writeback and msync.
 - [x] Reclaim cold shared file pages under memory pressure.
+- [x] Reclaim clean private file pages and optionally compress cold anonymous pages.
 - [x] Provide an optional static i586 C++ runtime with SjLj exceptions.
 - [x] Ship header-only C++ containers, strings and algorithms in the optional SDK.
+- [x] Add AVL-backed map and set plus unique_ptr for objects and arrays.
 - [ ] Extend C++ RTTI, exception matching, allocators and streams.
 - [x] Demand-page immutable ISO executable text, including dynamic SDK programs,
       and evict cold idle libraries first when exceeding the cache budget.
@@ -683,8 +685,10 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Resolve AAAA, discover a router, probe a SLAAC address and route off-link.
 - [x] Add TCP fast retransmit, partial ACK recovery and bounded TIME_WAIT.
 - [x] Verify HTTPS over IPv6 on TLS 1.2 and 1.3.
-- [ ] Add out-of-order receive buffering, SACK, persistent settings, multiple
-      interfaces, IPv6-only DNS transport and multiple SLAAC prefixes.
+- [x] Reassemble TCP gaps, report SACK blocks and estimate RTT for data retries.
+- [x] Support HTTP over IPv6 and query router-advertised IPv6 DNS servers.
+- [ ] Add a full sender SACK scoreboard, persistent settings, multiple
+      interfaces and multiple SLAAC prefixes.
 
 ### Compositor and client protocol
 
@@ -751,8 +755,11 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Exercise an external terminal editor and cuts before and after journal commit.
 - [x] Add restartable wide-character conversions and common terminal widths.
 - [x] Generate optional Unicode category, width and simple case tables.
+- [x] Validate optional NFC/NFD and extended graphemes against the UCD.
 - [x] Test SQLite WAL isolation and checkpointing between processes.
+- [x] Interrupt SQLite WAL transactions and checkpoints on EXT2 and EXT4.
 - [x] Run upstream TinyXML-2 xmltest from a temporary C++ image.
+- [x] Exercise the stock Duktape engine in an isolated JavaScript probe.
 - [ ] Package format and install location for third-party apps.
 - [ ] Users, groups and permission checks.
 - [ ] Move DNS and DHCP transactions to a userspace service.
