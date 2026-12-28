@@ -515,15 +515,21 @@ static void build_sidebar(void)
             place(entries[i].file.name, "folder", cwd, entries[i].file.name, 0, depth + 1, false);
 }
 
-static void open_place(int i)
+static bool place_path(int i, char path[PATH_CAP])
 {
-    char path[PATH_CAP];
     unsigned length = destinations[i].prefix;
     if (length)
         ciel_strlcpy(path, cwd, length + 1);
-    else if (ciel_path_join(destinations[i].base, destinations[i].name, path, sizeof(path)))
-        return;
-    navigate(path, true);
+    else if (ciel_path_join(destinations[i].base, destinations[i].name, path, PATH_CAP))
+        return false;
+    return true;
+}
+
+static void open_place(int i)
+{
+    char path[PATH_CAP];
+    if (place_path(i, path))
+        navigate(path, true);
 }
 
 static void update_menus(void)
@@ -805,22 +811,30 @@ static void finish_prompt(void)
     }
 }
 
-static void copy_selection(bool move)
+static unsigned selection_paths(char *paths, unsigned capacity)
 {
     if (selected >= count)
-        return;
-    char paths[CIEL_CLIPBOARD_MAX];
+        return 0;
     unsigned used = 0;
     uint64_t mask = browser.marked ? browser.marked : 1ull << selected;
     for (unsigned i = 0; i < count; i++) {
         if (!(mask & (1ull << i)))
             continue;
-        if (ciel_path_join(cwd, entries[i].file.name, paths + used, sizeof(paths) - used)) {
-            set_notice("Selection too large for clipboard");
-            return;
+        if (ciel_path_join(cwd, entries[i].file.name, paths + used, capacity - used)) {
+            set_notice("Selection too large");
+            return 0;
         }
         used += strlen(paths + used) + 1;
     }
+    return used;
+}
+
+static void copy_selection(bool move)
+{
+    char paths[CIEL_CLIPBOARD_MAX];
+    unsigned used = selection_paths(paths, sizeof(paths));
+    if (!used)
+        return;
     if (ciel_clipboard_set(paths, used,
             move ? CIEL_CLIPBOARD_FILE_MOVE :
                    CIEL_CLIPBOARD_FILE_COPY) == 0)
@@ -830,7 +844,7 @@ static void copy_selection(bool move)
         set_notice("Clipboard unavailable");
 }
 
-static int paste_item(const char *source, bool move)
+static int paste_item(const char *source, const char *folder, bool move)
 {
     const char *name = source;
     for (const char *at = source; *at; at++)
@@ -839,8 +853,7 @@ static int paste_item(const char *source, bool move)
     char target[PATH_CAP];
     if (!*name || !strcmp(name, ".") || !strcmp(name, ".."))
         return CIEL_ERR_INVALID;
-    join_path(name, target);
-    if (!*target)
+    if (ciel_path_join(folder, name, target, sizeof(target)))
         return CIEL_ERR_INVALID;
     if (move)
         return ciel_rename(source, target);
@@ -877,7 +890,8 @@ static int paste_item(const char *source, bool move)
         memcpy(copy, name, stem);
         ciel_strlcpy(copy + stem, suffix, sizeof(copy) - stem);
         ciel_strlcpy(copy + strlen(copy), dot, sizeof(copy) - strlen(copy));
-        join_path(copy, target);
+        if (ciel_path_join(folder, copy, target, sizeof(target)))
+            return CIEL_ERR_NAME_TOO_LONG;
         result = ciel_copy(source, target);
     }
     return result;
@@ -897,7 +911,7 @@ static void paste(void)
     int at = 0, result = 0;
     while (at < size) {
         const char *path = paths + at;
-        result = *path == '/' && strlen(path) < PATH_CAP ? paste_item(path, move) : CIEL_ERR_INVALID;
+        result = *path == '/' && strlen(path) < PATH_CAP ? paste_item(path, cwd, move) : CIEL_ERR_INVALID;
         if (result)
             break;
         at += strlen(path) + 1;
@@ -908,6 +922,57 @@ static void paste(void)
         refresh();
     }
     set_notice(result ? ciel_strerror(result) : move ? "Moved" : "Copied");
+}
+
+static bool drop_folder(const ciel_gui_event_t *e, char folder[PATH_CAP])
+{
+    if (e->y < LIST_Y || e->y >= (int)ui.height - STATUS_H || e->x >= (int)ui.width - TRACK)
+        return false;
+    if (e->x < sidebar_width(&browser, ui.width)) {
+        int i = ciel_tree_at(sidebar_tree(&browser, ui.width, ui.height), e->x, e->y);
+        return i >= 0 && place_path(i, folder);
+    }
+    unsigned row = scroll + (e->y - LIST_Y) / ROW_H;
+    if (row < count && entries[row].file.type == CIEL_DIRENT_DIR)
+        return !ciel_path_join(cwd, entries[row].file.name, folder, PATH_CAP);
+    ciel_strlcpy(folder, cwd, PATH_CAP);
+    return true;
+}
+
+static void receive_drop(const ciel_gui_event_t *e)
+{
+    char folder[PATH_CAP];
+    if (mode != MODE_BROWSE || ui.menu.open >= 0 || ui.popup.count ||
+        (e->type == CIEL_GUI_DROP && !drop_folder(e, folder))) {
+        ciel_gui_drag_cancel(ui.handle, e->code);
+        return;
+    }
+    if (e->ch == CIEL_DROP_EXPORT) {
+        if (ciel_gui_drop_folder(ui.handle, e->code, folder))
+            set_notice("Drop cancelled");
+        return;
+    }
+    char paths[CIEL_DROP_MAX + PATH_CAP];
+    int bytes = ciel_gui_drop_read(ui.handle, e->code, paths, sizeof(paths));
+    if (bytes <= 0)
+        return;
+    int at = 0;
+    if (e->type == CIEL_GUI_DRAG_SAVE) {
+        ciel_strlcpy(folder, paths, sizeof(folder));
+        at = strlen(paths) + 1;
+    }
+    ciel_dirent_t dir;
+    if (ciel_stat(folder, &dir) != 1 || dir.type != CIEL_DIRENT_DIR) {
+        set_notice("Destination unavailable");
+        return;
+    }
+    int rc = 0;
+    while (at < bytes && !rc) {
+        rc = paste_item(paths + at, folder, false);
+        at += strlen(paths + at) + 1;
+    }
+    refresh();
+    set_notice(rc ? ciel_strerror(rc) : "Copied");
 }
 
 static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
@@ -1228,7 +1293,8 @@ static void mouse(const ciel_gui_event_t *e)
         dragging = 0;
         return;
     }
-    browser.marked = 0;
+    if (!(browser.marked & (1ull << index)))
+        browser.marked = 0;
     selected = anchor = index;
     ciel_load_info_t clock;
     unsigned now = ciel_loadinfo(&clock) == 0 ? clock.uptime_ms : 0;
@@ -1241,6 +1307,10 @@ static void mouse(const ciel_gui_event_t *e)
         last_click_ms = now;
         dragging = 1;
         drag_moved = 0;
+        char paths[CIEL_DROP_MAX];
+        unsigned size = selection_paths(paths, sizeof(paths));
+        if (size)
+            ciel_gui_drag_files(ui.handle, paths, size);
     }
 }
 
@@ -1268,6 +1338,7 @@ int main(int argc, char **argv)
     if (ciel_widget_menus(&ui, menus, sizeof(menus) / sizeof(menus[0])) < 0)
         return 1;
     ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
+    ciel_gui_drop_target(ui.handle, CIEL_DROP_FILES | CIEL_DROP_EXPORT);
     refresh();
     if (flush() < 0) {
         ciel_widget_close(&ui);
@@ -1288,6 +1359,12 @@ int main(int argc, char **argv)
             continue;
         if (event.type == CIEL_GUI_CLOSE)
             break;
+        if (event.type == CIEL_GUI_DROP || event.type == CIEL_GUI_DRAG_SAVE) {
+            receive_drop(&event);
+            if (flush() < 0)
+                break;
+            continue;
+        }
         if (event.type == CIEL_GUI_BLUR || event.type == CIEL_GUI_KEY) {
             last_click = MAX_ENTRIES;
             dragging = 0;
@@ -1373,6 +1450,10 @@ int main(int argc, char **argv)
         if (event.type == CIEL_GUI_MOUSE && dragging &&
             (event.mods >> 8 & CIEL_GUI_MOUSE_LEFT)) {
             dragging = 0;
+            if (!drag_moved && event.x >= 0 && browser.marked) {
+                browser.marked = 0;
+                ui.dirty = true;
+            }
             int sidebar = sidebar_width(&browser, ui.width);
             if (drag_moved && drag_source < count &&
                 event.x >= sidebar && event.x < (int)ui.width - TRACK &&

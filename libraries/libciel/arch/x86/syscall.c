@@ -373,6 +373,42 @@ int ciel_gui_hover(int handle, unsigned height)
     return invoke(CIEL_SYS_GUI_HOVER, handle, height, 0);
 }
 
+static int drag(int handle, unsigned op, unsigned ticket, uintptr_t data, unsigned bytes)
+{
+    ciel_drag_request_t req = {ticket, data, bytes};
+    return invoke(CIEL_SYS_GUI_DRAG, handle, op, (uintptr_t)&req);
+}
+
+int ciel_gui_drop_target(int handle, unsigned kinds)
+{
+    return drag(handle, CIEL_DRAG_TARGET, 0, 0, kinds);
+}
+
+int ciel_gui_drag_files(int handle, const char *paths, unsigned bytes)
+{
+    return drag(handle, CIEL_DRAG_FILES, 0, (uintptr_t)paths, bytes);
+}
+
+int ciel_gui_drag_export(int handle)
+{
+    return drag(handle, CIEL_DRAG_EXPORT, 0, 0, 0);
+}
+
+int ciel_gui_drop_read(int handle, unsigned ticket, char *paths, unsigned capacity)
+{
+    return drag(handle, CIEL_DRAG_READ, ticket, (uintptr_t)paths, capacity);
+}
+
+int ciel_gui_drop_folder(int handle, unsigned ticket, const char *directory)
+{
+    return drag(handle, CIEL_DRAG_FOLDER, ticket, (uintptr_t)directory, path_length(directory) + 1);
+}
+
+int ciel_gui_drag_cancel(int handle, unsigned ticket)
+{
+    return drag(handle, CIEL_DRAG_CANCEL, ticket, 0, 0);
+}
+
 int ciel_gui_timer(int handle, unsigned interval_ms)
 {
     return invoke(CIEL_SYS_GUI_TIMER, (unsigned)handle, interval_ms, 0);

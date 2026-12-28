@@ -48,6 +48,7 @@ struct window {
     const char         *icon_name;      /* titlebar/taskbar icon, or NULL */
     bool                needs_redraw;
     bool                awaiting_frame, retained;
+    uint8_t             drop_kinds;
     uint32_t           *surface;
     size_t              surface_words;
     bool                surface_valid;
@@ -105,6 +106,11 @@ size_t    wm_count(void);
 bool wm_handle_key(const key_event_t *ev);
 bool wm_handle_mouse(const mouse_event_t *ev);
 bool wm_pointer_captured(void);
+void wm_drag_icon(int x, int y, const char *path);
+bool wm_drag_mouse(const mouse_event_t *ev);
+bool wm_drag_escape(void);
+bool wm_drag_over_target(int x, int y);
+void wm_drag_cancel(void);
 void wm_flush_drag(void);
 
 /* The area windows may occupy (the screen minus the taskbar). */

@@ -32,7 +32,7 @@ bool wm_handle_key(const key_event_t *ev)
     return false;
 }
 
-static window_t *window_at(int x, int y)
+window_t *wm_window_at(int x, int y)
 {
     for (window_t *w = wm_top(); w; w = w->below)
         if (!w->minimized && !w->awaiting_frame && rect_contains(w->frame, x, y))
@@ -111,7 +111,7 @@ bool wm_handle_mouse(const mouse_event_t *ev)
         return true;
     }
 
-    window_t *win = window_at(ev->x, ev->y);
+    window_t *win = wm_window_at(ev->x, ev->y);
     rect_t client = win ? wm_client_rect(win) : rect_make(0, 0, 0, 0);
     bool in_client = win && rect_contains(client, ev->x, ev->y);
     desktop_pointer_target(in_client ? win : NULL, ev->x - client.x,
@@ -186,6 +186,7 @@ bool wm_handle_mouse(const mouse_event_t *ev)
 
 void wm_forget_window(window_t *win)
 {
+    wm_drag_forget(win);
     if (resizing == win)
         gfx_end_preview();
     if (dragging == win || resizing == win) {

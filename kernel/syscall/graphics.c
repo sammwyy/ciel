@@ -53,6 +53,23 @@ void sys_gui_event(regs_t *frame)
     frame->eax = (uint32_t)result;
 }
 
+void sys_gui_drag(regs_t *frame)
+{
+    ciel_drag_request_t r;
+    unsigned op = frame->ecx;
+    frame->eax = CIEL_ERR_INVALID;
+    if (!copy_from_user(&r, frame->edx, sizeof(r)))
+        return;
+    if (op == CIEL_DRAG_FILES || op == CIEL_DRAG_FOLDER || op == CIEL_DRAG_READ) {
+        unsigned limit = op == CIEL_DRAG_READ ? CIEL_DROP_MAX + CIEL_PATH_MAX :
+                         op == CIEL_DRAG_FILES ? CIEL_DROP_MAX : CIEL_PATH_MAX;
+        if (!r.bytes || r.bytes > limit ||
+            !process_user_buffer(r.address, r.bytes, op == CIEL_DRAG_READ))
+            return;
+    }
+    frame->eax = desktop_user_drag(process_current_pid(), frame->ebx, op, &r);
+}
+
 void sys_gui_close(regs_t *frame)
 {
     frame->eax = (uint32_t)desktop_user_window_close(process_current_pid(),

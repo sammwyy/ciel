@@ -35,7 +35,8 @@ static const char *const cursor_shape[CURSOR_H] = {
     "       ##   ",
 };
 
-static uint32_t cursor_backup[CURSOR_W * CURSOR_H];
+enum { CURSOR_SPAN = CURSOR_W + 14 };
+static uint32_t cursor_backup[CURSOR_SPAN * CURSOR_H];
 static rect_t   cursor_rect;
 static bool     cursor_drawn;
 
@@ -71,12 +72,14 @@ static uint32_t cursor_pixel(unsigned x, unsigned y)
 
 static void cursor_save_and_draw(int cx, int cy)
 {
-    if (gfx_cursor(cx, cy, cursor_pixel, CURSOR_W, CURSOR_H)) {
+    bool hardware = gfx_cursor(cx, cy, cursor_pixel, CURSOR_W, CURSOR_H);
+    bool copy = wm_drag_over_target(cx, cy);
+    if (hardware && !copy) {
         cursor_rect = (rect_t){0};
         return;
     }
     const fb_info_t *fb = gfx_info();
-    rect_t area = rect_intersect(rect_make(cx, cy, CURSOR_W, CURSOR_H),
+    rect_t area = rect_intersect(rect_make(cx, cy, copy ? CURSOR_SPAN : CURSOR_W, CURSOR_H),
                                  rect_make(0, 0, fb->width, fb->height));
     cursor_rect = area;
     if (rect_empty(area)) {
@@ -86,12 +89,19 @@ static void cursor_save_and_draw(int cx, int cy)
 
     for (int y = 0; y < area.h; y++)
         for (int x = 0; x < area.w; x++)
-            cursor_backup[y * CURSOR_W + x] =
+            cursor_backup[y * CURSOR_SPAN + x] =
                 fb->back[(size_t)(area.y + y) * fb->width + area.x + x];
 
     for (int y = 0; y < area.h; y++) {
         for (int x = 0; x < area.w; x++) {
-            uint32_t color = cursor_pixel(area.x + x - cx, area.y + y - cy);
+            int px = area.x + x - cx, py = area.y + y - cy;
+            uint32_t color = !hardware && px < CURSOR_W ? cursor_pixel(px, py) : 0;
+            /* Keep the copy badge independent of cached hardware sprites. */
+            if (copy && px >= 13 && py >= 6) {
+                bool edge = px == 13 || px == 25 || py == 6 || py == 18;
+                bool plus = (px == 19 && py >= 8 && py <= 16) || (py == 12 && px >= 15 && px <= 23);
+                color = edge || plus ? 0xff101212 : 0xffffffff;
+            }
             if (!color)
                 continue;
             fb->back[(size_t)(area.y + y) * fb->width + area.x + x] =
@@ -110,7 +120,7 @@ static void cursor_restore(void)
     for (int y = 0; y < cursor_rect.h; y++)
         for (int x = 0; x < cursor_rect.w; x++)
             fb->back[(size_t)(cursor_rect.y + y) * fb->width + cursor_rect.x +
-                     x] = cursor_backup[y * CURSOR_W + x];
+                     x] = cursor_backup[y * CURSOR_SPAN + x];
     cursor_drawn = false;
 }
 

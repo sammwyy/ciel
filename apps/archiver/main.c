@@ -13,6 +13,7 @@ static int pick_kind = PICK_NONE;
 static bool closing;
 static unsigned last_click = ARCH_MAX_ENTRIES + 1;
 static uint32_t last_click_ms;
+static int export_ticket;
 
 #define ITEM(text, id) {.label = text, .action = ACT_##id}
 static ciel_menu_item_t files[] = {
@@ -107,11 +108,11 @@ static void perform(int kind, const char *path, bool reuse)
     if (kind == PICK_OPEN) {
         rc = arch_open(&app, path, reuse);
     } else {
-        bool selected = kind == PICK_EXTRACT_SEL;
+        bool selected = kind == PICK_EXTRACT_SEL || kind == PICK_DROP;
         if (selected && app.selected >= app.row_count)
             return;
         const arch_row_t *row = selected ? &app.rows[app.selected] : NULL;
-        rc = arch_extract(&app, path, row ? row->full_path : NULL, row && row->dir, true);
+        rc = arch_extract(&app, path, row ? row->full_path : NULL, row && row->dir, kind != PICK_DROP);
     }
     if (rc == ZIP_ERR_PASSWORD || rc == ZIP_ERR_BAD_PASSWORD) {
         ciel_secret_clear(app.password, sizeof(app.password));
@@ -451,6 +452,53 @@ static void handle_key(const ciel_gui_event_t *ev)
     }
 }
 
+static void receive_drop(const ciel_gui_event_t *e)
+{
+    if (prompt.kind || picker.pid || ui.menu.open >= 0 || ui.popup.count) {
+        ciel_gui_drag_cancel(ui.handle, e->code);
+        return;
+    }
+    ui.dirty = true;
+    last_click = ARCH_MAX_ENTRIES + 1;
+    if (e->type == CIEL_GUI_DRAG_SAVE) {
+        char folder[CIEL_PATH_MAX];
+        if (export_ticket > 0 && e->code == (unsigned)export_ticket &&
+            ciel_gui_drop_read(ui.handle, e->code, folder, sizeof(folder)) > 0)
+            perform(PICK_DROP, folder, true);
+        export_ticket = 0;
+        return;
+    }
+    if (e->y < ARCH_LIST_Y || e->y >= (int)ui.height - ARCH_STATUS_H || e->x >= (int)ui.width - ARCH_TRACK) {
+        ciel_gui_drag_cancel(ui.handle, e->code);
+        return;
+    }
+    if (!app.creating && app.format != ARCH_FMT_NONE) {
+        ciel_gui_drag_cancel(ui.handle, e->code);
+        ciel_strlcpy(app.status, "Use File > New archive before adding files", sizeof(app.status));
+        app.status_error = true;
+        return;
+    }
+    char paths[CIEL_DROP_MAX];
+    int bytes = ciel_gui_drop_read(ui.handle, e->code, paths, sizeof(paths));
+    if (bytes <= 0)
+        return;
+    if (!app.creating)
+        arch_start_new(&app, ARCH_FMT_ZIP);
+    if (app.format >= ARCH_FMT_GZ && strlen(paths) + 1 != (unsigned)bytes) {
+        ciel_strlcpy(app.status, "Drop one file for this format", sizeof(app.status));
+        app.status_error = true;
+        return;
+    }
+    for (int at = 0; at < bytes; at += strlen(paths + at) + 1) {
+        ciel_dirent_t entry;
+        const char *path = paths + at;
+        bool dir = ciel_stat(path, &entry) == 1 && entry.type == CIEL_DIRENT_DIR;
+        if (dir ? arch_add_folder(&app, path) : arch_add_file(&app, path))
+            break;
+    }
+    ensure_visible();
+}
+
 static void context_menu(int x, int y, int hit)
 {
     static ciel_popup_item_t items[6];
@@ -562,7 +610,8 @@ static void handle_mouse(const ciel_gui_event_t *ev)
             if (dbl) {
                 last_click = ARCH_MAX_ENTRIES + 1;
                 activate_row(app.selected);
-            }
+            } else if (!app.creating && !app.rows[hit].parent_link)
+                export_ticket = ciel_gui_drag_export(ui.handle);
             ensure_visible();
             ui.dirty = true;
         }
@@ -576,6 +625,7 @@ int main(int argc, char **argv)
         return 1;
     ui.on_paint = paint;
     ui.on_action = handle_action;
+    ciel_gui_drop_target(ui.handle, CIEL_DROP_FILES);
 
     if (argc > 1 && *argv[1]) {
         if (argv[1][0] == '/')
@@ -594,6 +644,10 @@ int main(int argc, char **argv)
         update_menus();
         if (ciel_widget_pump(&ui, &ev) != 1 || ev.type == CIEL_GUI_CLOSE)
             break;
+        if (ev.type == CIEL_GUI_DROP || ev.type == CIEL_GUI_DRAG_SAVE) {
+            receive_drop(&ev);
+            continue;
+        }
         if (picker.pid) {
             int choice = ciel_portal_poll(&picker);
             if (ev.type == CIEL_GUI_RESIZE || choice != CIEL_DIALOG_WAIT)

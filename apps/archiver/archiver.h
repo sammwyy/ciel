@@ -73,6 +73,7 @@ enum {
     PICK_ADD_FOLDER,
     PICK_EXTRACT_ALL,
     PICK_EXTRACT_SEL,
+    PICK_DROP,
     PICK_SAVE,
 };
 

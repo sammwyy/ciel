@@ -1265,6 +1265,45 @@ the menu bar for a compact layout. For a live status strip, set
 `view.dirty_footer` to the strip height before flushing instead of repainting
 the whole view.
 
+### File drag and drop
+
+`<ciel/api.h>` exposes one operation per pointer gesture, independent of
+the clipboard. It transfers paths, not file contents or permissions.
+The window manager only accepts a drag from the window that received the
+left press. A release at least five pixels away can deliver an offer to
+another client; same-window gestures stay local.
+
+- Call `ciel_gui_drop_target(handle, kinds)` once to opt into
+  `CIEL_DROP_FILES`, `CIEL_DROP_EXPORT` or both. Zero opts out.
+- On a left press over a draggable item, `ciel_gui_drag_files(handle,
+  paths, bytes)` snapshots a list of normalized absolute paths, each
+  terminated with NUL, at most `CIEL_DROP_MAX` (2048) bytes total.
+  For a virtual item, call `ciel_gui_drag_export(handle)` instead.
+  Keep the positive ticket identifying the source selection.
+- On `CIEL_GUI_DROP`, hit-test `event.x/y` in the receiving client.
+  `event.code` is the ticket and `event.ch` is the offered kind.
+  For files, `ciel_gui_drop_read(handle, ticket, buffer, capacity)`
+  consumes the paths and returns the byte count. For an export, call
+  `ciel_gui_drop_folder(handle, ticket, directory)` to request that
+  the source materialize the selected item there.
+- On `CIEL_GUI_DRAG_SAVE`, the **source** reads the destination directory
+  with `ciel_gui_drop_read`. The desktop also uses this reply for real
+  files: the directory is followed by the original file list. Allow
+  `CIEL_PATH_MAX + CIEL_DROP_MAX` bytes for that case. Validate the
+  destination and avoid overwriting existing files.
+- Reject a gesture with `ciel_gui_drag_cancel(handle, ticket)`. Requests
+  return negative errors on failure. Only the intended recipient can
+  consume a response, once. Esc, another press, closing either window
+  or ending the session cancels the operation. Unclaimed offers and
+  replies expire after five seconds.
+
+Explorer copies between windows or the desktop and supports dropping on
+folder rows, sidebar places or the current directory. Archiver imports
+paths into a new or pending archive and exports selected files or folders
+from an open archive. It does not edit an existing archive in place.
+`python3 tests/qemu/drop_test.py build/ciel-test.iso` exercises both
+directions at 8 MiB and verifies the resulting ZIP contents in ring 3.
+
 ### Shared libraries
 
 Shared libraries are declared in [libraries/libraries.mk](../libraries/libraries.mk).

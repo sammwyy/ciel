@@ -113,6 +113,17 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
     process_gui_wake(client->pid);
 }
 
+int desktop_user_drag(uint32_t pid, int handle, unsigned op, const ciel_drag_request_t *r)
+{
+    gui_client_t *client = lookup(pid, handle);
+    return client && client->window ? wm_drag_request(client->window, op, r) : -1;
+}
+
+void wm_drag_notify(window_t *win, ciel_gui_event_t event)
+{
+    enqueue(win->priv, event);
+}
+
 int desktop_request_frame(uint32_t pid, int handle)
 {
     gui_client_t *client = lookup(pid, handle);
@@ -272,6 +283,8 @@ static bool user_key(window_t *window, const key_event_t *key)
 
 static bool user_mouse(window_t *window, const mouse_event_t *mouse, int x, int y)
 {
+    if (mouse->pressed & MOUSE_LEFT)
+        wm_drag_press(window, mouse->x, mouse->y);
     if (mouse->pressed || mouse->released || mouse->wheel ||
         (mouse->moved && (mouse->buttons & MOUSE_LEFT)))
         enqueue(window->priv, (ciel_gui_event_t){
@@ -304,6 +317,7 @@ static bool user_tick(window_t *window)
         client->focused = focused;
     }
     uint64_t now = timer_ticks();
+    wm_drag_tick(now);
     if (client->timer_interval && now >= client->next_timer) {
         client->next_timer = now + client->timer_interval;
         enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_TIMER });

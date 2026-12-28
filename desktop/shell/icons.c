@@ -242,6 +242,26 @@ void shell_open_selected(void)
         shell_open_path(path);
 }
 
+bool shell_drop_folder(int x, int y, char *path)
+{
+    int icon = shell_desktop_icon_at(x, y);
+    const char *desktop = known_path(CIEL_PATH_DESKTOP);
+    if (icon < 0)
+        return strlcpy(path, desktop, FS_PATH_MAX) < FS_PATH_MAX;
+    path_join(desktop, desktop_icons[icon].name, path, FS_PATH_MAX);
+    fs_node_t *node;
+    return !fs_walk(fs_root(), path, false, &node) && node->type == FS_DIR;
+}
+
+void shell_icon_release(int x, int y, bool moved)
+{
+    if (moved)
+        desktop_last_click = -1;
+    else if ((preferences_shell() & CIEL_SINGLE_CLICK) && desktop_selected >= 0 &&
+             shell_desktop_icon_at(x, y) == desktop_selected)
+        shell_open_selected();
+}
+
 void shell_handle_desktop_click(const mouse_event_t *ev)
 {
     if (ev->wheel)
@@ -260,14 +280,20 @@ void shell_handle_desktop_click(const mouse_event_t *ev)
     if (!(ev->pressed & MOUSE_LEFT))
         return;
     uint64_t now = timer_ticks();
-    if (icon >= 0 && ((preferences_shell() & CIEL_SINGLE_CLICK) ||
-        (icon == desktop_last_click && now - desktop_last_click_time < DOUBLE_CLICK_MS))) {
+    if (icon >= 0 && !(preferences_shell() & CIEL_SINGLE_CLICK) &&
+        icon == desktop_last_click && now - desktop_last_click_time < DOUBLE_CLICK_MS) {
         desktop_last_click = -1;
         shell_open_selected();
         return;
     }
     desktop_last_click = icon;
     desktop_last_click_time = now;
+    if (icon >= 0) {
+        char path[FS_PATH_MAX];
+        path_join(known_path(CIEL_PATH_DESKTOP), desktop_icons[icon].name, path, sizeof(path));
+        if (*path)
+            wm_drag_icon(ev->x, ev->y, path);
+    }
 }
 
 bool shell_desktop_icon_key(const key_event_t *ev)

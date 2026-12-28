@@ -127,6 +127,16 @@ int ciel_gui_blit(int handle, const uint32_t *pixels,
 int ciel_gui_timer(int handle, unsigned interval_ms);
 /* Track motion in the first `height` client rows; zero disables tracking. */
 int ciel_gui_hover(int handle, unsigned height);
+/* Opt in to CIEL_DROP_FILES and/or CIEL_DROP_EXPORT. A drag starts on a
+ * left press in the source window. Begin returns a positive ticket. */
+int ciel_gui_drop_target(int handle, unsigned kinds);
+int ciel_gui_drag_files(int handle, const char *paths, unsigned bytes);
+int ciel_gui_drag_export(int handle);
+/* Consume a file list, or a DRAG_SAVE destination followed by the original
+ * file list (if any). Returns bytes copied. Exports reply with a directory. */
+int ciel_gui_drop_read(int handle, unsigned ticket, char *paths, unsigned capacity);
+int ciel_gui_drop_folder(int handle, unsigned ticket, const char *directory);
+int ciel_gui_drag_cancel(int handle, unsigned ticket);
 int ciel_gui_surface_size(int handle, ciel_gui_size_t *size);
 /* Outer dimensions as in ciel_gui_open. The existing handle stays live. */
 int ciel_gui_resize(int handle, unsigned width, unsigned height);

@@ -62,8 +62,36 @@ static int gen_read(void *ctx, void *dst, unsigned bytes)
     return (int)bytes;
 }
 
+static int check_drop(void)
+{
+    char path[CIEL_PATH_MAX], tiny[4];
+    ciel_dirent_t file;
+    for (int i = 0; i < 2; i++) {
+        int base = i ? CIEL_PATH_DESKTOP : CIEL_PATH_DOCUMENTS;
+        if (ciel_path(base, "data", path, sizeof(path)) || ciel_stat(path, &file) != 1 ||
+            file.size != SIZE || ciel_path(base, "dir/tiny", path, sizeof(path)))
+            return 41 + i;
+        int fd = open(path, O_RDONLY);
+        if (fd < 0 || read(fd, tiny, sizeof(tiny)) != 3 || memcmp(tiny, "abc", 3) || close(fd))
+            return 43 + i;
+    }
+    if (ciel_path(CIEL_PATH_DESKTOP, "dir - Copy", path, sizeof(path)) ||
+        ciel_stat(path, &file) != CIEL_ERR_NOT_FOUND ||
+        ciel_path(CIEL_PATH_DOCUMENTS, "dir/data", path, sizeof(path)) ||
+        ciel_stat(path, &file) != 1 || file.size != SIZE ||
+        ciel_path(CIEL_PATH_DOCUMENTS, "archive.zip", path, sizeof(path)))
+        return 45;
+    int fd = open(path, O_RDONLY);
+    result_t result = {0};
+    archive_sink_t sink = {&result, entry, data};
+    return fd < 0 || zip_read(fd, 3, SIZE + 3, sink, NULL) || close(fd) ||
+           result.entries != 3 || result.bytes != SIZE + 3 ? 46 : 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "drop"))
+        return check_drop();
     if (deflate_crc32(0, "123456789", 9) != 0xcbf43926u)
         return 1;
     for (int i = 0; i < 2; i++) {

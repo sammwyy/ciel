@@ -56,6 +56,20 @@ typedef struct {
 #define CIEL_GUI_FRAME 12u /* one-shot animation tick, code = desktop clock in ms */
 #define CIEL_GUI_CLOSE_REQUEST 13u /* opt-in; window remains live until gui_close */
 #define CIEL_GUI_THEME_CHANGED 14u /* reload the system palette */
+#define CIEL_GUI_DROP 15u      /* code=ticket, ch=kind, x/y=client drop point */
+#define CIEL_GUI_DRAG_SAVE 16u /* code=ticket, ch=kind; source writes to accepted folder */
+
+#define CIEL_DROP_FILES 1u
+#define CIEL_DROP_EXPORT 2u
+#define CIEL_DROP_MAX 2048u /* NUL-separated absolute paths, including the final NUL */
+
+enum {
+    CIEL_DRAG_TARGET, CIEL_DRAG_FILES, CIEL_DRAG_EXPORT, CIEL_DRAG_READ,
+    CIEL_DRAG_FOLDER, CIEL_DRAG_CANCEL
+};
+typedef struct {
+    uint32_t ticket, address, bytes;
+} ciel_drag_request_t;
 
 #define CIEL_KEY_BACKSPACE 8u
 #define CIEL_KEY_TAB 9u

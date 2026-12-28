@@ -21,5 +21,7 @@ void shell_draw_wallpaper_art(rect_t space);
 void shell_damage_overlays(rect_t area);
 void shell_draw_overlays(bool full);
 bool shell_workspace_clear(void);
+bool shell_drop_folder(int x, int y, char *path);
+void shell_icon_release(int x, int y, bool moved);
 
 #endif

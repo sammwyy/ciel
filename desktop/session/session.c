@@ -54,6 +54,7 @@ bool desktop_step(void *context)
     bool moved;
     bool dirty = shell_poll_desktop(&moved);
     if (shell_logout_requested()) {
+        wm_drag_cancel();
         icon_cache_clear();
         return true;
     }

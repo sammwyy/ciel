@@ -4,6 +4,9 @@
 bool shell_handle_global_key(const key_event_t *ev)
 {
     shell_tooltip_hide();
+    if (ev->code == KEY_ESCAPE && wm_drag_escape())
+        return true;
+    wm_drag_cancel();
 
     if (shell_disk_key(ev) || shell_power_key(ev) || shell_popup_key(ev) ||
         shell_menu_key(ev) || shell_handle_shortcut(ev))
@@ -37,7 +40,11 @@ bool shell_handle_global_key(const key_event_t *ev)
 
 void shell_handle_mouse_event(const mouse_event_t *ev)
 {
-    if (shell_disk_mouse(ev))
+    if (shell_disk_mouse(ev)) {
+        wm_drag_cancel();
+        return;
+    }
+    if (wm_drag_mouse(ev))
         return;
     if (wm_pointer_captured()) {
         wm_handle_mouse(ev);
