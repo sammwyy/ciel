@@ -30,7 +30,7 @@ unsigned net_socket_bytes(file_t *file, unsigned op, unsigned size)
 {
     endpoint_t *ep = ((socket_file_t *)file)->endpoint;
     unsigned limit = ep->datagram ? DATAGRAM_MAX :
-                     op == CIEL_SOCKET_SEND ? 1024u : STREAM_WINDOW;
+                     op == CIEL_SOCKET_SEND ? STREAM_SEND_MAX : STREAM_WINDOW;
     return MIN(limit, size);
 }
 
@@ -288,6 +288,10 @@ static int transmit(endpoint_t *ep, ciel_socket_io_t *io)
     if (ep->tx)
         return CIEL_AGAIN;
     ep->tx = packet(dst, io->buffer, n);
+    if (!ep->tx && !ep->datagram && n > 1024) {
+        n = 1024;
+        ep->tx = packet(dst, io->buffer, n);
+    }
     if (!ep->tx)
         return CIEL_ERR_NO_MEMORY;
     net_worker_wake();

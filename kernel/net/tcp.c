@@ -24,6 +24,7 @@ typedef struct stream {
     unsigned attempts;
     bool passive, fin_sent;
     uint16_t peer_window, flight, sent, closing_probes;
+    uint16_t mss, cwnd, threshold;
 } stream_t;
 
 static stream_t streams[8];
@@ -145,6 +146,8 @@ static stream_t *socket_stream(endpoint_t *ep)
     }
     ep->stream = s;
     s->endpoint = ep;
+    s->mss = ep->local.ipv6 ? 1024 : 536;
+    s->threshold = STREAM_SEND_MAX;
     s->ip = ep->peer.address;
     s->remote = ep->peer.port;
     s->local = ep->local.port;
@@ -162,6 +165,25 @@ static bool stream_matches(stream_t *s, ciel_endpoint_t from, ciel_endpoint_t to
         return ep && ep->local.ipv6 && ip6_equal(ep->local.address6, to.address6) &&
                ip6_equal(ep->peer.address6, from.address6);
     return s->ip == from.address && (!ep || (!ep->local.ipv6 && ep->local.address == to.address));
+}
+
+static void peer_mss(stream_t *s, const uint8_t *data, unsigned header)
+{
+    for (unsigned at = TCP_HDR; at < header && data[at];) {
+        unsigned kind = data[at++];
+        if (kind == 1)
+            continue;
+        if (at == header || data[at] < 2 || data[at] > header - at + 1)
+            break;
+        if (kind == 2 && data[at] == 4) {
+            unsigned size = data[at + 1] * 256u + data[at + 2];
+            if (size)
+                s->mss = MIN(size, 1024u);
+            break;
+        }
+        at += data[at] - 1;
+    }
+    s->cwnd = 2 * s->mss;
 }
 
 static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t *data, size_t length)
@@ -186,6 +208,7 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
         endpoint_t *ep = net_socket_incoming(from, to);
         if (ep && (s = socket_stream(ep))) {
             s->passive = true;
+            peer_mss(s, data, header);
             s->ack = sequence + 1;
         } else if (to.ipv6 ? ip6_equal(from.address6, to.address6) : from.address == to.address) {
             for (unsigned i = 0; i < ARRAY_SIZE(streams); i++) {
@@ -217,16 +240,30 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
             net_socket_notify(s->endpoint);
         }
         if (!s->passive) {
+            if (s->endpoint)
+                peer_mss(s, data, header);
             s->ack = sequence + 1;
             s->pending = s->endpoint != NULL;
             return;
         }
     }
-    if ((flags & TCP_FLAG_ACK) && net_be32(tcp->ack) == s->seq) {
-        s->confirmed = s->seq;
+    uint32_t ack = net_be32(tcp->ack);
+    if ((flags & TCP_FLAG_ACK) && (ack == s->seq ||
+        (s->endpoint && s->flight && ack - s->confirmed <= s->flight))) {
+        unsigned advance = ack - s->confirmed;
+        if (s->flight && advance) {
+            s->flight -= advance;
+            s->sent += advance;
+            s->attempts = 0;
+            s->deadline = s->flight ? timer_ticks() + 400 : 0;
+            unsigned growth = s->cwnd < s->threshold ? MIN(advance, s->mss) :
+                              MAX(1u, (unsigned)s->mss * MIN(advance, s->mss) / s->cwnd);
+            s->cwnd = MIN(STREAM_SEND_MAX, s->cwnd + growth);
+        }
+        s->confirmed = ack;
         if (s->endpoint && sequence == s->ack) {
             s->peer_window = net_be16(tcp->window);
-            if (s->peer_window && !s->attempts)
+            if (s->peer_window && !s->attempts && !s->flight)
                 s->deadline = 0;
         }
     }
@@ -311,7 +348,51 @@ int net_tcp_receive(endpoint_t *ep, void *buffer, unsigned size, bool peek)
     return n;
 }
 
-/* Advance at most one outstanding segment per socket per worker turn. */
+/* The queued write is its own retransmission buffer. sent is the cumulative
+ * ACK offset; flight is the unacknowledged suffix of the transmitted bytes. */
+static void send_window(stream_t *s, endpoint_t *ep, uint64_t now)
+{
+    if (s->flight && now >= s->deadline) {
+        if (s->attempts == 4) {
+            ep->error = CIEL_ERR_TIMEOUT;
+            return;
+        }
+        s->threshold = MAX(2 * s->mss, s->flight / 2);
+        s->cwnd = s->mss;
+        s->deadline = now + (800u << s->attempts++);
+        s->pending = false;
+        if (!net_send_tcp(s, s->confirmed, TCP_FLAG_ACK, ep->tx->data + s->sent,
+                          MIN(s->mss, s->flight)))
+            ep->error = CIEL_ERR_UNREACHABLE;
+        return;
+    }
+    if (!s->flight && !s->peer_window && now >= s->deadline) {
+        s->deadline = now + 1000;
+        s->pending = false;
+        if (ep->released && s->closing_probes++ >= 4)
+            ep->error = CIEL_ERR_TIMEOUT;
+        else if (!net_send_tcp(s, s->seq - 1, TCP_FLAG_ACK, ep->tx->data + s->sent, 1))
+            ep->error = CIEL_ERR_UNREACHABLE;
+        return;
+    }
+    for (unsigned budget = 4; budget; budget--) {
+        unsigned limit = MIN(s->peer_window, s->cwnd);
+        unsigned offset = s->sent + s->flight;
+        if (offset >= ep->tx->size || s->flight >= limit)
+            break;
+        unsigned n = MIN(ep->tx->size - offset, MIN(s->mss, limit - s->flight));
+        if (!s->flight)
+            s->deadline = now + 400;
+        s->pending = false;
+        s->seq += n;
+        s->flight += n;
+        if (!net_send_tcp(s, s->seq - n, TCP_FLAG_ACK, ep->tx->data + offset, n)) {
+            ep->error = CIEL_ERR_UNREACHABLE;
+            break;
+        }
+    }
+}
+
 void net_tcp_step(endpoint_t *ep)
 {
     stream_t *s = ep->stream ? ep->stream : socket_stream(ep);
@@ -325,50 +406,38 @@ void net_tcp_step(endpoint_t *ep)
             s->used = 0;
             s->pending = true;
         }
-        if (s->connected && (ep->tx || s->fin_sent) && s->attempts && s->confirmed == s->seq) {
-            s->sent += s->flight;
-            s->flight = 0;
+        if (ep->tx && s->sent == ep->tx->size) {
+            kfree(ep->tx);
+            ep->tx = NULL;
+            s->sent = s->closing_probes = 0;
+            net_socket_notify(ep);
+        }
+        if (s->fin_sent && !ep->fin_acked && s->confirmed == s->seq) {
             s->attempts = 0;
             s->deadline = 0;
-            if (s->fin_sent || s->sent == ep->tx->size) {
-                packet_t *sent = ep->tx;
-                ep->tx = NULL;
-                s->sent = 0;
-                ep->fin_acked = s->fin_sent;
-                kfree(sent);
-                net_socket_notify(ep);
-            }
+            ep->fin_acked = true;
+            net_socket_notify(ep);
         }
+        if (s->connected && ep->tx)
+            send_window(s, ep, now);
         /* FIN occupies one sequence number, after the last data ACK. Keep
          * the receive side live for peers which reply only after EOF. */
         bool fin = ep->stop_write && !ep->tx && !ep->fin_acked;
-        if ((!s->connected || ep->tx || fin) && now >= s->deadline) {
-            if (ep->tx && !s->attempts && !s->peer_window) {
-                /* A closed receive window isn't packet loss. Probe just
-                 * before SND.NXT to recover a lost window update. */
-                s->deadline = now + 1000;
-                s->pending = false;
-                if (ep->released && s->closing_probes++ >= 4)
-                    ep->error = CIEL_ERR_TIMEOUT;
-                else if (!net_send_tcp(s, s->seq - 1, TCP_FLAG_ACK, ep->tx->data + s->sent, 1))
-                    ep->error = CIEL_ERR_UNREACHABLE;
-            } else if (s->attempts == 4) {
+        if ((!s->connected || fin) && now >= s->deadline) {
+            if (s->attempts == 4) {
                 ep->error = CIEL_ERR_TIMEOUT;
             } else {
                 unsigned flags = s->connected ? TCP_FLAG_ACK :
                     TCP_FLAG_SYN | (s->passive ? TCP_FLAG_ACK : 0);
-                if (ep->tx && !s->attempts)
-                    s->flight = MIN(ep->tx->size - s->sent, s->peer_window);
-                unsigned n = s->flight;
                 if (fin) {
                     flags |= TCP_FLAG_FIN;
                     s->fin_sent = true;
                 }
-                if (!s->attempts)
-                    s->seq += n + fin;
+                if (fin && !s->attempts)
+                    s->seq++;
                 s->deadline = now + (400u << s->attempts++);
                 s->pending = false;
-                if (!net_send_tcp(s, s->seq - (n ? n : 1), flags, n ? ep->tx->data + s->sent : NULL, n))
+                if (!net_send_tcp(s, s->seq - 1, flags, NULL, 0))
                     ep->error = CIEL_ERR_UNREACHABLE;
             }
         } else if (s->connected && s->pending) {

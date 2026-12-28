@@ -6,6 +6,7 @@
 #define LOOPBACK 0x7f000001u
 #define DATAGRAM_MAX (NET_MTU - IP_HDR - UDP_HDR)
 #define STREAM_WINDOW (8u * CIEL_NET_BLOCK)
+#define STREAM_SEND_MAX 4096u
 
 typedef struct packet {
     struct packet *next;
