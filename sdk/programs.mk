@@ -17,7 +17,8 @@ USER_CFLAGS := -m32 -march=i586 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -Ilibraries/libimage/include -Ilibraries/libpng/include -Ilibraries/libjpeg/include \
                -Ilibraries/libaudio/include -Ilibraries/media/include \
                -Ilibraries/libtls/include -Ilibraries/libcrypto/include -Ilibraries/libhttp/include \
-               -Ilibraries/libdeflate/include -Ilibraries/archive/include -Ilibraries/libini/include
+               -Ilibraries/libdeflate/include -Ilibraries/archive/include \
+               -Ilibraries/libini/include -Ilibraries/libjson/include
 USER_LDFLAGS := -m elf_i386 -nostdlib -z noexecstack --build-id=none
 ifeq ($(PROFILE),debug)
 USER_CFLAGS += -g -Og
@@ -155,7 +156,7 @@ $(BUILD)/sysroot/usr/lib/libcielcxx.a: libraries/libcxx/runtime.cpp sdk/i686-cie
 SDK_ROOT := $(BUILD)/sysroot
 SDK_HEADERS := sdk/include/uapi libraries/libc/standard \
     $(addsuffix /include,$(addprefix libraries/,libc libciel libgfx libfont libui libtext libimage libpng libjpeg libaudio \
-        libcrypto libtls libhttp media libdeflate archive libini)) third_party/bearssl/inc
+        libcrypto libtls libhttp media libdeflate archive libini libjson)) third_party/bearssl/inc
 SDK_INPUTS := $(CRT) $(STATIC_SCRIPT) $(USER_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \
      $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(PACK_LIBS) $(DATA_LIBS) \
      $(USER_LIB)/libbmp.a $(USER_LIB)/libpng.a $(USER_LIB)/libjpeg.a \
