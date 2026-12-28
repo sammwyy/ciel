@@ -83,9 +83,12 @@ For example, `settings network` opens just the Network window.
 **Settings > Appearance > Theme** changes your desktop colors. Click a
 swatch or use the arrows to preview Sky, Pine, Sand or Lavanda.
 Apply updates the taskbar, Start menu, window frames, graphical Terminal,
-dialogs and open system-themed applications. The wallpaper, icon artwork
-and text-mode console are independent. Previewing a color and pressing
-Esc leaves your saved choice unchanged.
+dialogs and open system-themed applications. Previewing a color and
+pressing Esc leaves your saved choice unchanged.
+
+**Background > Follow theme** is the default. The desktop draws the
+Ciel waves in the active theme's colors. Choose Solid color, Gradient
+or Picture to keep the background independent of theme changes.
 
 **Background > Browse** opens the file picker in Pictures. Choose a
 baseline JPEG or noninterlaced 8-bit RGB/RGBA PNG up to 4096 x 4096

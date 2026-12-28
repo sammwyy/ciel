@@ -573,7 +573,6 @@ static void preview_palette(ciel_canvas_t *c, int width, int height)
         ciel_canvas_frame(c, x, top, 225, 107, t->accent);
         ciel_canvas_icon(c, "folder", x + 6, top + 4, 16);
         ciel_canvas_text(c, x + 29, top + 4, 170, "Files", t->accent_text);
-        ciel_canvas_text(c, x + 166, top + 4, 56, "_  +  x", t->accent_text);
         ciel_canvas_fill(c, x + 8, top + 31, 209, 68, t->surface);
         ciel_canvas_frame(c, x + 8, top + 31, 209, 68, t->border);
         ciel_canvas_gradient(c, x + 10, top + 55, 205, 21, t->accent_light, t->selection);

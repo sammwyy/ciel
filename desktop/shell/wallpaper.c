@@ -5,8 +5,6 @@
 #include <ciel/sched/parallel.h>
 
 static desktop_wallpaper_mode_t wallpaper_mode = DESKTOP_WALLPAPER_DEFAULT;
-static color_t wallpaper_top = COLOR_DESKTOP_TOP;
-static color_t wallpaper_bottom = COLOR_DESKTOP_BOTTOM;
 static ciel_wallpaper_t *picture;
 
 /* Wallpaper */
@@ -140,20 +138,27 @@ static void draw_wallpaper_logo(rect_t space)
 
 typedef struct {
     const fb_info_t *fb;
+    const desktop_palette_t *palette;
     rect_t space, area;
     int stripe;
 } wallpaper_job_t;
+
+static int shade(int top, int bottom, int v)
+{
+    return top + (bottom - top) * v / 256;
+}
 
 static void draw_stripe(const void *context, unsigned index)
 {
     const wallpaper_job_t *job = context;
     const fb_info_t *fb = job->fb;
+    const desktop_palette_t *p = job->palette;
     rect_t area = job->area, space = job->space;
     int offset = index * job->stripe;
     area.x += offset;
     area.w = MIN(job->stripe, area.w - offset);
 
-    /* Early-2000s sapphire-to-sky gradient with sub-pixel anti-aliased silk
+    /* Four-corner gradient with sub-pixel anti-aliased silk
      * ribbon waves and translucent satin veils, computed directly over the
      * clipped damage rect in integer arithmetic (zero heap allocation). */
     int w = space.w, h = space.h;
@@ -186,16 +191,15 @@ static void draw_stripe(const void *context, unsigned index)
             uint32_t *row = fb->back + (size_t)y * fb->width + x0;
             int y16 = y << 4;
             int ty = (y * 256) / h;
-            /* Deep sapphire upper desktop brightening smoothly into cerulean
-             * sky across the lower half. */
+            /* Ease into the lighter horizon across the lower half. */
             int ty2 = (ty * ty) >> 8;
             int v = (ty * 3 + ty2 * 5) >> 3;
-            int lr = 12 + (82 * v) / 256;
-            int lg = 38 + (108 * v) / 256;
-            int lb = 100 + (120 * v) / 256;
-            int rr = 34 + (78 * v) / 256;
-            int rg = 76 + (86 * v) / 256;
-            int rb = 156 + (74 * v) / 256;
+            int lr = shade(RGB_R(p->sky_left), RGB_R(p->horizon_left), v);
+            int lg = shade(RGB_G(p->sky_left), RGB_G(p->horizon_left), v);
+            int lb = shade(RGB_B(p->sky_left), RGB_B(p->horizon_left), v);
+            int rr = shade(RGB_R(p->sky_right), RGB_R(p->horizon_right), v);
+            int rg = shade(RGB_G(p->sky_right), RGB_G(p->horizon_right), v);
+            int rb = shade(RGB_B(p->sky_right), RGB_B(p->horizon_right), v);
 
             for (int i = 0; i < cw; i++) {
                 int tx = horizontal[i];
@@ -269,7 +273,7 @@ void shell_draw_wallpaper_art(rect_t space)
         return;
     unsigned helpers = MIN(3, area.w * area.h / 65536);
     int stripe = helpers ? 64 : area.w;
-    wallpaper_job_t job = {gfx_info(), space, area, stripe};
+    wallpaper_job_t job = {gfx_info(), desktop_colors, space, area, stripe};
     parallel_for((area.w + stripe - 1) / stripe, helpers, draw_stripe, &job);
     gfx_mark_dirty(area.x, area.y, area.w, area.h);
     draw_wallpaper_logo(space);
@@ -285,10 +289,10 @@ void shell_draw_wallpaper(void)
     if (picture)
         gfx_cover_image(space, picture->pixels, picture->width, picture->height);
     else if (wallpaper_mode == DESKTOP_WALLPAPER_SOLID)
-        gfx_fill_rect(0, 0, space.w, space.h, wallpaper_top);
+        gfx_fill_rect(0, 0, space.w, space.h, CIEL_WALLPAPER_SOLID_COLOR);
     else if (wallpaper_mode == DESKTOP_WALLPAPER_GRADIENT)
-        gfx_gradient_v(0, 0, space.w, space.h, wallpaper_top,
-                       wallpaper_bottom);
+        gfx_gradient_v(0, 0, space.w, space.h, CIEL_WALLPAPER_GRADIENT_TOP,
+                       CIEL_WALLPAPER_GRADIENT_BOTTOM);
     else
         shell_draw_wallpaper_art(space);
     shell_draw_desktop_icons();
@@ -298,13 +302,14 @@ static void install(desktop_wallpaper_mode_t mode, ciel_wallpaper_t *next)
 {
     kfree(picture);
     picture = next;
-    color_t top = mode == DESKTOP_WALLPAPER_SOLID ? 0x243552 :
-                  mode == DESKTOP_WALLPAPER_GRADIENT ? 0x482f70 : COLOR_DESKTOP_TOP;
-    color_t bottom = mode == DESKTOP_WALLPAPER_SOLID ? top :
-                     mode == DESKTOP_WALLPAPER_GRADIENT ? 0x161b30 : COLOR_DESKTOP_BOTTOM;
+    color_t top = desktop_colors->sky_left, bottom = desktop_colors->horizon_right;
+    if (mode == DESKTOP_WALLPAPER_SOLID)
+        top = bottom = CIEL_WALLPAPER_SOLID_COLOR;
+    else if (mode == DESKTOP_WALLPAPER_GRADIENT) {
+        top = CIEL_WALLPAPER_GRADIENT_TOP;
+        bottom = CIEL_WALLPAPER_GRADIENT_BOTTOM;
+    }
     wallpaper_mode = mode;
-    wallpaper_top = top;
-    wallpaper_bottom = bottom;
     bus_publish(&(bus_event_t){ BUS_WALLPAPER_CHANGED, mode, top, bottom });
     wm_invalidate_all();
 }

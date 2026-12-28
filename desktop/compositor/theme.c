@@ -16,6 +16,8 @@ const desktop_palette_t desktop_palettes[CIEL_THEME_COUNT] = {
         .bevel = 0xbad2f4, .inactive = 0xb4c3d8, .recess = 0xa6b7cf,
         .bar_top = 0xbccfea, .bar_middle = 0xb3c7e6, .bar_bottom = 0x9cb4d8,
         .button = 0x98bae8, .prompt = 0x85e6aa, .cursor = 0x83deff, .tooltip = 0xfff8d8,
+        .sky_left = 0x0c2664, .sky_right = 0x224c9c,
+        .horizon_left = 0x5e92dc, .horizon_right = 0x70a2e6,
     },
     [CIEL_THEME_PINE] = {
         .ui = {
@@ -32,6 +34,8 @@ const desktop_palette_t desktop_palettes[CIEL_THEME_COUNT] = {
         .bevel = 0xb2e3cd, .inactive = 0xa7c9bb, .recess = 0x93b9ac,
         .bar_top = 0xb3d8c6, .bar_middle = 0xa5cebc, .bar_bottom = 0x80b39f,
         .button = 0x73bca4, .prompt = 0xb2eb8a, .cursor = 0x71edd2, .tooltip = 0xe3f9db,
+        .sky_left = 0x063d39, .sky_right = 0x126452,
+        .horizon_left = 0x459b88, .horizon_right = 0x78bba0,
     },
     [CIEL_THEME_SAND] = {
         .ui = {
@@ -48,6 +52,8 @@ const desktop_palette_t desktop_palettes[CIEL_THEME_COUNT] = {
         .bevel = 0xf8d7a8, .inactive = 0xd9c2a4, .recess = 0xc8ac8d,
         .bar_top = 0xe9cfae, .bar_middle = 0xdec09b, .bar_bottom = 0xc6a07d,
         .button = 0xe3a86b, .prompt = 0xc3e692, .cursor = 0xffca79, .tooltip = 0xffebbd,
+        .sky_left = 0x5c2c1c, .sky_right = 0x944b24,
+        .horizon_left = 0xcb8950, .horizon_right = 0xe4ac6b,
     },
     [CIEL_THEME_LAVANDA] = {
         .ui = {
@@ -64,6 +70,8 @@ const desktop_palette_t desktop_palettes[CIEL_THEME_COUNT] = {
         .bevel = 0xdcc9ff, .inactive = 0xc7b9dd, .recess = 0xb5a2d2,
         .bar_top = 0xdfd0f9, .bar_middle = 0xd1bdf1, .bar_bottom = 0xb4a0db,
         .button = 0xbfa4ea, .prompt = 0xf2b7e8, .cursor = 0xcdbaff, .tooltip = 0xfbf1ff,
+        .sky_left = 0x331e61, .sky_right = 0x654099,
+        .horizon_left = 0x9472ca, .horizon_right = 0xb193dc,
     },
 };
 

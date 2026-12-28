@@ -13,13 +13,12 @@ typedef struct {
     color_t bevel, inactive, recess;
     color_t bar_top, bar_middle, bar_bottom, button;
     color_t prompt, cursor, tooltip;
+    color_t sky_left, sky_right, horizon_left, horizon_right;
 } desktop_palette_t;
 
 extern const desktop_palette_t desktop_palettes[CIEL_THEME_COUNT];
 extern const desktop_palette_t *desktop_colors;
 
-#define COLOR_DESKTOP_TOP     RGB(0x14, 0x35, 0x7c)
-#define COLOR_DESKTOP_BOTTOM  RGB(0x5b, 0x91, 0xd9)
 #define COLOR_ACCENT          (desktop_colors->ui.accent_light)
 #define COLOR_ACCENT_DARK     (desktop_colors->ui.accent)
 #define COLOR_ACCENT_TEXT     (desktop_colors->ui.accent_text)
