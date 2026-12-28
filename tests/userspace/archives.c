@@ -31,6 +31,36 @@ static int data(void *ctx, const void *block, unsigned n)
     return 0;
 }
 
+typedef struct { unsigned idx, pos; } gen_t;
+
+static int gen_next(void *ctx, char *path, unsigned cap, uint32_t *size, int *dir)
+{
+    gen_t *g = ctx;
+    (void)cap;
+    g->pos = 0;
+    switch (g->idx++) {
+    case 0: strcpy(path, "dir"); *size = 0; *dir = 1; return 1;
+    case 1: strcpy(path, "dir/tiny"); *size = 3; *dir = 0; return 1;
+    case 2: strcpy(path, "data"); *size = SIZE; *dir = 0; return 1;
+    default: return 0;
+    }
+}
+
+static int gen_read(void *ctx, void *dst, unsigned bytes)
+{
+    gen_t *g = ctx;
+    unsigned total = g->idx == 2 ? 3 : SIZE;
+    unsigned left = total - g->pos;
+    if (bytes > left)
+        bytes = left;
+    unsigned char *p = dst;
+    for (unsigned i = 0; i < bytes; i++) {
+        unsigned off = g->pos++;
+        p[i] = (unsigned char)(g->idx == 2 ? 'a' + off : off % 256);
+    }
+    return (int)bytes;
+}
+
 int main(void)
 {
     if (ciel_crc32(0, "123456789", 9) != 0xcbf43926u)
@@ -46,6 +76,24 @@ int main(void)
         result = (result_t){0};
         if (!visit(fd, 3, SIZE + 2, sink) || result.bytes > 3 || close(fd))
             return 4 + i;
+    }
+    static const char *const paths[] = {
+        "/tmp/rw_store.zip", "/tmp/rw_deflate.zip", "/tmp/rw_plain.tar", "/tmp/rw_gzip.tgz"
+    };
+    for (int i = 0; i < 4; i++) {
+        int is_tar = i >= 2;
+        int opt = i & 1;
+        int fd = open(paths[i], O_RDWR | O_CREAT | O_TRUNC, 0600);
+        gen_t g = {0};
+        ciel_archive_source_t src = {&g, gen_next, gen_read};
+        int rc = (is_tar ? ciel_tar_write : ciel_zip_write)(fd, opt, src);
+        result_t result = {0};
+        ciel_archive_sink_t sink = {&result, entry, data};
+        int rd = rc ? -1 : (is_tar ? ciel_tar_read : ciel_zip_read)(fd, 3, SIZE + 3, sink);
+        close(fd);
+        unlink(paths[i]);
+        if (fd < 0 || rc || rd || result.entries != 3 || result.bytes != SIZE + 3)
+            return 10 + i;
     }
     return 0;
 }

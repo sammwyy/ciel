@@ -51,27 +51,51 @@ int archive_transfer(reader_t *r, int (*push)(void *, const void *, unsigned),
     return n;
 }
 
-int archive_entry(reader_t *r, unsigned n, unsigned size, int dir)
+int archive_write_exact(int fd, uint32_t at, const void *src, unsigned n)
 {
-    if (!r->entries || size > r->budget || (dir && size))
+    if (at > UINT32_MAX - n)
         return -1;
-    if (dir && n && r->name[n-1] == '/')
+    const uint8_t *p = src;
+    while (n) {
+        ssize_t put = pwrite(fd, p, n, at);
+        if (put <= 0)
+            return -1;
+        at += (uint32_t)put;
+        p += put;
+        n -= (unsigned)put;
+    }
+    return 0;
+}
+
+int archive_valid_path(char *name, unsigned n, int dir)
+{
+    if (dir && n && name[n - 1] == '/')
         n--;
-    r->name[n] = 0;
+    if (!n || n >= CIEL_PATH_MAX)
+        return -1;
+    name[n] = 0;
     unsigned start = 0;
     for (unsigned i = 0; i <= n; i++) {
-        unsigned char c = r->name[i];
+        unsigned char c = (unsigned char)name[i];
         if (i < n && c != '/') {
             if (c < 32 || c == 127 || c == '\\' || c == ':')
                 return -1;
             continue;
         }
         unsigned len = i - start;
-        if (!len || len >= CIEL_NAME_MAX || (len == 1 && r->name[start] == '.') ||
-            (len == 2 && !memcmp(r->name + start, "..", 2)))
+        if (!len || len >= CIEL_NAME_MAX || (len == 1 && name[start] == '.') ||
+            (len == 2 && !memcmp(name + start, "..", 2)))
             return -1;
         start = i + 1;
     }
+    return (int)n;
+}
+
+int archive_entry(reader_t *r, unsigned n, unsigned size, int dir)
+{
+    if (!r->entries || size > r->budget || (dir && size) ||
+        archive_valid_path(r->name, n, dir) < 0)
+        return -1;
     r->entries--;
     r->budget -= size;
     return r->sink.entry(r->sink.ctx, r->name, size, dir);

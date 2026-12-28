@@ -72,8 +72,8 @@ PACK_LIBS := $(addprefix $(USER_LIB)/,libdeflate.a libzip.a libtar.a)
 $(USER_OBJ)/libraries/libdeflate/deflate.o $(USER_OBJ)/pic/libraries/libdeflate/deflate.o \
 $(USER_OBJ)/libraries/archive/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libdeflate.a: $(USER_OBJ)/libraries/libdeflate/deflate.o
-$(USER_LIB)/libzip.a: $(USER_OBJ)/libraries/archive/zip.o $(USER_OBJ)/libraries/archive/reader.o
-$(USER_LIB)/libtar.a: $(USER_OBJ)/libraries/archive/tar.o $(USER_OBJ)/libraries/archive/reader.o
+$(USER_LIB)/libzip.a: $(USER_OBJ)/libraries/archive/zip.o $(USER_OBJ)/libraries/archive/zip_write.o $(USER_OBJ)/libraries/archive/reader.o
+$(USER_LIB)/libtar.a: $(USER_OBJ)/libraries/archive/tar.o $(USER_OBJ)/libraries/archive/tar_write.o $(USER_OBJ)/libraries/archive/reader.o
 $(SHARED)/libdeflate.so.1: $(USER_OBJ)/pic/libraries/libdeflate/deflate.o $(SHARED)/libc.so.1
 $(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o
 $(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
