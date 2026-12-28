@@ -39,8 +39,10 @@ static void emit(int ch, void *context)
 int vfprintf(FILE *stream, const char *format, va_list ap)
 {
     output_t out = {.stream = stream};
+    flockfile(stream);
     int n = npf_vpprintf(emit, &out, format, ap);
     flush(&out);
+    funlockfile(stream);
     return out.failed ? -1 : n;
 }
 

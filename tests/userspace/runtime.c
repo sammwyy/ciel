@@ -5,6 +5,7 @@
 #include <poll.h>
 #include <pty.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include <setjmp.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -18,6 +19,45 @@
 #ifdef __linux__
 #error The target cannot advertise the host ABI
 #endif
+
+static sem_t checked;
+
+static void *record(void *arg)
+{
+    FILE *f = arg;
+    int busy = ftrylockfile(f);
+    sem_post(&checked);
+    if (!busy) {
+        funlockfile(f);
+        return NULL;
+    }
+    return fputs("worker", f) ? NULL : f;
+}
+
+static int buffering(void)
+{
+    FILE *f = tmpfile();
+    char storage[16], buf[16];
+    if (!f || setvbuf(f, storage, _IOLBF, sizeof(storage)) || fputs("abc\ndef", f) ||
+        pread(fileno(f), buf, sizeof(buf), 0) != 4 || memcmp(buf, "abc\n", 4) ||
+        ftello(f) != 7 || fflush(NULL) || fseek(f, 0, SEEK_SET) || fgetc(f) != 'a' ||
+        ftell(f) != 1 || ungetc('A', f) != 'A' || ftell(f) || fgetc(f) != 'A' ||
+        fseek(f, 1, SEEK_CUR) || fgetc(f) != 'c' || fseek(f, 0, SEEK_END))
+        return 55;
+    pthread_t worker;
+    void *result;
+    flockfile(f);
+    if (ftrylockfile(f) || sem_init(&checked, 0, 0) || pthread_create(&worker, NULL, record, f))
+        return 56;
+    funlockfile(f);
+    if (sem_wait(&checked) || fputs("!", f))
+        return 57;
+    funlockfile(f);
+    if (pthread_join(worker, &result) || result != f || fseek(f, 7, SEEK_SET) ||
+        fread(buf, 1, 7, f) != 7 || memcmp(buf, "!worker", 7) || fclose(f))
+        return 58;
+    return 0;
+}
 
 static int files(void)
 {
@@ -151,13 +191,17 @@ static int terminal(void)
 
 int main(int argc, char **argv)
 {
-    if (argc == 2 && !strcmp(argv[1], "child"))
-        return 23;
+    if (argc == 2 && !strcmp(argv[1], "child")) {
+        FILE *f = fopen("/tmp/exit-buffer", "w");
+        return f && !fputs("exit", f) ? 23 : 24;
+    }
     const char *home = getenv("HOME");
     char cwd[PATH_MAX];
     if (!home || chdir(home) || !getcwd(cwd, sizeof(cwd)) || strcmp(cwd, home))
         return 12;
     int status = files();
+    if (!status)
+        status = buffering();
     if (!status)
         status = terminal();
     if (!status)
@@ -196,5 +240,9 @@ int main(int argc, char **argv)
         waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 23 ||
         waitpid(child, NULL, WNOHANG) != -1 || errno != ECHILD)
         return 17;
+    fd = open("/tmp/exit-buffer", O_RDONLY);
+    if (fd < 0 || read(fd, buf, 4) != 4 || memcmp(buf, "exit", 4) ||
+        close(fd) || unlink("/tmp/exit-buffer"))
+        return 59;
     return puts("standard runtime OK") == EOF;
 }
