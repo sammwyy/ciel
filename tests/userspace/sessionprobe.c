@@ -134,11 +134,11 @@ int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "channels"))
         return channels(argv[2]);
-    if (argc == 2 && !strcmp(argv[1], "https")) {
+    if (argc == 2 && (!strcmp(argv[1], "https") || !strcmp(argv[1], "https6"))) {
         static const char pattern[] = "verified stream\n";
         char block[512];
-        for (unsigned i = 0; i < 2; i++) {
-            int fd = ciel_open(i ? "/tmp/copy" : "/tmp/out");
+        for (unsigned i = 0; i < (argv[1][5] ? 1u : 2u); i++) {
+            int fd = ciel_open(argv[1][5] ? "/tmp/out6" : i ? "/tmp/copy" : "/tmp/out");
             unsigned total = 0;
             int n;
             while ((n = ciel_read(fd, block, sizeof(block))) > 0)

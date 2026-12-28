@@ -7,15 +7,14 @@
 #include <mbedtls/ssl.h>
 #include <psa/crypto.h>
 #include "tls_roots.h"
+#include "transport.h"
 
 /* One process-owned TCP stream. Keep the allocator private to its owner. */
 struct ciel_tls {
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config config;
     mbedtls_x509_crt ca;
-    char input[CIEL_NET_BLOCK];
-    unsigned at, end;
-    int active, connected;
+    int active, fd;
     int64_t now;
     uint32_t pool[24 * 1024];
 };
@@ -90,24 +89,13 @@ static int random_bytes(void *ctx, unsigned char *dest, size_t n)
 static int receive(void *ctx, unsigned char *out, size_t size)
 {
     ciel_tls_t *t = ctx;
-    if (t->at == t->end) {
-        int n = ciel_network(CIEL_NET_READ, "tcp", "/", t->input);
-        if (n <= 0)
-            return MBEDTLS_ERR_SSL_CONN_EOF;
-        t->at = 0;
-        t->end = n;
-    }
-    if (size > t->end - t->at)
-        size = t->end - t->at;
-    memcpy(out, t->input + t->at, size);
-    t->at += size;
-    return size;
+    int n = tls_receive(t->fd, out, size);
+    return n > 0 ? n : MBEDTLS_ERR_SSL_CONN_EOF;
 }
 
 static int transmit(void *ctx, const unsigned char *data, size_t size)
 {
-    (void)ctx;
-    int n = ciel_tcp_send(data, size);
+    int n = tls_transmit(((ciel_tls_t *)ctx)->fd, data, size);
     return n > 0 ? n : MBEDTLS_ERR_SSL_CONN_EOF;
 }
 
@@ -177,8 +165,8 @@ void ciel_tls_close(ciel_tls_t *t)
 {
     if (!t || !t->active)
         return;
-    if (t->connected)
-        ciel_network(CIEL_NET_CLOSE, "tcp", "/", t->input);
+    if (t->fd >= 0)
+        tls_disconnect(t->fd);
     mbedtls_ssl_free(&t->ssl);
     mbedtls_ssl_config_free(&t->config);
     mbedtls_x509_crt_free(&t->ca);
@@ -226,6 +214,7 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
     if (ciel_random_bytes(&check, 1))
         return NO_ENTROPY;
     t->active = 1;
+    t->fd = -1;
     t->now = now;
     mbedtls_memory_buffer_alloc_init((uint8_t *)t->pool, sizeof(t->pool));
     mbedtls_ssl_init(&t->ssl);
@@ -248,10 +237,11 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
         mbedtls_ssl_conf_ca_cb(&t->config, find_roots, NULL);
     if (mbedtls_ssl_setup(&t->ssl, &t->config) || mbedtls_ssl_set_hostname(&t->ssl, name))
         goto fail;
-    status = ciel_tcp_connect(endpoint);
-    if (status)
+    t->fd = tls_dial(endpoint);
+    if (t->fd < 0) {
+        status = t->fd;
         goto fail;
-    t->connected = 1;
+    }
     mbedtls_ssl_set_bio(&t->ssl, t, transmit, receive, NULL);
     int result = mbedtls_ssl_handshake(&t->ssl);
     if (result || mbedtls_ssl_get_verify_result(&t->ssl)) {

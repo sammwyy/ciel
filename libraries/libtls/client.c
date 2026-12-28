@@ -5,6 +5,7 @@
 #include <ciel/string.h>
 #include <ciel/tls_client.h>
 #include "anchors.h"
+#include "transport.h"
 
 struct ciel_tls {
     br_ssl_client_context client;
@@ -12,7 +13,7 @@ struct ciel_tls {
     br_sslio_context io;
     unsigned char records[BR_SSL_BUFSIZE_MONO];
     char input[CIEL_NET_BLOCK];
-    unsigned at, end;
+    int fd;
     br_x509_decoder_context decoder;
     br_x509_trust_anchor anchor;
     unsigned char subject[1024];
@@ -23,24 +24,13 @@ _Static_assert(sizeof(ciel_tls_t) <= CIEL_SHARED_MAX, "TLS workspace exceeds one
 static int receive(void *ctx, unsigned char *out, size_t size)
 {
     ciel_tls_t *t = ctx;
-    if (t->at == t->end) {
-        int n = ciel_network(CIEL_NET_READ, "tcp", "/", t->input);
-        if (n <= 0)
-            return -1; /* TCP EOF is not a TLS close_notify. */
-        t->at = 0;
-        t->end = n;
-    }
-    if (size > t->end - t->at)
-        size = t->end - t->at;
-    memcpy(out, t->input + t->at, size);
-    t->at += size;
-    return size;
+    int n = tls_receive(t->fd, out, size);
+    return n > 0 ? n : -1; /* TCP EOF is not a TLS close_notify. */
 }
 
 static int transmit(void *ctx, const unsigned char *data, size_t size)
 {
-    (void)ctx;
-    return ciel_tcp_send(data, size);
+    return tls_transmit(((ciel_tls_t *)ctx)->fd, data, size);
 }
 
 static void subject(void *ctx, const void *bytes, size_t n)
@@ -142,7 +132,7 @@ static void release_client(ciel_tls_t *t)
 void ciel_tls_close(ciel_tls_t *t)
 {
     if (t) {
-        ciel_network(CIEL_NET_CLOSE, "tcp", "/", t->input);
+        tls_disconnect(t->fd);
         release_client(t);
     }
 }
@@ -195,11 +185,12 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
         release_client(t);
         return error == BR_ERR_NO_RANDOM ? NO_ENTROPY : HANDSHAKE;
     }
-    int r = ciel_tcp_connect(endpoint);
-    if (r) {
+    int r = tls_dial(endpoint);
+    if (r < 0) {
         release_client(t);
         return r;
     }
+    t->fd = r;
     br_sslio_init(&t->io, engine, receive, t, transmit, t);
     if (br_sslio_flush(&t->io)) {
         int error = br_ssl_engine_last_error(engine);

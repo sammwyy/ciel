@@ -1,6 +1,7 @@
 """Local TLS interoperability without relying on public DNS or Internet access."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import socket
 import ssl
 import subprocess
 import sys
@@ -59,11 +60,16 @@ def run(iso, root, *, cpu, rng=False):
             self.end_headers()
             self.wfile.write(data)
 
+    class Server6(ThreadingHTTPServer):
+        address_family = socket.AF_INET6
+
     plain = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     secure = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     secure.socket = context.wrap_socket(secure.socket, server_side=True)
+    secure6 = Server6(("::1", 0), Handler)
+    secure6.socket = context.wrap_socket(secure6.socket, server_side=True)
     port = secure.server_port
-    for server in (plain, secure):
+    for server in (plain, secure, secure6):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     vm = Ciel(iso, mem=8, verbose=False)
 
@@ -74,7 +80,8 @@ def run(iso, root, *, cpu, rng=False):
             (line, vm.serial()[start:])
 
     try:
-        devices = ["-cpu", cpu, "-netdev", "user,id=lan", "-device", "e1000,netdev=lan"]
+        devices = ["-cpu", cpu, "-netdev", "user,id=lan,ipv6-net=fd00::/64,ipv6-host=fd00::2",
+                   "-device", "e1000,netdev=lan"]
         if rng:
             devices += ["-device", "virtio-rng-pci,disable-modern=on"]
         vm.start(extra=devices)
@@ -101,11 +108,20 @@ def run(iso, root, *, cpu, rng=False):
         command(f"wget --ca-certificate /tmp/ca {route} -O /tmp/copy {origin}/upgrade")
         assert [agent.split('/')[0] for _, agent in requests] == ["curl", "wget"], requests
         vm.run_program("sessionprobe", args="https", status=66)
+        port6 = secure6.server_port
+        fetch6 = (f"curl --cacert /tmp/ca --resolve files.test:{port6}:[fd00::2] "
+                  f"-o /tmp/out6 https://files.test:{port6}/data")
+        command(fetch6)
+        assert len(requests) == 3
+        command(fetch6.replace("files.test", "wrong.test").replace("/tmp/out6", "/tmp/bad6"), 1)
+        assert len(requests) == 3
+        vm.run_program("sessionprobe", args="https6", status=66)
+        print(f"8 MiB {cpu} {version.name}: IPv6 HTTPS, DNS identity and payload: OK")
         print(f"8 MiB {cpu} {version.name}: trust, DNS identity, redirects and multi-record downloads: OK")
     finally:
         vm.stop()
         vm.cleanup()
-        for server in (plain, secure):
+        for server in (plain, secure, secure6):
             server.shutdown()
             server.server_close()
 
