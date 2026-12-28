@@ -678,6 +678,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Multiplex outbound TCP channels, cache DNS records and expose streaming libhttp.
 - [x] Reuse HTTP/1.1 connections for validated byte-range batches; add curl -r.
 - [x] Stream native DEFLATE, zlib and gzip; batch same-origin GETs and resume interrupted transfers.
+- [x] Share libdeflate between HTTP and images; stream ZIP, ustar and TAR.GZ through the native SDK.
+- [ ] Add bounded ZIP and TAR writers and a transactional extraction policy for application bundles.
 - [ ] Add cross-call connection pooling, on-disk resume across restarts and HTTP/2.
 - [x] Exercise loopback and Ethernet UDP and TCP clients and servers in QEMU.
 - [x] Support nonblocking connects, SO_ERROR and TCP half-close.

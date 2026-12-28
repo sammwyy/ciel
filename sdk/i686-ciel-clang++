@@ -18,4 +18,4 @@ done
 [[ -f $lib/libcielcxx.a ]] || { echo 'Run make cxx-sdk first' >&2; exit 1; }
 exec clang++ "${flags[@]}" -nostdlib -static -L"$lib" \
     -Wl,-T,"$lib/static-x86.ld",--gc-sections,--build-id=none "$lib/crt0.o" \
-    -Wl,--start-group "$@" -lcielcxx -lciel -lc "$(gcc -m32 -print-libgcc-file-name)" -Wl,--end-group
+    -Wl,--start-group "$@" -lcielcxx -lciel -ldeflate -lc "$(gcc -m32 -print-libgcc-file-name)" -Wl,--end-group

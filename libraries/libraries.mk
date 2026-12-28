@@ -42,7 +42,7 @@ $(SHARED)/libcrypto.so.1 $(SHARED)/libtls.so.1: private USER_LDFLAGS += --gc-sec
 ifeq ($(PROFILE),minimal)
 $(USER_LIB)/libtls.a: $(USER_OBJ)/libraries/libtls/client.o $(SSL_OBJ)
 TLS_LINK := $(USER_LIB)/libtls.a $(USER_LIB)/libcrypto.a $(LIBGCC)
-HTTP_LINK := $(USER_LIB)/libhttp.a $(TLS_LINK)
+HTTP_LINK := $(USER_LIB)/libhttp.a $(USER_LIB)/libdeflate.a $(TLS_LINK)
 else
 TLS_UNUSED := psa_crypto_aead aes gcm chachapoly chacha20 poly1305 sha3
 TLS_SRC := $(filter-out $(addprefix $(MBED)/library/,$(addsuffix .c,$(TLS_UNUSED))),$(wildcard $(MBED)/library/*.c))
@@ -68,9 +68,13 @@ HTTP_LINK := $(SHARED)/libhttp.so.1
 endif
 $(USER_OBJ)/libraries/libciel/transport.o $(USER_OBJ)/pic/libraries/libciel/transport.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/transport.o
-$(USER_OBJ)/libraries/libciel/deflate.o $(USER_OBJ)/pic/libraries/libciel/deflate.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
-$(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/deflate.o
-$(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/deflate.o
+PACK_LIBS := $(addprefix $(USER_LIB)/,libdeflate.a libzip.a libtar.a)
+$(USER_OBJ)/libraries/libdeflate/deflate.o $(USER_OBJ)/pic/libraries/libdeflate/deflate.o \
+$(USER_OBJ)/libraries/archive/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_LIB)/libdeflate.a: $(USER_OBJ)/libraries/libdeflate/deflate.o
+$(USER_LIB)/libzip.a: $(USER_OBJ)/libraries/archive/zip.o $(USER_OBJ)/libraries/archive/reader.o
+$(USER_LIB)/libtar.a: $(USER_OBJ)/libraries/archive/tar.o $(USER_OBJ)/libraries/archive/reader.o
+$(SHARED)/libdeflate.so.1: $(USER_OBJ)/pic/libraries/libdeflate/deflate.o $(SHARED)/libc.so.1
 $(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o
 $(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
 $(USER_LIB)/libtext.a: $(USER_OBJ)/libraries/libtext/document.o $(USER_OBJ)/libraries/libtext/pool.o
@@ -116,14 +120,14 @@ $(USER_OBJ)/third_party/musl/%.o $(USER_OBJ)/pic/third_party/musl/%.o: private U
     -nostdinc -isystem $(CC_HEADERS) -Ilibraries/libc/math_port -Ilibraries/libc/standard \
     -include features.h -Os -fexcess-precision=standard -Wno-unused-but-set-variable -Wno-parentheses
 $(USER_LIB)/libmath.a: $(addprefix $(USER_OBJ)/,$(MATH_OBJECTS))
-$(UI_LIBS) $(STATIC_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
+$(UI_LIBS) $(STATIC_LIBS) $(PACK_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
 $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(USER_LIB)/libtext.a: libraries/libraries.mk
 	@mkdir -p $(@D)
 	$(RM) $@
 	$(AR) rcsD $@ $(filter %.o,$^)
 
 AUDIO_CODECS := wav
-PUBLIC := c ciel math media image audio cielbmp crypto
+PUBLIC := c ciel math media image audio cielbmp crypto deflate
 ifneq ($(PROFILE),minimal)
 AUDIO_CODECS += vorbis mp3 flac
 PUBLIC += cielstb cielwebp tls http
@@ -132,6 +136,7 @@ PUBLIC += $(AUDIO_CODECS)
 MEDIA_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(PUBLIC)))
 PIC := $(USER_OBJ)/pic/libraries
 $(SHARED)/libhttp.so.1: $(PIC)/libhttp/client.o $(SHARED)/libtls.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libhttp.so.1 $(SHARED)/libimage.so.1: $(SHARED)/libdeflate.so.1
 $(PIC)/libhttp/client.o $(USER_OBJ)/libraries/libhttp/client.o: private USER_CFLAGS += -Os
 $(PIC)/libimage/webp_adapter.o: libraries/libimage/compressed.c $(USER_RULES)
 	@mkdir -p $(@D)

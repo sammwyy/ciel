@@ -1,4 +1,4 @@
-#include <ciel/deflate.h>
+#include <deflate.h>
 #include <ciel/string.h>
 #include <stdlib.h>
 #include "fit.h"

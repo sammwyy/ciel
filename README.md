@@ -139,7 +139,8 @@ derives from Liberation Mono. Media decoders use [stb_image](third_party/stb/),
 [stb_vorbis](third_party/stb_vorbis/), [simplewebp](third_party/simplewebp/),
 [minimp3](third_party/minimp3/), [TJpgDec](third_party/tjpgd/) and
 [dr_flac](third_party/dr_libs/dr_flac.h). Cryptography and TLS use
-[BearSSL](third_party/bearssl/), [SHA-Intrinsics](third_party/sha-intrinsics/)
+[BearSSL](third_party/bearssl/), [Monocypher](third_party/monocypher/),
+[SHA-Intrinsics](third_party/sha-intrinsics/)
 and [Mbed TLS](third_party/mbedtls/). The exFAT driver and formatter use
 [FatFs R0.16](third_party/fatfs/) by ChaN. The math library includes
 double-precision routines from [musl](third_party/musl/). Formatted output

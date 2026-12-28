@@ -24,6 +24,9 @@ def main():
         # The first process leaves XMM1 dirty; its successor must see zero.
         for probe in ("fpu", "fpu", "badptr", "df", "fdtest", "actionsprobe", "pcm_demo", "threads"):
             vm.run_program(probe)
+        log = vm.run_program("archives")
+        assert "libdeflate.so.1" in log, log
+        print("ZIP and TAR.GZ: shared DEFLATE, payload limits and descriptor offsets: OK")
 
         vm.line("run /system/bin/echo.elf")
         assert vm.wait_for_serial("ring3: type a line>"), vm.serial()

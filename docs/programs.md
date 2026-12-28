@@ -316,12 +316,15 @@ responses with a strong ETag. It requires an exact 206 suffix, identical
 total length and matching validator. A nonzero expansion limit opts into
 gzip with checksum verification. Stage output until the whole call succeeds.
 
-`<ciel/deflate.h>` in libciel offers streaming `ciel_deflate` and
+`<deflate.h>` in `-ldeflate` offers streaming `ciel_deflate` and
 `ciel_inflate` filters for raw DEFLATE, zlib and single-member gzip.
 The encoder uses fixed codes and a block-local 4 KiB history; decoding
 supports stored, fixed and dynamic blocks with a 32 KiB window. No preset
 dictionaries. Provide a finite output budget and an EOF-delimited source.
 Run `python3 tests/host/deflate_test.py` for host interoperability checks.
+The previous `<ciel/deflate.h>` forwards to the same declarations. Relink
+clients that expected the filters in `libciel.so.1`: HTTP and PNG now
+depend on `libdeflate.so.1` directly.
 
 `ciel_http_ranges(&options, ranges, count, &error)` sends one GET per
 inclusive 32-bit interval of the same URL. The body callback receives the
@@ -927,6 +930,50 @@ The build links `libciel.a` and `libc.a` for programs using the startup
 object. GUI programs also link `libui.a` and `libgfx.a`. Only referenced
 archive members are pulled in. Use `<ciel/widgets.h>` for controls,
 `<ciel/canvas.h>` for tile drawing and `<ciel/ui.h>` for text cells.
+
+### Format libraries
+
+Include headers, not implementation files. `#include <zip.h>` declares
+Ciel's ZIP reader; `-lzip` links it. Short names describe the format, not
+compatibility with another operating system's ABI or an upstream project.
+`libciel` remains the native system API. Format policy belongs in libraries,
+not the kernel or each application.
+
+| Header | Link | Ciel implementation |
+|---|---|---|
+| `<zip.h>` | `-lzip` | Static ZIP directory reader, stored and DEFLATE entries |
+| `<tar.h>` | `-ltar` | Static ustar and single-member TAR.GZ reader |
+| `<deflate.h>` | `-ldeflate` | Ciel's own DEFLATE, zlib and gzip filters, static or shared |
+| `<mp3.h>` | `-lmp3` | Ciel streaming and indexing around scalar minimp3 |
+| `<ciel/crypto.h>` | `-lcrypto` | Ciel API with selected BearSSL, Mbed TLS and Monocypher primitives |
+
+TinyXML-2 is a separate source-port test, not a system XML library.
+ZIP and TAR add no provider to the base ISO. The SDK resolves the common
+reader and static DEFLATE fallback only when referenced. Add `-ldeflate`
+to share the filter implementation with other processes instead:
+
+```sh
+sdk/i686-ciel-gcc tests/userspace/archives.c -Os -o build/readers.elf -lzip -ltar -ldeflate
+readelf -d build/readers.elf
+```
+
+`ciel_zip_read(fd, max_entries, max_payload, sink)` and `ciel_tar_read`
+take the same `ciel_archive_sink_t`. Both read a regular file from offset
+zero without advancing its cursor. They report each file or directory via
+`entry`, followed by `data` blocks. Return nonzero from either callback to
+cancel. Both quotas apply to the entire archive, including directories in
+the count. TAR also bounds headers and padding separately. The readers
+do not create files. Stage results until the reader returns zero; CRC or
+trailer validation can fail after output. Ordinary TAR checksums protect
+headers only. Neither format authenticates the publisher.
+
+Only relative paths with nonempty components shorter than `CIEL_NAME_MAX`
+are accepted. Dot components, backslashes, colons, control bytes, symbolic
+links and special TAR entries are rejected. The caller must handle duplicate
+names, avoid following existing links and enforce its own destination policy.
+The initial subset excludes encrypted ZIP, ZIP64, multi-disk archives, PAX
+extensions and GNU long-name records. Input and total output are 32-bit.
+Check interoperability and rejected inputs with `python3 tests/host/archive_test.py`.
 
 ### Widget frames
 

@@ -1,4 +1,4 @@
-#include <ciel/deflate.h>
+#include <deflate.h>
 #include <stdlib.h>
 #include <string.h>
 

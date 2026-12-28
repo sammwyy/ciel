@@ -299,6 +299,8 @@ $(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h libraries/l
 
 test: $(HOST_BIN)
 	@$(HOST_BIN)
+	@python3 tests/host/deflate_test.py
+	@python3 tests/host/archive_test.py
 
 $(BUILD)/tests/disk: tests/disk.c $(filter-out tests/host/test_main.c kernel/core/entropy.c,$(HOST_SRCS)) \
                      $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile

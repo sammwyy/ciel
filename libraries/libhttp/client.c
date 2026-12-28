@@ -1,5 +1,5 @@
 #include <ciel/api.h>
-#include <ciel/deflate.h>
+#include <deflate.h>
 #include <ciel/http.h>
 #include <ciel/string.h>
 #include <ciel/tls_client.h>

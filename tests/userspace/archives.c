@@ -1,0 +1,51 @@
+#include <deflate.h>
+#include <fcntl.h>
+#include <string.h>
+#include <tar.h>
+#include <unistd.h>
+#include <zip.h>
+
+enum { SIZE = 257 * 256 };
+typedef struct { unsigned entries, bytes; } result_t;
+
+static int entry(void *ctx, const char *path, uint32_t size, int dir)
+{
+    result_t *r = ctx;
+    switch (r->entries++) {
+    case 0: return !dir || size || strcmp(path, "dir");
+    case 1: return dir || size != 3 || strcmp(path, "dir/tiny");
+    case 2: return dir || size != SIZE || strcmp(path, "data") || r->bytes != 3;
+    default: return 1;
+    }
+}
+
+static int data(void *ctx, const void *block, unsigned n)
+{
+    result_t *r = ctx;
+    const unsigned char *p = block;
+    while (n--) {
+        unsigned i = r->bytes++;
+        if (*p++ != (i < 3 ? 'a' + i : (i - 3) % 256))
+            return 1;
+    }
+    return 0;
+}
+
+int main(void)
+{
+    if (ciel_crc32(0, "123456789", 9) != 0xcbf43926u)
+        return 1;
+    for (int i = 0; i < 2; i++) {
+        int fd = open(i ? "/tests/lib/pack.tgz" : "/tests/lib/pack.zip", O_RDONLY);
+        int (*visit)(int, unsigned, uint32_t, ciel_archive_sink_t) = i ? ciel_tar_read : ciel_zip_read;
+        result_t result = {0};
+        ciel_archive_sink_t sink = {&result, entry, data};
+        if (fd < 0 || lseek(fd, 7, SEEK_SET) != 7 || visit(fd, 3, SIZE + 3, sink) ||
+            result.entries != 3 || result.bytes != SIZE + 3 || lseek(fd, 0, SEEK_CUR) != 7)
+            return 2 + i;
+        result = (result_t){0};
+        if (!visit(fd, 3, SIZE + 2, sink) || result.bytes > 3 || close(fd))
+            return 4 + i;
+    }
+    return 0;
+}

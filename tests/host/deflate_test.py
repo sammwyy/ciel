@@ -8,10 +8,10 @@ import zlib
 
 with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp) / "filter"
-    subprocess.run(["cc", "-O2", "-Wall", "-Werror", "-Ilibraries/libciel/include",
-                    "libraries/libciel/deflate.c", "-x", "c", "-", "-o", exe], check=True,
+    subprocess.run(["cc", "-O2", "-Wall", "-Werror", "-Ilibraries/libdeflate/include",
+                    "libraries/libdeflate/deflate.c", "-x", "c", "-", "-o", exe], check=True,
                    input=b"""
-#include <ciel/deflate.h>
+#include <deflate.h>
 #include <stdlib.h>
 #include <stdio.h>
 static int pull(void *ctx, void *p, unsigned n) { return fread(p, 1, n, stdin); }
