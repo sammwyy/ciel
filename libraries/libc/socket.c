@@ -12,14 +12,16 @@ static int fail(int code)
 
 static int request(unsigned op, int fd, ciel_socket_io_t *io)
 {
-    return __result(invoke(CIEL_SYS_SOCKET, op, fd, (uintptr_t)io));
+    return __result(invoke(CIEL_SYS_SOCKET, op | CIEL_SOCKET_WIDE, fd, (uintptr_t)io));
 }
 
 int socket(int family, int type, int protocol)
 {
-    if (family != AF_INET)
+    if (family != AF_INET && family != AF_INET6)
         return fail(EAFNOSUPPORT);
     unsigned flags = type & SOCK_NONBLOCK ? CIEL_O_NONBLOCK : 0;
+    if (family == AF_INET6)
+        flags |= CIEL_SOCKET_IPV6;
     type &= ~SOCK_NONBLOCK;
     if (type == SOCK_STREAM && (!protocol || protocol == IPPROTO_TCP))
         return __result(invoke(CIEL_SYS_SOCKET, CIEL_SOCKET_STREAM, -1, flags));
@@ -100,6 +102,18 @@ static int to_endpoint(const struct sockaddr *address, socklen_t length, ciel_en
     if (!address || length < sizeof(in))
         return fail(EINVAL);
     memcpy(&in, address, sizeof(in));
+    if (in.sin_family == AF_INET6) {
+        struct sockaddr_in6 v6;
+        if (length < sizeof(v6))
+            return fail(EINVAL);
+        memcpy(&v6, address, sizeof(v6));
+        if (v6.sin6_scope_id > 1)
+            return fail(EADDRNOTAVAIL);
+        ep->ipv6 = 1;
+        ep->port = ntohs(v6.sin6_port);
+        memcpy(ep->address6.bytes, v6.sin6_addr.s6_addr, 16);
+        return 0;
+    }
     if (in.sin_family != AF_INET)
         return fail(EAFNOSUPPORT);
     ep->address = ntohl(in.sin_addr.s_addr);
@@ -113,6 +127,15 @@ static int receive_address(int fd, unsigned op, ciel_socket_io_t *io,
     if (address && !length)
         return fail(EFAULT);
     int rc = request(op, fd, io);
+    if (rc >= 0 && address && io->peer.ipv6) {
+        struct sockaddr_in6 in = {.sin6_family = AF_INET6, .sin6_port = htons(io->peer.port)};
+        memcpy(in.sin6_addr.s6_addr, io->peer.address6.bytes, 16);
+        if (in.sin6_addr.s6_addr[0] == 0xfe && (in.sin6_addr.s6_addr[1] & 0xc0) == 0x80)
+            in.sin6_scope_id = 1;
+        memcpy(address, &in, *length < sizeof(in) ? *length : sizeof(in));
+        *length = sizeof(in);
+        return rc;
+    }
     if (rc >= 0 && address) {
         struct sockaddr_in in = {.sin_family = AF_INET, .sin_port = htons(io->peer.port),
                                  .sin_addr = {htonl(io->peer.address)}};

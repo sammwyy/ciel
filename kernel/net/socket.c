@@ -55,7 +55,7 @@ static endpoint_t *allocate(void)
     return NULL;
 }
 
-int net_socket_open(file_t **out, bool datagram)
+int net_socket_open(file_t **out, bool datagram, bool ipv6)
 {
     if (!net_async_init())
         return CIEL_ERR_NO_MEMORY;
@@ -63,6 +63,7 @@ int net_socket_open(file_t **out, bool datagram)
     if (!ep)
         return CIEL_ERR_NO_SPACE;
     ep->datagram = datagram;
+    ep->local.ipv6 = ipv6;
     int result = attach(ep, out);
     ep->released = result != 0;
     net_worker_wake();
@@ -81,7 +82,11 @@ void net_socket_notify(endpoint_t *ep)
 
 static bool matches(ciel_endpoint_t local, ciel_endpoint_t dst)
 {
-    return local.port && local.port == dst.port && (!local.address || local.address == dst.address);
+    if (local.ipv6 != dst.ipv6 || !local.port || local.port != dst.port)
+        return false;
+    if (local.ipv6)
+        return ip6_any(local.address6) || ip6_equal(local.address6, dst.address6);
+    return !local.address || local.address == dst.address;
 }
 
 static bool busy(endpoint_t *binding, ciel_endpoint_t local, bool explicit_port)
@@ -105,10 +110,13 @@ static int bind_endpoint(endpoint_t *ep, ciel_endpoint_t local)
     static uint16_t next = 32768;
     if (ep->local.port)
         return CIEL_ERR_INVALID;
-    if (local.address && local.address != LOOPBACK && local.address != net.config.address)
+    if (local.ipv6 != ep->local.ipv6)
+        return CIEL_ERR_ADDRESS;
+    if (local.ipv6 ? !ip6_any(local.address6) && !ip6_local(local.address6) :
+        local.address && local.address != LOOPBACK && local.address != net.config.address)
         return CIEL_ERR_ADDRESS;
     /* Reserve the DHCP/DNS ports and the HTTP worker's TCP client range. */
-    if (ep->datagram ? local.port == DHCP_CLIENT || local.port == 49152 : local.port > 49152)
+    if (!local.ipv6 && (ep->datagram ? local.port == DHCP_CLIENT || local.port == 49152 : local.port > 49152))
         return CIEL_ERR_ADDRESS_BUSY;
     if (!local.port) {
         do {
@@ -125,6 +133,25 @@ static int bind_endpoint(endpoint_t *ep, ciel_endpoint_t local)
 
 static int route(endpoint_t *ep, ciel_endpoint_t dst, bool connect)
 {
+    if (ep->local.ipv6 != dst.ipv6)
+        return CIEL_ERR_ADDRESS;
+    if (dst.ipv6) {
+        ciel_ip6_t source;
+        if (!dst.port || !ip6_source(dst.address6, &source))
+            return CIEL_ERR_UNREACHABLE;
+        if (!ip6_any(ep->local.address6) && !ip6_equal(ep->local.address6, source))
+            return CIEL_ERR_ADDRESS;
+        if (!ep->local.port) {
+            int rc = bind_endpoint(ep, (ciel_endpoint_t){.ipv6 = 1});
+            if (rc)
+                return rc;
+        }
+        if (connect) {
+            ep->local.address6 = source;
+            ep->peer = dst;
+        }
+        return 0;
+    }
     if (!dst.address || !dst.port)
         return CIEL_ERR_DESTINATION;
     bool loop = dst.address == LOOPBACK;
@@ -233,16 +260,17 @@ int net_socket_ready(file_t *file, unsigned events)
 
 static int transmit(endpoint_t *ep, ciel_socket_io_t *io)
 {
-    ciel_endpoint_t dst = io->peer.port || io->peer.address ? io->peer : ep->peer;
+    ciel_endpoint_t dst = io->peer.port || io->peer.address || io->peer.ipv6 ? io->peer : ep->peer;
     unsigned n = io->size;
     if (ep->datagram) {
-        if (n > DATAGRAM_MAX)
+        if (n > (dst.ipv6 ? NET_MTU - 40 - UDP_HDR : DATAGRAM_MAX))
             return CIEL_ERR_MESSAGE_SIZE;
         int rc = route(ep, dst, false);
         if (rc)
             return rc;
-        if (dst.address == LOOPBACK || dst.address == net.config.address) {
-            ciel_endpoint_t src = {.address = dst.address, .port = ep->local.port};
+        if (dst.ipv6 ? ip6_local(dst.address6) : dst.address == LOOPBACK || dst.address == net.config.address) {
+            ciel_endpoint_t src = dst;
+            src.port = ep->local.port;
             net_datagram_receive(src, dst, io->buffer, n);
             return n;
         }
@@ -251,7 +279,7 @@ static int transmit(endpoint_t *ep, ciel_socket_io_t *io)
             return CIEL_ERR_NOT_CONNECTED;
         if (ep->stop_write)
             return CIEL_BROKEN_PIPE;
-        if (io->peer.port || io->peer.address)
+        if (io->peer.port || io->peer.address || io->peer.ipv6)
             return CIEL_ERR_CONNECTED;
         if (!n)
             return 0;
@@ -372,7 +400,7 @@ int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t *
         if (ep->datagram || ep->connected || ep->connecting)
             return CIEL_ERR_UNSUPPORTED;
         if (!ep->local.port) {
-            int rc = bind_endpoint(ep, (ciel_endpoint_t){0});
+            int rc = bind_endpoint(ep, (ciel_endpoint_t){.ipv6 = ep->local.ipv6});
             if (rc)
                 return rc;
         }
@@ -431,7 +459,8 @@ bool net_sockets_service(void)
             continue;
         if (ep->datagram && ep->tx) {
             packet_t *p = ep->tx;
-            if (!net_send_udp(p->peer.address, ep->local.port, p->peer.port, p->data, p->size))
+            if (!(p->peer.ipv6 ? ip6_datagram(ep->local, p->peer, p->data, p->size) :
+                  net_send_udp(p->peer.address, ep->local.port, p->peer.port, p->data, p->size)))
                 ep->error = CIEL_ERR_UNREACHABLE;
             ep->tx = NULL;
             kfree(p);
@@ -447,7 +476,9 @@ bool net_sockets_service(void)
             dispose(ep);
             irq_restore(saved);
         } else if (!ep->error) {
-            ethernet |= ep->local.port && ep->local.address != LOOPBACK;
+            ethernet |= ep->local.port && (ep->local.ipv6 ?
+                        !ip6_equal(ep->local.address6, (ciel_ip6_t){{[15] = 1}}) :
+                        ep->local.address != LOOPBACK);
             active |= ep->tx || (ep->stream && !ep->connected) || ep->released ||
                       (ep->stop_write && !ep->fin_acked);
         }

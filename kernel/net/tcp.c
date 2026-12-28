@@ -1,4 +1,4 @@
-/* IPv4 stream transport shared by file descriptors and native HTTP jobs. */
+/* Stream transport shared by file descriptors and native HTTP jobs. */
 
 #include <arch/platform.h>
 #include <arch/io.h>
@@ -120,6 +120,9 @@ static bool net_send_tcp(stream_t *s, uint32_t sequence, uint8_t flags,
     tcp->window = net_be16(s->capacity - s->used);
     if (length)
         memcpy(data + TCP_HDR, payload, length);
+    if (s->endpoint && s->endpoint->local.ipv6)
+        return ip6_send(s->endpoint->local.address6, s->endpoint->peer.address6,
+                        6, data, TCP_HDR + length);
     uint32_t src = s->endpoint ? s->endpoint->local.address : net.config.address;
     tcp->checksum = tcp_checksum(net_be32(src),
                                  net_be32(s->ip), tcp, payload, length);
@@ -150,38 +153,44 @@ static stream_t *socket_stream(endpoint_t *ep)
     return s;
 }
 
-static void receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
+static bool stream_matches(stream_t *s, ciel_endpoint_t from, ciel_endpoint_t to)
 {
-    uint32_t local = net_be32(ip->dst), remote = net_be32(ip->src);
-    if (length < TCP_HDR || (local != net.config.address && local != LOOPBACK))
+    if (!s->owner || s->local != to.port || s->remote != from.port)
+        return false;
+    endpoint_t *ep = s->endpoint;
+    if (to.ipv6)
+        return ep && ep->local.ipv6 && ip6_equal(ep->local.address6, to.address6) &&
+               ip6_equal(ep->peer.address6, from.address6);
+    return s->ip == from.address && (!ep || (!ep->local.ipv6 && ep->local.address == to.address));
+}
+
+static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t *data, size_t length)
+{
+    if (length < TCP_HDR)
         return;
     const tcp_hdr_t *tcp = (const tcp_hdr_t *)data;
-    uint16_t src = net_be16(tcp->src), dst = net_be16(tcp->dst);
+    from.port = net_be16(tcp->src);
+    to.port = net_be16(tcp->dst);
     size_t header = (size_t)(tcp->offset >> 4) * 4;
-    if (header < TCP_HDR || header > length || !src || !dst ||
-        tcp_checksum(ip->src, ip->dst, tcp, data + TCP_HDR, length - TCP_HDR))
+    if (header < TCP_HDR || header > length || !from.port || !to.port)
         return;
     stream_t *s = NULL;
     for (unsigned i = 0; i < ARRAY_SIZE(streams); i++)
-        if (streams[i].owner && streams[i].local == dst && streams[i].ip == remote &&
-            streams[i].remote == src && (!streams[i].endpoint ||
-            streams[i].endpoint->local.address == local)) {
+        if (stream_matches(&streams[i], from, to)) {
             s = streams + i;
             break;
         }
     uint32_t sequence = net_be32(tcp->seq);
     uint8_t flags = tcp->flags;
     if (!s && (flags & (TCP_FLAG_SYN | TCP_FLAG_RST | TCP_FLAG_ACK | TCP_FLAG_FIN)) == TCP_FLAG_SYN) {
-        endpoint_t *ep = net_socket_incoming((ciel_endpoint_t){remote, src, 0},
-                                             (ciel_endpoint_t){local, dst, 0});
+        endpoint_t *ep = net_socket_incoming(from, to);
         if (ep && (s = socket_stream(ep))) {
             s->passive = true;
             s->ack = sequence + 1;
-        } else if (remote == local) {
+        } else if (to.ipv6 ? ip6_equal(from.address6, to.address6) : from.address == to.address) {
             for (unsigned i = 0; i < ARRAY_SIZE(streams); i++) {
                 stream_t *client = streams + i;
-                if (client->endpoint && client->local == src && client->remote == dst &&
-                    !client->connected && client->ip == local)
+                if (client->endpoint && !client->connected && stream_matches(client, to, from))
                     client->failed = true;
             }
         }
@@ -250,9 +259,22 @@ static void receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
 
 void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
 {
+    uint32_t local = net_be32(ip->dst);
+    if (length < TCP_HDR || (local != net.config.address && local != LOOPBACK) ||
+        tcp_checksum(ip->src, ip->dst, (const tcp_hdr_t *)data, data + TCP_HDR, length - TCP_HDR))
+        return;
     /* The BSP may preempt the worker between packets, not during a ring update. */
     bool saved = irq_save();
-    receive_tcp(ip, data, length);
+    receive_tcp((ciel_endpoint_t){.address = net_be32(ip->src)},
+                (ciel_endpoint_t){.address = local}, data, length);
+    irq_restore(saved);
+}
+
+void net_receive_tcp6(ciel_ip6_t src, ciel_ip6_t dst, const uint8_t *data, size_t length)
+{
+    bool saved = irq_save();
+    receive_tcp((ciel_endpoint_t){.ipv6 = 1, .address6 = src},
+                (ciel_endpoint_t){.ipv6 = 1, .address6 = dst}, data, length);
     irq_restore(saved);
 }
 

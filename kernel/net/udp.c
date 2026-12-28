@@ -60,7 +60,7 @@ void net_receive_udp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
         net_dns_receive(payload, payload_length);
     else if (net.config.configured && payload_length <= DATAGRAM_MAX &&
              (!udp->checksum || !udp_checksum(ip->src, ip->dst, udp, payload, payload_length)))
-        net_datagram_receive((ciel_endpoint_t){net_be32(ip->src), source, 0},
-                             (ciel_endpoint_t){net_be32(ip->dst), destination, 0},
+        net_datagram_receive((ciel_endpoint_t){.address = net_be32(ip->src), .port = source},
+                             (ciel_endpoint_t){.address = net_be32(ip->dst), .port = destination},
                              payload, payload_length);
 }

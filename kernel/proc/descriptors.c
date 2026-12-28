@@ -204,12 +204,14 @@ int process_socket(regs_t *frame)
     channel_timer_t *timer = proc_read_timer(proc_current);
     uint64_t deadline = timer->deadline;
     timer->deadline = 0;
-    unsigned op = frame->ebx;
+    bool wide = frame->ebx & CIEL_SOCKET_WIDE;
+    unsigned op = frame->ebx & ~CIEL_SOCKET_WIDE;
     if (op == CIEL_SOCKET_STREAM || op == CIEL_SOCKET_DATAGRAM) {
         int fd = proc_free_fd();
         if (fd < 0)
             return fd;
-        int rc = net_socket_open(&proc_current->files[fd], op == CIEL_SOCKET_DATAGRAM);
+        int rc = net_socket_open(&proc_current->files[fd], op == CIEL_SOCKET_DATAGRAM,
+                                 frame->edx & CIEL_SOCKET_IPV6);
         if (!rc)
             proc_current->files[fd]->flags = CIEL_O_RDWR | (frame->edx & CIEL_O_NONBLOCK);
         return rc ? rc : fd;
@@ -217,10 +219,28 @@ int process_socket(regs_t *frame)
     file_t *file = proc_descriptor(frame->ecx);
     if (!net_is_socket(file))
         return file ? CIEL_ERR_NOT_SOCKET : CIEL_ERR_BAD_DESCRIPTOR;
-    ciel_socket_io_t io;
-    if (!process_user_buffer(frame->edx, sizeof(io), true))
+    ciel_socket_io_t io = {0};
+    unsigned length = wide ? sizeof(io) : sizeof(ciel_socket_io_v4_t);
+    if (!process_user_buffer(frame->edx, length, true))
         return CIEL_ERR_INVALID;
-    memcpy(&io, (void *)frame->edx, sizeof(io));
+    void *user = (void *)frame->edx;
+    if (wide)
+        memcpy(&io, user, sizeof(io));
+    else {
+        ciel_socket_io_v4_t old;
+        memcpy(&old, user, sizeof(old));
+        io.peer.address = old.address;
+        io.peer.port = old.port;
+        io.buffer = old.buffer;
+        io.size = old.size;
+        io.flags = old.flags;
+    }
+    if (io.peer.ipv6 > 1)
+        return CIEL_ERR_INVALID;
+    if (io.peer.ipv6)
+        io.peer.address = 0;
+    else
+        io.peer.address6 = (ciel_ip6_t){0};
     if (io.flags & ~(CIEL_SOCKET_NOWAIT | CIEL_SOCKET_PEEK) ||
         (io.flags && op != CIEL_SOCKET_RECEIVE && op != CIEL_SOCKET_SEND))
         return CIEL_ERR_INVALID;
@@ -237,8 +257,14 @@ int process_socket(regs_t *frame)
     if (!rc && fd)
         proc_current->files[fd]->flags = CIEL_O_RDWR;
     if (rc >= 0 && (op == CIEL_SOCKET_ACCEPT || op == CIEL_SOCKET_LOCAL ||
-                    op == CIEL_SOCKET_PEER || op == CIEL_SOCKET_RECEIVE))
-        memcpy((void *)frame->edx, &io, sizeof(io));
+                    op == CIEL_SOCKET_PEER || op == CIEL_SOCKET_RECEIVE)) {
+        if (wide)
+            memcpy(user, &io, sizeof(io));
+        else {
+            ciel_socket_io_v4_t old = {io.peer.address, io.peer.port, 0, io.buffer, io.size, io.flags};
+            memcpy(user, &old, sizeof(old));
+        }
+    }
     return rc == 0 && fd ? fd : rc;
 }
 

@@ -51,6 +51,10 @@ void net_poll(void)
         uint16_t type = net_be16(eth->type);
         const uint8_t *payload = frame + ETH_HDR;
         size_t payload_length = length - ETH_HDR;
+        if (type == 0x86dd) {
+            net_receive_ipv6(eth->src, payload, payload_length);
+            continue;
+        }
         if (type == 0x0806) {
             net_receive_arp(payload, payload_length);
             continue;

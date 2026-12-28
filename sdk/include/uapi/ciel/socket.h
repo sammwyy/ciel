@@ -12,11 +12,23 @@ enum {
 };
 enum { CIEL_SOCKET_STOP_READ = 1, CIEL_SOCKET_STOP_WRITE = 2 };
 enum { CIEL_SOCKET_NOWAIT = 1, CIEL_SOCKET_PEEK = 2 };
+#define CIEL_SOCKET_WIDE 0x100u /* use ciel_socket_io_t rather than the original IPv4 record */
+#define CIEL_SOCKET_IPV6 0x10000u
+
+typedef struct { uint8_t bytes[16]; } ciel_ip6_t;
+
+typedef struct {
+    uint32_t address;
+    uint16_t port, reserved;
+    void *buffer;
+    unsigned size, flags;
+} ciel_socket_io_v4_t;
 
 /* Same numeric IPv4 representation as the network settings ABI. */
 typedef struct {
     uint32_t address;
-    uint16_t port, reserved;
+    uint16_t port, ipv6;
+    ciel_ip6_t address6;
 } ciel_endpoint_t;
 
 typedef struct {

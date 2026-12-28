@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 static const char bytes[] = "one\0two";
+static int family = AF_INET;
 
 static int ready(int fd)
 {
@@ -91,7 +92,7 @@ static int pressure(void)
 
 static int serve(int fd, int stream, int wait_eof)
 {
-    struct sockaddr_in peer;
+    union { struct sockaddr_in v4; struct sockaddr_in6 v6; } peer;
     socklen_t len = sizeof(peer);
     struct sockaddr *addr = (struct sockaddr *)&peer;
     char buf[32];
@@ -103,7 +104,9 @@ static int serve(int fd, int stream, int wait_eof)
             return 21;
     }
     if (recvfrom(fd, buf, 3, MSG_PEEK, addr, &len) != 3 || memcmp(bytes, buf, 3) ||
-        len != sizeof(peer) || peer.sin_family != AF_INET || !peer.sin_port)
+        addr->sa_family != family || (family == AF_INET ?
+        len != sizeof(peer.v4) || !peer.v4.sin_port :
+        len != sizeof(peer.v6) || !peer.v6.sin6_port || memcmp(&peer.v6.sin6_addr, &in6addr_loopback, 16)))
         return 22;
     if (read(fd, buf, sizeof(buf)) != sizeof(bytes) || memcmp(buf, bytes, sizeof(bytes)))
         return 23;
@@ -134,14 +137,31 @@ int main(int argc, char **argv)
         !inet_ntop(AF_INET, &ip, buf, sizeof(buf)) || strcmp(buf, "192.0.2.1") ||
         getaddrinfo("localhost", "80", &hints, &info) != EAI_NONAME)
         return 1;
-    int stream = argc > 1 && !strcmp(argv[1], "tcp");
+    if (argc > 1 && (!strcmp(argv[1], "tcp6") || !strcmp(argv[1], "udp6"))) {
+        family = hints.ai_family = AF_INET6;
+        struct in6_addr address;
+        char text[INET6_ADDRSTRLEN];
+        if (inet_pton(AF_INET6, "1::2::3", &address) || inet_pton(AF_INET6, "1:2:3:4:5:6:7:8::", &address) ||
+            inet_pton(AF_INET6, "2001:0DB8:0:0:1:0:0:1", &address) != 1 ||
+            !inet_ntop(AF_INET6, &address, text, sizeof(text)) || strcmp(text, "2001:db8::1:0:0:1") ||
+            inet_pton(AF_INET6, "::ffff:192.0.2.5", &address) != 1 ||
+            !inet_ntop(AF_INET6, &address, text, sizeof(text)) || strcmp(text, "::ffff:192.0.2.5"))
+            return 50;
+        struct sockaddr_in6 global = {.sin6_family = AF_INET6, .sin6_port = htons(80)};
+        int probe = socket(AF_INET6, SOCK_DGRAM, 0);
+        if (probe < 0 || inet_pton(AF_INET6, "2001:db8::1", &global.sin6_addr) != 1 ||
+            connect(probe, (struct sockaddr *)&global, sizeof(global)) != -1 ||
+            errno != ENETUNREACH || close(probe))
+            return 51;
+    }
+    int stream = argc > 1 && (!strcmp(argv[1], "tcp") || !strcmp(argv[1], "tcp6"));
     int type = stream ? SOCK_STREAM : SOCK_DGRAM;
     int external = argc > 2;
     if (external && strcmp(argv[2], "lan")) {
         hints.ai_socktype = type;
-        if (getaddrinfo("10.0.2.2", argv[2], &hints, &info))
+        if (getaddrinfo(family == AF_INET ? "10.0.2.2" : "fe80::1", argv[2], &hints, &info))
             return 30;
-        int s = socket(AF_INET, type, 0);
+        int s = socket(family, type, 0);
         if (s < 0 || connect(s, info->ai_addr, info->ai_addrlen))
             return 31;
         freeaddrinfo(info);
@@ -156,7 +176,7 @@ int main(int argc, char **argv)
     if (getaddrinfo(external ? NULL : "localhost", external ? "4268" : "0", &hints, &info))
         return 2;
     int fd = socket(info->ai_family, type, info->ai_protocol);
-    int client = socket(AF_INET, type, 0);
+    int client = socket(family, type, 0);
     struct stat st;
     if (fd < 0 || client < 0 || fstat(fd, &st) || !S_ISSOCK(st.st_mode) ||
         bind(fd, info->ai_addr, info->ai_addrlen) ||
@@ -164,7 +184,7 @@ int main(int argc, char **argv)
         !bind(client, info->ai_addr, info->ai_addrlen) || errno != EADDRINUSE)
         return 3;
     if (stream && !external) {
-        int refused = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+        int refused = socket(family, SOCK_STREAM | SOCK_NONBLOCK, 0);
         if (refused < 0 || option(refused, SO_TYPE) != SOCK_STREAM ||
             connect_async(refused, info, ECONNREFUSED) || close(refused))
             return 12;

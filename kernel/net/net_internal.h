@@ -99,6 +99,7 @@ bool net_send_frame(const uint8_t *destination, uint16_t type,
 bool net_send_ipv4(uint32_t destination, uint8_t protocol,
                    const void *payload, size_t payload_length);
 void net_receive_ipv4(const ip_hdr_t *ip, const uint8_t *data, size_t length);
+void net_receive_ipv6(const uint8_t mac[6], const uint8_t *frame, size_t length);
 void net_receive_arp(const uint8_t *data, size_t length);
 void net_receive_udp(const ip_hdr_t *ip, const uint8_t *data, size_t length);
 void net_receive_icmp(const ip_hdr_t *ip, const uint8_t *data, size_t length);
