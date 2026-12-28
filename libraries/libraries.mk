@@ -128,7 +128,10 @@ $(USER_OBJ)/pic/libraries/libjpeg/jpeg.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd
 $(USER_LIB)/libbmp.a: $(USER_OBJ)/libraries/libimage/bmp.o
 $(USER_LIB)/libpng.a: $(USER_OBJ)/libraries/libpng/png.o
 $(USER_LIB)/libjpeg.a: $(USER_OBJ)/libraries/libjpeg/jpeg.o $(USER_OBJ)/third_party/tjpgd/tjpgd.o
-$(UI_LIBS) $(STATIC_LIBS) $(PACK_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
+DATA_LIBS := $(addprefix $(USER_LIB)/,libini.a)
+$(USER_OBJ)/libraries/libini/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_LIB)/libini.a: $(USER_OBJ)/libraries/libini/ini.o
+$(UI_LIBS) $(STATIC_LIBS) $(PACK_LIBS) $(DATA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
 $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(USER_LIB)/libtext.a \
 $(USER_LIB)/libbmp.a $(USER_LIB)/libpng.a $(USER_LIB)/libjpeg.a: libraries/libraries.mk
 	@mkdir -p $(@D)

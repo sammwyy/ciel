@@ -303,6 +303,7 @@ test: $(HOST_BIN)
 	@python3 tests/host/archive_test.py
 	@python3 tests/host/image_codec_test.py
 	@python3 tests/host/font_test.py
+	@python3 tests/host/ini_test.py
 
 $(BUILD)/tests/disk: tests/disk.c $(filter-out tests/host/test_main.c kernel/core/entropy.c,$(HOST_SRCS)) \
                      $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
