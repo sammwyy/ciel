@@ -1,5 +1,5 @@
 #include <ciel/api.h>
-#include <ciel/decoder.h>
+#include CODEC_HEADER
 #include <ciel/string.h>
 
 /* Build once per codec through the public SDK, without -laudio. */

@@ -372,7 +372,7 @@ def files_and_music(iso, mem):
         start = len(vm.serial())
         finish_portal(vm)
         for codec in ("flac", "mp3"):
-            assert vm.wait_for_serial(f"libciel{codec}.so.1", start=start, timeout=5), vm.serial()[start:]
+            assert vm.wait_for_serial(f"lib{codec}.so.1", start=start, timeout=5), vm.serial()[start:]
         assert vm.wait_for_serial("opened stereo PCM", start=start)
         print("Files multi-copy, rename, text dispatch, move and Music Player picker: OK")
     finally:

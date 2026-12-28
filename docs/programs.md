@@ -1411,25 +1411,27 @@ Package versions in manifests, SONAME majors, ELF symbol versions
 Use `-laudio` and `<ciel/media.h>` for a player that discovers formats at
 runtime. `ciel_sound_open_file` picks an installed provider by content. An
 app that only handles MP3 can instead link `-lmp3` and include
-`<ciel/decoder.h>`. It needs neither `libaudio` nor a registry lookup.
+`<mp3.h>`. It needs neither `libaudio` nor a registry lookup.
 The SDK link scripts add `libmedia.so.1` for common stream operations and
 one provider, not a second copy of the codec.
 
-| SDK option | Accessor | Installed SONAME |
-|---|---|---|
-| `-lwav` | `ciel_wav_decoder()` | `libcielwav.so.1` |
-| `-lmp3` | `ciel_mp3_decoder()` | `libcielmp3.so.1` |
-| `-lvorbis` | `ciel_vorbis_decoder()` | `libcielvorbis.so.1` |
-| `-lflac` | `ciel_flac_decoder()` | `libcielflac.so.1` |
+| Header | SDK option | Accessor | Installed SONAME |
+|---|---|---|---|
+| `<wav.h>` | `-lwav` | `ciel_wav_decoder()` | `libwav.so.1` |
+| `<mp3.h>` | `-lmp3` | `ciel_mp3_decoder()` | `libmp3.so.1` |
+| `<vorbis.h>` | `-lvorbis` | `ciel_vorbis_decoder()` | `libvorbis.so.1` |
+| `<flac.h>` | `-lflac` | `ciel_flac_decoder()` | `libflac.so.1` |
 
 These are Ciel APIs, not drop-in ABIs for similarly named host libraries.
+Relink old direct clients; the previous `libciel`-prefixed audio SONAMEs
+are not installed. The common `<ciel/decoder.h>` header still works.
 Use the actual SONAME with `ciel_dlopen`. With a borrowed accessor, keep
 the library loaded until `ciel_decoder_close`. Direct dependencies are
 mandatory at launch; only WAV is included in the minimal profile.
 
 ```c
 #include <ciel/api.h>
-#include <ciel/decoder.h>
+#include <mp3.h>
 
 int main(int argc, char **argv)
 {

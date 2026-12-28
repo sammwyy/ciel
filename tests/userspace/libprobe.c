@@ -8,7 +8,7 @@ typedef int (*bmp_decode_fn)(ciel_bmp_reader_t, void *, uint32_t *,
 int main(void)
 {
     int bmp = ciel_dlopen("libcielbmp.so.1");
-    int wav = ciel_dlopen("libcielwav.so.1");
+    int wav = ciel_dlopen("libwav.so.1");
     bmp_decode_fn decode = (bmp_decode_fn)ciel_dlsym(bmp, "ciel_bmp_decode");
     if (bmp <= 0 || wav <= 0 || bmp == wav || !decode ||
         decode(0, 0, 0, 0, 0, 0) != -1 ||

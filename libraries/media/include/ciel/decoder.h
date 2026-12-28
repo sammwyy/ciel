@@ -1,6 +1,9 @@
 #pragma once
 #include <ciel/media.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 /* Each named accessor lives in its own DSO. Its table is borrowed for
  * the lifetime of that library. A null codec requests registry discovery. */
 const ciel_audio_codec_t *ciel_wav_decoder(void);
@@ -16,3 +19,6 @@ int ciel_decoder_open_file(const ciel_audio_codec_t *codec, int fd, ciel_sound_t
 int ciel_decoder_read(ciel_sound_t *sound, int16_t *stereo, unsigned frames);
 int ciel_decoder_seek(ciel_sound_t *sound, unsigned frame);
 void ciel_decoder_close(ciel_sound_t *sound);
+#ifdef __cplusplus
+}
+#endif

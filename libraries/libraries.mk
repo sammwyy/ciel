@@ -128,7 +128,7 @@ ifneq ($(PROFILE),minimal)
 AUDIO_CODECS += vorbis mp3 flac
 PUBLIC += cielstb cielwebp tls http
 endif
-PUBLIC += $(addprefix ciel,$(AUDIO_CODECS))
+PUBLIC += $(AUDIO_CODECS)
 MEDIA_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(PUBLIC)))
 PIC := $(USER_OBJ)/pic/libraries
 $(SHARED)/libhttp.so.1: $(PIC)/libhttp/client.o $(SHARED)/libtls.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
@@ -142,10 +142,10 @@ $(PIC)/codecs/%.o: USER_CFLAGS += -Ilibraries/media/compat -Os -U__linux__ -Wno-
 $(PIC)/codecs/flac_scratch.o: libraries/media/scratch.c $(USER_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -fPIC -Ilibraries/media/compat -DSCRATCH_KIB=128 -c $< -o $@
-AUDIO_LIBS := $(addprefix $(SHARED)/libciel,$(addsuffix .so.1,$(AUDIO_CODECS)))
-$(AUDIO_LIBS): $(SHARED)/libciel%.so.1: $(PIC)/codecs/%.o $(SHARED)/libmedia.so.1 \
+AUDIO_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(AUDIO_CODECS)))
+$(AUDIO_LIBS): $(SHARED)/lib%.so.1: $(PIC)/codecs/%.o $(SHARED)/libmedia.so.1 \
                                         $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 libraries/codecs/exports.map
-$(SHARED)/libcielflac.so.1: $(PIC)/codecs/flac_scratch.o
+$(SHARED)/libflac.so.1: $(PIC)/codecs/flac_scratch.o
 $(SHARED)/libcielstb.so.1: $(PIC)/libimage/compressed.o $(PIC)/libimage/decoders/stb_image.o \
                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
 $(SHARED)/libcielwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \
@@ -166,13 +166,9 @@ $(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(PIC)/libaudio/equalizer.o \
                         $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
 $(SHARED)/libmath.so.1: $(addprefix $(USER_OBJ)/pic/,$(MATH_OBJECTS))
 SDK_NAMES := $(patsubst $(SHARED)/%.so.1,$(USER_LIB)/%.so,$(filter-out $(SHARED)/libc.so.1 $(SHARED)/libciel.so.1,$(MEDIA_LIBS)))
-$(SDK_NAMES): $(USER_LIB)/%.so: $(SHARED)/%.so.1
+$(SDK_NAMES): $(USER_LIB)/%.so: $(SHARED)/%.so.1 libraries/libraries.mk
 	@mkdir -p $(@D)
-	printf 'INPUT ( %s )\n' $(@F).1 > $@
-CODEC_LINKS := $(addprefix $(USER_LIB)/lib,$(addsuffix .so,$(AUDIO_CODECS)))
-$(CODEC_LINKS): $(USER_LIB)/lib%.so: $(SHARED)/libciel%.so.1 libraries/libraries.mk
-	@mkdir -p $(@D)
-	printf 'INPUT ( %s libmedia.so.1 )\n' $(notdir $<) > $@
+	printf 'INPUT ( %s )\n' '$(notdir $<)$(if $(filter $<,$(AUDIO_LIBS)), libmedia.so.1)' > $@
 $(USER_LIB)/libm.a $(USER_LIB)/libm.so: libraries/libraries.mk
 	@mkdir -p $(@D)
 	printf 'INPUT ( libmath%s )\n' $(suffix $@) > $@

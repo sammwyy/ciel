@@ -34,18 +34,18 @@ def main():
 
         vm.run_program("libtamper", status=142)
         log = vm.run_program("formats")
-        assert not any(f"libciel{codec}.so" in log for codec in
-                       ("bmp", "wav", "stb", "webp", "vorbis")), log
+        assert not any(f"lib{codec}.so" in log for codec in
+                       ("cielbmp", "wav", "cielstb", "cielwebp", "vorbis", "mp3", "flac")), log
         log = vm.run_program("mediaprobe")
         assert log.count("libcielbmp.so.1 read-only pages") == 1, log
-        assert "libcielwav.so.1" not in log, log
+        assert "libwav.so.1" not in log, log
         audio = dict(wav="/apps/media_player.app/assets/demo.wav", mp3="/tests/tone.mp3",
                      vorbis="/tests/tone.ogg", flac="/tests/tone.flac")
         for codec, path in audio.items():
             other = audio["mp3" if codec == "wav" else "wav"]
             log = vm.run_program(f"direct_{codec}", args=f"{path} {other}")
-            assert f"libciel{codec}.so.1" in log and "libaudio.so.1" not in log, log
-            assert all(f"libciel{name}.so.1" not in log for name in audio if name != codec), log
+            assert f"lib{codec}.so.1" in log and "libaudio.so.1" not in log, log
+            assert all(f"lib{name}.so.1" not in log for name in audio if name != codec), log
         print("Direct SDK audio readers, file seeks and provider isolation: OK")
         vm.run_program("libprobe")
         vm.run_program("bundleprobe")
