@@ -132,7 +132,10 @@ $(USER_OBJ)/pic/libraries/libjpeg/jpeg.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd
 $(USER_LIB)/libbmp.a: $(USER_OBJ)/libraries/libimage/bmp.o
 $(USER_LIB)/libpng.a: $(USER_OBJ)/libraries/libpng/png.o
 $(USER_LIB)/libjpeg.a: $(USER_OBJ)/libraries/libjpeg/jpeg.o $(USER_OBJ)/third_party/tjpgd/tjpgd.o
-DATA_LIBS := $(addprefix $(USER_LIB)/,libini.a libjson.a libxml.a)
+DATA_LIBS := $(addprefix $(USER_LIB)/,libini.a libjson.a libxml.a libhtml.a libcss.a)
+$(USER_OBJ)/libraries/libhtml/%.o $(USER_OBJ)/libraries/libcss/%.o: private USER_CFLAGS += -Os
+$(USER_LIB)/libhtml.a: $(USER_OBJ)/libraries/libhtml/html.o
+$(USER_LIB)/libcss.a: $(USER_OBJ)/libraries/libcss/css.o
 $(USER_OBJ)/libraries/libini/%.o $(USER_OBJ)/libraries/libjson/%.o \
 $(USER_OBJ)/libraries/libxml/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libini.a: $(USER_OBJ)/libraries/libini/ini.o

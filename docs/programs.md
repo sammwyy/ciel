@@ -944,6 +944,8 @@ reserved for formats shared across multiple processes or discovered dynamically.
 
 | Library | Header | Link | Model | Ciel implementation |
 |---|---|---|---|---|
+| `libhtml` | `<html.h>` | `-lhtml` | Static | Pull tokenizer, attributes and HTML character references |
+| `libcss` | `<css.h>` | `-lcss` | Static | Bounded stylesheet parsing, selector matching and cascade |
 | `libxml` | `<xml.h>` | `-lxml` | Static | Incremental XML 1.0 parser (entities, CDATA, DTD rejected, zero heap) |
 | `libjson` | `<json.h>` | `-ljson` | Static | Incremental RFC 8259 JSON parser and streaming writer (zero heap) |
 | `libini` | `<ini.h>` | `-lini` | Static | Incremental INI/manifest parser (`INI_STRICT`) and writer |
@@ -961,6 +963,25 @@ reserved for formats shared across multiple processes or discovered dynamically.
 | `libfont` | `<font.h>` | `-lfont` | Static | PSF2, bounded TrueType rasterizer, fallback bitmap font, metrics and composition |
 | `libmp3` | `<mp3.h>` | `-lmp3` | Shared | Ciel streaming and indexing around scalar minimp3 (`libmp3.so.1`) |
 | `libcrypto` | `<crypto.h>`, `<ciel/crypto.h>` | `-lcrypto` | Static / Shared | BearSSL, Mbed TLS and Monocypher primitives and system entropy |
+
+`html_next` advances a cursor through a NUL-terminated document without
+allocating a DOM. `html_token_t` borrows text and attribute spans. Tags
+are ASCII-folded, comments and declarations skipped, and raw elements
+such as `script` and `style` delivered as a single token. `html_decode`
+and `html_attribute` decode numeric and common named references into
+caller buffers. This is not an HTML5 tree builder or sanitizer.
+
+Initialize a `css_sheet_t` with a caller-owned `css_rule_t` array, its
+capacity and count zero. `css_parse` consumes writable, NUL-terminated
+CSS in place and copies rules into the array. `css_apply` takes a
+root-to-leaf `css_element_t` path and merges matching rules into a
+`css_style_t` seeded with inherited values and tag defaults. Mutable
+inline declarations apply last. Supports type, class, ID, universal,
+compound, descendant and comma-separated selectors, colors, backgrounds,
+display, text alignment and decoration, weight, italics, preformatted
+whitespace, pixel font sizes and uniform pixel padding and margins.
+Neither library requires the other or a GUI. See [Surftable](../apps/surftable/document.c)
+for a two-pass example with 96 rules, 39 nested elements and 2048 layout boxes.
 
 TinyXML-2 is a separate C++ source-port test, not the system XML library.
 Format headers use short names (`png_decode`, `jpeg_decode`, `bmp_decode`,
