@@ -1,0 +1,56 @@
+"""Build upstream C sources into a private copy of the Ciel test image."""
+import argparse
+import contextlib
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+
+from qemu_test import Ciel
+
+
+@contextlib.contextmanager
+def source_port(name, digest, compile_port):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--build", type=Path, default=Path("build"))
+    args = parser.parse_args()
+    build = args.build.resolve()
+    if hashlib.sha256(args.archive.read_bytes()).hexdigest() != digest:
+        parser.error(f"expected upstream {name}.tar.gz")
+    with tempfile.TemporaryDirectory(dir=build) as directory:
+        work = Path(directory)
+        with tarfile.open(args.archive) as archive:
+            archive.extractall(work, filter="data")
+        tree = work / "rootfs"
+        tests = tree / "tests"
+        tests.mkdir(parents=True)
+
+        def cc(*flags):
+            subprocess.run(["sdk/i686-ciel-gcc", *flags], check=True,
+                           env={**os.environ, "CIEL_BUILD": str(build)})
+
+        compile_port(work / name, tests, cc)
+        extra = sorted(str(p.relative_to(tree)) for p in tests.iterdir())
+        members = (build / "test.list").read_text().splitlines()
+        for member in members:
+            target = tree / member
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.link(build / "rootfs" / member, target)
+        listing = work / "port.list"
+        listing.write_text("\n".join(members + extra) + "\n")
+        iso = work / "port.iso"
+        subprocess.run(["python3", "boot/bios/build_image.py", build / "ciel-test.elf",
+                        listing, "boot/bios/loader.asm", work / "boot.img", "--iso", iso],
+                       check=True)
+        vm = Ciel(str(iso), mem=8, verbose=False)
+        try:
+            vm.start(extra=("-cpu", "pentium,-apic"))
+            vm.select_boot_mode("text")
+            assert vm.wait_for_serial("text console ready"), vm.serial()
+            yield vm
+        finally:
+            vm.stop()
+            vm.cleanup()

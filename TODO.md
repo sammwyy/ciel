@@ -581,6 +581,9 @@ types) so a 64-bit port stays possible.
 - [ ] Virtual terminals and switching; the display is handed to and reclaimed
       from a graphical process.
 - [x] Pseudo-terminals for the graphical terminal emulator.
+- [x] Anonymous `openpty`, window geometry and independent canonical, echo
+      and signal control via `termios`.
+- [ ] Extend terminal timing, drain and output processing for ncurses.
 - [ ] `klog` to a ring buffer readable from userspace.
 - [ ] Panic screen: stop depending on `gfx_*` drawing primitives
       (`kernel/core/panic.c`); render through the console.
@@ -591,6 +594,8 @@ types) so a 64-bit port stays possible.
       startup code. Applications build without kernel sources or private headers.
 - [x] Native heap, anonymous mappings, errno, initial stdio, time, libm
       and descriptor APIs. Run upstream zlib with the SDK on a Pentium.
+- [x] Run the stock Lua 5.4.8 interpreter and compiler with C locale,
+      floating-point parsing, UTC calendar, temporary files and setjmp.
 - [ ] Extend stdio with buffering, formatted input and remaining conversions.
 - [x] Install an SDK sysroot (`build/sysroot/usr/include`, `usr/lib`).
 - [ ] OS-specific toolchain target (`*-ciel`) so `configure` scripts work.
@@ -720,8 +725,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
       and GCC versions and Ciel target patches.
 - [ ] `ports/`: recipe format (source URL, checksum, patches, build steps)
       and a driver script.
-- [ ] First ports, in increasing difficulty: a small C program, `zlib`, a
-      text editor, a scripting language interpreter.
+- [x] Recompile zlib and Lua from unmodified source outside the base image.
+- [ ] Exercise a terminal editor and SQLite's file locking and persistence.
 - [ ] Package format and install location for third-party apps.
 - [ ] Users, groups and permission checks.
 - [ ] Move DNS and DHCP transactions to a userspace service.

@@ -108,7 +108,8 @@ kernel. See the [source map](ARCHITECTURE.md#3-repository-layout) and
 To port C source, build the [SDK sysroot](docs/programs.md#sdk-wrapper)
 and recompile against Ciel's `libc` and `libm`. This is a subset of C and
 POSIX interfaces, not a Linux binary runtime. The optional
-[zlib test](tests/qemu/zlib_port_test.py) runs upstream's unmodified example.
+[zlib](tests/qemu/zlib_port_test.py) and [Lua](tests/qemu/lua_port_test.py)
+tests run unmodified upstream code on a Pentium with 8 MiB of RAM.
 
 ```sh
 make sdk

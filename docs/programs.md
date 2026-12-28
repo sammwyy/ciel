@@ -1061,6 +1061,15 @@ The script verifies its digest, compiles unmodified upstream sources and
 `test/example.c`, then runs the gzip and compression tests on a temporary
 test image. No dependency download is needed for normal builds.
 
+The same harness builds the upstream Lua interpreter and compiler from
+https://www.lua.org/ftp/lua-5.4.8.tar.gz. With `build/ciel-test.iso` built,
+run `python3 tests/qemu/lua_port_test.py path/to/lua-5.4.8.tar.gz`.
+It executes a script, compiles it to `/tmp/script.luac` **in Ciel**, and
+executes that bytecode with the same interpreter. The checks include
+protected errors, coroutines, table sorting, binary temporary files, math
+and UTC dates. Both port tests use a Pentium with 8 MiB. Neither installs
+files in the normal ISO or claims full upstream test-suite coverage.
+
 Run `make sdk`, then use `sdk/i686-ciel-gcc`. This is a wrapper around
 host GCC with i386 multilib and binutils, not a hosted libc or a cross GCC.
 The wrapper keeps its historical name but defaults to `-march=i586` with
