@@ -6,7 +6,7 @@ boots to a text console with 4 MiB of RAM or a graphical desktop with
 
 [Build and run](#build-and-run) | [User guide](docs/guide.md) | [Hardware](docs/hardware.md) | [Architecture](ARCHITECTURE.md) | [SDK](docs/programs.md)
 
-![Ciel running in QEMU with 16 MiB of RAM. Files lists the installed applications and Terminal shows how the shell resolves the edit command.](docs/desktop.png)
+![Ciel 1.1.0 desktop with File Explorer showing installed apps, a compact Settings panel, About Ciel and the Start menu open to System Tools.](docs/desktop.png)
 
 ## Build and run
 
