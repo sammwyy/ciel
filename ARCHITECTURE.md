@@ -408,8 +408,11 @@ can still stall this loop.
   `ciel_pcm_wait()` blocks only the owner process until
   a chosen queue threshold is reached, with wakeups from the kernel loop.
   There is no audio capture or virtual audio-device filesystem node yet.
-  Terminal owns the PTY master, ANSI rendering, a 96-row history including
-  the visible screen, selection, clipboard and resize. The shell alone
+  Terminal owns the PTY master, cell rendering, a 96-row history including
+  the visible screen, selection, clipboard and resize. The VGA driver and
+  Terminal build the same allocation-free decoder from `libraries/libc/vt.c`.
+  It handles split ANSI sequences without importing user I/O into the kernel.
+  The shell alone
   parses commands. Programs launched outside a terminal write to serial.
 
 ### 1.6 Dependency direction today

@@ -93,9 +93,10 @@ $(patsubst %.c,$(BUILD)/%.c.o,$(KERNEL_CRYPTO)) $(BUILD)/kernel/core/random.c.o 
 $(BUILD)/kernel/drivers/char/tpm_session.c.o: private CFLAGS += \
     -Ithird_party/bearssl/inc -Ithird_party/bearssl/src -Ilibraries/libc/include -Ilibraries/libtls/compat \
     -DBR_AES_X86NI=0 -DBR_SSE2=0 -DBR_RDRAND=0
-$(BUILD)/libraries/libc/text.c.o $(BUILD)/kernel/drivers/video/vga_text.c.o: private CFLAGS += -Ilibraries/libc/include
+$(BUILD)/libraries/libc/text.c.o $(BUILD)/libraries/libc/vt.c.o \
+$(BUILD)/kernel/drivers/video/vga_text.c.o: private CFLAGS += -Ilibraries/libc/include
 FATFS := third_party/fatfs/ff.c third_party/fatfs/ffunicode.c
-SRCS_C := $(sort kernel/main.c resources/font8x16.c libraries/libc/text.c $(KERNEL_CRYPTO) $(FATFS) \
+SRCS_C := $(sort kernel/main.c resources/font8x16.c libraries/libc/text.c libraries/libc/vt.c $(KERNEL_CRYPTO) $(FATFS) \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
                           kernel/net kernel/tty \
@@ -285,8 +286,8 @@ HOST_HEADERS := $(wildcard third_party/fatfs/*.h kernel/include/ciel/*.h kernel/
                 system/shell/include/ciel/*.h tests/host/ciel/*.h tests/host/*.h \
                 sdk/include/uapi/ciel/*.h $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) \
                 kernel/drivers/net/rtl_ring.h kernel/drivers/video/svga_fifo.h
-HOST_GFX := kernel/gfx/rect.c desktop/window_manager/tiles.c
-$(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
+HOST_GFX := kernel/gfx/rect.c desktop/window_manager/tiles.c libraries/libc/vt.c
+$(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h libraries/libc/include/ciel/vt.h $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) $(HOST_GFX) -o $@
 

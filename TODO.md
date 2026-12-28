@@ -585,6 +585,8 @@ types) so a 64-bit port stays possible.
 - [x] Anonymous `openpty`, window geometry and independent canonical, echo
       and signal control via `termios`.
 - [x] Add per-reader VMIN/VTIME deadlines, output drain and queue flushing.
+- [x] Share VT cursor, erase, visibility and SGR decoding across console and Terminal.
+- [ ] Add scrolling regions, alternate screen and terminfo descriptions.
 - [ ] Extend output processing and programmable control keys for ncurses.
 - [ ] `klog` to a ring buffer readable from userspace.
 - [ ] Panic screen: stop depending on `gfx_*` drawing primitives

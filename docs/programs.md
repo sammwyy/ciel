@@ -589,6 +589,14 @@ timer starts with the read if `VMIN=0`, or after the first byte otherwise.
 for PTY output to be consumed. `tcflush` can discard input, output or both.
 Unsupported modes return `ENOTSUP` instead of silently dropping flags.
 
+The VGA console and Terminal use the same streaming VT decoder. It handles
+cursor movement (`A` through `G`, `H`, `f`, `d`), save/restore (`s`/`u`
+or `ESC 7`/`ESC 8`), visibility (`?25h`/`?25l`), erasure (`J`, `K`, `X`)
+and 16-color SGR with bold and reverse video. Erasing the display does not
+home the cursor; use `ESC [ 2 J` followed by `ESC [ H`. Unsupported control
+strings are consumed without rendering their payload. This is not a full
+xterm or VT100 implementation.
+
 Group `-1` inherits. The interactive session owner calls
 `ciel_job(CIEL_JOB_SESSION, 0)` once, then spawns group `0` to hold a new
 leader, or uses its positive PID to join more stages before releasing them

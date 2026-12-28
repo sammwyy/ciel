@@ -1,6 +1,7 @@
 #include <ciel/api.h>
 #include <ciel/string.h>
 #include <ciel/text.h>
+#include <ciel/vt.h>
 #include <stdbool.h>
 
 /* Row numbers are relative to the oldest retained row. Resizing clips the
@@ -11,6 +12,7 @@ static struct row {
     uint8_t color[CIEL_GUI_COLS];
 } screen[ROWS];
 static unsigned first, top, scrollback, x, y, cols, rows, color = 7;
+static ciel_vt_t vt = CIEL_VT_INIT;
 static int window, master, anchor = -1, selection;
 static char pending[CIEL_CLIPBOARD_MAX + 64];
 static unsigned queued;
@@ -64,78 +66,29 @@ static void newline(void)
     erase(y, 0);
 }
 
-static void sgr(unsigned v)
-{
-    if (!v)
-        color = 7;
-    else if (v == 1)
-        color |= 8;
-    else if (v == 39)
-        color = (color & 240) | 7;
-    else if (v == 49)
-        color &= 15;
-    else if (v >= 30 && v <= 37)
-        color = (color & 248) | (v - 30);
-    else if (v >= 90 && v <= 97)
-        color = (color & 240) | (v - 90 + 8);
-    else if (v >= 40 && v <= 47)
-        color = (color & 15) | ((v - 40) << 4);
-}
-
 static void display(unsigned char c)
 {
-    static unsigned esc, value, param;
-    if (c == 27) {
-        esc = 1;
-        value = param = 0;
+    switch (ciel_vt_feed(&vt, c, cols, rows, x, y - top)) {
+    case CIEL_VT_TEXT: break;
+    case CIEL_VT_STYLE:
+        color = ciel_vt_color(&vt);
         return;
-    }
-    if (esc == 1) {
-        esc = c == '[' ? 2 : 0;
+    case CIEL_VT_MOVE:
+        x = vt.x;
+        y = top + vt.y;
         return;
-    }
-    if (esc == 2) {
-        if (c >= '0' && c <= '9') {
-            if (value < 1000)
-                value = value * 10 + c - '0';
-            return;
+    case CIEL_VT_ERASE:
+        for (unsigned i = vt.first; i < vt.end;) {
+            struct row *r = row(top + i / cols);
+            unsigned start = i % cols, n = cols - start;
+            if (n > vt.end - i)
+                n = vt.end - i;
+            memset(r->ch + start, ' ', n);
+            memset(r->color + start, color, n);
+            i += n;
         }
-        if (c == ';') {
-            param = value;
-            value = 0;
-            return;
-        }
-        esc = 0;
-        unsigned n = value ? value : 1;
-        if (c == 'm') {
-            if (param)
-                sgr(param);
-            sgr(value);
-        }
-        if (c == 'J' && value == 2)
-            clear();
-        if (c == 'K')
-            erase(y, value == 2 ? 0 : x);
-        if (c == 'H' || c == 'f') {
-            y = top + (param && param <= rows ? param - 1 : 0);
-            x = param && n <= cols ? n - 1 : 0;
-        }
-        if (c == 'D')
-            while (n--) {
-                if (x)
-                    x--;
-                else if (y > top) {
-                    y--;
-                    x = cols - 1;
-                }
-            }
-        if (c == 'C')
-            x = x + n >= cols ? cols - 1 : x + n;
-        if (c == 'A')
-            y = y - top < n ? top : y - n;
-        if (c == 'B')
-            y = y + n >= top + rows ? top + rows - 1 : y + n;
         return;
+    default: return;
     }
     if (c == '\n') {
         newline();
@@ -183,7 +136,7 @@ static void present(void)
         for (unsigned i = 0; i < cols; i++) {
             unsigned at = r * cols + i;
             cells[at] = row(line)->ch[i];
-            bool cursor = !scrollback && line == y && i == (x == cols ? x - 1 : x);
+            bool cursor = !vt.hidden && !scrollback && line == y && i == (x == cols ? x - 1 : x);
             colors[at] = selected(at) ? CIEL_CELL_SELECTION : cursor ? CIEL_CELL_CURSOR : row(line)->color[i];
         }
     }

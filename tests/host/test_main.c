@@ -33,6 +33,7 @@
 #include "../../kernel/drivers/net/rtl_ring.h"
 #include "../../desktop/window_manager/tiles.h"
 #include "../../kernel/drivers/video/svga_fifo.h"
+#include "../../libraries/libc/include/ciel/vt.h"
 
 #define CIEL_DEFAULT_HOME "/users/sammy" /* Live fixture */
 
@@ -1486,11 +1487,45 @@ static void test_frames(void)
     tiles_free(s);
 }
 
+static int vt_sequence(ciel_vt_t *vt, const char *s, unsigned x, unsigned y)
+{
+    int result = CIEL_VT_SKIP;
+    while (*s) {
+        result = ciel_vt_feed(vt, *s++, 80, 25, x, y);
+        if (*s && result != CIEL_VT_SKIP)
+            return -1;
+    }
+    return result;
+}
+
+static void test_vt(void)
+{
+    current_suite = "streaming VT cursor, colors and erase bounds";
+    ciel_vt_t vt = CIEL_VT_INIT;
+    CHECK(vt_sequence(&vt, "\033[12;", 0, 0) == CIEL_VT_SKIP);
+    CHECK(vt_sequence(&vt, "33H", 0, 0) == CIEL_VT_MOVE && vt.x == 32 && vt.y == 11);
+    CHECK(vt_sequence(&vt, "\033[1K", 32, 11) == CIEL_VT_ERASE &&
+          vt.first == 880 && vt.end == 913);
+    CHECK(vt_sequence(&vt, "\033[2J", 32, 11) == CIEL_VT_ERASE && !vt.first && vt.end == 2000);
+    CHECK(vt_sequence(&vt, "\033[999999999999X", 78, 24) == CIEL_VT_ERASE &&
+          vt.first == 1998 && vt.end == 2000);
+    CHECK(vt_sequence(&vt, "\033[0;1;31;44m", 0, 0) == CIEL_VT_STYLE && ciel_vt_color(&vt) == 0x49);
+    CHECK(vt_sequence(&vt, "\033[22;7m", 0, 0) == CIEL_VT_STYLE && ciel_vt_color(&vt) == 0x14);
+    CHECK(vt_sequence(&vt, "\033[?25l", 0, 0) == CIEL_VT_CURSOR && vt.hidden);
+    CHECK(vt_sequence(&vt, "\033[?25h", 0, 0) == CIEL_VT_CURSOR && !vt.hidden);
+    CHECK(vt_sequence(&vt, "\0337", 79, 24) == CIEL_VT_SKIP);
+    CHECK(ciel_vt_feed(&vt, 27, 20, 5, 0, 0) == CIEL_VT_SKIP);
+    CHECK(ciel_vt_feed(&vt, '8', 20, 5, 0, 0) == CIEL_VT_MOVE && vt.x == 19 && vt.y == 4);
+    CHECK(vt_sequence(&vt, "\033]0;title\033\\", 0, 0) == CIEL_VT_SKIP);
+    CHECK(vt_sequence(&vt, "\033[1;;;;;;;;;;;;;2HZ", 0, 0) == CIEL_VT_TEXT);
+}
+
 int main(void)
 {
     printf("Ciel host unit tests\n\n");
 
     test_svga_fifo();
+    test_vt();
     test_frames();
     test_paths();
     test_fs_basics();

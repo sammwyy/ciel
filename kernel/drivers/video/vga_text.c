@@ -6,6 +6,7 @@
 #include <arch/io.h>
 #include <ciel/lib/string.h>
 #include <ciel/text.h>
+#include <ciel/vt.h>
 
 #define VGA_MEM    ((volatile uint16_t *)0xB8000)
 #define VGA_COLS   80
@@ -18,6 +19,7 @@ static int     cursor_x;
 static int     cursor_y;
 static const boot_framebuffer_t *display;
 static ciel_utf8_stream_t stream;
+static ciel_vt_t vt = CIEL_VT_INIT;
 
 static void *scanline(unsigned y)
 {
@@ -59,6 +61,8 @@ static void toggle_cursor(void)
 
 static void move_cursor(void)
 {
+    if (vt.hidden)
+        return;
     if (display) {
         toggle_cursor();
         return;
@@ -96,6 +100,11 @@ static void vga_text_set_color(uint8_t fg, uint8_t bg)
 static void vga_text_clear(void)
 {
     stream.used = 0;
+    vt = (ciel_vt_t)CIEL_VT_INIT;
+    if (!display) {
+        outb(CRTC_INDEX, 0x0A);
+        outb(CRTC_DATA, 13);
+    }
     for (int y = 0; y < VGA_ROWS; y++)
         for (int x = 0; x < VGA_COLS; x++)
             put_cell(x, y, ' ');
@@ -118,43 +127,43 @@ static void scroll(void)
     cursor_y = VGA_ROWS - 1;
 }
 
+static unsigned vga_color(unsigned ansi)
+{
+    /* ANSI and VGA order red and blue in opposite bit positions. */
+    return (ansi & 10) | ((ansi & 1) << 2) | ((ansi & 4) >> 2);
+}
+
 static void emit_cell(char c)
 {
-    static unsigned escape, value;
-    if (c == 27) {
-        escape = 1;
-        value = 0;
+    bool visible = !vt.hidden;
+    int action = ciel_vt_feed(&vt, c, VGA_COLS, VGA_ROWS, cursor_x, cursor_y);
+    if (action == CIEL_VT_SKIP)
+        return;
+    if (action == CIEL_VT_STYLE) {
+        unsigned color = ciel_vt_color(&vt);
+        vga_text_set_color(vga_color(color), vga_color(color >> 4));
         return;
     }
-    if (escape) {
-        if (escape == 1 && c == '[') {
-            escape = 2;
-            return;
+    if (action != CIEL_VT_TEXT) {
+        if (display && visible)
+            toggle_cursor();
+        if (action == CIEL_VT_CURSOR && !display) {
+            outb(CRTC_INDEX, 0x0A);
+            outb(CRTC_DATA, vt.hidden ? 0x20 : 13);
+        } else if (action == CIEL_VT_MOVE) {
+            cursor_x = vt.x;
+            cursor_y = vt.y;
+        } else if (action == CIEL_VT_ERASE) {
+            for (unsigned i = vt.first; i < vt.end; i++)
+                put_cell(i % VGA_COLS, i / VGA_COLS, ' ');
         }
-        if (escape == 2 && c >= '0' && c <= '9') {
-            value = value * 10 + c - '0';
-            return;
-        }
-        if (escape == 2 && c == 'J' && value == 2)
-            vga_text_clear();
-        if (escape == 2 && c == 'D') {
-            if (display)
-                toggle_cursor();
-            if (cursor_x)
-                cursor_x--;
-            else if (cursor_y) {
-                cursor_x = VGA_COLS - 1;
-                cursor_y--;
-            }
-            move_cursor();
-        }
-        escape = 0;
+        move_cursor();
         return;
     }
 
     if ((uint8_t)c < 0x20 && c != '\n' && c != '\t' && c != '\b' && c != '\r')
         return;
-    if (display)
+    if (display && visible)
         toggle_cursor();
     switch (c) {
     case '\n':
