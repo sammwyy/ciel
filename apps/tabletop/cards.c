@@ -10,7 +10,7 @@ static struct {
 static int column_x(int i);
 static int upper_x(int i);
 static int spacing(int pile);
-static int columns(void) { return mode == KLONDIKE ? 7 : 10; }
+static int columns(void) { return mode == KLONDIKE ? 7 : mode == SPIDER ? 10 : 8; }
 static int rank(int card) { return (card-1)%13+1; }
 static int suit(int card) { return (card-1)/13; }
 static int start_of(int pile)
@@ -27,6 +27,8 @@ static int card_at(int pile, int index)
         return t->discarded ? t->waste[t->discarded-1] : 0;
     if (pile >= HOME_PILE)
         return t->foundation[pile-HOME_PILE];
+    if (pile >= CELL)
+        return t->cells[pile-CELL];
     return index < 0 || index >= t->count[pile] ? 0 : t->cards[start_of(pile)+index];
 }
 
@@ -51,6 +53,8 @@ static void push(int pile, uint8_t card)
 {
     if (pile >= HOME_PILE)
         t->foundation[pile-HOME_PILE] = card;
+    else if (pile >= CELL)
+        t->cells[pile-CELL] = card;
     else {
         int end = start_of(pile+1);
         memmove(t->cards+end+1, t->cards+end, start_of(columns())-end);
@@ -66,7 +70,9 @@ static void remove_run(int pile, int n)
     else if (pile >= HOME_PILE) {
         uint8_t *card = &t->foundation[pile-HOME_PILE];
         *card = rank(*card) == 1 ? 0 : *card-1;
-    } else {
+    } else if (pile >= CELL)
+        t->cells[pile-CELL] = 0;
+    else {
         int end = start_of(pile+1);
         memmove(t->cards+end-n, t->cards+end, start_of(columns())-end);
         t->count[pile] -= n;
@@ -83,10 +89,10 @@ void cards_init(void)
         t->deck[i] = 1+i%(suits*13);
     shuffle(t->deck, t->stock);
     for (int i = 0; i < columns(); i++) {
-        int n = mode == KLONDIKE ? i+1 : 5+(i<4);
+        int n = mode == KLONDIKE ? i+1 : mode == SPIDER ? 5+(i<4) : 6+(i<4);
         for (int j = 0; j < n; j++)
             push(i, t->deck[--t->stock]);
-        t->hidden[i] = n-1;
+        t->hidden[i] = mode == FREECELL ? 0 : n-1;
     }
 }
 
@@ -135,12 +141,26 @@ static bool transfer(int src, int first, int dst)
         if (mode == SPIDER || n != 1 || suit(card) != dst-HOME_PILE ||
             rank(card) != (top ? rank(top)+1 : 1))
             return false;
+    } else if (dst >= CELL) {
+        if (mode != FREECELL || top || n != 1)
+            return false;
     } else {
         if (top && (rank(top) != rank(card)+1 ||
             (mode != SPIDER && (suit(top)&1) == (suit(card)&1))))
             return false;
         if (!top && mode == KLONDIKE && rank(card) != 13)
             return false;
+        if (mode == FREECELL) {
+            /* The destination is not available as temporary storage. */
+            int limit = 1;
+            for (int i = 0; i < 4; i++)
+                limit += !t->cells[i];
+            for (int i = 0; i < 8; i++)
+                if (i != dst && !t->count[i])
+                    limit *= 2;
+            if (n > limit)
+                return false;
+        }
     }
     uint8_t run[13];
     for (int i = 0; i < n; i++)
@@ -196,6 +216,8 @@ static int locate(int x, int y, int *index)
     *index = 0;
     for (int i = 0; i < 8; i++)
         if (inside(x, y, upper_x(i), 9, CW, CH)) {
+            if (mode == FREECELL)
+                return CELL+i;
             if (!i)
                 return STOCK;
             if (mode == KLONDIKE && (i == 1 || i >= 4))
@@ -364,7 +386,8 @@ void cards_draw(canvas_t *c)
 {
     int dst = frames_left ? flight.dst : -1;
     bool fan = dst == STOCK;
-    draw_card(c, upper_x(0), 9, t->stock ? -1 : 0, false);
+    if (mode != FREECELL)
+        draw_card(c, upper_x(0), 9, t->stock ? -1 : 0, false);
     if (mode == KLONDIKE) {
         int waste = dst == WASTE ? (t->discarded > 1 ? t->waste[t->discarded-2] : 0) : card_at(WASTE, 0);
         draw_card(c, upper_x(1), 9, waste, selected == WASTE);
@@ -379,7 +402,7 @@ void cards_draw(canvas_t *c)
         for (int i = 0; i < t->runs; i++)
             draw_card(c, 210+i*47, 9, 13, false);
     } else {
-        for (int i = 4; i < 8; i++) {
+        for (int i = mode == FREECELL ? 0 : 4; i < 8; i++) {
             int card = card_at(CELL+i, 0);
             if (dst == CELL+i)
                 card = i >= 4 && rank(card) > 1 ? card-1 : 0;

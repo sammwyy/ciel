@@ -8,7 +8,8 @@ from qemu_test import Ciel
 from tray_test import TABLET, click
 
 
-GAMES = ("Boxshift", "Brickwave", "Chess", "Klondike", "Mahjong", "Minefield", "Snake", "Snowfall", "Spider")
+GAMES = ("Boxshift", "Brickwave", "Chess", "FreeCell", "Klondike", "Mahjong",
+         "Minefield", "Snake", "Snowfall", "Spider")
 
 
 def open_game(vm, name, shot=None):
@@ -54,7 +55,7 @@ def boards(iso, sound):
                        f"tcp:127.0.0.1:{vm.qmp_port},server,nowait", "-no-reboot"])
         assert vm.wait_for_serial("desktop starting")
         time.sleep(.45)
-        for name in ("Boxshift", "Chess", "Klondike", "Mahjong", "Minefield", "Spider"):
+        for name in ("Boxshift", "Chess", "FreeCell", "Klondike", "Mahjong", "Minefield", "Spider"):
             start = open_game(vm, name)
             before = field()
             if name == "Boxshift":
@@ -62,6 +63,9 @@ def boards(iso, sound):
             elif name == "Chess":
                 click(vm, 302, 388)  # e2-e4
                 click(vm, 302, 300)
+            elif name == "FreeCell":
+                click(vm, 88, 334)
+                click(vm, 88, 128)
             elif name == "Mahjong":
                 vm.key("s")
             elif name == "Minefield":
@@ -92,7 +96,7 @@ def boards(iso, sound):
             with wave.open(str(wav)) as f:
                 samples = memoryview(f.readframes(f.getnframes())).cast("h")
                 assert max(samples) > 500 and min(samples) < -500
-        print("Board games, moves, mute and undo (8 MiB, %s): OK" %
+        print("Seven independent board games, moves, mute and undo (8 MiB, %s): OK" %
               ("AC97" if sound else "no sound device"))
     finally:
         if vm.proc and vm.proc.poll() is None:

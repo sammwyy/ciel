@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.freecell
+name=FreeCell
+version=1.0.0
+summary=Sort the deck using four free cells
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+freecell=main.elf

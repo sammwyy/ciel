@@ -132,6 +132,21 @@ static void cards(void)
         push(0, i);
     complete();
     assert(!t->count[0] && t->runs == 1);
+    setup(FREECELL, 0);
+    assert(start_of(8) == 52);
+    memset(t, 0, sizeof(*t));
+    push(0, 5);
+    push(0, 17);
+    push(1, 19);
+    for (int i = 2; i < 8; i++)
+        push(i, 20+i);
+    for (int i = 0; i < 4; i++)
+        push(CELL+i, 30+i);
+    assert(!transfer(0, 0, 1));
+    t->cells[1] = 0;
+    assert(transfer(0, 0, 1) && t->count[1] == 3 && card_at(1, 2) == 17);
+    action(&ui, UNDO, NULL);
+    assert(t->count[0] == 2 && t->count[1] == 1);
 }
 
 static unsigned perft(const chess_t *p, int levels)
@@ -181,5 +196,5 @@ int main(void)
     mahjong();
     cards();
     chess();
-    puts("Board game rules: OK");
+    puts("Minefield, eight Boxshift rooms, Mahjong, three card games and local chess: OK");
 }
