@@ -174,7 +174,8 @@ regs_t *isr_dispatch(regs_t *regs)
             if (regs->int_no == 14) {
                 uintptr_t address;
                 __asm__ volatile("movl %%cr2, %0" : "=r"(address));
-                if (!(regs->err_code & 1) && process_stack_fault(address, regs->useresp))
+                if (!(regs->err_code & 1) && process_data_fault(address, regs->useresp,
+                                                              regs->err_code & 2))
                     return regs;
                 if ((regs->err_code & 7) == 4)
                     process_text_fault(regs, address);

@@ -118,7 +118,7 @@ volatile void *pci_mmio(const pci_device_t *dev, unsigned bar, size_t bytes)
         return NULL;
     uintptr_t base = raw & ~15u;
     if (base < 0x100000 || bytes - 1 > UINT32_MAX - base ||
-        (base < USER_REGION_END && base + bytes - 1 >= USER_BASE))
+        (base < USER_MAP_END && base + bytes - 1 >= USER_BASE))
         return NULL;
     for (size_t i = 0; i < bytes; i += PAGE_SIZE)
         if (pmm_range_is_ram(base + i, 1))

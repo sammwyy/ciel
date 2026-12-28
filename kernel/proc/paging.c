@@ -28,8 +28,20 @@ uintptr_t process_arena(unsigned bytes)
     return bytes ? base : 0;
 }
 
-bool process_stack_fault(uintptr_t address, uintptr_t sp)
+uintptr_t process_map(unsigned length, unsigned flags)
 {
+    return user_space_reserve(&proc_current->space, length, flags);
+}
+
+bool process_unmap(uintptr_t base, unsigned length)
+{
+    return user_space_release(&proc_current->space, base, length);
+}
+
+bool process_data_fault(uintptr_t address, uintptr_t sp, bool write)
+{
+    if (proc_current && address >= USER_MAP_BASE)
+        return user_space_touch(&proc_current->space, address, write);
     return proc_current && address >= USER_STACK_LOW && address < USER_STACK_TOP &&
            sp >= USER_STACK_LOW && sp <= USER_STACK_TOP && address >= sp - 64 &&
            user_space_map(&proc_current->space, ALIGN_DOWN(address, 4096u));
@@ -37,6 +49,14 @@ bool process_stack_fault(uintptr_t address, uintptr_t sp)
 
 bool process_user_buffer(uintptr_t address, size_t length, bool writable)
 {
+    if (proc_current && address >= USER_MAP_BASE && address < USER_MAP_END) {
+        if (length > USER_MAP_END - address)
+            return false;
+        for (uintptr_t p = ALIGN_DOWN(address, PAGE_SIZE); p < address + length; p += PAGE_SIZE)
+            if (!user_space_touch(&proc_current->space, p, writable))
+                return false;
+        return true;
+    }
     if (!proc_current || address < USER_BASE || address >= USER_REGION_END ||
         length > USER_REGION_END - address)
         return false;

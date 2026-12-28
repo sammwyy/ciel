@@ -8,6 +8,8 @@
 
 #define USER_BASE       0x40000000u
 #define USER_REGION_END 0x40400000u
+#define USER_MAP_BASE   USER_REGION_END
+#define USER_MAP_END    0x44400000u
 #define USER_STACK_TOP  USER_REGION_END
 #define USER_STACK_LOW  (USER_STACK_TOP - 16 * 4096u)
 #define USER_TLS_BASE   (USER_STACK_LOW - 2 * 4096u)
@@ -22,6 +24,9 @@ typedef struct {
 
 bool user_space_init(user_space_t *space);
 bool user_space_map(user_space_t *space, uintptr_t address);
+uintptr_t user_space_reserve(user_space_t *space, size_t bytes, unsigned flags);
+bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes);
+bool user_space_touch(user_space_t *space, uintptr_t address, bool write);
 /* The owning library or region must pin the frame until unmap. */
 bool user_space_map_shared(user_space_t *space, uintptr_t address, void *frame, bool writable);
 void user_space_unmap(user_space_t *space, uintptr_t address);

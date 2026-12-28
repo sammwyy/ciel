@@ -265,7 +265,7 @@ def main():
         # Run from a real terminal so the probes have a live parent window
         # and large writes must drain through the GUI console queue.
         if args.probes:
-            for probe in ("gui_security", "surfaceprobe", "stream"):
+            for probe in ("gui_security", "surfaceprobe", "heaptest", "stream"):
                 vm.run_program(probe)
             vm.start_jobs("run /tests/surfaceprobe.elf theme", "'Appearance'")
             start = len(vm.serial())

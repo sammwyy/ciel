@@ -82,7 +82,10 @@ $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \
                         $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/handlers.o \
                         $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/session.o \
                         $(USER_OBJ)/libraries/libciel/paths.o $(USER_OBJ)/libraries/libciel/errors.o
-$(USER_LIB)/libc.a: $(USER_OBJ)/libraries/libc/string.o $(USER_OBJ)/libraries/libc/text.o
+LIBC_OBJECTS := string.o text.o errno.o heap.o
+$(USER_OBJ)/libraries/libc/%.o $(USER_OBJ)/pic/libraries/libc/%.o: private USER_CFLAGS += \
+    -Ilibraries/libc/standard -nostdinc -isystem $(CC_HEADERS) -Os
+$(USER_LIB)/libc.a: $(addprefix $(USER_OBJ)/libraries/libc/,$(LIBC_OBJECTS))
 
 # Recreate each archive so removed members cannot survive an incremental build.
 $(USER_LIB)/libdl.a: $(USER_OBJ)/libraries/libciel/dl.o
@@ -121,7 +124,7 @@ $(SHARED)/libcielstb.so.1: $(PIC)/libimage/compressed.o $(PIC)/libimage/decoders
                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
 $(SHARED)/libcielwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \
                              $(PIC)/media/scratch.o $(SHARED)/libc.so.1
-$(SHARED)/libc.so.1: $(PIC)/libc/string.o $(PIC)/libc/text.o
+$(SHARED)/libc.so.1: $(addprefix $(PIC)/libc/,$(LIBC_OBJECTS))
 $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arch/$(ARCH)/handlers.o \
                        $(PIC)/libciel/arch/$(ARCH)/session.o $(PIC)/libciel/paths.o \
                        $(PIC)/libciel/errors.o $(SHARED)/libc.so.1

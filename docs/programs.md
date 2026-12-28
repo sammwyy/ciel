@@ -646,6 +646,16 @@ or NULL without losing the existing mapping. Size zero releases it. It
 must fit in unused space at the top of the executable window. This is
 not a general-purpose allocator; libraries must not resize it independently.
 
+Use `<stdlib.h>` for `malloc`, `free`, `calloc`, `realloc`, `aligned_alloc`
+and `posix_memalign`. These use independent private mappings and return
+fully freed runs to the system. Heap allocation commits RAM before returning.
+`<sys/mman.h>` also exposes lazy, zero-filled `MAP_PRIVATE | MAP_ANONYMOUS`
+regions (`fd = -1`, offset zero, read or read/write). The address is a hint.
+The separate 64 MiB virtual window uses 4 KiB pages. First access, including
+kernel copy-in/out, allocates the backing frame; a user fault with no free
+RAM terminates the process. `munmap` supports page-aligned subranges.
+File-backed, fixed and executable mappings are not supported.
+
 `ciel_open` opens for reading. Use `ciel_open_flags` with `CIEL_O_WRONLY`
 or `CIEL_O_RDWR` and optional `CIEL_O_CREAT`, `CIEL_O_TRUNC` or
 `CIEL_O_APPEND` for writes. Independent opens have independent offsets;

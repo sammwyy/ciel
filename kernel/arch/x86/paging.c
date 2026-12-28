@@ -15,6 +15,7 @@
 #include <ciel/mm/memory.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/user_vm.h>
+#include <uapi/ciel/syscall.h>
 
 #define PDE_PRESENT   (1u << 0)
 #define PDE_WRITABLE  (1u << 1)
@@ -62,7 +63,7 @@ bool paging_framebuffer_wc(const boot_framebuffer_t *mode)
     uint32_t end = first + (mode->pitch * mode->height) / PAGE_SIZE;
     uint32_t start_dir = first >> 10, end_dir = (end + 1023) >> 10;
     if (end <= first || end_dir > 1024 ||
-        (start_dir <= USER_PDE_INDEX && end_dir > USER_PDE_INDEX))
+        (start_dir < (USER_MAP_END >> 22) && end_dir > USER_PDE_INDEX))
         return false;
     for (unsigned i = start_dir; i < end_dir; i++)
         if (!(page_directory[i] & PDE_PAGE_SIZE))
@@ -117,6 +118,8 @@ bool user_space_init(user_space_t *space)
         return false;
     }
     memcpy(space->directory, page_directory, PAGE_SIZE);
+    memset(space->directory + (USER_MAP_BASE >> 22), 0,
+           ((USER_MAP_END - USER_MAP_BASE) >> 22) * sizeof(uint32_t));
     memset(space->table, 0, PAGE_SIZE);
     space->directory[USER_PDE_INDEX] = (uint32_t)(uintptr_t)space->table |
                                       PDE_PRESENT | PDE_WRITABLE | PDE_USER;
@@ -179,6 +182,103 @@ void user_space_readonly(user_space_t *space, uintptr_t address)
     __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
 }
 
+/* Private mappings use a separate set of page tables. A non-present user
+ * entry reserves a zero page; no data frame is required until first use. */
+static uint32_t *private_table(const user_space_t *space, uintptr_t address)
+{
+    return (void *)(space->directory[address >> 22] & ~(PAGE_SIZE - 1));
+}
+
+bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
+{
+    if (address < USER_MAP_BASE || address >= USER_MAP_END)
+        return false;
+    uint32_t *table = private_table(space, address);
+    if (!table)
+        return false;
+    uint32_t *pte = &table[(address >> 12) & 1023];
+    if (!(*pte & PDE_USER) || (write && !(*pte & PDE_WRITABLE)))
+        return false;
+    if (!(*pte & PDE_PRESENT)) {
+        void *frame = pmm_alloc_frame();
+        if (!frame)
+            return false;
+        memset(frame, 0, PAGE_SIZE);
+        *pte |= (uintptr_t)frame | PDE_PRESENT;
+        __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
+    }
+    return true;
+}
+
+bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes)
+{
+    if (!bytes || base < USER_MAP_BASE || base >= USER_MAP_END ||
+        (base & (PAGE_SIZE - 1)) || bytes > USER_MAP_END - base)
+        return false;
+    uintptr_t end = ALIGN_UP(base + bytes, PAGE_SIZE);
+    for (uintptr_t page = base; page < end;) {
+        uintptr_t next = MIN(end, ALIGN_DOWN(page, 1u << 22) + (1u << 22));
+        uint32_t *table = private_table(space, page);
+        if (!table) {
+            page = next;
+            continue;
+        }
+        unsigned index = page >> 22;
+        for (; page < next; page += PAGE_SIZE) {
+            uint32_t *pte = &table[(page >> 12) & 1023];
+            uint32_t entry = *pte;
+            *pte = 0;
+            if (entry & PDE_PRESENT) {
+                __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
+                pmm_free_frame((void *)(entry & ~(PAGE_SIZE - 1)));
+            }
+        }
+        unsigned i = 0;
+        while (i < 1024 && !table[i])
+            i++;
+        if (i == 1024) {
+            space->directory[index] = 0;
+            pmm_free_frame(table);
+        }
+    }
+    return true;
+}
+
+uintptr_t user_space_reserve(user_space_t *space, size_t bytes, unsigned flags)
+{
+    if (!bytes || bytes > USER_MAP_END - USER_MAP_BASE ||
+        flags & ~(CIEL_MAP_PRIVATE_WRITE | CIEL_MAP_POPULATE))
+        return 0;
+    bytes = ALIGN_UP(bytes, PAGE_SIZE);
+    uintptr_t base = USER_MAP_BASE;
+    for (uintptr_t p = base; p < USER_MAP_END; p += PAGE_SIZE) {
+        uint32_t *table = private_table(space, p);
+        if (table && table[(p >> 12) & 1023])
+            base = p + PAGE_SIZE;
+        if (p + PAGE_SIZE - base == bytes)
+            break;
+    }
+    if (bytes > USER_MAP_END - base)
+        return 0;
+    for (uintptr_t p = base; p < base + bytes; p += PAGE_SIZE) {
+        uint32_t *table = private_table(space, p);
+        if (!table) {
+            table = pmm_alloc_frame();
+            if (!table)
+                goto rollback;
+            memset(table, 0, PAGE_SIZE);
+            space->directory[p >> 22] = (uintptr_t)table | PDE_USER | PDE_WRITABLE | PDE_PRESENT;
+        }
+        table[(p >> 12) & 1023] = PDE_USER | (flags & CIEL_MAP_PRIVATE_WRITE ? PDE_WRITABLE : 0);
+        if ((flags & CIEL_MAP_POPULATE) && !user_space_touch(space, p, false))
+            goto rollback;
+    }
+    return base;
+rollback:
+    user_space_release(space, base, bytes);
+    return 0;
+}
+
 void user_space_activate(const user_space_t *space)
 {
     __asm__ volatile("movl %0, %%cr3" : : "r"(space->directory) : "memory");
@@ -192,6 +292,11 @@ void user_space_kernel(void)
 size_t user_space_pages(const user_space_t *space)
 {
     size_t count = 0;
+    for (uintptr_t p = USER_MAP_BASE; space->directory && p < USER_MAP_END; p += 1u << 22) {
+        const uint32_t *table = private_table(space, p);
+        for (unsigned i = 0; table && i < 1024; i++)
+            count += !!(table[i] & PDE_PRESENT);
+    }
     for (size_t i = 0; space->table && i < 1024; i++)
         if (space->table[i] & PDE_PRESENT)
             count++;
@@ -211,6 +316,7 @@ void user_space_destroy(user_space_t *space)
 {
     if (!space->directory)
         return;
+    user_space_release(space, USER_MAP_BASE, USER_MAP_END - USER_MAP_BASE);
     for (size_t i = 0; i < 1024; i++)
         if ((space->table[i] & (PDE_PRESENT | PTE_SHARED)) == PDE_PRESENT)
             pmm_free_frame((void *)(uintptr_t)(space->table[i] & ~0xFFFu));

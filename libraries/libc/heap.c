@@ -1,0 +1,215 @@
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <ciel/syscall.h>
+#include "../libciel/arch/x86/invoke.h"
+
+static void *reserve(size_t bytes, unsigned flags)
+{
+    void *address = (void *)invoke(CIEL_SYS_MAP, bytes, flags, 0);
+    if (address)
+        return address;
+    errno = bytes ? ENOMEM : EINVAL;
+    return MAP_FAILED;
+}
+
+void *mmap(void *hint, size_t length, int prot, int flags, int fd, off_t offset)
+{
+    (void)hint;
+    if (flags != (MAP_PRIVATE | MAP_ANONYMOUS) || fd != -1 || offset ||
+        (prot != PROT_READ && prot != (PROT_READ | PROT_WRITE))) {
+        errno = ENOTSUP;
+        return MAP_FAILED;
+    }
+    return reserve(length, prot & PROT_WRITE ? CIEL_MAP_PRIVATE_WRITE : 0);
+}
+
+int munmap(void *base, size_t length)
+{
+    if (!invoke(CIEL_SYS_UNMAP, (uintptr_t)base, length, 0))
+        return 0;
+    errno = EINVAL;
+    return -1;
+}
+
+/* Blocks form a chain within each independent mapping. Only free blocks
+ * participate in the search list, whose links live in their unused payload. */
+typedef struct block {
+    struct block *prev, *next;
+    size_t size, used;
+} block_t;
+
+typedef struct link {
+    struct link *next, **owner;
+} link_t;
+
+static link_t *available;
+
+static void insert(block_t *b)
+{
+    link_t *node = (void *)(b + 1);
+    node->owner = &available;
+    node->next = available;
+    if (available)
+        available->owner = &node->next;
+    available = node;
+    b->used = 0;
+}
+
+static void remove_free(block_t *b)
+{
+    link_t *node = (void *)(b + 1);
+    *node->owner = node->next;
+    if (node->next)
+        node->next->owner = node->owner;
+}
+
+static void join(block_t *b)
+{
+    block_t *right = b->next;
+    remove_free(right);
+    b->size += sizeof(*right) + right->size;
+    b->next = right->next;
+    if (b->next)
+        b->next->prev = b;
+}
+
+static void split(block_t *b, size_t want)
+{
+    if (b->size - want < sizeof(block_t) + 16)
+        return;
+    block_t *tail = (void *)((char *)(b + 1) + want);
+    *tail = (block_t){b, b->next, b->size - want - sizeof(*b), 0};
+    if (tail->next) {
+        tail->next->prev = tail;
+        if (!tail->next->used)
+            join(tail);
+    }
+    b->next = tail;
+    b->size = want;
+    insert(tail);
+}
+
+static void *allocate(size_t alignment, size_t size)
+{
+    if (!size)
+        size = 1;
+    if (alignment < 16)
+        alignment = 16;
+    if (size > PTRDIFF_MAX || alignment > PTRDIFF_MAX ||
+        size + alignment > PTRDIFF_MAX - 4096u) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    size_t want = (size + 15) & ~15u;
+    block_t *b = NULL;
+    for (link_t *it = available; it; it = it->next) {
+        block_t *candidate = (block_t *)it - 1;
+        if (candidate->size >= want && !((uintptr_t)it & (alignment - 1))) {
+            b = candidate;
+            remove_free(b);
+            break;
+        }
+    }
+    if (!b) {
+        size_t front = alignment > 16 ? alignment + sizeof(*b) + 16 : 0;
+        size_t bytes = (sizeof(*b) + want + front + 4095) & ~4095u;
+        b = reserve(bytes, CIEL_MAP_PRIVATE_WRITE | CIEL_MAP_POPULATE);
+        if (b == MAP_FAILED)
+            return NULL;
+        *b = (block_t){NULL, NULL, bytes - sizeof(*b), 0};
+        if (front) {
+            uintptr_t addr = ((uintptr_t)b + 2 * sizeof(*b) + 16 + alignment - 1) &
+                             ~(alignment - 1);
+            split(b, addr - (uintptr_t)(b + 2));
+            insert(b);
+            b = b->next;
+            remove_free(b);
+        }
+    }
+    split(b, want);
+    b->used = size;
+    return b + 1;
+}
+
+void *malloc(size_t size)
+{
+    return allocate(16, size);
+}
+
+void *calloc(size_t count, size_t size)
+{
+    if (__builtin_mul_overflow(count, size, &size)) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    void *p = malloc(size);
+    return p ? memset(p, 0, size) : NULL;
+}
+
+void free(void *ptr)
+{
+    if (!ptr)
+        return;
+    block_t *b = (block_t *)ptr - 1;
+    if (b->next && !b->next->used)
+        join(b);
+    if (b->prev && !b->prev->used) {
+        insert(b);
+        b = b->prev;
+        join(b);
+        remove_free(b);
+    }
+    if (!b->prev && !b->next)
+        munmap(b, b->size + sizeof(*b));
+    else
+        insert(b);
+}
+
+void *realloc(void *ptr, size_t size)
+{
+    if (!ptr)
+        return malloc(size);
+    if (!size) {
+        free(ptr);
+        return NULL;
+    }
+    block_t *b = (block_t *)ptr - 1;
+    if (size > b->size && b->next && !b->next->used &&
+        size <= b->size + sizeof(*b) + b->next->size)
+        join(b);
+    if (size <= b->size) {
+        split(b, (size + 15) & ~15u);
+        b->used = size;
+        return ptr;
+    }
+    void *p = malloc(size);
+    if (p) {
+        memcpy(p, ptr, b->used);
+        free(ptr);
+    }
+    return p;
+}
+
+int posix_memalign(void **out, size_t alignment, size_t size)
+{
+    if (alignment < sizeof(void *) || (alignment & (alignment - 1)))
+        return EINVAL;
+    int saved = errno;
+    void *p = allocate(alignment, size);
+    errno = saved;
+    if (!p)
+        return ENOMEM;
+    *out = p;
+    return 0;
+}
+
+void *aligned_alloc(size_t alignment, size_t size)
+{
+    if (!alignment || (alignment & (alignment - 1)) || size % alignment) {
+        errno = EINVAL;
+        return NULL;
+    }
+    return allocate(alignment, size);
+}

@@ -7,6 +7,7 @@
 
 #include <ciel/kernel.h>
 #include <ciel/mm/memory.h>
+#include <ciel/mm/user_vm.h>
 #include <ciel/sched/spinlock.h>
 #include <ciel/lib/string.h>
 
@@ -124,6 +125,8 @@ void pmm_init(const boot_info_t *info)
 
     /* The boot information resides below the first megabyte. */
     pmm_reserve_range(0, 0x100000);
+    /* Identity mappings in this range are replaced on user CR3 switches. */
+    pmm_reserve_range(USER_BASE, USER_MAP_END - USER_BASE);
     pmm_reserve_range((uintptr_t)__kernel_start,
                       (size_t)(__kernel_end - __kernel_start));
 

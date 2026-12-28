@@ -46,6 +46,16 @@ void sys_arena(regs_t *frame)
     frame->eax = process_arena(frame->ebx);
 }
 
+void sys_map(regs_t *frame)
+{
+    frame->eax = process_map(frame->ebx, frame->ecx);
+}
+
+void sys_unmap(regs_t *frame)
+{
+    frame->eax = process_unmap(frame->ebx, frame->ecx) ? 0 : CIEL_ERR_INVALID;
+}
+
 void sys_shared_create(regs_t *frame)
 {
     frame->eax = process_shared_create(frame->ebx);

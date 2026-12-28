@@ -75,7 +75,7 @@ const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info)
         d->address < 0x100000 || d->address > UINT32_MAX)
         return NULL;
     uint64_t end = d->address + d->height * d->pitch;
-    if (end > 0x100000000ULL || (d->address < USER_REGION_END && end > USER_BASE))
+    if (end > 0x100000000ULL || (d->address < USER_MAP_END && end > USER_BASE))
         return NULL;
     /* Never draw into usable RAM, including the kernel and its heap. */
     for (unsigned i = 0; i < info->memory_count; i++) {

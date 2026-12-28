@@ -3,11 +3,13 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 build=${CIEL_BUILD:-$root/build}
-includes=(-I"$root/sdk/include/uapi" -I"$root/third_party/bearssl/inc")
+includes=(-nostdinc -isystem "$(gcc -print-file-name=include)"
+          -I"$root/sdk/include/uapi" -I"$root/libraries/libc/standard" -I"$root/third_party/bearssl/inc")
 for lib in libc libciel libgfx libui libtext libimage libaudio libcrypto libtls libhttp media; do
     includes+=(-I"$root/libraries/$lib/include")
 done
 flags=(-m32 -march=i586 -std=gnu11 -ffreestanding -fno-builtin -fno-pie -fno-pic
+       -Ulinux -U__linux -U__linux__ -U__gnu_linux__ -D__ciel__=1
        -fno-stack-protector -fno-asynchronous-unwind-tables -mno-sse -mno-sse2)
 script=$root/sdk/linker/static-x86.ld
 static=0
