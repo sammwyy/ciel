@@ -27,6 +27,8 @@ def main():
         log = vm.run_program("archives")
         assert "libdeflate.so.1" in log, log
         print("ZIP and TAR.GZ: shared DEFLATE, payload limits and descriptor offsets: OK")
+        vm.run_program("datalibs")
+        print("Static libini, libjson, libxml and libfont in ring 3: OK")
 
         vm.line("run /system/bin/echo.elf")
         assert vm.wait_for_serial("ring3: type a line>"), vm.serial()

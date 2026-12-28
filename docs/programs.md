@@ -927,30 +927,42 @@ and abnormal termination skip cleanup. The low-level hello example supplies
 its own `_start` and calls the ABI directly.
 
 The build links `libciel.a` and `libc.a` for programs using the startup
-object. GUI programs also link `libui.a` and `libgfx.a`. Only referenced
-archive members are pulled in. Use `<ciel/widgets.h>` for controls,
-`<ciel/canvas.h>` for tile drawing and `<ciel/ui.h>` for text cells.
+object. GUI programs also link `libui.a`, `libgfx.a` and `libfont.a`. Only
+referenced archive members are pulled in. Use `<ciel/widgets.h>` for controls,
+`<ciel/canvas.h>` for tile drawing, `<font.h>` for font loading, metrics and
+text composition, and `<ciel/ui.h>` for text cells.
 
 ### Format libraries
 
 Include headers, not implementation files. `#include <zip.h>` declares
-Ciel's ZIP reader; `-lzip` links it. Short names describe the format, not
-compatibility with another operating system's ABI or an upstream project.
-`libciel` remains the native system API. Format policy belongs in libraries,
-not the kernel or each application.
+Ciel's ZIP reader and writer; `-lzip` links them. Short names describe the
+format, not compatibility with another operating system's ABI or an upstream
+project. `libciel` remains the native system API. Format policy belongs in
+libraries, not the kernel or each application. Static archives keep 4–8 MiB
+images free of per-format DSO metadata and page overhead; shared libraries are
+reserved for formats shared across multiple processes or discovered dynamically.
 
-| Header | Link | Ciel implementation |
-|---|---|---|
-| `<zip.h>` | `-lzip` | Static ZIP directory reader, stored and DEFLATE entries |
-| `<tar.h>` | `-ltar` | Static ustar and single-member TAR.GZ reader |
-| `<deflate.h>` | `-ldeflate` | Ciel's own DEFLATE, zlib and gzip filters, static or shared |
-| `<mp3.h>` | `-lmp3` | Ciel streaming and indexing around scalar minimp3 |
-| `<ciel/crypto.h>` | `-lcrypto` | Ciel API with selected BearSSL, Mbed TLS and Monocypher primitives |
+| Library | Header | Link | Model | Ciel implementation |
+|---|---|---|---|---|
+| `libxml` | `<xml.h>` | `-lxml` | Static | Incremental XML 1.0 parser (entities, CDATA, DTD rejected, zero heap) |
+| `libjson` | `<json.h>` | `-ljson` | Static | Incremental RFC 8259 JSON parser and streaming writer (zero heap) |
+| `libini` | `<ini.h>` | `-lini` | Static | Incremental INI/manifest parser (`CIEL_INI_STRICT`) and writer |
+| `libzip` | `<zip.h>` | `-lzip` | Static | Streaming ZIP reader and writer (stored and DEFLATE entries) |
+| `libtar` | `<tar.h>` | `-ltar` | Static | Streaming ustar and single-member TAR.GZ reader and writer |
+| `libdeflate` | `<deflate.h>` | `-ldeflate` | Static / Shared | Ciel DEFLATE, zlib and gzip filters (`libdeflate.so.1`) |
+| `libpng` | `<png.h>` | `-lpng` | Static | Streaming 8-bit PNG row decoder over `libdeflate` (embedded in `libimage.so.1`) |
+| `libjpeg` | `<jpeg.h>` | `-ljpeg` | Static | Streaming JPEG MCU-tile decoder over `tjpgd` (embedded in `libimage.so.1`) |
+| `libbmp` | `<bmp.h>` | `-lbmp` | Static / Shared | Uncompressed BMP decoder (`libbmp.so.1`) |
+| `libwebp` | `<webp.h>` | `-lwebp` | Shared | WebP media provider and decoder (`libwebp.so.1`) |
+| `libunicode` | `<unicode.h>` | `-lunicode` | Optional static | Generated UCD NFC/NFD normalization and extended grapheme clusters |
+| `libfont` | `<font.h>` | `-lfont` | Static | PSF2, bounded TrueType rasterizer, fallback bitmap font, metrics and composition |
+| `libmp3` | `<mp3.h>` | `-lmp3` | Shared | Ciel streaming and indexing around scalar minimp3 (`libmp3.so.1`) |
+| `libcrypto` | `<ciel/crypto.h>` | `-lcrypto` | Static / Shared | Ciel API with selected BearSSL, Mbed TLS and Monocypher primitives |
 
-TinyXML-2 is a separate source-port test, not a system XML library.
-ZIP and TAR add no provider to the base ISO. The SDK resolves the common
-reader and static DEFLATE fallback only when referenced. Add `-ldeflate`
-to share the filter implementation with other processes instead:
+TinyXML-2 is a separate C++ source-port test, not the system XML library.
+Static format libraries add no DSO to `/system/lib`. For ZIP and TAR, the SDK
+resolves the static DEFLATE fallback only when referenced; add `-ldeflate`
+to share `libdeflate.so.1` with other processes instead:
 
 ```sh
 sdk/i686-ciel-gcc tests/userspace/archives.c -Os -o build/readers.elf -lzip -ltar -ldeflate
@@ -1204,7 +1216,7 @@ Declare the required shared object as a prerequisite of its executable
 in `sdk/programs.mk`, as Image Viewer does for `libimage.so.1`. The
 linker records the library's SONAME. `DT_NEEDED` and `ciel_dlopen` accept
 library basenames, not paths. Runtime stems generated from `PUBLIC` plus
-`libdl`, `libui` and `libgfx` resolve only from `/system/lib`, including
+`libdl`, `libui`, `libgfx` and `libfont` resolve only from `/system/lib`, including
 their versioned forms. Other dependencies search
 the owning bundle's `lib/` first and then `/system/lib`, never the working
 directory. Two bundles can supply different files with the same SONAME.
