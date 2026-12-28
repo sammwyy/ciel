@@ -285,24 +285,63 @@ surftable https://example.com/
 surftable /users/sammy/documents/index.html
 ```
 
+**Ctrl+T** or **+** opens a new tab. **Ctrl+W** or its **x** closes it.
+Switch with **Ctrl+Tab** or **Ctrl+Shift+Tab**. **Ctrl+click** opens a
+link in a new tab. Up to four tabs keep their own page, form values,
+scroll position and 16 history entries. Closing the last tab exits.
+
 Press **Ctrl+L** to edit the address and **Enter** to go. A bare host
-uses HTTPS. Use **Ctrl+O** for a local file, **Ctrl+Left/Right** for
-history and **F5** to reload. Click a link or select it with **Tab** or
-**Shift+Tab** and press **Enter**. The wheel, arrows, Page Up/Down and
-Home/End scroll the page.
+uses HTTPS. An explicit port other than 443 selects HTTP unless you
+include the scheme. For example, `10.0.2.2:8080` reaches an HTTP server
+on the QEMU host. Use **Ctrl+O** for a local file, **Ctrl+Left/Right**
+for history and **F5** to reload. The wheel, arrows, Page Up/Down and
+Home/End scroll the page. **Esc** or **Stop** cancels a transfer. On
+connection failure retry, edit the address or go back to the previous
+page without reloading it. The current page stays visible during a load;
+an animated tab indicator marks the transfer. The browser never automatically
+resends POST or falls back from HTTPS to HTTP on certificate errors.
 
-Surftable reads small UTF-8 HTML pages and HTTP plain text. It supports
-headings, paragraphs, lists, preformatted text, links, fragments, images
-and basic CSS. It doesn't run JavaScript, submit forms or implement
-modern layouts such as flexbox or grid. Requests are synchronous: a slow
-server can delay interaction until the transfer finishes or times out.
+Right-click a link to open it in another tab or window, copy its text or
+address, or save the target. **Ctrl+S** saves the current page source,
+not a complete offline copy. Attachments and non-document MIME types
+open **Save as** after transfer, without replacing the current document.
+Right-click pictures or media to copy their URL, save to Downloads or
+pick a destination. Files are never overwritten. Leave enough space
+for both the staged transfer and the final copy.
 
-The document limit is 128 KiB after gzip expansion. Surftable loads up
-to three external stylesheets (24 KiB each) and three images (128 KiB
-each, fitted to 160 x 96). Automatic network requests for these resources
-stay on the page's origin and do not follow redirects. A network page
-cannot open local files. The browser keeps 16 history entries in memory,
-not a cache of previous pages.
+Use **Play** or focus a player with **Tab** and press **Enter** or
+**Space**. Media loads only on request, from the same origin, before
+playback. Click the timeline to seek when the codec supports it.
+One player per window can play WAV, MP3, Ogg Vorbis or FLAC, or the
+first MJPEG video stream of a simple AVI without its audio track.
+AVI playback uses one decoded frame (at most 320 x 192), indexes at
+most 8192 frames and does not support MP4, H.264 or WebM.
+
+**Ctrl+K** focuses a text input. Use **Tab** or **Shift+Tab** to move
+between links and controls, **Space** for checkboxes, arrows for select
+lists and **Enter** to submit. The start page sends searches to DuckDuckGo
+Lite only when submitted. The browser supports URL-encoded GET and POST,
+not file uploads, cookies or JavaScript. Password fields require HTTPS
+POST. Some sites, including Google Search, may show a JavaScript
+requirement instead of results.
+
+Surftable displays HTML and plain text with a proportional font, lists,
+links, images, forms, nested tables, width-based media queries, basic
+Flexbox and Grid. The bundled typeface includes hiragana and katakana
+but not a full set of kanji. Left/Right
+pan wide layouts. It isn't a full CSS engine.
+Transfers run in child processes. The main document no longer has a fixed
+128 KiB cutoff: a temporary file backs the source, and layout retains a
+window around the viewport. Very long pages can take longer to reflow.
+Available storage, RAM and mapping space still apply, especially on a
+RAM-only profile. Up to six stylesheets (256 KiB each) and 32 unique
+images (1 MiB each, 1.5 MiB total decoded image budget per page) load
+automatically from the same origin without redirects. On HTTPS pages,
+right-click a placeholder and choose **Load external image** to request
+one HTTPS picture from another host. This contacts that host directly
+and applies only to this page. Indexed GIFs
+support a single non-interlaced, full-size first frame. A network
+document cannot load local files.
 
 ### Images and audio
 

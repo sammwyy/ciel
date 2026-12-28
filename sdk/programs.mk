@@ -49,7 +49,7 @@ include tests/userspace/probes.mk
 # Source directories determine physical names, never application identities.
 MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,$(wildcard apps/*/manifest))
 MAIN_ELFS := $(patsubst %/manifest,%/main.elf,$(filter-out %/surftable.app/manifest,$(MANIFESTS)))
-APP_ELFS := $(MAIN_ELFS) $(STAGE)/apps/surftable.app/surftable.elf
+APP_ELFS := $(MAIN_ELFS) $(STAGE)/apps/surftable.app/surftable.elf $(STAGE)/apps/surftable.app/fetch.elf
 COREUTILS := corebox netutils shell file_dialog
 EXAMPLES := hello pcm_demo
 UTIL_ELFS := $(addprefix $(STAGE)/system/bin/,$(addsuffix .elf,$(COREUTILS)))
@@ -96,8 +96,9 @@ $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS) $(LIBGCC)
 
 $(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libimage.so.1
 $(USER_OBJ)/apps/surftable/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
-$(STAGE)/apps/surftable.app/surftable.elf: $(addprefix $(USER_OBJ)/apps/surftable/,main.o document.o resource.o) \
-    $(UI_LIBS) $(USER_LIB)/libhtml.a $(USER_LIB)/libcss.a $(HTTP_LINK) $(SHARED)/libimage.so.1
+$(STAGE)/apps/surftable.app/surftable.elf: $(addprefix $(USER_OBJ)/apps/surftable/,main.o document.o resource.o forms.o reader.o pictures.o player.o) \
+    $(UI_LIBS) $(USER_LIB)/libhtml.a $(USER_LIB)/libcss.a $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1
+$(STAGE)/apps/surftable.app/fetch.elf: $(USER_OBJ)/apps/surftable/fetch.o $(HTTP_LINK)
 $(USER_OBJ)/apps/archiver/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
 $(STAGE)/apps/archiver.app/main.elf: $(USER_OBJ)/apps/archiver/archive_ops.o $(USER_OBJ)/apps/archiver/view.o \
                                      $(USER_LIB)/libzip.a $(USER_LIB)/libtar.a $(CODEC_LIBS) \

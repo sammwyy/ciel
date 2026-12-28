@@ -1,29 +1,63 @@
 <!doctype html>
 <html lang="en">
 <head>
-<title>Surftable - Guide</title>
-<style>
-body { color: #183749; background: #f3f8f9; }
-h1 { background: #103952; color: white; padding: 12px; margin: 0; font-weight: normal; }
-h2, a { color: #006b74; }
-li { padding: 2px; }
-</style>
+<title>Browser help</title>
+<link rel="stylesheet" href="portal.css">
 </head>
 <body>
-<h1>Surftable guide</h1>
-<p><a href="about:home">Start page</a> &nbsp; / &nbsp; <a href="#formats">Supported formats</a></p>
-<h2>Keyboard shortcuts</h2>
-<ul>
-<li><b>Ctrl+L</b> Edit the address. Press Enter to visit.</li>
-<li><b>Ctrl+O</b> Open a local HTML document.</li>
-<li><b>Tab / Shift+Tab</b> Select a link. Enter follows it.</li>
-<li><b>Ctrl+Left / Right</b> Go back or forward.</li>
-<li><b>F5</b> Reload the current page.</li>
-<li><b>Home / End</b> Jump to the top or bottom.</li>
-<li><b>Page Up / Down</b> Scroll by a screen.</li>
-</ul>
-<h2 id="formats">Supported formats</h2>
-<p>Surftable reads small UTF-8 HTML and plain text pages. It supports basic CSS, links, lists and small images. Use a full HTTP or HTTPS URL. A hostname alone uses HTTPS.</p>
-<p>Scripts, forms, video and complex layouts are not supported. Only images and styles from the same origin load automatically.</p>
+<header id="top">
+<h1><img src="icon:network" class="globe" width="32" height="32" alt=""><img src="surftable.png" width="168" height="58" alt="Surftable Web Browser"></h1>
+<div class="brand">Ciel</div>
+</header>
+<nav>
+<a href="about:home"><img src="icon:home" alt="">Start page</a>
+<b><img src="icon:help" alt="">Browser help</b>
+<div>Ctrl+L &nbsp; Address &nbsp; | &nbsp; Ctrl+O &nbsp; Open file</div>
+</nav>
+<main>
+<div>
+<section id="keys">
+<h2><img src="icon:keyboard" alt="">Keyboard shortcuts</h2>
+<dl>
+<dt>Ctrl+L</dt><dd>Edit the address. Press Enter to go.</dd>
+<dt>Ctrl+K</dt><dd>Focus the first visible text field.</dd>
+<dt>Ctrl+T / Ctrl+W</dt><dd>Open a new tab or close this one.</dd>
+<dt>Ctrl+Tab / Ctrl+Shift+Tab</dt><dd>Switch to the next or previous tab.</dd>
+<dt>Ctrl+click</dt><dd>Open a link in a new tab.</dd>
+<dt>Ctrl+Left / Ctrl+Right</dt><dd>Go back or forward.</dd>
+<dt>Ctrl+O</dt><dd>Open a local file.</dd>
+<dt>Ctrl+S</dt><dd>Save the current page source.</dd>
+<dt>F5</dt><dd>Reload the page.</dd>
+<dt>Esc</dt><dd>Stop loading or leave a field.</dd>
+<dt>Tab / Shift+Tab</dt><dd>Move between links and form fields.</dd>
+<dt>Home / End</dt><dd>Jump to the top or bottom.</dd>
+<dt>Page Up / Page Down</dt><dd>Scroll by one screen.</dd>
+<dt>Left / Right</dt><dd>Pan a wide page.</dd>
+</dl>
+</section>
+<section id="media">
+<h2><img src="icon:save" alt="">Downloads and playback</h2>
+<p>Right-click a link to copy its text or address, save it, or open it in another tab or window. Right-click a picture or clip to save it. For attachments, choose a new name in <b>Save As</b>. Surftable never replaces an existing file.</p>
+<p>Press <b>Play</b> to load a clip. Use Pause or Stop, or click the timeline to seek. Audio supports WAV, MP3, Vorbis and FLAC. Video supports silent MJPEG in AVI, not MP4 or WebM.</p>
+</section>
+<section id="formats">
+<h2><img src="icon:info" alt="">Supported formats</h2>
+<p>Surftable reads HTML and plain text. It supports basic Flexbox and Grid layouts, images, links and GET/POST forms. Use the arrows to change a selection and Space to toggle a checkbox.</p>
+<p>Addresses use HTTPS by default. A port other than 443 implies HTTP unless you type https:// explicitly.</p>
+<p>Only pictures and styles from the same origin load automatically. On HTTPS pages, right-click a placeholder and choose <b>Load external image</b> to request that picture from another HTTPS site.</p>
+<p>Surftable does not run JavaScript or upload files. The <a href="about:home">start page</a> offers a search that works without scripts.</p>
+</section>
+<footer><a href="#top">Back to top</a></footer>
+</div>
+<aside>
+<section>
+<h2>Help index</h2>
+<a href="#keys"><img src="icon:keyboard" alt="">Keyboard shortcuts</a>
+<a href="#media"><img src="icon:save" alt="">Files and playback</a>
+<a href="#formats"><img src="icon:info" alt="">Supported formats</a>
+</section>
+<div class="badge"><img src="badge.png" width="88" height="31" alt="Best viewed with Surftable"></div>
+</aside>
+</main>
 </body>
 </html>

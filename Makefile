@@ -217,10 +217,10 @@ $(SAMPLES):
 
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS) $(REGISTRY)
-$(STAGE)/apps/surftable.app/assets/%.html: apps/surftable/%.html
+$(STAGE)/apps/surftable.app/assets/%: apps/surftable/%
 	@mkdir -p $(@D)
 	cp $< $@
-LIVE_FILES += $(addprefix $(STAGE)/apps/surftable.app/assets/,home.html help.html)
+LIVE_FILES += $(addprefix $(STAGE)/apps/surftable.app/assets/,home.html help.html portal.css surftable.png badge.png reader.bin OFL.txt)
 ifneq ($(PROFILE),minimal)
 $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	@mkdir -p $(@D)

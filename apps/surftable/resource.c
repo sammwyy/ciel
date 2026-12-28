@@ -1,8 +1,6 @@
 #include "browser.h"
-#include <ciel/http.h>
 #include <ciel/string.h>
-#include <ciel/version.h>
-#include <stdlib.h>
+#include <sys/mman.h>
 
 static bool prefix(const char *s, const char *key)
 {
@@ -53,11 +51,22 @@ bool resolve(const char *base, const char *ref, char out[URL_SIZE])
         if (file || *ref == '/' || *ref == '.' || *ref == '~' ||
             !strcmp(ref, "about:home") || !strcmp(ref, "about:help"))
             return join(out, "", 0, ref);
-        return !strstr(ref, "://") && join(out, "https://", 8, ref);
+        if (strstr(ref, "://"))
+            return false;
+        const char *port = strchr(ref, ':');
+        if (port && port < ref + strcspn(ref, "/?#")) {
+            size_t n = strspn(++port, "0123456789");
+            if (!n || (port[n] && !strchr("/?#", port[n])))
+                return false;
+            if (n != 3 || strncmp(port, "443", 3))
+                return join(out, "http://", 7, ref);
+        }
+        return join(out, "https://", 8, ref);
     }
     if (*ref == '#')
         return join(out, base, strcspn(base, "#"), ref);
-    if (prefix(base, "about:") && (!strcmp(ref, "about:home") || !strcmp(ref, "about:help")))
+    if (prefix(base, "about:") && (!strcmp(ref, "about:home") || !strcmp(ref, "about:help") ||
+                                  !strncmp(ref, "about:help#", 11)))
         return join(out, "", 0, ref);
     if (ref[strcspn(ref, "/?#:")] == ':')
         return false;
@@ -98,110 +107,222 @@ bool resolve(const char *base, const char *ref, char out[URL_SIZE])
     return ciel_strlcpy(out + n, p, URL_SIZE - n) < URL_SIZE - n;
 }
 
-static int receive(void *context, const void *data, unsigned bytes)
+bool subresource(const char *base, const char *ref, char url[URL_SIZE])
 {
-    resource_t *r = context;
-    if (bytes > r->limit - r->size) {
-        r->error = "Document exceeds the size limit";
-        return -1;
+    if (!strcmp(base, "about:home") || !strcmp(base, "about:help")) {
+        const char *asset = !strcmp(ref, "portal.css") ? "assets/portal.css" :
+                            !strcmp(ref, "surftable.png") ? "assets/surftable.png" :
+                            !strcmp(ref, "badge.png") ? "assets/badge.png" : NULL;
+        return asset && !ciel_path(CIEL_APP_BUNDLE, asset, url, URL_SIZE);
     }
-    unsigned need = r->size + bytes + 1;
-    if (need > r->capacity) {
-        unsigned cap = (need + 4095) & ~4095u;
-        char *next = realloc(r->data, cap);
-        if (!next) {
-            r->error = "Not enough memory";
-            return -1;
-        }
-        r->data = next;
-        r->capacity = cap;
-    }
-    if (bytes)
-        memcpy(r->data + r->size, data, bytes);
-    r->size += bytes;
-    r->data[r->size] = 0;
-    return 0;
-}
-
-static void request(void *context, bool secure, const char *host, const char *path)
-{
-    resource_t *r = context;
-    r->plain = false;
-    size_t used = (secure ? 8 : 7) + strlen(host);
-    if (!join(r->url, secure ? "https://" : "http://", secure ? 8 : 7, host) ||
-        ciel_strlcpy(r->url + used, path, sizeof(r->url) - used) >= sizeof(r->url) - used)
-        r->error = "Address too long";
-}
-
-static int header(void *context, const char *line)
-{
-    resource_t *r = context;
-    if (prefix(line, "content-type:")) {
-        line += 13;
-        while (*line == ' ' || *line == '\t')
-            line++;
-        r->plain = prefix(line, "text/plain");
-    }
-    return 0;
-}
-
-bool resource_load(resource_t *r, const char *url, unsigned limit, bool document)
-{
-    *r = (resource_t){.limit = limit};
-    if (scheme(url)) {
-        ciel_http_options_t opt = {
-            .url = url, .agent = "Surftable/" CIEL_VERSION " (Ciel)", .redirects = 5, .follow = document,
-            .context = r, .request = request, .header = header, .body = receive
-        };
-        const char *error = NULL;
-        int code = ciel_http_download(&opt, limit, &error);
-        if (code < 0 && !r->error)
-            r->error = error ? error : "Request failed";
-        if (code >= 300 && (!document || !r->size))
-            r->error = "HTTP request failed";
-    } else {
-        char path[URL_SIZE];
-        if (!strcmp(url, "about:home") || !strcmp(url, "about:help")) {
-            strcpy(r->url, url);
-            if (ciel_path(CIEL_APP_BUNDLE, !strcmp(url, "about:home") ? "assets/home.html" : "assets/help.html",
-                          path, sizeof(path)))
-                r->error = "Missing start page";
-        } else if (ciel_path(CIEL_PATH_CWD, url, path, sizeof(path)))
-            r->error = "Invalid local path";
-        else {
-            strcpy(r->url, path);
-            const char *ext = strrchr(path, '.');
-            r->plain = ext && !strcmp(ext, ".txt");
-        }
-        int fd = r->error ? -1 : ciel_open(path);
-        if (fd < 0 && !r->error)
-            r->error = ciel_strerror(fd);
-        if (fd >= 0) {
-            char block[2048];
-            int n;
-            while ((n = ciel_read(fd, block, sizeof(block))) > 0)
-                if (receive(r, block, n))
-                    break;
-            if (n < 0)
-                r->error = ciel_strerror(n);
-            ciel_close(fd);
-        }
-    }
-    if (!r->error && !receive(r, NULL, 0))
-        return true;
-    free(r->data);
-    r->data = NULL;
-    return false;
-}
-
-bool subresource(resource_t *r, const char *base, const char *ref, unsigned limit)
-{
-    char url[URL_SIZE];
     if (!resolve(base, ref, url))
         return false;
     unsigned n = origin(base);
     if (origin(url) != n || memcmp(base, url, n) || (!n && *url != '/'))
         return false;
     url[strcspn(url, n ? "#" : "?#")] = 0;
-    return resource_load(r, url, limit, false);
+    return true;
+}
+
+void release(resource_t *r)
+{
+    /* Release cache aliases before the last stage descriptor. The file
+     * system discards the temporary node only once all references are gone. */
+    if (r->data)
+        munmap(r->data, r->size + !r->bundled);
+    if (r->fd >= 3)
+        ciel_close(r->fd);
+    r->fd = -1;
+    r->data = NULL;
+}
+
+void load_cancel(transfer_t *transfer)
+{
+    if (transfer->pid > 0) {
+        ciel_kill(transfer->pid);
+        ciel_wait(transfer->pid, NULL);
+    }
+    transfer->pid = 0;
+    if (transfer->job)
+        ciel_shared_unmap(transfer->job);
+    transfer->job = NULL;
+    if (transfer->stage >= 3)
+        ciel_close(transfer->stage);
+    transfer->stage = -1;
+}
+
+static int scratch(void)
+{
+    static unsigned sequence;
+    char name[48] = ".page-", path[CIEL_PATH_MAX];
+    ciel_u32(name + 6, ciel_getpid());
+    strcat(name, "-");
+    size_t at = strlen(name);
+    for (unsigned attempt = 0; attempt < 32; attempt++) {
+        ciel_u32(name + at, ++sequence);
+        if (ciel_path(CIEL_APP_CACHE, name, path, sizeof(path)))
+            return -1;
+        int fd = ciel_open_flags(path, CIEL_O_RDWR | CIEL_O_STAGED);
+        if (fd != CIEL_ERR_EXISTS)
+            return fd;
+    }
+    return -1;
+}
+
+bool load_start(transfer_t *transfer, const char *url, const char *post, unsigned limit, unsigned mode)
+{
+    load_cancel(transfer);
+    int fd = ciel_shared_create(sizeof(fetch_t)), local = -1;
+    char path[CIEL_PATH_MAX];
+    const char *why = "Cannot allocate loader";
+    fetch_t *job = fd < 0 ? NULL : ciel_shared_map(fd, CIEL_MAP_READ | CIEL_MAP_WRITE);
+    if (!job)
+        goto fail;
+    transfer->job = job;
+    job->mode = mode;
+    job->limit = limit;
+    job->post = post != NULL;
+    if (post)
+        ciel_strlcpy(job->form, post, sizeof(job->form));
+    ciel_strlcpy(job->url, url, sizeof(job->url));
+    if (mode == LOAD_FILE)
+        job->url[strcspn(job->url, "#")] = 0;
+    if (!scheme(url)) {
+        why = "Invalid local path";
+        if (post)
+            goto fail;
+        job->local = true;
+        if (!strcmp(url, "about:home") || !strcmp(url, "about:help")) {
+            const char *asset = !strcmp(url, "about:home") ? "assets/home.html" : "assets/help.html";
+            if (ciel_path(CIEL_APP_BUNDLE, asset, path, sizeof(path)))
+                goto fail;
+        } else {
+            if (ciel_path(CIEL_PATH_CWD, job->url, path, sizeof(path)))
+                goto fail;
+            strcpy(job->url, path);
+            const char *ext = strrchr(path, '.');
+            job->plain = ext && !strcmp(ext, ".txt");
+        }
+        local = ciel_open(path);
+        if (local < 0) {
+            why = ciel_strerror(local);
+            goto fail;
+        }
+    }
+    why = "Cannot create temporary page";
+    transfer->stage = scratch();
+    if (transfer->stage < 0)
+        goto fail;
+    why = "Cannot start loader";
+    if (ciel_path(CIEL_APP_BUNDLE, "fetch.elf", path, sizeof(path)))
+        goto fail;
+    ciel_spawn_io_t io = {{fd, transfer->stage, local}, -1};
+    const char *args[] = {path};
+    transfer->pid = ciel_spawn_io(path, 1, args, &io);
+fail:
+    if (fd >= 0)
+        ciel_close(fd);
+    if (local >= 0)
+        ciel_close(local);
+    if (transfer->pid > 0)
+        return true;
+    ciel_strlcpy(transfer->error, why, sizeof(transfer->error));
+    load_cancel(transfer);
+    return false;
+}
+
+int load_poll(transfer_t *transfer, resource_t *out)
+{
+    int status, stage = transfer->stage;
+    fetch_t *job = transfer->job;
+    int pid = ciel_wait_poll(transfer->pid, &status);
+    if (!pid)
+        return 0;
+    transfer->pid = 0;
+    uint64_t bytes;
+    bool file = job->mode == LOAD_FILE || job->mode == LOAD_MEDIA;
+    bool ok = pid > 0 && !status && !ciel_file_size(stage, &bytes) && bytes == job->size + !file;
+    if (ok && file) {
+        *out = (resource_t){.fd = stage, .size = job->size};
+        transfer->stage = -1;
+        strcpy(out->url, job->effective);
+        suggest_name(out->url, job->filename, out->name);
+    } else if (ok) {
+        char *data = mmap(NULL, bytes, PROT_READ, MAP_PRIVATE, stage, 0);
+        if (data != MAP_FAILED && !data[job->size]) {
+            *out = (resource_t){.data = data, .fd = stage, .size = job->size,
+                                .plain = job->plain, .latin = job->latin};
+            transfer->stage = -1;
+            strcpy(out->url, job->effective);
+        } else {
+            if (data != MAP_FAILED)
+                munmap(data, bytes);
+            ok = false;
+        }
+    }
+    if (!ok)
+        ciel_strlcpy(transfer->error, *job->error ? job->error : "Cannot load page", sizeof(transfer->error));
+    load_cancel(transfer);
+    return ok ? 1 : -1;
+}
+
+void suggest_name(const char *url, const char *provided, char name[CIEL_NAME_MAX])
+{
+    const char *start = provided && *provided ? provided : url;
+    const char *end = start + (start == url ? strcspn(start, "?#") : strlen(start));
+    const char *base = end;
+    while (base > start && base[-1] != '/' && base[-1] != '\\')
+        base--;
+    unsigned n = 0;
+    while (base < end && n < CIEL_NAME_MAX - 1) {
+        unsigned char ch = *base++;
+        if (!n && (ch == '.' || ch == ' ')) continue;
+        name[n++] = ch < 32 || ch >= 127 || strchr(":*?\"<>|", ch) ? '_' : ch;
+    }
+    name[n] = 0;
+    if (!n)
+        strcpy(name, "download");
+}
+
+/* Publish only a complete file, and never replace an existing destination. */
+const char *save_resource(const resource_t *r, const char *path)
+{
+    char temp[CIEL_PATH_MAX], buffer[4096];
+    const char *slash = strrchr(path, '/');
+    if (!slash || slash - path + 26 >= (int)sizeof(temp))
+        return "Invalid destination";
+    unsigned dir = slash + 1 - path;
+    memcpy(temp, path, dir);
+    strcpy(temp + dir, ".surftable-");
+    ciel_u32(temp + strlen(temp), ciel_getpid());
+    if (!strcmp(temp, path) || ciel_file_current(path, -1) != 1)
+        return "Choose a different name: destination exists or is unavailable";
+    int fd = ciel_open_flags(temp, CIEL_O_RDWR | CIEL_O_STAGED);
+    if (fd < 0)
+        return ciel_strerror(fd);
+    unsigned pos = 0;
+    if (!r->data && ciel_seek(r->fd, 0) < 0)
+        goto failed;
+    while (pos < r->size) {
+        unsigned want = r->size - pos;
+        if (want > sizeof(buffer)) want = sizeof(buffer);
+        const char *data = r->data ? r->data + pos : buffer;
+        if (!r->data) {
+            int n = ciel_read(r->fd, buffer, want);
+            if (n <= 0) goto failed;
+            want = n;
+        }
+        while (want) {
+            int n = ciel_write(fd, data, want);
+            if (n <= 0) goto failed;
+            want -= n;
+            pos += n;
+            data += n;
+        }
+    }
+    if (!ciel_publish_file(path, -1, fd))
+        return NULL;
+failed:
+    ciel_close(fd);
+    return "Save failed: check available space and destination";
 }

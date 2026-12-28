@@ -1002,7 +1002,25 @@ are approximated with the first and last colors of the base layer.
 relative URLs against the stylesheet location and return a nonzero
 image ID or zero to skip. The callback must not retain the URL pointer.
 Neither library requires the other or a GUI. See [Surftable](../apps/surftable/document.c)
-for a two-pass example with 96 rules, 39 nested elements and 2048 layout boxes.
+for a two-pass example with 384 rules, 63 nested elements and 2048 boxes
+per layout window. Rebuild static clients when changing the style structs.
+
+Surftable passes a shared `fetch_t` and a discard-on-close staging
+descriptor to a private loader in its bundle. The child streams into the
+descriptor; the UI maps completed documents read-only after child exit.
+Downloads and media keep the descriptor instead, without mapping the
+payload or adding the document parser's trailing NUL. A save publishes
+a new staged file in the destination directory after copying succeeds.
+Release the mapping before closing the last stage descriptor. The history
+stores URLs and offsets, not response bodies or POST data.
+
+The bundled Reader bitmap atlas is derived from Liberation Sans and Mono
+2.1.5, plus kana and selected symbols from Noto Sans CJK JP,
+under the [SIL Open Font License](../apps/surftable/OFL.txt).
+Regenerate it with `python3 tools/surf_font.py /path/to/sans /path/to/LiberationMono-Regular.ttf /path/to/NotoSansCJK-VF.ttc`
+and Pillow; ordinary builds use the checked-in copy. The page renderer
+uses 4-bit coverage and proportional advances. Native controls and the
+desktop keep the system cell metrics.
 
 TinyXML-2 is a separate C++ source-port test, not the system XML library.
 Format headers use short names (`png_decode`, `jpeg_decode`, `bmp_decode`,

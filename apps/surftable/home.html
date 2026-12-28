@@ -1,25 +1,49 @@
 <!doctype html>
 <html lang="en">
 <head>
-<title>Surftable - Start page</title>
-<style>
-body { background: #f3f8f9; color: #183749; }
-header { background: #103952; padding: 12px; color: #ffffff; }
-h1 { margin: 0; font-size: 32px; font-weight: normal; }
-header div { color: #99e7dc; }
-main { padding: 8px; }
-h2 { font-size: 16px; color: #154d67; margin: 4px; }
-a { color: #006b74; }
-footer { background: #dbeeed; padding: 10px; }
-</style>
+<title>New tab</title>
+<link rel="stylesheet" href="portal.css">
 </head>
 <body>
-<header><h1>Surftable</h1><div>Web Browser for Ciel</div></header>
+<header>
+<h1><img src="icon:network" class="globe" width="32" height="32" alt=""><img src="surftable.png" width="168" height="58" alt="Surftable Web Browser"></h1>
+<div class="brand">Ciel</div>
+</header>
+<nav>
+<b><img src="icon:home" alt="">Start page</b>
+<a href="about:help"><img src="icon:help" alt="">Browser help</a>
+<div>Ctrl+L &nbsp; Address &nbsp; | &nbsp; Ctrl+O &nbsp; Open file</div>
+</nav>
 <main>
-<p><b>Ctrl+L</b> Enter an address &nbsp; / &nbsp; <b>Ctrl+O</b> Open an HTML file</p>
-<h2>On the web</h2>
-<p><a href="https://example.com/">Example Domain</a> &nbsp; / &nbsp; <a href="https://info.cern.ch/">The first website</a></p>
+<div>
+<section>
+<h2><span>DuckDuckGo Lite</span><img src="icon:search" alt="">Search the Web</h2>
+<form method="get" action="https://lite.duckduckgo.com/lite/">
+<input class="query" type="search" name="q" placeholder="Search the web (Ctrl+K)" required>
+<button type="submit">Search</button>
+</form>
+</section>
+<section>
+<h2><img src="icon:star" alt="">Web directory</h2>
+<div class="directory">
+<a href="https://www.google.com/"><img src="icon:search" alt="">Google</a>
+<a href="https://en.wikipedia.org/wiki/Main_Page"><img src="icon:network" alt="">Wikipedia</a>
+<a href="https://news.ycombinator.com/"><img src="icon:computer" alt="">Hacker News</a>
+<a href="https://www.gutenberg.org/"><img src="icon:folder_open" alt="">Project Gutenberg</a>
+<a href="https://example.com/"><img src="icon:file" alt="">Example Domain</a>
+<a href="http://info.cern.ch/"><img src="icon:clock" alt="">First website (HTTP)</a>
+</div>
+</section>
+</div>
+<aside>
+<section>
+<h2>Getting started</h2>
+<a href="about:help#keys"><img src="icon:keyboard" alt="">Keyboard shortcuts</a>
+<a href="about:help#media"><img src="icon:save" alt="">Files and playback</a>
+<a href="about:help#formats"><img src="icon:info" alt="">Supported formats</a>
+</section>
+<div class="badge"><img src="badge.png" width="88" height="31" alt="Best viewed with Surftable"></div>
+</aside>
 </main>
-<footer><a href="about:help">Surftable guide</a> &nbsp; Keyboard shortcuts and supported formats</footer>
 </body>
 </html>
