@@ -22,10 +22,17 @@ bool net_send_udp(uint32_t destination, uint16_t source_port, uint16_t destinati
     reply[2] = 0x81;
     reply[7] = 2;
     memcpy(reply + length, records, sizeof(records));
-    net_dns_receive(reply, length + sizeof(records) - 1);
+    size_t size = length + sizeof(records);
+    if (reply[length - 3] == 28) {
+        reply[size - 13] = 28;
+        reply[size - 5] = 16;
+        memcpy(reply + size - 4, (uint8_t[16]){0x20, 1, 0xd, 0xb8, [15] = 7}, 16);
+        size += 12;
+    }
+    net_dns_receive(reply, size - 1);
     if (net.dns_received)
         return false;
-    net_dns_receive(reply, length + sizeof(records));
+    net_dns_receive(reply, size);
     return true;
 }
 
@@ -42,5 +49,10 @@ bool dns_cache_test(void)
     if (!net_dns_lookup("www.test", &address, 10) || queries != 2)
         return false;
     net.config.dns++;
-    return net_dns_lookup("www.test", &address, 10) && queries == 3;
+    uint8_t v6[16];
+    return net_dns_lookup("www.test", &address, 10) && queries == 3 &&
+           net_dns_lookup6("www.test", v6, 10) && queries == 4 &&
+           !memcmp(v6, (uint8_t[16]){0x20, 1, 0xd, 0xb8, [15] = 7}, 16) &&
+           net_dns_lookup6("WWW.TEST", v6, 10) && queries == 4 &&
+           net_dns_lookup("www.test", &address, 10) && address == 0xc0000207 && queries == 4;
 }

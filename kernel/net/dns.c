@@ -25,7 +25,7 @@ static uint16_t word(const uint8_t *p)
     return ((unsigned)p[0] << 8) | p[1];
 }
 
-/* Decode only the name needed for the current A/CNAME chain. Pointers
+/* Decode only the name needed for the current answer chain. Pointers
  * must refer backwards and each name has a bounded traversal budget. */
 static size_t name_at(const uint8_t *packet, size_t size, size_t at, char name[256])
 {
@@ -171,10 +171,10 @@ static bool lookup(const char *name, void *address, unsigned type, uint32_t time
 
 bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
 {
-    uint32_t wire;
-    if (!address || !lookup(name, &wire, 1, timeout_ms))
+    uint8_t wire[4];
+    if (!address || !lookup(name, wire, 1, timeout_ms))
         return false;
-    *address = net_be32(wire);
+    *address = ((uint32_t)word(wire) << 16) | word(wire + 2);
     return true;
 }
 
