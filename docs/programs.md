@@ -1027,6 +1027,10 @@ by magic. Both writers consume an `archive_source_t` from `<archive.h>`.
 Use a new empty regular file, and publish it only after success. For a
 single file use `archive_compress` or `archive_decompress` with the
 `ARCHIVE_*` values; `archive_detect(fd)` doesn't guess LZMA-Alone.
+In Archiver choose File > New archive. The native menu bar then offers
+ZIP, TAR and Single file menus; Ctrl+F opens the current format group.
+Use Actions to add files or folders and set a ZIP password (Ctrl+P).
+Submit an empty password to remove it. F10 activates the menu bar.
 
 Only relative paths with nonempty components shorter than `CIEL_NAME_MAX`
 are accepted. Dot components, backslashes, colons, control bytes, symbolic

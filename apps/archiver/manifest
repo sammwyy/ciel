@@ -1,0 +1,22 @@
+[app]
+id=org.ciel.archiver
+name=Archiver
+version=1.0.0
+summary=Inspect, extract and create archives and compressed files
+
+[desktop]
+exec=main.elf
+icon=system:menu_folder
+category=Accessories
+roles=archiver
+
+[files]
+extensions=zip,tar,tgz,gz,bz2,tbz2,xz,txz,lzma,zst
+mime=application/zip,application/x-tar,application/gzip,application/x-bzip2,application/x-xz,application/x-lzma,application/zstd,application/x-compressed-tar,application/x-bzip-compressed-tar,application/x-xz-compressed-tar,application/x-zstd-compressed-tar
+
+[commands]
+archiver=main.elf
+
+[requires]
+system=1.0
+architecture=x86

@@ -230,7 +230,7 @@ def start_menu(vm):
         assert vm.wait_for_serial(marker, 5, start), vm.serial()[start:]
 
     # Accessories is a direct child, not behind an extra Applications row.
-    keys("'Calculator'", "f12", "home", "down", "down", "right", "ret")
+    keys("'Archiver'", "f12", "home", "down", "down", "right", "ret")
     keys("closed window", "alt+f4")
     keys("'Find'", "meta_l+f")
     vm.type("help.txt")
