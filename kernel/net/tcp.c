@@ -25,9 +25,47 @@ typedef struct stream {
     bool passive, fin_sent;
     uint16_t peer_window, flight, sent, closing_probes;
     uint16_t mss, cwnd, threshold;
+    unsigned char duplicates;
+    bool recovery, active_close;
+    uint32_t recover;
 } stream_t;
 
 static stream_t streams[8];
+
+/* Retire the receive window immediately. Keep only the tuple and final ACK
+ * for two 30 s segment lifetimes. Worker owns insertion and reclamation. */
+typedef struct linger {
+    struct linger *next;
+    ciel_endpoint_t local, peer;
+    uint32_t seq, ack;
+    uint64_t expires;
+    bool pending, fin;
+} linger_t;
+static linger_t *retired;
+
+static bool same_address(ciel_endpoint_t a, ciel_endpoint_t b)
+{
+    return a.port == b.port && a.ipv6 == b.ipv6 &&
+           (a.ipv6 ? ip6_equal(a.address6, b.address6) : a.address == b.address);
+}
+
+static linger_t *recent(ciel_endpoint_t local, const ciel_endpoint_t *peer)
+{
+    uint64_t now = timer_ticks();
+    for (linger_t *l = retired; l; l = l->next) {
+        if (l->expires <= now || l->local.port != local.port || l->local.ipv6 != local.ipv6)
+            continue;
+        if (peer ? same_address(local, l->local) && same_address(*peer, l->peer) :
+            same_address(local, l->local) || (local.ipv6 ? ip6_any(local.address6) : !local.address))
+            return l;
+    }
+    return NULL;
+}
+
+bool net_tcp_reserved(ciel_endpoint_t local, const ciel_endpoint_t *peer)
+{
+    return retired && recent(local, peer);
+}
 
 static stream_t *lookup(uint32_t pid, unsigned channel)
 {
@@ -204,6 +242,19 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
         }
     uint32_t sequence = net_be32(tcp->seq);
     uint8_t flags = tcp->flags;
+    if (!s && retired) {
+        linger_t *l = recent(to, &from);
+        if (l) {
+            if ((flags & TCP_FLAG_FIN) && !(flags & (TCP_FLAG_SYN | TCP_FLAG_RST)) &&
+                sequence + (uint32_t)(length - header) + l->fin == l->ack) {
+                if (!l->fin)
+                    l->ack++;
+                l->fin = l->pending = true;
+                l->expires = timer_ticks() + 60000;
+            }
+            return;
+        }
+    }
     if (!s && (flags & (TCP_FLAG_SYN | TCP_FLAG_RST | TCP_FLAG_ACK | TCP_FLAG_FIN)) == TCP_FLAG_SYN) {
         endpoint_t *ep = net_socket_incoming(from, to);
         if (ep && (s = socket_stream(ep))) {
@@ -251,6 +302,15 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
     if ((flags & TCP_FLAG_ACK) && (ack == s->seq ||
         (s->endpoint && s->flight && ack - s->confirmed <= s->flight))) {
         unsigned advance = ack - s->confirmed;
+        if (s->flight && !advance && !payload_length && sequence == s->ack &&
+            !(flags & (TCP_FLAG_FIN | TCP_FLAG_SYN)) && s->peer_window &&
+            s->peer_window == net_be16(tcp->window)) {
+            if (!s->recovery && s->duplicates < 3)
+                s->duplicates++;
+            else if (s->recovery)
+                s->cwnd = MIN(STREAM_SEND_MAX, s->cwnd + s->mss);
+        } else
+            s->duplicates = 0;
         if (s->flight && advance) {
             s->flight -= advance;
             s->sent += advance;
@@ -258,7 +318,14 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
             s->deadline = s->flight ? timer_ticks() + 400 : 0;
             unsigned growth = s->cwnd < s->threshold ? MIN(advance, s->mss) :
                               MAX(1u, (unsigned)s->mss * MIN(advance, s->mss) / s->cwnd);
-            s->cwnd = MIN(STREAM_SEND_MAX, s->cwnd + growth);
+            if (s->recovery) {
+                if ((int32_t)(ack - s->recover) >= 0) {
+                    s->recovery = false;
+                    s->cwnd = s->threshold;
+                } else
+                    s->duplicates = 3; /* Partial ACK: retransmit the next hole. */
+            } else
+                s->cwnd = MIN(STREAM_SEND_MAX, s->cwnd + growth);
         }
         s->confirmed = ack;
         if (s->endpoint && sequence == s->ack) {
@@ -352,14 +419,23 @@ int net_tcp_receive(endpoint_t *ep, void *buffer, unsigned size, bool peek)
  * ACK offset; flight is the unacknowledged suffix of the transmitted bytes. */
 static void send_window(stream_t *s, endpoint_t *ep, uint64_t now)
 {
-    if (s->flight && now >= s->deadline) {
+    if (s->flight && (now >= s->deadline || s->duplicates == 3)) {
         if (s->attempts == 4) {
             ep->error = CIEL_ERR_TIMEOUT;
             return;
         }
-        s->threshold = MAX(2 * s->mss, s->flight / 2);
-        s->cwnd = s->mss;
-        s->deadline = now + (800u << s->attempts++);
+        if (!s->recovery || now >= s->deadline)
+            s->threshold = MAX(2 * s->mss, s->flight / 2);
+        s->duplicates = 0;
+        s->recovery = now < s->deadline;
+        if (s->recovery) {
+            s->recover = s->seq;
+            s->cwnd = MIN(STREAM_SEND_MAX, s->threshold + 3u * s->mss);
+            s->deadline = now + 400;
+        } else {
+            s->cwnd = s->mss;
+            s->deadline = now + (800u << s->attempts++);
+        }
         s->pending = false;
         if (!net_send_tcp(s, s->confirmed, TCP_FLAG_ACK, ep->tx->data + s->sent,
                           MIN(s->mss, s->flight)))
@@ -431,6 +507,8 @@ void net_tcp_step(endpoint_t *ep)
                     TCP_FLAG_SYN | (s->passive ? TCP_FLAG_ACK : 0);
                 if (fin) {
                     flags |= TCP_FLAG_FIN;
+                    if (!s->fin_sent)
+                        s->active_close = !s->closed;
                     s->fin_sent = true;
                 }
                 if (fin && !s->attempts)
@@ -455,10 +533,55 @@ void net_tcp_release(endpoint_t *ep)
     stream_t *s = ep->stream;
     if (!s)
         return;
-    if (s->connected && !s->failed && !s->fin_sent)
-        net_send_tcp(s, s->seq, TCP_FLAG_FIN | TCP_FLAG_ACK, NULL, 0);
+    if (s->connected && !s->failed && !ep->error) {
+        if (!s->fin_sent) {
+            s->active_close = !s->closed;
+            s->seq++;
+            net_send_tcp(s, s->seq - 1, TCP_FLAG_FIN | TCP_FLAG_ACK, NULL, 0);
+        }
+        if (s->active_close) {
+            linger_t **tail = &retired;
+            unsigned count = 0;
+            while (*tail && (*tail)->next) {
+                tail = &(*tail)->next;
+                count++;
+            }
+            linger_t *l = count >= 31 ? *tail : kmalloc(sizeof(*l));
+            if (l) {
+                if (l == *tail)
+                    *tail = NULL;
+                *l = (linger_t){retired, ep->local, ep->peer, s->seq, s->ack,
+                                timer_ticks() + 60000, s->pending, s->closed};
+                retired = l;
+            }
+        }
+    }
     kfree(s->data);
     *s = (stream_t){0};
+}
+
+bool net_tcp_linger(void)
+{
+    bool ethernet = false;
+    for (linger_t **link = &retired; *link;) {
+        linger_t *l = *link;
+        if (timer_ticks() >= l->expires) {
+            *link = l->next;
+            kfree(l);
+            continue;
+        }
+        if (l->pending) {
+            endpoint_t ep = {.local = l->local, .peer = l->peer};
+            stream_t s = {.endpoint = &ep, .ip = l->peer.address, .local = l->local.port,
+                          .remote = l->peer.port, .ack = l->ack};
+            l->pending = false;
+            net_send_tcp(&s, l->seq, TCP_FLAG_ACK, NULL, 0);
+        }
+        ethernet |= l->local.ipv6 ? !ip6_equal(l->peer.address6, l->local.address6) :
+                                    l->local.address != LOOPBACK;
+        link = &l->next;
+    }
+    return ethernet;
 }
 
 /* BSP syscall, with the worker idle. Leave the last block for the worker

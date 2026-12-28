@@ -30,7 +30,7 @@ typedef struct endpoint {
 } endpoint_t;
 
 void net_worker_wake(void);
-bool net_sockets_service(void);
+unsigned net_sockets_service(void);
 void net_socket_notify(endpoint_t *ep);
 void net_datagram_receive(ciel_endpoint_t src, ciel_endpoint_t dst, const void *data, unsigned n);
 endpoint_t *net_socket_incoming(ciel_endpoint_t src, ciel_endpoint_t dst);
@@ -38,6 +38,8 @@ void net_tcp_step(endpoint_t *ep);
 int net_tcp_receive(endpoint_t *ep, void *buffer, unsigned size, bool peek);
 bool net_tcp_readable(const endpoint_t *ep);
 void net_tcp_release(endpoint_t *ep);
+bool net_tcp_reserved(ciel_endpoint_t local, const ciel_endpoint_t *peer);
+bool net_tcp_linger(void);
 bool ip6_equal(ciel_ip6_t a, ciel_ip6_t b);
 bool ip6_any(ciel_ip6_t ip);
 bool ip6_local(ciel_ip6_t ip);

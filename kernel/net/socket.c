@@ -91,6 +91,8 @@ static bool matches(ciel_endpoint_t local, ciel_endpoint_t dst)
 
 static bool busy(endpoint_t *binding, ciel_endpoint_t local, bool explicit_port)
 {
+    if (!binding->datagram && (!explicit_port || !binding->reuse) && net_tcp_reserved(local, NULL))
+        return true;
     for (unsigned i = 0; i < ARRAY_SIZE(sockets); i++) {
         endpoint_t *ep = sockets[i];
         if (!ep || ep->datagram != binding->datagram || (ep->released && !ep->tx) ||
@@ -385,7 +387,7 @@ int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t *
             for (unsigned i = 0; i < ARRAY_SIZE(sockets); i++) {
                 endpoint_t *other = sockets[i];
                 if (other && other != ep && !other->datagram && other->local.port == ep->local.port &&
-                    matches(other->peer, io->peer) && (!other->released || other->tx))
+                    matches(other->peer, io->peer) && (other->stream || !other->released || other->tx))
                     return CIEL_ERR_ADDRESS_BUSY;
             }
         int rc = route(ep, io->peer, true);
@@ -395,6 +397,8 @@ int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t *
             ep->connected = true;
             return 0;
         }
+        if (net_tcp_reserved(ep->local, &ep->peer))
+            return CIEL_ERR_ADDRESS_BUSY;
         ep->connecting = true;
         ep->async_connect = file->flags & CIEL_O_NONBLOCK;
         net_worker_wake();
@@ -454,7 +458,7 @@ static void dispose(endpoint_t *ep)
     kfree(ep);
 }
 
-bool net_sockets_service(void)
+unsigned net_sockets_service(void)
 {
     bool active = false, ethernet = false, ipv6 = false;
     for (unsigned i = 0; i < ARRAY_SIZE(sockets); i++) {
@@ -490,9 +494,12 @@ bool net_sockets_service(void)
     }
     if (ipv6 && net_available())
         ethernet |= ip6_service();
-    if (ethernet && net_available()) {
+    bool linger = net_tcp_linger();
+    if ((ethernet || linger) && net_available()) {
         net_poll();
+        if (!active && !ethernet)
+            return 100;
         active = true;
     }
-    return active;
+    return active ? 3 : 0;
 }

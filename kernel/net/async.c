@@ -160,7 +160,7 @@ static void net_worker(void *arg)
     for (;;) {
         net_stream_reap();
         socket_kick = false;
-        bool sockets = net_sockets_service();
+        unsigned socket_ms = net_sockets_service();
         net_job_t job;
         bool have_job = false;
         bool saved = irq_save();
@@ -191,8 +191,8 @@ static void net_worker(void *arg)
          * check and handoff indivisible with respect to preemption. */
         saved = irq_save();
         if (!socket_kick && (result.id || job_tail == job_head)) {
-            if (sockets)
-                thread_sleep(3);
+            if (socket_ms)
+                thread_sleep(socket_ms);
             else
                 thread_block();
         }

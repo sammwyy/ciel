@@ -2,6 +2,7 @@
 import socket
 import struct
 import sys
+import time
 
 from qemu_test import Ciel
 
@@ -124,7 +125,7 @@ def link_local(iso, wire):
         vm.cleanup()
 
 
-def routed(iso, wire):
+def routed(iso, wire, fast):
     """Private Ethernet: one router, IPv4 DNS, off-link IPv6 UDP and TCP."""
     vm = Ciel(iso, mem=8, verbose=False)
     wire.bind(("127.0.0.1", 0))
@@ -146,8 +147,9 @@ def routed(iso, wire):
              body[:offset] + check + body[offset+2:], dest)
 
     def tcp(flags, ack, data=b""):
+        options = b"\x02\x04\x02\x00" if flags & 2 else b""  # MSS 512
         send6(6, struct.pack("!HHIIBBHHH", 4268, port, 700 if flags & 2 else 701,
-                             ack & 0xffffffff, 80, flags, 8192, 0, 0) + data)
+                             ack & 0xffffffff, 80 + 4 * len(options), flags, 8192, 0, 0) + options + data)
 
     try:
         vm.start(extra=("-cpu", "pentium,-apic", "-netdev",
@@ -161,7 +163,8 @@ def routed(iso, wire):
         dad = answered = echoed = False
         received = 0
         segments = 0
-        dropped = False
+        dropped = repeated = False
+        duplicates = 0
         for _ in range(64):
             frame, peer = wire.recvfrom(2048)
             if frame[12:14] == b"\x08\x06":
@@ -216,12 +219,17 @@ def routed(iso, wire):
             elif payload:
                 offset = (seq - base) & 0xffffffff
                 assert payload == bytes(i % 251 for i in range(offset, offset + len(payload)))
-                if not dropped and segments == 2:
-                    # Lose one segment and ignore out-of-order successors.
+                if not dropped and received == 2048:
                     dropped = True
+                    loss = time.monotonic()
                     continue
                 if offset != received:
+                    if fast and dropped and received == 2048:
+                        tcp(16, base + received)
+                        duplicates += 1
                     continue
+                if fast and dropped and received == 2048:
+                    assert duplicates == 3 and time.monotonic() - loss < .38
                 received += len(payload)
                 segments += 1
                 if segments > 1:  # First two segments must arrive without an ACK.
@@ -229,7 +237,17 @@ def routed(iso, wire):
             elif body[13] & 1:
                 assert received == 4096 and dropped
                 tcp(17, seq + 1, b"!")
+                final = seq + 1
+            elif received == 4096 and int.from_bytes(body[8:12], "big") == 703:
+                if not repeated:
+                    assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
+                    time.sleep(.1)
+                    tcp(17, final, b"!")
+                    repeated = True
+                    continue
                 break
+        else:
+            raise AssertionError("missing TIME_WAIT ACK")
         assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
     finally:
         vm.stop()
@@ -244,6 +262,7 @@ if __name__ == "__main__":
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as wire:
         link_local(sys.argv[1], wire)
     print("8 MiB Pentium: IPv6 link-local neighbor resolution and Ethernet UDP: OK")
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as wire:
-        routed(sys.argv[1], wire)
-    print("8 MiB Pentium: SLAAC, AAAA, routed UDP and TCP window loss recovery: OK")
+    for fast in (False, True):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as wire:
+            routed(sys.argv[1], wire, fast)
+    print("8 MiB Pentium: SLAAC, AAAA, TCP timeout, fast recovery and TIME_WAIT: OK")
