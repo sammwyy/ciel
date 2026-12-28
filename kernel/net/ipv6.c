@@ -11,6 +11,13 @@ typedef struct PACKED {
 } header_t;
 
 static const ciel_ip6_t loop = {{[15] = 1}};
+static const ciel_ip6_t nodes = {{0xff, 2, [15] = 1}};
+static struct {
+    ciel_ip6_t address, router;
+    uint64_t valid, preferred, route, tentative, retry;
+    unsigned requests;
+    bool direct;
+} slaac;
 static struct {
     ciel_ip6_t ip;
     uint8_t mac[6];
@@ -40,9 +47,20 @@ static bool on_link(ciel_ip6_t ip)
     return !memcmp(ip.bytes, prefix, sizeof(prefix));
 }
 
+static bool global(ciel_ip6_t ip)
+{
+    return (ip.bytes[0] & 0xe0) == 0x20 || (ip.bytes[0] & 0xfe) == 0xfc;
+}
+
+static bool direct(ciel_ip6_t ip)
+{
+    return slaac.direct && !memcmp(ip.bytes, slaac.address.bytes, 8);
+}
+
 bool ip6_local(ciel_ip6_t ip)
 {
-    return ip6_equal(ip, loop) || (net_available() && ip6_equal(ip, link_address()));
+    return ip6_equal(ip, loop) || (net_available() && (ip6_equal(ip, link_address()) ||
+           (!slaac.tentative && slaac.valid > timer_ticks() && ip6_equal(ip, slaac.address))));
 }
 
 bool ip6_source(ciel_ip6_t peer, ciel_ip6_t *local)
@@ -51,6 +69,10 @@ bool ip6_source(ciel_ip6_t peer, ciel_ip6_t *local)
         *local = loop;
     else if (net_available() && on_link(peer))
         *local = link_address();
+    else if (net_available() && global(peer) && !slaac.tentative &&
+             slaac.preferred > timer_ticks() &&
+             (direct(peer) || ip6_equal(peer, slaac.address) || slaac.route > timer_ticks()))
+        *local = slaac.address;
     else
         return false;
     return true;
@@ -84,9 +106,85 @@ static ciel_ip6_t solicited(ciel_ip6_t ip)
     return (ciel_ip6_t){{0xff, 2, [11] = 1, 0xff, ip.bytes[13], ip.bytes[14], ip.bytes[15]}};
 }
 
+static uint32_t seconds(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
+}
+
+static void advertise(ciel_ip6_t router, const uint8_t *data, unsigned n)
+{
+    if (n < 16 || !on_link(router))
+        return;
+    const uint8_t *prefix = NULL;
+    for (unsigned i = 16; i < n;) {
+        if (n - i < 2 || !data[i + 1] || data[i + 1] * 8u > n - i)
+            return;
+        if (data[i] == 3 && data[i + 1] == 4 && data[i + 2] == 64 &&
+            (data[i + 3] & 0x40) && seconds(data + i + 8) <= seconds(data + i + 4)) {
+            ciel_ip6_t network;
+            memcpy(network.bytes, data + i + 16, 16);
+            if (global(network) && !prefix)
+                prefix = data + i;
+        }
+        i += data[i + 1] * 8u;
+    }
+    uint64_t now = timer_ticks();
+    unsigned lifetime = data[6] * 256u + data[7];
+    if (lifetime || ip6_equal(router, slaac.router)) {
+        slaac.router = router;
+        slaac.route = now + 1000ull * lifetime;
+    }
+    if (!prefix)
+        return;
+    ciel_ip6_t address = link_address();
+    memcpy(address.bytes, prefix + 16, 8);
+    if (!ip6_equal(address, slaac.address) || now >= slaac.valid) {
+        if (!seconds(prefix + 4))
+            return;
+        slaac.address = address;
+        slaac.tentative = 1;
+    }
+    slaac.valid = now + 1000ull * seconds(prefix + 4);
+    slaac.preferred = now + 1000ull * seconds(prefix + 8);
+    slaac.direct = prefix[3] & 0x80;
+    slaac.requests = 0;
+    slaac.retry = MIN(slaac.preferred, slaac.route);
+}
+
+/* Run only while IPv6 sockets exist. Do not block an IPv4 boot on discovery. */
+bool ip6_service(void)
+{
+    uint64_t now = timer_ticks();
+    if (slaac.tentative == 1) {
+        ciel_ip6_t dst = solicited(slaac.address), src = {0};
+        uint8_t mac[] = {0x33, 0x33, 0xff, net.mac[3], net.mac[4], net.mac[5]};
+        uint8_t ns[24] = {135};
+        memcpy(ns + 8, slaac.address.bytes, 16);
+        uint16_t check = checksum(src, dst, 58, ns, sizeof(ns));
+        memcpy(ns + 2, &check, 2);
+        if (!emit(mac, src, dst, 58, ns, sizeof(ns)))
+            slaac.valid = slaac.preferred = 0;
+        slaac.tentative = now + 1000;
+    }
+    if (slaac.tentative && now >= slaac.tentative)
+        slaac.tentative = 0;
+    if (now >= slaac.retry && slaac.requests < 3) {
+        const ciel_ip6_t routers = {{0xff, 2, [15] = 2}};
+        uint8_t mac[] = {0x33, 0x33, 0, 0, 0, 2};
+        uint8_t rs[16] = {133, [8] = 1, 1};
+        memcpy(rs + 10, net.mac, 6);
+        uint16_t check = checksum(link_address(), routers, 58, rs, sizeof(rs));
+        memcpy(rs + 2, &check, 2);
+        emit(mac, link_address(), routers, 58, rs, sizeof(rs));
+        slaac.requests++;
+        slaac.retry = now + 4000;
+    }
+    return slaac.tentative || (slaac.requests && now < slaac.retry);
+}
+
 static bool discovery(const uint8_t mac[6], ciel_ip6_t dst, ciel_ip6_t target, bool reply)
 {
-    ciel_ip6_t src = link_address();
+    ciel_ip6_t src = reply ? target : (global(target) ? slaac.address : link_address());
     uint8_t message[32] = {reply ? 136 : 135, [4] = reply ? 0x60 : 0, [24] = reply ? 2 : 1, 1};
     memcpy(message + 8, target.bytes, 16);
     memcpy(message + 26, net.mac, 6);
@@ -128,7 +226,18 @@ bool ip6_send(ciel_ip6_t src, ciel_ip6_t dst, unsigned protocol, uint8_t *data, 
         net_worker_wake();
         return true;
     }
-    return on_link(dst) && ip6_equal(src, link_address()) && resolve(dst) &&
+    ciel_ip6_t next = dst;
+    if (global(dst)) {
+        if (!ip6_equal(src, slaac.address) || slaac.valid <= timer_ticks() || slaac.tentative)
+            return false;
+        if (!direct(dst)) {
+            if (slaac.route <= timer_ticks())
+                return false;
+            next = slaac.router;
+        }
+    } else if (!on_link(dst) || !ip6_equal(src, link_address()))
+        return false;
+    return resolve(next) &&
            emit(neighbor.mac, src, dst, protocol, data, n);
 }
 
@@ -140,7 +249,9 @@ bool ip6_datagram(ciel_endpoint_t src, ciel_endpoint_t dst, const void *data, un
         return false;
     memcpy(segment, &udp, UDP_HDR);
     memcpy(segment + UDP_HDR, data, n);
-    return ip6_send(link_address(), dst.address6, 17, segment, n + UDP_HDR);
+    if (ip6_any(src.address6) && !ip6_source(dst.address6, &src.address6))
+        return false;
+    return ip6_send(src.address6, dst.address6, 17, segment, n + UDP_HDR);
 }
 
 void net_receive_ipv6(const uint8_t mac[6], const uint8_t *frame, size_t length)
@@ -150,25 +261,39 @@ void net_receive_ipv6(const uint8_t mac[6], const uint8_t *frame, size_t length)
         return;
     unsigned n = net_be16(h->length);
     const uint8_t *data = frame + sizeof(*h);
-    ciel_ip6_t local = link_address();
-    bool unicast = ip6_equal(h->dst, local);
+    ciel_ip6_t local = h->dst;
+    bool unicast = !ip6_equal(local, loop) && ip6_local(local);
     if (n > length - sizeof(*h) || n > NET_MTU - sizeof(*h) ||
-        !on_link(h->src) || ip6_equal(h->src, local) ||
-        (!unicast && !(h->next == 58 && ip6_equal(h->dst, solicited(local)))) ||
+        (!on_link(h->src) && !global(h->src) && !ip6_any(h->src)) ||
+        (!unicast && !(h->next == 58 && (ip6_equal(local, solicited(link_address())) ||
+                                        ip6_equal(local, nodes)))) ||
         checksum(h->src, h->dst, h->next, data, n))
         return;
+    if (h->next == 58 && h->hops == 255 && n >= 16 && data[0] == 134 && !data[1] &&
+        (unicast || ip6_equal(local, nodes))) {
+        advertise(h->src, data, n);
+        return;
+    }
     if (h->next == 58 && h->hops == 255 && n >= 24 && !data[1]) {
         ciel_ip6_t target;
         memcpy(target.bytes, data + 8, 16);
-        if (data[0] == 135 && ip6_equal(target, local))
-            discovery(mac, h->src, local, true);
+        if (slaac.tentative && ip6_equal(target, slaac.address) && memcmp(mac, net.mac, 6) &&
+            (data[0] == 136 || (data[0] == 135 && ip6_any(h->src)))) {
+            slaac.valid = slaac.preferred = slaac.tentative = 0;
+            return;
+        }
+        if (data[0] == 135 && ip6_local(target) && !ip6_equal(target, loop) &&
+            (ip6_equal(local, target) || ip6_equal(local, solicited(target))) && !ip6_any(h->src))
+            discovery(mac, h->src, target, true);
         else if (data[0] == 136 && unicast && (data[4] & 0x40) && neighbor.waiting &&
                  ip6_equal(target, neighbor.ip) && ip6_equal(target, h->src) &&
                  n >= 32 && data[24] == 2 && data[25] == 1 && !memcmp(data + 26, mac, 6)) {
             memcpy(neighbor.mac, mac, 6);
             neighbor.expires = timer_ticks() + 30000;
         }
-    } else if (h->next == 6)
+    } else if (!unicast || ip6_any(h->src) || ip6_local(h->src))
+        return;
+    else if (h->next == 6)
         net_receive_tcp6(h->src, local, data, n);
     else if (h->next == 17 && n >= UDP_HDR) {
         const udp_hdr_t *udp = (const udp_hdr_t *)data;

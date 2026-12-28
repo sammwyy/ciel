@@ -10,6 +10,7 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+#include <ciel/api.h>
 
 static const char bytes[] = "one\0two";
 static int family = AF_INET;
@@ -35,6 +36,39 @@ static int connect_async(int fd, const struct addrinfo *address, int expected)
         option(fd, SO_ERROR) != expected || option(fd, SO_ERROR))
         return -1;
     return 0;
+}
+
+static int routed(void)
+{
+    ciel_net_settings_t config = {.address = 0xc0000202, .netmask = 0xffffff00, .dns = 0xc0000201};
+    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    if (fd < 0 || ciel_ioctl(0, CIEL_IOCTL_NET_MANUAL, (uintptr_t)&config))
+        return 60;
+    struct addrinfo hints = {.ai_family = AF_INET6, .ai_socktype = SOCK_DGRAM}, *info;
+    if (getaddrinfo("echo.test", "4268", &hints, &info))
+        return 61;
+    int rc;
+    for (unsigned i = 0; (rc = connect(fd, info->ai_addr, info->ai_addrlen)) && i < 80; i++) {
+        if (errno != ENETUNREACH)
+            return 62;
+        usleep(50000);
+    }
+    char reply[8];
+    if (rc || send(fd, bytes, sizeof(bytes), 0) != sizeof(bytes) || !ready(fd) ||
+        recv(fd, reply, sizeof(reply), 0) != sizeof(reply) || memcmp(bytes, reply, sizeof(reply)))
+        return 63;
+    close(fd);
+    fd = socket(AF_INET6, SOCK_STREAM, 0);
+    if (fd < 0 || connect(fd, info->ai_addr, info->ai_addrlen))
+        return 64;
+    freeaddrinfo(info);
+    char block[4096];
+    for (unsigned i = 0; i < sizeof(block); i++)
+        block[i] = i % 251;
+    if (write(fd, block, sizeof(block)) != sizeof(block) || shutdown(fd, SHUT_WR) ||
+        !ready(fd) || read(fd, reply, 1) != 1 || reply[0] != '!')
+        return 65;
+    return close(fd);
 }
 
 static int pressure(void)
@@ -127,6 +161,8 @@ static void *worker(void *arg)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "routed"))
+        return routed();
     if (argc == 2 && !strcmp(argv[1], "pressure"))
         return pressure();
     struct addrinfo *info, hints = {.ai_family = AF_INET, .ai_flags = AI_NUMERICHOST};

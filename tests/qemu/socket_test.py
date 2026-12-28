@@ -101,6 +101,8 @@ def link_local(iso, wire):
             proto, src, dst, data = frame[20], frame[22:38], frame[38:54], frame[54:]
             assert src == guest and not checksum(src, dst, proto, data)
             if proto == 58:
+                if data[0] == 133:
+                    continue
                 assert data[0] == 135 and data[8:24] == host and frame[21] == 255
                 reply = b"\x88\0\0\0\x60\0\0\0" + host + b"\x02\x01" + mac
                 offset = 2
@@ -122,6 +124,118 @@ def link_local(iso, wire):
         vm.cleanup()
 
 
+def routed(iso, wire):
+    """Private Ethernet: one router, IPv4 DNS, off-link IPv6 UDP and TCP."""
+    vm = Ciel(iso, mem=8, verbose=False)
+    wire.bind(("127.0.0.1", 0))
+    wire.settimeout(8)
+    mac = bytes.fromhex("020000000001")
+    guest_mac = bytes.fromhex("525400123456")
+    ip = lambda s: socket.inet_pton(socket.AF_INET6, s)
+    router, remote = ip("fe80::1"), ip("2001:db8:2::7")
+    guest = ip("2001:db8:1:0:5054:ff:fe12:3456")
+    dns, client = socket.inet_aton("192.0.2.1"), socket.inet_aton("192.0.2.2")
+
+    def send(proto, payload, dest=guest_mac):
+        wire.sendto(dest + mac + struct.pack("!H", proto) + payload, peer)
+
+    def send6(proto, body, src=remote, dst=guest, dest=guest_mac):
+        offset = {58: 2, 17: 6, 6: 16}[proto]
+        check = struct.pack("!H", checksum(src, dst, proto, body))
+        send(0x86dd, struct.pack("!IHBB", 6 << 28, len(body), proto, 255) + src + dst +
+             body[:offset] + check + body[offset+2:], dest)
+
+    def tcp(flags, ack, data=b""):
+        send6(6, struct.pack("!HHIIBBHHH", 4268, port, 700 if flags & 2 else 701,
+                             ack & 0xffffffff, 80, flags, 8192, 0, 0) + data)
+
+    try:
+        vm.start(extra=("-cpu", "pentium,-apic", "-netdev",
+                        f"socket,id=lan,udp=127.0.0.1:{wire.getsockname()[1]},localaddr=127.0.0.1:0",
+                        "-device", "e1000,netdev=lan,mac=52:54:00:12:34:56"))
+        vm.select_boot_mode("text")
+        assert vm.wait_for_serial("text console ready", 20), vm.serial()[-500:]
+        assert vm.wait_for_serial("No DHCP lease", 15), vm.serial()[-500:]
+        start = len(vm.serial())
+        vm.line("run /tests/sockets.elf routed")
+        dad = answered = echoed = False
+        received = 0
+        segments = 0
+        dropped = False
+        for _ in range(64):
+            frame, peer = wire.recvfrom(2048)
+            if frame[12:14] == b"\x08\x06":
+                assert frame[38:42] == dns
+                send(0x806, frame[14:20] + b"\0\2" + mac + dns + guest_mac + client)
+                continue
+            if frame[12:14] == b"\x08\x00":
+                if frame[36:38] != b"\0\x35":
+                    continue
+                q = frame[42:14+int.from_bytes(frame[16:18], "big")]
+                assert q[12:] == b"\4echo\4test\0\0\x1c\0\1"
+                a = q[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + q[12:]
+                a += b"\xc0\x0c" + struct.pack("!HHIH", 28, 1, 60, 16) + remote
+                udp = b"\0\x35" + frame[34:36] + struct.pack("!HH", len(a)+8, 0) + a
+                h = struct.pack("!BBHHHBBH", 69, 0, 20+len(udp), 1, 0, 64, 17, 0) + dns + client
+                total = sum(v[0] for v in struct.iter_unpack("!H", h))
+                while total >> 16:
+                    total = (total & 65535) + (total >> 16)
+                send(0x800, h[:10] + struct.pack("!H", total ^ 65535) + h[12:] + udp)
+                answered = True
+                continue
+            if frame[12:14] != b"\x86\xdd":
+                continue
+            proto, src, dst = frame[20], frame[22:38], frame[38:54]
+            body = frame[54:54+int.from_bytes(frame[18:20], "big")]
+            assert not checksum(src, dst, proto, body)
+            if proto == 58:
+                if body[0] == 133:
+                    ra = struct.pack("!BBHBBHII", 134, 0, 0, 64, 0, 600, 0, 0)
+                    ra += struct.pack("!BBBBIII", 3, 4, 64, 192, 900, 600, 0) + ip("2001:db8:1::")
+                    send6(58, ra, router, ip("ff02::1"), bytes.fromhex("333300000001"))
+                elif body[0] == 135 and src == bytes(16):
+                    assert body[8:24] == guest
+                    dad = True
+                else:
+                    assert body[0] == 135 and body[8:24] == router
+                    send6(58, b"\x88\0\0\0\xe0\0\0\0" + router + b"\2\1" + mac, router, src)
+                continue
+            assert answered and dad and src == guest and dst == remote and frame[:6] == mac
+            port = int.from_bytes(body[:2], "big")
+            if proto == 17:
+                assert body[8:] == b"one\0two\0"
+                send6(17, body[2:4] + body[:2] + body[4:6] + b"\0\0" + body[8:])
+                echoed = True
+                continue
+            assert proto == 6 and echoed
+            seq = int.from_bytes(body[4:8], "big")
+            payload = body[(body[12] >> 4) * 4:]
+            if body[13] & 2:
+                base = seq + 1
+                tcp(18, base)
+            elif payload:
+                offset = (seq - base) & 0xffffffff
+                assert payload == bytes(i % 251 for i in range(offset, offset + len(payload)))
+                if not dropped and segments == 2:
+                    # Lose one segment and ignore out-of-order successors.
+                    dropped = True
+                    continue
+                if offset != received:
+                    continue
+                received += len(payload)
+                segments += 1
+                if segments > 1:  # First two segments must arrive without an ACK.
+                    tcp(16, base + received)
+            elif body[13] & 1:
+                assert received == 4096 and dropped
+                tcp(17, seq + 1, b"!")
+                break
+        assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
+    finally:
+        vm.stop()
+        vm.cleanup()
+
+
 if __name__ == "__main__":
     run(sys.argv[1], False)
     print("4 MiB Pentium: IPv4/IPv6 UDP and threaded TCP loopback without Ethernet: OK")
@@ -130,3 +244,6 @@ if __name__ == "__main__":
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as wire:
         link_local(sys.argv[1], wire)
     print("8 MiB Pentium: IPv6 link-local neighbor resolution and Ethernet UDP: OK")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as wire:
+        routed(sys.argv[1], wire)
+    print("8 MiB Pentium: SLAAC, AAAA, routed UDP and TCP window loss recovery: OK")

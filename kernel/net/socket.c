@@ -456,11 +456,12 @@ static void dispose(endpoint_t *ep)
 
 bool net_sockets_service(void)
 {
-    bool active = false, ethernet = false;
+    bool active = false, ethernet = false, ipv6 = false;
     for (unsigned i = 0; i < ARRAY_SIZE(sockets); i++) {
         endpoint_t *ep = sockets[i];
         if (!ep)
             continue;
+        ipv6 |= ep->local.ipv6;
         if (ep->datagram && ep->tx) {
             packet_t *p = ep->tx;
             if (!(p->peer.ipv6 ? ip6_datagram(ep->local, p->peer, p->data, p->size) :
@@ -487,6 +488,8 @@ bool net_sockets_service(void)
                       (ep->stop_write && !ep->fin_acked);
         }
     }
+    if (ipv6 && net_available())
+        ethernet |= ip6_service();
     if (ethernet && net_available()) {
         net_poll();
         active = true;

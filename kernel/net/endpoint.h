@@ -42,6 +42,7 @@ bool ip6_equal(ciel_ip6_t a, ciel_ip6_t b);
 bool ip6_any(ciel_ip6_t ip);
 bool ip6_local(ciel_ip6_t ip);
 bool ip6_source(ciel_ip6_t peer, ciel_ip6_t *local);
+bool ip6_service(void);
 bool ip6_send(ciel_ip6_t src, ciel_ip6_t dst, unsigned protocol, uint8_t *data, unsigned n);
 bool ip6_datagram(ciel_endpoint_t src, ciel_endpoint_t dst, const void *data, unsigned n);
 void net_receive_tcp6(ciel_ip6_t src, ciel_ip6_t dst, const uint8_t *data, size_t length);

@@ -137,6 +137,9 @@ static bool prepare_adapter(kernel_device_t *device)
     /* Receive the EUI-64 solicited-node group without promiscuous multicast. */
     reg_write(REG_RAL + 8, 0x00ff3333u | ((uint32_t)nic.mac[3] << 24));
     reg_write(REG_RAH + 8, nic.mac[4] | ((uint32_t)nic.mac[5] << 8) | 0x80000000u);
+    /* IPv6 all-nodes group (router advertisements and duplicate detection). */
+    reg_write(REG_RAL + 16, 0x00003333u);
+    reg_write(REG_RAH + 16, 0x80000100u);
 
     if (!dma_alloc(&nic.rx_desc_dma, sizeof(e1000_rx_desc_t) * RX_COUNT) ||
         !dma_alloc(&nic.tx_desc_dma, sizeof(e1000_tx_desc_t) * TX_COUNT)) {
