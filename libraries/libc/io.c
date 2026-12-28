@@ -1,5 +1,6 @@
 #include <dirent.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -58,6 +59,17 @@ int fcntl(int fd, int command, ...)
 int creat(const char *path, mode_t mode)
 {
     return open(path, O_CREAT | O_TRUNC | O_WRONLY, mode);
+}
+
+int getpagesize(void) { return 4096; }
+
+long sysconf(int name)
+{
+    switch (name) {
+    case _SC_PAGESIZE: return getpagesize();
+    case _SC_OPEN_MAX: return OPEN_MAX;
+    default: errno = EINVAL; return -1;
+    }
 }
 
 int close(int fd)

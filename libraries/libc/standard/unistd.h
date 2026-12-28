@@ -10,7 +10,12 @@ extern "C" {
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
+#define _SC_PAGESIZE 1
+#define _SC_PAGE_SIZE _SC_PAGESIZE
+#define _SC_OPEN_MAX 2
 
+long sysconf(int name);
+int getpagesize(void);
 int close(int fd);
 int isatty(int fd);
 ssize_t read(int fd, void *buf, size_t bytes);
