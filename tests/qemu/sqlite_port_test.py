@@ -28,6 +28,25 @@ def compile_sqlite(root, tests, cc):
 #include "sqlite3.h"
 
 static sqlite3 *db;
+static int scalar(const char *sql, const char *expected)
+{
+    sqlite3_stmt *stmt;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL))
+        return 1;
+    int bad = sqlite3_step(stmt) != SQLITE_ROW ||
+              strcmp((const char *)sqlite3_column_text(stmt, 0), expected);
+    return sqlite3_finalize(stmt) || bad;
+}
+
+static int child(const char *mode, int expected)
+{
+    pid_t pid;
+    int status;
+    char *args[] = {"/tests/sqlite.elf", (char *)mode, NULL};
+    return posix_spawn(&pid, args[0], NULL, NULL, args, NULL) ||
+           waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != expected;
+}
+
 static int run(const char *sql, int expected)
 {
     int rc = sqlite3_exec(db, sql, NULL, NULL, NULL);
@@ -56,9 +75,32 @@ int main(int argc, char **argv)
             return 10;
         return 0;
     }
-    const char *path = "/data/records.db";
+    int wal = argc > 1 && !strncmp(argv[1], "wal", 3);
+    const char *path = wal ? "/data/shared.db" : "/data/records.db";
     if (sqlite3_open(path, &db))
         return 1;
+    if (wal) {
+        if (!strcmp(argv[1], "wal-write"))
+            return run("BEGIN IMMEDIATE; INSERT INTO t VALUES(22); COMMIT", SQLITE_OK) ||
+                   sqlite3_close(db) ? 12 : 27;
+        if (!strcmp(argv[1], "wal-busy"))
+            return run("BEGIN IMMEDIATE", SQLITE_BUSY) || sqlite3_close(db) ? 13 : 28;
+        if (scalar("PRAGMA journal_mode=WAL", "wal") ||
+            run("CREATE TABLE t(n); INSERT INTO t VALUES(11); BEGIN", SQLITE_OK) ||
+            scalar("SELECT sum(n) FROM t", "11") || child("wal-write", 27))
+            return 14;
+        if (access("/data/shared.db-shm", F_OK) || access("/data/shared.db-wal", F_OK) ||
+            scalar("SELECT sum(n) FROM t", "11") || run("COMMIT", SQLITE_OK) ||
+            scalar("SELECT sum(n) FROM t", "33") || run("BEGIN IMMEDIATE", SQLITE_OK) ||
+            child("wal-busy", 28) || run("ROLLBACK", SQLITE_OK))
+            return 15;
+        if (sqlite3_wal_checkpoint_v2(db, NULL, SQLITE_CHECKPOINT_TRUNCATE, NULL, NULL) ||
+            sqlite3_close(db) || sqlite3_open(path, &db) ||
+            scalar("PRAGMA journal_mode", "wal") || scalar("SELECT sum(n) FROM t", "33") ||
+            scalar("PRAGMA integrity_check", "ok") || sqlite3_close(db) || unlink(path))
+            return 16;
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "compete")) {
         if (run("BEGIN IMMEDIATE", SQLITE_BUSY) || sqlite3_close(db))
             return 2;
@@ -81,11 +123,7 @@ int main(int argc, char **argv)
             "BEGIN; INSERT INTO t VALUES(1,zeroblob(9000)); COMMIT;"
             "BEGIN IMMEDIATE; DELETE FROM t", SQLITE_OK))
         return 3;
-    pid_t pid;
-    int status;
-    char *args[] = {"/tests/sqlite.elf", "compete", NULL};
-    if (posix_spawn(&pid, args[0], NULL, NULL, args, NULL) || waitpid(pid, &status, 0) != pid ||
-        !WIFEXITED(status) || WEXITSTATUS(status) != 26)
+    if (child("compete", 26))
         return 4;
     if (run("ROLLBACK", SQLITE_OK) || sqlite3_close(db) || sqlite3_open(path, &db))
         return 5;
@@ -103,7 +141,7 @@ verify:;
 }
 """)
     cc("-Os", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-       "-DSQLITE_OS_UNIX=1", "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_WAL",
+       "-DSQLITE_OS_UNIX=1", "-DSQLITE_THREADSAFE=0",
        "-DSQLITE_MAX_MMAP_SIZE=65536", "-DSQLITE_DEFAULT_MMAP_SIZE=0",
        "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_TEMP_STORE=3",
        "-DHAVE_PREAD", "-DHAVE_PWRITE", "-DHAVE_USLEEP", "-DSQLITE_DEFAULT_CACHE_SIZE=-64",
@@ -124,6 +162,12 @@ if __name__ == "__main__":
             assert "persistent profile active" in vm.serial(), vm.serial()
             vm.run_program("sqlite", args="mapped")
             print("SQLite 3.50.4: Unix VFS xFetch and mapped ISO database: OK")
+            start = len(vm.serial())
+            vm.line("run /tests/sqlite.elf wal")
+            assert vm.wait_for_serial("ring 3 exit status 0\n", 40, start), vm.serial()[start:]
+            for status in (27, 28):
+                assert f"ring 3 exit status {status}\n" in vm.serial()[start:]
+            print(f"SQLite {filesystem}: WAL snapshot isolation, writer contention and checkpoint: OK")
             start = len(vm.serial())
             vm.line("run /tests/sqlite.elf")
             assert vm.wait_for_serial("ring 3 exit status 0\n", 60, start), vm.serial()[start:]
