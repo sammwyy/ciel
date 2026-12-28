@@ -24,6 +24,9 @@ endif
 ifneq ($(PROFILE),release)
 BUILD := build/$(PROFILE)
 endif
+ifeq ($(ZRAM),1)
+BUILD := $(BUILD)/zram
+endif
 ifeq ($(E1000),builtin)
 BUILD := $(BUILD)/builtin
 else ifneq ($(E1000),module)
@@ -67,6 +70,9 @@ CFLAGS := -m32 -march=i586 -std=gnu11 -Os -g -ffunction-sections -fdata-sections
           -Wall -Wextra -Wno-unused-parameter -Wno-address-of-packed-member \
           $(INCLUDES)
 ASFLAGS := -m32 -g $(KERNEL_INCLUDES)
+ifeq ($(ZRAM),1)
+CFLAGS += -DCIEL_ZRAM
+endif
 ifeq ($(ARCH),x86)
 CFLAGS += -DCIEL_DEMAND_TEXT
 endif

@@ -13,6 +13,7 @@
 #include <arch/platform.h>
 #include <ciel/kernel.h>
 #include <ciel/mm/memory.h>
+#include <ciel/mm/compress.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/user_vm.h>
 #include <uapi/ciel/syscall.h>
@@ -236,6 +237,9 @@ unsigned user_space_sample(user_space_t *space, uintptr_t page, unsigned clear)
  * no longer reconstructible; never clear its hardware dirty bit. */
 void user_space_reclaim(user_space_t *space, unsigned *cursor)
 {
+#ifdef CIEL_ZRAM
+    bool compress = pmm_free_bytes() < 384 * 1024;
+#endif
     unsigned skip = (USER_MAP_END - USER_MAP_BASE) >> 22;
     for (unsigned budget = 256; budget && skip;) {
         uintptr_t page = USER_MAP_BASE + *cursor * PAGE_SIZE;
@@ -253,9 +257,30 @@ void user_space_reclaim(user_space_t *space, unsigned *cursor)
         }
         budget--;
         uint32_t entry = table[index];
-        if ((entry & (PDE_PRESENT | PTE_SHARED)) != PDE_PRESENT ||
-            !(entry & PTE_BACKED) || (entry & (1u << 6)))
+        if ((entry & (PDE_PRESENT | PTE_SHARED | PTE_GUARD)) != PDE_PRESENT)
             continue;
+        if (entry & PTE_BACKED) {
+            if (entry & (1u << 6))
+                continue;
+        } else {
+#ifdef CIEL_ZRAM
+            if (!compress ||
+                (user_space_sample(space, page, VM_ACCESSED) & VM_ACCESSED))
+                continue;
+            uintptr_t token = compressed_store((void *)(entry & ~(PAGE_SIZE - 1)));
+            if (token) {
+                /* A nonpresent PTE_SHARED encodes a pool reference, never a
+                 * mapping. Bits 3 and 4 are ignored by hardware here. */
+                table[index] = (token & ~3u) | ((token & 3) << 3) | PTE_SHARED |
+                               (entry & (PDE_USER | PDE_WRITABLE));
+                __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
+            } else
+                table[index] |= PTE_GUARD; /* Skip poor candidates on subsequent scans. */
+            return;
+#else
+            continue;
+#endif
+        }
         if (user_space_sample(space, page, VM_ACCESSED) & VM_ACCESSED)
             continue;
         user_space_sample(space, page, VM_EVICT);
@@ -263,6 +288,13 @@ void user_space_reclaim(user_space_t *space, unsigned *cursor)
         return;
     }
 }
+
+#ifdef CIEL_ZRAM
+static uintptr_t compressed_token(uint32_t entry)
+{
+    return (entry & ~(PAGE_SIZE - 1)) | ((entry >> 3) & 3);
+}
+#endif
 
 bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
 {
@@ -280,7 +312,13 @@ bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
         void *frame = pmm_alloc_frame();
         if (!frame)
             return false;
-        memset(frame, 0, PAGE_SIZE);
+#ifdef CIEL_ZRAM
+        if (*pte & PTE_SHARED) {
+            compressed_load(compressed_token(*pte), frame);
+            *pte &= PDE_USER | PDE_WRITABLE;
+        } else
+#endif
+            memset(frame, 0, PAGE_SIZE);
         *pte |= (uintptr_t)frame | PDE_PRESENT;
         __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
     }
@@ -310,6 +348,10 @@ bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes)
                 if (!(entry & PTE_SHARED))
                     pmm_free_frame((void *)(entry & ~(PAGE_SIZE - 1)));
             }
+#ifdef CIEL_ZRAM
+            else if (entry & PTE_SHARED)
+                compressed_drop(compressed_token(entry));
+#endif
         }
         unsigned i = 0;
         while (i < 1024 && !table[i])
@@ -353,6 +395,10 @@ uintptr_t user_space_reserve(user_space_t *space, size_t bytes, unsigned flags)
             continue;
         }
         table[(p >> 12) & 1023] = PDE_USER | (flags & CIEL_MAP_PRIVATE_WRITE ? PDE_WRITABLE : 0);
+#ifdef CIEL_ZRAM
+        if (flags & CIEL_MAP_STACK_GUARD)
+            table[(p >> 12) & 1023] |= PTE_GUARD;
+#endif
         if ((flags & CIEL_MAP_POPULATE) && !user_space_touch(space, p, false))
             goto rollback;
     }
@@ -392,7 +438,7 @@ size_t user_space_shared_pages(const user_space_t *space)
     for (uintptr_t p = USER_MAP_BASE; space->directory && p < USER_MAP_END; p += 1u << 22) {
         const uint32_t *table = private_table(space, p);
         for (unsigned i = 0; table && i < 1024; i++)
-            count += !!(table[i] & PTE_SHARED);
+            count += (table[i] & (PTE_SHARED | PDE_PRESENT)) == (PTE_SHARED | PDE_PRESENT);
     }
     for (size_t i = 0; space->table && i < 1024; i++)
         if (space->table[i] & PTE_SHARED)

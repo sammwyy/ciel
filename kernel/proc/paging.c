@@ -168,7 +168,13 @@ void process_reclaim_text(void)
     for (unsigned i = 0; i < PROCESS_MAX; i++) {
         unsigned slot = next++ % PROCESS_MAX;
         process_t *p = proc_table + slot;
-        if ((p->state == PROCESS_BLOCKED || p->state == PROCESS_READY) && p->views) {
+        if (p->state != PROCESS_BLOCKED && p->state != PROCESS_READY)
+            continue;
+#ifndef CIEL_ZRAM
+        if (!p->views)
+            continue;
+#endif
+        if (p->space.directory) {
             user_space_reclaim(&p->space, &cursors[slot]);
             break;
         }
