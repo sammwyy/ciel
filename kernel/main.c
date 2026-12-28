@@ -29,6 +29,7 @@
 #include <ciel/core/module.h>
 #include <ciel/mm/memory.h>
 #include <ciel/net/net.h>
+#include <ciel/net/wifi.h>
 #include <ciel/preferences.h>
 #include <ciel/proc/process.h>
 #include <ciel/boot_info.h>
@@ -318,7 +319,10 @@ void kmain(uint32_t magic, uint32_t info_addr)
         storage_hide_profiles();
     driver_init_phase(INIT_FALLBACK);
     boot_adapter("Audio", 4);
-    boot_adapter("Ethernet", 2);
+    if (wifi_present())
+        boot_step("Wi-Fi", "RTL8821CE (use wifi connect)");
+    else
+        boot_adapter("Ethernet", 2);
     bool network = net_init();
     bool worker_ready = net_available() && net_async_init();
     size_t bound = 0;
@@ -329,6 +333,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
         char address[16];
         net_format_address(net_config()->address, address, sizeof(address));
         boot_step("Network", "%s (DHCP)", address);
+    } else if (wifi_present()) {
+        boot_step("Network", "Wi-Fi disconnected");
     } else {
         boot_step("Network", "%s", worker_ready ? "DHCP pending" :
                   net_available() ? "No DHCP lease" : "No interface");
@@ -426,6 +432,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
              (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
         kernel_loop_run(desktop_step, NULL);
         process_end_session();
+        if (wifi_present())
+            wifi_request(NULL);
         disk_end_session();
         preferences_logout();
         klog("[desk] session ended\n");

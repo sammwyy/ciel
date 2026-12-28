@@ -9,6 +9,7 @@
 #include <arch/platform.h>
 #include <arch/io.h>
 #include <ciel/net/net.h>
+#include <ciel/net/wifi.h>
 #include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
 #include <ciel/sched/thread.h>
@@ -95,7 +96,7 @@ static void process_job(const net_job_t *job)
         success = net_request_dhcp();
         if (success) {
             net_format_address(net_config()->address, formatted, sizeof(formatted));
-            ksnprintf(text, CIEL_NET_BLOCK, "eth0: leased %s\n", formatted);
+            ksnprintf(text, CIEL_NET_BLOCK, "%s: leased %s\n", wifi_present() ? "wlan0" : "eth0", formatted);
         } else
             strlcpy(text, "dhcp: no lease acquired\n", CIEL_NET_BLOCK);
     } else if (job->kind == NET_JOB_CHECK) {
@@ -160,7 +161,10 @@ static void net_worker(void *arg)
     for (;;) {
         net_stream_reap();
         socket_kick = false;
+        unsigned wifi_ms = wifi_service();
         unsigned socket_ms = net_sockets_service();
+        if (wifi_ms && (!socket_ms || socket_ms > wifi_ms))
+            socket_ms = wifi_ms;
         net_job_t job;
         bool have_job = false;
         bool saved = irq_save();

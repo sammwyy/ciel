@@ -192,6 +192,50 @@ the separate HDA tests capture output to a temporary WAV file.
   use a basic descriptor and PHY path. Only the ring logic was host-tested:
   QEMU here has no matching gigabit device. Revisions needing firmware or
   vendor-specific PHY setup may not establish a link.
+- Experimental [RTL8821CE Wi-Fi](#rtl8821ce-wi-fi) (`10ec:c821`, PCIe).
+  The station and frame codec have simulated tests, not a physical link test.
+
+### RTL8821CE Wi-Fi
+
+Boot the normal modular image and check `wifi status`. The RTL8821CE driver
+uses BAR2, 32-bit DMA and firmware from the read-only system volume. A missing
+adapter, bad firmware digest or failed hardware initialization leaves Wi-Fi
+unavailable. Check COM1 for `[wifi]` and `[mod ]` messages. Ciel uses one
+network adapter at a time; an active e1000 takes priority. A VM with a virtual
+Ethernet adapter does not see the host's wireless card.
+
+```
+wifi connect "My network"
+wifi status
+ifconfig wlan0
+wifi disconnect
+```
+
+`connect` requires WPA2-Personal with CCMP for both pairwise and group
+traffic. Enter an 8-63 byte passphrase at the terminal, not on the command
+line. The terminal derives the PSK; no wireless profile is saved. Key
+negotiation needs a working system entropy source. DHCP starts automatically
+after association and key setup. If it times out, retry with `dhcp wlan0`.
+
+There is no automatic security downgrade. `wifi open SSID` explicitly
+chooses an unencrypted network. For obsolete equipment only, `wifi wpa SSID`
+requests WPA-Personal/TKIP and `wifi wep SSID` requests open-system WEP
+with key 0 (10 or 26 hexadecimal digits). **WEP and WPA/TKIP are insecure.**
+These compatibility paths are experimental, not a certified supplicant.
+
+The driver listens for a broadcast SSID on channels 1-11 and 36/40/44/48,
+using 20 MHz and legacy rates. Only use channels permitted in your region.
+There is no full regulatory database, DFS, HT/VHT rate negotiation, hidden
+SSID, enterprise authentication, WPA3, mandatory protected management frames,
+roaming or power saving. Board calibration, radio coexistence, RF output and
+real access point interoperability still need physical testing. Other RTL8821
+variants, including USB and SDIO, do not match this module.
+
+`make test` exercises the rings and frame processing with synthetic input.
+`make -j16 build/tests/wifi-radio.ko build/ciel.iso` followed by
+`python3 tests/qemu/wifi_test.py build` runs the CLI, association and DHCP
+against an in-memory access point in a disposable image. Neither the normal
+nor the test ISO includes that radio.
 
 ### VirtualBox
 
@@ -311,9 +355,10 @@ normal ISO separately for a volatile Live session.
 ## Privileged modules
 
 The kernel keeps the complete root path, console, interrupts, timers,
-scheduler, MM, VFS, process and ELF machinery built in. Only the optional
-e1000 driver is modular by default. `make E1000=builtin run` selects the
-integrated variant. The network stack currently accepts one active adapter.
+scheduler, MM, VFS, process and ELF machinery built in. The e1000 and
+RTL8821CE drivers are modular by default. `make E1000=builtin run` selects
+the integrated e1000 variant and omits the module loader and Wi-Fi firmware.
+The network stack currently accepts one active adapter.
 
 `tools/drivers.py` emits `/system/registry/drivers.idx`. Up to 16 sorted
 records use little-endian `<HHI64s32s`: PCI vendor, device, dependency

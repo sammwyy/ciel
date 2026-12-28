@@ -296,8 +296,17 @@ The first word selects a function, not an identity or privilege. There is
 only one installed copy of CoreBox. `/system/bin/cat.elf` and
 `/system/bin/echo.elf` remain executable via lookup, not readable files.
 Only the latter spelling with no arguments runs the old line-reader demo.
-`ping`, `nslookup`, `ifconfig`, `dhcp`, `curl` and `wget`
+`ping`, `nslookup`, `ifconfig`, `wifi`, `dhcp`, `curl` and `wget`
 resolve to `netutils.elf`. The same tools run as `netutils COMMAND ...`.
+
+For the [experimental wireless adapter](live.md#rtl8821ce-wi-fi), include
+`<ciel/wifi.h>` and use `ciel_ioctl(0, operation, argument)`.
+`CIEL_IOCTL_WIFI_STATUS` copies a `ciel_wifi_status_t` without keys. SSIDs
+are length-delimited, not C strings. `CIEL_IOCTL_WIFI_JOIN` takes a
+`ciel_wifi_join_t` with the desired security mode and derived key.
+`CIEL_IOCTL_WIFI_LEAVE` takes zero. Join and leave return zero on queueing,
+not on link completion. Poll status for `WIFI_UP` and `CIEL_IOCTL_NET_GET`
+for an IPv4 lease. Clear the request after submission.
 
 For HTTP or verified HTTPS, include `<ciel/http.h>` and link `-lhttp`
 (`-static -lhttp -ltls -lcrypto` for static builds). `ciel_http_fetch`

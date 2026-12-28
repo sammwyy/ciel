@@ -46,8 +46,11 @@ def main():
                 assert path.parts[1] in {f"{app}.app" for app in expected}, path
                 if path.name == "manifest" or path.parent.name == "assets":
                     continue
+            if name == "system/firmware/rtw8821c_fw.bin":
+                assert (Path(tmp) / path).read_bytes() == Path("third_party/rtl8821ce/rtw8821c_fw.bin").read_bytes()
+                continue
             if name.startswith("system/drivers/"):
-                assert name == "system/drivers/network/e1000.ko"
+                assert name in ("system/drivers/network/e1000.ko", "system/drivers/network/rtl8821ce.ko")
                 elf_type = 1  # ET_REL
             elif path.parent.name == "lib":
                 assert ".so" in path.name, path

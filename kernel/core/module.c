@@ -3,6 +3,9 @@
 #include <ciel/mm/dma.h>
 #include <ciel/device/driver.h>
 #include <ciel/net/ethernet.h>
+#include <ciel/net/wifi.h>
+#include <ciel/core/digest.h>
+#include <ciel/device/entropy.h>
 #include <ciel/fs/vfs.h>
 #include <ciel/mm/heap.h>
 #include <ciel/core/module.h>
@@ -39,7 +42,11 @@ static const struct { const char *name; uintptr_t address; } exports[] = {
     EXPORT(pci_bar), EXPORT(pci_config_read32), EXPORT(pci_enable_memory),
     EXPORT(pci_enable_bus_master), EXPORT(dma_alloc), EXPORT(dma_zero),
     EXPORT(dma_free), EXPORT(kcalloc), EXPORT(kfree), EXPORT(klog),
-    EXPORT(memset), EXPORT(memcpy), EXPORT(irq_install)
+    EXPORT(memset), EXPORT(memcpy), EXPORT(irq_install), EXPORT(memcmp),
+    EXPORT(pci_mmio), EXPORT(pci_config_write16), EXPORT(pci_config_read16),
+    EXPORT(ethernet_available), EXPORT(wifi_attach), EXPORT(timer_ticks),
+    EXPORT(kernel_random), EXPORT(secret_clear), EXPORT(module_digest_matches),
+    EXPORT(fs_root), EXPORT(fs_resolve), EXPORT(fs_read_at), EXPORT(kmalloc)
 };
 
 static uintptr_t external(const char *name)

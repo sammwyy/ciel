@@ -428,7 +428,9 @@ types) so a 64-bit port stays possible.
 
 #### P3 - Longer-term work
 
-- [ ] Wi-Fi: support a first chipset, firmware loading and network association.
+- [ ] Wi-Fi: validate RTL8821CE firmware startup, board calibration, regulatory
+      limits, association and DHCP on physical hardware. The first PCIe driver
+      and station have simulated tests only.
 - [ ] Intel and AMD graphics: add hardware acceleration while retaining
       the software framebuffer fallback.
 - [ ] Bluetooth: add a controller transport and protocol stack.

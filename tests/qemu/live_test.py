@@ -45,6 +45,17 @@ def main():
         command = ["python3", "boot/bios/build_image.py", build / "ciel.elf",
                    members, "boot/bios/loader.asm", Path(temp) / "boot.img",
                    "--tree", tree, "--iso", bad]
+        # Exercise the wireless ELF relocations without PCI passthrough.
+        # A mismatched index must never make the probe claim an Intel NIC.
+        wifi = tree / "system/drivers/network/rtl8821ce.ko"
+        index = tree / "system/registry/drivers.idx"
+        original = index.read_bytes()
+        subprocess.run(["python3", "tools/drivers.py", index, f"8086:100e={wifi}"], check=True)
+        subprocess.run(command, check=True)
+        log = boot(bad)
+        assert "registered rtl8821ce" in log and "[mod ] rejected network/rtl8821ce.ko" in log, log
+        assert "rtl8821ce bound" not in log and "(DHCP)" not in log, log
+        index.write_bytes(original)
         (tree / module).write_bytes(b"bad module")
         subprocess.run(command, check=True)
         log = boot(bad, second)

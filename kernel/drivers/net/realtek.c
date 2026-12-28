@@ -5,6 +5,7 @@
 #include <ciel/mm/dma.h>
 #include <ciel/device/driver.h>
 #include <ciel/net/ethernet.h>
+#include <ciel/net/wifi.h>
 
 enum {
     TSD = 0x10, TX_BASE = 0x20, RX_BUFFER = 0x30, CMD = 0x37, POLL = 0x38,
@@ -142,7 +143,7 @@ static bool probe(kernel_device_t *dev)
 {
     static const ethernet_backend_t backend = {ready, address, send, receive};
     const pci_device_t *p = dev->bus_data;
-    if (ethernet_available())
+    if (ethernet_available() || wifi_present())
         return false;
     bool classic = p->device_id == 0x8139;
     base = pci_mmio(p, p->device_id == 0x8168 ? 2 : 1, 256);

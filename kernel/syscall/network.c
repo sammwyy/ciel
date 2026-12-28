@@ -1,5 +1,7 @@
 #include "internal.h"
+#include <ciel/core/digest.h>
 #include <ciel/net/net.h>
+#include <ciel/net/wifi.h>
 #include <uapi/ciel/settings.h>
 
 void sys_socket(regs_t *frame)
@@ -11,6 +13,18 @@ uint32_t network_settings(regs_t *frame)
 {
     uintptr_t arg = frame->edx;
     switch (frame->ecx) {
+    case CIEL_IOCTL_WIFI_STATUS: {
+        ciel_wifi_status_t status;
+        return wifi_status(&status) && copy_to_user(arg, &status, sizeof(status)) ? 0 : -1;
+    }
+    case CIEL_IOCTL_WIFI_JOIN: {
+        ciel_wifi_join_t join;
+        bool ok = copy_from_user(&join, arg, sizeof(join)) && wifi_request(&join);
+        secret_clear(&join, sizeof(join));
+        return ok ? 0 : -1;
+    }
+    case CIEL_IOCTL_WIFI_LEAVE:
+        return wifi_request(NULL) ? 0 : -1;
     case CIEL_IOCTL_NET_GET: {
         const net_config_t *config = net_config();
         ciel_net_settings_t settings = {

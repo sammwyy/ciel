@@ -6,6 +6,7 @@
 #include <ciel/lib/string.h>
 #include <ciel/mm/dma.h>
 #include <ciel/net/ethernet.h>
+#include <ciel/net/wifi.h>
 
 enum {
     RDP = 0x10, RAP = 0x12, RESET = 0x14, BDP = 0x16,
@@ -106,7 +107,7 @@ static bool probe(kernel_device_t *dev)
 {
     static const ethernet_backend_t backend = {ready, address, send, receive};
     const pci_device_t *pci = dev->bus_data;
-    if (ethernet_available() || memory.virt)
+    if (ethernet_available() || wifi_present() || memory.virt)
         return false;
     io = pci_io_bar(pci, 0, 32);
     if (!io || !pci_enable_bus_master(pci))

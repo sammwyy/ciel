@@ -82,8 +82,9 @@ $(USER_OBJ)/system/%.o: USER_CFLAGS += -Os -Isystem/shell/include -Ilibraries/li
 $(UTIL_ELFS) $(APP_ELFS): private USER_LDFLAGS += --gc-sections
 $(STAGE)/system/bin/corebox.elf: $(patsubst %.c,$(USER_OBJ)/%.o,$(wildcard system/coreutils/*.c)) \
                                   $(USER_OBJ)/system/shell/regex.o
-$(STAGE)/system/bin/netutils.elf: $(USER_OBJ)/system/netutils/main.o $(USER_OBJ)/system/netutils/http.o \
-                                 $(HTTP_LINK)
+$(USER_OBJ)/system/netutils/wifi.o: private USER_CFLAGS += -Ithird_party/bearssl/inc
+$(STAGE)/system/bin/netutils.elf: $(addprefix $(USER_OBJ)/system/netutils/,main.o http.o wifi.o) \
+                                 $(HTTP_LINK) $(if $(filter-out minimal,$(PROFILE)),$(SHARED)/libcrypto.so.1)
 $(STAGE)/system/bin/file_dialog.elf: $(USER_OBJ)/system/file_dialog.o $(UI_LIBS)
 $(STAGE)/system/bin/shell.elf: $(addprefix $(USER_OBJ)/system/shell/,shell.o parse.o commands.o stream.o)
 $(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o

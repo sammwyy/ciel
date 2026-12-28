@@ -38,6 +38,8 @@ Console and Terminal
 Network
   netutils --help  list network tools
   ifconfig -a      show the network configuration
+  wifi status      check the RTL8821CE wireless link
+  wifi connect SSID  join WPA2-Personal and request DHCP
   dhcp             request an IPv4 lease
   ping -c 3 HOST   send three echo requests
   nslookup HOST    look up an IPv4 address

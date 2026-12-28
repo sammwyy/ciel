@@ -183,6 +183,11 @@ kernel: $(KERNEL)
 # --- isolated userspace and initrd -----------------------------------
 include sdk/programs.mk
 
+WIFI_SRC := $(addprefix kernel/drivers/net/rtl8821ce/,pci.c radio.c station.c security.c legacy.c) \
+    $(addprefix third_party/bearssl/src/,hash/sha1.c mac/hmac.c codec/dec32be.c codec/enc32be.c \
+    hash/md5.c codec/dec32le.c codec/enc32le.c \
+    symcipher/aes_ct.c symcipher/aes_ct_enc.c symcipher/aes_ct_dec.c symcipher/aes_ct_ctrcbc.c \
+    symcipher/aes_ct_cbcdec.c aead/ccm.c)
 ifeq ($(E1000),module)
 NIC_MODULE := $(STAGE)/system/drivers/network/e1000.ko
 DRIVER_INDEX := $(STAGE)/system/registry/drivers.idx
@@ -190,9 +195,33 @@ $(NIC_MODULE): kernel/drivers/net/e1000.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -MMD -MP -c $< -o $@
 -include $(NIC_MODULE:.ko=.d)
-$(DRIVER_INDEX): $(NIC_MODULE) tools/drivers.py
+WIFI_MODULE := $(STAGE)/system/drivers/network/rtl8821ce.ko
+WIFI_FW := $(STAGE)/system/firmware/rtw8821c_fw.bin
+WIFI_LICENSES := $(addprefix $(STAGE)/system/docs/rtl8821ce/,firmware.txt rtw88.txt)
+WIFI_OBJ := $(patsubst %.c,$(BUILD)/wifi/%.o,$(WIFI_SRC))
+$(BUILD)/wifi/%.o: %.c Makefile
 	@mkdir -p $(@D)
-	python3 tools/drivers.py $@ 8086:100e,8086:100f=$<
+	$(CC) $(CFLAGS) -g0 -Os -fno-function-sections -fno-data-sections -Ithird_party \
+	    -Ikernel/drivers/net/rtl8821ce -Ithird_party/bearssl/inc -Ithird_party/bearssl/src -Ilibraries/libc/include \
+	    -Ilibraries/libtls/compat -DBR_AES_X86NI=0 -DBR_SSE2=0 -DBR_RDRAND=0 -MMD -MP -c $< -o $@
+-include $(WIFI_OBJ:.o=.d)
+WIFI_RADIO_TEST := $(BUILD)/tests/wifi-radio.ko
+-include $(BUILD)/wifi/tests/qemu/wifi_radio.d
+$(WIFI_RADIO_TEST): $(BUILD)/wifi/tests/qemu/wifi_radio.o $(filter-out %/pci.o %/radio.o,$(WIFI_OBJ))
+	@mkdir -p $(@D)
+	$(LD) -m elf_i386 -r -x -o $@ $^
+$(WIFI_MODULE): $(WIFI_OBJ)
+	@mkdir -p $(@D)
+	$(LD) -m elf_i386 -r -x -o $@ $^
+$(WIFI_FW): third_party/rtl8821ce/rtw8821c_fw.bin
+	@mkdir -p $(@D)
+	cp $< $@
+$(WIFI_LICENSES): $(STAGE)/system/docs/rtl8821ce/%: third_party/rtl8821ce/%
+	@mkdir -p $(@D)
+	cp $< $@
+$(DRIVER_INDEX): $(NIC_MODULE) $(WIFI_MODULE) tools/drivers.py
+	@mkdir -p $(@D)
+	python3 tools/drivers.py $@ 8086:100e,8086:100f=$< 10ec:c821=$(WIFI_MODULE)
 endif
 
 $(BUILD)/generated/runtime.h: Makefile libraries/libraries.mk sdk/programs.mk
@@ -227,7 +256,7 @@ $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	cp $< $@
 LIVE_FILES += $(STAGE)/apps/media_player.app/assets/cover.jpg
 endif
-LIVE_FILES += $(NIC_MODULE) $(DRIVER_INDEX)
+LIVE_FILES += $(NIC_MODULE) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(DRIVER_INDEX)
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
@@ -301,8 +330,17 @@ $(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h libraries/l
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(HOST_SRCS) $(HOST_GFX) -o $@
 
-test: $(HOST_BIN)
+WIFI_TEST := $(BUILD)/tests/wifi
+$(WIFI_TEST): tests/host/wifi/driver.c kernel/core/digest.c $(filter-out %/pci.c %/radio.c,$(WIFI_SRC)) \
+              $(wildcard kernel/drivers/net/rtl8821ce/*.[ch]) $(HOST_HEADERS) Makefile
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -Ithird_party/bearssl/inc -Ithird_party/bearssl/src \
+	    -Ikernel/drivers/net/rtl8821ce -ffunction-sections -fdata-sections -Wl,--gc-sections \
+	    $(filter-out %/pci.c %/radio.c,$(filter %.c,$^)) -o $@
+
+test: $(HOST_BIN) $(WIFI_TEST)
 	@$(HOST_BIN)
+	@$(WIFI_TEST)
 	@python3 tests/host/deflate_test.py
 	@python3 tests/host/archive_test.py
 	@python3 tests/host/image_codec_test.py
@@ -327,11 +365,12 @@ storage-test: $(BUILD)/tests/disk $(TEST_ISO) $(ISO)
 	python3 tests/qemu/music_library_test.py $(BUILD)
 	python3 tests/qemu/usb_test.py $(TEST_ISO)
 
-check: test $(ISO) $(TEST_ISO)
+check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
 	python3 tests/qemu/network_test.py $(TEST_ISO)
+	$(if $(WIFI_RADIO_TEST),python3 tests/qemu/wifi_test.py $(BUILD))
 	python3 tests/qemu/surftable_test.py $(ISO)
 	python3 tests/qemu/socket_test.py $(TEST_ISO)
 	python3 tests/qemu/crypto_test.py $(TEST_ISO)

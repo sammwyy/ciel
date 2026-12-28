@@ -1,6 +1,7 @@
 /* Networking core: device state, frame dispatch and public utilities. */
 
 #include <ciel/net/ethernet.h>
+#include <ciel/net/wifi.h>
 #include <ciel/core/bus.h>
 #include <ciel/kernel.h>
 #include <ciel/net/net.h>
@@ -86,11 +87,11 @@ void net_poll(void)
 bool net_init(void)
 {
     memset(&net, 0, sizeof(net));
-    if (!ethernet_available())
+    if (!ethernet_available() && !wifi_present())
         return false;
     memcpy(net.mac, ethernet_mac(), 6);
     net.initialized = true;
-    return net_dhcp_exchange(true);
+    return ethernet_available() && net_dhcp_exchange(true);
 }
 
 bool net_available(void) { return net.initialized && ethernet_available(); }

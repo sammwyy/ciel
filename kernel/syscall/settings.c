@@ -11,6 +11,7 @@
 #include <ciel/window_manager.h>
 #include <ciel/user_window.h>
 #include <uapi/ciel/settings.h>
+#include <uapi/ciel/wifi.h>
 
 static int disk_io(uintptr_t address, bool write)
 {
@@ -145,6 +146,9 @@ void sys_ioctl(regs_t *frame)
         frame->eax = 0;
         return;
     }
+    case CIEL_IOCTL_WIFI_STATUS:
+    case CIEL_IOCTL_WIFI_JOIN:
+    case CIEL_IOCTL_WIFI_LEAVE:
     case CIEL_IOCTL_NET_GET:
     case CIEL_IOCTL_NET_MANUAL:
     case CIEL_IOCTL_NET_DHCP:

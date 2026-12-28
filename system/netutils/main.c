@@ -1,6 +1,14 @@
 #include "../cli.h"
+#include <ciel/wifi.h>
 
 int http(int argc, char **argv);
+int wireless(int argc, char **argv);
+
+static const char *device(void)
+{
+    ciel_wifi_status_t status;
+    return ciel_ioctl(0, CIEL_IOCTL_WIFI_STATUS, (unsigned)&status) ? "eth0" : "wlan0";
+}
 
 static void address(const char *label, unsigned ip)
 {
@@ -14,12 +22,14 @@ static void address(const char *label, unsigned ip)
 static int interface(int argc, char **argv)
 {
     int i = argc > 1 && (eq(argv[1], "-a") || eq(argv[1], "--all")) ? 2 : 1;
-    if (argc != i && (argc != i + 1 || !eq(argv[i], "eth0")))
+    const char *dev = device();
+    if (argc != i && (argc != i + 1 || !eq(argv[i], dev)))
         return 2;
     ciel_net_settings_t s;
     if (ciel_ioctl(0, CIEL_IOCTL_NET_GET, (unsigned)&s) || !s.available)
         return error(argv[0], "interface unavailable");
-    out(s.configured ? "eth0: up\n" : "eth0: down\n");
+    out(dev);
+    out(s.configured ? ": up\n" : ": down\n");
     address("  ip ", s.address);
     address("  mask ", s.netmask);
     address("  gateway ", s.gateway);
@@ -52,11 +62,14 @@ static int query(unsigned op, const char *host, bool quiet, bool numeric)
 
 static int lease(int argc, char **argv)
 {
-    if (argc != 1 && (argc != 2 || !eq(argv[1], "eth0")))
+    const char *dev = device();
+    if (argc != 1 && (argc != 2 || !eq(argv[1], dev)))
         return 2;
-    if (ciel_tty(2, CIEL_TTY_SIZE, 0) > 0)
-        text(2, "eth0: requesting DHCP lease...\n");
-    return query(CIEL_NET_DHCP, "eth0", false, false);
+    if (ciel_tty(2, CIEL_TTY_SIZE, 0) > 0) {
+        text(2, dev);
+        text(2, ": requesting DHCP lease...\n");
+    }
+    return query(CIEL_NET_DHCP, dev, false, false);
 }
 
 static int lookup_host(int argc, char **argv)
