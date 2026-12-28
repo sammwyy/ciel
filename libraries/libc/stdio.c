@@ -75,6 +75,39 @@ FILE *fopen(const char *path, const char *mode)
     return f;
 }
 
+FILE *freopen(const char *path, const char *mode, FILE *f)
+{
+    int flags = parse(mode);
+    if (!path || flags < 0) {
+        fclose(f);
+        errno = path ? EINVAL : ENOTSUP;
+        return NULL;
+    }
+    int fd = open(path, flags, 0666);
+    if (fd < 0 || (f->fd >= 0 && dup2(fd, f->fd) < 0)) {
+        int error = errno;
+        if (fd >= 0)
+            close(fd);
+        fclose(f);
+        errno = error;
+        return NULL;
+    }
+    if (f->fd >= 0 && f->fd != fd)
+        close(fd);
+    *f = (FILE){.fd = f->fd < 0 ? fd : f->fd, .owned = f->owned, .pushed = EOF,
+                .readable = (flags & O_ACCMODE) != O_WRONLY,
+                .writable = (flags & O_ACCMODE) != O_RDONLY};
+    return f;
+}
+
+int setvbuf(FILE *f, char *buf, int mode, size_t size)
+{
+    (void)f;
+    (void)buf;
+    (void)size;
+    return mode == _IONBF ? 0 : __result(CIEL_ERR_UNSUPPORTED);
+}
+
 int fclose(FILE *f)
 {
     int rc = close(f->fd);

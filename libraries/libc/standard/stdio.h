@@ -7,11 +7,19 @@
 #define BUFSIZ 1024
 #define FILENAME_MAX 512
 #define FOPEN_MAX 16
+#define L_tmpnam 32
+#define _IONBF 0
+#define _IOLBF 1
+#define _IOFBF 2
 typedef struct __stream FILE;
 typedef off_t fpos_t;
 
 extern FILE *stdin, *stdout, *stderr;
 FILE *fopen(const char *path, const char *mode);
+FILE *freopen(const char *path, const char *mode, FILE *stream);
+FILE *tmpfile(void);
+char *tmpnam(char *name);
+int setvbuf(FILE *stream, char *buf, int mode, size_t size);
 FILE *fdopen(int fd, const char *mode);
 int fclose(FILE *stream);
 int fileno(FILE *stream);

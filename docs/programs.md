@@ -1015,6 +1015,12 @@ The current subset is **not** a complete ISO C or POSIX implementation:
 - `stdio` has unbuffered streams, one-byte pushback, block and line I/O,
   64-bit positioning and formatted output via nanoprintf (fixed-point
   floats, not full scientific formatting; no `%n` or scanf family).
+  `freopen` takes a path. `tmpfile` opens exclusively and unlinks the name;
+  prefer it to `tmpnam`. `setvbuf` only accepts `_IONBF`.
+- `strtof`, `strtod` and `strtold` use the musl scanner with the i586 x87
+  backend and the C decimal point. The only locale is C (`POSIX` is an
+  alias). `setjmp`/`longjmp` are for non-local exits within a single thread,
+  not jumping out of signal handlers.
 - Descriptors support relative paths, exclusive creation, append, signed
   64-bit `lseek`, pipes, duplication, directories and symbolic links.
   `stat` and `fstat` expose size and file type only. Creation modes do not set Unix
@@ -1023,7 +1029,9 @@ The current subset is **not** a complete ISO C or POSIX implementation:
   actions. `waitpid` requires an explicit child PID and supports `WNOHANG`.
   Exit status is encoded for `WEXITSTATUS` (including native `128 + signal`
   termination codes, not separate POSIX signal metadata).
-  Monotonic timers have millisecond resolution, wall time whole seconds.
+  `system` invokes Ciel's shell with `-c`, not a Unix shell. Monotonic
+  timers and `clock` use milliseconds, wall time whole seconds. `gmtime`,
+  `localtime`, `mktime` and the supported `strftime` fields use UTC.
 - `signal`, `raise` and `kill` cover INT, ABRT, TERM, USR1 and USR2;
   KILL is always fatal. Target yourself or a direct child by positive PID.
   Ctrl+C sends INT to the foreground group. Handlers run in user mode,

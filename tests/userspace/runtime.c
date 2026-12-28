@@ -4,6 +4,7 @@
 #include <limits.h>
 #include <poll.h>
 #include <pty.h>
+#include <setjmp.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +64,32 @@ static int files(void)
     return 0;
 }
 
+static int conversions(void)
+{
+    char *end, buf[64];
+    if (strtod("-125e-2x", &end) != -1.25 || *end != 'x' ||
+        strtod("0x1.8p+4", &end) != 24 || *end ||
+        strtod(".5e+", &end) != 0.5 || strcmp(end, "e+") ||
+        strtod("xyz", &end) != 0 || *end != 'x')
+        return 50;
+    struct tm leap = {.tm_year = 100, .tm_mon = 2, .tm_mday = 0, .tm_hour = 23};
+    time_t t = mktime(&leap);
+    if (t != 951865200 || !gmtime_r(&t, &leap) ||
+        !strftime(buf, sizeof(buf), "%a %F %T %Z", &leap) ||
+        strcmp(buf, "Tue 2000-02-29 23:00:00 UTC"))
+        return 51;
+    FILE *f = tmpfile();
+    if (!f || fputs("temp", f) || fseek(f, 0, SEEK_SET) ||
+        fread(buf, 1, 4, f) != 4 || memcmp(buf, "temp", 4) || fclose(f))
+        return 52;
+    jmp_buf env;
+    switch (setjmp(env)) {
+    case 0: longjmp(env, 0);
+    case 1: return 0;
+    default: return 53;
+    }
+}
+
 static int terminal(void)
 {
     int master, slave;
@@ -98,6 +125,8 @@ int main(int argc, char **argv)
     int status = files();
     if (!status)
         status = terminal();
+    if (!status)
+        status = conversions();
     if (status)
         return status;
     int pipefd[2];

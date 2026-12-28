@@ -86,10 +86,21 @@ $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \
                         $(USER_OBJ)/libraries/libciel/paths.o $(USER_OBJ)/libraries/libciel/errors.o
 LIBC_OBJECTS := string.o strings.o text.o errno.o heap.o io.o convert.o process.o stdio.o printf.o pthread.o start.o
 LIBC_OBJECTS += inet.o socket.o tty.o signal.o
+LIBC_OBJECTS += strtod.o locale.o calendar.o temp.o
+JUMP_OBJECTS := $(addprefix $(USER_OBJ)/third_party/musl/setjmp/i386/,setjmp.o longjmp.o)
+$(JUMP_OBJECTS): $(USER_OBJ)/%.o: %.s
+	@mkdir -p $(@D)
+	$(CC) -m32 -c $< -o $@
+LIBC_PORT := third_party/musl/internal/floatscan.o
+$(USER_OBJ)/$(LIBC_PORT) $(USER_OBJ)/pic/$(LIBC_PORT): private USER_CFLAGS += -Wno-sign-compare
+LIBC_PORT += $(patsubst %.c,%.o,$(wildcard third_party/musl/time/*.c))
+$(USER_LIB)/libc.a: $(addprefix $(USER_OBJ)/,$(LIBC_PORT)) $(JUMP_OBJECTS)
+$(SHARED)/libc.so.1: $(addprefix $(USER_OBJ)/pic/,$(LIBC_PORT)) $(JUMP_OBJECTS)
 $(USER_OBJ)/libraries/libc/printf.o $(USER_OBJ)/pic/libraries/libc/printf.o: private USER_CFLAGS += \
     -isystem third_party/nanoprintf
 $(USER_OBJ)/libraries/libc/%.o $(USER_OBJ)/pic/libraries/libc/%.o: private USER_CFLAGS += \
     -Ilibraries/libc/standard -nostdinc -isystem $(CC_HEADERS) -Os
+$(USER_OBJ)/libraries/libc/%.o: private USER_CFLAGS += -ffunction-sections -fdata-sections
 $(USER_LIB)/libc.a: $(addprefix $(USER_OBJ)/libraries/libc/,$(LIBC_OBJECTS))
 
 # Recreate each archive so removed members cannot survive an incremental build.

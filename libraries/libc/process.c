@@ -66,6 +66,24 @@ pid_t waitpid(pid_t pid, int *status, int options)
     return result;
 }
 
+int system(const char *command)
+{
+    if (!command)
+        return 1;
+    char *argv[] = {"shell", "-c", (char *)command, NULL};
+    pid_t child;
+    int error = posix_spawn(&child, "/system/bin/shell.elf", NULL, NULL, argv, NULL);
+    if (error) {
+        errno = error;
+        return -1;
+    }
+    int status;
+    while (waitpid(child, &status, 0) < 0)
+        if (errno != EINTR)
+            return -1;
+    return status;
+}
+
 int clock_gettime(clockid_t clock, struct timespec *out)
 {
     if (clock != CLOCK_REALTIME && clock != CLOCK_MONOTONIC)
