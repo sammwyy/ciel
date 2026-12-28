@@ -115,7 +115,7 @@ void process_schedule(void)
         return;
 
     if (p->code.pending && !proc_page_in(p)) {
-        klog("[page] unable to read pid %u text\n", p->pid);
+        klog("[page] unable to page in pid %u\n", p->pid);
         p->state = PROCESS_EXITED;
         p->status = 142;
         proc_release(p);

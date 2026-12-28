@@ -197,7 +197,7 @@ int process_file_map(int fd, ciel_view_t v)
     if (!f)
         return CIEL_ERR_BAD_DESCRIPTOR;
     if (!v.bytes || v.offset < 0 || v.offset % PAGE_SIZE ||
-        v.flags & ~(CIEL_VIEW_WRITE | CIEL_VIEW_SHARED))
+        v.flags & ~(CIEL_VIEW_WRITE | CIEL_VIEW_SHARED | CIEL_VIEW_POPULATE))
         return CIEL_ERR_INVALID;
     object_t *o = object(f);
     if (o) {
@@ -228,6 +228,10 @@ int process_file_map(int fd, ciel_view_t v)
         o->views++;
     *m = (view_t){proc_current->views, file_share(f), base, ALIGN_UP(base + v.bytes, PAGE_SIZE), v.offset};
     proc_current->views = m;
+    if ((v.flags & CIEL_VIEW_POPULATE) && !process_user_buffer(base, v.bytes, false)) {
+        process_unmap(base, v.bytes);
+        return CIEL_ERR_NO_MEMORY;
+    }
     return base;
 }
 
@@ -246,7 +250,7 @@ bool proc_view_fill(process_t *p, uintptr_t page)
     else {
         fs_node_t *node = m->file->node;
         uint64_t size = fs_size(node);
-        if (pos >= size || !(frame = pmm_alloc_frame()))
+        if (pos >= size || pmm_free_bytes() < 128 * 1024 || !(frame = pmm_alloc_frame()))
             return false;
         unsigned n = MIN(size - pos, PAGE_SIZE);
         if (!fs_read_at(node, pos, frame, n)) {

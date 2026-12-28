@@ -18,12 +18,21 @@ static void *reserve(size_t bytes, unsigned flags)
 void *mmap(void *hint, size_t length, int prot, int flags, int fd, off_t offset)
 {
     (void)hint;
+    if (!length || offset < 0 || (offset & 4095)) {
+        errno = EINVAL;
+        return MAP_FAILED;
+    }
+    if (prot == PROT_NONE && flags == (MAP_PRIVATE | MAP_ANONYMOUS) && fd == -1 && !offset)
+        return reserve(length, CIEL_MAP_NO_ACCESS);
     if (prot != PROT_READ && prot != (PROT_READ | PROT_WRITE)) {
         errno = ENOTSUP;
         return MAP_FAILED;
     }
+    int populate = flags & MAP_POPULATE;
+    flags &= ~MAP_POPULATE;
     if (flags == MAP_PRIVATE || flags == MAP_SHARED) {
         ciel_view_t view = {offset, length, (prot & PROT_WRITE ? CIEL_VIEW_WRITE : 0) |
+                                           (populate ? CIEL_VIEW_POPULATE : 0) |
                                            (flags == MAP_SHARED ? CIEL_VIEW_SHARED : 0)};
         int rc = __result(invoke(CIEL_SYS_FILE_MAP, fd, (uintptr_t)&view, 0));
         return rc < 0 ? MAP_FAILED : (void *)rc;
@@ -32,7 +41,8 @@ void *mmap(void *hint, size_t length, int prot, int flags, int fd, off_t offset)
         errno = ENOTSUP;
         return MAP_FAILED;
     }
-    return reserve(length, prot & PROT_WRITE ? CIEL_MAP_PRIVATE_WRITE : 0);
+    return reserve(length, (prot & PROT_WRITE ? CIEL_MAP_PRIVATE_WRITE : 0) |
+                           (populate ? CIEL_MAP_POPULATE : 0));
 }
 
 int shm_open(const char *name, int flags, mode_t mode)

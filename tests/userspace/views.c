@@ -23,6 +23,15 @@ int main(int argc, char **argv)
     int fd = open("/tmp/view", O_CREAT | O_RDWR | O_EXCL, 0600);
     if (fd < 0 || pwrite(fd, "tail", 4, 3 * PAGE) != 4)
         return 1;
+    char *guard = mmap(NULL, PAGE, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    char *copy = mmap(NULL, PAGE, RW, MAP_PRIVATE | MAP_POPULATE, fd, 3 * PAGE);
+    if (guard == MAP_FAILED || write(fd, guard, 1) != -1 || munmap(guard, PAGE) ||
+        copy == MAP_FAILED || strcmp(copy, "tail") ||
+        mmap(NULL, PAGE, PROT_READ, MAP_PRIVATE, fd, 1) != MAP_FAILED || errno != EINVAL)
+        return 7;
+    copy[0] = 'f';
+    if (munmap(copy, PAGE))
+        return 8;
     char *v = mmap(NULL, 3 * PAGE, RW, MAP_PRIVATE, fd, PAGE);
     if (v == MAP_FAILED || munmap(v + PAGE, PAGE) || close(fd) || unlink("/tmp/view"))
         return 2;
@@ -37,10 +46,13 @@ int main(int argc, char **argv)
         return 4;
     v = mmap(NULL, SIZE, RW, MAP_SHARED, fd, 0);
     int ro = shm_open(name, O_RDONLY, 0);
-    char *alias = mmap(NULL, PAGE, PROT_READ, MAP_SHARED, ro, SIZE - PAGE);
+    int duplicate = dup(ro);
+    if (duplicate < 0 || close(ro))
+        return 9;
+    char *alias = mmap(NULL, PAGE, PROT_READ, MAP_SHARED, duplicate, SIZE - PAGE);
     if (v == MAP_FAILED || alias == MAP_FAILED || v[0] || *alias ||
-        mmap(NULL, PAGE, RW, MAP_SHARED, ro, 0) != MAP_FAILED || errno != EACCES ||
-        ftruncate(fd, 0) != -1 || errno != EBUSY || close(fd) || close(ro))
+        mmap(NULL, PAGE, RW, MAP_SHARED, duplicate, 0) != MAP_FAILED || errno != EACCES ||
+        ftruncate(fd, 0) != -1 || errno != EBUSY || close(fd) || close(duplicate))
         return 5;
     strcpy(v + SIZE - PAGE, "hello");
     char *args[] = {argv[0], "child", NULL};

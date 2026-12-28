@@ -7,6 +7,7 @@
 #define MAP_FIXED 4
 #define MAP_ANONYMOUS 8
 #define MAP_ANON MAP_ANONYMOUS
+#define MAP_POPULATE 16
 #define PROT_NONE 0
 #define PROT_READ 1
 #define PROT_WRITE 2

@@ -277,7 +277,8 @@ bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes)
 uintptr_t user_space_reserve(user_space_t *space, size_t bytes, unsigned flags)
 {
     if (!bytes || bytes > USER_MAP_END - USER_MAP_BASE ||
-        flags & ~(CIEL_MAP_PRIVATE_WRITE | CIEL_MAP_POPULATE | CIEL_MAP_STACK_GUARD))
+        flags & ~(CIEL_MAP_PRIVATE_WRITE | CIEL_MAP_POPULATE | CIEL_MAP_STACK_GUARD | CIEL_MAP_NO_ACCESS) ||
+        ((flags & CIEL_MAP_NO_ACCESS) && flags != CIEL_MAP_NO_ACCESS))
         return 0;
     bytes = ALIGN_UP(bytes, PAGE_SIZE);
     uintptr_t base = USER_MAP_BASE;
@@ -299,7 +300,7 @@ uintptr_t user_space_reserve(user_space_t *space, size_t bytes, unsigned flags)
             memset(table, 0, PAGE_SIZE);
             space->directory[p >> 22] = (uintptr_t)table | PDE_USER | PDE_WRITABLE | PDE_PRESENT;
         }
-        if (p == base && (flags & CIEL_MAP_STACK_GUARD)) {
+        if (flags & CIEL_MAP_NO_ACCESS || (p == base && (flags & CIEL_MAP_STACK_GUARD))) {
             table[(p >> 12) & 1023] = PTE_GUARD;
             continue;
         }
