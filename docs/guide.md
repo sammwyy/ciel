@@ -344,6 +344,8 @@ the audio device when the last effect finishes.
   flags to uncover its other neighbors. Choose 10, 40 or 99 mines in Options.
 - **Boxshift** (`boxshift`): use the arrows or WASD to push the crates
   onto the docks. Enter advances after a win. Page Up/Down changes rooms.
+- **Mahjong** (`mahjong`): remove pairs from 144 tiles. A tile must have
+  a free side and nothing above it. **H** hints and **S** shuffles.
 
 ### Web Browser
 

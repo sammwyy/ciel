@@ -89,7 +89,7 @@ $(addsuffix /icon.bmp,$(GAME_ASSETS)): $(STAGE)/apps/%.app/assets/icon.bmp: apps
 	@mkdir -p $(@D)
 	cp $< $@
 ARCADE_FILES := $(SKY_BANK) $(SKY_LICENSE) $(addsuffix /theme.mid,$(GAME_ASSETS)) $(addsuffix /icon.bmp,$(GAME_ASSETS))
-BOARD_GAMES := minefield boxshift
+BOARD_GAMES := minefield boxshift mahjong
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(BOARD_GAMES))): \
     $(addprefix $(USER_OBJ)/apps/tabletop/,table.o audio.o) $(USER_LIB)/libmidi.a
 $(foreach name,$(BOARD_GAMES) tabletop,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/tabletop

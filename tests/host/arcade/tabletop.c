@@ -16,11 +16,14 @@ static board_t fixture;
 #define board boxshift
 #include "../boxshift/main.c"
 #undef board
+#define board tiles
+#include "../mahjong/main.c"
+#undef board
 
 static void setup(int kind, int variant)
 {
     mode = kind;
-    fixture.init = kind == MINES ? mines_init : boxes_init;
+    fixture.init = kind == MINES ? mines_init : kind == BOXES ? boxes_init : tiles_init;
     start(variant);
 }
 
@@ -72,10 +75,29 @@ static void rooms_test(void)
     }
 }
 
+static void mahjong(void)
+{
+    setup(TILES, 0);
+    assert(!free_tile(3*12+4) && !free_tile(137) && free_tile(136));
+    for (int n = 72; n; n--) {
+        if (!hint(true)) {
+            remix();
+            assert(hint(true));
+        }
+        assert(selected != offset && free_tile(selected) && free_tile(offset));
+        pick_tile(offset);
+        assert(rack->remaining == (n-1)*2);
+    }
+    assert(pos.result);
+    action(&ui, UNDO, NULL);
+    assert(!pos.result && rack->remaining == 2 && hint(false));
+}
+
 int main(void)
 {
     deal = 123456;
     mines();
     rooms_test();
+    mahjong();
     puts("Board game rules: OK");
 }

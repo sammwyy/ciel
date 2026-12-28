@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.mahjong
+name=Mahjong
+version=1.0.0
+summary=Match exposed pairs of solitaire tiles
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+mahjong=main.elf
