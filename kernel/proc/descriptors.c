@@ -69,11 +69,19 @@ int proc_free_fd(void)
 int process_dup(int from, int to)
 {
     file_t *file = proc_descriptor(from);
-    if (to == -1)
+    if (!file)
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    if (to == from)
+        return from;
+    if (to == -1) {
         to = proc_free_fd();
+        if (to < 0)
+            return to;
+    }
     if (to < 0 || to >= CIEL_FDS || !file_share(file))
-        return -1;
-    file_close(proc_current->files[to]);
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    if (proc_current->files[to])
+        process_file_close(to);
     proc_current->files[to] = file;
     return to;
 }
@@ -283,6 +291,22 @@ int process_file_transfer(const char *source, const char *destination,
                 f->release = NULL;
         }
     return fs_public_error(result);
+}
+
+int process_file_stat(int fd, uint64_t *size)
+{
+    file_t *file = proc_descriptor(fd);
+    if (!file)
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    *size = 0;
+    if (file->channel)
+        return channel_is_pipe(file) ? CIEL_DIRENT_PIPE : CIEL_DIRENT_CHAR;
+    if (!file->node)
+        return CIEL_ERR_UNSUPPORTED;
+    if (!storage_online(file->node->vnode.mount))
+        return CIEL_ERR_DEVICE_REMOVED;
+    *size = fs_size(file->node);
+    return file->directory ? CIEL_DIRENT_DIR : CIEL_DIRENT_FILE;
 }
 
 int process_file_size(int fd, uint64_t *size)

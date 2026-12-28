@@ -120,6 +120,7 @@
 #define CIEL_SYS_WAIT_WORD 108u
 #define CIEL_SYS_WAKE_WORD 109u
 #define CIEL_SYS_YIELD 110u
+#define CIEL_SYS_FSTAT 111u /* fd, uint64_t *size -> CIEL_DIRENT_* */
 #define CIEL_MAP_PRIVATE_WRITE 1u
 #define CIEL_MAP_POPULATE 2u
 #define CIEL_MAP_STACK_GUARD 4u

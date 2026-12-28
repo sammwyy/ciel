@@ -18,11 +18,13 @@
 static int files(void)
 {
     char name[64], buf[64];
+    struct stat st;
     if (snprintf(name, sizeof(name), "stdio-%d.tmp", getpid()) <= 0)
         return 1;
     FILE *f = fopen(name, "w+bx");
     if (!f || fprintf(f, "%08x %zu %.2f\n", 0xab, sizeof(buf), 1.25) != 17 ||
-        fflush(f) || ftell(f) != 17)
+        fflush(f) || fstat(fileno(f), &st) || !S_ISREG(st.st_mode) ||
+        st.st_size != 17 || ftell(f) != 17)
         return 2;
     if (open(name, O_WRONLY | O_CREAT | O_EXCL | O_TRUNC, 0600) != -1 || errno != EEXIST)
         return 3;
@@ -46,12 +48,11 @@ static int files(void)
         fgetc(f) != '!' || fclose(f))
         return 8;
     free(data);
-    struct stat st;
     if (stat(name, &st) || st.st_size != 3517 || !S_ISREG(st.st_mode))
         return 9;
     DIR *dir = opendir(".");
     int found = 0;
-    if (!dir)
+    if (!dir || fstat(dirfd(dir), &st) || !S_ISDIR(st.st_mode))
         return 10;
     for (struct dirent *e; (e = readdir(dir));)
         found |= !strcmp(name, e->d_name);
@@ -72,14 +73,16 @@ int main(int argc, char **argv)
     if (status)
         return status;
     int pipefd[2];
-    if (pipe(pipefd))
+    struct stat st;
+    if (pipe(pipefd) || fstat(pipefd[0], &st) || !S_ISFIFO(st.st_mode))
         return 13;
     int fd = dup(pipefd[1]);
     char ch;
     if (fd < 0 || close(pipefd[1]) || write(fd, "Y", 1) != 1 || close(fd) ||
         read(pipefd[0], &ch, 1) != 1 || ch != 'Y' || read(pipefd[0], &ch, 1) != 0 ||
         lseek(pipefd[0], 0, SEEK_CUR) != -1 || errno != ESPIPE ||
-        close(pipefd[0]) || read(pipefd[0], &ch, 1) != -1 || errno != EBADF)
+        close(pipefd[0]) || read(pipefd[0], &ch, 1) != -1 || errno != EBADF ||
+        fstat(pipefd[0], &st) != -1 || errno != EBADF || dup(pipefd[0]) != -1 || errno != EBADF)
         return 14;
     char *end, buf[5];
     if (strtol(" -0x2az", &end, 0) != -42 || *end != 'z' ||

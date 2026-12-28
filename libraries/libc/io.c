@@ -155,14 +155,32 @@ ssize_t readlink(const char *path, char *buf, size_t size)
     return size;
 }
 
+static int metadata(struct stat *out, unsigned kind, uint64_t size)
+{
+    if (size > INT64_MAX) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+    out->st_size = size;
+    out->st_mode = kind == CIEL_DIRENT_DIR ? S_IFDIR :
+                   kind == CIEL_DIRENT_PIPE ? S_IFIFO :
+                   kind == CIEL_DIRENT_CHAR ? S_IFCHR : S_IFREG;
+    return 0;
+}
+
+int fstat(int fd, struct stat *out)
+{
+    uint64_t size;
+    int kind = __result(invoke(CIEL_SYS_FSTAT, fd, (uintptr_t)&size, 0));
+    return kind < 0 ? -1 : metadata(out, kind, size);
+}
+
 int stat(const char *path, struct stat *out)
 {
     ciel_dirent_t e;
     if (path_call(CIEL_SYS_STAT, path, (uintptr_t)&e) < 0)
         return -1;
-    out->st_size = e.size;
-    out->st_mode = e.type == CIEL_DIRENT_DIR ? S_IFDIR : S_IFREG;
-    return 0;
+    return metadata(out, e.type, e.size);
 }
 
 struct __directory {

@@ -9,6 +9,12 @@
 /* One reference per open description, not per dup. Only the BSP touches
  * queues. Pipe and PTY output share the same blocking/wakeup protocol. */
 enum { READER, WRITER, MASTER, SLAVE, VGA, SERIAL };
+
+bool channel_is_pipe(const file_t *file)
+{
+    return file->channel && (file->flags == READER || file->flags == WRITER);
+}
+
 typedef struct {
     unsigned head, count;
     char bytes[4096];

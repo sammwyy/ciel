@@ -984,7 +984,7 @@ The current subset is **not** a complete ISO C or POSIX implementation:
   floats, not full scientific formatting; no `%n` or scanf family).
 - Descriptors support relative paths, exclusive creation, append, signed
   64-bit `lseek`, pipes, duplication, directories and symbolic links.
-  `stat` exposes size and file type only. Creation modes do not set Unix
+  `stat` and `fstat` expose size and file type only. Creation modes do not set Unix
   permission bits. `rename` does not overwrite; `fdopen` rejects append.
 - `posix_spawn` accepts a null environment (inherit), no attributes or file
   actions. `waitpid` requires an explicit child PID and supports `WNOHANG`.

@@ -121,6 +121,8 @@ typedef struct {
 #define CIEL_DIRENT_FILE 1u
 #define CIEL_DIRENT_DIR  2u
 #define CIEL_DIRENT_SYMLINK 3u
+#define CIEL_DIRENT_PIPE 4u
+#define CIEL_DIRENT_CHAR 5u
 
 typedef struct {
     char name[64];

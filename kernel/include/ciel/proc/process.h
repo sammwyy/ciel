@@ -102,6 +102,7 @@ int process_publish(const char *path, int expected, int staged);
 int process_file_current(const char *path, int expected);
 int process_file_sync(int fd);
 int process_file_size(int fd, uint64_t *size);
+int process_file_stat(int fd, uint64_t *size);
 int process_preview(int fd, uintptr_t pixels, unsigned capacity, unsigned dimensions);
 void preview_reclaim(void);
 int process_file_open(const char *path, uint32_t flags);

@@ -114,6 +114,15 @@ void sys_stat(regs_t *frame)
     frame->eax = (uint32_t)stat_user_path(frame);
 }
 
+void sys_fstat(regs_t *frame)
+{
+    uint64_t size;
+    int kind = process_file_stat(frame->ebx, &size);
+    if (kind >= 0 && !copy_to_user(frame->ecx, &size, sizeof(size)))
+        kind = CIEL_ERR_INVALID;
+    frame->eax = kind;
+}
+
 void sys_file_current(regs_t *frame)
 {
     char path[FS_PATH_MAX];
