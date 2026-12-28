@@ -3,8 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <ciel/syscall.h>
-#include "../libciel/arch/x86/invoke.h"
+#include <ciel/file.h>
+#include "internal.h"
 
 static void *reserve(size_t bytes, unsigned flags)
 {
@@ -18,12 +18,32 @@ static void *reserve(size_t bytes, unsigned flags)
 void *mmap(void *hint, size_t length, int prot, int flags, int fd, off_t offset)
 {
     (void)hint;
-    if (flags != (MAP_PRIVATE | MAP_ANONYMOUS) || fd != -1 || offset ||
-        (prot != PROT_READ && prot != (PROT_READ | PROT_WRITE))) {
+    if (prot != PROT_READ && prot != (PROT_READ | PROT_WRITE)) {
+        errno = ENOTSUP;
+        return MAP_FAILED;
+    }
+    if (flags == MAP_PRIVATE || flags == MAP_SHARED) {
+        ciel_view_t view = {offset, length, (prot & PROT_WRITE ? CIEL_VIEW_WRITE : 0) |
+                                           (flags == MAP_SHARED ? CIEL_VIEW_SHARED : 0)};
+        int rc = __result(invoke(CIEL_SYS_FILE_MAP, fd, (uintptr_t)&view, 0));
+        return rc < 0 ? MAP_FAILED : (void *)rc;
+    }
+    if (flags != (MAP_PRIVATE | MAP_ANONYMOUS) || fd != -1 || offset) {
         errno = ENOTSUP;
         return MAP_FAILED;
     }
     return reserve(length, prot & PROT_WRITE ? CIEL_MAP_PRIVATE_WRITE : 0);
+}
+
+int shm_open(const char *name, int flags, mode_t mode)
+{
+    (void)mode;
+    return __result(invoke(CIEL_SYS_SHM_OPEN, (uintptr_t)name, flags, 0));
+}
+
+int shm_unlink(const char *name)
+{
+    return __result(invoke(CIEL_SYS_SHM_UNLINK, (uintptr_t)name, 0, 0));
 }
 
 int munmap(void *base, size_t length)

@@ -51,6 +51,20 @@ void sys_map(regs_t *frame)
     frame->eax = process_map(frame->ebx, frame->ecx);
 }
 
+void sys_file_map(regs_t *frame)
+{
+    ciel_view_t view;
+    frame->eax = copy_from_user(&view, frame->ecx, sizeof(view)) ?
+                 process_file_map(frame->ebx, view) : CIEL_ERR_INVALID;
+}
+
+void sys_shm(regs_t *frame)
+{
+    char name[FS_NAME_MAX];
+    frame->eax = copy_string(frame->ebx, name, sizeof(name)) ?
+                 process_shm(name, frame->ecx, frame->eax == CIEL_SYS_SHM_UNLINK) : CIEL_ERR_INVALID;
+}
+
 void sys_thread(regs_t *frame)
 {
     frame->eax = process_thread_call(frame);

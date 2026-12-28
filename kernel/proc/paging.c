@@ -35,6 +35,10 @@ uintptr_t process_map(unsigned length, unsigned flags)
 
 bool process_unmap(uintptr_t base, unsigned length)
 {
+    if (!length || base < USER_MAP_BASE || base >= USER_MAP_END ||
+        (base & (PAGE_SIZE - 1)) || length > USER_MAP_END - base ||
+        !proc_view_release(proc_current, base, ALIGN_UP(base + length, PAGE_SIZE)))
+        return false;
     return user_space_release(&proc_current->space, base, length);
 }
 
@@ -53,7 +57,8 @@ bool process_user_buffer(uintptr_t address, size_t length, bool writable)
         if (length > USER_MAP_END - address)
             return false;
         for (uintptr_t p = ALIGN_DOWN(address, PAGE_SIZE); p < address + length; p += PAGE_SIZE)
-            if (!user_space_touch(&proc_current->space, p, writable))
+            if (!user_space_touch(&proc_current->space, p, writable) &&
+                !(user_space_waiting(&proc_current->space, p, writable) && proc_view_fill(proc_current, p)))
                 return false;
         return true;
     }
@@ -74,8 +79,13 @@ void process_text_fault(regs_t *frame, uintptr_t address)
 {
     elf_backing_t *code = &proc_current->code;
     uintptr_t page = ALIGN_DOWN(address, PAGE_SIZE);
-    if (!code->file || code->pending || page < ALIGN_DOWN(code->address, PAGE_SIZE) ||
-        page >= code->address + code->memsz)
+    if (code->pending)
+        return;
+    if (page >= USER_MAP_BASE) {
+        if (!user_space_waiting(&proc_current->space, page, frame->err_code & 2))
+            return;
+    } else if (!code->file || (frame->err_code & 2) || page < ALIGN_DOWN(code->address, PAGE_SIZE) ||
+               page >= code->address + code->memsz)
         return;
     /* Leave the interrupt context. The BSP run loop services the read before
      * the next dispatch; this path must never call VFS or wait for a disk. */
@@ -111,6 +121,10 @@ static bool read_text(process_t *p, uintptr_t page)
 bool proc_page_in(process_t *p)
 {
     uintptr_t page = p->code.pending;
+    if (page >= USER_MAP_BASE) {
+        p->code.pending = 0;
+        return proc_view_fill(p, page);
+    }
     if (!read_text(p, page))
         return false;
     p->code.pending = 0;

@@ -122,6 +122,7 @@ void proc_release(process_t *p)
     for (size_t i = 0; i < ARRAY_SIZE(p->files); i++)
         file_close(p->files[i]);
     proc_unmap_all(p);
+    proc_view_release(p, USER_MAP_BASE, USER_MAP_END);
     user_space_destroy(&p->space);
     if (p->code.file) {
         p->code.file->pins--;
@@ -206,6 +207,7 @@ bool process_kill(uint32_t pid)
 
 void process_end_session(void)
 {
+    proc_shm_clear();
     KASSERT(!proc_current);
     for (unsigned i = 0; i < PROCESS_MAX; i++)
         if (proc_table[i].state != PROCESS_UNUSED && proc_table[i].state != PROCESS_EXITED)

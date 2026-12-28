@@ -177,7 +177,7 @@ regs_t *isr_dispatch(regs_t *regs)
                 if (!(regs->err_code & 1) && process_data_fault(address, regs->useresp,
                                                               regs->err_code & 2))
                     return regs;
-                if ((regs->err_code & 7) == 4)
+                if ((regs->err_code & 5) == 4)
                     process_text_fault(regs, address);
                 klog("[proc] page fault at %08x ip=%08x sp=%08x\n",
                      address, regs->eip, regs->useresp);

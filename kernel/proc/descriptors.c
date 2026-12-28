@@ -77,7 +77,7 @@ int process_file_flags(int fd, unsigned set, unsigned flags)
     file_t *file = proc_descriptor(fd);
     if (!file)
         return CIEL_ERR_BAD_DESCRIPTOR;
-    if (!file->node && !file->channel && !net_is_socket(file))
+    if (!file->node && !file->channel && !net_is_socket(file) && !proc_shm_info(file, NULL))
         return CIEL_ERR_UNSUPPORTED;
     unsigned change = CIEL_O_NONBLOCK;
     if (file->node && !file->directory && (file->flags & 3u))
@@ -444,6 +444,11 @@ int process_file_stat(int fd, uint64_t *size)
     if (!file)
         return CIEL_ERR_BAD_DESCRIPTOR;
     *size = 0;
+    ciel_file_info_t info;
+    if (proc_shm_info(file, &info)) {
+        *size = info.size;
+        return CIEL_DIRENT_FILE;
+    }
     if (net_is_socket(file))
         return CIEL_DIRENT_SOCKET;
     if (file->channel)
@@ -477,6 +482,8 @@ void process_node_info(fs_node_t *node, ciel_file_info_t *info)
 
 int process_fd_info(int fd, ciel_file_info_t *info)
 {
+    if (proc_shm_info(proc_descriptor(fd), info))
+        return CIEL_DIRENT_FILE;
     int kind = process_file_stat(fd, &info->size);
     if (kind >= 0 && proc_descriptor(fd)->node)
         process_node_info(proc_descriptor(fd)->node, info);
@@ -499,6 +506,8 @@ int process_file_range(regs_t *frame)
     file_t *file = proc_descriptor(frame->ebx);
     if (!file)
         return CIEL_ERR_BAD_DESCRIPTOR;
+    if (frame->eax == CIEL_SYS_FTRUNCATE && proc_shm_info(file, NULL))
+        return proc_shm_resize(file, ((uint64_t)frame->edx << 32) | frame->ecx);
     if (!file->node || file->node->read_stream)
         return CIEL_ERR_UNSUPPORTED;
     if (file->directory)

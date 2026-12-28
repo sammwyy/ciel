@@ -82,6 +82,8 @@ void process_prefetch_text(void);
 bool process_fpu_fault(void);
 bool process_data_fault(uintptr_t address, uintptr_t sp, bool write);
 uintptr_t process_map(unsigned length, unsigned flags);
+int process_file_map(int fd, ciel_view_t view);
+int process_shm(const char *name, unsigned flags, bool remove);
 bool process_unmap(uintptr_t base, unsigned length);
 void process_text_fault(regs_t *frame, uintptr_t address);
 void process_reclaim_text(void);

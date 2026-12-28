@@ -23,6 +23,7 @@
 #define PDE_PAGE_SIZE (1u << 7) /* PS: this entry maps a 4 MiB page directly */
 #define PTE_SHARED    (1u << 9)
 #define PTE_GUARD     (1u << 10)
+#define PTE_BACKED    (1u << 11)
 #define USER_PDE_INDEX (USER_BASE >> 22)
 
 /* Must be page (4 KiB) aligned - this address is loaded straight into CR3. */
@@ -190,6 +191,31 @@ static uint32_t *private_table(const user_space_t *space, uintptr_t address)
     return (void *)(space->directory[address >> 22] & ~(PAGE_SIZE - 1));
 }
 
+bool user_space_back(user_space_t *space, uintptr_t base, size_t bytes, bool write)
+{
+    if (!base)
+        return false;
+    for (uintptr_t p = base; p < base + bytes; p += PAGE_SIZE)
+        private_table(space, p)[(p >> 12) & 1023] = PDE_USER | PTE_BACKED | (write ? PDE_WRITABLE : 0);
+    return true;
+}
+
+bool user_space_waiting(user_space_t *space, uintptr_t address, bool write)
+{
+    if (address < USER_MAP_BASE || address >= USER_MAP_END)
+        return false;
+    uint32_t *table = private_table(space, address);
+    uint32_t entry = table ? table[(address >> 12) & 1023] : 0;
+    return (entry & PTE_BACKED) && (!write || (entry & PDE_WRITABLE));
+}
+
+void user_space_fill(user_space_t *space, uintptr_t address, void *frame, bool shared)
+{
+    uint32_t *pte = &private_table(space, address)[(address >> 12) & 1023];
+    *pte = (*pte & ~PTE_BACKED) | (uintptr_t)frame | PDE_PRESENT | (shared ? PTE_SHARED : 0);
+    __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
+}
+
 bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
 {
     if (address < USER_MAP_BASE || address >= USER_MAP_END)
@@ -201,6 +227,8 @@ bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
     if (!(*pte & PDE_USER) || (write && !(*pte & PDE_WRITABLE)))
         return false;
     if (!(*pte & PDE_PRESENT)) {
+        if (*pte & PTE_BACKED)
+            return false;
         void *frame = pmm_alloc_frame();
         if (!frame)
             return false;
@@ -231,7 +259,8 @@ bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes)
             *pte = 0;
             if (entry & PDE_PRESENT) {
                 __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
-                pmm_free_frame((void *)(entry & ~(PAGE_SIZE - 1)));
+                if (!(entry & PTE_SHARED))
+                    pmm_free_frame((void *)(entry & ~(PAGE_SIZE - 1)));
             }
         }
         unsigned i = 0;
@@ -311,6 +340,11 @@ size_t user_space_pages(const user_space_t *space)
 size_t user_space_shared_pages(const user_space_t *space)
 {
     size_t count = 0;
+    for (uintptr_t p = USER_MAP_BASE; space->directory && p < USER_MAP_END; p += 1u << 22) {
+        const uint32_t *table = private_table(space, p);
+        for (unsigned i = 0; table && i < 1024; i++)
+            count += !!(table[i] & PTE_SHARED);
+    }
     for (size_t i = 0; space->table && i < 1024; i++)
         if (space->table[i] & PTE_SHARED)
             count++;

@@ -1,6 +1,12 @@
 #pragma once
 #include <stdint.h>
 
+enum { CIEL_VIEW_WRITE = 1, CIEL_VIEW_SHARED = 2 };
+typedef struct {
+    int64_t offset;
+    unsigned bytes, flags;
+} ciel_view_t;
+
 typedef struct {
     int64_t offset;
     void *buffer;
