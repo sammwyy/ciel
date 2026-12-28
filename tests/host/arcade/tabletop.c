@@ -116,6 +116,22 @@ static void cards(void)
     assert(transfer(0, 1, HOME_PILE) && !t->hidden[0]);
     push(1, 15);
     assert(transfer(HOME_PILE, 0, 1) && !t->foundation[0]);
+    for (int i = 0; i < 3; i++) {
+        setup(SPIDER, i);
+        int repeats[53] = {0};
+        for (int k = 0; k < 5; k++)
+            draw_stock();
+        assert(!t->stock && start_of(10) == 104);
+        for (int j = 0; j < 104; j++)
+            repeats[t->cards[j]]++;
+        for (int j = 1; j <= (13<<i); j++)
+            assert(repeats[j] == (8>>i));
+    }
+    memset(t, 0, sizeof(*t));
+    for (int i = 13; i >= 1; i--)
+        push(0, i);
+    complete();
+    assert(!t->count[0] && t->runs == 1);
 }
 
 static unsigned perft(const chess_t *p, int levels)

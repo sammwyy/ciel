@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.spider
+name=Spider
+version=1.0.0
+summary=Clear eight runs with one, two or four suits
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+spider=main.elf

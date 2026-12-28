@@ -10,7 +10,7 @@ static struct {
 static int column_x(int i);
 static int upper_x(int i);
 static int spacing(int pile);
-static int columns(void) { return 7; }
+static int columns(void) { return mode == KLONDIKE ? 7 : 10; }
 static int rank(int card) { return (card-1)%13+1; }
 static int suit(int card) { return (card-1)/13; }
 static int start_of(int pile)
@@ -77,13 +77,13 @@ static void remove_run(int pile, int n)
 
 void cards_init(void)
 {
-    int suits = 4;
-    t->stock = 52;
+    int suits = mode == SPIDER ? 1<<option : 4;
+    t->stock = mode == SPIDER ? 104 : 52;
     for (int i = 0; i < t->stock; i++)
         t->deck[i] = 1+i%(suits*13);
     shuffle(t->deck, t->stock);
     for (int i = 0; i < columns(); i++) {
-        int n = i+1;
+        int n = mode == KLONDIKE ? i+1 : 5+(i<4);
         for (int j = 0; j < n; j++)
             push(i, t->deck[--t->stock]);
         t->hidden[i] = n-1;
@@ -102,7 +102,7 @@ static bool ordered(int pile, int first)
         int a = card_at(pile, i), b = card_at(pile, i+1);
         if (rank(a) != rank(b)+1)
             return false;
-        if ((suit(a)&1) == (suit(b)&1))
+        if (mode == SPIDER ? suit(a) != suit(b) : (suit(a)&1) == (suit(b)&1))
             return false;
     }
     return true;
@@ -110,9 +110,19 @@ static bool ordered(int pile, int first)
 
 static void complete(void)
 {
-    for (int i = 0; i < 4; i++)
-        if (!t->foundation[i] || rank(t->foundation[i]) != 13)
+    if (mode == SPIDER) {
+        for (int i = 0; i < 10; i++)
+            while (ordered(i, last(i)-12)) {
+                remove_run(i, 13);
+                t->runs++;
+            }
+        if (t->runs < 8)
             return;
+    } else {
+        for (int i = 0; i < 4; i++)
+            if (!t->foundation[i] || rank(t->foundation[i]) != 13)
+                return;
+    }
     pos.result = "All cards cleared!  F2 for another deal";
 }
 
@@ -122,12 +132,12 @@ static bool transfer(int src, int first, int dst)
         return false;
     int n = last(src)-first+1, card = card_at(src, first), top = card_at(dst, last(dst));
     if (dst >= HOME_PILE) {
-        if (n != 1 || suit(card) != dst-HOME_PILE ||
+        if (mode == SPIDER || n != 1 || suit(card) != dst-HOME_PILE ||
             rank(card) != (top ? rank(top)+1 : 1))
             return false;
     } else {
         if (top && (rank(top) != rank(card)+1 ||
-            ((suit(top)&1) == (suit(card)&1))))
+            (mode != SPIDER && (suit(top)&1) == (suit(card)&1))))
             return false;
         if (!top && mode == KLONDIKE && rank(card) != 13)
             return false;
@@ -137,11 +147,14 @@ static bool transfer(int src, int first, int dst)
         run[i] = card_at(src, first+i);
     fly(src, first, dst, n);
     remember();
+    int runs = t->runs;
     remove_run(src, n);
     for (int i = 0; i < n; i++)
         push(dst, run[i]);
     complete();
-    feedback(pos.result ? WIN : dst >= HOME_PILE ? FOUNDATION : PUT_DOWN, 5);
+    bool finished = runs != t->runs;
+    feedback(pos.result ? WIN : finished || dst >= HOME_PILE ? FOUNDATION : PUT_DOWN,
+             finished ? 0 : 5);
     return true;
 }
 
@@ -158,6 +171,19 @@ static void draw_stock(void)
                 t->deck[t->stock++] = t->waste[--t->discarded];
             feedback(SHUFFLE, 0);
         }
+    } else if (mode == SPIDER && t->stock) {
+        for (int i = 0; i < 10; i++)
+            if (!t->count[i]) {
+                message = "Fill all columns before dealing.";
+                return;
+            }
+        remember();
+        int runs = t->runs;
+        for (int i = 0; i < 10; i++)
+            push(i, t->deck[--t->stock]);
+        complete();
+        fly(STOCK, 0, STOCK, 1);
+        feedback(pos.result ? WIN : runs != t->runs ? FOUNDATION : FAN, runs == t->runs ? 7 : 0);
     }
 }
 
@@ -198,7 +224,7 @@ void cards_click(int x, int y, bool right)
     if (right) {
         selected = -1;
         int card = card_at(pile, last(pile));
-        if (card && !transfer(pile, last(pile), HOME_PILE+suit(card)))
+        if (card && mode != SPIDER && !transfer(pile, last(pile), HOME_PILE+suit(card)))
             message = "That card cannot go to its foundation yet.";
         return;
     }
@@ -337,6 +363,7 @@ static void draw_card(canvas_t *c, int x, int y, int card, bool active)
 void cards_draw(canvas_t *c)
 {
     int dst = frames_left ? flight.dst : -1;
+    bool fan = dst == STOCK;
     draw_card(c, upper_x(0), 9, t->stock ? -1 : 0, false);
     if (mode == KLONDIKE) {
         int waste = dst == WASTE ? (t->discarded > 1 ? t->waste[t->discarded-2] : 0) : card_at(WASTE, 0);
@@ -344,7 +371,14 @@ void cards_draw(canvas_t *c)
         if (!t->stock)
             label(c, 15, 36, "Again", LINEN);
     }
-    {
+    if (mode == SPIDER) {
+        label(c, 80, 20, "Deals:", LINEN);
+        number(c, 140, 20, t->stock/10, LINEN);
+        label(c, 80, 46, "Runs:", LINEN);
+        number(c, 140, 46, t->runs, LINEN);
+        for (int i = 0; i < t->runs; i++)
+            draw_card(c, 210+i*47, 9, 13, false);
+    } else {
         for (int i = 4; i < 8; i++) {
             int card = card_at(CELL+i, 0);
             if (dst == CELL+i)
@@ -356,7 +390,7 @@ void cards_draw(canvas_t *c)
     }
     for (int i = 0; i < columns(); i++) {
         int x = column_x(i), step = spacing(i);
-        int n = t->count[i] - (dst == i ? flight.count : 0);
+        int n = t->count[i] - (fan || dst == i ? flight.count : 0);
         if (!n)
             draw_card(c, x, TOP, 0, false);
         for (int j = 0; j < n; j++)
@@ -364,8 +398,8 @@ void cards_draw(canvas_t *c)
                       selected == i && j >= offset);
     }
     if (frames_left) {
-        {
-            int pile = dst;
+        for (int i = 0; i < (fan ? columns() : 1); i++) {
+            int pile = fan ? i : dst;
             int first = last(pile)-flight.count+1;
             int step = pile < CELL ? spacing(pile) : 0;
             int x = slide(flight.x, pile_x(pile));

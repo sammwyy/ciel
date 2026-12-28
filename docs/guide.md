@@ -348,6 +348,8 @@ the audio device when the last effect finishes.
   a free side and nothing above it. **H** hints and **S** shuffles.
 - **Klondike** (`klondike`): draw one card at a time. Stack down in
   alternating colors and build the four foundations up by suit from Ace.
+- **Spider** (`spider`): choose one, two or four suits in Options. Complete
+  eight King-to-Ace runs. Fill all columns before dealing the next row.
 - **Chess** (`chess`): two players take turns on the same computer.
   Click a piece to see legal moves. Move the king two squares to castle;
   choose a promotion piece beside the board. There is no computer player.
