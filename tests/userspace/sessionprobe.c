@@ -190,7 +190,7 @@ int main(int argc, char **argv)
         memcmp(usage, synopsis, len) || memcmp(usage, "Usage: grep ", 12) ||
         ciel_close(a) || ciel_close(b))
         return 55;
-    const char *network[] = {"ping", "ifconfig", "nslookup", "httpget", "dhcp", "curl", "wget"};
+    const char *network[] = {"ping", "ifconfig", "nslookup", "dhcp", "curl", "wget"};
     for (unsigned i = 0; i < sizeof(network) / sizeof(*network); i++)
         if (ciel_command_resolve(network[i], path, sizeof(path)) ||
             strcmp(path, "/system/bin/netutils.elf"))

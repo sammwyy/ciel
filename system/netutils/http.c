@@ -12,7 +12,6 @@ static struct {
     bool ranged, compressed;
     ciel_http_range_t range;
 } opt;
-static char path[256];
 static bool progress_shown;
 static unsigned progress_bytes, mib;
 static const char *write_error;
@@ -54,18 +53,6 @@ static bool options(int argc, char **argv)
     opt.wget = eq(opt.name, "wget");
     opt.follow = opt.fail = opt.remote = opt.wget;
     opt.redirects = 10;
-    if (eq(opt.name, "httpget")) {
-        opt.include = true;
-        if (argc != 2 && argc != 3)
-            return false;
-        opt.url = argv[1];
-        if (argc == 3) {
-            if (*argv[2] != '/' || strlen(argv[2]) >= sizeof(path))
-                return false;
-            strlcpy(path, argv[2], sizeof(path));
-        }
-        return true;
-    }
     bool literal = false;
     for (int i = 1; i < argc; i++) {
         const char *p = argv[i];
@@ -205,9 +192,7 @@ static int transfer(int fd, const char *url)
 {
     ciel_http_options_t options = {
         .url = url, .ca = opt.ca, .resolve = opt.resolve,
-        .agent = opt.wget ? "wget/" CIEL_VERSION " (Ciel)" :
-                 eq(opt.name, "curl") ? "curl/" CIEL_VERSION " (Ciel)" :
-                 "httpget/" CIEL_VERSION " (Ciel)",
+        .agent = opt.wget ? "wget/" CIEL_VERSION " (Ciel)" : "curl/" CIEL_VERSION " (Ciel)",
         .head = opt.head, .follow = opt.follow, .redirects = opt.redirects,
         .skip_error_body = opt.fail, .context = &fd, .body = receive,
         .header = opt.verbose || opt.include ? header : NULL,
@@ -233,18 +218,15 @@ int http(int argc, char **argv)
     char url[400];
     const char *scheme = strstr(opt.url, "://");
     unsigned prefix_size = scheme ? 0 : 7;
-    if (strlen(opt.url) + prefix_size + strlen(path) >= sizeof(url))
+    if (strlen(opt.url) + prefix_size >= sizeof(url))
         return problem("URL too long");
     memcpy(url, "http://", prefix_size);
     strlcpy(url + prefix_size, opt.url, sizeof(url) - prefix_size);
-    const char *authority = strstr(url, "://") + 3;
-    const char *target = authority;
-    while (*target && *target != '/' && *target != '?' && *target != '#')
-        target++;
-    if (!*target && *path)
-        strlcpy(url + strlen(url), path, sizeof(url) - strlen(url));
     char filename[CIEL_NAME_MAX], stage[CIEL_PATH_MAX];
     if (opt.remote && !opt.output && !(opt.wget && opt.head)) {
+        const char *target = strstr(url, "://") + 3;
+        while (*target && *target != '/' && *target != '?' && *target != '#')
+            target++;
         const char *base = target, *p = target;
         for (; *p && *p != '?' && *p != '#'; p++)
             if (*p == '/')

@@ -366,7 +366,7 @@ to read the file or start the desktop first.
 | Process text | `cat`, `grep`, `head`, `tail`, `sort`, `wc` |
 | Check the system | `uname -a`, `sysinfo`, `free`, `date`, `uptime` |
 | Check the network | `ifconfig`, `dhcp`, `ping`, `nslookup` |
-| Transfer HTTP or HTTPS data | `curl`, `wget`, `httpget` |
+| Transfer HTTP or HTTPS data | `curl`, `wget` |
 | Manage volumes | `diskman list`, `diskman shell`, `mount`, `sync`, `unmount` |
 | End the session | `shutdown`, `reboot` |
 
@@ -386,7 +386,7 @@ wget -O ~/downloads/song.wav http://10.0.2.2:8000/song.wav
 ```
 
 Replace the example address with your server. `curl` writes the body to
-stdout, `httpget HOST /PATH` also prints headers, and `wget` defaults to a
+stdout, `curl -i URL` also prints headers, and `wget` defaults to a
 new file. Use `wget -qO- URL` to pipe the body instead. `curl -o FILE` and
 `wget -O FILE` refuse to replace existing files. Downloads stream to a
 temporary file beside the destination. The kernel writes dirty pages to
@@ -405,8 +405,8 @@ Both 32-bit offsets are required. The server must return exactly that
 interval with status 206, Content-Range and Content-Length. A full response
 is not a substitute. This does not append to an existing partial file.
 
-Requests use `curl/<version> (Ciel)`, `wget/<version> (Ciel)` or
-`httpget/<version> (Ciel)`, with Ciel's version, including on redirects.
+Requests use `curl/<version> (Ciel)` or `wget/<version> (Ciel)` with
+Ciel's version, including on redirects.
 Separate commands can keep up to eight transfers open system-wide.
 HTTP and HTTPS try IPv4 first, then IPv6 if the connection fails.
 Without an IPv4 DNS server, Ciel can use a recursive server announced

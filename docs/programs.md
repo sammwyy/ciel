@@ -295,7 +295,7 @@ The first word selects a function, not an identity or privilege. There is
 only one installed copy of CoreBox. `/system/bin/cat.elf` and
 `/system/bin/echo.elf` remain executable via lookup, not readable files.
 Only the latter spelling with no arguments runs the old line-reader demo.
-`ping`, `nslookup`, `httpget`, `ifconfig`, `dhcp`, `curl` and `wget`
+`ping`, `nslookup`, `ifconfig`, `dhcp`, `curl` and `wget`
 resolve to `netutils.elf`. The same tools run as `netutils COMMAND ...`.
 
 For HTTP or verified HTTPS, include `<ciel/http.h>` and link `-lhttp`

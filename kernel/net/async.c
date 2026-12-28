@@ -141,7 +141,7 @@ static void process_job(const net_job_t *job)
                                      job->path, job->agent, text);
         success = result.value >= 0;
         if (job->kind == NET_JOB_HTTP && !success)
-            strlcpy(text, "httpget: request failed or response too large\n", CIEL_NET_BLOCK);
+            strlcpy(text, "HTTP: request failed or response too large\n", CIEL_NET_BLOCK);
     }
     result.success = success;
 }
