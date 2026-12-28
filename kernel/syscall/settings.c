@@ -150,6 +150,7 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_NET_DHCP:
     case CIEL_IOCTL_NET_PING:
     case CIEL_IOCTL_NET_DNS:
+    case CIEL_IOCTL_NET_DNS6:
     case CIEL_IOCTL_NET_START:
     case CIEL_IOCTL_NET_POLL:
         frame->eax = network_settings(frame);

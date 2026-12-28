@@ -237,8 +237,15 @@ int getaddrinfo(const char *host, const char *service, const struct addrinfo *hi
             address.v6.sin6_addr = flags & AI_PASSIVE ? in6addr_any : in6addr_loopback;
         else if (!(flags & AI_NUMERICHOST) && !strcmp(host, "localhost"))
             address.v6.sin6_addr = in6addr_loopback;
-        else if (!parse6(host, &address.v6.sin6_addr))
-            return EAI_NONAME;
+        else if (!parse6(host, &address.v6.sin6_addr)) {
+            ciel_dns6_probe_t probe;
+            if ((flags & AI_NUMERICHOST) || !*host || strchr(host, ':') ||
+                strlcpy(probe.host, host, sizeof(probe.host)) >= sizeof(probe.host))
+                return EAI_NONAME;
+            if (invoke(CIEL_SYS_IOCTL, 0, CIEL_IOCTL_NET_DNS6, (uintptr_t)&probe))
+                return EAI_AGAIN;
+            memcpy(address.v6.sin6_addr.s6_addr, probe.address, 16);
+        }
     } else {
         address.v4.sin_family = family;
         address.v4.sin_port = htons(port);

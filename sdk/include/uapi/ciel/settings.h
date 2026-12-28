@@ -40,6 +40,11 @@ typedef struct {
     uint32_t address;
 } ciel_dns_probe_t;
 
+typedef struct {
+    char host[64];
+    uint8_t address[16];
+} ciel_dns6_probe_t;
+
 #define CIEL_WALLPAPER_DEFAULT  0u
 #define CIEL_WALLPAPER_SOLID    1u
 #define CIEL_WALLPAPER_GRADIENT 2u

@@ -43,18 +43,14 @@ uint32_t network_settings(regs_t *frame)
         net_format_address(arg, host, sizeof(host));
         return arg ? process_network(frame, NET_JOB_PING, host, NULL, NULL) : -1;
     }
+    case CIEL_IOCTL_NET_DNS6:
     case CIEL_IOCTL_NET_DNS: {
-        ciel_dns_probe_t probe;
-        if (!process_user_buffer(arg, sizeof(probe), true) ||
-            !copy_from_user(&probe, arg, sizeof(probe)))
+        bool v6 = frame->ecx == CIEL_IOCTL_NET_DNS6;
+        char host[sizeof(((ciel_dns_probe_t *)0)->host)];
+        if (!process_user_buffer(arg, v6 ? sizeof(ciel_dns6_probe_t) : sizeof(ciel_dns_probe_t), true) ||
+            !copy_string(arg, host, sizeof(host)) || !host[0])
             return -1;
-        bool valid = false;
-        for (unsigned i = 1; i < sizeof(probe.host); i++)
-            if (!probe.host[i]) {
-                valid = true;
-                break;
-            }
-        return valid ? process_network(frame, NET_JOB_DNS, probe.host, NULL, NULL) : -1;
+        return process_network(frame, v6 ? NET_JOB_DNS6 : NET_JOB_DNS, host, NULL, NULL);
     }
     default:
         return -1;

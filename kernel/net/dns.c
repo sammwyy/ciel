@@ -1,4 +1,4 @@
-/* Small DNS A-record resolver. */
+/* One bounded cache shared by A and AAAA questions. */
 
 #include <arch/platform.h>
 #include <ciel/lib/string.h>
@@ -8,7 +8,8 @@
 
 typedef struct {
     char name[128];
-    uint32_t server, address;
+    uint32_t server;
+    uint8_t address[16], type;
     uint64_t expires;
 } cached_t;
 
@@ -17,6 +18,7 @@ static unsigned victim;
 static uint32_t answer_ttl;
 static const uint8_t *question;
 static size_t question_size;
+static unsigned query_type;
 
 static uint16_t word(const uint8_t *p)
 {
@@ -92,10 +94,8 @@ void net_dns_receive(const uint8_t *payload, size_t length)
         if (type == 5) {
             if (name_at(payload, length, at - rdlength, wanted) != at)
                 return;
-        } else if (type == 1 && rdlength == 4) {
-            net.dns_answer = ((uint32_t)p[10] << 24) |
-                             ((uint32_t)p[11] << 16) |
-                             ((uint32_t)p[12] << 8) | p[13];
+        } else if (type == query_type && rdlength == (type == 1 ? 4 : 16)) {
+            memcpy(net.dns_answer, p + 10, rdlength);
             answer_ttl = ttl;
             net.dns_received = true;
             return;
@@ -103,14 +103,15 @@ void net_dns_receive(const uint8_t *payload, size_t length)
     }
 }
 
-bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
+static bool lookup(const char *name, void *address, unsigned type, uint32_t timeout_ms)
 {
+    unsigned bytes = type == 1 ? 4 : 16;
     if (!name || !*name || !address || !net.config.configured || !net.config.dns)
         return false;
     for (unsigned i = 0; i < ARRAY_SIZE(cache); i++)
-        if (cache[i].server == net.config.dns && cache[i].expires > timer_ticks() &&
+        if (cache[i].type == type && cache[i].server == net.config.dns && cache[i].expires > timer_ticks() &&
             !kstrcasecmp(cache[i].name, name)) {
-            *address = cache[i].address;
+            memcpy(address, cache[i].address, bytes);
             return true;
         }
     uint8_t query[256];
@@ -136,9 +137,10 @@ bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
     }
     *p++ = 0;
     *p++ = 0;
-    *p++ = 1;
+    *p++ = type;
     *p++ = 0;
     *p++ = 1;
+    query_type = type;
     question = query + 12;
     question_size = p - question;
     net.dns_waiting = true;
@@ -155,13 +157,28 @@ bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
     question = NULL;
     if (!sent || !net.dns_received)
         return false;
-    *address = net.dns_answer;
+    memcpy(address, net.dns_answer, bytes);
     if (answer_ttl && strlen(name) < sizeof(cache[0].name)) {
         cached_t *entry = cache + victim++ % ARRAY_SIZE(cache);
         strlcpy(entry->name, name, sizeof(entry->name));
         entry->server = net.config.dns;
-        entry->address = *address;
+        entry->type = type;
+        memcpy(entry->address, address, bytes);
         entry->expires = timer_ticks() + answer_ttl * 1000;
     }
     return true;
+}
+
+bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)
+{
+    uint32_t wire;
+    if (!address || !lookup(name, &wire, 1, timeout_ms))
+        return false;
+    *address = net_be32(wire);
+    return true;
+}
+
+bool net_dns_lookup6(const char *name, void *address, uint32_t timeout_ms)
+{
+    return lookup(name, address, 28, timeout_ms);
 }

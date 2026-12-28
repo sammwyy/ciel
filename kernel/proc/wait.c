@@ -161,6 +161,8 @@ void proc_finish_wait(process_t *p)
         if (p->frame.eax == CIEL_SYS_IOCTL) {
             if (p->frame.ecx == CIEL_IOCTL_NET_DNS)
                 ((ciel_dns_probe_t *)p->frame.edx)->address = reply->value;
+            if (p->frame.ecx == CIEL_IOCTL_NET_DNS6 && reply->success)
+                memcpy(((ciel_dns6_probe_t *)p->frame.edx)->address, reply->text, 16);
             p->frame.eax = !reply->success ? -1 :
                            p->frame.ecx == CIEL_IOCTL_NET_PING ? reply->value : 0;
         } else if (p->frame.ebx >= CIEL_NET_GET) {

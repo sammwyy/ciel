@@ -171,6 +171,7 @@
 #define CIEL_IOCTL_NET_DNS 0x4E05u
 #define CIEL_IOCTL_NET_START 0x4E06u /* DHCP or diagnostics, one per process */
 #define CIEL_IOCTL_NET_POLL  0x4E07u /* CIEL_AGAIN while pending */
+#define CIEL_IOCTL_NET_DNS6  0x4E08u
 #define CIEL_IOCTL_WALLPAPER 0x5701u
 #define CIEL_IOCTL_WALLPAPER_GET 0x5702u
 #define CIEL_IOCTL_WINDOW_DIALOG 0x5703u /* system icon name; place beside same-app window */

@@ -25,6 +25,7 @@ typedef enum {
     NET_JOB_CONNECT = CIEL_NET_CONNECT,
     NET_JOB_SEND = CIEL_NET_SEND,
     NET_JOB_CHECK,
+    NET_JOB_DNS6,
 } net_job_kind_t;
 
 typedef struct {

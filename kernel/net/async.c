@@ -120,6 +120,8 @@ static void process_job(const net_job_t *job)
             ksnprintf(text, CIEL_NET_BLOCK, "ping: timeout or resolution failure for %s\n",
                       job->target);
         }
+    } else if (job->kind == NET_JOB_DNS6) {
+        success = net_dns_lookup6(job->target, text, 3000);
     } else if (job->kind == NET_JOB_DNS) {
         success = net_dns_lookup(job->target, &address, 3000);
         result.value = address;
