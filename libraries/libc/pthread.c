@@ -7,6 +7,7 @@
 
 #define PAGE_BYTES 4096u
 #define STACK_BYTES (64u * 1024u + PAGE_BYTES) /* Includes the low guard. */
+#define TCB_OFFSET (STACK_BYTES + PAGE_BYTES - CIEL_TLS_TCB_BYTES)
 
 pthread_t pthread_self(void)
 {
@@ -35,14 +36,14 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr,
     if (!start || !thread)
         return EINVAL;
     uintptr_t stack = invoke(CIEL_SYS_MAP, STACK_BYTES + PAGE_BYTES,
-                             CIEL_MAP_PRIVATE_WRITE | CIEL_MAP_POPULATE | CIEL_MAP_STACK_GUARD, 0);
+                             CIEL_MAP_PRIVATE_WRITE | CIEL_MAP_STACK_GUARD, 0);
     if (!stack)
         return EAGAIN;
-    uintptr_t tls = stack + STACK_BYTES;
+    uintptr_t tls = stack + TCB_OFFSET;
     *(uintptr_t *)tls = tls;
     ((uintptr_t *)tls)[CIEL_TLS_RUNTIME_WORD] = __tcb()[CIEL_TLS_RUNTIME_WORD];
     /* i386 cdecl entry: ESP+4 is 16-byte aligned. No return into the creator. */
-    uintptr_t *sp = (uintptr_t *)tls - 5;
+    uintptr_t *sp = (uintptr_t *)(stack + STACK_BYTES) - 5;
     sp[0] = 0;
     sp[1] = (uintptr_t)start;
     sp[2] = (uintptr_t)arg;
@@ -62,7 +63,7 @@ int pthread_join(pthread_t thread, void **result)
     int rc = invoke(CIEL_SYS_THREAD_JOIN, thread, (uintptr_t)result, 0);
     if (rc)
         return rc == CIEL_ERR_NOT_FOUND ? ESRCH : EINVAL;
-    munmap((void *)(thread - STACK_BYTES), STACK_BYTES + PAGE_BYTES);
+    munmap((void *)(thread - TCB_OFFSET), STACK_BYTES + PAGE_BYTES);
     return 0;
 }
 

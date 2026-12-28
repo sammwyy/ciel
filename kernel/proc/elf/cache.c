@@ -108,6 +108,37 @@ static bool shared_segments_valid(const void *image, uint64_t size,
     return pages != 0;
 }
 
+static bool initialize_tls(unsigned slot, const program_header_t *ph, uintptr_t top,
+                           unsigned end, unsigned id)
+{
+    uintptr_t block = top - end;
+    if (ph->filesz && !fs_read_at(libraries[slot].file, ph->offset, (void *)block, ph->filesz))
+        return false;
+    memset((void *)(block + ph->filesz), 0, ph->memsz - ph->filesz);
+    ((uint32_t *)top)[CIEL_TLS_BASE_WORD(id)] = block;
+    ((uint32_t *)top)[CIEL_TLS_SIZE_WORD(id)] = ph->memsz;
+    return true;
+}
+
+bool dynlink_worker_tls(const dynlink_state_t *state, uintptr_t top)
+{
+    for (unsigned i = 0; i < LIB_LIMIT; i++) {
+        if (!state->tls_id[i])
+            continue;
+        /* New workers use the same negative offsets, never the creator's
+         * mutated data. The containing page was checked by thread_create. */
+        if (top % PAGE_SIZE != USER_TLS_LIMIT)
+            return false;
+        const elf_header_t *h = libraries[i].header;
+        const program_header_t *ph = programs(h, h);
+        for (unsigned j = 0; j < h->phnum; j++)
+            if (ph[j].type == ELF_TLS &&
+                !initialize_tls(i, &ph[j], top, state->tls_end[i], state->tls_id[i] - 1))
+                return false;
+    }
+    return true;
+}
+
 bool load_tls(const void *image, const elf_header_t *header,
               const user_space_t *space, unsigned slot, dynlink_state_t *state)
 {
@@ -147,15 +178,11 @@ bool load_tls(const void *image, const elf_header_t *header,
         if (end > USER_TLS_LIMIT ||
             !mapped(space, USER_TLS_TOP - end, ph[i].memsz, true))
             return false;
-        uintptr_t block = USER_TLS_TOP - end;
-        memset((void *)block, 0, ph[i].memsz);
-        if (!fs_read_at(libraries[slot].file, ph[i].offset, (void *)block, ph[i].filesz))
+        if (!initialize_tls(slot, &ph[i], USER_TLS_TOP, end, id))
             return false;
         state->tls_id[slot] = id + 1;
         state->tls_end[slot] = end;
         state->tls_size[slot] = ph[i].memsz;
-        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_BASE_WORD(id)] = block;
-        ((uint32_t *)USER_TLS_TOP)[CIEL_TLS_SIZE_WORD(id)] = ph[i].memsz;
         return true;
     }
     return true;

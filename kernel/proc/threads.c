@@ -238,11 +238,6 @@ static int create(process_t *p, regs_t *frame)
         !process_user_buffer(tls, CIEL_TLS_TCB_BYTES, true) ||
         !process_user_buffer(sp, 8, true))
         return CIEL_ERR_INVALID;
-    /* PT_TLS templates need a fresh copy per worker, never an alias of
-     * the main thread's initialized data. Reject until supported. */
-    for (unsigned i = 0; i < DYNLINK_LIBRARY_LIMIT; i++)
-        if (p->libraries->tls_id[i])
-            return CIEL_ERR_UNSUPPORTED;
     group_t *g = group(p);
     if (!g)
         return CIEL_ERR_NO_MEMORY;
@@ -255,6 +250,8 @@ static int create(process_t *p, regs_t *frame)
     }
     if (!slot)
         return CIEL_AGAIN;
+    if (!dynlink_worker_tls(p->libraries, tls))
+        return CIEL_ERR_IO;
     *slot = (context_t){.tls = tls, .frame = *frame};
     slot->signals.mask = proc_thread_signals(p)->mask;
     slot->frame.eip = entry;

@@ -34,17 +34,19 @@ int process_library_prepare_close(int handle)
 
 uintptr_t process_library_symbol(int handle, const char *name)
 {
-    if (!proc_current)
-        return 0;
-    return dynlink_symbol(handle, name, &proc_current->space,
-                          proc_current->libraries, NULL);
+    return process_library_versioned_symbol(handle, name, NULL);
 }
 
 uintptr_t process_library_versioned_symbol(int handle, const char *name,
                                            const char *version)
 {
-    return proc_current ? dynlink_symbol(handle, name, &proc_current->space,
-                                    proc_current->libraries, version) : 0;
+    if (!proc_current)
+        return 0;
+    uintptr_t address = dynlink_symbol(handle, name, &proc_current->space,
+                                       proc_current->libraries, version);
+    if (address >= USER_TLS_BASE && address < USER_TLS_TOP)
+        return proc_thread_tls(proc_current) - (USER_TLS_TOP - address);
+    return address;
 }
 
 uintptr_t process_library_initializer(void)

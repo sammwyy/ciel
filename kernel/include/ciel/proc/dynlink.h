@@ -44,6 +44,7 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
 int dynlink_open(const char *name, user_space_t *space, dynlink_state_t *state);
 int dynlink_close(int handle, user_space_t *space, dynlink_state_t *state);
 void dynlink_release(dynlink_state_t *state);
+bool dynlink_worker_tls(const dynlink_state_t *state, uintptr_t top);
 void dynlink_reclaim(void);
 unsigned dynlink_pages(bool active);
 int dynlink_prepare_close(int handle, dynlink_state_t *state);

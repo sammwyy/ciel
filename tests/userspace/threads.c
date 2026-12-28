@@ -11,7 +11,22 @@
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t ready = PTHREAD_COND_INITIALIZER;
 static sem_t started;
-static int pair[2], released, total;
+static int pair[2], released, total, initial, dynamic;
+static unsigned *owner_ie, *owner_gd;
+
+static void *templates(void *arg)
+{
+    unsigned *ie = ciel_dlsym(initial, "ciel_tls_counter");
+    unsigned *gd = ciel_dlsym(dynamic, "ciel_gd_counter");
+    unsigned (*step)(void) = ciel_dlsym(initial, "ciel_tls_next");
+    unsigned (*next)(void) = ciel_dlsym(dynamic, "ciel_gd_next");
+    unsigned (*zero)(void) = ciel_dlsym(dynamic, "ciel_gd_zero_next");
+    if (!ie || !gd || !step || !next || !zero || ie == owner_ie || gd == owner_gd ||
+        *ie != 5 || *gd != 3 || step() != 6 || next() != 4 || zero() != 1)
+        return NULL;
+    sched_yield();
+    return *ie == 6 && *gd == 4 && zero() == 2 ? arg : NULL;
+}
 static unsigned running;
 static pid_t parent;
 
@@ -102,6 +117,21 @@ int main(void)
         poll(fds, 2, 0) != 1 || !(fds[0].revents & POLLHUP) || close(pair[0]) ||
         poll(fds, 2, 0) != 1 || fds[0].revents != POLLNVAL)
         return 9;
+    initial = ciel_dlopen("libcieltls.so");
+    dynamic = ciel_dlopen("libcielgd.so");
+    owner_ie = ciel_dlsym(initial, "ciel_tls_counter");
+    owner_gd = ciel_dlsym(dynamic, "ciel_gd_counter");
+    if (!owner_ie || !owner_gd)
+        return 10;
+    *owner_ie = *owner_gd = 42;
+    for (int i = 0; i < 3; i++)
+        if (pthread_create(&threads[i], NULL, templates, &threads[i]))
+            return 11;
+    for (int i = 0; i < 3; i++)
+        if (pthread_join(threads[i], &result) || result != &threads[i])
+            return 12;
+    if (*owner_ie != 42 || *owner_gd != 42 || ciel_dlclose(dynamic) || ciel_dlclose(initial))
+        return 13;
     return pthread_mutex_destroy(&mutex) ||
            pthread_cond_destroy(&ready) || sem_destroy(&started);
 }

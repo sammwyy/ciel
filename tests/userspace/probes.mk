@@ -78,7 +78,7 @@ $(TEST_LIB)/libcielstate.so: $(FIXTURE_OBJ)/state.o
 $(TEST_LIB)/libcielchain.so: private HASH_STYLE := sysv
 $(TEST_LIB)/libcielchain.so: $(FIXTURE_OBJ)/chain.o $(TEST_LIB)/libcielstate.so
 $(TEST_LIB)/libcieltls.so: $(FIXTURE_OBJ)/tls.o
-$(TEST_LIB)/libcielrt.so: $(FIXTURE_OBJ)/tls_runtime.o
+$(TEST_LIB)/libcielrt.so: $(PIC)/libc/tls.o
 $(TEST_LIB)/libcielgd.so: $(FIXTURE_OBJ)/gd.o $(TEST_LIB)/libcielrt.so
 $(TEST_LIB)/libcielconsumer.so: $(FIXTURE_OBJ)/gd_consumer.o \
                              $(TEST_LIB)/libcielgd.so $(TEST_LIB)/libcielrt.so
