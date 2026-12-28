@@ -11,6 +11,7 @@ typedef struct {
     uintptr_t tls, key;
     uint64_t deadline;
     enum thread_wait wait;
+    thread_signals_t signals;
 } context_t;
 
 typedef struct thread_group {
@@ -23,8 +24,10 @@ static group_t *group(process_t *p)
 {
     if (!p->threads) {
         p->threads = kcalloc(1, sizeof(group_t));
-        if (p->threads)
+        if (p->threads) {
             p->threads->slots[0].tls = USER_TLS_TOP;
+            p->threads->slots[0].signals = p->main_signals;
+        }
     }
     return p->threads;
 }
@@ -59,6 +62,20 @@ uintptr_t proc_thread_tls(const process_t *p)
     return p->threads ? p->threads->slots[p->threads->current].tls : USER_TLS_TOP;
 }
 
+thread_signals_t *proc_thread_signals(process_t *p)
+{
+    group_t *g = p->threads;
+    return g ? &g->slots[g->current].signals : &p->main_signals;
+}
+
+void proc_threads_discard(process_t *p, unsigned bit)
+{
+    p->main_signals.raised &= ~bit;
+    if (p->threads)
+        for (unsigned i = 0; i < ARRAY_SIZE(p->threads->slots); i++)
+            p->threads->slots[i].signals.raised &= ~bit;
+}
+
 void proc_threads_save(process_t *p)
 {
     group_t *g = p->threads;
@@ -86,6 +103,25 @@ uint64_t proc_threads_deadline(const process_t *p)
     return next;
 }
 
+static void interrupt_wait(process_t *p, context_t *c)
+{
+    unsigned sig = proc_signal_next(p, &c->signals);
+    if (!sig)
+        return;
+    if (c->wait == THREAD_SET) {
+        kfree(c->set);
+        c->set = NULL;
+    }
+    bool retry = c->wait == THREAD_CHANNEL || c->wait == THREAD_CHILD;
+    if (retry && !proc_signal_restart(p, sig)) {
+        c->frame.eip += 2;
+        c->frame.eax = CIEL_ERR_INTERRUPTED;
+    } else if (c->wait == THREAD_SET || c->wait == THREAD_TIMER)
+        c->frame.eax = CIEL_ERR_INTERRUPTED;
+    /* Joins and GUI calls retry the trap; word waiters recheck their predicate. */
+    c->wait = THREAD_RUN;
+}
+
 bool proc_threads_pick(process_t *p)
 {
     group_t *g = p->threads;
@@ -95,6 +131,10 @@ bool proc_threads_pick(process_t *p)
     for (unsigned i = 0; i < ARRAY_SIZE(g->slots); i++) {
         g->current = (g->current + 1) % ARRAY_SIZE(g->slots);
         context_t *c = &g->slots[g->current];
+        if (!c->tls || c->wait == THREAD_DONE)
+            continue;
+        if (p->signals && c->wait != THREAD_RUN)
+            interrupt_wait(p, c);
         if (c->wait == THREAD_TIMER && now >= c->deadline)
             c->wait = THREAD_RUN;
         if (c->set && proc_wait_result(p, c->set, &c->frame)) {
@@ -102,7 +142,7 @@ bool proc_threads_pick(process_t *p)
             c->set = NULL;
             c->wait = THREAD_RUN;
         }
-        if (!c->tls || c->wait != THREAD_RUN)
+        if (c->wait != THREAD_RUN)
             continue;
         p->frame = c->frame;
         p->fpu = c->fpu;
@@ -140,32 +180,6 @@ static unsigned wake(process_t *p, enum thread_wait kind, uintptr_t key, bool on
 void proc_thread_wake(process_t *p, enum thread_wait kind, uintptr_t key)
 {
     wake(p, kind, key, false);
-}
-
-void proc_threads_interrupt(process_t *p)
-{
-    group_t *g = p->threads;
-    if (!g || !g->saved)
-        return;
-    for (unsigned i = 0; i < ARRAY_SIZE(g->slots); i++) {
-        context_t *c = &g->slots[i];
-        if (!c->tls || c->wait == THREAD_DONE)
-            continue;
-        if (c->wait == THREAD_SET) {
-            kfree(c->set);
-            c->set = NULL;
-        }
-        if (c->wait == THREAD_CHANNEL || c->wait == THREAD_CHILD)
-            c->frame.eip += 2;
-        if (c->wait == THREAD_SET || c->wait == THREAD_TIMER ||
-            c->wait == THREAD_CHANNEL || c->wait == THREAD_CHILD)
-            c->frame.eax = CIEL_ERR_INTERRUPTED;
-        /* Joins and GUI calls already point back at int $0x80; word
-         * waiters recheck their predicate after a spurious wakeup. */
-        c->wait = THREAD_RUN;
-        p->state = PROCESS_READY;
-        return;
-    }
 }
 
 static NORETURN void park(regs_t *frame, enum thread_wait kind, uintptr_t key, bool retry)
@@ -228,6 +242,7 @@ static int create(process_t *p, regs_t *frame)
     if (!slot)
         return CIEL_AGAIN;
     *slot = (context_t){.tls = tls, .frame = *frame};
+    slot->signals.mask = proc_thread_signals(p)->mask;
     slot->frame.eip = entry;
     slot->frame.useresp = sp;
     slot->frame.eflags = 0x202;
@@ -269,6 +284,7 @@ int process_thread_call(regs_t *frame)
     case CIEL_SYS_THREAD_EXIT:
         if (proc_threads_count(p) == 1)
             arch_leave_user(0);
+        proc_signal_thread_exit(p);
         proc_thread_wake(p, THREAD_JOIN, proc_thread_tls(p));
         park(frame, THREAD_DONE, frame->ebx, false);
     case CIEL_SYS_WAIT_WORD:

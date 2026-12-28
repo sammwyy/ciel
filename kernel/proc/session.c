@@ -18,21 +18,21 @@ void process_hangup(unsigned session)
             proc_table[i].hungup = true;
 }
 
-void process_signal(unsigned session, unsigned group, bool stop)
+void process_signal(unsigned session, unsigned group, unsigned sig)
 {
     process_t *owner = proc_live(session);
     if (!owner || !group || owner->foreground != group)
         return;
     for (unsigned i = 0; i < PROCESS_MAX; i++) {
         process_t *p = proc_table + i;
-        if (p->session != session || p->group != group)
+        if (p->session != session || p->group != group || p->state == PROCESS_EXITED)
             continue;
-        if (stop)
+        if (!sig)
             p->stopped = true;
         else
-            proc_notify(p, CIEL_SIGINT);
+            proc_notify(p, sig);
     }
-    if (stop && owner->waiting_pid) {
+    if (!sig && owner->waiting_pid) {
         owner->waiting_pid = owner->waiting_status_address = 0;
         owner->frame.eax = CIEL_STOPPED;
         owner->state = PROCESS_READY;

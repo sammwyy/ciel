@@ -1032,12 +1032,15 @@ The current subset is **not** a complete ISO C or POSIX implementation:
   `system` invokes Ciel's shell with `-c`, not a Unix shell. Monotonic
   timers and `clock` use milliseconds, wall time whole seconds. `gmtime`,
   `localtime`, `mktime` and the supported `strftime` fields use UTC.
-- `signal`, `raise` and `kill` cover INT, ABRT, TERM, USR1 and USR2;
-  KILL is always fatal. Target yourself or a direct child by positive PID.
-  Ctrl+C sends INT to the foreground group. Handlers run in user mode,
-  return normally and may interrupt descriptor waits with `EINTR`. One
-  handler runs at a time per process, with repeated pending signals
-  coalesced. No masks, `sigaction`, fault recovery or alternate stacks.
+- `signal` and `sigaction` cover INT, ABRT, TERM, USR1, USR2 and WINCH;
+  KILL cannot be caught or masked. Ctrl+C and PTY resize notify the foreground
+  group. `kill` targets yourself or a direct child by positive PID; `raise`
+  targets the caller. `sigprocmask` and `pthread_sigmask` change only the
+  calling thread's mask, copied at worker creation. `sigpending` reports
+  blocked signals. One user handler runs at a time per process. Repeated
+  signals coalesce. `SA_RESETHAND` resets before entry; `SA_RESTART` retries
+  channel/socket I/O and child waits, not `poll` or sleep. Return normally;
+  no nested handlers, fault recovery, `SA_SIGINFO` or alternate stacks.
 - `poll` accepts up to 16 descriptors with input, output, hangup, error
   and invalid-descriptor events. Negative descriptors are ignored.
 - Build with `-pthread` for joinable workers, normal mutexes, conditions

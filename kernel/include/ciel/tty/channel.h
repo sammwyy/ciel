@@ -14,5 +14,5 @@ void channel_foreground(channel_t *ch, unsigned group);
 bool channel_attach(file_t *file, unsigned session);
 void channel_detach(channel_t *ch);
 void process_channel_wake(channel_t *ch);
-void process_signal(unsigned session, unsigned group, bool stop);
+void process_signal(unsigned session, unsigned group, unsigned sig); /* zero stops the job */
 void process_hangup(unsigned session);

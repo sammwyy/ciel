@@ -462,7 +462,8 @@ types) so a 64-bit port stays possible.
       until wait, and exiting parents orphan their children to the kernel.
 - [x] Add session-local job groups, cancellation, stop and resume.
 - [x] Deliver user handlers for INT, ABRT, TERM, USR1 and USR2 in ring 3.
-- [ ] Extend signal delivery with masks, sigaction and distinct wait statuses.
+- [x] Add per-thread masks, pending sets, sigaction, restartable I/O and WINCH.
+- [ ] Distinguish signal deaths from ordinary exit codes in child waits.
 - [x] Route process standard streams through terminal/TTY file descriptors
       so `run` works from the graphical terminal too.
 - [x] Processes have separate address spaces, kernel stacks, PIDs, exit

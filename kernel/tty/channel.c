@@ -5,6 +5,7 @@
 #include <ciel/lib/string.h>
 #include <ciel/user_window.h>
 #include <uapi/ciel/errors.h>
+#include <uapi/ciel/signal.h>
 
 /* One reference per open description, not per dup. Only the BSP touches
  * queues. Pipe and PTY output share the same blocking/wakeup protocol. */
@@ -150,7 +151,7 @@ void channel_input(channel_t *ch, char c)
         q->count = ch->pending = ch->eof = 0;
         if (ch->echo)
             output(ch, c == 3 ? "^C\n" : "^Z\n", 3);
-        process_signal(ch->session, ch->foreground, c == 26);
+        process_signal(ch->session, ch->foreground, c == 26 ? 0 : CIEL_SIGINT);
         return;
     }
     if (!ch->raw && (c == 8 || c == 127)) {
@@ -270,9 +271,12 @@ int channel_control(file_t *f, unsigned op, unsigned value)
     if (op == CIEL_TTY_GET_MODE)
         return (ch->raw ? 0 : CIEL_TTY_LINE) | (ch->echo ? CIEL_TTY_ECHO : 0) |
                (ch->signals ? CIEL_TTY_SIGNALS : 0);
-    if (op == CIEL_TTY_RESIZE && f->flags == MASTER && (value >> 16) && (value & 65535))
-        ch->size = value;
-    else if (op == CIEL_TTY_FLUSH_INPUT)
+    if (op == CIEL_TTY_RESIZE && f->flags == MASTER && (value >> 16) && (value & 65535)) {
+        if (ch->size != value) {
+            ch->size = value;
+            process_signal(ch->session, ch->foreground, CIEL_SIGWINCH);
+        }
+    } else if (op == CIEL_TTY_FLUSH_INPUT)
         ch->in->count = ch->pending = ch->eof = 0;
     else if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED || op == CIEL_TTY_SET_MODE) {
         if (op != CIEL_TTY_SET_MODE)

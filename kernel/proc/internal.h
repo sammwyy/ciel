@@ -25,6 +25,10 @@ typedef struct {
 } wait_set_t;
 
 typedef struct {
+    unsigned mask, raised;
+} thread_signals_t;
+
+typedef struct {
     user_space_t space;
     unsigned arena_bytes;
     elf_backing_t code;
@@ -43,6 +47,7 @@ typedef struct {
     regs_t frame;
     struct thread_group *threads;
     struct signal_state *signals;
+    thread_signals_t main_signals;
     void *kernel_stack;
     void *fpu;
     uintptr_t entry, user_sp;
@@ -83,8 +88,12 @@ bool proc_terminate(process_t *p, unsigned status);
 void proc_notify(process_t *p, unsigned sig);
 int proc_signal_enter(process_t *p);
 void proc_signal_restore(process_t *p);
+void proc_signal_thread_exit(process_t *p);
 void proc_signals_free(process_t *p);
-void proc_threads_interrupt(process_t *p);
+thread_signals_t *proc_thread_signals(process_t *p);
+void proc_threads_discard(process_t *p, unsigned bit);
+unsigned proc_signal_next(process_t *p, const thread_signals_t *thread);
+bool proc_signal_restart(process_t *p, unsigned sig);
 int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
                      const char *const argv[], const app_entry_t *app, bool graphical,
                      const ciel_spawn_io_t *io, bool separate);

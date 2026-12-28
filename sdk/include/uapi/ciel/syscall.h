@@ -125,6 +125,9 @@
 #define CIEL_SYS_SIGNAL 113u /* number, handler, user dispatch entry */
 #define CIEL_SYS_NOTIFY 114u /* own or child pid, number */
 #define CIEL_SYS_SIGNAL_RETURN 115u
+#define CIEL_SYS_SIGACTION 116u /* number, new action or NULL, old action or NULL */
+#define CIEL_SYS_SIGMASK 117u /* operation, bit mask -> previous mask */
+#define CIEL_SYS_RAISE 118u /* signal the calling thread */
 #define CIEL_MAP_PRIVATE_WRITE 1u
 #define CIEL_MAP_POPULATE 2u
 #define CIEL_MAP_STACK_GUARD 4u
