@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.chess
+name=Chess
+version=1.0.0
+summary=Play a local match for two players
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+chess=main.elf

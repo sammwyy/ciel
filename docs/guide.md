@@ -346,6 +346,9 @@ the audio device when the last effect finishes.
   onto the docks. Enter advances after a win. Page Up/Down changes rooms.
 - **Mahjong** (`mahjong`): remove pairs from 144 tiles. A tile must have
   a free side and nothing above it. **H** hints and **S** shuffles.
+- **Chess** (`chess`): two players take turns on the same computer.
+  Click a piece to see legal moves. Move the king two squares to castle;
+  choose a promotion piece beside the board. There is no computer player.
 
 ### Web Browser
 

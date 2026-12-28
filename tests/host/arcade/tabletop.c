@@ -19,11 +19,14 @@ static board_t fixture;
 #define board tiles
 #include "../mahjong/main.c"
 #undef board
+#define board chessboard
+#include "../chess/main.c"
+#undef board
 
 static void setup(int kind, int variant)
 {
     mode = kind;
-    fixture.init = kind == MINES ? mines_init : kind == BOXES ? boxes_init : tiles_init;
+    fixture.init = kind == MINES ? mines_init : kind == BOXES ? boxes_init : kind == TILES ? tiles_init : chess_init;
     start(variant);
 }
 
@@ -93,11 +96,51 @@ static void mahjong(void)
     assert(!pos.result && rack->remaining == 2 && hint(false));
 }
 
+static unsigned perft(const chess_t *p, int levels)
+{
+    if (!levels)
+        return 1;
+    unsigned total = 0;
+    chess_t copy;
+    for (int a = 0; a < 64; a++)
+        if (p->square[a]*p->side > 0)
+            for (int b = 0; b < 64; b++)
+                if (move(p, a, b, QUEEN, &copy))
+                    total += perft(&copy, levels-1);
+    return total;
+}
+
+static void chess(void)
+{
+    setup(CHESS, 0);
+    assert(perft(game, 4) == 197281);
+    chess_t copy;
+    game->square[61] = game->square[62] = 0;
+    assert(move(game, 60, 62, QUEEN, &copy));
+    assert(copy.square[61] == ROOK && !copy.square[63] && !(copy.rights&12));
+    game->square[44] = -BISHOP;
+    game->square[53] = 0;
+    assert(!move(game, 60, 62, QUEEN, &copy));
+    reset();
+    game->square[28] = PAWN;
+    game->square[27] = -PAWN;
+    game->ep = 19;
+    assert(move(game, 28, 19, QUEEN, &copy) && !copy.square[27] && copy.square[19] == PAWN);
+    game->square[8] = PAWN;
+    assert(move(game, 8, 1, KNIGHT, &copy) && copy.square[1] == KNIGHT);
+    reset();
+    const int mate[] = {53, 45, 12, 28, 54, 38, 3, 39};
+    for (int i = 0; i < 8; i++)
+        chess_click(BX+mate[i]%8*SIDE+1, BY+mate[i]/8*SIDE+1, false);
+    assert(pos.moves == 4 && pos.result && game->check && !any_move());
+}
+
 int main(void)
 {
     deal = 123456;
     mines();
     rooms_test();
     mahjong();
+    chess();
     puts("Board game rules: OK");
 }

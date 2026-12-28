@@ -8,7 +8,7 @@ from qemu_test import Ciel
 from tray_test import TABLET, click
 
 
-GAMES = ("Boxshift", "Brickwave", "Mahjong", "Minefield", "Snake", "Snowfall")
+GAMES = ("Boxshift", "Brickwave", "Chess", "Mahjong", "Minefield", "Snake", "Snowfall")
 
 
 def open_game(vm, name, shot=None):
@@ -54,11 +54,14 @@ def boards(iso, sound):
                        f"tcp:127.0.0.1:{vm.qmp_port},server,nowait", "-no-reboot"])
         assert vm.wait_for_serial("desktop starting")
         time.sleep(.45)
-        for name in ("Boxshift", "Mahjong", "Minefield"):
+        for name in ("Boxshift", "Chess", "Mahjong", "Minefield"):
             start = open_game(vm, name)
             before = field()
             if name == "Boxshift":
                 vm.key("right")
+            elif name == "Chess":
+                click(vm, 302, 388)  # e2-e4
+                click(vm, 302, 300)
             elif name == "Mahjong":
                 vm.key("s")
             elif name == "Minefield":
