@@ -337,7 +337,10 @@ router solicitation. One autonomous /64 prefix and one default router
 are supported. A new SLAAC address stays tentative for a one-second
 duplicate probe. A first connect can return `ENETUNREACH` until discovery
 completes. No dual-stack mapping, fragmentation, extension headers,
-privacy addresses, DHCPv6 or public multicast API. The HTTP helpers remain IPv4.
+privacy addresses, DHCPv6 or public multicast API. Plain HTTP helpers
+remain IPv4. HTTPS uses sockets and tries AAAA if the IPv4 dial fails.
+Use `[fd00::2]:443` as the TLS endpoint to force a particular IPv6 route.
+The DNS name for SNI and certificate validation is independent of the route.
 
 `SOCK_DGRAM` and `SOCK_STREAM` are ordinary descriptors for `dup`, `poll`,
 `read`, `write`, `fstat` and `close`. Use `bind` and `recvfrom` for UDP,
@@ -367,8 +370,12 @@ TCP sockets retain one write of at most 4096 bytes (1024-byte fallback
 under pressure). The sender starts at two segments, slides on cumulative
 ACKs, grows more slowly above its threshold, and reduces the congestion
 window to one segment on timeout. The same buffer backs retransmission.
-Zero-window probes are separate from loss recovery. No out-of-order
-receive queue, fast retransmit or TIME_WAIT. Native HTTP jobs still send
+Three duplicate ACKs trigger fast retransmit; a partial ACK during
+recovery retransmits the next gap. Zero-window probes are separate from
+loss recovery. Active closes retain the tuple and final ACK for 60 seconds
+without the receive ring. This bounded TIME_WAIT cache keeps at most 32
+entries, replacing the oldest under load. There is no out-of-order
+receive queue or SACK. Native plain HTTP jobs still send
 one segment at a time. IPv4 UDP ports 68 and 49152 and
 IPv4 TCP ports above 49152 are reserved for native
 services. For TCP, `shutdown(SHUT_WR)` queues FIN after outstanding data
@@ -397,7 +404,7 @@ copies outgoing segments before suspending the caller.
 Use `ciel_tcp_dial(channel, endpoint)`, `ciel_tcp_write(channel, data, n)`,
 `ciel_tcp_read(channel, block)` and `ciel_tcp_close(channel)` for independent
 IPv4 streams. Channels 0-3 are process-local, not file descriptors. Zero is
-also used by the HTTP and TLS helpers. Each read needs `CIEL_NET_BLOCK`
+also used by plain HTTP helpers. Each read needs `CIEL_NET_BLOCK`
 bytes; writes may return short counts. Close before reusing a channel.
 Eight live streams share one worker. Each allocates a 16 KiB receive ring
 with a 4 KiB fallback under memory pressure. A read may drain buffered
@@ -405,8 +412,8 @@ data on the BSP while the worker is idle. The worker handles TCP state,
 including the final drain and receive-window update. The caller still
 provides only `CIEL_NET_BLOCK` bytes.
 Waiting reads yield to other jobs. DNS, connect and send still run serially.
-DNS caches four positive A answers for the shorter of five minutes and
-the minimum TTL along the matching CNAME chain, keyed by resolver and name.
+DNS caches four positive A/AAAA answers for the shorter of five minutes and
+the minimum TTL along the matching CNAME chain, keyed by resolver, type and name.
 
 For random bytes, uniform integers, SHA-256, HMAC and secret handling,
 include `<ciel/crypto.h>` and link `-lcrypto`. See the
@@ -743,10 +750,23 @@ The first access reads one page on the BSP, zero-filling a short final
 page. Private writes never reach the file. The open description survives
 close and unlink; this is not a snapshot of pages not yet read. A fault
 beyond EOF or a failed read terminates the process. `MAP_SHARED` on
-ordinary files is restricted to read-only views of non-writable files.
+ordinary files shares resident frames across processes and descriptor I/O.
+Writable views require `O_RDWR` and a writable file. Synchronize concurrent
+updates with locks. Shrinking drops pages beyond EOF and clears tail padding.
+Content swaps can return `EBUSY` while shared pages are resident.
+
+Use `msync(page_aligned_address, length, MS_SYNC)` to write dirty shared
+pages and wait for the device barrier. `MS_ASYNC` submits writes to the
+filesystem without requesting that barrier; it can still involve I/O.
+Add `MS_INVALIDATE` to drop shared pages across aliases after writeback.
+`fsync` also writes mapped changes. Last unmap attempts writeback but
+is **not** a durability guarantee. Under 512 KiB free, the BSP samples
+page access bits and reclaims cold shared file pages, writing at most one
+dirty page per pass. Private writes and anonymous pages are not swappable.
+
 `MAP_POPULATE` requests eager page-in instead. `PROT_NONE` reserves an
-anonymous private guard. Fixed addresses, executable mapping requests,
-writeback and `msync` are unsupported. The Pentium has no NX bit.
+anonymous private guard. Fixed addresses and executable mapping requests
+are unsupported. The Pentium has no NX bit.
 
 For named shared pages use `shm_open("/name", O_CREAT | O_RDWR, 0600)`,
 `ftruncate`, then `mmap` with `MAP_SHARED`. These objects use the 64 MiB
@@ -1179,10 +1199,13 @@ python3 tests/qemu/ncurses_port_test.py path/to/ncurses-6.5.tar.gz
 python3 tests/qemu/kilo_port_test.py path/to/kilo-323d93b29bd89a2cb446de90c4ed4fea1764176e.tar.gz
 ```
 
-SQLite 3.50.4 uses the Unix VFS, a rollback journal, in-memory temporary
-storage and `SQLITE_THREADSAFE=0` (single-threaded processes). WAL and
-extension loading are disabled. A read-only fixture on the ISO exercises
-`xFetch` with `PRAGMA mmap_size=65536`; mutable databases use ordinary I/O.
+SQLite 3.50.4 uses the Unix VFS, in-memory temporary storage and
+`SQLITE_THREADSAFE=0` (single-threaded processes). Extension loading is
+disabled. A read-only fixture exercises `xFetch` with `PRAGMA mmap_size=65536`.
+The WAL test uses a shared writable `-shm` index, holds a reader snapshot
+across a second process's commit, tests writer contention and truncates the
+WAL at checkpoint. Reopen checks the data and integrity. The separate
+interruption scenario uses a rollback journal, not WAL.
 The test creates a new disposable EXT2 image with
 e2fsprogs, checks writer contention and rollback, then interrupts the VM
 after flushing and syncing uncommitted database pages. After reboot SQLite
@@ -1207,6 +1230,14 @@ not provide Unicode normalization, grapheme segmentation or new fonts.
 `getline` and `getdelim` grow caller-owned buffers; free the result even
 after encountering EOF.
 
+`make unicode-sdk UCD=/usr/share/unicode/ucd` builds an optional static
+`-lunicode` library from UnicodeData.txt, EastAsianWidth.txt and PropList.txt.
+Use the same UCD release for all three. `<wctype.h>` exposes category tests,
+simple one-scalar case mappings and `ciel_unicode_width`. The width helper
+counts wide/full-width printable characters as two cells and nonspacing,
+enclosing and format characters as zero; it does not measure whole grapheme
+clusters. The base libc and ISO do not link these tables or require UCD.
+
 ### Optional C++ SDK
 
 Run `make -j16 cxx-sdk`, then `sdk/i686-ciel-clang++ -Os demo.cpp -o demo.elf`.
@@ -1217,11 +1248,22 @@ ordinary new/delete, local static guards, cleanup, rethrow and typed
 catches (exact types and simple public single inheritance). No DWARF
 unwinding, general `dynamic_cast`, multiple inheritance matching or
 cross-DSO throws. Use `extern "C"` around C headers without linkage guards.
-Only C++ programs link the archive. To run its probe separately:
+Only C++ programs link the archive. The SDK includes subsets of `<array>`,
+`<vector>`, `<string>`, `<utility>` and `<algorithm>`. Strings keep 15 bytes
+inline. `sort` uses iterative heapsort. These are source-level facilities,
+not a libstdc++ ABI: no streams, general allocator support or over-aligned
+vectors. `lower_bound` and `sort` require random-access iterators.
+
+Run the optional probes and the unmodified TinyXML-2 command-line XML
+tester (GitHub tag `10.0.0` archive) separately:
 
 ```sh
 make -j16 BUILD=build/cxx CXX_PROBE=1 build/cxx/ciel-test.iso
 python3 tests/qemu/cxx_test.py build/cxx/ciel-test.iso
+make -j16 BUILD=build/optional CXX_PROBE=1 UNICODE_PROBE=1 build/optional/ciel-test.iso
+python3 tests/qemu/cxx_test.py build/optional/ciel-test.iso --unicode
+make -j16 cxx-sdk build/ciel-test.iso
+python3 tests/qemu/tinyxml_port_test.py path/to/tinyxml2-10.0.0.tar.gz
 ```
 
 Run `make sdk`, then use `sdk/i686-ciel-gcc`. This is a wrapper around

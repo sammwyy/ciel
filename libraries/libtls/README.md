@@ -19,7 +19,10 @@ demand instead of retaining a parsed CA store in every process. A custom
 CA file replaces the system roots; supply a single PEM CA (up to 8192
 bytes on the normal profile). Both clients require an accurate UTC clock,
 verified DNS identity and a [seeded kernel generator](../libcrypto/README.md).
-TLS uses the process's default TCP channel. There is no online revocation check, no numeric IP SAN
+TLS uses a socket descriptor with five-second I/O timeouts. DNS endpoints
+try IPv4 first and fall back to IPv6 on dial failure, never on certificate
+failure. Bracket IPv6 addresses in endpoints; keep the expected DNS name
+for authentication. There is no online revocation check, no numeric IP SAN
 support and no fallback to plaintext. Unexpected transport EOF is not
 an authenticated close notification.
 

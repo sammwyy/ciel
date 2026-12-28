@@ -130,9 +130,11 @@ in ring 0 and its migration requires runtime changes.
       scope/interposition and validated RELRO. Keep application loaders
       and constructors in ring 3.
 - [x] Demand-page private file views and sparse named shared memory.
-- [ ] Add coherent writable shared file pages, writeback and msync.
+- [x] Add coherent writable shared file pages, writeback and msync.
+- [x] Reclaim cold shared file pages under memory pressure.
 - [x] Provide an optional static i586 C++ runtime with SjLj exceptions.
-- [ ] Extend C++ RTTI, exception matching and standard library support.
+- [x] Ship header-only C++ containers, strings and algorithms in the optional SDK.
+- [ ] Extend C++ RTTI, exception matching, allocators and streams.
 - [x] Demand-page immutable ISO executable text, including dynamic SDK programs,
       and evict cold idle libraries first when exceeding the cache budget.
 - [ ] Measure larger source ports against the 4–16 MiB boot targets.
@@ -679,7 +681,9 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Add numeric IPv6, TCP/UDP loopback and local-link neighbor discovery.
 - [x] Slide TCP socket windows and back off on loss; test dropped segments.
 - [x] Resolve AAAA, discover a router, probe a SLAAC address and route off-link.
-- [ ] Add fast retransmit, TIME_WAIT, persistent settings, multiple
+- [x] Add TCP fast retransmit, partial ACK recovery and bounded TIME_WAIT.
+- [x] Verify HTTPS over IPv6 on TLS 1.2 and 1.3.
+- [ ] Add out-of-order receive buffering, SACK, persistent settings, multiple
       interfaces, IPv6-only DNS transport and multiple SLAAC prefixes.
 
 ### Compositor and client protocol
@@ -746,6 +750,9 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
       hot-journal recovery on a synchronized disposable EXT2 volume.
 - [x] Exercise an external terminal editor and cuts before and after journal commit.
 - [x] Add restartable wide-character conversions and common terminal widths.
+- [x] Generate optional Unicode category, width and simple case tables.
+- [x] Test SQLite WAL isolation and checkpointing between processes.
+- [x] Run upstream TinyXML-2 xmltest from a temporary C++ image.
 - [ ] Package format and install location for third-party apps.
 - [ ] Users, groups and permission checks.
 - [ ] Move DNS and DHCP transactions to a userspace service.

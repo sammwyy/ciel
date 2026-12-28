@@ -398,8 +398,9 @@ is not a substitute. This does not append to an existing partial file.
 
 Requests use `curl/<version> (Ciel)`, `wget/<version> (Ciel)` or
 `httpget/<version> (Ciel)`, with Ciel's version, including on redirects.
-Separate commands can keep IPv4 transfers open concurrently, up to eight
-streams system-wide. HTTPS negotiates TLS 1.3 or TLS 1.2 with the bundled
+Separate commands can keep up to eight transfers open system-wide.
+HTTPS tries IPv4 first, then IPv6 if the connection fails; plain HTTP
+uses IPv4. HTTPS negotiates TLS 1.3 or TLS 1.2 with the bundled
 Mozilla roots. It verifies a DNS hostname, certificate chain and validity
 dates. Use a UTC hardware clock and RDSEED, RDRAND, a FIFO or CRB TPM 2.0 or a trusted
 VirtIO entropy device (`-device virtio-rng-pci,disable-modern=on` in QEMU,
@@ -410,10 +411,11 @@ available without hardware entropy.
 
 For a private server, supply one trusted PEM CA with `curl --cacert FILE`
 or `wget --ca-certificate FILE`. Obtain that file through a trusted channel.
-To route a DNS name to a specific IPv4 address without disabling name checks:
+To route HTTPS to a specific IPv4 or IPv6 address without disabling name checks:
 
 ```sh
 curl --cacert ~/ca.pem --resolve files.test:443:10.0.2.2 https://files.test/
+curl --cacert ~/ca.pem --resolve files.test:443:[fd00::2] https://files.test/
 ```
 
 Foreground commands wait for completion. Press Ctrl+C to cancel or append
