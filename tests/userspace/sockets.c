@@ -66,7 +66,8 @@ static int routed(void)
     for (unsigned i = 0; i < sizeof(block); i++)
         block[i] = i % 251;
     if (write(fd, block, sizeof(block)) != sizeof(block) || shutdown(fd, SHUT_WR) ||
-        !ready(fd) || read(fd, reply, 1) != 1 || reply[0] != '!')
+        !ready(fd) || read(fd, reply, sizeof(reply)) != sizeof(reply) ||
+        memcmp(reply, "abcdefgh", 8) || read(fd, reply, 1) != 0)
         return 65;
     return close(fd);
 }

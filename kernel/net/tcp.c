@@ -13,6 +13,7 @@
 /* One advertised receive window, independent of the document size. Only
  * the worker sends ACKs, outside net_poll (ARP can itself poll for input). */
 enum { SMALL_WINDOW = 2 * CIEL_NET_BLOCK };
+typedef struct { uint16_t start, end; } span_t;
 typedef struct stream {
     uint32_t owner, channel, ip, seq, ack, confirmed;
     uint64_t deadline;
@@ -28,6 +29,14 @@ typedef struct stream {
     unsigned char duplicates;
     bool recovery, active_close;
     uint32_t recover;
+    /* Offsets relative to RCV.NXT. Payload stays in the receive ring. */
+    span_t ahead[3];
+    uint16_t fin_at, sack_start;
+    uint8_t spans;
+    bool sack;
+    uint32_t sample_at, sample_end;
+    uint16_t srtt, variance;
+    bool sampling;
 } stream_t;
 
 static stream_t streams[8];
@@ -142,6 +151,26 @@ static uint16_t tcp_checksum(uint32_t source, uint32_t destination,
     return net_be16(net_checksum(pseudo, 12 + TCP_HDR + length));
 }
 
+static unsigned options(stream_t *s, uint8_t flags, uint8_t *out)
+{
+    if (flags & TCP_FLAG_SYN) {
+        if (!s->endpoint || (s->passive && !s->sack))
+            return 0;
+        memcpy(out, (uint8_t[]){4, 2, 0, 0}, 4);
+        return 4;
+    }
+    if (!s->sack || !s->spans || !(flags & TCP_FLAG_ACK))
+        return 0;
+    out[0] = out[1] = 1;
+    out[2] = 5;
+    out[3] = 2 + 8 * s->spans;
+    for (unsigned i = 0; i < s->spans; i++) {
+        uint32_t pair[] = {net_be32(s->ack + s->ahead[i].start), net_be32(s->ack + s->ahead[i].end)};
+        memcpy(out + 4 + 8 * i, pair, 8);
+    }
+    return out[3] + 2;
+}
+
 static bool net_send_tcp(stream_t *s, uint32_t sequence, uint8_t flags,
                          const void *payload, size_t length)
 {
@@ -154,17 +183,21 @@ static bool net_send_tcp(stream_t *s, uint32_t sequence, uint8_t flags,
     tcp->dst = net_be16(s->remote);
     tcp->seq = net_be32(sequence);
     tcp->ack = net_be32(s->ack);
-    tcp->offset = 0x50;
+    unsigned extra = options(s, flags, data + TCP_HDR);
+    if (length + extra > NET_MTU - TCP_HDR - (s->endpoint && s->endpoint->local.ipv6 ? 40 : IP_HDR))
+        return false;
+    tcp->offset = (TCP_HDR + extra) << 2;
     tcp->flags = flags;
     tcp->window = net_be16(s->capacity - s->used);
     if (length)
-        memcpy(data + TCP_HDR, payload, length);
+        memcpy(data + TCP_HDR + extra, payload, length);
+    length += extra;
     if (s->endpoint && s->endpoint->local.ipv6)
         return ip6_send(s->endpoint->local.address6, s->endpoint->peer.address6,
                         6, data, TCP_HDR + length);
     uint32_t src = s->endpoint ? s->endpoint->local.address : net.config.address;
     tcp->checksum = tcp_checksum(net_be32(src),
-                                 net_be32(s->ip), tcp, payload, length);
+                                 net_be32(s->ip), tcp, data + TCP_HDR, length);
     if (s->endpoint && s->ip == src) {
         ip_hdr_t ip = {.src = net_be32(src), .dst = net_be32(src)};
         net_receive_tcp(&ip, data, TCP_HDR + length);
@@ -205,7 +238,7 @@ static bool stream_matches(stream_t *s, ciel_endpoint_t from, ciel_endpoint_t to
     return s->ip == from.address && (!ep || (!ep->local.ipv6 && ep->local.address == to.address));
 }
 
-static void peer_mss(stream_t *s, const uint8_t *data, unsigned header)
+static void peer_options(stream_t *s, const uint8_t *data, unsigned header, bool syn)
 {
     for (unsigned at = TCP_HDR; at < header && data[at];) {
         unsigned kind = data[at++];
@@ -213,15 +246,121 @@ static void peer_mss(stream_t *s, const uint8_t *data, unsigned header)
             continue;
         if (at == header || data[at] < 2 || data[at] > header - at + 1)
             break;
-        if (kind == 2 && data[at] == 4) {
+        if (syn && kind == 2 && data[at] == 4) {
             unsigned size = data[at + 1] * 256u + data[at + 2];
             if (size)
                 s->mss = MIN(size, 1024u);
-            break;
+        } else if (syn && kind == 4 && data[at] == 2) {
+            s->sack = true;
+        } else if (!syn && kind == 5 && s->sack && data[at] >= 10 && (data[at] - 2) % 8 == 0) {
+            /* Only the first hole is retransmitted. Bound it by the nearest
+             * SACK edge, never treating selective ACKs as cumulative ones. */
+            for (unsigned i = 1; i < data[at] - 1u; i += 8) {
+                uint32_t pair[2];
+                memcpy(pair, data + at + i, sizeof(pair));
+                uint32_t start = net_be32(pair[0]) - s->confirmed;
+                uint32_t end = net_be32(pair[1]) - s->confirmed;
+                if (start && start < end && end <= s->flight &&
+                    (!s->sack_start || start < s->sack_start))
+                    s->sack_start = start;
+            }
         }
         at += data[at] - 1;
     }
-    s->cwnd = 2 * s->mss;
+    if (syn)
+        s->cwnd = 2 * s->mss;
+}
+
+static unsigned rto(const stream_t *s)
+{
+    return s->srtt ? MIN(3000u, MAX(200u, s->srtt + 4u * s->variance)) : 400u;
+}
+
+static void sample_rtt(stream_t *s, uint32_t ack)
+{
+    if (!s->sampling || (int32_t)(ack - s->sample_end) < 0)
+        return;
+    s->sampling = false;
+    unsigned ms = (uint32_t)timer_ticks() - s->sample_at;
+    ms = MAX(1u, MIN(ms, 3000u));
+    if (!s->srtt) {
+        s->srtt = ms;
+        s->variance = (ms + 1) / 2;
+    } else {
+        unsigned error = ms > s->srtt ? ms - s->srtt : s->srtt - ms;
+        s->variance = (3 * s->variance + error + 2) / 4;
+        s->srtt = (7 * s->srtt + ms + 4) / 8;
+    }
+}
+
+static bool reassemble(stream_t *s, uint32_t sequence, const uint8_t *data, unsigned n, bool fin)
+{
+    unsigned window = s->capacity - s->used;
+    int32_t offset = sequence - s->ack;
+    if (offset < 0) {
+        unsigned skip = s->ack - sequence;
+        if (skip > n)
+            return false;
+        data += skip;
+        n -= skip;
+        offset = 0;
+    }
+    unsigned start = offset;
+    if (start >= window || n > window - start)
+        return false;
+    unsigned end = start + n;
+    /* Store the offset just past FIN so zero always means no pending FIN. */
+    if (s->fin_at && end >= s->fin_at)
+        return false;
+    if (fin && end < window && !s->fin_at) {
+        for (unsigned i = 0; i < s->spans; i++)
+            if (s->ahead[i].end > end)
+                return false;
+        s->fin_at = end + 1;
+    }
+    if (n) {
+        unsigned lo = start, hi = end;
+        for (unsigned i = 0; i < s->spans;) {
+            span_t b = s->ahead[i];
+            if (b.start > hi || b.end < lo) {
+                i++;
+                continue;
+            }
+            lo = MIN(lo, b.start);
+            hi = MAX(hi, b.end);
+            s->ahead[i] = s->ahead[--s->spans];
+        }
+        if (lo && s->spans == ARRAY_SIZE(s->ahead))
+            return false;
+        unsigned tail = (s->head + s->used + start) % s->capacity;
+        unsigned first = MIN(n, s->capacity - tail);
+        memcpy(s->data + tail, data, first);
+        if (first < n)
+            memcpy(s->data, data + first, n - first);
+        if (lo) {
+            memmove(s->ahead + 1, s->ahead, s->spans * sizeof(span_t));
+            s->ahead[0] = (span_t){lo, hi};
+            s->spans++;
+            return false;
+        }
+        for (unsigned i = 0; i < s->spans; i++) {
+            s->ahead[i].start -= hi;
+            s->ahead[i].end -= hi;
+        }
+        if (s->endpoint && s->endpoint->stop_read)
+            s->head = (s->head + hi) % s->capacity;
+        else
+            s->used += hi;
+        s->ack += hi;
+        if (s->fin_at)
+            s->fin_at -= hi;
+    } else if (start)
+        return false;
+    if (s->fin_at == 1) {
+        s->ack++;
+        s->closed = true;
+    }
+    return true;
 }
 
 static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t *data, size_t length)
@@ -259,7 +398,7 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
         endpoint_t *ep = net_socket_incoming(from, to);
         if (ep && (s = socket_stream(ep))) {
             s->passive = true;
-            peer_mss(s, data, header);
+            peer_options(s, data, header, true);
             s->ack = sequence + 1;
         } else if (to.ipv6 ? ip6_equal(from.address6, to.address6) : from.address == to.address) {
             for (unsigned i = 0; i < ARRAY_SIZE(streams); i++) {
@@ -292,7 +431,7 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
         }
         if (!s->passive) {
             if (s->endpoint)
-                peer_mss(s, data, header);
+                peer_options(s, data, header, true);
             s->ack = sequence + 1;
             s->pending = s->endpoint != NULL;
             return;
@@ -312,10 +451,12 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
         } else
             s->duplicates = 0;
         if (s->flight && advance) {
+            sample_rtt(s, ack);
+            s->sack_start = 0;
             s->flight -= advance;
             s->sent += advance;
             s->attempts = 0;
-            s->deadline = s->flight ? timer_ticks() + 400 : 0;
+            s->deadline = s->flight ? timer_ticks() + rto(s) : 0;
             unsigned growth = s->cwnd < s->threshold ? MIN(advance, s->mss) :
                               MAX(1u, (unsigned)s->mss * MIN(advance, s->mss) / s->cwnd);
             if (s->recovery) {
@@ -328,6 +469,8 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
                 s->cwnd = MIN(STREAM_SEND_MAX, s->cwnd + growth);
         }
         s->confirmed = ack;
+        if (s->flight && header > TCP_HDR)
+            peer_options(s, data, header, false);
         if (s->endpoint && sequence == s->ack) {
             s->peer_window = net_be16(tcp->window);
             if (s->peer_window && !s->attempts && !s->flight)
@@ -341,20 +484,8 @@ static void receive_tcp(ciel_endpoint_t from, ciel_endpoint_t to, const uint8_t 
     if (s->closed || (!payload_length && !(flags & TCP_FLAG_FIN)))
         return;
     s->pending = true;
-    if (sequence != s->ack || payload_length > s->capacity - s->used)
+    if (!reassemble(s, sequence, data + header, payload_length, flags & TCP_FLAG_FIN))
         return;
-    unsigned tail = (s->head + s->used) % s->capacity;
-    unsigned first = MIN(payload_length, s->capacity - tail);
-    memcpy(s->data + tail, data + header, first);
-    if (first < payload_length)
-        memcpy(s->data, data + header + first, payload_length - first);
-    if (!s->endpoint || !s->endpoint->stop_read)
-        s->used += payload_length;
-    s->ack += payload_length;
-    if (flags & TCP_FLAG_FIN) {
-        s->ack++;
-        s->closed = true;
-    }
     if (s->endpoint) {
         s->endpoint->eof = s->closed;
         net_socket_notify(s->endpoint);
@@ -427,18 +558,20 @@ static void send_window(stream_t *s, endpoint_t *ep, uint64_t now)
         if (!s->recovery || now >= s->deadline)
             s->threshold = MAX(2 * s->mss, s->flight / 2);
         s->duplicates = 0;
+        s->sampling = false; /* Karn: retransmitted bytes have ambiguous RTT. */
         s->recovery = now < s->deadline;
         if (s->recovery) {
             s->recover = s->seq;
             s->cwnd = MIN(STREAM_SEND_MAX, s->threshold + 3u * s->mss);
-            s->deadline = now + 400;
+            s->deadline = now + rto(s);
         } else {
             s->cwnd = s->mss;
-            s->deadline = now + (800u << s->attempts++);
+            s->sack_start = 0;
+            s->deadline = now + (rto(s) << ++s->attempts);
         }
         s->pending = false;
         if (!net_send_tcp(s, s->confirmed, TCP_FLAG_ACK, ep->tx->data + s->sent,
-                          MIN(s->mss, s->flight)))
+                          MIN(s->mss, s->sack_start ? s->sack_start : s->flight)))
             ep->error = CIEL_ERR_UNREACHABLE;
         return;
     }
@@ -457,8 +590,12 @@ static void send_window(stream_t *s, endpoint_t *ep, uint64_t now)
         if (offset >= ep->tx->size || s->flight >= limit)
             break;
         unsigned n = MIN(ep->tx->size - offset, MIN(s->mss, limit - s->flight));
-        if (!s->flight)
-            s->deadline = now + 400;
+        if (!s->flight) {
+            s->deadline = now + rto(s);
+            s->sample_at = now;
+            s->sample_end = s->seq + n;
+            s->sampling = true;
+        }
         s->pending = false;
         s->seq += n;
         s->flight += n;
@@ -479,6 +616,7 @@ void net_tcp_step(endpoint_t *ep)
         ep->error = s->connected ? CIEL_ERR_RESET : CIEL_ERR_REFUSED;
     } else {
         if (ep->stop_read && s->used) {
+            s->head = (s->head + s->used) % s->capacity;
             s->used = 0;
             s->pending = true;
         }

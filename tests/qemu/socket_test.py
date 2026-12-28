@@ -146,9 +146,10 @@ def routed(iso, wire, fast):
         send(0x86dd, struct.pack("!IHBB", 6 << 28, len(body), proto, 255) + src + dst +
              body[:offset] + check + body[offset+2:], dest)
 
-    def tcp(flags, ack, data=b""):
-        options = b"\x02\x04\x02\x00" if flags & 2 else b""  # MSS 512
-        send6(6, struct.pack("!HHIIBBHHH", 4268, port, 700 if flags & 2 else 701,
+    def tcp(flags, ack, data=b"", offset=0, options=b""):
+        if flags & 2:
+            options = b"\x02\x04\x02\x00\x04\x02\0\0"  # MSS 512, SACK permitted
+        send6(6, struct.pack("!HHIIBBHHH", 4268, port, 700 if flags & 2 else 701 + offset,
                              ack & 0xffffffff, 80 + 4 * len(options), flags, 8192, 0, 0) + options + data)
 
     try:
@@ -214,6 +215,7 @@ def routed(iso, wire, fast):
             seq = int.from_bytes(body[4:8], "big")
             payload = body[(body[12] >> 4) * 4:]
             if body[13] & 2:
+                assert body[20:22] == b"\4\2"
                 base = seq + 1
                 tcp(18, base)
             elif payload:
@@ -225,24 +227,37 @@ def routed(iso, wire, fast):
                     continue
                 if offset != received:
                     if fast and dropped and received == 2048:
-                        tcp(16, base + received)
+                        option = b"\1\1\5\12" + struct.pack("!II", (base + 2304) & 0xffffffff,
+                                                             (base + offset + len(payload)) & 0xffffffff)
+                        tcp(16, base + received, options=option)
                         duplicates += 1
                     continue
                 if fast and dropped and received == 2048:
-                    assert duplicates == 3 and time.monotonic() - loss < .38
-                received += len(payload)
+                    assert duplicates == 3
+                    assert len(payload) == 256
+                    received = 4096
+                else:
+                    if dropped and received == 2048:
+                        assert time.monotonic() - loss >= .15
+                    received += len(payload)
                 segments += 1
                 if segments > 1:  # First two segments must arrive without an ACK.
                     tcp(16, base + received)
             elif body[13] & 1:
                 assert received == 4096 and dropped
-                tcp(17, seq + 1, b"!")
+                tcp(17, seq + 1, b"efgh", offset=4)
                 final = seq + 1
-            elif received == 4096 and int.from_bytes(body[8:12], "big") == 703:
+            elif received == 4096 and int.from_bytes(body[8:12], "big") == 701 and body[12] > 80:
+                if body[20:32] == b"\1\1\5\12" + struct.pack("!II", 705, 709):
+                    tcp(16, final, b"cdef", offset=2)
+                else:
+                    assert body[20:32] == b"\1\1\5\12" + struct.pack("!II", 703, 709)
+                    tcp(16, final, b"ab")
+            elif received == 4096 and int.from_bytes(body[8:12], "big") == 710:
                 if not repeated:
                     assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
                     time.sleep(.1)
-                    tcp(17, final, b"!")
+                    tcp(17, final, b"efgh", offset=4)
                     repeated = True
                     continue
                 break
@@ -265,4 +280,4 @@ if __name__ == "__main__":
     for fast in (False, True):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as wire:
             routed(sys.argv[1], wire, fast)
-    print("8 MiB Pentium: SLAAC, AAAA, TCP timeout, fast recovery and TIME_WAIT: OK")
+    print("8 MiB Pentium: SLAAC, AAAA, TCP loss, SACK, reassembly and TIME_WAIT: OK")
