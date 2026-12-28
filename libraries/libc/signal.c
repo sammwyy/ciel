@@ -1,4 +1,5 @@
 #include <signal.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include "internal.h"
 
@@ -32,4 +33,10 @@ int kill(pid_t pid, int sig)
 int raise(int sig)
 {
     return sig ? kill(getpid(), sig) : __result(CIEL_ERR_INVALID);
+}
+
+_Noreturn void abort(void)
+{
+    raise(SIGABRT);
+    _exit(134);
 }
