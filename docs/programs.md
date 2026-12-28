@@ -962,6 +962,7 @@ reserved for formats shared across multiple processes or discovered dynamically.
 |---|---|---|---|---|
 | `libhtml` | `<html.h>` | `-lhtml` | Static | Pull tokenizer, attributes and HTML character references |
 | `libcss` | `<css.h>` | `-lcss` | Static | Bounded stylesheet parsing, selector matching and cascade |
+| `libmidi` | `<midi.h>` | `-lmidi` | Static | MIDI sequencing, Sky instruments and stereo PCM mixing |
 | `libxml` | `<xml.h>` | `-lxml` | Static | Incremental XML 1.0 parser (entities, CDATA, DTD rejected, zero heap) |
 | `libjson` | `<json.h>` | `-ljson` | Static | Incremental RFC 8259 JSON parser and streaming writer (zero heap) |
 | `libini` | `<ini.h>` | `-lini` | Static | Incremental INI/manifest parser (`INI_STRICT`) and writer |

@@ -132,7 +132,9 @@ $(USER_OBJ)/pic/libraries/libjpeg/jpeg.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd
 $(USER_LIB)/libbmp.a: $(USER_OBJ)/libraries/libimage/bmp.o
 $(USER_LIB)/libpng.a: $(USER_OBJ)/libraries/libpng/png.o
 $(USER_LIB)/libjpeg.a: $(USER_OBJ)/libraries/libjpeg/jpeg.o $(USER_OBJ)/third_party/tjpgd/tjpgd.o
-DATA_LIBS := $(addprefix $(USER_LIB)/,libini.a libjson.a libxml.a libhtml.a libcss.a)
+DATA_LIBS := $(addprefix $(USER_LIB)/,libini.a libjson.a libxml.a libhtml.a libcss.a libmidi.a)
+$(USER_OBJ)/libraries/libmidi/%.o: private USER_CFLAGS += -Os
+$(USER_LIB)/libmidi.a: $(addprefix $(USER_OBJ)/libraries/libmidi/,bank.o midi.o)
 $(USER_OBJ)/libraries/libhtml/%.o $(USER_OBJ)/libraries/libcss/%.o: private USER_CFLAGS += -Os
 $(USER_LIB)/libhtml.a: $(USER_OBJ)/libraries/libhtml/html.o
 $(USER_LIB)/libcss.a: $(USER_OBJ)/libraries/libcss/css.o
