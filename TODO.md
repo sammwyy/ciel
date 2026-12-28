@@ -118,7 +118,7 @@ in ring 0 and its migration requires runtime changes.
       allocations sized to ELF load segments. Share read-only pages and
       keep private data while rejecting layouts that exceed user space;
       exercise a library larger than 64 KiB at 8/16 MiB.
-- [ ] Extend the dynamic ABI with multiple user threads per process,
+- [ ] Extend the dynamic ABI with per-thread DSO TLS templates,
       weak-version fallbacks, eviction of globally cached read-only pages
       and more flexible address-space allocation. Reject unsupported ELF
       metadata instead of skipping it.
@@ -468,7 +468,10 @@ types) so a 64-bit port stays possible.
       status and 16-slot descriptor tables. Open objects retain RAM files
       across rename, unlink and path reuse without snapshot copies.
 - [x] Inherit a working directory for relative paths.
-- [ ] Add multiple user threads per process.
+- [x] Preemptible joinable user threads, independent FPU state and errno,
+      private mutexes, conditions, semaphores, word waits and `poll`.
+- [ ] Add detached workers, thread attributes, cancellation, stream locks
+      and per-thread audio and network waits.
 - [x] `exec` loads an ELF into a fresh address space with a user stack,
       `argc`/`argv` and an entry point; the booting shell owns the initial
       arguments.

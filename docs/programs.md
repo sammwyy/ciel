@@ -990,6 +990,21 @@ The current subset is **not** a complete ISO C or POSIX implementation:
   actions. `waitpid` requires an explicit child PID and supports `WNOHANG`.
   Exit status is encoded for `WEXITSTATUS`; no Unix signal delivery yet.
   Monotonic timers have millisecond resolution, wall time whole seconds.
+- `poll` accepts up to 16 descriptors with input, output, hangup, error
+  and invalid-descriptor events. Negative descriptors are ignored.
+- Build with `-pthread` for joinable workers, normal mutexes, conditions
+  and unnamed, process-private semaphores. Up to seven workers plus the
+  initial thread share one PID, heap and file table. Each worker has a
+  64 KiB stack, low guard page, independent errno and lazy FPU state.
+  Join workers to release their slots and stacks. Scheduling is preemptive
+  on the boot CPU, not parallel execution on multiple cores.
+- Use null attributes. No cancellation, detached workers or worker TLS
+  templates from DSOs yet. Load dependencies before starting workers;
+  `pthread_create` rejects active `PT_TLS` libraries and dynamic open/close
+  is disabled while workers run. Serialize access to the same `FILE` and
+  environment. Blocking native audio and network calls still suspend the
+  whole process. Pipe I/O, `poll`, window events, sleeps and child waits
+  can suspend one thread while another makes progress.
 
 For an external integration check, obtain the upstream archive from
 https://zlib.net/fossils/zlib-1.3.1.tar.gz, build the test ISO and run

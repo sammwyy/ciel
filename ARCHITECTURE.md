@@ -33,7 +33,7 @@ exit without blocking the boot processor.
 | Paging              | Supervisor identity map (PSE); 4 KiB user pages per process  |
 | Memory isolation    | Ring-3 programs cannot access the kernel or each other       |
 | Processes           | Eight slots, distinct address spaces and kernel stacks; BSP-only scheduling |
-| Threads             | Kernel threads, `THREAD_MAX` = 32, 16 KiB stacks             |
+| Threads             | 32 kernel slots; up to 8 preemptible user contexts per process on the BSP |
 | SMP                 | APs brought up via ACPI MADT + LAPIC INIT/SIPI               |
 | Interrupts          | 8259 PIC, PIT or calibrated BSP LAPIC timer                   |
 | Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
@@ -271,8 +271,16 @@ can still stall this loop.
   `DT_VERSYM`/`DT_VERDEF`/`DT_VERNEED` records select matching symbol
   definitions for imports, including transitive libraries; `dlvsym`
   selects a specific export and `dlsym` skips nondefault versions.
-  Multiple user threads per process, weak-version fallbacks and lazy
-  binding remain unsupported.
+  Worker threads have their own `%gs` control block and `errno`, but
+  cannot yet use libraries with `PT_TLS` templates. Weak-version fallbacks
+  and lazy binding remain unsupported.
+- `kernel/proc/threads.c` allocates a group on demand. The scheduler picks
+  a process first, then rotates runnable contexts within its slice budget.
+  Registers, FPU images, deadlines and wait sets are thread-local; the
+  address space, PID, descriptors and window handles are shared. Only one
+  user context can enter the kernel at a time. Word waits compare and sleep
+  in one dispatch, and blocked pipe, window and child calls retry the trap
+  with fresh user-buffer validation. Returning from `main` ends the process.
 - [Live boot](docs/live.md) does not import an archive. Only El Torito
   code, the kernel and AP trampoline enter RAM before storage discovery.
   The ustar reader remains independently testable, not part of Live startup.

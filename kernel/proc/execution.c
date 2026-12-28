@@ -71,6 +71,8 @@ uint64_t process_next_wakeup(void)
             continue;
         if (p->state != PROCESS_BLOCKED || p->hungup || p->blocked_audio)
             return 0;
+        if (p->threads)
+            next = MIN(next, proc_threads_deadline(p));
         if (p->wait_set) {
             if (p->wait_set->changed)
                 return 0;
@@ -96,7 +98,8 @@ void process_schedule(void)
             continue;
         if (candidate->state == PROCESS_BLOCKED && candidate->wait_set)
             proc_check_wait_set(candidate);
-        if (candidate->state == PROCESS_READY) {
+        if ((candidate->state == PROCESS_READY || candidate->state == PROCESS_BLOCKED) &&
+            proc_threads_pick(candidate)) {
             p = candidate;
             break;
         }
@@ -120,7 +123,7 @@ void process_schedule(void)
     proc_finish_wait(p);
     gdt_set_kernel_stack((uintptr_t)p->kernel_stack +
                          PROCESS_KERNEL_STACK_FRAMES * 4096);
-    gdt_set_user_tls(USER_TLS_TOP);
+    gdt_set_user_tls(proc_thread_tls(p));
     if (p->fpu)
         enter_fpu(p);
     else
@@ -141,6 +144,7 @@ void process_schedule(void)
     }
     user_space_kernel();
     proc_current = NULL;
+    proc_threads_save(p);
     if (p->state == PROCESS_RUNNING) {
         p->status = status;
         p->state = PROCESS_EXITED;

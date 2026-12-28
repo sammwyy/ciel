@@ -41,6 +41,7 @@ typedef struct {
     bool network_async;
     net_job_result_t *reply;
     regs_t frame;
+    struct thread_group *threads;
     void *kernel_stack;
     void *fpu;
     uintptr_t entry, user_sp;
@@ -89,6 +90,20 @@ bool proc_inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io, bo
 void proc_network_wake(void);
 void proc_finish_wait(process_t *p);
 void proc_check_wait_set(process_t *p);
+bool proc_wait_result(process_t *p, wait_set_t *set, regs_t *frame);
 bool proc_page_in(process_t *p);
+
+enum thread_wait { THREAD_RUN, THREAD_WORD, THREAD_TIMER, THREAD_JOIN, THREAD_SET,
+                   THREAD_CHANNEL, THREAD_GUI, THREAD_CHILD, THREAD_DONE };
+void proc_threads_free(process_t *p);
+unsigned proc_threads_count(const process_t *p);
+uintptr_t proc_thread_tls(const process_t *p);
+void proc_threads_save(process_t *p);
+bool proc_threads_pick(process_t *p);
+uint64_t proc_threads_deadline(const process_t *p);
+NORETURN void proc_thread_retry(regs_t *frame, enum thread_wait kind, uintptr_t key);
+NORETURN void proc_thread_sleep(regs_t *frame, unsigned ms);
+NORETURN void proc_thread_wait_set(regs_t *frame, wait_set_t *set);
+void proc_thread_wake(process_t *p, enum thread_wait kind, uintptr_t key);
 
 #endif

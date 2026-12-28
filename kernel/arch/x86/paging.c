@@ -22,6 +22,7 @@
 #define PDE_USER      (1u << 2)
 #define PDE_PAGE_SIZE (1u << 7) /* PS: this entry maps a 4 MiB page directly */
 #define PTE_SHARED    (1u << 9)
+#define PTE_GUARD     (1u << 10)
 #define USER_PDE_INDEX (USER_BASE >> 22)
 
 /* Must be page (4 KiB) aligned - this address is loaded straight into CR3. */
@@ -247,7 +248,7 @@ bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes)
 uintptr_t user_space_reserve(user_space_t *space, size_t bytes, unsigned flags)
 {
     if (!bytes || bytes > USER_MAP_END - USER_MAP_BASE ||
-        flags & ~(CIEL_MAP_PRIVATE_WRITE | CIEL_MAP_POPULATE))
+        flags & ~(CIEL_MAP_PRIVATE_WRITE | CIEL_MAP_POPULATE | CIEL_MAP_STACK_GUARD))
         return 0;
     bytes = ALIGN_UP(bytes, PAGE_SIZE);
     uintptr_t base = USER_MAP_BASE;
@@ -268,6 +269,10 @@ uintptr_t user_space_reserve(user_space_t *space, size_t bytes, unsigned flags)
                 goto rollback;
             memset(table, 0, PAGE_SIZE);
             space->directory[p >> 22] = (uintptr_t)table | PDE_USER | PDE_WRITABLE | PDE_PRESENT;
+        }
+        if (p == base && (flags & CIEL_MAP_STACK_GUARD)) {
+            table[(p >> 12) & 1023] = PTE_GUARD;
+            continue;
         }
         table[(p >> 12) & 1023] = PDE_USER | (flags & CIEL_MAP_PRIVATE_WRITE ? PDE_WRITABLE : 0);
         if ((flags & CIEL_MAP_POPULATE) && !user_space_touch(space, p, false))

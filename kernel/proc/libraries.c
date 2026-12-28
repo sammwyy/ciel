@@ -1,8 +1,14 @@
 #include "internal.h"
 
+static bool can_relink(void)
+{
+    return proc_current && proc_threads_count(proc_current) == 1 &&
+           proc_thread_tls(proc_current) == USER_TLS_TOP;
+}
+
 int process_library_open(const char *name, unsigned origin)
 {
-    if (!proc_current)
+    if (!can_relink())
         return -1;
     if (origin > 2)
         return -1;
@@ -14,14 +20,16 @@ int process_library_open(const char *name, unsigned origin)
 
 int process_library_close(int handle)
 {
-    if (!proc_current)
+    if (!can_relink())
         return -1;
     return dynlink_close(handle, &proc_current->space, proc_current->libraries);
 }
 
 int process_library_prepare_close(int handle)
 {
-    return proc_current ? dynlink_prepare_close(handle, proc_current->libraries) : -1;
+    if (!can_relink())
+        return -1;
+    return dynlink_prepare_close(handle, proc_current->libraries);
 }
 
 uintptr_t process_library_symbol(int handle, const char *name)

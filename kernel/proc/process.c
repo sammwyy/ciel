@@ -81,8 +81,7 @@ bool process_task_info(unsigned pid, ciel_task_info_t *info)
     strlcpy(info->username, p->user ? p->user->username : "system", sizeof(info->username));
     if (p->instance_key)
         desktop_user_window_tool(pid, info);
-    /* Each live process owns one ring-3 context. Kernel workers are separate. */
-    info->threads = 1;
+    info->threads = proc_threads_count(p);
     return true;
 }
 
@@ -133,6 +132,7 @@ void proc_release(process_t *p)
     p->activation = NULL;
     kfree(p->instance_key);
     p->instance_key = NULL;
+    proc_threads_free(p);
     kfree(p->fpu);
     p->fpu = NULL;
     if (p->libraries) {
@@ -172,6 +172,8 @@ void proc_complete(process_t *p)
     }
     desktop_user_window_child_exit(p->parent_pid, p->pid, p->status);
     process_t *parent = proc_live(p->parent_pid);
+    if (parent && parent->threads)
+        proc_thread_wake(parent, THREAD_CHILD, p->pid);
     if (parent && parent->wait_set)
         parent->wait_set->changed = true;
     if (parent && parent->control && parent->state == PROCESS_BLOCKED &&

@@ -1,5 +1,6 @@
 #include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -85,6 +86,26 @@ int dup(int fd)
 int pipe(int pair[2])
 {
     return __result(invoke(CIEL_SYS_PAIR, (uintptr_t)pair, CIEL_PAIR_PIPE, 0));
+}
+
+int poll(struct pollfd *fds, nfds_t count, int timeout)
+{
+    if (count > CIEL_WAIT_MAX)
+        return __result(CIEL_ERR_INVALID);
+    ciel_wait_item_t items[CIEL_WAIT_MAX];
+    for (unsigned i = 0; i < count; i++)
+        items[i] = (ciel_wait_item_t){CIEL_WAIT_POLL, fds[i].fd,
+                                       fds[i].events & (POLLIN | POLLOUT), 0};
+    if (!count && timeout < 0) {
+        items[0] = (ciel_wait_item_t){CIEL_WAIT_POLL, -1, 0, 0};
+        return __result(invoke(CIEL_SYS_WAIT_MANY, (uintptr_t)items, 1, -1));
+    }
+    int rc = __result(invoke(CIEL_SYS_WAIT_MANY, (uintptr_t)items, count,
+                             timeout < 0 ? -1 : timeout));
+    if (rc >= 0)
+        for (unsigned i = 0; i < count; i++)
+            fds[i].revents = items[i].ready;
+    return rc;
 }
 
 int chdir(const char *path)

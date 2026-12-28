@@ -14,14 +14,20 @@ flags=(-m32 -march=i586 -std=gnu11 -ffreestanding -fno-builtin -fno-pie -fno-pic
        -fno-stack-protector -fno-asynchronous-unwind-tables -mno-sse -mno-sse2)
 script=$lib/static-x86.ld
 static=0
+compile_only=0
+args=()
 for arg; do
     case "$arg" in
-        -E|-S|-c) exec gcc "${flags[@]}" "${includes[@]}" "$@" ;;
+        -pthread|-lpthread) flags+=(-D_REENTRANT); continue ;;
+        -E|-S|-c) compile_only=1 ;;
         -static) static=1 ;;
         -lui|-lgfx|-ltext|-lciel|-lc|-ldl) ;;
         -l*|*.so|*.so.*) script=$lib/x86.ld ;;
     esac
+    args+=("$arg")
 done
+set -- "${args[@]}"
+if [[ $compile_only == 1 ]]; then exec gcc "${flags[@]}" "${includes[@]}" "$@"; fi
 if [[ $static == 1 ]]; then script=$lib/static-x86.ld; fi
 exec gcc "${flags[@]}" "${includes[@]}" -nostdlib -no-pie \
     -Wl,-T,"$script",--build-id=none,--no-dynamic-linker,--hash-style=sysv,-z,now,--exclude-libs,ALL \

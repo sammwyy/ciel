@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -45,6 +46,7 @@ typedef struct link {
 } link_t;
 
 static link_t *available;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void insert(block_t *b)
 {
@@ -91,7 +93,7 @@ static void split(block_t *b, size_t want)
     insert(tail);
 }
 
-static void *allocate(size_t alignment, size_t size)
+static void *allocate_locked(size_t alignment, size_t size)
 {
     if (!size)
         size = 1;
@@ -133,6 +135,14 @@ static void *allocate(size_t alignment, size_t size)
     return b + 1;
 }
 
+static void *allocate(size_t alignment, size_t size)
+{
+    pthread_mutex_lock(&lock);
+    void *p = allocate_locked(alignment, size);
+    pthread_mutex_unlock(&lock);
+    return p;
+}
+
 void *malloc(size_t size)
 {
     return allocate(16, size);
@@ -152,6 +162,7 @@ void free(void *ptr)
 {
     if (!ptr)
         return;
+    pthread_mutex_lock(&lock);
     block_t *b = (block_t *)ptr - 1;
     if (b->next && !b->next->used)
         join(b);
@@ -165,6 +176,7 @@ void free(void *ptr)
         munmap(b, b->size + sizeof(*b));
     else
         insert(b);
+    pthread_mutex_unlock(&lock);
 }
 
 void *realloc(void *ptr, size_t size)
@@ -176,14 +188,17 @@ void *realloc(void *ptr, size_t size)
         return NULL;
     }
     block_t *b = (block_t *)ptr - 1;
+    pthread_mutex_lock(&lock);
     if (size > b->size && b->next && !b->next->used &&
         size <= b->size + sizeof(*b) + b->next->size)
         join(b);
     if (size <= b->size) {
         split(b, (size + 15) & ~15u);
         b->used = size;
+        pthread_mutex_unlock(&lock);
         return ptr;
     }
+    pthread_mutex_unlock(&lock);
     void *p = malloc(size);
     if (p) {
         memcpy(p, ptr, b->used);

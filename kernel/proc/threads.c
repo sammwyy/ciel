@@ -1,0 +1,266 @@
+#include "internal.h"
+#include <ciel/mm/heap.h>
+
+/* Only the BSP enters user mode. Registers and the lazy FPU image belong
+ * to the process while dispatched, and to the saved context between turns.
+ * Single-threaded programs never allocate a group. */
+typedef struct {
+    regs_t frame;
+    void *fpu;
+    wait_set_t *set;
+    uintptr_t tls, key;
+    uint64_t deadline;
+    enum thread_wait wait;
+} context_t;
+
+typedef struct thread_group {
+    unsigned current;
+    bool saved;
+    context_t slots[8];
+} group_t;
+
+static group_t *group(process_t *p)
+{
+    if (!p->threads) {
+        p->threads = kcalloc(1, sizeof(group_t));
+        if (p->threads)
+            p->threads->slots[0].tls = USER_TLS_TOP;
+    }
+    return p->threads;
+}
+
+unsigned proc_threads_count(const process_t *p)
+{
+    if (!p->threads)
+        return 1;
+    unsigned n = 0;
+    for (unsigned i = 0; i < ARRAY_SIZE(p->threads->slots); i++) {
+        const context_t *c = &p->threads->slots[i];
+        n += c->tls && c->wait != THREAD_DONE;
+    }
+    return n;
+}
+
+void proc_threads_free(process_t *p)
+{
+    group_t *g = p->threads;
+    if (!g)
+        return;
+    for (unsigned i = 0; i < ARRAY_SIZE(g->slots); i++) {
+        kfree(g->slots[i].fpu);
+        kfree(g->slots[i].set);
+    }
+    kfree(g);
+    p->threads = NULL;
+}
+
+uintptr_t proc_thread_tls(const process_t *p)
+{
+    return p->threads ? p->threads->slots[p->threads->current].tls : USER_TLS_TOP;
+}
+
+void proc_threads_save(process_t *p)
+{
+    group_t *g = p->threads;
+    if (!g || p->state != PROCESS_READY || p->code.pending)
+        return;
+    context_t *c = &g->slots[g->current];
+    c->frame = p->frame;
+    c->fpu = p->fpu;
+    p->fpu = NULL;
+    g->saved = true;
+}
+
+uint64_t proc_threads_deadline(const process_t *p)
+{
+    const group_t *g = p->threads;
+    uint64_t next = ~(uint64_t)0;
+    if (g && g->saved)
+        for (unsigned i = 0; i < ARRAY_SIZE(g->slots); i++) {
+            const context_t *c = &g->slots[i];
+            if (c->wait == THREAD_TIMER)
+                next = MIN(next, c->deadline);
+            if (c->set)
+                next = MIN(next, c->set->changed ? 0 : c->set->deadline);
+        }
+    return next;
+}
+
+bool proc_threads_pick(process_t *p)
+{
+    group_t *g = p->threads;
+    if (!g || !g->saved)
+        return p->state == PROCESS_READY;
+    uint64_t now = timer_ticks();
+    for (unsigned i = 0; i < ARRAY_SIZE(g->slots); i++) {
+        g->current = (g->current + 1) % ARRAY_SIZE(g->slots);
+        context_t *c = &g->slots[g->current];
+        if (c->wait == THREAD_TIMER && now >= c->deadline)
+            c->wait = THREAD_RUN;
+        if (c->set && proc_wait_result(p, c->set, &c->frame)) {
+            p->wait_set = c->set;
+            c->set = NULL;
+            c->wait = THREAD_RUN;
+        }
+        if (!c->tls || c->wait != THREAD_RUN)
+            continue;
+        p->frame = c->frame;
+        p->fpu = c->fpu;
+        c->fpu = NULL;
+        g->saved = false;
+        p->state = PROCESS_READY;
+        return true;
+    }
+    p->state = PROCESS_BLOCKED;
+    return false;
+}
+
+static unsigned wake(process_t *p, enum thread_wait kind, uintptr_t key, bool one)
+{
+    group_t *g = p->threads;
+    unsigned n = 0;
+    if (!g)
+        return 0;
+    for (unsigned i = 0; i < ARRAY_SIZE(g->slots); i++) {
+        context_t *c = &g->slots[i];
+        if (c->set && (kind == THREAD_GUI || kind == THREAD_CHANNEL || kind == THREAD_CHILD))
+            c->set->changed = true;
+        if (c->wait == kind && c->key == key) {
+            c->wait = THREAD_RUN;
+            n++;
+            if (one)
+                break;
+        }
+    }
+    if (n && g->saved && p->state == PROCESS_BLOCKED)
+        p->state = PROCESS_READY;
+    return n;
+}
+
+void proc_thread_wake(process_t *p, enum thread_wait kind, uintptr_t key)
+{
+    wake(p, kind, key, false);
+}
+
+static NORETURN void park(regs_t *frame, enum thread_wait kind, uintptr_t key, bool retry)
+{
+    process_t *p = proc_current;
+    group_t *g = p->threads;
+    context_t *c = &g->slots[g->current];
+    c->wait = kind;
+    c->key = key;
+    p->frame = *frame;
+    if (retry)
+        p->frame.eip -= 2; /* Revalidate every pointer on int $0x80 re-entry. */
+    else
+        p->frame.eax = 0;
+    p->state = PROCESS_READY;
+    arch_leave_user(0);
+}
+
+NORETURN void proc_thread_retry(regs_t *frame, enum thread_wait kind, uintptr_t key)
+{
+    park(frame, kind, key, true);
+}
+
+NORETURN void proc_thread_sleep(regs_t *frame, unsigned ms)
+{
+    group_t *g = proc_current->threads;
+    g->slots[g->current].deadline = timer_ticks() + ms;
+    park(frame, THREAD_TIMER, 0, false);
+}
+
+NORETURN void proc_thread_wait_set(regs_t *frame, wait_set_t *set)
+{
+    group_t *g = proc_current->threads;
+    g->slots[g->current].set = set;
+    park(frame, THREAD_SET, 0, false);
+}
+
+static int create(process_t *p, regs_t *frame)
+{
+    uintptr_t entry = frame->ebx, sp = frame->ecx, tls = frame->edx;
+    if (entry < USER_BASE || entry >= USER_MAP_END || tls < USER_MAP_BASE ||
+        !process_user_buffer(tls, CIEL_TLS_TCB_BYTES, true) ||
+        !process_user_buffer(sp, 8, true))
+        return CIEL_ERR_INVALID;
+    /* PT_TLS templates need a fresh copy per worker, never an alias of
+     * the main thread's initialized data. Reject until supported. */
+    for (unsigned i = 0; i < DYNLINK_LIBRARY_LIMIT; i++)
+        if (p->libraries->tls_id[i])
+            return CIEL_ERR_UNSUPPORTED;
+    group_t *g = group(p);
+    if (!g)
+        return CIEL_ERR_NO_MEMORY;
+    context_t *slot = NULL;
+    for (unsigned i = 1; i < ARRAY_SIZE(g->slots); i++) {
+        if (g->slots[i].tls == tls)
+            return CIEL_ERR_BUSY;
+        if (!slot && !g->slots[i].tls)
+            slot = &g->slots[i];
+    }
+    if (!slot)
+        return CIEL_AGAIN;
+    *slot = (context_t){.tls = tls, .frame = *frame};
+    slot->frame.eip = entry;
+    slot->frame.useresp = sp;
+    slot->frame.eflags = 0x202;
+    return 0;
+}
+
+static int join(process_t *p, regs_t *frame)
+{
+    group_t *g = p->threads;
+    uintptr_t tls = frame->ebx;
+    if (!g || !tls || tls == proc_thread_tls(p))
+        return CIEL_ERR_INVALID;
+    for (unsigned i = 1; i < ARRAY_SIZE(g->slots); i++) {
+        context_t *c = &g->slots[i];
+        if (c->tls != tls)
+            continue;
+        if (c->wait != THREAD_DONE)
+            proc_thread_retry(frame, THREAD_JOIN, tls);
+        if (frame->ecx) {
+            if (!process_user_buffer(frame->ecx, sizeof(uintptr_t), true))
+                return CIEL_ERR_INVALID;
+            *(uintptr_t *)frame->ecx = c->key;
+        }
+        kfree(c->fpu);
+        *c = (context_t){0};
+        return 0;
+    }
+    return CIEL_ERR_NOT_FOUND;
+}
+
+int process_thread_call(regs_t *frame)
+{
+    process_t *p = proc_current;
+    switch (frame->eax) {
+    case CIEL_SYS_THREAD_CREATE:
+        return create(p, frame);
+    case CIEL_SYS_THREAD_JOIN:
+        return join(p, frame);
+    case CIEL_SYS_THREAD_EXIT:
+        if (proc_threads_count(p) == 1)
+            arch_leave_user(0);
+        proc_thread_wake(p, THREAD_JOIN, proc_thread_tls(p));
+        park(frame, THREAD_DONE, frame->ebx, false);
+    case CIEL_SYS_WAIT_WORD:
+        if (!group(p))
+            return CIEL_ERR_NO_MEMORY;
+        if ((frame->ebx & 3) || !process_user_buffer(frame->ebx, 4, false))
+            return CIEL_ERR_INVALID;
+        if (*(unsigned *)frame->ebx != frame->ecx)
+            return CIEL_AGAIN;
+        park(frame, THREAD_WORD, frame->ebx, false);
+    case CIEL_SYS_WAKE_WORD:
+        return wake(p, THREAD_WORD, frame->ebx, frame->ecx == 1);
+    case CIEL_SYS_YIELD:
+        p->frame = *frame;
+        p->frame.eax = 0;
+        p->state = PROCESS_READY;
+        arch_leave_user(0);
+    default:
+        return CIEL_ERR_INVALID;
+    }
+}

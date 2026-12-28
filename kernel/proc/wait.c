@@ -89,6 +89,8 @@ void proc_network_wake(void)
 NORETURN void process_block_gui(regs_t *frame, uintptr_t event_address)
 {
     KASSERT(proc_current != NULL && (frame->cs & 3) == 3);
+    if (proc_current->threads)
+        proc_thread_retry(frame, THREAD_GUI, 0);
     memcpy(&proc_current->frame, frame, sizeof(*frame));
     proc_current->blocked_gui_address = event_address;
     proc_current->state = PROCESS_BLOCKED;
@@ -98,6 +100,8 @@ NORETURN void process_block_gui(regs_t *frame, uintptr_t event_address)
 void process_gui_wake(uint32_t pid)
 {
     process_t *p = proc_live(pid);
+    if (p && p->threads)
+        proc_thread_wake(p, THREAD_GUI, 0);
     if (!p || p->state != PROCESS_BLOCKED)
         return;
     if (p->wait_set)
@@ -126,6 +130,8 @@ int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)
             return CIEL_STOPPED;
         if (!frame)
             return 0;
+        if (proc_current->threads)
+            proc_thread_retry(frame, THREAD_CHILD, pid);
         proc_current->waiting_pid = pid;
         proc_current->waiting_status_address = status_address;
         memcpy(&proc_current->frame, frame, sizeof(*frame));

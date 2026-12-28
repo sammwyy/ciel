@@ -29,6 +29,24 @@ static int item_ready(process_t *p, const ciel_wait_item_t *item, uint64_t elaps
     switch (item->kind) {
     case CIEL_WAIT_FD:
         return fd_ready(p, handle, item->events);
+    case CIEL_WAIT_POLL: {
+        if (handle < 0)
+            return 0;
+        if (handle >= CIEL_FDS || !p->files[handle])
+            return CIEL_INVALID_FD;
+        file_t *f = p->files[handle];
+        int ready = f->channel ? channel_ready(f, 0, p->group) : 0;
+        for (unsigned bit = CIEL_READABLE; bit <= CIEL_WRITABLE; bit <<= 1) {
+            if (!(item->events & bit))
+                continue;
+            int event = fd_ready(p, handle, bit);
+            if (event >= 0)
+                ready |= event;
+            else if (event != CIEL_ERR_ACCESS)
+                ready |= CIEL_POLL_ERROR;
+        }
+        return ready;
+    }
     case CIEL_WAIT_PROCESS:
         if (handle <= 0 || item->events != CIEL_EXITED)
             return CIEL_ERR_INVALID;
@@ -75,6 +93,8 @@ int process_wait_many(regs_t *frame, ciel_wait_item_t *items, unsigned count, in
     int result = scan(p, items, count, 0);
     if (result || !timeout)
         return result;
+    if (!count && p->threads)
+        proc_thread_sleep(frame, timeout);
 
     unsigned bytes = count * sizeof(*items);
     wait_set_t *set = kmalloc(sizeof(*set) + bytes);
@@ -87,6 +107,8 @@ int process_wait_many(regs_t *frame, ciel_wait_item_t *items, unsigned count, in
         if (items[i].kind == CIEL_WAIT_TIMER)
             set->deadline = MIN(set->deadline, start + items[i].handle);
     memcpy(set->items, items, bytes);
+    if (p->threads)
+        proc_thread_wait_set(frame, set);
     p->wait_set = set;
     p->frame = *frame;
     p->state = PROCESS_BLOCKED;
@@ -95,16 +117,21 @@ int process_wait_many(regs_t *frame, ciel_wait_item_t *items, unsigned count, in
 
 /* The BSP checks readiness just before dispatch, not at notification time:
  * another reader may already have drained a shared pipe. */
-void proc_check_wait_set(process_t *p)
+bool proc_wait_result(process_t *p, wait_set_t *set, regs_t *frame)
 {
-    wait_set_t *set = p->wait_set;
     uint64_t now = timer_ticks();
     if (!set->changed && now < set->deadline)
-        return;
+        return false;
     set->changed = false;
-    int result = scan(p, set->items, p->frame.ecx, now - set->start);
-    if (result || now >= set->deadline) {
-        p->frame.eax = result;
+    int result = scan(p, set->items, frame->ecx, now - set->start);
+    if (!result && now < set->deadline)
+        return false;
+    frame->eax = result;
+    return true;
+}
+
+void proc_check_wait_set(process_t *p)
+{
+    if (proc_wait_result(p, p->wait_set, &p->frame))
         p->state = PROCESS_READY;
-    }
 }

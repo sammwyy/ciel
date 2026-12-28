@@ -22,7 +22,7 @@ def main():
             assert f"user exception {trap}" in log, log
 
         # The first process leaves XMM1 dirty; its successor must see zero.
-        for probe in ("fpu", "fpu", "badptr", "df", "fdtest", "actionsprobe", "pcm_demo"):
+        for probe in ("fpu", "fpu", "badptr", "df", "fdtest", "actionsprobe", "pcm_demo", "threads"):
             vm.run_program(probe)
 
         vm.line("run /system/bin/echo.elf")

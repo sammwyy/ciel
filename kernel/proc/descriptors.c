@@ -111,13 +111,17 @@ void proc_file_changed(file_t *file, channel_t *ch)
 {
     for (unsigned i = 0; i < PROCESS_MAX; i++) {
         process_t *p = proc_table + i;
+        if (p->threads)
+            proc_thread_wake(p, THREAD_CHANNEL, (uintptr_t)ch);
         if (p->state == PROCESS_BLOCKED && p->wait_set && !p->wait_set->changed) {
             for (unsigned j = 0; j < p->frame.ecx; j++) {
                 const ciel_wait_item_t *item = p->wait_set->items + j;
-                if (item->kind != CIEL_WAIT_FD)
+                if (item->kind != CIEL_WAIT_FD && item->kind != CIEL_WAIT_POLL)
+                    continue;
+                if (item->handle < 0 || item->handle >= CIEL_FDS)
                     continue;
                 file_t *watched = p->files[item->handle];
-                if (file ? watched == file : watched->channel == ch) {
+                if (watched && (file ? watched == file : watched->channel == ch)) {
                     p->wait_set->changed = true;
                     break;
                 }
@@ -160,6 +164,8 @@ int process_transfer(regs_t *frame)
     int count = channel_transfer(f, buf, n, write, proc_current->group);
     if (count != CIEL_AGAIN || channel_control(f, CIEL_TTY_MASTER, 0) == 1)
         return count;
+    if (proc_current->threads)
+        proc_thread_retry(frame, THREAD_CHANNEL, (uintptr_t)f->channel);
     /* No bytes transferred: retry int $0x80 in the owner's address space.
      * A competing reader may consume the data before this slot runs. */
     proc_current->frame = *frame;
@@ -344,6 +350,8 @@ int process_file_close(int fd)
     if (!file)
         return CIEL_ERR_BAD_DESCRIPTOR;
     proc_current->files[fd] = NULL;
+    if (proc_current->threads)
+        proc_thread_wake(proc_current, THREAD_CHANNEL, (uintptr_t)file->channel);
     file_close(file);
     return 0;
 }
