@@ -23,6 +23,8 @@ def run(iso, external):
         vm.start(extra=devices)
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("text console ready", 20), vm.serial()
+        if not external:
+            vm.run_program("sockets", args="pressure")
         for name in ("udp", "tcp"):
             if not external:
                 vm.run_program("sockets", args=name)

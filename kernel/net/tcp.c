@@ -23,6 +23,7 @@ typedef struct stream {
     endpoint_t *endpoint;
     unsigned attempts;
     bool passive, fin_sent;
+    uint16_t peer_window, flight, sent, closing_probes;
 } stream_t;
 
 static stream_t streams[8];
@@ -198,6 +199,8 @@ static void receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
             (s->passive ? sequence != s->ack : !(flags & TCP_FLAG_SYN)))
             return;
         s->connected = true;
+        s->peer_window = net_be16(tcp->window);
+        s->confirmed = s->seq;
         s->attempts = 0;
         s->deadline = 0;
         if (s->endpoint) {
@@ -210,8 +213,14 @@ static void receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
             return;
         }
     }
-    if ((flags & TCP_FLAG_ACK) && net_be32(tcp->ack) == s->seq)
+    if ((flags & TCP_FLAG_ACK) && net_be32(tcp->ack) == s->seq) {
         s->confirmed = s->seq;
+        if (s->endpoint && sequence == s->ack) {
+            s->peer_window = net_be16(tcp->window);
+            if (s->peer_window && !s->attempts)
+                s->deadline = 0;
+        }
+    }
     if (s->connected && (flags & TCP_FLAG_SYN) && !s->passive)
         s->pending = true;
     if (s->closed && (flags & TCP_FLAG_FIN))
@@ -295,24 +304,40 @@ void net_tcp_step(endpoint_t *ep)
             s->pending = true;
         }
         if (s->connected && (ep->tx || s->fin_sent) && s->attempts && s->confirmed == s->seq) {
-            packet_t *sent = ep->tx;
-            ep->tx = NULL;
-            ep->fin_acked = s->fin_sent;
+            s->sent += s->flight;
+            s->flight = 0;
             s->attempts = 0;
             s->deadline = 0;
-            kfree(sent);
-            net_socket_notify(ep);
+            if (s->fin_sent || s->sent == ep->tx->size) {
+                packet_t *sent = ep->tx;
+                ep->tx = NULL;
+                s->sent = 0;
+                ep->fin_acked = s->fin_sent;
+                kfree(sent);
+                net_socket_notify(ep);
+            }
         }
         /* FIN occupies one sequence number, after the last data ACK. Keep
          * the receive side live for peers which reply only after EOF. */
         bool fin = ep->stop_write && !ep->tx && !ep->fin_acked;
         if ((!s->connected || ep->tx || fin) && now >= s->deadline) {
-            if (s->attempts == 4) {
+            if (ep->tx && !s->attempts && !s->peer_window) {
+                /* A closed receive window isn't packet loss. Probe just
+                 * before SND.NXT to recover a lost window update. */
+                s->deadline = now + 1000;
+                s->pending = false;
+                if (ep->released && s->closing_probes++ >= 4)
+                    ep->error = CIEL_ERR_TIMEOUT;
+                else if (!net_send_tcp(s, s->seq - 1, TCP_FLAG_ACK, ep->tx->data + s->sent, 1))
+                    ep->error = CIEL_ERR_UNREACHABLE;
+            } else if (s->attempts == 4) {
                 ep->error = CIEL_ERR_TIMEOUT;
             } else {
                 unsigned flags = s->connected ? TCP_FLAG_ACK :
                     TCP_FLAG_SYN | (s->passive ? TCP_FLAG_ACK : 0);
-                unsigned n = ep->tx ? ep->tx->size : 0;
+                if (ep->tx && !s->attempts)
+                    s->flight = MIN(ep->tx->size - s->sent, s->peer_window);
+                unsigned n = s->flight;
                 if (fin) {
                     flags |= TCP_FLAG_FIN;
                     s->fin_sent = true;
@@ -321,7 +346,7 @@ void net_tcp_step(endpoint_t *ep)
                     s->seq += n + fin;
                 s->deadline = now + (400u << s->attempts++);
                 s->pending = false;
-                if (!net_send_tcp(s, s->seq - (n ? n : 1), flags, n ? ep->tx->data : NULL, n))
+                if (!net_send_tcp(s, s->seq - (n ? n : 1), flags, n ? ep->tx->data + s->sent : NULL, n))
                     ep->error = CIEL_ERR_UNREACHABLE;
             }
         } else if (s->connected && s->pending) {

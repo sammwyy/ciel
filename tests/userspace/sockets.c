@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 static const char bytes[] = "one\0two";
@@ -32,6 +34,59 @@ static int connect_async(int fd, const struct addrinfo *address, int expected)
         option(fd, SO_ERROR) != expected || option(fd, SO_ERROR))
         return -1;
     return 0;
+}
+
+static int pressure(void)
+{
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr = {htonl(INADDR_LOOPBACK)}};
+    struct sockaddr *sa = (struct sockaddr *)&addr;
+    socklen_t len = sizeof(addr);
+    int server = socket(AF_INET, SOCK_STREAM, 0), client = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    struct timeval tv = {0, 200000}, actual;
+    if (setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)) ||
+        setsockopt(server, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) ||
+        bind(server, sa, len) || getsockname(server, sa, &len) || listen(server, 1) ||
+        connect(client, sa, len))
+        return 40;
+    int peer = accept(server, NULL, NULL);
+    int replacement = socket(AF_INET, SOCK_STREAM, 0);
+    if (peer < 0 || setsockopt(replacement, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)) ||
+        bind(replacement, sa, len) != -1 || errno != EADDRINUSE || close(server) ||
+        bind(replacement, sa, len) || listen(replacement, 1))
+        return 41;
+    char block[1024];
+    struct timespec before, after;
+    len = sizeof(actual);
+    if (getsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &actual, &len) || actual.tv_usec != tv.tv_usec ||
+        clock_gettime(CLOCK_MONOTONIC, &before) || read(peer, block, 1) != -1 || errno != EAGAIN ||
+        clock_gettime(CLOCK_MONOTONIC, &after) ||
+        (after.tv_sec - before.tv_sec) * 1000000000LL + after.tv_nsec - before.tv_nsec < 190000000)
+        return 42;
+    if (setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)))
+        return 43;
+    unsigned sent = 0;
+    for (; sent < 32; sent++) {
+        memset(block, sent, sizeof(block));
+        int n = write(client, block, sizeof(block));
+        if (n < 0 && errno == EAGAIN)
+            break;
+        if (n != sizeof(block))
+            return 44;
+    }
+    if (!sent || sent == 32 || shutdown(client, SHUT_WR))
+        return 45;
+    for (unsigned i = 0; i < sent * sizeof(block);) {
+        int n = recv(peer, block, 317, 0);
+        if (n <= 0)
+            return 46;
+        for (int j = 0; j < n; j++, i++)
+            if (block[j] != (char)(i / sizeof(block)))
+                return 47;
+    }
+    if (read(peer, block, 1))
+        return 48;
+    return close(client) || close(peer) || close(replacement);
 }
 
 static int serve(int fd, int stream, int wait_eof)
@@ -69,6 +124,8 @@ static void *worker(void *arg)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "pressure"))
+        return pressure();
     struct addrinfo *info, hints = {.ai_family = AF_INET, .ai_flags = AI_NUMERICHOST};
     struct in_addr ip;
     char buf[32];
