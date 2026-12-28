@@ -69,6 +69,14 @@ $(STAGE)/apps/media_player.app/manifest: private BASE_MIME := audio/wav
 endif
 
 $(MAIN_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
+SKY_BANK := $(STAGE)/system/sounds/sky.sf2
+$(SKY_BANK): third_party/fluidr3/sky.sf2
+	@mkdir -p $(@D)
+	cp $< $@
+SKY_LICENSE := $(STAGE)/system/docs/fluidr3.txt
+$(SKY_LICENSE): third_party/fluidr3/COPYING
+	@mkdir -p $(@D)
+	cp $< $@
 $(USER_OBJ)/apps/control_panel/wireless.o: private USER_CFLAGS += -Ithird_party/bearssl/inc
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
                                          $(USER_OBJ)/apps/control_panel/wireless.o $(SHARED)/libcrypto.so.1 \
@@ -131,7 +139,7 @@ $(SHARED_LIBS): $(USER_RULES)
 	$(save_debug)
 
 .PHONY: programs
-programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk
+programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) $(SKY_BANK) $(SKY_LICENSE) sdk
 
 .PHONY: sdk
 .PHONY: unicode-sdk

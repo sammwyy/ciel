@@ -1662,6 +1662,33 @@ must match the installed basename. A request for `.so.1` never tries
 Package versions in manifests, SONAME majors, ELF symbol versions
 (`ciel_dlvsym`) and provider ABI numbers are independent.
 
+### MIDI and game sounds
+
+`midi_bank_open(&bank, sf2, bytes)` reads the system's Sky SoundFont
+at `/system/sounds/sky.sf2`. This is a small SF2 profile, not a general GM
+sound set: one bank-zero zone per instrument, mono samples at 11025 Hz with
+continuous sustain loops and gain envelopes in whole-octave timecents.
+The checked-in bank derives from Frank Wen's FluidR3 GM (MIT); see
+`tools/sky_bank.py` and `third_party/fluidr3/COPYING`. The image includes
+the notice in `/system/docs/fluidr3.txt`. Programs
+0, 4, 8, 12, 21, 32, 45, 48 and 73 select piano, electric keys, celesta,
+marimba, accordion, bass, pizzicato, strings and flute. Program 80 adds
+a synthesized pulse lead, 81 a glassy FM lead, and 116 and 118 short
+synthesized bass and wire drums. Other programs use
+the first patch. There is no dedicated drum channel.
+
+`midi_open(&player, &bank, smf, bytes, true)` sequences looping Standard
+MIDI files (formats 0 and 1, up to eight PPQN tracks and twelve voices).
+Both opens borrow their input buffers. Keep them and the bank alive.
+Tempo events, running status, note on/off, program, volume, pan and all
+notes off are supported; other controllers and pitch bends are ignored.
+`midi_render(&player, buffer, frames, music, effects)` writes interleaved
+signed 16-bit stereo at `MIDI_RATE` (22050 Hz), with two 0-100 gains.
+`midi_effect(&player, program, key, velocity, milliseconds)` adds a timed
+voice to the same stream. Check `player.error` for malformed events during
+streaming. No heap, floating point or kernel audio API is required by the
+library. See the arcade player for bounded PCM writes and pause handling.
+
 ### Audio: automatic or explicit
 
 Use `-laudio` and `<ciel/media.h>` for a player that discovers formats at

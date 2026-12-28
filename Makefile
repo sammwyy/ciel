@@ -246,6 +246,7 @@ $(SAMPLES):
 
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS) $(REGISTRY)
+LIVE_FILES += $(SKY_BANK) $(SKY_LICENSE)
 $(STAGE)/apps/surftable.app/assets/%: apps/surftable/%
 	@mkdir -p $(@D)
 	cp $< $@
@@ -338,9 +339,15 @@ $(WIFI_TEST): tests/host/wifi/driver.c kernel/core/digest.c $(filter-out %/pci.c
 	    -Ikernel/drivers/net/rtl8821ce -ffunction-sections -fdata-sections -Wl,--gc-sections \
 	    $(filter-out %/pci.c %/radio.c,$(filter %.c,$^)) -o $@
 
-test: $(HOST_BIN) $(WIFI_TEST)
+MIDI_TEST := $(BUILD)/tests/midi
+$(MIDI_TEST): tests/host/arcade/music.c libraries/libmidi/midi.c libraries/libmidi/bank.c libraries/libmidi/include/midi.h
+	@mkdir -p $(@D)
+	$(CC) -std=c11 -Wall -Wextra -Werror -O1 $(HOST_SAN) -Ilibraries/libmidi/include $(filter %.c,$^) -o $@
+
+test: $(HOST_BIN) $(WIFI_TEST) $(MIDI_TEST) $(SKY_BANK)
 	@$(HOST_BIN)
 	@$(WIFI_TEST)
+	@$(MIDI_TEST) $(SKY_BANK)
 	@python3 tests/host/deflate_test.py
 	@python3 tests/host/archive_test.py
 	@python3 tests/host/image_codec_test.py

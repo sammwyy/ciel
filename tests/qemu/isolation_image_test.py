@@ -49,6 +49,10 @@ def main():
             if name == "system/firmware/rtw8821c_fw.bin":
                 assert (Path(tmp) / path).read_bytes() == Path("third_party/rtl8821ce/rtw8821c_fw.bin").read_bytes()
                 continue
+            if name == "system/sounds/sky.sf2":
+                bank = (Path(tmp) / path).read_bytes()
+                assert bank[:4] == b"RIFF" and bank[8:12] == b"sfbk"
+                continue
             if name.startswith("system/drivers/"):
                 assert name in ("system/drivers/network/e1000.ko", "system/drivers/network/rtl8821ce.ko")
                 elf_type = 1  # ET_REL
