@@ -102,6 +102,15 @@ int listen(int fd, int backlog)
     return request(CIEL_SOCKET_LISTEN, fd, &io);
 }
 
+int shutdown(int fd, int how)
+{
+    if (how != SHUT_RD && how != SHUT_WR && how != SHUT_RDWR)
+        return fail(EINVAL);
+    ciel_socket_io_t io = {.size = (how != SHUT_WR ? CIEL_SOCKET_STOP_READ : 0) |
+                                  (how != SHUT_RD ? CIEL_SOCKET_STOP_WRITE : 0)};
+    return request(CIEL_SOCKET_SHUTDOWN, fd, &io);
+}
+
 int accept(int fd, struct sockaddr *address, socklen_t *length)
 {
     return receive_address(fd, CIEL_SOCKET_ACCEPT, &(ciel_socket_io_t){0}, address, length);

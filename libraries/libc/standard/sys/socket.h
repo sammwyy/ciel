@@ -16,6 +16,9 @@ struct sockaddr_storage { sa_family_t ss_family; uint32_t __data[31]; };
 #define SO_ERROR 1
 #define SO_TYPE 2
 #define SO_ACCEPTCONN 3
+#define SHUT_RD 0
+#define SHUT_WR 1
+#define SHUT_RDWR 2
 #define MSG_DONTWAIT 1
 #define MSG_PEEK 2
 #define MSG_NOSIGNAL 4
@@ -25,6 +28,7 @@ int socket(int domain, int type, int protocol);
 int bind(int fd, const struct sockaddr *address, socklen_t length);
 int connect(int fd, const struct sockaddr *address, socklen_t length);
 int listen(int fd, int backlog);
+int shutdown(int fd, int how);
 int accept(int fd, struct sockaddr *address, socklen_t *length);
 int getsockname(int fd, struct sockaddr *address, socklen_t *length);
 int getpeername(int fd, struct sockaddr *address, socklen_t *length);

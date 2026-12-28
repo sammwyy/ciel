@@ -24,6 +24,7 @@ typedef struct endpoint {
     int error;
     bool datagram, released, connecting, connected, eof;
     bool async_connect, error_read;
+    bool stop_read, stop_write, fin_acked;
 } endpoint_t;
 
 void net_worker_wake(void);

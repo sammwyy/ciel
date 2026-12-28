@@ -34,7 +34,7 @@ static int connect_async(int fd, const struct addrinfo *address, int expected)
     return 0;
 }
 
-static int serve(int fd, int stream)
+static int serve(int fd, int stream, int wait_eof)
 {
     struct sockaddr_in peer;
     socklen_t len = sizeof(peer);
@@ -53,6 +53,8 @@ static int serve(int fd, int stream)
     if (read(fd, buf, sizeof(buf)) != sizeof(bytes) || memcmp(buf, bytes, sizeof(bytes)))
         return 23;
     if (stream) {
+        if (wait_eof && read(fd, buf + sizeof(bytes), 1) != 0)
+            return 26;
         if (write(fd, buf, sizeof(bytes)) != sizeof(bytes) || close(fd))
             return 24;
     } else if (sendto(fd, buf, sizeof(bytes), 0, addr, len) != sizeof(bytes))
@@ -62,7 +64,7 @@ static int serve(int fd, int stream)
 
 static void *worker(void *arg)
 {
-    return (void *)(uintptr_t)serve(*(int *)arg, 1);
+    return (void *)(uintptr_t)serve(*(int *)arg, 1, 1);
 }
 
 int main(int argc, char **argv)
@@ -86,7 +88,8 @@ int main(int argc, char **argv)
         if (s < 0 || connect(s, info->ai_addr, info->ai_addrlen))
             return 31;
         freeaddrinfo(info);
-        if (send(s, bytes, sizeof(bytes), 0) != sizeof(bytes) || !ready(s) ||
+        if (send(s, bytes, sizeof(bytes), 0) != sizeof(bytes) ||
+            (stream && shutdown(s, SHUT_WR)) || !ready(s) ||
             recv(s, buf, sizeof(buf), 0) != sizeof(bytes) || memcmp(bytes, buf, sizeof(bytes)))
             return 32;
         return close(s);
@@ -113,7 +116,7 @@ int main(int argc, char **argv)
         return 4;
     if (external) {
         puts("socket ready");
-        return serve(fd, stream);
+        return serve(fd, stream, 0);
     }
     int alias = dup(client);
     if (alias < 0 || fcntl(alias, F_SETFL, O_NONBLOCK) ||
@@ -134,11 +137,13 @@ int main(int argc, char **argv)
         send(alias, bytes, sizeof(bytes), 0) != sizeof(bytes))
         return 7;
     if (stream) {
+        if (shutdown(alias, SHUT_WR) || send(alias, bytes, 1, MSG_NOSIGNAL) != -1 || errno != EPIPE)
+            return 16;
         void *result;
         if (pthread_join(thread, &result) || result)
             return 8;
     } else {
-        int rc = serve(fd, 0);
+        int rc = serve(fd, 0, 0);
         if (rc)
             return rc;
     }

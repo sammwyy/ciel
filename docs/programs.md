@@ -342,7 +342,9 @@ native downloads. The listen backlog is at most four. UDP queues at most
 four datagrams per socket, each at most 1472 bytes. TCP uses one outstanding
 segment and bounded retries, not full congestion control or TIME_WAIT.
 UDP ports 68 and 49152 and TCP ports above 49152 are reserved for native
-services. No IPv6, multicast, `shutdown` or writable socket options yet.
+services. For TCP, `shutdown(SHUT_WR)` queues FIN after outstanding data
+and leaves the socket readable. `SHUT_RD` discards input and `SHUT_RDWR`
+closes both directions. No IPv6, multicast or writable socket options yet.
 
 For a raw HTTP response, call `ciel_network(CIEL_NET_GET, host, path, block)`
 or use `CIEL_NET_HEAD`. Supply a `CIEL_NET_BLOCK` byte buffer. The return

@@ -664,7 +664,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Reuse HTTP/1.1 connections for validated byte-range batches; add curl -r.
 - [ ] Add general connection pooling, resumable files, gzip/deflate and HTTP/2.
 - [x] Exercise loopback and Ethernet UDP and TCP clients and servers in QEMU.
-- [ ] Extend TCP flow control, shutdown and TIME_WAIT; add socket options,
+- [x] Support nonblocking connects, SO_ERROR and TCP half-close.
+- [ ] Extend TCP flow control and TIME_WAIT; add writable socket options,
       persistent network settings, multiple interfaces, routes and IPv6.
 
 ### Compositor and client protocol

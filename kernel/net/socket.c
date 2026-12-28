@@ -214,8 +214,8 @@ int net_socket_ready(file_t *file, unsigned events)
         return ep->error_read ? CIEL_HANGUP : CIEL_POLL_ERROR;
     if (ep->backlog)
         return pending(ep) ? events & CIEL_READABLE : 0;
-    unsigned ready = ep->eof ? CIEL_HANGUP : 0;
-    if (ep->first || ep->eof || net_tcp_readable(ep))
+    unsigned ready = ep->stop_write && (ep->eof || ep->stop_read) ? CIEL_HANGUP : 0;
+    if (ep->first || ep->eof || ep->stop_read || net_tcp_readable(ep))
         ready |= events & CIEL_READABLE;
     if ((ep->datagram || ep->connected) && !ep->tx)
         ready |= events & CIEL_WRITABLE;
@@ -240,6 +240,8 @@ static int transmit(endpoint_t *ep, ciel_socket_io_t *io)
     } else {
         if (!ep->connected)
             return CIEL_ERR_NOT_CONNECTED;
+        if (ep->stop_write)
+            return CIEL_BROKEN_PIPE;
         if (io->peer.port || io->peer.address)
             return CIEL_ERR_CONNECTED;
         if (!n)
@@ -262,7 +264,7 @@ static int receive(endpoint_t *ep, ciel_socket_io_t *io)
         if (!ep->connected)
             return CIEL_ERR_NOT_CONNECTED;
         io->peer = ep->peer;
-        return net_tcp_receive(ep, io->buffer, io->size, peek);
+        return ep->stop_read ? 0 : net_tcp_receive(ep, io->buffer, io->size, peek);
     }
     packet_t *p = ep->first;
     if (!p)
@@ -351,6 +353,18 @@ int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t *
     }
     case CIEL_SOCKET_SEND: return transmit(ep, io);
     case CIEL_SOCKET_RECEIVE: return receive(ep, io);
+    case CIEL_SOCKET_SHUTDOWN:
+        if (!io->size || io->size & ~(CIEL_SOCKET_STOP_READ | CIEL_SOCKET_STOP_WRITE))
+            return CIEL_ERR_INVALID;
+        if (ep->datagram)
+            return CIEL_ERR_UNSUPPORTED;
+        if (!ep->connected)
+            return CIEL_ERR_NOT_CONNECTED;
+        ep->stop_read |= !!(io->size & CIEL_SOCKET_STOP_READ);
+        ep->stop_write |= !!(io->size & CIEL_SOCKET_STOP_WRITE);
+        net_socket_notify(ep);
+        net_worker_wake();
+        return 0;
     default: return CIEL_ERR_INVALID;
     }
 }
@@ -397,7 +411,8 @@ bool net_sockets_service(void)
             irq_restore(saved);
         } else if (!ep->error) {
             ethernet |= ep->local.port && ep->local.address != LOOPBACK;
-            active |= ep->tx || (ep->stream && !ep->connected) || ep->released;
+            active |= ep->tx || (ep->stream && !ep->connected) || ep->released ||
+                      (ep->stop_write && !ep->fin_acked);
         }
     }
     if (ethernet && net_available()) {

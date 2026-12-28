@@ -51,7 +51,8 @@ def run(iso, external):
                     conn, _ = server.accept()
                     with conn:
                         conn.settimeout(6)
-                        assert conn.recv(32) == payload
+                        assert conn.recv(len(payload), socket.MSG_WAITALL) == payload
+                        assert conn.recv(1) == b""
                         conn.sendall(payload)
                 else:
                     data, peer = server.recvfrom(32)

@@ -22,7 +22,7 @@ typedef struct stream {
     uint8_t *data;
     endpoint_t *endpoint;
     unsigned attempts;
-    bool passive;
+    bool passive, fin_sent;
 } stream_t;
 
 static stream_t streams[8];
@@ -214,6 +214,8 @@ static void receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
         s->confirmed = s->seq;
     if (s->connected && (flags & TCP_FLAG_SYN) && !s->passive)
         s->pending = true;
+    if (s->closed && (flags & TCP_FLAG_FIN))
+        s->pending = true;
     if (s->closed || (!payload_length && !(flags & TCP_FLAG_FIN)))
         return;
     s->pending = true;
@@ -224,7 +226,8 @@ static void receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
     memcpy(s->data + tail, data + header, first);
     if (first < payload_length)
         memcpy(s->data, data + header + first, payload_length - first);
-    s->used += payload_length;
+    if (!s->endpoint || !s->endpoint->stop_read)
+        s->used += payload_length;
     s->ack += payload_length;
     if (flags & TCP_FLAG_FIN) {
         s->ack++;
@@ -287,23 +290,35 @@ void net_tcp_step(endpoint_t *ep)
     if (s->failed) {
         ep->error = s->connected ? CIEL_ERR_RESET : CIEL_ERR_REFUSED;
     } else {
-        if (s->connected && ep->tx && s->attempts && s->confirmed == s->seq) {
+        if (ep->stop_read && s->used) {
+            s->used = 0;
+            s->pending = true;
+        }
+        if (s->connected && (ep->tx || s->fin_sent) && s->attempts && s->confirmed == s->seq) {
             packet_t *sent = ep->tx;
             ep->tx = NULL;
+            ep->fin_acked = s->fin_sent;
             s->attempts = 0;
             s->deadline = 0;
             kfree(sent);
             net_socket_notify(ep);
         }
-        if ((!s->connected || ep->tx) && now >= s->deadline) {
+        /* FIN occupies one sequence number, after the last data ACK. Keep
+         * the receive side live for peers which reply only after EOF. */
+        bool fin = ep->stop_write && !ep->tx && !ep->fin_acked;
+        if ((!s->connected || ep->tx || fin) && now >= s->deadline) {
             if (s->attempts == 4) {
                 ep->error = CIEL_ERR_TIMEOUT;
             } else {
                 unsigned flags = s->connected ? TCP_FLAG_ACK :
                     TCP_FLAG_SYN | (s->passive ? TCP_FLAG_ACK : 0);
-                unsigned n = s->connected ? ep->tx->size : 0;
-                if (!s->attempts && n)
-                    s->seq += n;
+                unsigned n = ep->tx ? ep->tx->size : 0;
+                if (fin) {
+                    flags |= TCP_FLAG_FIN;
+                    s->fin_sent = true;
+                }
+                if (!s->attempts)
+                    s->seq += n + fin;
                 s->deadline = now + (400u << s->attempts++);
                 s->pending = false;
                 if (!net_send_tcp(s, s->seq - (n ? n : 1), flags, n ? ep->tx->data : NULL, n))
@@ -324,7 +339,7 @@ void net_tcp_release(endpoint_t *ep)
     stream_t *s = ep->stream;
     if (!s)
         return;
-    if (s->connected && !s->failed)
+    if (s->connected && !s->failed && !s->fin_sent)
         net_send_tcp(s, s->seq, TCP_FLAG_FIN | TCP_FLAG_ACK, NULL, 0);
     kfree(s->data);
     *s = (stream_t){0};
