@@ -89,7 +89,11 @@ $(USER_LIB)/libc.a: $(addprefix $(USER_OBJ)/libraries/libc/,$(LIBC_OBJECTS))
 
 # Recreate each archive so removed members cannot survive an incremental build.
 $(USER_LIB)/libdl.a: $(USER_OBJ)/libraries/libciel/dl.o
-$(USER_LIB)/libmath.a: $(USER_OBJ)/libraries/libc/math.o
+MATH_OBJECTS := $(patsubst %.c,%.o,$(wildcard third_party/musl/math/*.c)) libraries/libc/math.o
+$(USER_OBJ)/third_party/musl/%.o $(USER_OBJ)/pic/third_party/musl/%.o: private USER_CFLAGS += \
+    -nostdinc -isystem $(CC_HEADERS) -Ilibraries/libc/math_port -Ilibraries/libc/standard \
+    -include features.h -Os -fexcess-precision=standard -Wno-unused-but-set-variable -Wno-parentheses
+$(USER_LIB)/libmath.a: $(addprefix $(USER_OBJ)/,$(MATH_OBJECTS))
 $(UI_LIBS) $(STATIC_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
 $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(USER_LIB)/libtext.a: libraries/libraries.mk
 	@mkdir -p $(@D)
@@ -135,7 +139,7 @@ $(SHARED)/libimage.so.1: $(PIC)/libimage/thumbnail.o $(USER_OBJ)/pic/third_party
 $(SHARED)/libimage.so.1: $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(PIC)/libaudio/equalizer.o \
                         $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
-$(SHARED)/libmath.so.1: $(USER_OBJ)/pic/libraries/libc/math.o
+$(SHARED)/libmath.so.1: $(addprefix $(USER_OBJ)/pic/,$(MATH_OBJECTS))
 SDK_NAMES := $(patsubst $(SHARED)/%.so.1,$(USER_LIB)/%.so,$(filter-out $(SHARED)/libc.so.1 $(SHARED)/libciel.so.1,$(MEDIA_LIBS)))
 $(SDK_NAMES): $(USER_LIB)/%.so: $(SHARED)/%.so.1
 	@mkdir -p $(@D)

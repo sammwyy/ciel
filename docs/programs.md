@@ -986,7 +986,8 @@ sdk/i686-ciel-gcc tests/userspace/mathprobe.c -o probe.elf -ldl -lm
 readelf -d probe.elf
 ```
 
-`<math.h>` provides `sqrt` and `fabs` only. `-lm` and `-lmath` use the
+`<math.h>` provides double-precision trigonometry, exponents, logarithms,
+rounding, decomposition and roots. `-lm` and `-lmath` use the
 same implementation; SDK `INPUT` scripts point to `libmath.so.1` or the
 static archive. No symlink is required on the target. `<dlfcn.h>` with
 `-ldl` provides `dlopen` (`RTLD_NOW | RTLD_LOCAL`), `dlsym` and `dlclose`
