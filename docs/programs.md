@@ -967,6 +967,37 @@ Only test executables directly under `/tests` use `/tests/lib`.
 
 ### SDK wrapper
 
+Target **source compatibility**. Use C headers and standard names directly,
+not a Linux binary, a Linux syscall personality or renamed Ciel calls.
+`make sdk` stages a relocatable `build/sysroot/{usr/include,usr/lib}`.
+The driver suppresses host OS headers and Linux defines, sets `__ciel__`,
+and retains GCC's intrinsic headers and target libgcc. `-print-sysroot`
+prints the selected tree; `CIEL_SYSROOT` can point to a relocated copy.
+The kernel interface remains private to the implementation of standard
+functions. Existing Ciel extensions and their negative result codes remain
+available; standard interfaces use `errno` in the thread control block.
+
+The current subset is **not** a complete ISO C or POSIX implementation:
+
+- `stdio` has unbuffered streams, one-byte pushback, block and line I/O,
+  64-bit positioning and formatted output via nanoprintf (fixed-point
+  floats, not full scientific formatting; no `%n` or scanf family).
+- Descriptors support relative paths, exclusive creation, append, signed
+  64-bit `lseek`, pipes, duplication, directories and symbolic links.
+  `stat` exposes size and file type only. Creation modes do not set Unix
+  permission bits. `rename` does not overwrite; `fdopen` rejects append.
+- `posix_spawn` accepts a null environment (inherit), no attributes or file
+  actions. `waitpid` requires an explicit child PID and supports `WNOHANG`.
+  Exit status is encoded for `WEXITSTATUS`; no Unix signal delivery yet.
+  Monotonic timers have millisecond resolution, wall time whole seconds.
+
+For an external integration check, obtain the upstream archive from
+https://zlib.net/fossils/zlib-1.3.1.tar.gz, build the test ISO and run
+`python3 tests/qemu/zlib_port_test.py path/to/zlib-1.3.1.tar.gz`.
+The script verifies its digest, compiles unmodified upstream sources and
+`test/example.c`, then runs the gzip and compression tests on a temporary
+test image. No dependency download is needed for normal builds.
+
 Run `make sdk`, then use `sdk/i686-ciel-gcc`. This is a wrapper around
 host GCC with i386 multilib and binutils, not a hosted libc or a cross GCC.
 The wrapper keeps its historical name but defaults to `-march=i586` with

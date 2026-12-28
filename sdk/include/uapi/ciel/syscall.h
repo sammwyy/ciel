@@ -112,6 +112,8 @@
 #define CIEL_SYS_PUBLISH 100u
 #define CIEL_SYS_MAP 101u
 #define CIEL_SYS_UNMAP 102u
+#define CIEL_SYS_LSEEK 103u
+#define CIEL_SYS_CLOCK_MS 104u
 #define CIEL_MAP_PRIVATE_WRITE 1u
 #define CIEL_MAP_POPULATE 2u
 #define CIEL_ARENA_MAX 262144u
@@ -170,6 +172,7 @@
 #define CIEL_O_WRONLY 1u
 #define CIEL_O_RDWR   2u
 #define CIEL_O_CREAT  0x40u
+#define CIEL_O_EXCL   0x80u
 #define CIEL_O_TRUNC  0x200u
 #define CIEL_O_APPEND 0x400u
 /* Exclusive creation. Discard on last close unless the holder renamed it. */

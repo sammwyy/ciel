@@ -154,8 +154,10 @@ void sys_file_transfer(regs_t *frame)
 
 void sys_seek(regs_t *frame)
 {
-    uint64_t pos = process_file_seek((int)frame->ebx,
-                                     ((uint64_t)frame->edx << 32) | frame->ecx);
+    bool absolute = frame->eax == CIEL_SYS_SEEK;
+    int64_t result = process_file_seek((int)frame->ebx,
+        ((uint64_t)frame->edx << 32) | frame->ecx, absolute ? 0 : frame->esi);
+    uint64_t pos = absolute && result < 0 ? -1 : result;
     frame->eax = (uint32_t)pos;
     frame->edx = pos >> 32;
 }

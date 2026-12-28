@@ -131,4 +131,5 @@ derives from Liberation Mono. Media decoders use [stb_image](third_party/stb/),
 [BearSSL](third_party/bearssl/), [SHA-Intrinsics](third_party/sha-intrinsics/)
 and [Mbed TLS](third_party/mbedtls/). The exFAT driver and formatter use
 [FatFs R0.16](third_party/fatfs/) by ChaN. The math library includes
-double-precision routines from [musl](third_party/musl/).
+double-precision routines from [musl](third_party/musl/). Formatted output
+uses [nanoprintf 0.6.0](third_party/nanoprintf/nanoprintf.h).

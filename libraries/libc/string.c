@@ -82,7 +82,7 @@ void *memset(void *dst, int value, size_t n)
     return dst;
 }
 
-size_t ciel_strlcpy(char *dst, const char *src, size_t size)
+size_t strlcpy(char *dst, const char *src, size_t size)
 {
     size_t length = strlen(src);
     if (size) {
@@ -92,6 +92,8 @@ size_t ciel_strlcpy(char *dst, const char *src, size_t size)
     }
     return length;
 }
+
+extern __typeof__(strlcpy) ciel_strlcpy __attribute__((alias("strlcpy")));
 
 void ciel_u32(char out[11], uint32_t value)
 {

@@ -19,6 +19,10 @@ static void discard_stage(file_t *file)
 int process_file_open(const char *path, uint32_t flags)
 {
     bool staged = flags & CIEL_O_STAGED;
+    bool exclusive = flags & CIEL_O_EXCL;
+    if (exclusive && (!(flags & CIEL_O_CREAT) || staged))
+        return CIEL_ERR_INVALID;
+    flags &= ~CIEL_O_EXCL;
     flags &= ~CIEL_O_STAGED;
     if (staged && flags != CIEL_O_WRONLY && flags != CIEL_O_RDWR)
         return CIEL_ERR_INVALID;
@@ -27,20 +31,19 @@ int process_file_open(const char *path, uint32_t flags)
         (flags & ~(CIEL_O_WRONLY | CIEL_O_RDWR | CIEL_O_CREAT |
                    CIEL_O_TRUNC | CIEL_O_APPEND)) ||
         (flags & 3u) == 3u ||
-        (!writable && (flags & (CIEL_O_CREAT | CIEL_O_TRUNC |
-                                CIEL_O_APPEND))))
+        (!writable && (flags & (CIEL_O_TRUNC | CIEL_O_APPEND))))
         return -1;
     int available = proc_free_fd();
     if (available < 0)
         return CIEL_ERR_NO_DESCRIPTORS;
     fs_node_t *node;
-    fs_result_t result = fs_walk(fs_root(), path, !staged, &node);
-    if (staged && !result)
+    fs_result_t result = fs_walk(fs_root(), path, !staged && !exclusive, &node);
+    if ((staged || exclusive) && !result)
         return CIEL_ERR_EXISTS;
     if (result == FS_ERR_NOENT && ((flags & CIEL_O_CREAT) || staged))
         result = fs_create(fs_root(), path, &node);
     if (!result) {
-        result = file_open(node, flags, &proc_current->files[available]);
+        result = file_open(node, flags & ~CIEL_O_CREAT, &proc_current->files[available]);
         if (staged && result)
             fs_remove_node(node, false);
         else if (staged)
@@ -223,9 +226,18 @@ int process_readdir(int fd, ciel_dirent_t *entry, uint32_t *date)
     return 1;
 }
 
-int64_t process_file_seek(int fd, uint64_t offset)
+int64_t process_file_seek(int fd, int64_t offset, unsigned origin)
 {
-    return file_seek(proc_descriptor(fd), offset);
+    file_t *f = proc_descriptor(fd);
+    if (!f)
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    if (!f->node || f->node->read_stream || f->directory)
+        return CIEL_ERR_UNSUPPORTED;
+    uint64_t base = origin == 2 ? fs_size(f->node) : origin == 1 ? f->offset : 0;
+    int64_t pos;
+    if (origin > 2 || __builtin_add_overflow(base, offset, &pos) || pos < 0)
+        return CIEL_ERR_INVALID;
+    return file_seek(f, pos);
 }
 
 int process_file_mkdir(const char *path)

@@ -117,8 +117,20 @@ $(SHARED_LIBS): $(USER_RULES)
 programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk
 
 .PHONY: sdk
-sdk: $(CRT) $(STATIC_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \
+SDK_ROOT := $(BUILD)/sysroot
+SDK_HEADERS := sdk/include/uapi libraries/libc/standard \
+    $(addsuffix /include,$(addprefix libraries/,libc libciel libgfx libui libtext libimage libaudio \
+        libcrypto libtls libhttp media)) third_party/bearssl/inc
+SDK_INPUTS := $(CRT) $(STATIC_SCRIPT) $(USER_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \
      $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(CODEC_LINKS) \
      $(USER_LIB)/libmath.a $(USER_LIB)/libm.a $(USER_LIB)/libm.so $(SDK_NAMES)
+SDK_READY := $(SDK_ROOT)/.ready
+sdk: $(SDK_READY)
+$(SDK_PROBES): $(SDK_READY)
+$(SDK_READY): $(SDK_INPUTS) $(USER_RULES) $(shell find $(SDK_HEADERS) -name '*.h')
+	@mkdir -p $(@D)/usr/include $(@D)/usr/lib
+	@for dir in $(SDK_HEADERS); do cp -R "$$dir/." $(@D)/usr/include/ || exit 1; done
+	@cp $(SDK_INPUTS) $(@D)/usr/lib/
+	@touch $@
 
 -include $(shell find $(USER_OBJ) -name '*.d' 2>/dev/null)

@@ -8,7 +8,7 @@ bool elf_dynamic_symbol_count(const user_space_t *space, uintptr_t base,
             !mapped(space, base + info->hash, 8, false))
             return false;
         *count = ((const uint32_t *)(base + info->hash))[1];
-        return *count > 0 && *count <= 128;
+        return *count > 0 && *count <= ELF_DYNSYM_LIMIT;
     }
     if (!info->gnu_hash ||
         !elf_dynamic_range(base, info->gnu_hash, 16) ||
@@ -16,8 +16,8 @@ bool elf_dynamic_symbol_count(const user_space_t *space, uintptr_t base,
         return false;
     const uint32_t *header = (const uint32_t *)(base + info->gnu_hash);
     uint32_t buckets = header[0], first = header[1], bloom = header[2];
-    if (!buckets || buckets > 128 || !bloom || bloom > 32 ||
-        !first || first > 128)
+    if (!buckets || buckets > ELF_DYNSYM_LIMIT || !bloom || bloom > ELF_DYNSYM_LIMIT / 4 ||
+        !first || first > ELF_DYNSYM_LIMIT)
         return false;
     size_t table_size = 16 + (size_t)(bloom + buckets) * sizeof(uint32_t);
     if (!elf_dynamic_range(base, info->gnu_hash, table_size) ||
@@ -29,10 +29,10 @@ bool elf_dynamic_symbol_count(const user_space_t *space, uintptr_t base,
     for (uint32_t i = 0; i < buckets; i++) {
         if (!bucket[i])
             continue;
-        if (bucket[i] < first || bucket[i] >= 128)
+        if (bucket[i] < first || bucket[i] >= ELF_DYNSYM_LIMIT)
             return false;
         bool terminated = false;
-        for (uint32_t n = bucket[i]; n < 128; n++) {
+        for (uint32_t n = bucket[i]; n < ELF_DYNSYM_LIMIT; n++) {
             size_t end = table_size + ((size_t)n - first + 1) * 4u;
             if (!elf_dynamic_range(base, info->gnu_hash, end) ||
                 !mapped(space, base + info->gnu_hash + end - 4, 4, false))
@@ -57,7 +57,7 @@ bool elf_dynamic_symbol_count(const user_space_t *space, uintptr_t base,
         uint32_t bytes = info->strtab - info->symtab;
         if (bytes % sizeof(symbol_t) == 0 &&
             bytes / sizeof(symbol_t) >= maximum &&
-            bytes / sizeof(symbol_t) <= 128)
+            bytes / sizeof(symbol_t) <= ELF_DYNSYM_LIMIT)
             maximum = bytes / sizeof(symbol_t);
     }
     *count = maximum;

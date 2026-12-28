@@ -1,0 +1,101 @@
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifdef __linux__
+#error The target cannot advertise the host ABI
+#endif
+
+static int files(void)
+{
+    char name[64], buf[64];
+    if (snprintf(name, sizeof(name), "stdio-%d.tmp", getpid()) <= 0)
+        return 1;
+    FILE *f = fopen(name, "w+bx");
+    if (!f || fprintf(f, "%08x %zu %.2f\n", 0xab, sizeof(buf), 1.25) != 17 ||
+        fflush(f) || ftell(f) != 17)
+        return 2;
+    if (open(name, O_WRONLY | O_CREAT | O_EXCL | O_TRUNC, 0600) != -1 || errno != EEXIST)
+        return 3;
+    rewind(f);
+    if (!fgets(buf, sizeof(buf), f) || strcmp(buf, "000000ab 64 1.25\n") ||
+        fgetc(f) != EOF || !feof(f) || ferror(f) || ungetc('!', f) != '!' ||
+        feof(f) || fgetc(f) != '!' || fseek(f, -2, SEEK_END) || fgetc(f) != '5')
+        return 4;
+    char *data = malloc(3500);
+    if (!data)
+        return 5;
+    memset(data, 123, 3500);
+    if (fseek(f, 0, SEEK_CUR) || fwrite(data, 7, 500, f) != 500 || fclose(f))
+        return 6;
+    f = fopen(name, "a+");
+    if (!f || fseek(f, 0, SEEK_SET) || fputs("!", f) || ftello(f) != 3517 ||
+        fseeko(f, -3501, SEEK_CUR))
+        return 7;
+    memset(data, 0, 3500);
+    if (fread(data, 7, 500, f) != 500 || data[0] != 123 || data[3499] != 123 ||
+        fgetc(f) != '!' || fclose(f))
+        return 8;
+    free(data);
+    struct stat st;
+    if (stat(name, &st) || st.st_size != 3517 || !S_ISREG(st.st_mode))
+        return 9;
+    DIR *dir = opendir(".");
+    int found = 0;
+    if (!dir)
+        return 10;
+    for (struct dirent *e; (e = readdir(dir));)
+        found |= !strcmp(name, e->d_name);
+    if (closedir(dir) || !found || remove(name) || stat(name, &st) != -1 || errno != ENOENT)
+        return 11;
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && !strcmp(argv[1], "child"))
+        return 23;
+    const char *home = getenv("HOME");
+    char cwd[PATH_MAX];
+    if (!home || chdir(home) || !getcwd(cwd, sizeof(cwd)) || strcmp(cwd, home))
+        return 12;
+    int status = files();
+    if (status)
+        return status;
+    int pipefd[2];
+    if (pipe(pipefd))
+        return 13;
+    int fd = dup(pipefd[1]);
+    char ch;
+    if (fd < 0 || close(pipefd[1]) || write(fd, "Y", 1) != 1 || close(fd) ||
+        read(pipefd[0], &ch, 1) != 1 || ch != 'Y' || read(pipefd[0], &ch, 1) != 0 ||
+        lseek(pipefd[0], 0, SEEK_CUR) != -1 || errno != ESPIPE ||
+        close(pipefd[0]) || read(pipefd[0], &ch, 1) != -1 || errno != EBADF)
+        return 14;
+    char *end, buf[5];
+    if (strtol(" -0x2az", &end, 0) != -42 || *end != 'z' ||
+        strtoul("4294967296", NULL, 10) != ULONG_MAX || errno != ERANGE ||
+        snprintf(buf, sizeof(buf), "%lld", 12345678901LL) != 11 || strcmp(buf, "1234"))
+        return 15;
+    struct timespec a, b;
+    if (clock_gettime(CLOCK_MONOTONIC, &a) || nanosleep(&(struct timespec){0, 2000000}, NULL) ||
+        clock_gettime(CLOCK_MONOTONIC, &b) ||
+        (b.tv_sec - a.tv_sec) * 1000000000LL + b.tv_nsec - a.tv_nsec < 2000000)
+        return 16;
+    pid_t child;
+    char *args[] = {"/tests/runtime.elf", "child", NULL};
+    if (posix_spawn(&child, args[0], NULL, NULL, args, NULL) ||
+        waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 23 ||
+        waitpid(child, NULL, WNOHANG) != -1 || errno != ECHILD)
+        return 17;
+    return puts("standard runtime OK") == EOF;
+}

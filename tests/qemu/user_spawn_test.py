@@ -19,6 +19,10 @@ def main():
         assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
 
         vm.run_program("spawn_badarg")
+        start = len(vm.serial())
+        vm.line("run /tests/runtime.elf")
+        assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
+        assert "ring 3 exit status 23\n" in vm.serial()[start:], vm.serial()[start:]
         vm.line("run /tests/multi.elf")
         assert vm.wait_for_serial("both children collected"), vm.serial()
 

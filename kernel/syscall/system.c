@@ -60,6 +60,12 @@ void sys_device_entropy(regs_t *frame)
     frame->eax = result;
 }
 
+void sys_clock_ms(regs_t *frame)
+{
+    uint64_t ticks = timer_ticks();
+    frame->eax = copy_to_user(frame->ebx, &ticks, sizeof(ticks)) ? 0 : CIEL_ERR_INVALID;
+}
+
 void sys_wall_time(regs_t *frame)
 {
     rtc_time_t now;

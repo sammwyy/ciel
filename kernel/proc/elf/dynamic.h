@@ -3,6 +3,9 @@
 
 #include "internal.h"
 
+/* Export tables are validated in place, never copied to the kernel stack. */
+#define ELF_DYNSYM_LIMIT 512u
+
 typedef struct {
     uint32_t strtab, strsz, symtab, syment, hash, gnu_hash, rel, relsz, relent, soname;
     uint32_t jmprel, pltrelsz;

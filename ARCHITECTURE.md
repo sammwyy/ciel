@@ -848,8 +848,9 @@ Dependency rule: arrows only point down. The kernel must build and boot with
 
 ### 2.5 Userspace base system
 
-- Expand `libraries/libc/` with stdio, allocation and a POSIX subset. Keep
-  system calls in `libraries/libciel/` and process startup in `sdk/crt/`.
+- Target source ports, not Linux binary emulation. Standard C and POSIX
+  functions belong in `libraries/libc/` and call the native kernel ABI.
+  Keep Ciel-specific APIs in `libraries/libciel/` and startup in `sdk/crt/`.
 - Add PID 1 in `system/init/` to choose between a getty and the desktop.
 - Keep the shell, local multicall utilities and network commands independent.
 

@@ -1,0 +1,26 @@
+#pragma once
+#include <sys/types.h>
+
+#define STDIN_FILENO 0
+#define STDOUT_FILENO 1
+#define STDERR_FILENO 2
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+
+int close(int fd);
+ssize_t read(int fd, void *buf, size_t bytes);
+ssize_t write(int fd, const void *buf, size_t bytes);
+off_t lseek(int fd, off_t offset, int origin);
+int fsync(int fd);
+int dup(int fd);
+int dup2(int fd, int target);
+int pipe(int pair[2]);
+pid_t getpid(void);
+int chdir(const char *path);
+char *getcwd(char *buf, size_t size);
+int unlink(const char *path);
+int symlink(const char *target, const char *path);
+ssize_t readlink(const char *path, char *buf, size_t size);
+unsigned sleep(unsigned seconds);
+_Noreturn void _exit(int status);

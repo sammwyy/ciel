@@ -30,10 +30,11 @@ $(SDK_PROBES): tests/userspace/mathprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libdl.a
 	@mkdir -p $(@D)
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -o $@ -ldl $(if $(findstring staticmath,$@),-static -lmath,-lm)
 
-$(TEST_STAGE)/heaptest.elf: tests/userspace/heaptest.c sdk/i686-ciel-gcc $(STATIC_SCRIPT) $(STATIC_LIBS) $(CRT)
+RUNTIME_PROBES := $(TEST_STAGE)/heaptest.elf $(TEST_STAGE)/runtime.elf
+$(RUNTIME_PROBES): $(TEST_STAGE)/%.elf: tests/userspace/%.c sdk/i686-ciel-gcc $(STATIC_SCRIPT) $(STATIC_LIBS) $(CRT)
 	@mkdir -p $(@D)
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -O2 -Wall -Werror -o $@
-SDK_PROBES += $(TEST_STAGE)/heaptest.elf
+SDK_PROBES += $(RUNTIME_PROBES)
 
 DIRECT_PROBES := $(addprefix $(TEST_STAGE)/direct_,$(addsuffix .elf,$(AUDIO_CODECS)))
 SDK_PROBES += $(DIRECT_PROBES) $(TEST_STAGE)/cryptoprobe.elf

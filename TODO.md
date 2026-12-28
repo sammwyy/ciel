@@ -122,22 +122,18 @@ in ring 0 and its migration requires runtime changes.
       weak-version fallbacks, eviction of globally cached read-only pages
       and more flexible address-space allocation. Reject unsupported ELF
       metadata instead of skipping it.
-- [ ] Define the target for glibc compatibility: a Ciel source port or
-      unmodified Linux/i386 binaries. The latter needs a Linux-compatible
-      syscall, process, signal, filesystem and threading ABI, not just ELF
-      metadata or matching libc function names.
+- [x] Target source ports with Ciel libc and libm, not glibc compatibility
+      or unmodified Linux/i386 executables.
 - [ ] Support the executable-side loader ABI needed by larger programs:
       `PT_INTERP`, position-independent executables, relocated executable
       data, remaining safe i386 relocation types, weak symbols, symbol
       scope/interposition and validated RELRO. Keep application loaders
       and constructors in ring 3.
-- [ ] Provide the userspace services a glibc port needs: bounded
-      `mmap`/`brk`, file descriptor and TTY/pipe semantics, clocks,
-      signals, per-thread TLS, `clone`/`futex` equivalents, and errno.
-      Test an actual glibc-built program before claiming compatibility.
+- [ ] Extend native services for source ports: file mappings, descriptor
+      and TTY semantics, signals and per-thread library state.
 - [x] Demand-page immutable ISO executable text, including dynamic SDK programs,
       and evict cold idle libraries first when exceeding the cache budget.
-- [ ] Measure a real glibc image against the 4–16 MiB boot targets.
+- [ ] Measure larger source ports against the 4–16 MiB boot targets.
       Page in active shared library code on demand; currently only idle
       images can be evicted from the 32-slot library cache.
 - [x] Bridge a Terminal's child stdin/stdout through bounded queues and
@@ -523,8 +519,7 @@ types) so a 64-bit port stays possible.
 - [x] Remove app callbacks from the active desktop registry: an executable
       pathname is the only menu launch target. Keep kernel-internal callbacks
       limited to trusted UI code until the compositor moves to userspace.
-- [ ] **(decision)** POSIX-like syscall surface (eases porting) or a native
-      one with a POSIX layer in libc.
+- [x] Native system calls, with standard source interfaces in libc.
 - [ ] Initial set: `open close read write lseek stat fstat readdir mkdir
       unlink rename`, `mmap munmap`, `spawn/exec exit wait getpid`,
       `pipe dup2`, `poll`, `clock_gettime nanosleep`, `ioctl`.
@@ -590,9 +585,10 @@ types) so a 64-bit port stays possible.
 
 - [x] Separate the C runtime, syscall wrappers, graphics, widgets and
       startup code. Applications build without kernel sources or private headers.
-- [ ] Extend `libraries/libc/` with `errno`, stdio, `malloc`, `stdlib`, time
-      and a POSIX subset. Decide whether to port newlib or musl.
-- [ ] Install an SDK sysroot (`build/sysroot/usr/include`, `usr/lib`).
+- [x] Native heap, anonymous mappings, errno, initial stdio, time, libm
+      and descriptor APIs. Run upstream zlib with the SDK on a Pentium.
+- [ ] Extend stdio with buffering, formatted input and remaining conversions.
+- [x] Install an SDK sysroot (`build/sysroot/usr/include`, `usr/lib`).
 - [ ] OS-specific toolchain target (`*-ciel`) so `configure` scripts work.
 - [x] Support the initial ELF32 dynamic linking subset and loader probes.
 
@@ -783,7 +779,5 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 | Decision | Blocks |
 |----------|--------|
 | BIOS only vs UEFI | Console backend, framebuffer discovery |
-| POSIX-like vs native syscalls | uapi design, libc, porting effort |
-| Own libc vs newlib/musl | Phase 2 SDK, licensing |
 | Persistent filesystem format | VFS write path |
 | Signals vs event-based notification | TTY job control, libc |
