@@ -1857,7 +1857,11 @@ For editing, `ciel_image_load(fd, &pixels, &width, &height)` in `-limage`
 rewinds a borrowed descriptor and returns zero and a newly allocated
 straight-alpha ARGB buffer at native resolution, never a scaled preview.
 Release it with `free`. The maximum width and height are each 4096, subject
-to provider, process and physical memory limits. Brush uses this API and
+to provider, process and physical memory limits. `ciel_image_load_limit`
+adds a final pixel-count limit and returns `CIEL_ERR_MESSAGE_SIZE` before
+allocating an oversized destination. Image Viewer uses it to leave room
+for repainting, then falls back to `ciel_image_fit` if needed. This limit
+does not include provider scratch storage. Brush uses `ciel_image_load` and
 publishes completed encodes with `ciel_publish_file`, checking the previous
 revision. Its clipboard entry is a file-copy path pointing to a PNG in
 `CIEL_APP_CACHE`; the next copy replaces that file.

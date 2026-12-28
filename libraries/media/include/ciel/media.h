@@ -49,6 +49,9 @@ int ciel_formats(unsigned family, unsigned caps, ciel_format_t *out, unsigned ca
 int ciel_image_decode(media_read_fn, void *, uint32_t *, unsigned, unsigned *, unsigned *);
 /* Decode at native resolution. On success the caller owns *pixels (free). */
 int ciel_image_load(int fd, uint32_t **pixels, unsigned *width, unsigned *height);
+/* Same contract, but reject larger output with CIEL_ERR_MESSAGE_SIZE before allocation. */
+int ciel_image_load_limit(int fd, uint32_t **pixels, unsigned *width, unsigned *height,
+                          unsigned max_pixels);
 /* Fit RGB(A) PNG rows or baseline JPEG tiles, or use the normal provider. */
 int ciel_image_thumbnail(media_read_fn, void *, uint32_t *, unsigned, unsigned *, unsigned *);
 /* Supply max_width * max_height pixels. Stream inputs need no seek. */

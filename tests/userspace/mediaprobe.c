@@ -216,6 +216,14 @@ static int previews(int publish)
 static int scaled_images(void)
 {
     unsigned w, h;
+    uint32_t *out = pixels;
+    const char *files[] = {"/tests/rows.png", "/tests/dot.webp"};
+    for (int i = 0; i < 2; i++) {
+        int fd = ciel_open(files[i]);
+        if (fd < 0 || ciel_image_load_limit(fd, &out, &w, &h, 63) != CIEL_ERR_MESSAGE_SIZE ||
+            out != pixels || ciel_close(fd))
+            return 94 + i;
+    }
     int fd = ciel_open("/tests/rows.png");
     if (fd < 0 || ciel_image_fit_stream(read_bytes, &fd, pixels, 128, 96, &w, &h) ||
         w != 128 || h != 64 || ciel_close(fd))

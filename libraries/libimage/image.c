@@ -81,16 +81,18 @@ int image_provider_decode(media_read_fn read, void *ctx, uint32_t **pixels, unsi
     if (codec->open && codec->decode && codec->close &&
         !codec->open(ciel_media_read, &input, &w, &h, &object)) {
         if (w && h && w <= 4096 && h <= 4096) {
-            if (!*pixels) {
+            if (!*pixels && w * h > capacity) {
+                result = CIEL_ERR_MESSAGE_SIZE;
+            } else if (!*pixels) {
                 capacity = w * h;
                 *pixels = malloc(capacity * sizeof(uint32_t));
+                if (!*pixels)
+                    result = CIEL_ERR_NO_MEMORY;
             }
-            if (!*pixels)
-                result = CIEL_ERR_NO_MEMORY;
-            else if (budget && (w > max_w || h > max_h || w * h > capacity))
+            if (*pixels && budget && (w > max_w || h > max_h || w * h > capacity))
                 result = fit_provider(codec, object, w, h, *pixels, capacity, width, height,
                                       max_w, max_h, budget);
-            else if (w <= capacity / h && !codec->decode(object, *pixels, capacity)) {
+            else if (*pixels && w <= capacity / h && !codec->decode(object, *pixels, capacity)) {
                 *width = w;
                 *height = h;
                 result = 0;
@@ -117,6 +119,12 @@ static unsigned big(const uint8_t *p)
 
 int ciel_image_load(int fd, uint32_t **pixels, unsigned *width, unsigned *height)
 {
+    return ciel_image_load_limit(fd, pixels, width, height, 4096 * 4096);
+}
+
+int ciel_image_load_limit(int fd, uint32_t **pixels, unsigned *width, unsigned *height,
+                          unsigned max_pixels)
+{
     if (!pixels || !width || !height)
         return CIEL_ERR_INVALID;
     uint8_t sig[24];
@@ -139,13 +147,15 @@ int ciel_image_load(int fd, uint32_t **pixels, unsigned *width, unsigned *height
     if (w && h) {
         if (w > 4096 || h > 4096)
             return CIEL_ERR_UNSUPPORTED;
+        if (w * h > max_pixels)
+            return CIEL_ERR_MESSAGE_SIZE;
         out = malloc(w * h * sizeof(*out));
         if (!out)
             return CIEL_ERR_NO_MEMORY;
         rc = ciel_image_fit(fd, out, w, h, width, height) ||
              w != *width || h != *height ? CIEL_ERR_CORRUPT : 0;
     } else
-        rc = image_provider_decode(read_image, &fd, &out, 0, width, height, 0, 0, 0);
+        rc = image_provider_decode(read_image, &fd, &out, max_pixels, width, height, 0, 0, 0);
     if (rc)
         free(out);
     else
