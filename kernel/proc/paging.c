@@ -33,6 +33,17 @@ uintptr_t process_map(unsigned length, unsigned flags)
     return user_space_reserve(&proc_current->space, length, flags);
 }
 
+int process_mapping_limit(unsigned kib)
+{
+    user_space_t *space = &proc_current->space;
+    if (kib) {
+        if (kib % 4 || kib / 4 > space->limit || kib / 4 < space->charged)
+            return CIEL_ERR_INVALID;
+        space->limit = kib / 4;
+    }
+    return space->limit * 4;
+}
+
 bool process_unmap(uintptr_t base, unsigned length)
 {
     if (!length || base < USER_MAP_BASE || base >= USER_MAP_END ||
@@ -58,7 +69,8 @@ bool process_user_buffer(uintptr_t address, size_t length, bool writable)
             return false;
         for (uintptr_t p = ALIGN_DOWN(address, PAGE_SIZE); p < address + length; p += PAGE_SIZE)
             if (!user_space_touch(&proc_current->space, p, writable) &&
-                !(user_space_waiting(&proc_current->space, p, writable) && proc_view_fill(proc_current, p)))
+                !(user_space_waiting(&proc_current->space, p, writable) &&
+                  proc_view_fill(proc_current, p, writable)))
                 return false;
         return true;
     }
@@ -123,7 +135,7 @@ bool proc_page_in(process_t *p)
     uintptr_t page = p->code.pending;
     if (page >= USER_MAP_BASE) {
         p->code.pending = 0;
-        return proc_view_fill(p, page);
+        return proc_view_fill(p, page, p->frame.err_code & 2);
     }
     if (!read_text(p, page))
         return false;

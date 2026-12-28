@@ -95,6 +95,8 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
         proc_release(p);
         return -1;
     }
+    if (parent)
+        p->space.limit = MIN(p->space.limit, parent->space.limit);
     if (!proc_inherit(p, parent, io, separate) || (strcmp(cwd, "/") && !(p->cwd = kstrdup(cwd)))) {
         proc_release(p);
         return -1;

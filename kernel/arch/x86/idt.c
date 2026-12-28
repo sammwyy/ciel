@@ -4,6 +4,7 @@
 #include <arch/io.h>
 #include <arch/lapic.h>
 #include <ciel/kernel.h>
+#include <ciel/mm/user_vm.h>
 #include <ciel/proc/process.h>
 #include <ciel/lib/string.h>
 #include <ciel/proc/syscall.h>
@@ -177,7 +178,8 @@ regs_t *isr_dispatch(regs_t *regs)
                 if (!(regs->err_code & 1) && process_data_fault(address, regs->useresp,
                                                               regs->err_code & 2))
                     return regs;
-                if ((regs->err_code & 5) == 4)
+                if ((regs->err_code & 5) == 4 ||
+                    ((regs->err_code & 7) == 7 && address >= USER_MAP_BASE))
                     process_text_fault(regs, address);
                 klog("[proc] page fault at %08x ip=%08x sp=%08x\n",
                      address, regs->eip, regs->useresp);

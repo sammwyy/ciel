@@ -58,6 +58,11 @@ void sys_file_map(regs_t *frame)
                  process_file_map(frame->ebx, view) : CIEL_ERR_INVALID;
 }
 
+void sys_mapping_limit(regs_t *frame)
+{
+    frame->eax = process_mapping_limit(frame->ebx);
+}
+
 void sys_msync(regs_t *frame)
 {
     frame->eax = process_msync(frame->ebx, frame->ecx, frame->edx);

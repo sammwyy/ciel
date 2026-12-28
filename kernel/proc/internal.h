@@ -86,7 +86,7 @@ process_t *proc_live(unsigned pid);
 void proc_release(process_t *p);
 void proc_disk_release(process_t *p);
 void proc_unmap_all(process_t *p);
-bool proc_view_fill(process_t *p, uintptr_t page);
+bool proc_view_fill(process_t *p, uintptr_t page, bool write);
 bool proc_view_release(process_t *p, uintptr_t start, uintptr_t end);
 void *proc_cache_map(process_t *p, uintptr_t address, fs_node_t *node, uint64_t offset);
 void proc_cache_release(process_t *p, uintptr_t start, uintptr_t end);

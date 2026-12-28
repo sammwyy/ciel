@@ -57,13 +57,21 @@ static int pressure(void)
     volatile char *load = mmap(NULL, SIZE, RW, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (data == MAP_FAILED || private == MAP_FAILED || load == MAP_FAILED)
         return 42;
+    ciel_memory_info_t before, after;
+    if (ciel_process_memory(ciel_getpid(), &before))
+        return 43;
     for (unsigned i = 0; i < 16; i++) {
         data[i * PAGE] = i + 1;
         if (private[i * PAGE] != i + 1)
             return 48;
     }
+    if (ciel_process_memory(ciel_getpid(), &after) || after.shared_kib < before.shared_kib + 128)
+        return 49;
     private[0] = 99;
-    ciel_memory_info_t before, after;
+    if (ciel_process_memory(ciel_getpid(), &before) || before.shared_kib + 4 != after.shared_kib ||
+        data[0] != 1 || pread(fd, private + PAGE, 1, 0) != 1 || data[PAGE] != 2)
+        return 50;
+    private[PAGE] = 2;
     for (unsigned n = 0; n < SIZE; n += PAGE) {
         if (ciel_sysinfo(&sys))
             return 44;
@@ -77,11 +85,10 @@ static int pressure(void)
         usleep(1000);
         if (ciel_process_memory(ciel_getpid(), &after))
             return 45;
-        if (after.shared_kib < before.shared_kib && after.private_kib + 16 <= before.private_kib)
+        if (after.shared_kib + 16 <= before.shared_kib)
             break;
     }
-    if (munmap((void *)load, SIZE) || after.shared_kib >= before.shared_kib ||
-        after.private_kib + 16 > before.private_kib)
+    if (munmap((void *)load, SIZE) || after.shared_kib + 16 > before.shared_kib)
         return 46;
     for (unsigned i = 0; i < 16; i++)
         if (data[i * PAGE] != i + 1 || private[i * PAGE] != (i ? i + 1 : 99))
@@ -168,5 +175,17 @@ int main(int argc, char **argv)
         ciel_wait(pid, out) != pid || *out != 23 || munmap(out, PAGE) ||
         close(fd) || unlink("/tmp/status"))
         return 55;
-    return pressure();
+    result = pressure();
+    if (result)
+        return result;
+    if (ciel_mapping_limit(0) < 64 || ciel_mapping_limit(64) != 64 ||
+        ciel_mapping_limit(68) >= 0 || ciel_mapping_limit(33) >= 0)
+        return 56;
+    int flags = MAP_PRIVATE | MAP_ANON | MAP_POPULATE;
+    if (mmap(NULL, 17 * PAGE, RW, flags, -1, 0) != MAP_FAILED || errno != ENOMEM)
+        return 57;
+    v = mmap(NULL, 8 * PAGE, RW, flags, -1, 0);
+    if (v == MAP_FAILED || ciel_mapping_limit(4) >= 0 || munmap(v, 8 * PAGE))
+        return 58;
+    return 0;
 }

@@ -237,7 +237,7 @@ int process_file_map(int fd, ciel_view_t v)
     return base;
 }
 
-bool proc_view_fill(process_t *p, uintptr_t page)
+bool proc_view_fill(process_t *p, uintptr_t page, bool write)
 {
     view_t *m = p->views;
     while (m && (page < m->start || page >= m->end))
@@ -246,10 +246,14 @@ bool proc_view_fill(process_t *p, uintptr_t page)
         return false;
     uint64_t pos = m->offset + (page - m->start);
     object_t *o = object(m->file);
+    bool copying = user_space_cow(&p->space, page);
+    if (!copying && p->space.charged >= p->space.limit)
+        return false;
+    bool cow = !m->shared && !write;
     void *frame;
     if (o)
         frame = shared_frame(o, pos);
-    else if (m->shared)
+    else if (m->shared || cow)
         frame = proc_cache_map(p, page, m->file->node, pos);
     else {
         fs_node_t *node = m->file->node;
@@ -263,10 +267,14 @@ bool proc_view_fill(process_t *p, uintptr_t page)
         }
         if (n < PAGE_SIZE)
             memset((char *)frame + n, 0, PAGE_SIZE - n);
+        /* fs_read_at observes the shared frame, including pending writes.
+         * Detach only once the private copy has succeeded. */
+        if (copying)
+            proc_cache_release(p, page, page + PAGE_SIZE);
     }
     if (!frame)
         return false;
-    user_space_fill(&p->space, page, frame, m->shared);
+    user_space_fill(&p->space, page, frame, m->shared || cow, cow);
     return true;
 }
 
@@ -301,7 +309,7 @@ bool proc_view_release(process_t *p, uintptr_t start, uintptr_t end)
     for (view_t **link = &p->views; *link;) {
         view_t *m = *link;
         object_t *o = object(m->file);
-        cached |= !o && m->shared && start < m->end && end > m->start;
+        cached |= !o && start < m->end && end > m->start;
         if (start <= m->start && end >= m->end) {
             *link = m->next;
             if (o)

@@ -164,6 +164,11 @@ int ciel_spawn(const char *path, unsigned argc, const char *const argv[])
                    (unsigned)argv);
 }
 
+int ciel_mapping_limit(unsigned kib)
+{
+    return invoke(CIEL_SYS_MAPPING_LIMIT, kib, 0, 0);
+}
+
 int ciel_wait(int pid, int *status)
 {
     return invoke(CIEL_SYS_WAIT, (unsigned)pid, (unsigned)status, 0);

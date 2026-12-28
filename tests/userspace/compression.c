@@ -3,6 +3,13 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+static unsigned pattern(unsigned page, unsigned i)
+{
+    if (!(page % 5))
+        return i * 2654435761u;
+    return page ^ ((page % 23) ? (i & 15) : i / 64);
+}
+
 int main(void)
 {
     enum { PAGE = 4096, SPAN = 4096 * 1024 };
@@ -17,7 +24,7 @@ int main(void)
         if (before.memory_free_kib < 288)
             break;
         for (unsigned i = 0; i < PAGE / 4; i++)
-            p[pages * (PAGE / 4) + i] = pages % 5 ? pages ^ (i / 64) : i * 2654435761u;
+            p[pages * (PAGE / 4) + i] = pattern(pages, i);
         pages++;
     }
     if (pages < 24 || pages == SPAN / PAGE)
@@ -39,7 +46,7 @@ int main(void)
         if (n == 1)
             continue;
         for (unsigned i = 0; i < PAGE / 4; i++)
-            if (p[n * (PAGE / 4) + i] != (n % 5 ? n ^ (i / 64) : i * 2654435761u))
+            if (p[n * (PAGE / 4) + i] != pattern(n, i))
                 return 7;
     }
     return munmap((void *)p, SPAN);

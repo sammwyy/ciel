@@ -20,6 +20,7 @@
 typedef struct {
     uint32_t *directory;
     uint32_t *table;
+    uint16_t charged, limit;
 } user_space_t;
 
 bool user_space_init(user_space_t *space);
@@ -29,7 +30,8 @@ bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes);
 bool user_space_touch(user_space_t *space, uintptr_t address, bool write);
 bool user_space_back(user_space_t *space, uintptr_t base, size_t bytes, bool write);
 bool user_space_waiting(user_space_t *space, uintptr_t address, bool write);
-void user_space_fill(user_space_t *space, uintptr_t address, void *frame, bool shared);
+bool user_space_cow(user_space_t *space, uintptr_t page);
+void user_space_fill(user_space_t *space, uintptr_t address, void *frame, bool shared, bool cow);
 enum { VM_ACCESSED = 1, VM_DIRTY = 2, VM_EVICT = 4 };
 unsigned user_space_sample(user_space_t *space, uintptr_t page, unsigned clear);
 void user_space_reclaim(user_space_t *space, unsigned *cursor);

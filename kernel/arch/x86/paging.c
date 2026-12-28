@@ -25,6 +25,7 @@
 #define PTE_SHARED    (1u << 9)
 #define PTE_GUARD     (1u << 10)
 #define PTE_BACKED    (1u << 11)
+#define PTE_COW       (PTE_GUARD | PTE_BACKED | PTE_SHARED | PDE_PRESENT)
 #define USER_PDE_INDEX (USER_BASE >> 22)
 
 /* Must be page (4 KiB) aligned - this address is loaded straight into CR3. */
@@ -111,6 +112,9 @@ bool paging_module_permissions(uintptr_t page, bool writable)
 
 bool user_space_init(user_space_t *space)
 {
+    space->charged = 0;
+    space->limit = MIN((USER_MAP_END - USER_MAP_BASE) / PAGE_SIZE,
+                       (pmm_total_bytes() / PAGE_SIZE) * 3 / 4);
     space->directory = pmm_alloc_frame();
     if (!space->directory)
         return false;
@@ -207,14 +211,22 @@ bool user_space_waiting(user_space_t *space, uintptr_t address, bool write)
         return false;
     uint32_t *table = private_table(space, address);
     uint32_t entry = table ? table[(address >> 12) & 1023] : 0;
-    return (entry & (PTE_BACKED | PDE_PRESENT)) == PTE_BACKED &&
-           (!write || (entry & PDE_WRITABLE));
+    return ((entry & (PTE_BACKED | PDE_PRESENT)) == PTE_BACKED &&
+            (!write || (entry & PDE_WRITABLE))) || (write && (entry & PTE_COW) == PTE_COW);
 }
 
-void user_space_fill(user_space_t *space, uintptr_t address, void *frame, bool shared)
+bool user_space_cow(user_space_t *space, uintptr_t page)
+{
+    return (private_table(space, page)[(page >> 12) & 1023] & PTE_COW) == PTE_COW;
+}
+
+void user_space_fill(user_space_t *space, uintptr_t address, void *frame, bool shared, bool cow)
 {
     uint32_t *pte = &private_table(space, address)[(address >> 12) & 1023];
+    if (cow && (*pte & PDE_WRITABLE))
+        *pte = (*pte & ~PDE_WRITABLE) | PTE_GUARD;
     *pte |= (uintptr_t)frame | PDE_PRESENT | (shared ? PTE_SHARED : 0);
+    space->charged++;
     __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
 }
 
@@ -224,9 +236,11 @@ unsigned user_space_sample(user_space_t *space, uintptr_t page, unsigned clear)
     uint32_t *pte = &private_table(space, page)[(page >> 12) & 1023];
     uint32_t old = *pte;
     unsigned flags = (old >> 5) & (VM_ACCESSED | VM_DIRTY);
-    if (clear & VM_EVICT)
-        *pte = (old & (PDE_USER | PDE_WRITABLE)) | PTE_BACKED;
-    else
+    if (clear & VM_EVICT) {
+        *pte = (old & (PDE_USER | PDE_WRITABLE)) | PTE_BACKED |
+               ((old & PTE_COW) == PTE_COW ? PDE_WRITABLE : 0);
+        space->charged--;
+    } else
         *pte = old & ~(clear << 5);
     if (old != *pte)
         __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
@@ -307,7 +321,8 @@ bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
     if (!(*pte & PDE_USER) || (write && !(*pte & PDE_WRITABLE)))
         return false;
     if (!(*pte & PDE_PRESENT)) {
-        if (*pte & PTE_BACKED)
+        if ((*pte & PTE_BACKED) || (!(*pte & PTE_SHARED) &&
+            (space->charged >= space->limit || pmm_free_bytes() < 128 * 1024)))
             return false;
         void *frame = pmm_alloc_frame();
         if (!frame)
@@ -318,7 +333,10 @@ bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
             *pte &= PDE_USER | PDE_WRITABLE;
         } else
 #endif
+        {
             memset(frame, 0, PAGE_SIZE);
+            space->charged++;
+        }
         *pte |= (uintptr_t)frame | PDE_PRESENT;
         __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
     }
@@ -344,13 +362,16 @@ bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes)
             uint32_t entry = *pte;
             *pte = 0;
             if (entry & PDE_PRESENT) {
+                space->charged--;
                 __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
                 if (!(entry & PTE_SHARED))
                     pmm_free_frame((void *)(entry & ~(PAGE_SIZE - 1)));
             }
 #ifdef CIEL_ZRAM
-            else if (entry & PTE_SHARED)
+            else if (entry & PTE_SHARED) {
+                space->charged--;
                 compressed_drop(compressed_token(entry));
+            }
 #endif
         }
         unsigned i = 0;

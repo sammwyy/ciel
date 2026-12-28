@@ -756,7 +756,9 @@ kernel copy-in/out, allocates the backing frame; a user fault with no free
 RAM terminates the process. `munmap` supports page-aligned subranges.
 Use `MAP_PRIVATE` for ordinary readable files with page-aligned offsets.
 The first access reads one page on the BSP, zero-filling a short final
-page. Private writes never reach the file. The open description survives
+page. Private readers share read-only file cache frames with other mappings.
+The first store (including kernel output to the mapping) detaches a private
+copy. Private writes never reach the file. The open description survives
 close and unlink; this is not a snapshot of pages not yet read. A fault
 beyond EOF or a failed read terminates the process. `MAP_SHARED` on
 ordinary files shares resident frames across processes and descriptor I/O.
@@ -775,9 +777,18 @@ dirty page per pass. A bounded clock scan also discards clean private
 file pages. A subsequent access reads the current file, not a snapshot.
 Dirty private file pages never get discarded or written to the file.
 
+`ciel_mapping_limit(0)` queries the per-process mapping budget in KiB.
+Pass a multiple of four to lower it, also for future children. The default
+is three quarters of physical RAM, capped at the mapping window. Resident
+aliases and compressed pages count in full; untouched reservations do not.
+This is not a total RSS cap: executable, arena, GUI and kernel allocations
+are separate. Use `MAP_POPULATE` for an up-front allocation failure rather
+than risking a later failed page fault.
+
 `make -j16 ZRAM=1` builds a separate image in `build/zram/`. Below 384 KiB
 free, the BSP can pack cold private anonymous mapping pages with at most
-169 runs of identical 32-bit words. Four slots share a physical page
+169 runs of identical 32-bit words or a palette of up to 16 distinct
+words with four-bit indices. Four slots share a physical page
 reused from a victim. The pool is bounded by 64 frames and 1/32 of RAM;
 it allocates nothing up front. A singleton does not save memory. Guarded
 thread stacks, shared objects and poorly compressible pages stay resident.
