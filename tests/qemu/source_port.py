@@ -13,11 +13,11 @@ from qemu_test import Ciel
 
 
 @contextlib.contextmanager
-def source_port(name, digest, compile_port, *, disk=None, identity=None):
+def source_port(name, digest, compile_port, *, disk=None, identity=None, argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("archive", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build"))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     build = args.build.resolve()
     if hashlib.sha256(args.archive.read_bytes()).hexdigest() != digest:
         parser.error(f"expected upstream {name} archive")
