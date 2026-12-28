@@ -163,6 +163,12 @@ static int terminal(void)
         poll(watch, 2, 0) || write(master, "\n", 1) != 1 || poll(watch, 2, 0) != 1 ||
         !watch[1].revents || read(slave, buf, sizeof(buf)) != 2 || memcmp(buf, "a\n", 2))
         return 41;
+    mode.c_lflag |= ECHONL;
+    mode.c_iflag = ICRNL | ISTRIP;
+    if (tcsetattr(slave, TCSANOW, &mode) || write(master, "old\025\341\r", 6) != 6 ||
+        poll(watch, 2, 0) != 2 || read(slave, buf, sizeof(buf)) != 2 || memcmp(buf, "a\n", 2) ||
+        read(master, buf, sizeof(buf)) != 1 || buf[0] != '\n')
+        return 61;
     cfmakeraw(&mode);
     if (tcsetattr(slave, TCSANOW, &mode) || write(master, "\3\4\32", 3) != 3 ||
         read(slave, buf, sizeof(buf)) != 3 || memcmp(buf, "\3\4\32", 3) ||
