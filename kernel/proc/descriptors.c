@@ -275,7 +275,6 @@ int process_transfer(regs_t *frame)
     timer->deadline = 0;
     file_t *f = proc_descriptor(frame->ebx);
     bool write = frame->eax == CIEL_SYS_WRITE;
-    unsigned n = MIN(frame->edx, 1024u);
     if (!f)
         return CIEL_ERR_BAD_DESCRIPTOR;
     if (net_is_socket(f)) {
@@ -290,6 +289,8 @@ int process_transfer(regs_t *frame)
             return wait_socket(frame, f, op, saved.deadline);
         return rc;
     }
+    /* Writes use the validated source directly, not the read bounce buffer. */
+    unsigned n = MIN(frame->edx, write && f->node ? 16384u : 1024u);
     if (!process_user_buffer(frame->ecx, n, !write))
         return -1;
     void *buf = (void *)frame->ecx;
