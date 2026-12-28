@@ -1,0 +1,63 @@
+#pragma once
+#include <cstddef>
+#include <utility>
+
+namespace std {
+template<class T> constexpr const T &min(const T &a, const T &b) { return b < a ? b : a; }
+template<class T> constexpr const T &max(const T &a, const T &b) { return a < b ? b : a; }
+template<class I, class T> I find(I first, I last, const T &v)
+{
+    while (first != last && !(*first == v)) ++first;
+    return first;
+}
+template<class I, class T> void fill(I first, I last, const T &v)
+{
+    for (; first != last; ++first) *first = v;
+}
+template<class I, class O> O copy(I first, I last, O dst)
+{
+    while (first != last) *dst++ = *first++;
+    return dst;
+}
+template<class I> void reverse(I first, I last)
+{
+    while (first != last && first != --last) std::swap(*first++, *last);
+}
+template<class I, class T> I lower_bound(I first, I last, const T &value)
+{
+    while (first != last) {
+        I mid = first + (last - first) / 2;
+        if (*mid < value) first = mid + 1;
+        else last = mid;
+    }
+    return first;
+}
+
+/* Iterative heapsort keeps both auxiliary memory and stack depth constant. */
+template<class I, class Compare> void sort(I first, I last, Compare less)
+{
+    if (first == last)
+        return;
+    size_t n = last - first;
+    auto sift = [&](size_t parent) {
+        while (parent < n / 2) {
+            size_t child = parent * 2 + 1;
+            if (child + 1 < n && less(first[child], first[child + 1]))
+                child++;
+            if (!less(first[parent], first[child]))
+                break;
+            std::swap(first[parent], first[child]);
+            parent = child;
+        }
+    };
+    for (size_t i = n / 2; i;) sift(--i);
+    while (n > 1) {
+        std::swap(first[0], first[--n]);
+        sift(0);
+    }
+}
+template<class I> void sort(I first, I last)
+{
+    std::sort(first, last, [](const auto &a, const auto &b) { return a < b; });
+}
+}

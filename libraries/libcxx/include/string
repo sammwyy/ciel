@@ -1,0 +1,104 @@
+#pragma once
+#include <cstring>
+#include <new>
+#include <utility>
+
+namespace std {
+class string {
+    static constexpr size_t small = 15;
+    size_t used = 0, limit = small;
+    union { char local[small + 1] = {}; char *heap; };
+public:
+    using value_type = char;
+    using size_type = size_t;
+    using iterator = char *;
+    using const_iterator = const char *;
+    static constexpr size_t npos = size_t(-1);
+    string() noexcept = default;
+    string(const char *s, size_t n) { append(s, n); }
+    string(const char *s) : string(s, strlen(s)) {}
+    string(const string &s) : string(s.data(), s.size()) {}
+    string(string &&s) noexcept : used(s.used), limit(s.limit)
+    {
+        if (limit == small)
+            memcpy(local, s.local, used + 1);
+        else
+            heap = s.heap;
+        s.limit = small;
+        s.used = 0;
+        s.local[0] = 0;
+    }
+    string &operator=(string s) noexcept
+    {
+        this->~string();
+        ::new (this) string(std::move(s));
+        return *this;
+    }
+    ~string() { if (limit != small) delete[] heap; }
+    size_t size() const noexcept { return used; }
+    size_t length() const noexcept { return used; }
+    size_t capacity() const noexcept { return limit; }
+    bool empty() const noexcept { return !used; }
+    char *data() noexcept { return limit == small ? local : heap; }
+    const char *data() const noexcept { return limit == small ? local : heap; }
+    const char *c_str() const noexcept { return data(); }
+    iterator begin() noexcept { return data(); }
+    const_iterator begin() const noexcept { return data(); }
+    iterator end() noexcept { return data() + used; }
+    const_iterator end() const noexcept { return data() + used; }
+    char &operator[](size_t i) { return data()[i]; }
+    const char &operator[](size_t i) const { return data()[i]; }
+    void clear() noexcept { used = 0; data()[0] = 0; }
+    void reserve(size_t n)
+    {
+        if (n <= limit)
+            return;
+        if (n >= __PTRDIFF_MAX__)
+            throw bad_alloc{};
+        char *next = new char[n + 1];
+        memcpy(next, data(), used + 1);
+        if (limit != small)
+            delete[] heap;
+        heap = next;
+        limit = n;
+    }
+    string &append(const char *s, size_t n)
+    {
+        if (n >= __PTRDIFF_MAX__ - used)
+            throw bad_alloc{};
+        if (used + n > limit) {
+            size_t offset = reinterpret_cast<size_t>(s) - reinterpret_cast<size_t>(data());
+            size_t growth = limit + limit / 2;
+            reserve(used + n > growth ? used + n : growth);
+            if (offset <= used)
+                s = data() + offset;
+        }
+        if (n)
+            memmove(end(), s, n);
+        used += n;
+        data()[used] = 0;
+        return *this;
+    }
+    void push_back(char c) { append(&c, 1); }
+    string &operator+=(const string &s) { return append(s.data(), s.size()); }
+    string &operator+=(const char *s) { return append(s, strlen(s)); }
+    string &operator+=(char c) { push_back(c); return *this; }
+    size_t find(char c, size_t pos = 0) const
+    {
+        for (; pos < used; pos++)
+            if (data()[pos] == c) return pos;
+        return npos;
+    }
+    friend bool operator==(const string &a, const string &b)
+    {
+        return a.used == b.used && !memcmp(a.data(), b.data(), a.used);
+    }
+    friend bool operator!=(const string &a, const string &b) { return !(a == b); }
+    friend bool operator<(const string &a, const string &b)
+    {
+        int n = memcmp(a.data(), b.data(), a.used < b.used ? a.used : b.used);
+        return n ? n < 0 : a.used < b.used;
+    }
+    friend string operator+(string a, const string &b) { a += b; return a; }
+};
+}

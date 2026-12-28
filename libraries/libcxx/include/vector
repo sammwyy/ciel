@@ -1,0 +1,119 @@
+#pragma once
+#include <initializer_list>
+#include <new>
+#include <utility>
+
+namespace std {
+template<class T> class vector {
+    static_assert(alignof(T) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__, "over-aligned vector elements");
+    T *ptr = nullptr;
+    size_t used = 0, limit = 0;
+    static constexpr size_t maximum = __PTRDIFF_MAX__ / sizeof(T);
+
+    /* Build the new element before moving anything: v.push_back(v[0])
+     * must still work when it triggers growth. */
+    template<bool append, class... Args> void grow(size_t n, Args &&...args)
+    {
+        if (n > maximum)
+            throw bad_alloc{};
+        T *next = static_cast<T *>(::operator new(n * sizeof(T)));
+        size_t made = 0;
+        bool extra = false;
+        try {
+            if constexpr (append) {
+                ::new (next + used) T(std::forward<Args>(args)...);
+                extra = true;
+            }
+            for (; made < used; made++) {
+                if constexpr (__is_nothrow_constructible(T, T &&) || !__is_constructible(T, const T &))
+                    ::new (next + made) T(std::move(ptr[made]));
+                else
+                    ::new (next + made) T(ptr[made]);
+            }
+        } catch (...) {
+            while (made)
+                next[--made].~T();
+            if (extra)
+                next[used].~T();
+            ::operator delete(next);
+            throw;
+        }
+        clear();
+        ::operator delete(ptr);
+        ptr = next;
+        limit = n;
+        used = made + append;
+    }
+public:
+    using value_type = T;
+    using size_type = size_t;
+    using iterator = T *;
+    using const_iterator = const T *;
+    vector() noexcept = default;
+    explicit vector(size_t n) : vector() { resize(n); }
+    vector(size_t n, const T &v) : vector() { reserve(n); while (used < n) push_back(v); }
+    vector(initializer_list<T> list) : vector()
+    {
+        reserve(list.size());
+        for (const T &v : list) push_back(v);
+    }
+    vector(const vector &v) : vector()
+    {
+        reserve(v.size());
+        for (const T &item : v) push_back(item);
+    }
+    vector(vector &&v) noexcept : vector() { swap(v); }
+    vector &operator=(vector v) noexcept { swap(v); return *this; }
+    ~vector() { clear(); ::operator delete(ptr); }
+    void swap(vector &v) noexcept
+    {
+        std::swap(ptr, v.ptr);
+        std::swap(used, v.used);
+        std::swap(limit, v.limit);
+    }
+    size_t size() const noexcept { return used; }
+    size_t capacity() const noexcept { return limit; }
+    bool empty() const noexcept { return !used; }
+    T *data() noexcept { return ptr; }
+    const T *data() const noexcept { return ptr; }
+    iterator begin() noexcept { return ptr; }
+    const_iterator begin() const noexcept { return ptr; }
+    iterator end() noexcept { return ptr + used; }
+    const_iterator end() const noexcept { return ptr + used; }
+    T &operator[](size_t i) { return ptr[i]; }
+    const T &operator[](size_t i) const { return ptr[i]; }
+    T &front() { return ptr[0]; }
+    const T &front() const { return ptr[0]; }
+    T &back() { return ptr[used - 1]; }
+    const T &back() const { return ptr[used - 1]; }
+    void pop_back() { ptr[--used].~T(); }
+    void clear() noexcept { while (used) pop_back(); }
+    void reserve(size_t n) { if (n > limit) grow<false>(n); }
+    void resize(size_t n)
+    {
+        reserve(n);
+        while (used > n) pop_back();
+        while (used < n) emplace_back();
+    }
+    template<class... Args> T &emplace_back(Args &&...args)
+    {
+        if (used == limit)
+            grow<true>(limit + limit / 2 + 1, std::forward<Args>(args)...);
+        else {
+            ::new (ptr + used) T(std::forward<Args>(args)...);
+            used++;
+        }
+        return back();
+    }
+    void push_back(const T &v) { emplace_back(v); }
+    void push_back(T &&v) { emplace_back(std::move(v)); }
+    iterator erase(const_iterator pos)
+    {
+        size_t i = pos - ptr;
+        for (size_t j = i + 1; j < used; j++)
+            ptr[j - 1] = std::move(ptr[j]);
+        pop_back();
+        return ptr + i;
+    }
+};
+}

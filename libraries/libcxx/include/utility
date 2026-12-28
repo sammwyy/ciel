@@ -1,0 +1,43 @@
+#pragma once
+
+namespace std {
+template<class T> struct remove_reference { using type = T; };
+template<class T> struct remove_reference<T &> { using type = T; };
+template<class T> struct remove_reference<T &&> { using type = T; };
+template<class T> using remove_reference_t = typename remove_reference<T>::type;
+
+template<class T> constexpr remove_reference_t<T> &&move(T &&value) noexcept
+{
+    return static_cast<remove_reference_t<T> &&>(value);
+}
+
+template<class T> constexpr T &&forward(remove_reference_t<T> &value) noexcept
+{
+    return static_cast<T &&>(value);
+}
+
+template<class T> constexpr T &&forward(remove_reference_t<T> &&value) noexcept
+{
+    return static_cast<T &&>(value);
+}
+
+template<class T> void swap(T &a, T &b)
+{
+    T tmp(std::move(a));
+    a = std::move(b);
+    b = std::move(tmp);
+}
+
+template<class A, class B> struct pair {
+    A first;
+    B second;
+    pair() : first(), second() {}
+    pair(A a, B b) : first(std::move(a)), second(std::move(b)) {}
+    bool operator==(const pair &rhs) const { return first == rhs.first && second == rhs.second; }
+    bool operator<(const pair &rhs) const
+    {
+        return first < rhs.first || (!(rhs.first < first) && second < rhs.second);
+    }
+};
+template<class A, class B> pair<A, B> make_pair(A a, B b) { return {std::move(a), std::move(b)}; }
+}
