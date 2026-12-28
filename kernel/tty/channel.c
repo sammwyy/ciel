@@ -6,14 +6,21 @@
 #include <ciel/user_window.h>
 #include <uapi/ciel/errors.h>
 #include <uapi/ciel/signal.h>
+#include <uapi/ciel/syscall.h>
 
 /* One reference per open description, not per dup. Only the BSP touches
  * queues. Pipe and PTY output share the same blocking/wakeup protocol. */
 enum { READER, WRITER, MASTER, SLAVE, VGA, SERIAL };
 
+/* The low bits are public open-description flags, shared by dup aliases. */
+static unsigned side(const file_t *file)
+{
+    return file->flags >> 16;
+}
+
 bool channel_is_pipe(const file_t *file)
 {
-    return file->channel && (file->flags == READER || file->flags == WRITER);
+    return file->channel && (side(file) == READER || side(file) == WRITER);
 }
 
 typedef struct {
@@ -53,9 +60,9 @@ static void release(file_t *f)
 {
     channel_t *ch = f->channel;
     ch->closed = true;
-    if (f->flags == MASTER && ch->session)
+    if (side(f) == MASTER && ch->session)
         process_hangup(ch->session);
-    if (f->flags == SLAVE && ch->master)
+    if (side(f) == SLAVE && ch->master)
         desktop_pty_ready(ch->master);
     process_channel_wake(ch);
     if (!--ch->refs) {
@@ -71,7 +78,10 @@ static file_t *endpoint(channel_t *ch, unsigned kind)
     if (f) {
         ch->refs++;
         f->channel = ch;
-        f->flags = kind;
+        f->flags = (kind << 16) | (kind == READER ? CIEL_O_RDONLY :
+                   kind == WRITER ? CIEL_O_WRONLY : CIEL_O_RDWR);
+        if (kind == MASTER)
+            f->flags |= CIEL_O_NONBLOCK;
         f->refs = 1;
         f->release = release;
     }
@@ -184,7 +194,7 @@ void channel_input(channel_t *ch, char c)
 int channel_ready(const file_t *f, unsigned events, unsigned group)
 {
     const channel_t *ch = f->channel;
-    unsigned kind = f->flags;
+    unsigned kind = side(f);
     if ((kind == WRITER && (events & CIEL_READABLE)) ||
         (kind == READER && (events & CIEL_WRITABLE)))
         return CIEL_ERR_ACCESS;
@@ -208,7 +218,7 @@ int channel_ready(const file_t *f, unsigned events, unsigned group)
 int channel_transfer(file_t *f, void *buf, unsigned n, bool write, uint32_t group)
 {
     channel_t *ch = f->channel;
-    unsigned kind = f->flags;
+    unsigned kind = side(f);
     if ((write && kind == READER) || (!write && kind == WRITER))
         return -1;
     if (!n)
@@ -263,7 +273,7 @@ int channel_control(file_t *f, unsigned op, unsigned value)
     if (!ch || !ch->in)
         return -1;
     if (op == CIEL_TTY_MASTER)
-        return f->flags == MASTER;
+        return side(f) == MASTER;
     if (op == CIEL_TTY_COLOR)
         return !ch->console;
     if (op == CIEL_TTY_SIZE)
@@ -271,7 +281,7 @@ int channel_control(file_t *f, unsigned op, unsigned value)
     if (op == CIEL_TTY_GET_MODE)
         return (ch->raw ? 0 : CIEL_TTY_LINE) | (ch->echo ? CIEL_TTY_ECHO : 0) |
                (ch->signals ? CIEL_TTY_SIGNALS : 0);
-    if (op == CIEL_TTY_RESIZE && f->flags == MASTER && (value >> 16) && (value & 65535)) {
+    if (op == CIEL_TTY_RESIZE && side(f) == MASTER && (value >> 16) && (value & 65535)) {
         if (ch->size != value) {
             ch->size = value;
             process_signal(ch->session, ch->foreground, CIEL_SIGWINCH);
@@ -296,7 +306,7 @@ int channel_control(file_t *f, unsigned op, unsigned value)
 
 bool channel_attach(file_t *f, unsigned session)
 {
-    if (!f || !f->channel || (f->flags != SLAVE && f->flags != VGA) ||
+    if (!f || !f->channel || (side(f) != SLAVE && side(f) != VGA) ||
         f->channel->session || f->channel->closed)
         return false;
     f->channel->session = session;

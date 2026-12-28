@@ -128,6 +128,7 @@
 #define CIEL_SYS_SIGACTION 116u /* number, new action or NULL, old action or NULL */
 #define CIEL_SYS_SIGMASK 117u /* operation, bit mask -> previous mask */
 #define CIEL_SYS_RAISE 118u /* signal the calling thread */
+#define CIEL_SYS_FILE_FLAGS 119u /* fd, set (0/1), flags */
 #define CIEL_MAP_PRIVATE_WRITE 1u
 #define CIEL_MAP_POPULATE 2u
 #define CIEL_MAP_STACK_GUARD 4u
@@ -190,6 +191,7 @@
 #define CIEL_O_EXCL   0x80u
 #define CIEL_O_TRUNC  0x200u
 #define CIEL_O_APPEND 0x400u
+#define CIEL_O_NONBLOCK 0x800u
 /* Exclusive creation. Discard on last close unless the holder renamed it. */
 #define CIEL_O_STAGED 0x10000000u
 

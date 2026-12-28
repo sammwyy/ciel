@@ -1,6 +1,7 @@
 #include <arch/io.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/heap.h>
+#include <uapi/ciel/syscall.h>
 #include "endpoint.h"
 
 /* User slices and the pinned network worker alternate on the BSP. Last
@@ -210,7 +211,7 @@ int net_socket_ready(file_t *file, unsigned events)
 {
     endpoint_t *ep = ((socket_file_t *)file)->endpoint;
     if (ep->error)
-        return CIEL_POLL_ERROR;
+        return ep->error_read ? CIEL_HANGUP : CIEL_POLL_ERROR;
     if (ep->backlog)
         return pending(ep) ? events & CIEL_READABLE : 0;
     unsigned ready = ep->eof ? CIEL_HANGUP : 0;
@@ -283,6 +284,16 @@ static int receive(endpoint_t *ep, ciel_socket_io_t *io)
 int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t **accepted)
 {
     endpoint_t *ep = ((socket_file_t *)file)->endpoint;
+    if (op == CIEL_SOCKET_ERROR) {
+        /* Read the notification once, without reviving the failed transport. */
+        int error = ep->error_read ? 0 : ep->error;
+        ep->error_read = ep->error != 0;
+        return -error;
+    }
+    if (op == CIEL_SOCKET_TYPE)
+        return ep->datagram ? CIEL_SOCKET_DATAGRAM : CIEL_SOCKET_STREAM;
+    if (op == CIEL_SOCKET_ACCEPTING)
+        return ep->backlog != 0;
     if (ep->error)
         return ep->error;
     switch (op) {
@@ -297,6 +308,8 @@ int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t *
         if (ep->backlog)
             return CIEL_ERR_INVALID;
         if (ep->connecting) {
+            if (ep->async_connect)
+                return ep->connected ? CIEL_ERR_CONNECTED : CIEL_ERR_ALREADY;
             if (!ep->connected)
                 return CIEL_AGAIN;
             ep->connecting = false;
@@ -312,8 +325,9 @@ int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t *
             return 0;
         }
         ep->connecting = true;
+        ep->async_connect = file->flags & CIEL_O_NONBLOCK;
         net_worker_wake();
-        return CIEL_AGAIN;
+        return ep->async_connect ? CIEL_ERR_IN_PROGRESS : CIEL_AGAIN;
     }
     case CIEL_SOCKET_LISTEN:
         if (ep->datagram || ep->connected || ep->connecting)

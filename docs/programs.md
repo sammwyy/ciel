@@ -331,12 +331,18 @@ queues data; handle partial writes and check `recv` for EOF. `MSG_DONTWAIT`
 is per call, `MSG_PEEK` does not consume data. A blocked socket call parks
 only its caller. `127.0.0.1` works without an Ethernet adapter.
 
+Use `SOCK_NONBLOCK` at creation or set `O_NONBLOCK` with `fcntl`. After
+`connect` returns `EINPROGRESS`, poll for `POLLOUT` or `POLLERR`, then read
+`SO_ERROR` with `getsockopt(SOL_SOCKET, ...)`. Reading clears the pending
+error, not the transport failure. `SO_TYPE` and `SO_ACCEPTCONN` are also
+available. Accepted sockets start in blocking mode.
+
 There are 16 system-wide endpoints and eight TCP streams shared with
 native downloads. The listen backlog is at most four. UDP queues at most
 four datagrams per socket, each at most 1472 bytes. TCP uses one outstanding
 segment and bounded retries, not full congestion control or TIME_WAIT.
 UDP ports 68 and 49152 and TCP ports above 49152 are reserved for native
-services. No IPv6, multicast, `shutdown` or socket options yet.
+services. No IPv6, multicast, `shutdown` or writable socket options yet.
 
 For a raw HTTP response, call `ciel_network(CIEL_NET_GET, host, path, block)`
 or use `CIEL_NET_HEAD`. Supply a `CIEL_NET_BLOCK` byte buffer. The return
@@ -1023,6 +1029,8 @@ The current subset is **not** a complete ISO C or POSIX implementation:
   not jumping out of signal handlers.
 - Descriptors support relative paths, exclusive creation, append, signed
   64-bit `lseek`, pipes, duplication, directories and symbolic links.
+  `fcntl(F_GETFL/F_SETFL)` controls `O_NONBLOCK` on sockets, pipes and
+  terminals and `O_APPEND` on writable files. Aliases share these flags.
   `stat` and `fstat` expose size and file type only. Creation modes do not set Unix
   permission bits. `rename` does not overwrite; `fdopen` rejects append.
 - `posix_spawn` accepts a null environment (inherit), no attributes or file

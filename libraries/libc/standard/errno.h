@@ -50,4 +50,7 @@ int *__errno_location(void);
 #define ENOTCONN 107
 #define ETIMEDOUT 110
 #define ECONNREFUSED 111
+#define EALREADY 114
+#define EINPROGRESS 115
+#define ENOPROTOOPT 92
 #define EWOULDBLOCK EAGAIN

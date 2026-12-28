@@ -133,6 +133,10 @@ int main(int argc, char **argv)
     struct stat st;
     if (pipe(pipefd) || fstat(pipefd[0], &st) || !S_ISFIFO(st.st_mode))
         return 13;
+    char empty;
+    if (fcntl(pipefd[1], F_GETFL) != O_WRONLY || fcntl(pipefd[0], F_SETFL, O_NONBLOCK) ||
+        read(pipefd[0], &empty, 1) != -1 || errno != EAGAIN || fcntl(pipefd[0], F_SETFL, 0))
+        return 54;
     int fd = dup(pipefd[1]);
     char ch;
     if (fd < 0 || close(pipefd[1]) || write(fd, "Y", 1) != 1 || close(fd) ||

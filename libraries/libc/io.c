@@ -1,6 +1,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -19,9 +20,22 @@ static int path_call(unsigned call, const char *path, unsigned arg)
 
 int open(const char *path, int flags, ...)
 {
-    if (flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_APPEND | O_TRUNC))
+    if (flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_APPEND | O_TRUNC | O_NONBLOCK))
         return __result(CIEL_ERR_UNSUPPORTED);
     return path_call(CIEL_SYS_OPEN, path, flags);
+}
+
+int fcntl(int fd, int command, ...)
+{
+    if (command == F_GETFL)
+        return __result(invoke(CIEL_SYS_FILE_FLAGS, fd, 0, 0));
+    if (command != F_SETFL)
+        return __result(CIEL_ERR_UNSUPPORTED);
+    va_list args;
+    va_start(args, command);
+    int flags = va_arg(args, int);
+    va_end(args);
+    return __result(invoke(CIEL_SYS_FILE_FLAGS, fd, 1, flags));
 }
 
 int creat(const char *path, mode_t mode)

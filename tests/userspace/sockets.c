@@ -1,5 +1,6 @@
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
 #include <pthread.h>
@@ -14,6 +15,23 @@ static int ready(int fd)
 {
     struct pollfd p = {fd, POLLIN, 0};
     return poll(&p, 1, 4000) == 1 && (p.revents & POLLIN);
+}
+
+static int option(int fd, int name)
+{
+    int value = -1;
+    socklen_t size = sizeof(value);
+    return getsockopt(fd, SOL_SOCKET, name, &value, &size) || size != sizeof(value) ? -1 : value;
+}
+
+static int connect_async(int fd, const struct addrinfo *address, int expected)
+{
+    struct pollfd p = {fd, POLLOUT, 0};
+    if (connect(fd, address->ai_addr, address->ai_addrlen) != -1 || errno != EINPROGRESS ||
+        poll(&p, 1, 4000) != 1 || !(p.revents & (expected ? POLLERR : POLLOUT)) ||
+        option(fd, SO_ERROR) != expected || option(fd, SO_ERROR))
+        return -1;
+    return 0;
 }
 
 static int serve(int fd, int stream)
@@ -85,20 +103,34 @@ int main(int argc, char **argv)
         getsockname(fd, info->ai_addr, &info->ai_addrlen) ||
         !bind(client, info->ai_addr, info->ai_addrlen) || errno != EADDRINUSE)
         return 3;
-    if (stream && listen(fd, 2))
+    if (stream && !external) {
+        int refused = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+        if (refused < 0 || option(refused, SO_TYPE) != SOCK_STREAM ||
+            connect_async(refused, info, ECONNREFUSED) || close(refused))
+            return 12;
+    }
+    if (stream && (listen(fd, 2) || option(fd, SO_ACCEPTCONN) != 1))
         return 4;
     if (external) {
         puts("socket ready");
         return serve(fd, stream);
     }
+    int alias = dup(client);
+    if (alias < 0 || fcntl(alias, F_SETFL, O_NONBLOCK) ||
+        fcntl(client, F_GETFL) != (O_RDWR | O_NONBLOCK) || fcntl(fd, F_SETFL, O_NONBLOCK))
+        return 13;
+    if (stream && (accept(fd, NULL, NULL) != -1 || errno != EAGAIN))
+        return 14;
+    if (!stream && (read(fd, buf, 1) != -1 || errno != EAGAIN))
+        return 15;
     pthread_t thread;
     if (stream && pthread_create(&thread, NULL, worker, &fd))
         return 5;
-    if (connect(client, info->ai_addr, info->ai_addrlen))
+    if (stream ? connect_async(client, info, 0) : connect(client, info->ai_addr, info->ai_addrlen))
         return 6;
     freeaddrinfo(info);
-    int alias = dup(client);
-    if (alias < 0 || close(client) || recv(alias, buf, 1, MSG_DONTWAIT) != -1 || errno != EAGAIN ||
+    if (recv(client, buf, 1, 0) != -1 || errno != EAGAIN || fcntl(client, F_SETFL, 0) ||
+        close(client) || recv(alias, buf, 1, MSG_DONTWAIT) != -1 || errno != EAGAIN ||
         send(alias, bytes, sizeof(bytes), 0) != sizeof(bytes))
         return 7;
     if (stream) {

@@ -13,6 +13,11 @@ void sys_dup(regs_t *frame)
     frame->eax = process_dup(frame->ebx, frame->ecx);
 }
 
+void sys_file_flags(regs_t *frame)
+{
+    frame->eax = process_file_flags(frame->ebx, frame->ecx, frame->edx);
+}
+
 void sys_tty(regs_t *frame)
 {
     frame->eax = process_tty(frame->ebx, frame->ecx, frame->edx);

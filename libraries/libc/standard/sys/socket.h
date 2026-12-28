@@ -11,6 +11,11 @@ struct sockaddr_storage { sa_family_t ss_family; uint32_t __data[31]; };
 #define PF_INET AF_INET
 #define SOCK_STREAM 1
 #define SOCK_DGRAM 2
+#define SOCK_NONBLOCK 0x800
+#define SOL_SOCKET 1
+#define SO_ERROR 1
+#define SO_TYPE 2
+#define SO_ACCEPTCONN 3
 #define MSG_DONTWAIT 1
 #define MSG_PEEK 2
 #define MSG_NOSIGNAL 4
@@ -23,6 +28,7 @@ int listen(int fd, int backlog);
 int accept(int fd, struct sockaddr *address, socklen_t *length);
 int getsockname(int fd, struct sockaddr *address, socklen_t *length);
 int getpeername(int fd, struct sockaddr *address, socklen_t *length);
+int getsockopt(int fd, int level, int option, void *value, socklen_t *length);
 ssize_t send(int fd, const void *data, size_t size, int flags);
 ssize_t recv(int fd, void *data, size_t size, int flags);
 ssize_t sendto(int fd, const void *data, size_t size, int flags,

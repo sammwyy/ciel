@@ -19,6 +19,8 @@ static void discard_stage(file_t *file)
 
 int process_file_open(const char *path, uint32_t flags)
 {
+    unsigned status = flags & CIEL_O_NONBLOCK;
+    flags &= ~CIEL_O_NONBLOCK;
     bool staged = flags & CIEL_O_STAGED;
     bool exclusive = flags & CIEL_O_EXCL;
     if (exclusive && (!(flags & CIEL_O_CREAT) || staged))
@@ -45,6 +47,8 @@ int process_file_open(const char *path, uint32_t flags)
         result = fs_create(fs_root(), path, &node);
     if (!result) {
         result = file_open(node, flags & ~CIEL_O_CREAT, &proc_current->files[available]);
+        if (!result)
+            proc_current->files[available]->flags |= status;
         if (staged && result)
             fs_remove_node(node, false);
         else if (staged)
@@ -65,6 +69,24 @@ int proc_free_fd(void)
         if (!proc_descriptor(fd))
             return fd;
     return CIEL_ERR_NO_DESCRIPTORS;
+}
+
+int process_file_flags(int fd, unsigned set, unsigned flags)
+{
+    file_t *file = proc_descriptor(fd);
+    if (!file)
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    if (!file->node && !file->channel && !net_is_socket(file))
+        return CIEL_ERR_UNSUPPORTED;
+    unsigned change = CIEL_O_NONBLOCK;
+    if (file->node && !file->directory && (file->flags & 3u))
+        change |= CIEL_O_APPEND;
+    if (!set)
+        return file->flags & (change | 3u);
+    if (set != 1 || flags & ~(change | 3u))
+        return CIEL_ERR_INVALID;
+    file->flags = (file->flags & ~change) | (flags & change);
+    return 0;
 }
 
 int process_dup(int from, int to)
@@ -170,6 +192,8 @@ int process_socket(regs_t *frame)
         if (fd < 0)
             return fd;
         int rc = net_socket_open(&proc_current->files[fd], op == CIEL_SOCKET_DATAGRAM);
+        if (!rc)
+            proc_current->files[fd]->flags = CIEL_O_RDWR | (frame->edx & CIEL_O_NONBLOCK);
         return rc ? rc : fd;
     }
     file_t *file = proc_descriptor(frame->ecx);
@@ -190,8 +214,10 @@ int process_socket(regs_t *frame)
     if (fd < 0)
         return fd;
     int rc = net_socket_request(file, op, &io, fd ? &proc_current->files[fd] : NULL);
-    if (rc == CIEL_AGAIN && !(io.flags & CIEL_SOCKET_NOWAIT))
+    if (rc == CIEL_AGAIN && !(io.flags & CIEL_SOCKET_NOWAIT) && !(file->flags & CIEL_O_NONBLOCK))
         retry_io(frame, file);
+    if (!rc && fd)
+        proc_current->files[fd]->flags = CIEL_O_RDWR;
     if (rc >= 0 && (op == CIEL_SOCKET_ACCEPT || op == CIEL_SOCKET_LOCAL ||
                     op == CIEL_SOCKET_PEER || op == CIEL_SOCKET_RECEIVE))
         memcpy((void *)frame->edx, &io, sizeof(io));
@@ -213,7 +239,7 @@ int process_transfer(regs_t *frame)
             return CIEL_ERR_INVALID;
         ciel_socket_io_t io = {.size = frame->edx, .buffer = (void *)frame->ecx};
         int rc = net_socket_request(f, op, &io, NULL);
-        if (rc == CIEL_AGAIN)
+        if (rc == CIEL_AGAIN && !(f->flags & CIEL_O_NONBLOCK))
             retry_io(frame, f);
         return rc;
     }
@@ -238,7 +264,7 @@ int process_transfer(regs_t *frame)
         return count;
     }
     int count = channel_transfer(f, buf, n, write, proc_current->group);
-    if (count != CIEL_AGAIN || channel_control(f, CIEL_TTY_MASTER, 0) == 1)
+    if (count != CIEL_AGAIN || (f->flags & CIEL_O_NONBLOCK))
         return count;
     retry_io(frame, f->channel);
 }

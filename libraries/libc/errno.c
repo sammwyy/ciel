@@ -55,6 +55,9 @@ char *strerror(int error)
     case EISCONN: return "Already connected";
     case ENOTCONN: return "Not connected";
     case ECONNREFUSED: return "Connection refused";
+    case EALREADY: return "Connection already in progress";
+    case EINPROGRESS: return "Operation in progress";
+    case ENOPROTOOPT: return "Unknown protocol option";
     default: return "Unknown error";
     }
 }
@@ -96,6 +99,8 @@ int __result(int result)
     case CIEL_ERR_CONNECTED: errno = EISCONN; break;
     case CIEL_ERR_NOT_CONNECTED: errno = ENOTCONN; break;
     case CIEL_ERR_REFUSED: errno = ECONNREFUSED; break;
+    case CIEL_ERR_ALREADY: errno = EALREADY; break;
+    case CIEL_ERR_IN_PROGRESS: errno = EINPROGRESS; break;
     case CIEL_ERR_INVALID: errno = EINVAL; break;
     default: errno = EIO; break;
     }

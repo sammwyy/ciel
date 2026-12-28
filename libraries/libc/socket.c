@@ -18,11 +18,42 @@ int socket(int family, int type, int protocol)
 {
     if (family != AF_INET)
         return fail(EAFNOSUPPORT);
+    unsigned flags = type & SOCK_NONBLOCK ? CIEL_O_NONBLOCK : 0;
+    type &= ~SOCK_NONBLOCK;
     if (type == SOCK_STREAM && (!protocol || protocol == IPPROTO_TCP))
-        return request(CIEL_SOCKET_STREAM, -1, NULL);
+        return __result(invoke(CIEL_SYS_SOCKET, CIEL_SOCKET_STREAM, -1, flags));
     if (type == SOCK_DGRAM && (!protocol || protocol == IPPROTO_UDP))
-        return request(CIEL_SOCKET_DATAGRAM, -1, NULL);
+        return __result(invoke(CIEL_SYS_SOCKET, CIEL_SOCKET_DATAGRAM, -1, flags));
     return fail(EPROTONOSUPPORT);
+}
+
+int getsockopt(int fd, int level, int option, void *value, socklen_t *length)
+{
+    if (!value || !length)
+        return fail(EFAULT);
+    if (level != SOL_SOCKET)
+        return fail(ENOPROTOOPT);
+    unsigned op;
+    switch (option) {
+    case SO_ERROR: op = CIEL_SOCKET_ERROR; break;
+    case SO_TYPE: op = CIEL_SOCKET_TYPE; break;
+    case SO_ACCEPTCONN: op = CIEL_SOCKET_ACCEPTING; break;
+    default: return fail(ENOPROTOOPT);
+    }
+    int result = request(op, fd, &(ciel_socket_io_t){0});
+    if (result < 0)
+        return -1;
+    if (option == SO_ERROR && result) {
+        int saved = errno;
+        __result(-result);
+        result = errno;
+        errno = saved;
+    } else if (option == SO_TYPE)
+        result = result == CIEL_SOCKET_STREAM ? SOCK_STREAM : SOCK_DGRAM;
+    if (*length > sizeof(result))
+        *length = sizeof(result);
+    memcpy(value, &result, *length);
+    return 0;
 }
 
 static int to_endpoint(const struct sockaddr *address, socklen_t length, ciel_endpoint_t *ep)

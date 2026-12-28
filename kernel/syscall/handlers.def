@@ -72,6 +72,7 @@ SYSCALL(WRITE, sys_transfer)
 /* terminal */
 SYSCALL(PAIR, sys_pair)
 SYSCALL(DUP, sys_dup)
+SYSCALL(FILE_FLAGS, sys_file_flags)
 SYSCALL(TTY, sys_tty)
 SYSCALL(JOB, sys_job)
 SYSCALL(ENV, sys_env)

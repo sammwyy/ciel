@@ -23,6 +23,7 @@ typedef struct endpoint {
     unsigned queued, backlog;
     int error;
     bool datagram, released, connecting, connected, eof;
+    bool async_connect, error_read;
 } endpoint_t;
 
 void net_worker_wake(void);
