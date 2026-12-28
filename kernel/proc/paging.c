@@ -164,6 +164,18 @@ void process_reclaim_text(void)
     uint64_t available = pmm_free_bytes();
     if (available >= 512 * 1024)
         return;
+    static unsigned next, cursors[PROCESS_MAX];
+    for (unsigned i = 0; i < PROCESS_MAX; i++) {
+        unsigned slot = next++ % PROCESS_MAX;
+        process_t *p = proc_table + slot;
+        if ((p->state == PROCESS_BLOCKED || p->state == PROCESS_READY) && p->views) {
+            user_space_reclaim(&p->space, &cursors[slot]);
+            break;
+        }
+    }
+    available = pmm_free_bytes();
+    if (available >= 512 * 1024)
+        return;
     unsigned need = (512 * 1024 - available) / PAGE_SIZE;
     for (unsigned i = 0; i < PROCESS_MAX; i++) {
         process_t *p = &proc_table[i];

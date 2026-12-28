@@ -32,6 +32,7 @@ bool user_space_waiting(user_space_t *space, uintptr_t address, bool write);
 void user_space_fill(user_space_t *space, uintptr_t address, void *frame, bool shared);
 enum { VM_ACCESSED = 1, VM_DIRTY = 2, VM_EVICT = 4 };
 unsigned user_space_sample(user_space_t *space, uintptr_t page, unsigned clear);
+void user_space_reclaim(user_space_t *space, unsigned *cursor);
 /* The owning library or region must pin the frame until unmap. */
 bool user_space_map_shared(user_space_t *space, uintptr_t address, void *frame, bool writable);
 void user_space_unmap(user_space_t *space, uintptr_t address);

@@ -206,13 +206,14 @@ bool user_space_waiting(user_space_t *space, uintptr_t address, bool write)
         return false;
     uint32_t *table = private_table(space, address);
     uint32_t entry = table ? table[(address >> 12) & 1023] : 0;
-    return (entry & PTE_BACKED) && (!write || (entry & PDE_WRITABLE));
+    return (entry & (PTE_BACKED | PDE_PRESENT)) == PTE_BACKED &&
+           (!write || (entry & PDE_WRITABLE));
 }
 
 void user_space_fill(user_space_t *space, uintptr_t address, void *frame, bool shared)
 {
     uint32_t *pte = &private_table(space, address)[(address >> 12) & 1023];
-    *pte = (*pte & ~PTE_BACKED) | (uintptr_t)frame | PDE_PRESENT | (shared ? PTE_SHARED : 0);
+    *pte |= (uintptr_t)frame | PDE_PRESENT | (shared ? PTE_SHARED : 0);
     __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
 }
 
@@ -229,6 +230,38 @@ unsigned user_space_sample(user_space_t *space, uintptr_t page, unsigned clear)
     if (old != *pte)
         __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
     return flags;
+}
+
+/* Clock across allocated mapping tables only. A dirty private file page is
+ * no longer reconstructible; never clear its hardware dirty bit. */
+void user_space_reclaim(user_space_t *space, unsigned *cursor)
+{
+    unsigned skip = (USER_MAP_END - USER_MAP_BASE) >> 22;
+    for (unsigned budget = 256; budget && skip;) {
+        uintptr_t page = USER_MAP_BASE + *cursor * PAGE_SIZE;
+        uint32_t *table = private_table(space, page);
+        unsigned index = *cursor & 1023;
+        *cursor += table ? 1 : 1024 - index;
+        if (*cursor == (USER_MAP_END - USER_MAP_BASE) / PAGE_SIZE) {
+            *cursor = 0;
+            if (!table)
+                return;
+        }
+        if (!table) {
+            skip--;
+            continue;
+        }
+        budget--;
+        uint32_t entry = table[index];
+        if ((entry & (PDE_PRESENT | PTE_SHARED)) != PDE_PRESENT ||
+            !(entry & PTE_BACKED) || (entry & (1u << 6)))
+            continue;
+        if (user_space_sample(space, page, VM_ACCESSED) & VM_ACCESSED)
+            continue;
+        user_space_sample(space, page, VM_EVICT);
+        pmm_free_frame((void *)(entry & ~(PAGE_SIZE - 1)));
+        return;
+    }
 }
 
 bool user_space_touch(user_space_t *space, uintptr_t address, bool write)

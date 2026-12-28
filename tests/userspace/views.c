@@ -53,14 +53,17 @@ static int pressure(void)
     if (fd < 0 || ftruncate(fd, 16 * PAGE))
         return 41;
     char *data = mmap(NULL, 16 * PAGE, RW, MAP_SHARED, fd, 0);
+    char *private = mmap(NULL, 16 * PAGE, RW, MAP_PRIVATE, fd, 0);
     volatile char *load = mmap(NULL, SIZE, RW, MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (data == MAP_FAILED || load == MAP_FAILED)
+    if (data == MAP_FAILED || private == MAP_FAILED || load == MAP_FAILED)
         return 42;
-    for (unsigned i = 0; i < 16; i++)
+    for (unsigned i = 0; i < 16; i++) {
         data[i * PAGE] = i + 1;
+        if (private[i * PAGE] != i + 1)
+            return 48;
+    }
+    private[0] = 99;
     ciel_memory_info_t before, after;
-    if (ciel_process_memory(ciel_getpid(), &before))
-        return 43;
     for (unsigned n = 0; n < SIZE; n += PAGE) {
         if (ciel_sysinfo(&sys))
             return 44;
@@ -68,19 +71,22 @@ static int pressure(void)
             break;
         load[n] = 1;
     }
-    for (unsigned i = 0; i < 96; i++) {
+    if (ciel_process_memory(ciel_getpid(), &before))
+        return 43;
+    for (unsigned i = 0; i < 160; i++) {
         usleep(1000);
         if (ciel_process_memory(ciel_getpid(), &after))
             return 45;
-        if (after.shared_kib < before.shared_kib)
+        if (after.shared_kib < before.shared_kib && after.private_kib + 16 <= before.private_kib)
             break;
     }
-    if (munmap((void *)load, SIZE) || after.shared_kib >= before.shared_kib)
+    if (munmap((void *)load, SIZE) || after.shared_kib >= before.shared_kib ||
+        after.private_kib + 16 > before.private_kib)
         return 46;
     for (unsigned i = 0; i < 16; i++)
-        if (data[i * PAGE] != i + 1)
+        if (data[i * PAGE] != i + 1 || private[i * PAGE] != (i ? i + 1 : 99))
             return 47;
-    return munmap(data, 16 * PAGE) || close(fd) || unlink("/tmp/cold");
+    return munmap(private, 16 * PAGE) || munmap(data, 16 * PAGE) || close(fd) || unlink("/tmp/cold");
 }
 
 int main(int argc, char **argv)
