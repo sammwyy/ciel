@@ -2,6 +2,9 @@
 #include <stdarg.h>
 #include <sys/types.h>
 #include <unistd.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define EOF (-1)
 #define BUFSIZ 1024
@@ -65,3 +68,6 @@ int vsscanf(const char *s, const char *format, va_list ap);
 int vfprintf(FILE *stream, const char *format, va_list ap);
 int vsnprintf(char *buf, size_t size, const char *format, va_list ap);
 int vsprintf(char *buf, const char *format, va_list ap);
+#ifdef __cplusplus
+}
+#endif

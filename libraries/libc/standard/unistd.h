@@ -1,5 +1,8 @@
 #pragma once
 #include <sys/types.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define STDIN_FILENO 0
 #define STDOUT_FILENO 1
@@ -41,3 +44,6 @@ int symlink(const char *target, const char *path);
 ssize_t readlink(const char *path, char *buf, size_t size);
 unsigned sleep(unsigned seconds);
 _Noreturn void _exit(int status);
+#ifdef __cplusplus
+}
+#endif

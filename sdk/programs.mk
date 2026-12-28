@@ -118,6 +118,11 @@ $(SHARED_LIBS): $(USER_RULES)
 programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk
 
 .PHONY: sdk
+.PHONY: cxx-sdk
+cxx-sdk: $(BUILD)/sysroot/usr/lib/libcielcxx.a
+$(BUILD)/sysroot/usr/lib/libcielcxx.a: libraries/libcxx/runtime.cpp sdk/i686-ciel-clang++ $(BUILD)/sysroot/.ready
+	CIEL_BUILD=$(abspath $(BUILD)) bash sdk/i686-ciel-clang++ -Os -c $< -o $(BUILD)/cxx-runtime.o
+	ar rcs $@ $(BUILD)/cxx-runtime.o
 SDK_ROOT := $(BUILD)/sysroot
 SDK_HEADERS := sdk/include/uapi libraries/libc/standard \
     $(addsuffix /include,$(addprefix libraries/,libc libciel libgfx libui libtext libimage libaudio \

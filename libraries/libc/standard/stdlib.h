@@ -1,5 +1,8 @@
 #pragma once
 #include <stddef.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
@@ -28,3 +31,6 @@ _Noreturn void exit(int status);
 int atexit(void (*callback)(void));
 _Noreturn void _Exit(int status);
 _Noreturn void abort(void);
+#ifdef __cplusplus
+}
+#endif

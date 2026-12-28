@@ -39,6 +39,13 @@ $(RUNTIME_PROBES): $(TEST_STAGE)/%.elf: tests/userspace/%.c sdk/i686-ciel-gcc $(
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -O2 -Wall -Werror $(if $(findstring threads,$@),-pthread) -o $@
 SDK_PROBES += $(RUNTIME_PROBES)
 
+ifeq ($(CXX_PROBE),1)
+SDK_PROBES += $(TEST_STAGE)/except.elf
+$(TEST_STAGE)/except.elf: tests/userspace/except.cpp $(BUILD)/sysroot/usr/lib/libcielcxx.a
+	@mkdir -p $(@D)
+	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-clang++ -Os $< -o $@
+endif
+
 LIFECYCLE_PROBES := $(TEST_STAGE)/lifecycle.elf $(TEST_STAGE)/staticlife.elf
 $(LIFECYCLE_PROBES): tests/userspace/lifecycle.c sdk/i686-ciel-gcc
 	@mkdir -p $(@D)
