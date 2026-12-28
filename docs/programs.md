@@ -324,12 +324,23 @@ records (up to 63 bytes of host name) with numeric services, `http` and
 `https`. It returns a list owned by `freeaddrinfo`. Use network byte order
 in `sockaddr_in`; libc converts to Ciel's numeric endpoints.
 
+`AF_INET6` sockets have their own port space and use `sockaddr_in6`.
+`inet_pton`, `inet_ntop` and `getaddrinfo` support numeric IPv6, and explicit
+`AF_INET6` resolves `localhost` to `::1`. Unspecified-family hostnames still
+use IPv4. With one Ethernet device Ciel derives a `fe80::/64` address from
+the MAC (modified EUI-64); scope 0 or 1 selects that link. The kernel uses
+solicited-node discovery and a one-neighbor cache. The E1000 driver accepts
+the solicited-node multicast address. There is no AAAA lookup, duplicate
+address detection, router discovery, global route, dual-stack mapping,
+fragmentation, extension-header processing or public multicast API. Off-link
+IPv6 destinations return `ENETUNREACH`. The HTTP helpers remain IPv4.
+
 `SOCK_DGRAM` and `SOCK_STREAM` are ordinary descriptors for `dup`, `poll`,
 `read`, `write`, `fstat` and `close`. Use `bind` and `recvfrom` for UDP,
 or `bind`, `listen` and `accept` for TCP. `connect` supports both. `send`
 queues data; handle partial writes and check `recv` for EOF. `MSG_DONTWAIT`
 is per call, `MSG_PEEK` does not consume data. A blocked socket call parks
-only its caller. `127.0.0.1` works without an Ethernet adapter.
+only its caller. `127.0.0.1` and `::1` work without an Ethernet adapter.
 
 Use `SOCK_NONBLOCK` at creation or set `O_NONBLOCK` with `fcntl`. After
 `connect` returns `EINPROGRESS`, poll for `POLLOUT` or `POLLERR`, then read
@@ -337,14 +348,24 @@ Use `SOCK_NONBLOCK` at creation or set `O_NONBLOCK` with `fcntl`. After
 error, not the transport failure. `SO_TYPE` and `SO_ACCEPTCONN` are also
 available. Accepted sockets start in blocking mode.
 
+`setsockopt` and `getsockopt` support `SO_RCVTIMEO` and `SO_SNDTIMEO`
+with `struct timeval` from `<sys/time.h>`. Positive durations round up to
+milliseconds; zero disables the timeout. Expiry returns `EAGAIN` for
+send/receive and accept, or `EINPROGRESS` for a still-pending connect.
+`poll` keeps its own timeout. Set integer `SO_REUSEADDR` before binding
+both listeners to allow a restart while old accepted connections survive.
+This does not allow competing listeners or duplicate UDP bindings.
+
 There are 16 system-wide endpoints and eight TCP streams shared with
 native downloads. The listen backlog is at most four. UDP queues at most
-four datagrams per socket, each at most 1472 bytes. TCP uses one outstanding
-segment and bounded retries, not full congestion control or TIME_WAIT.
-UDP ports 68 and 49152 and TCP ports above 49152 are reserved for native
+four datagrams per socket, each at most 1472 bytes on IPv4 or 1452 on IPv6.
+TCP sockets limit each send to the advertised window, probe a closed
+window and retry lost segments. There is still only one outstanding segment,
+not full congestion control or TIME_WAIT. IPv4 UDP ports 68 and 49152 and
+IPv4 TCP ports above 49152 are reserved for native
 services. For TCP, `shutdown(SHUT_WR)` queues FIN after outstanding data
 and leaves the socket readable. `SHUT_RD` discards input and `SHUT_RDWR`
-closes both directions. No IPv6, multicast or writable socket options yet.
+closes both directions.
 
 For a raw HTTP response, call `ciel_network(CIEL_NET_GET, host, path, block)`
 or use `CIEL_NET_HEAD`. Supply a `CIEL_NET_BLOCK` byte buffer. The return
@@ -587,13 +608,22 @@ noncanonical input supports `VMIN` and `VTIME` (deciseconds). A nonzero
 timer starts with the read if `VMIN=0`, or after the first byte otherwise.
 `O_NONBLOCK` takes precedence. `tcdrain`, `TCSADRAIN` and `TCSAFLUSH` wait
 for PTY output to be consumed. `tcflush` can discard input, output or both.
+Input translation supports `ICRNL`, `INLCR`, `IGNCR` and `ISTRIP`. Ctrl+U
+discards the current canonical line. `ECHONL` echoes canonical newlines even
+when echo is disabled. `NOFLSH` preserves queued input on signal keys.
 Unsupported modes return `ENOTSUP` instead of silently dropping flags.
 
 The VGA console and Terminal use the same streaming VT decoder. It handles
 cursor movement (`A` through `G`, `H`, `f`, `d`), save/restore (`s`/`u`
 or `ESC 7`/`ESC 8`), visibility (`?25h`/`?25l`), erasure (`J`, `K`, `X`)
-and 16-color SGR with bold and reverse video. Erasing the display does not
-home the cursor; use `ESC [ 2 J` followed by `ESC [ H`. Unsupported control
+and 16-color SGR with bold and reverse video. Use `CSI top;bottom r` for
+scrolling margins, `L`/`M` to insert/delete lines, `S`/`T` to scroll and
+`ESC D`/`ESC M` for index/reverse index. `?1049h` switches to a blank
+alternate screen on demand; `?1049l` restores the primary screen and
+cursor. Interactive shells default `TERM` to `ciel`. Compile the SDK entry
+with `tic -o <directory> sdk/ciel.terminfo` for a port's terminfo database.
+Erasing the display does not home the cursor; use `ESC [ 2 J` followed by
+`ESC [ H`. Unsupported control
 strings are consumed without rendering their payload. This is not a full
 xterm or VT100 implementation.
 
@@ -1031,11 +1061,16 @@ available; standard interfaces use `errno` in the thread control block.
 
 The current subset is **not** a complete ISO C or POSIX implementation:
 
-- `stdio` has unbuffered streams, one-byte pushback, block and line I/O,
-  64-bit positioning and formatted output via nanoprintf (fixed-point
-  floats, not full scientific formatting; no `%n` or scanf family).
-  `freopen` takes a path. `tmpfile` opens exclusively and unlinks the name;
-  prefer it to `tmpnam`. `setvbuf` only accepts `_IONBF`.
+- Standard streams start unbuffered. `fopen` and `fdopen` default to a
+  lazy 1 KiB buffer. `setvbuf` accepts `_IONBF`, `_IOLBF` and `_IOFBF`.
+  `fflush(NULL)` drains output, not read-ahead. `fflush(stream)` reconciles
+  unread bytes on seekable input. Streams support one-byte pushback,
+  64-bit positions, recursive `flockfile`/`ftrylockfile`/`funlockfile`
+  and unlocked character I/O. `freopen` takes a path. `tmpfile` requires
+  unlinking an open file; prefer it to `tmpnam`.
+- Formatted output uses nanoprintf (fixed-point floats, not full scientific
+  formatting or `%n`). `sscanf` and `vsscanf` handle integers, strings,
+  characters, `%n`, widths and suppression, not floats or scansets.
 - `strtof`, `strtod` and `strtold` use the musl scanner with the i586 x87
   backend and the C decimal point. The only locale is C (`POSIX` is an
   alias). `setjmp`/`longjmp` are for non-local exits within a single thread,
@@ -1044,13 +1079,25 @@ The current subset is **not** a complete ISO C or POSIX implementation:
   64-bit `lseek`, pipes, duplication, directories and symbolic links.
   `fcntl(F_GETFL/F_SETFL)` controls `O_NONBLOCK` on sockets, pipes and
   terminals and `O_APPEND` on writable files. Aliases share these flags.
-  `stat` and `fstat` expose size and file type only. Creation modes do not set Unix
-  permission bits. `rename` does not overwrite; `fdopen` rejects append.
+  `stat`, `lstat` and `fstat` report type, size and mount-local identity.
+  FAT identity uses the directory record rather than a mutable first
+  cluster; do not persist it across rename or remount. Ownership reflects
+  the session, modes describe access, and link counts distinguish unlinked,
+  single and multiple (reported as 2). Creation modes do not set Unix
+  permissions; `fchmod` and `fchown` reject changes. `rename` does not overwrite.
+- `pread`/`pwrite` transfer up to 16 KiB per call without moving the shared
+  offset, including on append descriptors. `ftruncate` preserves that offset.
+  `fsync` and `fdatasync` synchronize the backing mount, not volatile RAM.
+  `F_GETLK`, `F_SETLK` and `F_SETLKW` implement process-owned advisory byte
+  ranges, including negative lengths and zero for open-ended ranges. Closing
+  **any** descriptor for the object releases that process's locks. The
+  system holds up to 256 ranges; blocking waits have no cycle detection.
 - `posix_spawn` accepts a null environment (inherit), no attributes or file
   actions. `waitpid` requires an explicit child PID and supports `WNOHANG`.
   Exit status is encoded for `WEXITSTATUS` (including native `128 + signal`
   termination codes, not separate POSIX signal metadata).
-  `system` invokes Ciel's shell with `-c`, not a Unix shell. Monotonic
+  `setenv` and `unsetenv` update the bounded environment inherited by
+  children. `system` invokes Ciel's shell with `-c`, not a Unix shell. Monotonic
   timers and `clock` use milliseconds, wall time whole seconds. `gmtime`,
   `localtime`, `mktime` and the supported `strftime` fields use UTC.
 - `signal` and `sigaction` cover INT, ABRT, TERM, USR1, USR2 and WINCH;
@@ -1058,10 +1105,13 @@ The current subset is **not** a complete ISO C or POSIX implementation:
   group. `kill` targets yourself or a direct child by positive PID; `raise`
   targets the caller. `sigprocmask` and `pthread_sigmask` change only the
   calling thread's mask, copied at worker creation. `sigpending` reports
-  blocked signals. One user handler runs at a time per process. Repeated
-  signals coalesce. `SA_RESETHAND` resets before entry; `SA_RESTART` retries
+  blocked signals. Up to four handlers can nest per thread; deeper delivery
+  stays pending. Repeated pending signals coalesce. `SA_NODEFER` suppresses
+  implicit self-masking. `SA_SIGINFO` reports the signal, source, sender PID
+  and UID (`SI_USER`, `SI_TKILL` or `SI_KERNEL`); the context argument is
+  null. `SA_RESETHAND` resets before entry; `SA_RESTART` retries
   channel/socket I/O and child waits, not `poll` or sleep. Return normally;
-  no nested handlers, fault recovery, `SA_SIGINFO` or alternate stacks.
+  no fault recovery or alternate stacks.
 - `poll` accepts up to 16 descriptors with input, output, hangup, error
   and invalid-descriptor events. Negative descriptors are ignored.
 - Build with `-pthread` for joinable workers, normal mutexes, conditions
@@ -1091,8 +1141,30 @@ run `python3 tests/qemu/lua_port_test.py path/to/lua-5.4.8.tar.gz`.
 It executes a script, compiles it to `/tmp/script.luac` **in Ciel**, and
 executes that bytecode with the same interpreter. The checks include
 protected errors, coroutines, table sorting, binary temporary files, math
-and UTC dates. Both port tests use a Pentium with 8 MiB. Neither installs
-files in the normal ISO or claims full upstream test-suite coverage.
+and UTC dates.
+
+Two more optional tests use upstream releases with no source patches:
+
+```
+python3 tests/qemu/sqlite_port_test.py path/to/sqlite-amalgamation-3500400.zip
+python3 tests/qemu/ncurses_port_test.py path/to/ncurses-6.5.tar.gz
+```
+
+SQLite 3.50.4 uses the Unix VFS, a rollback journal, in-memory temporary
+storage and `SQLITE_THREADSAFE=0` (single-threaded processes). WAL, mmap and extension
+loading are disabled. The test creates a new disposable EXT2 image with
+e2fsprogs, checks writer contention and rollback, then interrupts the VM
+after flushing and syncing uncommitted database pages. After reboot SQLite
+must recover the original row, pass `integrity_check` and remove the hot
+journal. This tests a synchronized filesystem boundary, **not** arbitrary
+power loss: an unclean EXT2 volume still requires separate recovery.
+
+The ncurses 6.5 narrow build uses the host `tic` compiler, Ciel terminfo
+and an isolated test image. It exercises colors, screen updates, scrolling
+and input pushback on the console and graphical PTY. All four port tests
+use a Pentium with 8 MiB, verify the supplied archive digest and leave
+upstream code and binaries out of normal builds. These are integration
+probes, not complete upstream test suites.
 
 Run `make sdk`, then use `sdk/i686-ciel-gcc`. This is a wrapper around
 host GCC with i386 multilib and binutils, not a hosted libc or a cross GCC.

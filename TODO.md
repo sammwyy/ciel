@@ -463,6 +463,7 @@ types) so a 64-bit port stays possible.
 - [x] Add session-local job groups, cancellation, stop and resume.
 - [x] Deliver user handlers for INT, ABRT, TERM, USR1 and USR2 in ring 3.
 - [x] Add per-thread masks, pending sets, sigaction, restartable I/O and WINCH.
+- [x] Nest signal frames per thread and report sender metadata with SA_SIGINFO.
 - [ ] Distinguish signal deaths from ordinary exit codes in child waits.
 - [x] Route process standard streams through terminal/TTY file descriptors
       so `run` works from the graphical terminal too.
@@ -586,7 +587,7 @@ types) so a 64-bit port stays possible.
       and signal control via `termios`.
 - [x] Add per-reader VMIN/VTIME deadlines, output drain and queue flushing.
 - [x] Share VT cursor, erase, visibility and SGR decoding across console and Terminal.
-- [ ] Add scrolling regions, alternate screen and terminfo descriptions.
+- [x] Add scrolling regions, alternate screen and a Ciel terminfo description.
 - [ ] Extend output processing and programmable control keys for ncurses.
 - [ ] `klog` to a ring buffer readable from userspace.
 - [ ] Panic screen: stop depending on `gfx_*` drawing primitives
@@ -600,7 +601,9 @@ types) so a 64-bit port stays possible.
       and descriptor APIs. Run upstream zlib with the SDK on a Pentium.
 - [x] Run the stock Lua 5.4.8 interpreter and compiler with C locale,
       floating-point parsing, UTC calendar, temporary files and setjmp.
-- [ ] Extend stdio with buffering, formatted input and remaining conversions.
+- [x] Buffer and lock streams; scan integer, character and string fields.
+- [ ] Extend formatted input to streams, floats and scansets.
+- [x] Add positioned I/O, truncation, file identity and advisory record locks.
 - [x] Install an SDK sysroot (`build/sysroot/usr/include`, `usr/lib`).
 - [ ] OS-specific toolchain target (`*-ciel`) so `configure` scripts work.
 - [x] Support the initial ELF32 dynamic linking subset and loader probes.
@@ -668,8 +671,11 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [ ] Add general connection pooling, resumable files, gzip/deflate and HTTP/2.
 - [x] Exercise loopback and Ethernet UDP and TCP clients and servers in QEMU.
 - [x] Support nonblocking connects, SO_ERROR and TCP half-close.
-- [ ] Extend TCP flow control and TIME_WAIT; add writable socket options,
-      persistent network settings, multiple interfaces, routes and IPv6.
+- [x] Respect TCP receive windows, probe zero windows and support socket
+      timeouts and listener address reuse.
+- [x] Add numeric IPv6, TCP/UDP loopback and local-link neighbor discovery.
+- [ ] Add congestion control, TIME_WAIT, persistent settings, multiple
+      interfaces, IPv6 router discovery, duplicate detection and AAAA lookups.
 
 ### Compositor and client protocol
 
@@ -731,7 +737,9 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [ ] `ports/`: recipe format (source URL, checksum, patches, build steps)
       and a driver script.
 - [x] Recompile zlib and Lua from unmodified source outside the base image.
-- [ ] Exercise a terminal editor and SQLite's file locking and persistence.
+- [x] Test stock ncurses on console and PTY, and SQLite contention and
+      hot-journal recovery on a synchronized disposable EXT2 volume.
+- [ ] Exercise an external terminal editor and unsynchronized crash recovery.
 - [ ] Package format and install location for third-party apps.
 - [ ] Users, groups and permission checks.
 - [ ] Move DNS and DHCP transactions to a userspace service.
