@@ -86,7 +86,7 @@ $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \
                         $(USER_OBJ)/libraries/libciel/paths.o $(USER_OBJ)/libraries/libciel/errors.o
 LIBC_OBJECTS := string.o strings.o text.o errno.o heap.o io.o convert.o process.o stdio.o printf.o pthread.o start.o
 LIBC_OBJECTS += inet.o socket.o tty.o signal.o vt.o
-LIBC_OBJECTS += strtod.o locale.o calendar.o temp.o
+LIBC_OBJECTS += strtod.o locale.o calendar.o temp.o scan.o
 JUMP_OBJECTS := $(addprefix $(USER_OBJ)/third_party/musl/setjmp/i386/,setjmp.o longjmp.o)
 $(JUMP_OBJECTS): $(USER_OBJ)/%.o: %.s
 	@mkdir -p $(@D)

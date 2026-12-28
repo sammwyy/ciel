@@ -11,6 +11,8 @@ void free(void *ptr);
 void *aligned_alloc(size_t alignment, size_t size);
 int posix_memalign(void **out, size_t alignment, size_t size);
 char *getenv(const char *name);
+int setenv(const char *name, const char *value, int overwrite);
+int unsetenv(const char *name);
 int system(const char *command);
 int atoi(const char *s);
 long atol(const char *s);

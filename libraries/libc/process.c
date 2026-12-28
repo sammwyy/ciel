@@ -1,4 +1,5 @@
 #include <limits.h>
+#include <pthread.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,56 @@ char *getenv(const char *name)
     }
     return NULL;
 }
+
+static int update_env(const char *name, const char *value, int overwrite)
+{
+    static pthread_mutex_t lock;
+    char block[CIEL_ENV_MAX];
+    if (!name || !*name || strchr(name, '='))
+        return __result(CIEL_ERR_INVALID);
+    size_t n = strlen(name);
+    pthread_mutex_lock(&lock);
+    int bytes = invoke(CIEL_SYS_ENV, (uintptr_t)block, sizeof(block), 0);
+    int rc = -1;
+    if (bytes < 0)
+        goto done;
+    for (int i = 0; i < bytes;) {
+        char *var = block + i;
+        int len = strlen(var) + 1;
+        if (!strncmp(var, name, n) && var[n] == '=') {
+            if (!overwrite) {
+                rc = 0;
+                goto done;
+            }
+            bytes -= len;
+            memmove(var, var + len, bytes - i);
+        } else
+            i += len;
+    }
+    if (value) {
+        size_t size = strlen(value) + 1;
+        if (n >= sizeof(block) - bytes || size > sizeof(block) - bytes - n - 1) {
+            errno = E2BIG;
+            goto done;
+        }
+        memcpy(block + bytes, name, n);
+        bytes += n;
+        block[bytes++] = '=';
+        memcpy(block + bytes, value, size);
+        bytes += size;
+    }
+    rc = __result(invoke(CIEL_SYS_ENV, (uintptr_t)block, bytes, 1));
+done:
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+
+int setenv(const char *name, const char *value, int overwrite)
+{
+    return value ? update_env(name, value, overwrite) : __result(CIEL_ERR_INVALID);
+}
+
+int unsetenv(const char *name) { return update_env(name, NULL, 1); }
 
 int posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,
                 const posix_spawnattr_t *attributes, char *const argv[], char *const envp[])

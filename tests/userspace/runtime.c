@@ -107,6 +107,15 @@ static int files(void)
 
 static int conversions(void)
 {
+    int x, pos;
+    unsigned hex;
+    char word[5];
+    if (sscanf("-20/0x2a test!", "%d/%i %4s%n", &x, &pos, word, &x) != 3 ||
+        pos != 42 || x != 13 || strcmp(word, "test") ||
+        sscanf("42:f00", "%*d:%x", &hex) != 1 || hex != 0xf00 ||
+        setenv("VALUE", "one", 1) || setenv("VALUE", "two", 0) ||
+        strcmp(getenv("VALUE"), "one") || unsetenv("VALUE") || getenv("VALUE"))
+        return 60;
     char *end, buf[64];
     if (strtod("-125e-2x", &end) != -1.25 || *end != 'x' ||
         strtod("0x1.8p+4", &end) != 24 || *end ||
@@ -201,9 +210,9 @@ int main(int argc, char **argv)
         return 12;
     int status = files();
     if (!status)
-        status = buffering();
-    if (!status)
         status = terminal();
+    if (!status)
+        status = buffering();
     if (!status)
         status = conversions();
     if (status)

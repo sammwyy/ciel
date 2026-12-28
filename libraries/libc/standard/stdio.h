@@ -60,6 +60,8 @@ int fprintf(FILE *stream, const char *format, ...) __attribute__((format(printf,
 int snprintf(char *buf, size_t size, const char *format, ...) __attribute__((format(printf, 3, 4)));
 int sprintf(char *buf, const char *format, ...) __attribute__((format(printf, 2, 3)));
 int vprintf(const char *format, va_list ap);
+int sscanf(const char *s, const char *format, ...) __attribute__((format(scanf, 2, 3)));
+int vsscanf(const char *s, const char *format, va_list ap);
 int vfprintf(FILE *stream, const char *format, va_list ap);
 int vsnprintf(char *buf, size_t size, const char *format, va_list ap);
 int vsprintf(char *buf, const char *format, va_list ap);
