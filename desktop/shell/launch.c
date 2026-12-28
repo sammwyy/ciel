@@ -1,5 +1,7 @@
 #include "internal.h"
 #include <ciel/proc/process.h>
+#include <ciel/lib/printf.h>
+#include <uapi/ciel/file_menu.h>
 
 /* Launching */
 
@@ -25,6 +27,13 @@ void shell_launch_id(const char *id)
 void shell_launch_settings(const char *section)
 {
     launch_result(process_launch(APP_SETTINGS, "/", section));
+}
+
+void shell_file_action(unsigned action, const char *name)
+{
+    char arg[sizeof(CIEL_DESKTOP_ACTION) + 2 + FS_NAME_MAX];
+    ksnprintf(arg, sizeof(arg), CIEL_DESKTOP_ACTION "%c:%s", action, name ? name : "");
+    launch_result(process_launch(APP_FILES, known_path(CIEL_PATH_DESKTOP), arg));
 }
 
 void shell_open_path(const char *path)

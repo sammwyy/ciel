@@ -3,6 +3,10 @@
 
 #include <ciel/gfx/graphics.h>
 #include <ciel/device/input.h>
+#include <uapi/ciel/desktop.h>
+
+struct window;
+int shell_tray_register(struct window *win, const ciel_tray_item_t *item);
 
 int shell_disk_prompt(unsigned pid);
 void shell_disk_release(unsigned pid);

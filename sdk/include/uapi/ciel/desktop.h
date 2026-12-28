@@ -58,6 +58,20 @@ typedef struct {
 #define CIEL_GUI_THEME_CHANGED 14u /* reload the system palette */
 #define CIEL_GUI_DROP 15u      /* code=ticket, ch=kind, x/y=client drop point */
 #define CIEL_GUI_DRAG_SAVE 16u /* code=ticket, ch=kind; source writes to accepted folder */
+#define CIEL_GUI_TRAY 17u /* code=mouse button, x/y=screen anchor just above taskbar */
+
+enum {
+    CIEL_TRAY_ANCHOR = 1, /* place the restored window above the icon */
+    CIEL_TRAY_NOTIFY = 2, /* only deliver an event, do not raise the window */
+    CIEL_TRAY_REMOVE = 4
+};
+typedef struct {
+    int32_t handle;
+    uint32_t flags;
+    char icon[32]; /* system icon, empty for the window icon */
+    char tooltip[48];
+    char command[32]; /* optional right-click menu command */
+} ciel_tray_item_t;
 
 #define CIEL_DROP_FILES 1u
 #define CIEL_DROP_EXPORT 2u

@@ -82,7 +82,7 @@ static void parse_line(preferences_t *p, char *line)
         if (*digits < '0' || *digits > '9')
             return;
         n = n * 10 + (*digits - '0');
-        if (n > 4096)
+        if (n > UINT16_MAX)
             return;
     }
     for (unsigned i = 0; i < PREF_COUNT; i++)

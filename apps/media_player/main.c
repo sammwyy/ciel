@@ -477,6 +477,9 @@ int main(int argc, char **argv)
         return 1;
     ui.on_action = action;
     ui.on_paint = paint;
+    ciel_gui_tray(&(ciel_tray_item_t){
+        .handle = ui.handle, .icon = "music", .tooltip = "Music Player", .command = "Play / Pause"
+    });
     layout(mini);
     open_library(argc == 1);
     bool restored = player.count > 0;
@@ -518,7 +521,9 @@ int main(int argc, char **argv)
             break;
         if (player.picker.pid)
             pick();
-        if (e.type == CIEL_GUI_TIMER) {
+        if (e.type == CIEL_GUI_TRAY && e.code == CIEL_GUI_MOUSE_RIGHT) {
+            action(&ui, PLAY, NULL);
+        } else if (e.type == CIEL_GUI_TIMER) {
             bool done = player.finished;
             const char *error = player.error;
             int current = player.current;

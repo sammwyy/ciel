@@ -1334,6 +1334,38 @@ the menu bar for a compact layout. For a live status strip, set
 `view.dirty_footer` to the strip height before flushing instead of repainting
 the whole view.
 
+### Notification area
+
+Register one icon per live window with `ciel_gui_tray`. The shell copies
+the item; passing the same handle again replaces it. A zeroed `icon`
+selects the window icon, otherwise use a system icon name. The tooltip
+defaults to the window title. Zero-initialize the structure and keep both
+strings NUL-terminated. No image buffer or callback pointer crosses the ABI.
+
+```c
+ciel_tray_item_t item = {
+    .handle = win, .flags = CIEL_TRAY_ANCHOR,
+    .icon = "music", .tooltip = "Playback controls"
+};
+int registered = ciel_gui_tray(&item) == 0;
+```
+
+The normal event loop receives `CIEL_GUI_TRAY` with `code` equal to
+`CIEL_GUI_MOUSE_LEFT` or `CIEL_GUI_MOUSE_RIGHT`. `x,y` are screen coordinates
+of the bottom-right anchor above the taskbar. Left-click restores and focuses
+the window. With `CIEL_TRAY_ANCHOR` it also places the non-maximized frame
+at that anchor, clamped to the workspace. Use `CIEL_TRAY_NOTIFY` instead
+to handle clicks yourself without raising the window. Right-click opens
+the shell's placement menu. Set `command` to add an app-specific action;
+selecting it sends `CIEL_GUI_MOUSE_RIGHT` without raising the window.
+Set `flags = CIEL_TRAY_REMOVE` to unregister. Window
+close and process exit remove the item automatically.
+
+Registration can fail (negative result) for an invalid handle, flags or icon,
+or when all eight app slots are occupied. Keep the application usable
+without the icon. Hidden and overflow items remain available behind the
+tray arrow. See Music Player for a working example.
+
 ### File drag and drop
 
 `<ciel/api.h>` exposes one operation per pointer gesture, independent of

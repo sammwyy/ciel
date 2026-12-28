@@ -9,6 +9,12 @@ static ciel_widget_view_t ui;
 static enum section current;
 static const char *heading, *symbol;
 static int value, saved;
+static const struct { const char *label; unsigned bit; } indicators[] = {
+    {"Network", CIEL_HIDE_NETWORK}, {"Volume", CIEL_HIDE_VOLUME},
+    {"Keyboard layout", CIEL_HIDE_LAYOUT}, {"Memory", CIEL_HIDE_MEMORY},
+    {"Removable drives", CIEL_HIDE_DRIVES}, {"Clock", CIEL_HIDE_CLOCK},
+    {"Application icons", CIEL_HIDE_TRAY_APPS}
+};
 static const struct {
     const char *title, *labels[2], *detail;
     unsigned bits[2];
@@ -458,6 +464,9 @@ static bool apply(void)
         return true;
     if (current >= SHORTCUTS) {
         unsigned mask = shell_bit(0) | shell_bit(1);
+        if (current == TASKBAR)
+            mask |= CIEL_TRAY_MASK;
+        mask &= value ^ saved;
         if (ciel_ioctl(0, CIEL_IOCTL_SHELL_SET, (mask << 16) | (value & mask))) {
             status("Could not apply settings");
             return false;
@@ -638,6 +647,16 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             preview(c, w, h);
             display_paint(c, x, w - 44, h);
         }
+    } else if (current == TASKBAR) {
+        ciel_canvas_checkbox(c, x, 52, w - 44, "Hide Quick Launch", value & CIEL_HIDE_QUICK, false);
+        ciel_canvas_checkbox(c, x, 80, w - 44, "Show seconds in the clock", value & CIEL_CLOCK_SECONDS, false);
+        ciel_canvas_text(c, x, 119, w - 44, "Show in the notification area", t->foreground);
+        ciel_canvas_fill(c, x, 140, w - 44, 1, t->border);
+        int col = (w - 44) / 2;
+        for (unsigned i = 0; i < sizeof(indicators)/sizeof(*indicators); i++)
+            ciel_canvas_checkbox(c, x + (i%2)*col, 150 + 28*(i/2), col,
+                                 indicators[i].label, !(value & indicators[i].bit), false);
+        ciel_canvas_text(c, x, 270, w - 44, "3-9: toggle icons   ^: show hidden icons", t->muted);
     } else if (current >= SHORTCUTS) {
         int i = current - SHORTCUTS;
         ciel_canvas_icon(c, symbol, x, 52, 32);
@@ -728,7 +747,15 @@ static void click(ciel_gui_event_t e)
     int x = e.x - 22, y = e.y, w = (int)ui.width - 44, h = ui.height;
     if (x < 0 || x >= w)
         return;
-    if (current >= SHORTCUTS) {
+    if (current == TASKBAR) {
+        if (y >= 48 && y < 104)
+            value ^= shell_bit((y - 48)/28);
+        if (y >= 146 && y < 258) {
+            unsigned i = (y - 146)/28 * 2 + (x >= w/2);
+            if (i < sizeof(indicators)/sizeof(*indicators))
+                value ^= indicators[i].bit;
+        }
+    } else if (current >= SHORTCUTS) {
         if (y >= 101 && y < 173 && (y - 101) % 36 < 28)
             value ^= shell_bit((y - 101) / 36);
     } else if (current == DEFAULTS) {
@@ -844,6 +871,8 @@ static bool handle(ciel_gui_event_t e)
             return editable() && !apply();
         else if (current >= SHORTCUTS && (e.ch == '1' || e.ch == '2'))
             value ^= shell_bit(e.ch - '1');
+        else if (current == TASKBAR && e.ch >= '3' && e.ch <= '9')
+            value ^= indicators[e.ch - '3'].bit;
         else if (screen() && page == 2 && (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_RIGHT))
             palette = (palette + (e.code == CIEL_KEY_RIGHT ? 1 : CIEL_THEME_COUNT - 1)) % CIEL_THEME_COUNT;
         else if (current == USERS && *tip_path) {
@@ -872,7 +901,7 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     int w = 368, h = 286;
     if (current >= SHORTCUTS) {
         w = 430;
-        h = 338;
+        h = current == TASKBAR ? 390 : 338;
         value = ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0);
     } else if (screen()) {
         w = 456;

@@ -14,6 +14,8 @@ static wifi_keys_t keys;
 static uint8_t inbound[3072], outbound[1600];
 static unsigned seq, cursor, attempts, deadline, last_beacon, mismatch;
 static uint16_t capabilities;
+static wifi_ap_t networks[16];
+static unsigned count;
 
 static unsigned now(void) { return (unsigned)timer_ticks(); }
 static unsigned le16(const uint8_t *p) { return p[0] | (p[1] << 8); }
@@ -35,6 +37,11 @@ static void reset(unsigned reason)
     memset(status.ssid, 0, 32);
     status.length = status.channel = status.security = 0;
     status.state = reason;
+}
+
+static const wifi_ap_t *result(unsigned index)
+{
+    return index < count ? networks + index : NULL;
 }
 
 static uint8_t *header(unsigned type, const uint8_t *dst)
@@ -85,8 +92,10 @@ static void request(const ciel_wifi_join_t *join)
         rtl_tx(outbound, 26);
     }
     reset(WIFI_IDLE);
-    if (!join)
+    if (!join) {
+        count = 0;
         return;
+    }
     /* Discard frames left in the DMA ring while the worker was asleep. */
     for (unsigned i = 0; i < 16 && rtl_rx(inbound, sizeof(inbound)); i++)
         ;
@@ -100,6 +109,13 @@ static void request(const ciel_wifi_join_t *join)
         memcpy(keys.pmk, join->pmk, 32);
     cursor = attempts = mismatch = 0;
     deadline = now();
+}
+
+static void scan(void)
+{
+    /* Zero length internally means discovery only; joins require an SSID. */
+    count = 0;
+    request(&(ciel_wifi_join_t){0});
 }
 
 static void management(void)
@@ -148,13 +164,13 @@ static void beacon(const uint8_t *f, unsigned n)
         return;
     }
     const uint8_t *rsn = NULL, *legacy = NULL;
-    bool found = false;
+    const uint8_t *name = NULL;
     for (unsigned i = 36; i < n;) {
         if (i+2 > n || f[i+1]+2u > n-i)
             return;
         unsigned len = f[i+1];
-        if (!f[i])
-            found = len == status.length && !memcmp(f+i+2, status.ssid, len);
+        if (!f[i] && len && len <= 32)
+            name = f+i;
         if (f[i] == 3 && len == 1 && f[i+2] != status.channel)
             return;
         if (f[i] == 48) {
@@ -166,7 +182,8 @@ static void beacon(const uint8_t *f, unsigned n)
             legacy = f+i;
         i += len+2;
     }
-    if (!found)
+    if (!name || (status.length && (name[1] != status.length ||
+                                    memcmp(name+2, status.ssid, name[1]))))
         return;
     if (keys.tkip && legacy)
         rsn = NULL;
@@ -175,6 +192,19 @@ static void beacon(const uint8_t *f, unsigned n)
                         legacy ? ((f[34] & 16) && legacy[1] >= 22 &&
                                   !memcmp(legacy+2, station_wpa+2, 22) ? WIFI_WPA : WIFI_OTHER) :
                         (f[34] & 16) ? WIFI_WEP : WIFI_OPEN;
+    if (!status.length) {
+        for (unsigned i = 0; i < count; i++)
+            if (networks[i].length == name[1] && networks[i].security == security &&
+                !memcmp(networks[i].ssid, name+2, name[1]))
+                return;
+        if (count < ARRAY_SIZE(networks)) {
+            wifi_ap_t *ap = &networks[count];
+            *ap = (wifi_ap_t){.length=name[1], .security=security, .channel=status.channel};
+            memcpy(ap->ssid, name+2, name[1]);
+            count++;
+        }
+        return;
+    }
     if (security != status.security) {
         mismatch = security + 1;
         return;
@@ -314,14 +344,14 @@ static void poll(void)
     if ((int32_t)(now() - deadline) < 0)
         return;
     if (status.state == WIFI_FINDING) {
-        while (cursor < 2 * ARRAY_SIZE(channels)) {
+        while (cursor < (status.length ? 2 : 1) * ARRAY_SIZE(channels)) {
             status.channel = channels[cursor++ % ARRAY_SIZE(channels)];
             if (rtl_channel(status.channel)) {
                 deadline = now() + 150;
                 return;
             }
         }
-        reset(mismatch ? WIFI_MISMATCH : WIFI_NOT_FOUND);
+        reset(!status.length ? WIFI_IDLE : mismatch ? WIFI_MISMATCH : WIFI_NOT_FOUND);
         if (mismatch)
             status.security = mismatch - 1;
     } else if (status.state == WIFI_ASSOC || status.state == WIFI_AUTH) {
@@ -336,5 +366,5 @@ static void poll(void)
 
 const wifi_driver_t station = {
     .link = {connected, address, send, receive},
-    .request = request, .poll = poll, .status = &status
+    .request = request, .poll = poll, .status = &status, .scan = scan, .result = result
 };

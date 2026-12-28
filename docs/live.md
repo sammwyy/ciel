@@ -204,6 +204,13 @@ unavailable. Check COM1 for `[wifi]` and `[mod ]` messages. Ciel uses one
 network adapter at a time; an active e1000 takes priority. A VM with a virtual
 Ethernet adapter does not see the host's wireless card.
 
+The desktop network indicator starts a passive scan when disconnected.
+It lists up to 16 distinct advertised SSID/security pairs on channels 1-11
+and 36, 40, 44 and 48. Refresh to repeat the scan. Selecting a network opens
+a confirmation or masked password dialog; credentials are not saved. The
+Wi-Fi icon indicates link state, not measured signal strength. Disconnect
+before switching networks. Ethernet and Wi-Fi cannot be used simultaneously.
+
 ```
 wifi connect "My network"
 wifi status
@@ -233,7 +240,7 @@ variants, including USB and SDIO, do not match this module.
 
 `make test` exercises the rings and frame processing with synthetic input.
 `make -j16 build/tests/wifi-radio.ko build/ciel.iso` followed by
-`python3 tests/qemu/wifi_test.py build` runs the CLI, association and DHCP
+`python3 tests/qemu/wifi_test.py build` runs the CLI, desktop scan, association and DHCP
 against an in-memory access point in a disposable image. Neither the normal
 nor the test ISO includes that radio.
 

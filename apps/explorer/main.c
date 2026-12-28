@@ -1,16 +1,19 @@
 #include <ciel/chooser.h>
+#include <ciel/file_menu.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
 #include "explorer.h"
 
 enum {
-    ACTION_OPEN = 1, ACTION_UP, ACTION_EDIT, ACTION_DELETE, ACTION_REFRESH,
-    ACTION_BACK, ACTION_FORWARD, ACTION_HOME, ACTION_NEW_DIR,
-    ACTION_NEW_FILE, ACTION_RENAME, ACTION_COPY, ACTION_CUT, ACTION_PASTE,
+    ACTION_UP = 1, ACTION_EDIT, ACTION_REFRESH, ACTION_BACK, ACTION_FORWARD, ACTION_HOME,
     ACTION_LOCATION, ACTION_FILTER, ACTION_DETAILS, ACTION_LIST, ACTION_TREE, ACTION_PLACES,
-    ACTION_HIDDEN, ACTION_OPEN_WITH, ACTION_VOLUMES, ACTION_DEFAULTS, ACTION_HELP,
-    ACTION_CLOSE, ACTION_ROOT, ACTION_PROPERTIES, ACTION_RUN, ACTION_SHORTCUT,
+    ACTION_HIDDEN, ACTION_VOLUMES, ACTION_DEFAULTS, ACTION_HELP, ACTION_CLOSE, ACTION_ROOT,
+    ACTION_OPEN = CIEL_FM_OPEN, ACTION_OPEN_WITH = CIEL_FM_CHOOSE, ACTION_RUN = CIEL_FM_RUN,
+    ACTION_COPY = CIEL_FM_COPY, ACTION_CUT = CIEL_FM_CUT, ACTION_PASTE = CIEL_FM_PASTE,
+    ACTION_NEW_DIR = CIEL_FM_NEW_DIR, ACTION_NEW_FILE = CIEL_FM_NEW_FILE,
+    ACTION_RENAME = CIEL_FM_RENAME, ACTION_DELETE = CIEL_FM_DELETE,
+    ACTION_PROPERTIES = CIEL_FM_PROPERTIES, ACTION_SHORTCUT = CIEL_FM_LINK,
 };
 enum { MODE_BROWSE, MODE_NEW_DIR, MODE_NEW_FILE, MODE_RENAME,
        MODE_DELETE, MODE_LOCATION, MODE_CHOOSER, MODE_FILTER,
@@ -49,6 +52,7 @@ static ciel_widget_view_t ui;
 static browser_t browser;
 static char filter[CIEL_NAME_MAX], picture[PATH_CAP];
 static bool closing;
+static const char *desktop_name;
 static unsigned history_pick;
 static char cwd[PATH_CAP], home[PATH_CAP], volumes[PATH_CAP];
 static bool show_hidden;
@@ -163,6 +167,8 @@ static char lower(char ch)
 
 static bool matches(const char *name)
 {
+    if (desktop_name)
+        return !strcmp(name, desktop_name);
     if (!show_hidden && *name == '.')
         return false;
     if (!*filter)
@@ -273,6 +279,8 @@ static void read_page(unsigned skip, bool resume)
 
 static void refresh(void)
 {
+    if (desktop_name)
+        return;
     picture[0] = 0;
     close_directory();
     cached_page = -1;
@@ -598,6 +606,11 @@ static int history_rows(void)
 
 static ciel_dialog_t prompt(void)
 {
+    if (desktop_name)
+        return (ciel_dialog_t){{0, 0, ui.width, ui.height}, NULL,
+                               mode == MODE_DELETE ? "Delete" :
+                               mode == MODE_PROPERTIES || mode == MODE_BROWSE ? NULL : "OK",
+                               mode == MODE_PROPERTIES || mode == MODE_BROWSE ? "Close" : "Cancel"};
     const char *title = mode == MODE_DELETE ? "Delete item?" : mode == MODE_PROPERTIES ?
         "Properties" : mode == MODE_RENAME ? "Rename" : mode == MODE_NEW_DIR ?
         "New folder" : mode == MODE_NEW_FILE ? "New file" : "Filter folder";
@@ -644,30 +657,23 @@ static void properties(ciel_canvas_t *c, ciel_box_t b)
 static void context_menu(int x, int y, bool item)
 {
     bool file = item && entries[selected].file.type == CIEL_DIRENT_FILE;
-    static ciel_popup_item_t items[10];
+    static ciel_popup_item_t items[CIEL_FILE_MENU_MAX];
     unsigned n = 0;
     if (item) {
-        items[n++] = (ciel_popup_item_t){"Open", "folder", ACTION_OPEN};
-        if (file)
-            items[n++] = (ciel_popup_item_t){"Open with...", "settings", ACTION_OPEN_WITH};
-        if (file && has_suffix(entries[selected].file.name, ".elf"))
-            items[n++] = (ciel_popup_item_t){"Run program", "app", ACTION_RUN};
-        items[n++] = (ciel_popup_item_t){"Cut       Ctrl+X", "cut", ACTION_CUT};
-        items[n++] = (ciel_popup_item_t){"Copy      Ctrl+C", "copy", ACTION_COPY};
+        char desktop[PATH_CAP];
+        bool on_desktop = !ciel_path(CIEL_PATH_DESKTOP, NULL, desktop, sizeof(desktop)) &&
+                          !strcmp(cwd, desktop);
+        ciel_file_command_t commands[CIEL_FILE_MENU_MAX];
+        n = ciel_file_menu(commands, file, has_suffix(entries[selected].file.name, ".elf"),
+                           !!(browser.marked & (browser.marked-1)), on_desktop);
+        for (unsigned i = 0; i < n; i++)
+            items[i] = (ciel_popup_item_t){commands[i].label, commands[i].icon, commands[i].action};
     } else {
         items[n++] = (ciel_popup_item_t){"New folder", "new_folder", ACTION_NEW_DIR};
         items[n++] = (ciel_popup_item_t){"New file", "new", ACTION_NEW_FILE};
-    }
-    items[n++] = (ciel_popup_item_t){"Paste     Ctrl+V", "paste", ACTION_PASTE};
-    if (item) {
-        if (!(browser.marked & (browser.marked - 1))) {
-            items[n++] = (ciel_popup_item_t){"Create desktop link", "desktop", ACTION_SHORTCUT};
-            items[n++] = (ciel_popup_item_t){"Rename        F2", "rename", ACTION_RENAME};
-            items[n++] = (ciel_popup_item_t){"Delete       Del", "delete", ACTION_DELETE};
-        }
-        items[n++] = (ciel_popup_item_t){"Properties", "info", ACTION_PROPERTIES};
-    } else
+        items[n++] = (ciel_popup_item_t){"Paste     Ctrl+V", "paste", ACTION_PASTE};
         items[n++] = (ciel_popup_item_t){"Refresh       F5", "refresh", ACTION_REFRESH};
+    }
     ciel_widget_popup(&ui, x, y, items, n);
     dragging = 0;
     last_click = MAX_ENTRIES;
@@ -678,8 +684,15 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
     (void)context;
     const ciel_gui_theme_t *theme = &view->theme;
     int w = view->width, h = view->height;
-    paint_browser(canvas, &browser);
-    if (notice[0])
+    if (!desktop_name)
+        paint_browser(canvas, &browser);
+    if (desktop_name && mode == MODE_BROWSE) {
+        ciel_canvas_dialog(canvas, prompt());
+        ciel_canvas_icon(canvas, "warning", 14, 15, 24);
+        ciel_canvas_text(canvas, 48, 20, w-58, notice, theme->danger);
+        return;
+    }
+    if (!desktop_name && notice[0])
         ciel_canvas_gradient(canvas, 0, h - STATUS_H + 2, w, STATUS_H - 2, theme->background, theme->panel);
     if (mode == MODE_CHOOSER) {
         ciel_chooser_paint(&chooser, view, canvas);
@@ -712,6 +725,14 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
     } else if (mode != MODE_BROWSE && mode != MODE_LOCATION) {
         ciel_dialog_t d = prompt();
         ciel_canvas_dialog(canvas, d);
+        if (desktop_name) {
+            const char *label = mode == MODE_DELETE ? "Permanently delete this item?" :
+                                mode == MODE_PROPERTIES ? "On the desktop" :
+                                mode == MODE_RENAME ? "New name:" : "Name:";
+            ciel_canvas_text(canvas, 12, 11, w-24, label, theme->foreground);
+            if (*notice)
+                ciel_canvas_text(canvas, 12, 73, w-24, notice, theme->danger);
+        }
         if (mode == MODE_PROPERTIES)
             properties(canvas, d.box);
         else if (mode == MODE_DELETE)
@@ -772,7 +793,8 @@ static void finish_prompt(void)
                 set_notice(ciel_strerror(r));
             else {
                 refresh();
-                set_notice("Deleted");
+                if (!desktop_name)
+                    set_notice("Deleted");
             }
         }
         return;
@@ -805,7 +827,8 @@ static void finish_prompt(void)
     }
     if (result == 0) {
         refresh();
-        set_notice("Done");
+        if (!desktop_name)
+            set_notice("Done");
     } else {
         set_notice(ciel_strerror(result));
     }
@@ -838,7 +861,7 @@ static void copy_selection(bool move)
     if (ciel_clipboard_set(paths, used,
             move ? CIEL_CLIPBOARD_FILE_MOVE :
                    CIEL_CLIPBOARD_FILE_COPY) == 0)
-        set_notice(move ? "Cut: choose destination and paste" :
+        set_notice(desktop_name ? "" : move ? "Cut: choose destination and paste" :
                           "Copied: choose destination and paste");
     else
         set_notice("Clipboard unavailable");
@@ -921,7 +944,7 @@ static void paste(void)
             ciel_clipboard_set(at < size ? paths + at : "", at < size ? size - at : 1, kind);
         refresh();
     }
-    set_notice(result ? ciel_strerror(result) : move ? "Moved" : "Copied");
+    set_notice(result ? ciel_strerror(result) : desktop_name ? "" : move ? "Moved" : "Copied");
 }
 
 static bool drop_folder(const ciel_gui_event_t *e, char folder[PATH_CAP])
@@ -1099,7 +1122,7 @@ static void file_menu(const ciel_gui_event_t *event)
                  ciel_set_default(choice->kind, choice->key, choice->app.id))
             set_notice("Opened, but could not save the default");
         else
-            set_notice(action == CIEL_REMEMBER ? "Default saved" : "");
+            set_notice(!desktop_name && action == CIEL_REMEMBER ? "Default saved" : "");
         return;
     }
 }
@@ -1314,8 +1337,98 @@ static void mouse(const ciel_gui_event_t *e)
     }
 }
 
+/* Desktop actions run as the ordinary file manager, not as VFS operations
+ * in the compositor. Only the requested prompt gets a window. */
+static int desktop_action(const char *arg)
+{
+    if (!arg[0] || arg[1] != ':' || ciel_path(CIEL_PATH_DESKTOP, NULL, cwd, sizeof(cwd)))
+        return 1;
+    unsigned id = arg[0];
+    desktop_name = arg+2;
+    if (id != ACTION_NEW_DIR && id != ACTION_NEW_FILE && id != ACTION_PASTE) {
+        watch = ciel_watch(cwd);
+        generation = ciel_fs_action(CIEL_FS_GENERATION, NULL, NULL);
+        directory = ciel_opendir(cwd);
+        read_page(0, false);
+        if (!count)
+            set_notice("Item is no longer on the desktop.");
+        else {
+            bool file = entries[0].file.type == CIEL_DIRENT_FILE;
+            ciel_file_command_t commands[CIEL_FILE_MENU_MAX];
+            unsigned n = ciel_file_menu(commands, file, has_suffix(desktop_name, ".elf"), 0, 1);
+            unsigned i = 0;
+            while (i < n && commands[i].action != id)
+                i++;
+            if (i == n || (id == ACTION_OPEN && !file))
+                return 1;
+        }
+    }
+    if (!*notice)
+        on_action(&ui, id, NULL);
+    if (mode == MODE_BROWSE && !*notice)
+        return 0;
+
+    const char *title = mode == MODE_NEW_FILE ? "New file" : mode == MODE_NEW_DIR ? "New folder" :
+                        mode == MODE_RENAME ? "Rename" : mode == MODE_DELETE ? "Delete item?" :
+                        mode == MODE_PROPERTIES ? "Properties" : "Desktop";
+    int height = mode == MODE_CHOOSER || mode == MODE_PROPERTIES ? 248 : 166;
+    if (ciel_widget_open(&ui, title, 408, height) < 0)
+        return 1;
+    ciel_ioctl(0, CIEL_IOCTL_WINDOW_DIALOG, (uintptr_t)"folder");
+    ui.on_paint = paint;
+    while (ciel_widget_flush(&ui) == 0) {
+        unsigned ready;
+        ciel_gui_event_t e;
+        int next = ciel_widget_next(&ui, watch, &ready, &e);
+        if (next < 0)
+            break;
+        if (ready || (watch < 0 && count && generation != ciel_fs_action(CIEL_FS_GENERATION, NULL, NULL))) {
+            if (watch >= 0)
+                ciel_close(watch);
+            watch = -1;
+            count = 0;
+            mode = MODE_BROWSE;
+            set_notice("Desktop changed. Select the item again.");
+            continue;
+        }
+        if (!next)
+            continue;
+        if (e.type == CIEL_GUI_CLOSE)
+            break;
+        if (mode == MODE_CHOOSER) {
+            file_menu(&e);
+            if (mode == MODE_BROWSE && !*notice)
+                break;
+            continue;
+        }
+        bool edit = mode == MODE_NEW_DIR || mode == MODE_NEW_FILE || mode == MODE_RENAME;
+        if (edit && ciel_input_popup(&ui, &e, field(), &browser.edit, form, sizeof(form)))
+            continue;
+        int choice = edit && e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_ENTER ?
+                     CIEL_DIALOG_ACCEPT : ciel_dialog_event(prompt(), &e);
+        if (choice == CIEL_DIALOG_CANCEL)
+            break;
+        if (choice == CIEL_DIALOG_ACCEPT) {
+            int previous = mode;
+            notice[0] = 0;
+            finish_prompt();
+            if (!*notice)
+                break;
+            mode = previous;
+        } else if (edit && ciel_input_event(&browser.edit, field(), form, sizeof(form), &e))
+            set_notice("");
+        else if (e.type == CIEL_GUI_RESIZE)
+            ui.dirty = true;
+    }
+    ciel_widget_close(&ui);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    size_t prefix = sizeof(CIEL_DESKTOP_ACTION)-1;
+    if (argc == 2 && strlen(argv[1]) >= prefix && !memcmp(argv[1], CIEL_DESKTOP_ACTION, prefix))
+        return desktop_action(argv[1]+prefix);
     if (ciel_path(CIEL_PATH_HOME, NULL, home, sizeof(home)) < 0 ||
         ciel_path(CIEL_PATH_VOLUMES, NULL, volumes, sizeof(volumes)) < 0)
         return 1;

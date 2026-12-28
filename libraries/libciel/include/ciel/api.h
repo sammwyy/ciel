@@ -127,6 +127,8 @@ int ciel_gui_blit(int handle, const uint32_t *pixels,
 int ciel_gui_timer(int handle, unsigned interval_ms);
 /* Track motion in the first `height` client rows; zero disables tracking. */
 int ciel_gui_hover(int handle, unsigned height);
+/* Add or update one tray item per window. Closing the window removes it. */
+int ciel_gui_tray(const ciel_tray_item_t *item);
 /* Opt in to CIEL_DROP_FILES and/or CIEL_DROP_EXPORT. A drag starts on a
  * left press in the source window. Begin returns a positive ticket. */
 int ciel_gui_drop_target(int handle, unsigned kinds);

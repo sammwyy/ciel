@@ -373,6 +373,11 @@ int ciel_gui_hover(int handle, unsigned height)
     return invoke(CIEL_SYS_GUI_HOVER, handle, height, 0);
 }
 
+int ciel_gui_tray(const ciel_tray_item_t *item)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_TRAY, (uintptr_t)item);
+}
+
 static int drag(int handle, unsigned op, unsigned ticket, uintptr_t data, unsigned bytes)
 {
     ciel_drag_request_t req = {ticket, data, bytes};

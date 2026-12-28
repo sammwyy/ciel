@@ -54,6 +54,8 @@ def configure(vm):
         vm.start_jobs("settings " + page, "'" + page.title() + "'")
         start = len(vm.serial())
         vm.key("2")
+        if page == "taskbar":
+            vm.key("9")
         vm.key("ret")
         assert vm.wait_for_serial("ring 3 exit status 0\n", 5, start), vm.serial()[start:]
     vm.start_jobs("settings appearance", "'Appearance'")

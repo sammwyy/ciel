@@ -101,6 +101,13 @@ void sys_ioctl(regs_t *frame)
         frame->eax = fs_public_error(disk_apply(&request));
         return;
     }
+    case CIEL_IOCTL_TRAY: {
+        ciel_tray_item_t item;
+        if (!copy_from_user(&item, frame->edx, sizeof(item)))
+            break;
+        frame->eax = desktop_user_tray(process_current_pid(), &item);
+        return;
+    }
     case CIEL_IOCTL_WINDOW_DIALOG: {
         char icon[CIEL_ICON_KEY_MAX];
         if (!copy_string(frame->edx, icon, sizeof(icon)))

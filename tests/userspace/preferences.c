@@ -39,7 +39,8 @@ int main(int argc, char **argv)
     }
     int saved = !strcmp(argv[1], "saved");
     int partial = !strcmp(argv[1], "partial");
-    if (ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0) != (saved ? CIEL_HIDE_RECENT | CIEL_CLOCK_SECONDS : 0) ||
+    if (ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0) !=
+        (saved ? CIEL_HIDE_RECENT | CIEL_CLOCK_SECONDS | CIEL_HIDE_TRAY_APPS : 0) ||
         ciel_ioctl(0, CIEL_IOCTL_SHELL_SET, 0x10001) >= 0)
         return 11;
     int fd = ciel_open(path);

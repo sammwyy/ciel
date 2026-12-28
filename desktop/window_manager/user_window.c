@@ -1,5 +1,6 @@
 #include <arch/platform.h>
 #include <ciel/compositor.h>
+#include <ciel/desktop_shell.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/heap.h>
 #include <ciel/mm/memory.h>
@@ -111,6 +112,34 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
     client->events[client->tail] = event;
     client->tail = next;
     process_gui_wake(client->pid);
+}
+
+int desktop_user_tray(uint32_t pid, const ciel_tray_item_t *item)
+{
+    gui_client_t *c = lookup(pid, item->handle);
+    if (!c || !c->window)
+        return -1;
+    if (item->flags == CIEL_TRAY_REMOVE)
+        return shell_tray_register(c->window, NULL);
+    uint32_t sample;
+    if (item->flags > CIEL_TRAY_NOTIFY || item->icon[sizeof(item->icon)-1] ||
+        item->tooltip[sizeof(item->tooltip)-1] || item->command[sizeof(item->command)-1] ||
+        *item->icon == '@' ||
+        (*item->icon && !icon_render(item->icon, 1, &sample)))
+        return -1;
+    return shell_tray_register(c->window, item);
+}
+
+void desktop_tray_activate(window_t *w, unsigned flags, int x, int y, unsigned button)
+{
+    if (button == MOUSE_LEFT && !(flags & CIEL_TRAY_NOTIFY)) {
+        w->desktop_hidden = false;
+        wm_focus(w);
+        if ((flags & CIEL_TRAY_ANCHOR) && !w->maximized)
+            wm_move(w, CLAMP(x - w->frame.w, 0, gfx_width() - w->frame.w),
+                    MAX(0, y - w->frame.h));
+    }
+    enqueue(w->priv, (ciel_gui_event_t){.type=CIEL_GUI_TRAY, .code=button, .x=x, .y=y});
 }
 
 int desktop_user_drag(uint32_t pid, int handle, unsigned op, const ciel_drag_request_t *r)
@@ -328,6 +357,7 @@ static bool user_tick(window_t *window)
 static void user_close(window_t *window)
 {
     gui_client_t *client = window->priv;
+    shell_tray_register(window, NULL);
     client->window = NULL;
     kfree(client->colors);
     client->colors = NULL;

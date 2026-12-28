@@ -3,6 +3,7 @@
 #include <ciel/fs/path.h>
 #include <ciel/mm/memory.h>
 #include <ciel/net/net.h>
+#include <ciel/net/wifi.h>
 #include <ciel/lib/printf.h>
 
 #define TOOLTIP_DELAY   600
@@ -85,7 +86,8 @@ static bool tooltip_build(int target)
     switch (target - HOVER_TRAY) {
     case TRAY_NETWORK:
         if (!net_available()) {
-            strlcpy(tooltip_text, "No network adapter", sizeof(tooltip_text));
+            strlcpy(tooltip_text, wifi_present() ? "Wi-Fi: not connected" : "No network adapter",
+                    sizeof(tooltip_text));
         } else if (!net_config()->configured) {
             strlcpy(tooltip_text, "Network: not connected",
                     sizeof(tooltip_text));
@@ -101,7 +103,7 @@ static bool tooltip_build(int target)
             strlcpy(tooltip_text, "No sound device", sizeof(tooltip_text));
         else
             ksnprintf(tooltip_text, sizeof(tooltip_text),
-                      "Volume %u%%%s (wheel adjusts, click mutes)",
+                      "Volume %u%%%s (wheel adjusts)",
                       audio_get_volume(), audio_is_muted() ? ", muted" : "");
         return true;
     case TRAY_MEMORY: {
@@ -122,8 +124,13 @@ static bool tooltip_build(int target)
             strlcpy(tooltip_text, "Uptime", sizeof(tooltip_text));
         return true;
     }
-    default:
-        return false;
+    default: {
+        int item = target - HOVER_TRAY;
+        if (item < 0 || item >= TRAY_COUNT || !shell_tray_exists(item))
+            return false;
+        strlcpy(tooltip_text, shell_tray_label(item), sizeof(tooltip_text));
+        return true;
+    }
     }
 }
 

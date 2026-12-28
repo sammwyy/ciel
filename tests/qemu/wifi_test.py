@@ -4,8 +4,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from qemu_test import Ciel
+from tray_test import TABLET, click
 
 
 def run(iso):
@@ -36,6 +38,40 @@ def run(iso):
         vm.cleanup()
 
 
+def desktop(iso):
+    vm = Ciel(str(iso), mem=8, verbose=False)
+    try:
+        vm.start(extra=TABLET + ["-nic", "user,model=e1000,restrict=on"])
+        assert vm.wait_for_serial("desktop starting (800x600"), vm.serial()
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("[page] shell.elf", 5)
+        click(vm, 652, 585)
+        time.sleep(3)
+        for y in (455, 427):
+            start = len(vm.serial())
+            click(vm, 570, y)
+            assert vm.wait_for_serial("'Connect to Wi-Fi'", 5, start), vm.serial()[start:]
+            if y == 455:
+                vm.type("testpassword")
+                vm.key("esc")
+            else:
+                vm.key("ret")
+            assert vm.wait_for_serial("exit main.elf", 6, start), vm.serial()[start:]
+            assert "testpassword" not in vm.serial()[start:]
+            if y == 455:
+                click(vm, 652, 585)
+        time.sleep(.6)
+        vm.start_jobs("ifconfig wlan0", "ring 3 exit status 0")
+        click(vm, 652, 585)
+        click(vm, 748, 394)
+        vm.key("esc")
+        vm.start_jobs("ifconfig wlan0", "ring 3 exit status 1")
+        print("8 MiB: tray discovery, protected dialog, open network, DHCP and disconnect: OK")
+    finally:
+        vm.stop()
+        vm.cleanup()
+
+
 def main(build):
     radio = build / "tests/wifi-radio.ko"
     if not radio.exists():
@@ -56,6 +92,7 @@ def main(build):
                         "boot/bios/loader.asm", work / "boot.img", "--tree", tree,
                         "--iso", iso], check=True)
         run(iso)
+        desktop(iso)
         print("8 MiB simulated Wi-Fi: password prompt, no downgrade, association, DHCP and disconnect: OK")
 
 

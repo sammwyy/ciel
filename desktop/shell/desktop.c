@@ -53,9 +53,13 @@ static size_t last_window_count;
 static window_t *last_focused;
 
 static uint32_t catalog_version;
+static unsigned previous_flags;
 
 void shell_preferences_changed(void)
 {
+    if ((previous_flags ^ preferences_shell()) & CIEL_HIDE_TRAY_APPS)
+        shell_tray_reset_apps();
+    previous_flags = preferences_shell();
     shell_tooltip_hide();
     shell_popup_close();
     if (shell_menu_visible())
@@ -66,6 +70,7 @@ void shell_preferences_changed(void)
 
 void shell_build_desktop(void)
 {
+    previous_flags = preferences_shell();
     last_focused = NULL;
     last_window_count = 0;
     shell_clear_notification();
@@ -132,7 +137,7 @@ bool shell_poll_desktop(bool *moved)
     if (second != last_clock_second) {
         last_clock_second = second;
         shell_damage.taskbar = true;
-        if (shell_popup_current() == POPUP_CALENDAR)
+        if (shell_popup_current() == POPUP_TRAY)
             shell_damage.popup = true;
         dirty = true;
     }

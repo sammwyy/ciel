@@ -42,6 +42,11 @@ int main(int argc, char **argv)
             return 7;
     }
     ciel_dirent_t e;
+    if (!strcmp(argv[1], "menus"))
+        return ciel_stat("sample.txt", &e) != CIEL_ERR_NOT_FOUND ||
+               ciel_stat("test name.txt", &e) != 1 || e.type != CIEL_DIRENT_FILE ||
+               ciel_stat("test name - Copy.txt", &e) != 1 || e.type != CIEL_DIRENT_FILE ||
+               ciel_stat("another folder", &e) != 1 || e.type != CIEL_DIRENT_DIR;
     if (!strcmp(argv[1], "isolation")) {
         if (ciel_stat("Files", &e) != 1 || ciel_stat("Note.txt", &e) != CIEL_ERR_NOT_FOUND ||
             ciel_symlink("/users/alice/desktop/Note.txt", "Other") ||

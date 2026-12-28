@@ -2,13 +2,14 @@
 #include <arch/io.h>
 #include <ciel/core/bus.h>
 #include <ciel/core/digest.h>
+#include <ciel/lib/string.h>
 #include <ciel/net/wifi.h>
 #include "endpoint.h"
 
 static const wifi_driver_t *wifi;
 static ciel_wifi_status_t snapshot;
 static ciel_wifi_join_t pending;
-static bool queued;
+static bool queued, scan_pending;
 
 bool wifi_attach(const wifi_driver_t *driver)
 {
@@ -28,23 +29,31 @@ bool wifi_status(ciel_wifi_status_t *out)
         return false;
     bool saved = irq_save();
     *out = snapshot;
+    if (queued && (pending.length || scan_pending)) {
+        memcpy(out->ssid, pending.ssid, sizeof(out->ssid));
+        out->length = pending.length;
+        out->security = pending.security;
+        out->state = WIFI_FINDING;
+    }
     irq_restore(saved);
     return true;
 }
 
-bool wifi_request(const ciel_wifi_join_t *join)
+static bool submit_request(const ciel_wifi_join_t *join, bool scan)
 {
     if (!wifi || (join && (!join->length || join->length > 32 || join->security > WIFI_WPA ||
                            (join->security == WIFI_WEP ? join->wep_bytes != 5 &&
                             join->wep_bytes != 13 : join->wep_bytes != 0))) || !net_async_init())
         return false;
     bool saved = irq_save();
-    bool ok = !join || (!queued && snapshot.state != WIFI_UP &&
-                         (snapshot.state == WIFI_IDLE || snapshot.state > WIFI_UP));
+    bool discovering = snapshot.state == WIFI_FINDING && !snapshot.length;
+    bool ok = (!join && !scan) || (!queued && (snapshot.state == WIFI_IDLE ||
+              snapshot.state > WIFI_UP || (join && discovering)));
     if (ok) {
         secret_clear(&pending, sizeof(pending));
         if (join)
             pending = *join;
+        scan_pending = scan;
         queued = true;
         net_worker_wake();
     }
@@ -52,23 +61,43 @@ bool wifi_request(const ciel_wifi_join_t *join)
     return ok;
 }
 
+bool wifi_request(const ciel_wifi_join_t *join) { return submit_request(join, false); }
+bool wifi_scan(void) { return wifi && wifi->scan && submit_request(NULL, true); }
+
+bool wifi_result(unsigned index, wifi_ap_t *ap)
+{
+    if (!wifi || !wifi->result)
+        return false;
+    bool saved = irq_save();
+    const wifi_ap_t *row = queued && scan_pending ? NULL : wifi->result(index);
+    if (row)
+        *ap = *row;
+    irq_restore(saved);
+    return row != NULL;
+}
+
 unsigned wifi_service(void)
 {
     if (!wifi)
         return 0;
     bool saved = irq_save();
-    bool submit = queued;
+    bool submit = queued, scan = scan_pending;
     ciel_wifi_join_t work;
     if (submit) {
         work = pending;
         secret_clear(&pending, sizeof(pending));
-        queued = false;
-        if (work.length)
+        queued = scan_pending = false;
+        if (work.length || scan) {
+            snapshot.length = work.length;
             snapshot.state = WIFI_FINDING;
+        }
     }
     irq_restore(saved);
     if (submit) {
-        wifi->request(work.length ? &work : NULL);
+        if (scan)
+            wifi->scan();
+        else
+            wifi->request(work.length ? &work : NULL);
         secret_clear(&work, sizeof(work));
     }
     wifi->poll();

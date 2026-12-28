@@ -10,7 +10,11 @@ enum {
     CIEL_HIDE_QUICK = 4, CIEL_CLOCK_SECONDS = 8,
     CIEL_LONG_NOTICES = 16, CIEL_NO_TOOLTIPS = 32,
     CIEL_NO_HISTORY = 64, CIEL_HIDE_RECENT = 128,
-    CIEL_SHELL_MASK = 255
+    CIEL_HIDE_DRIVES = 1u << 8, CIEL_HIDE_LAYOUT = 1u << 9,
+    CIEL_HIDE_NETWORK = 1u << 10, CIEL_HIDE_VOLUME = 1u << 11,
+    CIEL_HIDE_MEMORY = 1u << 12, CIEL_HIDE_CLOCK = 1u << 13,
+    CIEL_HIDE_TRAY_APPS = 1u << 14,
+    CIEL_TRAY_MASK = 0x7f00, CIEL_SHELL_MASK = 0x7fff
 };
 
 /* IPv4 addresses use network-order bit significance, as in net_config_t. */

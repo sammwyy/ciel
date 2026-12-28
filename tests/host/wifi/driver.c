@@ -255,6 +255,25 @@ int main(void)
         tx[i].virt = txbuf[i];
     setup_dma();
     station_init(sta);
+    station.scan();
+    station.poll();
+    uint8_t b[42] = {[10]=1, [13]=3,'L','a','b',3,1,1};
+    inject(0x80, 0, b, 20, true);
+    inject(0x80, 0, b, 20, true);
+    b[10] |= 16;
+    memcpy(b+20, station_rsn, 22);
+    inject(0x80, 0, b, sizeof(b), true);
+    assert(station.result(0) && station.result(0)->security == WIFI_OPEN);
+    assert(station.result(1) && station.result(1)->security == WIFI_WPA2_PSK);
+    assert(!station.result(2) && station.result(1)->channel == 1);
+    assert(!memcmp(station.result(1)->ssid, "Lab", 3));
+    for (int i = 0; i < 15; i++) {
+        ticks += 151;
+        station.poll();
+    }
+    assert(station.status->state == WIFI_IDLE && !tail[1]);
+    station.scan();
+    assert(!station.result(0));
     join(WIFI_WPA2_PSK, false);
     for (int i = 0; i < 30; i++) {
         ticks += 151;

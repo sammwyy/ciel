@@ -2,6 +2,7 @@
 #include <ciel/fs/path.h>
 #include <ciel/mm/heap.h>
 #include <uapi/ciel/file_icons.h>
+#include <uapi/ciel/file_menu.h>
 
 #define DOUBLE_CLICK_MS 450
 
@@ -11,7 +12,7 @@
 typedef struct {
     char name[FS_NAME_MAX];
     const char *icon;
-    bool link, broken;
+    bool link, broken, file;
 } desktop_item_t;
 
 static desktop_item_t *desktop_icons;
@@ -90,9 +91,10 @@ static bool load_page(void)
             if (item.link || (n->type == FS_DIR && path_has_suffix(n->name, ".app")))
                 item.broken = fs_walk(dir, item.name, true, &n) != FS_OK;
             item.icon = item.broken ? "warning" : item_icon(n);
+            item.file = !item.broken && n->type == FS_FILE;
             desktop_item_t *old = &desktop_icons[count];
             if (count >= desktop_icon_count || old->icon != item.icon || old->link != item.link ||
-                old->broken != item.broken || strcmp(old->name, item.name))
+                old->broken != item.broken || old->file != item.file || strcmp(old->name, item.name))
                 changed = true;
             *old = item;
             count++;
@@ -238,6 +240,8 @@ void shell_open_selected(void)
     fs_result_t r = fs_walk(fs_root(), path, true, &node);
     if (r)
         desktop_notify("%s", r == FS_ERR_LOOP ? "Symbolic link cycle" : fs_strerror(r));
+    else if (node->type == FS_FILE)
+        shell_file_action(CIEL_FM_OPEN, desktop_icons[desktop_selected].name);
     else
         shell_open_path(path);
 }
@@ -272,7 +276,7 @@ void shell_handle_desktop_click(const mouse_event_t *ev)
     shell_desktop_select(icon);
     if (ev->pressed & MOUSE_RIGHT) {
         if (icon >= 0)
-            shell_open_icon_menu(ev->x, ev->y, desktop_icons[icon].icon);
+            shell_open_icon_menu(ev->x, ev->y, desktop_icons[icon].name, desktop_icons[icon].file);
         else
             shell_open_desktop_menu(ev->x, ev->y);
         return;
@@ -300,6 +304,23 @@ bool shell_desktop_icon_key(const key_event_t *ev)
 {
     if (wm_focused())
         return false;
+    const char *name = desktop_selected >= 0 ? shell_desktop_label(desktop_selected) : NULL;
+    if (ev->mods & KMOD_CTRL) {
+        unsigned key = ev->ch | 32;
+        if (key == 'v' || key == 'n' || key == 't') {
+            shell_file_action(key == 'v' ? CIEL_FM_PASTE : key == 't' ? CIEL_FM_NEW_FILE :
+                              CIEL_FM_NEW_DIR, NULL);
+            return true;
+        }
+        if (name && (key == 'c' || key == 'x')) {
+            shell_file_action(key == 'c' ? CIEL_FM_COPY : CIEL_FM_CUT, name);
+            return true;
+        }
+    }
+    if (name && (ev->code == KEY_F2 || ev->code == KEY_DELETE)) {
+        shell_file_action(ev->code == KEY_F2 ? CIEL_FM_RENAME : CIEL_FM_DELETE, name);
+        return true;
+    }
     if (ev->code == KEY_PAGEUP || ev->code == KEY_PAGEDOWN) {
         switch_page(ev->code == KEY_PAGEDOWN);
         return true;

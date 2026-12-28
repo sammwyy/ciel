@@ -48,9 +48,11 @@ bind to all interfaces by default. Plain VNC does not require a password.
 
 The desktop shows the non-hidden entries in `~/desktop` (lowercase).
 Double-click or press Enter to open an item. Page Up/Down or the mouse
-wheel over empty space switches pages. Right-click and choose **Open
-Desktop folder** to rename, copy or remove items in Files. In any folder,
-use **Create desktop link** on a file, folder or installed app.
+wheel over empty space switches pages. Right-click an item for the same
+file actions as in Files, including Rename, Cut, Copy, Paste, Delete and
+Properties. From other folders, use **Create desktop link** on a file,
+folder or installed app. To create an item directly on the desktop,
+right-click the background and select **New file** or **New folder**.
 
 An arrow marks a symbolic link. Broken links remain visible with a warning.
 Files > Properties and `readlink` show the stored target. Moving, copying
@@ -72,12 +74,18 @@ Live boot starts a new RAM profile.
 **Win+I** opens Settings.
 Each section opens independently. Opening it again focuses the existing
 window; closing Settings leaves the other windows open. Right-click the
-desktop for **Display settings** and **Appearance**. The tray menu offers
-**Sound settings** and **Network settings**.
+desktop for **Terminal**, **Open Desktop folder**, **Display settings** or
+**Settings**. Right-click a notification icon and select **Move to hidden
+icons**. An arrow appears only when needed. Click it to access hidden
+icons, or right-click one there and select **Show on taskbar**. Right-click
+empty taskbar space or use **Settings > Taskbar** for all the visibility
+switches. System indicators and the default for application icons are saved
+per user. Moving a single application icon affects that registration only.
 
 In Terminal, run `settings` by itself or with a section name:
 `display`, `appearance`, `defaults`, `sounds`, `mouse`, `keyboard`,
-`hardware`, `drives`, `network`, `users`, `datetime`, or `about`.
+`hardware`, `drives`, `network`, `users`, `datetime`, `about`, `shortcuts`,
+`taskbar`, `notices`, or `privacy`.
 For example, `settings network` opens just the Network window.
 
 **Settings > Appearance > Theme** changes your desktop colors. Click a
@@ -152,8 +160,20 @@ mode without overwriting your preference.
 | `Win+Up` / `Win+Down` | maximise / restore or minimise |
 
 Double-click a title bar to maximize a window. Drag the lower-right
-corner to resize it. In the taskbar, click the clock for the calendar,
-the memory gauge for Task Manager or the speaker to mute audio.
+corner to resize it. Click a taskbar indicator to open its panel. Click it
+again, click elsewhere or press **Esc** to dismiss it.
+
+- **Network** shows the current address. Use **Network settings** for DHCP. With
+  the experimental Wi-Fi adapter, pick a network, check its security mode
+  and confirm the connection. **Refresh** repeats the scan while disconnected.
+- **Volume** has a slider and a mute switch. The wheel adjusts the level
+  even with the panel closed. **EN/ES** changes the keyboard layout.
+- **Removable drives** opens mounted USB and SD volumes or unmounts them.
+  Close open files first and unmount every volume before unplugging a drive.
+- The memory gauge shows free RAM and opens Task Manager. The clock opens
+  the calendar with a link to Date & Time.
+- Music Player adds an icon while running. Click to bring the player back
+  or right-click it and select **Play / Pause**.
 
 **Start** opens your home when you select your username. **Recent Files**
 lists up to ten documents launched by this account; use **Clear History**

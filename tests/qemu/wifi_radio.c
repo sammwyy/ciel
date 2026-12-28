@@ -2,6 +2,7 @@
 #include <ciel/core/module.h>
 #include <ciel/lib/string.h>
 #include "rtl.h"
+#include "security.h"
 
 static const uint8_t ap[] = {2,0,0,0,0,1}, client[] = {2,0,0,0,0,2};
 static uint8_t reply[512];
@@ -20,7 +21,12 @@ static uint8_t *response(uint8_t type, unsigned body)
 
 bool rtl_channel(unsigned channel)
 {
-    if (channel == 6) {
+    if (channel == 11) {
+        uint8_t *b = response(0x80, 71);
+        b[10] = 17;
+        memcpy(b+12, "\0\40Protected station with long name\3\1\13", 37);
+        memcpy(b+49, station_rsn, 22);
+    } else if (channel == 6) {
         uint8_t *b = response(0x80, 20);
         b[10] = 1;
         memcpy(b+12, "\0\3lab\3\1\6", 8);

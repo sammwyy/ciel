@@ -18,7 +18,7 @@ static const struct {
     [DATETIME] = {"datetime", "Date & Time", "datetime", "View the system clock and uptime."},
     [ABOUT] = {"about", "About Ciel", "ciel", "View Ciel version and credits."},
     [SHORTCUTS] = {"shortcuts", "Icons", "desktop", "Show desktop icons and change how they open."},
-    [TASKBAR] = {"taskbar", "Taskbar", "clock", "Choose quick launch and clock details."},
+    [TASKBAR] = {"taskbar", "Taskbar", "clock", "Choose launchers and notification icons."},
     [NOTICES] = {"notices", "Notices", "info", "Adjust notification time and hover tips."},
     [PRIVACY] = {"privacy", "Privacy", "lock", "Control document history in the Start menu."},
 };
@@ -215,6 +215,8 @@ static bool handle(ciel_gui_event_t e)
 int main(int argc, char **argv)
 {
     if (argc == 2) {
+        if (strlen(argv[1]) >= 5 && !memcmp(argv[1], "wifi:", 5))
+            return wireless_dialog(argv[1]+5);
         for (int i = 0; i < SECTION_COUNT; i++) {
             if (strcmp(argv[1], sections[i].key))
                 continue;

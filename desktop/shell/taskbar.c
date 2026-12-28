@@ -213,7 +213,7 @@ bool shell_handle_taskbar_click(const mouse_event_t *ev)
         return true;
     }
     if (ev->pressed & MOUSE_RIGHT)
-        shell_open_desktop_menu(ev->x, shell_taskbar_rect().y - 1);
+        shell_open_tray_menu(ev->x, shell_taskbar_rect().y - 1);
     return true;
 }
 

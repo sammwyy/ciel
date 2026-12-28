@@ -9,5 +9,6 @@ enum section {
 };
 
 int settings_dialog(enum section section, const char *title, const char *icon);
+int wireless_dialog(const char *network);
 
 #endif

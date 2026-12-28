@@ -1,14 +1,15 @@
 #include "internal.h"
-#include <ciel/audio/audio.h>
+#include <ciel/fs/path.h>
 #include <ciel/lib/printf.h>
 #include <ciel/preferences.h>
+#include <uapi/ciel/file_menu.h>
 
 #define POPUP_MAX_ITEMS 12
 #define POPUP_ITEM_H    22
 
 typedef enum {
     ACT_NONE,
-    ACT_OPEN_ITEM,
+    ACT_FILE,
     ACT_DESKTOP_FOLDER,
     ACT_LAUNCH,        /* arg: application ID */
     ACT_SETTINGS,      /* arg: section name */
@@ -18,7 +19,9 @@ typedef enum {
     ACT_WIN_MINIMIZE,
     ACT_WIN_MAXIMIZE,
     ACT_WIN_CLOSE,
-    ACT_TOGGLE_MUTE,
+    ACT_INDICATOR,
+    ACT_MOVE_ICON,
+    ACT_TRAY_COMMAND,
     ACT_RESTART,
     ACT_SHUTDOWN,
 } action_t;
@@ -28,6 +31,8 @@ typedef struct {
     const char *icon;
     action_t    action;
     const char *arg;
+    tray_item_t indicator;
+    unsigned verb;
 } popup_item_t;
 
 /* Context menu or calendar, drawn above everything but the cursor. */
@@ -37,6 +42,8 @@ static size_t       popup_count;
 static int          popup_hot = -1;
 static rect_t       popup_rect;
 static window_t    *popup_window;
+static char file_name[FS_NAME_MAX];
+static tray_item_t indicator = TRAY_COUNT;
 
 /* Popups: context menus and the calendar */
 
@@ -44,20 +51,24 @@ void shell_popup_close(void)
 {
     if (popup_kind == POPUP_NONE)
         return;
-    bool calendar = popup_kind == POPUP_CALENDAR;
+    bool tray = popup_kind == POPUP_TRAY;
     popup_kind = POPUP_NONE;
+    shell_damage.popup = false;
     popup_window = NULL;
     popup_hot = -1;
     wm_expose_rect(popup_rect);
-    if (calendar)
+    if (tray) {
+        indicator = TRAY_COUNT;
+        shell_indicator_reset();
         shell_damage.taskbar = true;
+    }
 }
 
 static void popup_add(const char *label, const char *icon, action_t action,
                       const char *arg)
 {
     if (popup_count < POPUP_MAX_ITEMS)
-        popup_items[popup_count++] = (popup_item_t){ label, icon, action, arg };
+        popup_items[popup_count++] = (popup_item_t){ label, icon, action, arg, TRAY_COUNT, 0 };
 }
 
 static int popup_item_height(size_t i)
@@ -99,26 +110,31 @@ void shell_open_desktop_menu(int x, int y)
 {
     shell_popup_close();
     popup_count = 0;
+    file_name[0] = 0;
+    popup_add("New file", "new", ACT_FILE, NULL);
+    popup_items[0].verb = CIEL_FM_NEW_FILE;
+    popup_add("New folder", "new_folder", ACT_FILE, NULL);
+    popup_items[1].verb = CIEL_FM_NEW_DIR;
+    popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Terminal", "terminal", ACT_ROLE, "terminal");
     popup_add("Open Desktop folder", "folder", ACT_DESKTOP_FOLDER, NULL);
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Display settings", "display", ACT_SETTINGS, "display");
-    popup_add("Appearance", "wallpaper", ACT_SETTINGS, "appearance");
-    popup_add(NULL, NULL, ACT_NONE, NULL);
-    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
     popup_add("Settings", "settings", ACT_LAUNCH, APP_SETTINGS);
-    popup_add(NULL, NULL, ACT_NONE, NULL);
-    popup_add("Show desktop", "desktop", ACT_SHOW_DESKTOP, NULL);
-    popup_add("About Ciel", "info", ACT_LAUNCH, APP_ABOUT);
     popup_show_menu(x, y);
 }
 
-void shell_open_icon_menu(int x, int y, const char *icon)
+void shell_open_icon_menu(int x, int y, const char *name, bool file)
 {
     shell_popup_close();
     popup_count = 0;
-    popup_add("Open", icon, ACT_OPEN_ITEM, NULL);
-    popup_add("Open Desktop folder", "folder", ACT_DESKTOP_FOLDER, NULL);
+    strlcpy(file_name, name, sizeof(file_name));
+    ciel_file_command_t items[CIEL_FILE_MENU_MAX];
+    unsigned n = ciel_file_menu(items, file, path_has_suffix(name, ".elf"), false, true);
+    for (unsigned i = 0; i < n; i++) {
+        popup_add(items[i].label, items[i].icon, ACT_FILE, NULL);
+        popup_items[i].verb = items[i].action;
+    }
     popup_show_menu(x, y);
 }
 
@@ -142,27 +158,50 @@ void shell_open_tray_menu(int x, int y)
 {
     shell_popup_close();
     popup_count = 0;
-    popup_add(audio_is_muted() ? "Unmute sound" : "Mute sound",
-              audio_is_muted() ? "volume" : "volume_mute", ACT_TOGGLE_MUTE,
-              NULL);
-    popup_add("Sound settings", "volume", ACT_SETTINGS, "sounds");
-    popup_add("Network settings", "network", ACT_SETTINGS, "network");
-    popup_add("Settings", "settings", ACT_LAUNCH, APP_SETTINGS);
+    static const tray_item_t items[] = {
+        TRAY_NETWORK, TRAY_VOLUME, TRAY_LAYOUT, TRAY_MEMORY, TRAY_DRIVES, TRAY_CLOCK, TRAY_APP
+    };
+    for (unsigned i = 0; i < ARRAY_SIZE(items); i++) {
+        popup_add(items[i] == TRAY_APP ? "Application icons" : shell_tray_label(items[i]),
+                  NULL, ACT_INDICATOR, NULL);
+        popup_items[popup_count-1].indicator = items[i];
+    }
+    popup_add(NULL, NULL, ACT_NONE, NULL);
+    popup_add("Taskbar settings...", "settings", ACT_SETTINGS, "taskbar");
     popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
+    popup_add("Show desktop", "desktop", ACT_SHOW_DESKTOP, NULL);
     popup_show_menu(x, y);
 }
 
-void shell_open_calendar(void)
+void shell_open_indicator_menu(tray_item_t item, int x, int y)
 {
-    bool was_open = popup_kind == POPUP_CALENDAR;
+    bool hidden = !shell_tray_item_rect(item).w;
     shell_popup_close();
-    if (was_open)
-        return;
-    rect_t clock = shell_tray_item_rect(TRAY_CLOCK);
-    int w = 7 * 28 + 24, h = 7 * 20 + 70;
-    popup_rect = rect_make(MIN(clock.x + clock.w, gfx_width() - 4) - w,
-                           gfx_height() - TASKBAR_HEIGHT - h - 2, w, h);
-    popup_kind = POPUP_CALENDAR;
+    popup_count = 0;
+    popup_add(hidden ? "Show on taskbar" : "Move to hidden icons", hidden ? "down" : "up",
+              ACT_MOVE_ICON, NULL);
+    popup_items[0].indicator = item;
+    const char *command = shell_tray_command(item);
+    if (command && *command) {
+        popup_add(command, NULL, ACT_TRAY_COMMAND, NULL);
+        popup_items[1].indicator = item;
+    }
+    popup_add(NULL, NULL, ACT_NONE, NULL);
+    popup_add("Taskbar settings...", "settings", ACT_SETTINGS, "taskbar");
+    popup_show_menu(x, y);
+}
+
+tray_item_t shell_tray_active(void) { return indicator; }
+
+void shell_open_indicator(tray_item_t item, rect_t anchor)
+{
+    shell_popup_close();
+    indicator = item;
+    popup_rect = shell_indicator_size(item);
+    popup_rect.x = CLAMP(anchor.x + anchor.w - popup_rect.w/2 - 12,
+                         4, gfx_width() - popup_rect.w - 4);
+    popup_rect.y = shell_taskbar_rect().y - popup_rect.h - 2;
+    popup_kind = POPUP_TRAY;
     shell_damage.popup = true;
     shell_damage.taskbar = true;
 }
@@ -175,11 +214,15 @@ static bool window_alive(window_t *target)
     return false;
 }
 
-static void run_action(action_t action, const char *arg, window_t *win)
+static void run_action(popup_item_t item, window_t *win)
 {
-    switch (action) {
-    case ACT_OPEN_ITEM:
-        shell_open_selected();
+    const char *arg = item.arg;
+    switch (item.action) {
+    case ACT_FILE:
+        if (item.verb == CIEL_FM_OPEN)
+            shell_open_selected();
+        else
+            shell_file_action(item.verb, file_name);
         break;
     case ACT_DESKTOP_FOLDER:
         shell_open_path(known_path(CIEL_PATH_DESKTOP));
@@ -214,10 +257,17 @@ static void run_action(action_t action, const char *arg, window_t *win)
         if (win)
             wm_request_close(win);
         break;
-    case ACT_TOGGLE_MUTE:
-        audio_set_muted(!audio_is_muted());
-        preferences_audio_changed();
+    case ACT_INDICATOR:
+        preferences_set_shell(preferences_shell() ^ shell_tray_mask(item.indicator));
         break;
+    case ACT_MOVE_ICON:
+        shell_tray_move(item.indicator);
+        break;
+    case ACT_TRAY_COMMAND: {
+        rect_t anchor = shell_tray_item_rect(item.indicator);
+        shell_tray_activate(item.indicator, anchor.w ? anchor : shell_tray_item_rect(TRAY_MORE), MOUSE_RIGHT);
+        break;
+    }
     case ACT_RESTART:
         desktop_shutdown(true);
         break;
@@ -239,7 +289,7 @@ static void popup_activate(int index)
     window_t *win = popup_window && window_alive(popup_window) ? popup_window
                                                                : NULL;
     shell_popup_close();
-    run_action(item.action, item.arg, win);
+    run_action(item, win);
 }
 
 static void popup_move(int delta)
@@ -263,8 +313,8 @@ void shell_draw_popup(void)
     rect_t r = popup_rect;
     gfx_clip_reset();
     gfx_clip_push(r);
-    if (popup_kind == POPUP_CALENDAR) {
-        shell_draw_calendar(r);
+    if (popup_kind == POPUP_TRAY) {
+        shell_draw_indicator(indicator, r);
     } else {
         widget_panel(r, COLOR_PANEL_LIGHT, desktop_colors->frame);
         for (size_t i = 0; i < popup_count; i++) {
@@ -280,7 +330,12 @@ void shell_draw_popup(void)
                                COLOR_SELECTION, COLOR_ACCENT_DARK);
                 gfx_rect(item.x, item.y, item.w, item.h, desktop_colors->frame);
             }
-            if (popup_items[i].icon)
+            if (popup_items[i].action == ACT_INDICATOR &&
+                !(preferences_shell() & shell_tray_mask(popup_items[i].indicator))) {
+                color_t ink = hot ? COLOR_ACCENT_TEXT : COLOR_TEXT;
+                for (int j = 0; j < 11; j++)
+                    gfx_vline(item.x + 8 + j, item.y + (j < 4 ? 10+j : 18-j), 2, ink);
+            } else if (popup_items[i].icon)
                 widget_icon_name(item.x + 6, item.y + (item.h - 16) / 2, 16,
                                  popup_items[i].icon);
             gfx_text(item.x + 30, item.y + (item.h - FONT_H) / 2,
@@ -297,6 +352,8 @@ bool shell_handle_popup_mouse(const mouse_event_t *ev)
 {
     if (popup_kind == POPUP_NONE)
         return false;
+    if (popup_kind == POPUP_TRAY && shell_indicator_mouse(ev, popup_rect))
+        return true;
     if (rect_contains(popup_rect, ev->x, ev->y)) {
         if (popup_kind == POPUP_MENU) {
             int hot = -1;
@@ -314,12 +371,10 @@ bool shell_handle_popup_mouse(const mouse_event_t *ev)
         return true;
     }
     if (ev->pressed) {
-        /* A click elsewhere dismisses the popup; a click on the clock
-         * must not immediately reopen the calendar it just closed. */
-        bool on_clock = popup_kind == POPUP_CALENDAR &&
-                        rect_contains(shell_tray_item_rect(TRAY_CLOCK), ev->x, ev->y);
+        bool toggle = popup_kind == POPUP_TRAY && (ev->pressed & MOUSE_LEFT) &&
+                      rect_contains(shell_tray_item_rect(indicator), ev->x, ev->y);
         shell_popup_close();
-        return on_clock;
+        return toggle;
     }
     return false;
 }
@@ -343,9 +398,14 @@ bool shell_popup_key(const key_event_t *ev)
         default:
             break;
         }
-    } else if (popup_kind == POPUP_CALENDAR && ev->code == KEY_ESCAPE) {
+    } else if (popup_kind == POPUP_TRAY) {
+        if (ev->code == KEY_ESCAPE) {
+            shell_popup_close();
+            return true;
+        }
+        if (shell_indicator_key(ev))
+            return true;
         shell_popup_close();
-        return true;
     }
     return false;
 }

@@ -379,6 +379,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/live_test.py $(BUILD)
 	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
 	python3 tests/qemu/drop_test.py $(TEST_ISO)
+	python3 tests/qemu/tray_test.py $(TEST_ISO)
 	python3 tests/qemu/editor_recovery_test.py $(TEST_ISO)
 	python3 tests/qemu/session_test.py $(BUILD)
 	python3 tests/qemu/accounts_test.py $(BUILD)
