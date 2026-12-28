@@ -333,12 +333,15 @@ If the audio device is busy, pause and resume to try again.
 
 The following board, puzzle and card games open directly on the board.
 **F2** starts a new game, **R** restarts the same deal or room, and **U**
-undoes up to 32 moves. **Help > How to play** shows
+undoes up to 32 moves except in Minefield. **Help > How to play** shows
 the rules for the current game. **Options > Sound** (M) and
 **Options > Animations** toggle short MIDI effects and motion separately.
 New moves take effect immediately, even during an animation. Games release
 the audio device when the last effect finishes.
 
+- **Minefield** (`minefield`): uncover safe squares with the left button,
+  flag suspected mines with the right. Click a number with enough adjacent
+  flags to uncover its other neighbors. Choose 10, 40 or 99 mines in Options.
 - **Boxshift** (`boxshift`): use the arrows or WASD to push the crates
   onto the docks. Enter advances after a win. Page Up/Down changes rooms.
 

@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.minefield
+name=Minefield
+version=1.0.0
+summary=Clear the minefield with number clues
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+minefield=main.elf
