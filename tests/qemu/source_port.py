@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+import zipfile
 
 from qemu_test import Ciel
 
@@ -19,11 +20,15 @@ def source_port(name, digest, compile_port):
     args = parser.parse_args()
     build = args.build.resolve()
     if hashlib.sha256(args.archive.read_bytes()).hexdigest() != digest:
-        parser.error(f"expected upstream {name}.tar.gz")
+        parser.error(f"expected upstream {name} archive")
     with tempfile.TemporaryDirectory(dir=build) as directory:
         work = Path(directory)
-        with tarfile.open(args.archive) as archive:
-            archive.extractall(work, filter="data")
+        if zipfile.is_zipfile(args.archive):
+            with zipfile.ZipFile(args.archive) as archive:
+                archive.extractall(work)
+        else:
+            with tarfile.open(args.archive) as archive:
+                archive.extractall(work, filter="data")
         tree = work / "rootfs"
         tests = tree / "tests"
         tests.mkdir(parents=True)
@@ -33,7 +38,7 @@ def source_port(name, digest, compile_port):
                            env={**os.environ, "CIEL_BUILD": str(build)})
 
         compile_port(work / name, tests, cc)
-        extra = sorted(str(p.relative_to(tree)) for p in tests.iterdir())
+        extra = sorted(str(p.relative_to(tree)) for p in tests.rglob("*") if p.is_file())
         members = (build / "test.list").read_text().splitlines()
         for member in members:
             target = tree / member
