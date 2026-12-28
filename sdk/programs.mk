@@ -89,6 +89,15 @@ $(addsuffix /icon.bmp,$(GAME_ASSETS)): $(STAGE)/apps/%.app/assets/icon.bmp: apps
 	@mkdir -p $(@D)
 	cp $< $@
 ARCADE_FILES := $(SKY_BANK) $(SKY_LICENSE) $(addsuffix /theme.mid,$(GAME_ASSETS)) $(addsuffix /icon.bmp,$(GAME_ASSETS))
+BOARD_GAMES := boxshift
+$(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(BOARD_GAMES))): \
+    $(addprefix $(USER_OBJ)/apps/tabletop/,table.o audio.o) $(USER_LIB)/libmidi.a
+$(foreach name,$(BOARD_GAMES) tabletop,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/tabletop
+BOARD_ICONS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets/icon.bmp,$(BOARD_GAMES)))
+$(BOARD_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
+	@mkdir -p $(@D)
+	cp $< $@
+ARCADE_FILES += $(BOARD_ICONS)
 $(USER_OBJ)/apps/control_panel/wireless.o: private USER_CFLAGS += -Ithird_party/bearssl/inc
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
                                          $(USER_OBJ)/apps/control_panel/wireless.o $(SHARED)/libcrypto.so.1 \

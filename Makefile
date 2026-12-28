@@ -351,11 +351,19 @@ $(GAME_TESTS): $(BUILD)/tests/game-%: tests/host/arcade/play.c apps/%/main.c app
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+TABLE_TEST := $(BUILD)/tests/tabletop
+$(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(addprefix apps/,$(addsuffix /main.c,$(BOARD_GAMES)))
+	@mkdir -p $(@D)
+	$(CC) -std=c11 -Wall -Wextra -Werror -O1 $(HOST_SAN) -Iapps/tabletop \
+		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
+		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
+
+test: $(HOST_BIN) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(WIFI_TEST)
 	@$(MIDI_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@for test in $(GAME_TESTS); do $$test || exit 1; done
+	@$(TABLE_TEST)
 	@python3 tests/host/deflate_test.py
 	@python3 tests/host/archive_test.py
 	@python3 tests/host/image_codec_test.py

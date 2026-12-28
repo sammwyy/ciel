@@ -1,10 +1,93 @@
-"""Launch all three Games from Start and exercise actual PCM and libui menus."""
+"""Launch each game from Start and exercise controls, PCM and libui menus."""
 from pathlib import Path
 import sys
 import time
 import wave
 
 from qemu_test import Ciel
+from tray_test import TABLET, click
+
+
+GAMES = ("Boxshift", "Brickwave", "Snake", "Snowfall")
+
+
+def open_game(vm, name, shot=None):
+    start = len(vm.serial())
+    for k in ("f12", "home", "down", "down", "down", "right"):
+        vm.key(k)
+        time.sleep(.065)
+    if shot:
+        shot("menu")
+    for _ in range(GAMES.index(name)):
+        vm.key("down")
+        time.sleep(.065)
+    vm.key("ret")
+    assert vm.wait_for_serial(f"'{name}'", 5, start), vm.serial()[start:]
+    time.sleep(.35)
+    return start
+
+
+def boards(iso, sound):
+    vm = Ciel(iso, mem=8, verbose=False)
+    wav = Path(vm.tmp) / "boards.wav"
+    opened = "opened stereo PCM at 22050 Hz"
+
+    def field(shot=None):
+        # Ciel composites the pointer into screendumps. Park it off the board.
+        vm.cmd("input-send-event", events=[{"type": "abs", "data": {
+            "axis": "x", "value": 30800}}])
+        time.sleep(.4)
+        path = Path(vm.tmp) / "field.ppm"
+        vm.cmd("screendump", filename=str(path))
+        if sound and shot and "--shots" in sys.argv:
+            from PIL import Image
+            Image.open(path).save(Path("build") / f"game-{shot.lower()}.png")
+        data = path.read_bytes().split(b"\n", 3)[3]
+        return b"".join(data[y*2400+150:y*2400+1974] for y in range(86, 470))
+
+    try:
+        if sound:
+            vm.start(extra=TABLET, capture=str(wav))
+        else:
+            vm.launch(["qemu-system-i386", "-cdrom", iso, "-m", "8", "-display", "none",
+                       *TABLET, "-serial", "file:"+vm.serial_path, "-qmp",
+                       f"tcp:127.0.0.1:{vm.qmp_port},server,nowait", "-no-reboot"])
+        assert vm.wait_for_serial("desktop starting")
+        time.sleep(.45)
+        for name in ("Boxshift",):
+            start = open_game(vm, name)
+            before = field()
+            if name == "Boxshift":
+                vm.key("right")
+            assert field(name) != before, f"{name}: board did not change"
+            assert (opened in vm.serial()[start:]) == sound, f"{name}: unexpected PCM state"
+            if name != "Minefield":
+                vm.key("u")
+                assert field() == before, f"{name}: undo did not restore board"
+            if name == "Boxshift":
+                vm.key("m")
+                for k in ("f10", "right", "down", "ret"):
+                    time.sleep(.08)
+                    vm.key(k)
+                time.sleep(.15)
+                silent = len(vm.serial())
+                vm.key("right")
+                still = field()
+                assert still != before and still == field()
+                assert opened not in vm.serial()[silent:], "muted move opened PCM"
+            vm.key("alt", "f4")
+            assert vm.wait_for_serial("ring 3 exit status 0", 5, start), vm.serial()[start:]
+        vm.stop()
+        if sound:
+            with wave.open(str(wav)) as f:
+                samples = memoryview(f.readframes(f.getnframes())).cast("h")
+                assert max(samples) > 500 and min(samples) < -500
+        print("Board games, moves, mute and undo (8 MiB, %s): OK" %
+              ("AC97" if sound else "no sound device"))
+    finally:
+        if vm.proc and vm.proc.poll() is None:
+            vm.stop()
+        vm.cleanup()
 
 
 def run(iso, sound):
@@ -50,15 +133,9 @@ def run(iso, sound):
         if not sound:
             assert "boot keyboard ready" in vm.serial(), vm.serial()
         time.sleep(.5)
-        for index, (name, command) in enumerate((("Brickwave", "brickwave"), ("Snake", "snake"),
-                                                 ("Snowfall", "snowfall"))):
-            start = len(vm.serial())
-            keys("f12", "home", "down", "down", "down", "right")
-            if not index:
-                shot("menu")
-            keys(*(["down"]*index), "ret")
-            assert vm.wait_for_serial(f"'{name}'", 5, start), vm.serial()[start:]
-            time.sleep(.2)
+        for name in ("Brickwave", "Snake", "Snowfall"):
+            command = name.lower()
+            start = open_game(vm, name, shot if name == "Brickwave" else None)
             shot(command)
             keys("ret")
             if sound:
@@ -105,10 +182,7 @@ def run(iso, sound):
                 bricks = board()[18*2400:141*2400]
                 vm.key("alt", "f4")
                 assert vm.wait_for_serial("ring 3 exit status 0", 5, start), vm.serial()[start:]
-                start = len(vm.serial())
-                keys("f12", "home", "down", "down", "down", "right", "ret")
-                assert vm.wait_for_serial("'Brickwave'", 5, start)
-                time.sleep(.2)
+                start = open_game(vm, name)
                 shot("brickwave-resume")
                 keys("ret")
                 time.sleep(.2)
@@ -147,3 +221,4 @@ def run(iso, sound):
 if __name__ == "__main__":
     for audio in (True, False):
         run(sys.argv[1], audio)
+        boards(sys.argv[1], audio)

@@ -295,7 +295,8 @@ read-only. Page Up/Down moves through 4 KiB sections.
 
 ### Games
 
-Start > Games lists three offline games. **Enter** starts or pauses play,
+Every entry in **Start > Games** opens a separate application. In the three
+arcade games, **Enter** starts or pauses play,
 **F2** restarts, **M** toggles sound and **Esc** pauses or exits. Switching
 windows pauses play. **Options > Volume** adjusts music and effects
 separately without changing the system volume. **F10** opens the menu.
@@ -329,6 +330,17 @@ If the audio device is busy, pause and resume to try again.
   scale with level. Every six rows change the palette and raise the level;
   gravity reaches one step every 50 ms at level 16. Music: *Night Train*,
   an arrangement of the traditional Russian song *Korobeiniki*.
+
+The following board, puzzle and card games open directly on the board.
+**F2** starts a new game, **R** restarts the same deal or room, and **U**
+undoes up to 32 moves. **Help > How to play** shows
+the rules for the current game. **Options > Sound** (M) and
+**Options > Animations** toggle short MIDI effects and motion separately.
+New moves take effect immediately, even during an animation. Games release
+the audio device when the last effect finishes.
+
+- **Boxshift** (`boxshift`): use the arrows or WASD to push the crates
+  onto the docks. Enter advances after a win. Page Up/Down changes rooms.
 
 ### Web Browser
 

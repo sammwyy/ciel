@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.boxshift
+name=Boxshift
+version=1.0.0
+summary=Push crates onto docks in eight rooms
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+boxshift=main.elf
