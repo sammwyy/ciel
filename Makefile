@@ -247,6 +247,7 @@ $(SAMPLES):
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS) $(REGISTRY)
 LIVE_FILES += $(ARCADE_FILES)
+LIVE_FILES += $(STAGE)/apps/brush.app/assets/icon.bmp $(STAGE)/apps/brush.app/assets/tools.argb
 $(STAGE)/apps/surftable.app/assets/%: apps/surftable/%
 	@mkdir -p $(@D)
 	cp $< $@
@@ -367,6 +368,7 @@ test: $(HOST_BIN) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BA
 	@python3 tests/host/deflate_test.py
 	@python3 tests/host/archive_test.py
 	@python3 tests/host/image_codec_test.py
+	@python3 tests/host/brush_test.py
 	@python3 tests/host/font_test.py
 	@python3 tests/host/ini_test.py
 	@python3 tests/host/json_test.py
@@ -403,6 +405,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/qemu_test.py --iso $(TEST_ISO) --mem 8 --probes
 	python3 tests/qemu/drop_test.py $(TEST_ISO)
 	python3 tests/qemu/tray_test.py $(TEST_ISO)
+	python3 tests/qemu/brush_test.py $(TEST_ISO)
 	python3 tests/qemu/games_test.py $(ISO)
 	python3 tests/qemu/editor_recovery_test.py $(TEST_ISO)
 	python3 tests/qemu/session_test.py $(BUILD)

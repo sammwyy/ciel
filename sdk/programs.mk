@@ -130,6 +130,12 @@ RAW_ELFS := $(TEST_STAGE)/hello.elf \
 $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS) $(LIBGCC)
 
 $(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libimage.so.1
+$(USER_OBJ)/apps/brush/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
+$(STAGE)/apps/brush.app/main.elf: $(addprefix $(USER_OBJ)/apps/brush/,paint.o export.o files.o view.o colors.o) \
+    $(SHARED)/libimage.so.1 $(SHARED)/libdeflate.so.1
+$(STAGE)/apps/brush.app/assets/%: apps/brush/%
+	@mkdir -p $(@D)
+	cp $< $@
 $(USER_OBJ)/apps/surftable/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
 $(STAGE)/apps/surftable.app/surftable.elf: $(addprefix $(USER_OBJ)/apps/surftable/,main.o document.o resource.o forms.o reader.o pictures.o player.o) \
     $(UI_LIBS) $(USER_LIB)/libhtml.a $(USER_LIB)/libcss.a $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1

@@ -1,0 +1,17 @@
+[app]
+id=org.ciel.brush
+name=Brush
+version=1.0.0
+summary=Draw, paint and edit images
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Accessories
+
+[files]
+extensions=bmp,png,jpg,jpeg,webp
+mime=image/bmp,image/png,image/jpeg,image/webp
+
+[commands]
+brush=main.elf

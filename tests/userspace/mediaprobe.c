@@ -236,8 +236,43 @@ static int scaled_images(void)
     return 0;
 }
 
+static int brush(void)
+{
+    char path[CIEL_PATH_MAX];
+    uint32_t *original = NULL;
+    for (int i = 0; i < 2; i++) {
+        if (ciel_path(CIEL_PATH_PICTURES, i ? "copy.webp" : "original.png", path, sizeof(path)))
+            return 10;
+        int fd = ciel_open(path);
+        unsigned w, h;
+        uint32_t *data;
+        if (fd < 0 || ciel_image_load(fd, &data, &w, &h) || w != 512 || h != 320)
+            return 11 + i;
+        if (ciel_image_fit(fd, pixels, 128, 96, &w, &h) || w != 128 || h != 80)
+            return 13 + i;
+        ciel_close(fd);
+        unsigned ink = 0;
+        for (int j = 0; j < 512 * 320; j++) {
+            if (data[j] >> 24) {
+                if (data[j] != 0x803979cc)
+                    return 15 + i;
+                ink++;
+            }
+            if (i && original[j] && (data[j] != original[j] || j + 60 >= 512 * 320 ||
+                data[j + 60] != original[j]))
+                return 17;
+        }
+        if (ink != (i ? 74u : 37u))
+            return 18 + i;
+        original = data;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "brush"))
+        return brush();
     if (argc == 2 && !strcmp(argv[1], "scaled"))
         return scaled_images();
     if (argc == 2 && !strcmp(argv[1], "eq"))

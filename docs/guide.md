@@ -428,6 +428,39 @@ and applies only to this page. Indexed GIFs
 support a single non-interlaced, full-size first frame. A network
 document cannot load local files.
 
+### Brush
+
+Open **Start > Accessories > Brush**, run `brush [picture]` or choose
+**Open with > Brush** in Files. Image Viewer remains the default viewer.
+**Ctrl+N** creates a white or transparent canvas. **Ctrl+O** opens a PNG,
+WebP, BMP or JPEG at its original resolution (up to 4096 pixels per side,
+subject to memory and decoder limits). The wheel zooms; the hand pans.
+Use **0** to fit, **1** for actual size and **G** for a pixel grid at 4x or higher.
+
+- Draw with the pencil, brush, spray, bucket, eraser, text or shapes.
+  **[** and **]** change the tool size. Click the tip name to switch
+  between round, square and slanted strokes. **Fill** fills closed shapes.
+- Left and right buttons use the primary and secondary colors. Click either
+  overlapping square to swap. **Edit...** opens the color mixer. Use the
+  sliders or type `#RRGGBB` or `#RRGGBBAA` (alpha last). Alpha
+  controls opacity; zero alpha, the checkerboard swatch or **T** erases.
+  The checkerboard is a preview, not part of the saved picture.
+- Click **Classic** to cycle through Classic, Sunset and Lagoon. Click a
+  **+** to keep the current color, including opacity, in one of twelve
+  personal slots. Right-click a slot to replace it. Custom colors are saved
+  in your profile, not in the picture.
+- Drag a rectangle with Select. Drag inside to move it, use **Ctrl+X/C/V**
+  to cut, copy or paste, or choose **Image > Crop to selection**. Paste
+  accepts an image copied in Files. You can also drag in a file or choose
+  **Edit > Paste from**. Drag the floating image, then press **Enter** to
+  apply or **Esc** to cancel. Content outside the canvas is clipped.
+- **Ctrl+Z** undoes and **Ctrl+Y** redoes. History is kept in memory and
+  older edits expire as the history fills. **Ctrl+S** saves the current file.
+  **Ctrl+Shift+S** saves a new copy and switches to it. Enter a `.png` or
+  `.webp` name for lossless transparency (up to 8 MiB encoded).
+  BMP exports use a white background;
+  JPEG is import-only. Save defaults to PNG for new pictures and JPEG imports.
+
 ### Images and audio
 
 Run `view` to open the bundled picture. In Image Viewer, **Ctrl+O** picks
