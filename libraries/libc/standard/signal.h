@@ -5,8 +5,16 @@
 typedef int sig_atomic_t;
 typedef unsigned sigset_t;
 typedef void (*sighandler_t)(int);
+typedef struct {
+    int si_signo, si_errno, si_code;
+    pid_t si_pid;
+    uid_t si_uid;
+} siginfo_t;
 struct sigaction {
-    sighandler_t sa_handler;
+    union {
+        sighandler_t sa_handler;
+        void (*sa_sigaction)(int, siginfo_t *, void *);
+    };
     sigset_t sa_mask;
     int sa_flags;
 };
@@ -25,6 +33,11 @@ struct sigaction {
 #define SIG_SETMASK CIEL_SIG_SET
 #define SA_RESETHAND CIEL_SA_RESET
 #define SA_RESTART CIEL_SA_RESTART
+#define SA_SIGINFO CIEL_SA_INFO
+#define SA_NODEFER CIEL_SA_NODEFER
+#define SI_USER CIEL_SI_USER
+#define SI_KERNEL CIEL_SI_KERNEL
+#define SI_TKILL CIEL_SI_THREAD
 
 int sigemptyset(sigset_t *set);
 int sigfillset(sigset_t *set);

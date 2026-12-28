@@ -2,12 +2,19 @@
 #include <ciel/mm/heap.h>
 #include <uapi/ciel/signal.h>
 
-typedef struct signal_state {
-    ciel_sigaction_t action[CIEL_SIGNAL_COUNT];
-    unsigned pending, saved_mask;
-    uintptr_t active;
+typedef struct signal_frame {
+    struct signal_frame *previous;
+    unsigned saved_mask, depth;
     regs_t saved;
     void *fpu;
+} signal_frame_t;
+
+typedef struct { unsigned pid, uid; } sender_t;
+
+typedef struct signal_state {
+    ciel_sigaction_t action[CIEL_SIGNAL_COUNT];
+    sender_t sender[CIEL_SIGNAL_COUNT];
+    unsigned pending;
     bool returning;
 } signal_state_t;
 
@@ -24,7 +31,7 @@ static bool ignored(unsigned sig, unsigned handler)
 void proc_signals_free(process_t *p)
 {
     if (p->signals) {
-        kfree(p->signals->fpu);
+        proc_signal_clear(&p->main_signals);
         kfree(p->signals);
         p->signals = NULL;
     }
@@ -41,7 +48,7 @@ static int install(process_t *p, unsigned sig, const ciel_sigaction_t *action, c
 {
     if (!supported(sig) || (action && sig == CIEL_SIGKILL))
         return CIEL_ERR_INVALID;
-    if (action && (action->flags & ~(CIEL_SA_RESET | CIEL_SA_RESTART)))
+    if (action && (action->flags & ~(CIEL_SA_RESET | CIEL_SA_RESTART | CIEL_SA_INFO | CIEL_SA_NODEFER)))
         return CIEL_ERR_UNSUPPORTED;
     if (action && action->handler > CIEL_SIGNAL_IGNORE &&
         (action->handler < USER_BASE || action->handler >= USER_MAP_END ||
@@ -66,7 +73,7 @@ static int install(process_t *p, unsigned sig, const ciel_sigaction_t *action, c
 unsigned proc_signal_next(process_t *p, const thread_signals_t *thread)
 {
     signal_state_t *s = p->signals;
-    if (!s || s->active)
+    if (!s || (thread->active && thread->active->depth >= 4))
         return 0;
     unsigned pending = thread->raised & ~thread->mask;
     if (!pending)
@@ -79,7 +86,7 @@ bool proc_signal_restart(process_t *p, unsigned sig)
     return p->signals->action[sig].flags & CIEL_SA_RESTART;
 }
 
-void proc_notify(process_t *p, unsigned sig)
+static void notify(process_t *p, unsigned sig, sender_t sender)
 {
     signal_state_t *s = p->signals;
     unsigned handler = s ? s->action[sig].handler : 0;
@@ -92,6 +99,8 @@ void proc_notify(process_t *p, unsigned sig)
         proc_terminate(p, 128 + sig);
         return;
     }
+    if (!(s->pending & (1u << sig)))
+        s->sender[sig] = sender;
     s->pending |= 1u << sig;
     /* A group chooses the eligible thread at dispatch, not at arrival. */
     if (p->threads || p->state != PROCESS_BLOCKED)
@@ -119,6 +128,11 @@ void proc_notify(process_t *p, unsigned sig)
     if (!restart)
         p->frame.eax = CIEL_ERR_INTERRUPTED;
     p->state = PROCESS_READY;
+}
+
+void proc_notify(process_t *p, unsigned sig)
+{
+    notify(p, sig, (sender_t){0});
 }
 
 static int resume_after_delivery(process_t *p, regs_t *frame, unsigned result)
@@ -183,7 +197,7 @@ int process_signal_call(regs_t *frame)
         return resume_after_delivery(p, frame, 0);
     }
     if (frame->eax == CIEL_SYS_SIGNAL_RETURN) {
-        if (!s || !s->active || s->active != proc_thread_tls(p))
+        if (!s || !proc_thread_signals(p)->active)
             return CIEL_ERR_INVALID;
         s->returning = true;
         p->state = PROCESS_READY;
@@ -199,12 +213,12 @@ int process_signal_call(regs_t *frame)
         return CIEL_ERR_ACCESS;
     if (!sig)
         return 0;
-    proc_notify(target, sig);
+    notify(target, sig, (sender_t){p->pid, p->user->uid});
     return p == target ? resume_after_delivery(p, frame, 0) : 0;
 }
 
-/* Keep the interrupted frame in kernel memory. The user trampoline receives
- * only a signal number and a user function; no selectors or flags come back. */
+/* Only pass scalar sender metadata. Registers, masks and FPU images stay
+ * in kernel memory, with a separate bounded stack for each thread. */
 int proc_signal_enter(process_t *p)
 {
     signal_state_t *s = p->signals;
@@ -212,7 +226,8 @@ int proc_signal_enter(process_t *p)
     unsigned sig = proc_signal_next(p, thread);
     if (!sig)
         return 0;
-    if (thread->raised & (1u << sig))
+    bool raised = thread->raised & (1u << sig);
+    if (raised)
         thread->raised &= ~(1u << sig);
     else
         s->pending &= ~(1u << sig);
@@ -221,21 +236,36 @@ int proc_signal_enter(process_t *p)
         return 0;
     if (!handler)
         return 128 + sig;
-    uintptr_t sp = ALIGN_DOWN(p->frame.useresp - 8u, 16u) - 4u;
-    if (!process_user_buffer(sp, 12, true) &&
-        (!process_data_fault(sp, sp, true) || !process_user_buffer(sp, 12, true)))
+    unsigned flags = s->action[sig].flags;
+    unsigned bytes = flags & CIEL_SA_INFO ? 24 : 12;
+    uintptr_t sp = ALIGN_DOWN(p->frame.useresp - (bytes - 4), 16u) - 4u;
+    if (!process_user_buffer(sp, bytes, true) &&
+        (!process_data_fault(sp, sp, true) || !process_user_buffer(sp, bytes, true)))
+        return 139;
+    signal_frame_t *entry = kmalloc(sizeof(*entry));
+    if (!entry)
         return 139;
     uint32_t *args = (uint32_t *)sp;
     args[0] = 0;
     args[1] = sig;
     args[2] = handler;
-    s->saved = p->frame;
+    if (flags & CIEL_SA_INFO) {
+        sender_t from = raised ? (sender_t){p->pid, p->user->uid} : s->sender[sig];
+        args[3] = raised ? CIEL_SI_THREAD : from.pid ? CIEL_SI_USER : CIEL_SI_KERNEL;
+        args[4] = from.pid;
+        args[5] = from.uid;
+    }
+    entry->saved = p->frame;
     proc_read_timer(p)->deadline = 0;
-    s->fpu = p->fpu;
+    entry->fpu = p->fpu;
     p->fpu = NULL;
-    s->active = proc_thread_tls(p);
-    s->saved_mask = thread->mask;
-    thread->mask |= s->action[sig].mask | (1u << sig);
+    entry->previous = thread->active;
+    entry->depth = thread->active ? thread->active->depth + 1 : 1;
+    thread->active = entry;
+    entry->saved_mask = thread->mask;
+    thread->mask |= s->action[sig].mask;
+    if (!(flags & CIEL_SA_NODEFER))
+        thread->mask |= 1u << sig;
     p->frame.useresp = sp;
     p->frame.eip = s->action[sig].entry;
     if (s->action[sig].flags & CIEL_SA_RESET)
@@ -244,13 +274,13 @@ int proc_signal_enter(process_t *p)
     return 0;
 }
 
-void proc_signal_thread_exit(process_t *p)
+void proc_signal_clear(thread_signals_t *thread)
 {
-    signal_state_t *s = p->signals;
-    if (s && s->active == proc_thread_tls(p)) {
-        kfree(s->fpu);
-        s->fpu = NULL;
-        s->active = 0;
+    while (thread->active) {
+        signal_frame_t *entry = thread->active;
+        thread->active = entry->previous;
+        kfree(entry->fpu);
+        kfree(entry);
     }
 }
 
@@ -258,12 +288,14 @@ void proc_signal_restore(process_t *p)
 {
     signal_state_t *s = p->signals;
     if (s && s->returning) {
+        thread_signals_t *thread = proc_thread_signals(p);
+        signal_frame_t *entry = thread->active;
         kfree(p->fpu);
-        p->fpu = s->fpu;
-        p->frame = s->saved;
-        proc_thread_signals(p)->mask = s->saved_mask;
-        s->fpu = NULL;
-        s->active = 0;
+        p->fpu = entry->fpu;
+        p->frame = entry->saved;
+        thread->mask = entry->saved_mask;
+        thread->active = entry->previous;
+        kfree(entry);
         s->returning = false;
     }
 }

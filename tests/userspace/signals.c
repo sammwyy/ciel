@@ -12,6 +12,21 @@ static volatile sig_atomic_t seen;
 static pthread_t origin;
 static volatile sig_atomic_t calls;
 static sem_t ready, resume;
+static volatile sig_atomic_t depth, peak, delivered, failed;
+
+static void nested(int sig, siginfo_t *info, void *context)
+{
+    int n = ++delivered;
+    if (++depth > peak)
+        peak = depth;
+    if (!info || info->si_signo != sig || info->si_pid != getpid() ||
+        info->si_uid != getuid() || info->si_code != (n == 1 ? SI_USER : SI_TKILL) || context)
+        failed = 1;
+    errno = n;
+    if (n < 6 && (raise(sig) || errno != n))
+        failed = 1;
+    depth--;
+}
 
 static void masked(int sig)
 {
@@ -39,6 +54,12 @@ static int actions(void)
         signal(SIGUSR2, SIG_IGN) != SIG_DFL || sigpending(&current) || current ||
         sigprocmask(SIG_UNBLOCK, &block, NULL))
         return 8;
+    act = (struct sigaction){.sa_sigaction = nested, .sa_flags = SA_SIGINFO | SA_NODEFER};
+    errno = EIO;
+    if (sigaction(SIGUSR2, &act, NULL) || kill(getpid(), SIGUSR2) || errno != EIO ||
+        delivered != 6 || peak != 4 || depth || failed ||
+        sigaction(SIGUSR2, NULL, &old) || old.sa_sigaction != nested)
+        return 14;
     return 0;
 }
 

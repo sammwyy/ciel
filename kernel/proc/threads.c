@@ -28,6 +28,7 @@ static group_t *group(process_t *p)
         if (p->threads) {
             p->threads->slots[0].tls = USER_TLS_TOP;
             p->threads->slots[0].signals = p->main_signals;
+            p->main_signals.active = NULL;
         }
     }
     return p->threads;
@@ -53,6 +54,7 @@ void proc_threads_free(process_t *p)
     for (unsigned i = 0; i < ARRAY_SIZE(g->slots); i++) {
         kfree(g->slots[i].fpu);
         kfree(g->slots[i].set);
+        proc_signal_clear(&g->slots[i].signals);
     }
     kfree(g);
     p->threads = NULL;
@@ -296,7 +298,7 @@ int process_thread_call(regs_t *frame)
     case CIEL_SYS_THREAD_EXIT:
         if (proc_threads_count(p) == 1)
             arch_leave_user(0);
-        proc_signal_thread_exit(p);
+        proc_signal_clear(proc_thread_signals(p));
         proc_thread_wake(p, THREAD_JOIN, proc_thread_tls(p));
         park(frame, THREAD_DONE, frame->ebx, false);
     case CIEL_SYS_WAIT_WORD:

@@ -26,6 +26,7 @@ typedef struct {
 
 typedef struct {
     unsigned mask, raised;
+    struct signal_frame *active;
 } thread_signals_t;
 
 typedef struct {
@@ -89,7 +90,7 @@ bool proc_terminate(process_t *p, unsigned status);
 void proc_notify(process_t *p, unsigned sig);
 int proc_signal_enter(process_t *p);
 void proc_signal_restore(process_t *p);
-void proc_signal_thread_exit(process_t *p);
+void proc_signal_clear(thread_signals_t *thread);
 void proc_signals_free(process_t *p);
 thread_signals_t *proc_thread_signals(process_t *p);
 void proc_threads_discard(process_t *p, unsigned bit);
