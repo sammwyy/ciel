@@ -64,7 +64,9 @@ def provision(root, users, ask, disabled, tips):
     return names
 
 
-def create(path, mib=32, users=(), ask=prompt, disabled=(), tips=()):
+def create(path, mib=32, users=(), ask=prompt, disabled=(), tips=(), *, journal=False):
+    if journal and mib < 32:
+        raise ValueError("journaled profiles require at least 32 MiB")
     hints = {}
     for entry in tips:
         name, _, tip = entry.partition(":")
@@ -74,7 +76,8 @@ def create(path, mib=32, users=(), ask=prompt, disabled=(), tips=()):
     identity = uuid.uuid4()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        (root / ".ciel-data").write_bytes(b"CIEL-DATA-2\n" if users else b"CIEL-DATA-1\n")
+        marker = b"CIEL-DATA-2\n" if users else b"CIEL-DATA-1\n"
+        (root / ".ciel-data").write_bytes(marker.replace(b"DATA", b"JOUR") if journal else marker)
         for name in ("config", "data", "apps"):
             (root / name).mkdir()
         if users:
@@ -89,7 +92,9 @@ def create(path, mib=32, users=(), ask=prompt, disabled=(), tips=()):
                 (home / ".config" / "login.tip").write_bytes(hints[username].encode("ascii"))
         with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as image:
             image.truncate(mib << 20)
-        subprocess.run(["mkfs.ext2", "-q", "-b", "1024", "-O", "none,filetype,large_file",
+        fmt = (["mkfs.ext4", "-b", "4096", "-O", "none,filetype,extent,large_file,has_journal"]
+               if journal else ["mkfs.ext2", "-b", "1024", "-O", "none,filetype,large_file"])
+        subprocess.run([*fmt, "-q",
                         "-U", str(identity), "-L", "CielData", "-d", root, path.resolve()],
                        check=True)
     return identity
@@ -99,6 +104,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--mib", type=int, default=32)
+    parser.add_argument("--journal", action="store_true", help="use Ciel's 4 KiB journaled EXT4 profile")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--user", action="append", metavar="NAME[:GROUP[:DISPLAY]]",
                       help="add an account; repeat to add more (groups: users, admins)")
@@ -111,6 +117,7 @@ if __name__ == "__main__":
     if args.live and args.disable:
         parser.error("--disable requires --user")
     try:
-        print(create(args.image, args.mib, args.user, disabled=args.disable, tips=args.tip))
+        print(create(args.image, args.mib, args.user, disabled=args.disable, tips=args.tip,
+                     journal=args.journal))
     except (ValueError, getpass.GetPassWarning, EOFError) as exc:
         parser.error(str(exc) or "password input cancelled")

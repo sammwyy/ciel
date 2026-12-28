@@ -339,6 +339,7 @@ static fs_result_t mount_ext(mount_t *m)
             run->logical || log.high || log.low != (uint32_t)run->length * size)
             return FS_ERR_UNSUPPORTED;
         TRY(jbd_open(m, &e->journal, s.blocks, run->physical, run->length, s.incompat & RECOVER));
+        m->journaled = true;
         TRY(get(m, 1024 + 12, &e->sb.free_blocks, 8));
         if (m->writable)
             TRY(jbd_checkpoint(e->journal));

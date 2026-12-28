@@ -127,7 +127,7 @@ fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *))
     fs_iter_t it = {0};
     for (fs_node_t *d; (d = fs_next(volumes, &it)); ) {
         mount_t *m = d->vnode.mount;
-        if (!m || m->fs != &ext2_fs || memcmp(m->uuid, uuid, 16))
+        if (!m || (m->fs != &ext2_fs && m->fs != &ext4_fs) || memcmp(m->uuid, uuid, 16))
             continue;
         if (selected)
             return FS_ERR_EXIST;
@@ -136,20 +136,29 @@ fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *))
     if (!selected)
         return FS_ERR_NOENT;
     block_device_t *dev = selected->device;
-    if (selected->needs_recovery || dev->read_only || !dev->flush || !dev->write)
+    bool journal = selected->fs == &ext4_fs;
+    if ((journal && !selected->journaled) || selected->needs_recovery ||
+        dev->read_only || !dev->flush || !dev->write)
         return FS_ERR_ROFS;
     fs_node_t *marker = fs_child(selected->root, ".ciel-data");
     char magic[12];
     if (!marker || marker->size != sizeof(magic) ||
         !fs_read_at(marker, 0, magic, sizeof(magic)))
         return FS_ERR_INVAL;
-    if (!memcmp(magic, "CIEL-DATA-2\n", sizeof(magic))) {
+    if (!memcmp(magic, journal ? "CIEL-JOUR-2\n" : "CIEL-DATA-2\n", sizeof(magic))) {
         fs_result_t status = account_load(selected->root, login);
         if (status)
             return status;
     } else if (required || selected->private_profile ||
-               memcmp(magic, "CIEL-DATA-1\n", sizeof(magic)))
+               memcmp(magic, journal ? "CIEL-JOUR-1\n" : "CIEL-DATA-1\n", sizeof(magic)))
         return FS_ERR_INVAL;
+    /* Probe and authenticate against the read-only journal overlay first.
+     * Only the explicitly selected profile may checkpoint onto the disk. */
+    if (journal) {
+        fs_result_t status = selected->fs->enable_writes(selected);
+        if (status)
+            return status;
+    }
     fs_result_t r = fs_project(selected);
     if (r)
         return r;
