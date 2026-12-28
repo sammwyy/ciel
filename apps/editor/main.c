@@ -23,7 +23,7 @@ static ciel_document_pool_t pool;
 static tab_t first_tab, *tabs[TAB_LIMIT], *active;
 static int tab_count, selected;
 static ciel_widget_view_t ui;
-static const ciel_font_t *text_font;
+static const font_t *text_font;
 static bool dragging, closing;
 static ciel_file_portal_t picker;
 static char target[CIEL_PATH_MAX];
@@ -578,7 +578,7 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
         ciel_canvas_fill(canvas, 0, DOC-4, x0-6, h-DOC, theme->panel_light);
         ciel_canvas_fill(canvas, x0-6, DOC-4, 1, h-DOC, theme->border);
     }
-    const ciel_font_t *original_font = canvas->font;
+    const font_t *original_font = canvas->font;
     canvas->font = text_font;
     for (unsigned y = 0; y < visible_count; y++) {
         int py = DOC + (int)y * 16;
@@ -1020,7 +1020,7 @@ static void shortcut(const ciel_gui_event_t *event)
 int main(int argc, char **argv)
 {
     new_tab();
-    text_font = ciel_font_monospace();
+    text_font = font_monospace();
     if (argc > 1) {
         if (ciel_path(CIEL_PATH_CWD, argv[1], target, sizeof(target)) < 0)
             return 1;

@@ -10,7 +10,7 @@ BEAR_SRC := $(filter-out $(BEAR)/src/rand/sysrng.c,$(wildcard $(BEAR)/src/*/*.c)
 BEAR_OBJ := $(patsubst %.c,$(USER_OBJ)/%.o,$(BEAR_SRC))
 SSL_OBJ := $(filter $(USER_OBJ)/$(BEAR)/src/ssl/%,$(BEAR_OBJ))
 SHA_OBJ := $(USER_OBJ)/third_party/sha-intrinsics/sha256-x86.o
-CRYPTO_OBJ := $(addprefix $(USER_OBJ)/libraries/libcrypto/,random.o memory.o hash.o features.o kdf.o aead.o tpm.o) $(SHA_OBJ)
+CRYPTO_OBJ := $(addprefix $(USER_OBJ)/libraries/libcrypto/,random.o memory.o hash.o features.o kdf.o aead.o ctr.o tpm.o) $(SHA_OBJ)
 CRYPTO_CORE := $(CRYPTO_OBJ) $(filter-out $(SSL_OBJ),$(BEAR_OBJ))
 CRYPTO_PIC := $(CRYPTO_CORE:$(USER_OBJ)/%=$(USER_OBJ)/pic/%)
 $(SHA_OBJ) $(USER_OBJ)/pic/third_party/sha-intrinsics/sha256-x86.o: private USER_CFLAGS += -msse4.1 -msha -mstackrealign
@@ -68,11 +68,15 @@ HTTP_LINK := $(SHARED)/libhttp.so.1
 endif
 $(USER_OBJ)/libraries/libciel/transport.o $(USER_OBJ)/pic/libraries/libciel/transport.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/transport.o
-PACK_LIBS := $(addprefix $(USER_LIB)/,libdeflate.a libzip.a libtar.a)
+CODEC_LIBC := -Ilibraries/libc/standard
+include libraries/codecs.mk
+USER_CFLAGS += $(CODEC_INCLUDES)
+PACK_LIBS := $(addprefix $(USER_LIB)/,libdeflate.a libzip.a libtar.a) $(CODEC_LIBS)
 $(USER_OBJ)/libraries/libdeflate/deflate.o $(USER_OBJ)/pic/libraries/libdeflate/deflate.o \
 $(USER_OBJ)/libraries/archive/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libdeflate.a: $(USER_OBJ)/libraries/libdeflate/deflate.o
-$(USER_LIB)/libzip.a: $(USER_OBJ)/libraries/archive/zip.o $(USER_OBJ)/libraries/archive/zip_write.o $(USER_OBJ)/libraries/archive/reader.o
+$(USER_OBJ)/libraries/archive/%.o: private USER_CFLAGS += -I$(BEAR)/inc
+$(USER_LIB)/libzip.a: $(addprefix $(USER_OBJ)/libraries/archive/,zip.o zip_write.o zip_codec.o reader.o)
 $(USER_LIB)/libtar.a: $(USER_OBJ)/libraries/archive/tar.o $(USER_OBJ)/libraries/archive/tar_write.o $(USER_OBJ)/libraries/archive/reader.o
 $(SHARED)/libdeflate.so.1: $(USER_OBJ)/pic/libraries/libdeflate/deflate.o $(SHARED)/libc.so.1
 $(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o

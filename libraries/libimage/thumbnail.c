@@ -33,7 +33,7 @@ static int fit(media_read_fn read, void *ctx, uint32_t *pixels, unsigned capacit
         input.size += n;
     }
     if (input.size == 29 && png_profile(input.prefix))
-        return ciel_png_fit(ciel_media_read, &input, pixels, capacity,
+        return png_fit(ciel_media_read, &input, pixels, capacity,
                             max_w, max_h, width, height, budget);
     if (input.size < 2 || memcmp(input.prefix, "\xff\xd8", 2)) {
         if (ciel_image_decode(ciel_media_read, &input, pixels, capacity, width, height))
@@ -45,17 +45,17 @@ static int fit(media_read_fn read, void *ctx, uint32_t *pixels, unsigned capacit
     if (read == read_file) {
         unsigned w, h;
         int fd = *(int *)ctx;
-        if (!ciel_jpeg_probe(ciel_media_read, &input, &w, &h, budget)) {
+        if (!jpeg_probe(ciel_media_read, &input, &w, &h, budget)) {
             if (w <= max_w && h <= max_h && w <= 320 && h <= 192 && w <= capacity / h &&
                 !ciel_seek(fd, 0) && !ciel_image_decode(read_file, ctx, pixels, capacity, width, height))
                 return 0;
             if (ciel_seek(fd, 0))
                 return -1;
-            return ciel_jpeg_fit(read_file, ctx, pixels, capacity, max_w, max_h, width, height, budget);
+            return jpeg_fit(read_file, ctx, pixels, capacity, max_w, max_h, width, height, budget);
         }
         return -1;
     }
-    return ciel_jpeg_fit(ciel_media_read, &input, pixels, capacity,
+    return jpeg_fit(ciel_media_read, &input, pixels, capacity,
                          max_w, max_h, width, height, budget);
 }
 

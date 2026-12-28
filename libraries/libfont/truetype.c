@@ -31,7 +31,7 @@ static bool read_at(int fd, unsigned pos, uint8_t *p, unsigned size)
     return true;
 }
 
-static bool character_map(ciel_truetype_t *f, table_t cmap)
+static bool character_map(truetype_t *f, table_t cmap)
 {
     uint8_t b[16];
     if (cmap.bytes < 4 || !read_at(f->fd, cmap.at, b, 4))
@@ -63,7 +63,7 @@ static bool character_map(ciel_truetype_t *f, table_t cmap)
     return f->segments != 0;
 }
 
-static unsigned glyph_id(ciel_truetype_t *f, unsigned ch)
+static unsigned glyph_id(truetype_t *f, unsigned ch)
 {
     unsigned first = 0, end = f->segments;
     uint8_t b[12];
@@ -151,7 +151,7 @@ static void contour(raster_t *r, point_t *p, uint8_t *flags, unsigned n)
     }
 }
 
-static bool simple(ciel_truetype_t *f, raster_t *r, uint8_t *b, unsigned bytes,
+static bool simple(truetype_t *f, raster_t *r, uint8_t *b, unsigned bytes,
                    unsigned contours, int dx, int dy)
 {
     point_t points[POINTS];
@@ -214,7 +214,7 @@ static bool simple(ciel_truetype_t *f, raster_t *r, uint8_t *b, unsigned bytes,
     return true;
 }
 
-static bool outline(ciel_truetype_t *f, raster_t *r, unsigned id, int x, int y, unsigned depth)
+static bool outline(truetype_t *f, raster_t *r, unsigned id, int x, int y, unsigned depth)
 {
     uint8_t b[GLYPH_BYTES];
     unsigned step = f->long_offsets ? 4 : 2;
@@ -262,10 +262,10 @@ static bool outline(ciel_truetype_t *f, raster_t *r, unsigned id, int x, int y, 
 
 static const uint8_t *render(void *context, uint32_t scalar)
 {
-    ciel_truetype_t *f = context;
+    truetype_t *f = context;
     if (scalar > 0x10ffff)
         return NULL;
-    ciel_glyph_cache_t *g = f->cache + scalar % f->slots;
+    glyph_cache_t *g = f->cache + scalar % f->slots;
     if (g->key == scalar + 1)
         return g->rows;
     if (g->key == (0x80000000u | scalar))
@@ -296,8 +296,8 @@ static const uint8_t *render(void *context, uint32_t scalar)
     return g->rows;
 }
 
-int ciel_font_truetype(ciel_font_t *font, ciel_truetype_t *face, int fd,
-                       ciel_glyph_cache_t *cache, unsigned slots)
+int font_truetype(font_t *font, truetype_t *face, int fd,
+                       glyph_cache_t *cache, unsigned slots)
 {
     enum { HEAD, HHEA, MAXP, CMAP, LOCA, GLYF, TABLES };
     static const char tags[][5] = {"head", "hhea", "maxp", "cmap", "loca", "glyf"};
@@ -323,7 +323,7 @@ int ciel_font_truetype(ciel_font_t *font, ciel_truetype_t *face, int fd,
     if (tables[HEAD].bytes < 54 || tables[HHEA].bytes < 8 || tables[MAXP].bytes < 6 ||
         !tables[GLYF].bytes || !read_at(fd, tables[HEAD].at, b, 54) || u16(b+50) > 1)
         return CIEL_ERR_INVALID;
-    ciel_truetype_t f = {.fd = fd, .long_offsets = u16(b+50), .loca = tables[LOCA].at,
+    truetype_t f = {.fd = fd, .long_offsets = u16(b+50), .loca = tables[LOCA].at,
                          .glyf = tables[GLYF].at, .size = tables[GLYF].bytes,
                          .cache = cache, .slots = slots};
     if (!read_at(fd, tables[MAXP].at, b, 6))
@@ -338,15 +338,15 @@ int ciel_font_truetype(ciel_font_t *font, ciel_truetype_t *face, int fd,
         return CIEL_ERR_UNSUPPORTED;
     memset(cache, 0, sizeof(*cache) * slots);
     *face = f;
-    *font = (ciel_font_t){.render = render, .context = face};
+    *font = (font_t){.render = render, .context = face};
     return 0;
 }
 
-const ciel_font_t *ciel_font_monospace(void)
+const font_t *font_monospace(void)
 {
-    static ciel_truetype_t face;
-    static ciel_font_t font;
-    static ciel_glyph_cache_t cache[128];
+    static truetype_t face;
+    static font_t font;
+    static glyph_cache_t cache[128];
     if (font.render)
         return &font;
     char path[CIEL_PATH_MAX];
@@ -355,7 +355,7 @@ const ciel_font_t *ciel_font_monospace(void)
     int fd = ciel_open(path);
     if (fd < 0)
         return NULL;
-    if (ciel_font_truetype(&font, &face, fd, cache, 128)) {
+    if (font_truetype(&font, &face, fd, cache, 128)) {
         ciel_close(fd);
         return NULL;
     }

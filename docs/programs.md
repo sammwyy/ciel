@@ -316,8 +316,8 @@ responses with a strong ETag. It requires an exact 206 suffix, identical
 total length and matching validator. A nonzero expansion limit opts into
 gzip with checksum verification. Stage output until the whole call succeeds.
 
-`<deflate.h>` in `-ldeflate` offers streaming `ciel_deflate` and
-`ciel_inflate` filters for raw DEFLATE, zlib and single-member gzip.
+`<deflate.h>` in `-ldeflate` offers streaming `deflate_encode` and
+`deflate_decode` filters for raw DEFLATE, zlib and single-member gzip.
 The encoder uses fixed codes and a block-local 4 KiB history; decoding
 supports stored, fixed and dynamic blocks with a 32 KiB window. No preset
 dictionaries. Provide a finite output budget and an EOF-delimited source.
@@ -946,9 +946,12 @@ reserved for formats shared across multiple processes or discovered dynamically.
 |---|---|---|---|---|
 | `libxml` | `<xml.h>` | `-lxml` | Static | Incremental XML 1.0 parser (entities, CDATA, DTD rejected, zero heap) |
 | `libjson` | `<json.h>` | `-ljson` | Static | Incremental RFC 8259 JSON parser and streaming writer (zero heap) |
-| `libini` | `<ini.h>` | `-lini` | Static | Incremental INI/manifest parser (`CIEL_INI_STRICT`) and writer |
-| `libzip` | `<zip.h>` | `-lzip` | Static | Streaming ZIP reader and writer (stored and DEFLATE entries) |
-| `libtar` | `<tar.h>` | `-ltar` | Static | Streaming ustar and single-member TAR.GZ reader and writer |
+| `libini` | `<ini.h>` | `-lini` | Static | Incremental INI/manifest parser (`INI_STRICT`) and writer |
+| `libzip` | `<zip.h>` | `-lzip` | Static | STORE, DEFLATE, BZip2, LZMA, Zstd, WinZip AES-256 and legacy ZipCrypto input |
+| `libtar` | `<tar.h>` | `-ltar` | Static | Streaming ustar, plain or wrapped in gzip, bzip2, XZ or Zstd |
+| `libbzip2` | `<bzip2.h>` | `-lbzip2` | Static | BZh1 to BZh9, small-memory decoder |
+| `liblzma` | `<lzma.h>` | `-llzma` | Static | LZMA-Alone and XZ with LZMA2, CRC32 and CRC64 |
+| `libzstd` | `<zstd.h>` | `-lzstd` | Static | RFC 8878 frames, including skippable frames and checksums |
 | `libdeflate` | `<deflate.h>` | `-ldeflate` | Static / Shared | Ciel DEFLATE, zlib and gzip filters (`libdeflate.so.1`) |
 | `libpng` | `<png.h>` | `-lpng` | Static | Streaming 8-bit PNG row decoder over `libdeflate` (embedded in `libimage.so.1`) |
 | `libjpeg` | `<jpeg.h>` | `-ljpeg` | Static | Streaming JPEG MCU-tile decoder over `tjpgd` (embedded in `libimage.so.1`) |
@@ -957,20 +960,46 @@ reserved for formats shared across multiple processes or discovered dynamically.
 | `libunicode` | `<unicode.h>` | `-lunicode` | Optional static | Generated UCD NFC/NFD normalization and extended grapheme clusters |
 | `libfont` | `<font.h>` | `-lfont` | Static | PSF2, bounded TrueType rasterizer, fallback bitmap font, metrics and composition |
 | `libmp3` | `<mp3.h>` | `-lmp3` | Shared | Ciel streaming and indexing around scalar minimp3 (`libmp3.so.1`) |
-| `libcrypto` | `<ciel/crypto.h>` | `-lcrypto` | Static / Shared | Ciel API with selected BearSSL, Mbed TLS and Monocypher primitives |
+| `libcrypto` | `<crypto.h>`, `<ciel/crypto.h>` | `-lcrypto` | Static / Shared | BearSSL, Mbed TLS and Monocypher primitives and system entropy |
 
 TinyXML-2 is a separate C++ source-port test, not the system XML library.
-Static format libraries add no DSO to `/system/lib`. For ZIP and TAR, the SDK
-resolves the static DEFLATE fallback only when referenced; add `-ldeflate`
-to share `libdeflate.so.1` with other processes instead:
+Format headers use short names (`png_decode`, `jpeg_decode`, `bmp_decode`,
+`webp_decode`, `ini_*`, `json_*`, `xml_*`, `font_*`, `deflate_crc32`). Rebuild clients
+using the old prefixed names, including dynamic symbol lookups. The legacy
+`ciel_zip_read/write` and `ciel_tar_read/write` functions remain available.
+The SDK resolves archive dependencies from static libraries when needed;
+add `-ldeflate -lcrypto` to share the existing DSOs:
 
 ```sh
-sdk/i686-ciel-gcc tests/userspace/archives.c -Os -o build/readers.elf -lzip -ltar -ldeflate
+sdk/i686-ciel-gcc tests/userspace/archives.c -Os -o build/readers.elf -lzip -ltar -ldeflate -lcrypto
 readelf -d build/readers.elf
 ```
 
-`ciel_zip_read(fd, max_entries, max_payload, sink)` and `ciel_tar_read`
-take the same `ciel_archive_sink_t`. Both read a regular file from offset
+All filters share `<codec.h>`'s `codec_stream_t` with `ctx`, `read` and
+`write` callbacks. A short read is not EOF; return zero for EOF, negative
+on error. Writers return zero on success. The standalone APIs are:
+
+- `bzip2_compress(io, level)` defaults to level 1 when passed zero (100000
+  bytes per block). `bzip2_decompress(io, output_limit, workspace_limit)`
+  defaults to 2560 KiB of workspace, allocated according to the input level.
+- `lzma_compress(io)` and `xz_compress(io)` use 64 KiB history.
+  `lzma_decompress(io, output_limit, history_limit)` and `xz_decompress`
+  retain at most the requested history, even if the header advertises
+  more. A match beyond that history fails. XZ checks block and stream
+  framing, including the index; additional filter chains are unsupported.
+- `zstd_compress(io, checksum)` uses a 64 KiB window. `zstd_decompress(io,
+  output_limit, window_limit)` rejects larger frame windows than requested.
+  External dictionaries are unsupported. For streams of unknown length
+  from the reference CLI, use `zstd --long=20` to advertise at most 1 MiB.
+
+Limits are bytes. Zero history/window selects 1 MiB; zero output permits
+only empty output. Increase history only on machines with sufficient RAM.
+The SDK headers expose the callback APIs, not upstream provider symbols.
+See [provider versions and licenses](../third_party/compression.md).
+
+`zip_read(fd, max_entries, max_payload, sink, options)` and
+`tar_read(fd, max_entries, max_payload, sink)`
+take the same `archive_sink_t`. Both read a regular file from offset
 zero without advancing its cursor. They report each file or directory via
 `entry`, followed by `data` blocks. Return nonzero from either callback to
 cancel. Both quotas apply to the entire archive, including directories in
@@ -979,13 +1008,36 @@ do not create files. Stage results until the reader returns zero; CRC or
 trailer validation can fail after output. Ordinary TAR checksums protect
 headers only. Neither format authenticates the publisher.
 
+`zip_write(fd, options, source)` takes a `const zip_options_t *`, as does
+`zip_read`. NULL selects unencrypted DEFLATE. Write methods are `ZIP_STORE`,
+`ZIP_DEFLATE`, `ZIP_BZIP2`, `ZIP_LZMA` and `ZIP_ZSTD`. Set `.password` to
+encrypt file contents with WinZip AES-256 AE-2. Filenames and metadata
+remain public. Each entry requires fresh system randomness; failure to
+obtain it aborts creation with `ZIP_ERR_ENTROPY`. Readers distinguish `ZIP_ERR_PASSWORD`,
+`ZIP_ERR_BAD_PASSWORD` (verifier mismatch) and `ZIP_ERR_AUTH` (invalid
+authentication tag). ZipCrypto is read-only, with weak password checking
+and no authentication. The central directory writer is limited to 256 KiB.
+`<crypto.h>` provides `aes256_ctr_init/update`, `hmac_sha1_init/update/finish`
+and `pbkdf2_sha1` for compatibility. Use authenticated encryption and a
+modern password KDF for new formats.
+
+`tar_write(fd, compression, source)` accepts `TAR_COMP_NONE`, `TAR_COMP_GZIP`,
+`TAR_COMP_BZIP2`, `TAR_COMP_XZ` or `TAR_COMP_ZSTD`. `tar_read` detects these
+by magic. Both writers consume an `archive_source_t` from `<archive.h>`.
+Use a new empty regular file, and publish it only after success. For a
+single file use `archive_compress` or `archive_decompress` with the
+`ARCHIVE_*` values; `archive_detect(fd)` doesn't guess LZMA-Alone.
+
 Only relative paths with nonempty components shorter than `CIEL_NAME_MAX`
 are accepted. Dot components, backslashes, colons, control bytes, symbolic
 links and special TAR entries are rejected. The caller must handle duplicate
 names, avoid following existing links and enforce its own destination policy.
-The initial subset excludes encrypted ZIP, ZIP64, multi-disk archives, PAX
+The supported subset excludes ZIP64, multi-disk archives, PAX
 extensions and GNU long-name records. Input and total output are 32-bit.
-Check interoperability and rejected inputs with `python3 tests/host/archive_test.py`.
+Check interoperability and rejected inputs with `python3 tests/host/archive_test.py`
+(gzip, bzip2, xz, zstd; install `zip` and `7z` for external encryption checks).
+`python3 tests/qemu/user_process_test.py --iso build/ciel-test.iso` runs the
+ring-3 round trips with 8 MiB and VirtIO-RNG.
 
 ### Widget frames
 
@@ -1547,22 +1599,22 @@ The editor and inputs keep UTF-8 byte offsets and delete whole clusters.
 Terminal handles clusters across reads and keeps up to two extended
 clipboard entries of 30 bytes per row; overflow copies the displayed glyph.
 
-`ciel_font_psf2` accepts uncompressed version-zero 8x16 PSF2 data. Assign
+`font_psf2` accepts uncompressed version-zero 8x16 PSF2 data. Assign
 the returned font to `canvas->font` when painting. Keep the source bytes
-and caller-owned `ciel_glyph_map_t` array alive and unchanged. For a Unicode
+and caller-owned `glyph_map_t` array alive and unchanged. For a Unicode
 table, budget roughly two slots per scalar alias; insufficient space or a
 probe chain longer than 32 returns `CIEL_ERR_NO_MEMORY`. Without a table,
 glyph indices are scalar values. Multi-scalar sequences are skipped, not
 shaped. Missing glyphs fall back to the built-in font and then `?`.
 
-`ciel_font_truetype(&font, &face, fd, cache, slots)` borrows a dedicated
-seekable descriptor, a `ciel_truetype_t` and an array of `ciel_glyph_cache_t`.
+`font_truetype(&font, &face, fd, cache, slots)` borrows a dedicated
+seekable descriptor, a `truetype_t` and an array of `glyph_cache_t`.
 Keep them alive for the font's lifetime. Glyph pointers are borrowed until
 the next lookup. Each slot costs 20 bytes. Unicode cmap formats 4 and 12,
 quadratic outlines and translated composites are supported, without hinting.
 Outlines larger than 2048 bytes or 256 points per component, excessive
 recursion and unsupported transforms fall back to bitmap text.
-`ciel_font_monospace()` loads the profile's optional `mono.ttf` once per
+`font_monospace()` loads the profile's optional `mono.ttf` once per
 process with 128 slots. Assign its result to `canvas->font` for fixed cells.
 
 | Container | Metadata | Embedded picture |

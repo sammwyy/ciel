@@ -12,7 +12,7 @@ def main():
     args = parser.parse_args()
     vm = Ciel(args.iso, mem=8, verbose=False)
     try:
-        vm.start()
+        vm.start(extra=["-device", "virtio-rng-pci,disable-modern=on"])
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("[tty] text console ready"), vm.serial()
 
@@ -24,9 +24,9 @@ def main():
         # The first process leaves XMM1 dirty; its successor must see zero.
         for probe in ("fpu", "fpu", "badptr", "df", "fdtest", "actionsprobe", "pcm_demo", "threads"):
             vm.run_program(probe)
-        log = vm.run_program("archives")
-        assert "libdeflate.so.1" in log, log
-        print("ZIP and TAR.GZ: shared DEFLATE, payload limits and descriptor offsets: OK")
+        log = vm.run_program("archives", args="aes")
+        assert "libdeflate.so.1" in log and "libcrypto.so.1" in log, log
+        print("ZIP, AES-256 and TAR: all codecs, limits and descriptor offsets: OK")
         vm.run_program("datalibs")
         print("Static libini, libjson, libxml and libfont in ring 3: OK")
 

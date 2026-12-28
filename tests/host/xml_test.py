@@ -51,14 +51,14 @@ static int on_text(void *ctx, const char *data, size_t len) {
 static int parse_1byte(const char *xml, size_t len, size_t scratch_sz, log_t *out) {
     char scratch[512];
     if (scratch_sz > sizeof(scratch)) scratch_sz = sizeof(scratch);
-    ciel_xml_handler_t h = {out, on_start, on_attr, on_end, on_text};
-    ciel_xml_parser_t p;
-    ciel_xml_parser_init(&p, h, scratch, scratch_sz);
+    xml_handler_t h = {out, on_start, on_attr, on_end, on_text};
+    xml_parser_t p;
+    xml_parser_init(&p, h, scratch, scratch_sz);
     for (size_t i = 0; i < len; i++) {
-        int rc = ciel_xml_feed(&p, xml + i, 1);
+        int rc = xml_feed(&p, xml + i, 1);
         if (rc) return rc;
     }
-    return ciel_xml_finish(&p);
+    return xml_finish(&p);
 }
 
 int main(void) {
@@ -72,7 +72,7 @@ int main(void) {
         "  <msg>caf&#xe9; &#x1F600; <![CDATA[raw <tag> & ] ]] done]]></msg>\n"
         "</svg:root>  ";
     log_t l = {0};
-    if (parse_1byte(doc, strlen(doc), 512, &l) != CIEL_XML_OK)
+    if (parse_1byte(doc, strlen(doc), 512, &l) != XML_OK)
         return 1;
     const char *want =
         "<svg:root>@id=a&b;@note=x  y\nz;\n"
@@ -89,20 +89,20 @@ int main(void) {
     /* 2. Small scratch buffer (32 bytes) still streams long text & CDATA without overflow */
     const char *longtxt = "<t>0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ<![CDATA[0123456789abcdef]]></t>";
     l = (log_t){0};
-    if (parse_1byte(longtxt, strlen(longtxt), 32, &l) != CIEL_XML_OK)
+    if (parse_1byte(longtxt, strlen(longtxt), 32, &l) != XML_OK)
         return 3;
     if (strcmp(l.buf, "<t>0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef</t>"))
         return 4;
 
-    /* 3. DTD / XXE explicitly rejected with CIEL_XML_ERR_DTD */
+    /* 3. DTD / XXE explicitly rejected with XML_ERR_DTD */
     const char *dtd = "<!DOCTYPE foo [<!ENTITY xxe \"boom\">]><r>&xxe;</r>";
     l = (log_t){0};
-    if (parse_1byte(dtd, strlen(dtd), 256, &l) != CIEL_XML_ERR_DTD)
+    if (parse_1byte(dtd, strlen(dtd), 256, &l) != XML_ERR_DTD)
         return 5;
 
     /* 4. Mismatched tags */
     l = (log_t){0};
-    if (parse_1byte("<a><b></a></b>", 14, 256, &l) != CIEL_XML_ERR_MISMATCH)
+    if (parse_1byte("<a><b></a></b>", 14, 256, &l) != XML_ERR_MISMATCH)
         return 6;
 
     /* 5. Well-formedness rejections */
@@ -116,13 +116,13 @@ int main(void) {
     };
     for (size_t i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
         l = (log_t){0};
-        if (parse_1byte(bad[i], strlen(bad[i]), 256, &l) == CIEL_XML_OK) {
+        if (parse_1byte(bad[i], strlen(bad[i]), 256, &l) == XML_OK) {
             fprintf(stderr, "accepted invalid XML case %zu: %s\n", i, bad[i]);
             return 20 + (int)i;
         }
     }
 
-    /* 6. Depth limit: 64 OK, 65 rejected with CIEL_XML_ERR_DEPTH */
+    /* 6. Depth limit: 64 OK, 65 rejected with XML_ERR_DEPTH */
     char d64[512], d65[512];
     size_t p64 = 0, p65 = 0;
     for (int i = 0; i < 64; i++) { memcpy(d64 + p64, "<a>", 3); p64 += 3; }
@@ -130,9 +130,9 @@ int main(void) {
     for (int i = 0; i < 65; i++) { memcpy(d65 + p65, "<a>", 3); p65 += 3; }
     for (int i = 0; i < 65; i++) { memcpy(d65 + p65, "</a>", 4); p65 += 4; }
     l = (log_t){0};
-    if (parse_1byte(d64, p64, 512, &l) != CIEL_XML_OK) return 60;
+    if (parse_1byte(d64, p64, 512, &l) != XML_OK) return 60;
     l = (log_t){0};
-    if (parse_1byte(d65, p65, 512, &l) != CIEL_XML_ERR_DEPTH) return 61;
+    if (parse_1byte(d65, p65, 512, &l) != XML_ERR_DEPTH) return 61;
     return 0;
 }
 """)

@@ -14,7 +14,7 @@ static uint32_t le32(const uint8_t *p)
 }
 
 /* At most 32 probes per lookup, even on a pathological Unicode table. */
-static unsigned lookup(const ciel_font_t *f, uint32_t scalar)
+static unsigned lookup(const font_t *f, uint32_t scalar)
 {
     unsigned at = (scalar * 2654435761u) % f->capacity;
     for (unsigned i = 0; i < 32; i++) {
@@ -26,8 +26,8 @@ static unsigned lookup(const ciel_font_t *f, uint32_t scalar)
     return f->capacity;
 }
 
-int ciel_font_psf2(ciel_font_t *out, const void *data, size_t bytes,
-                   ciel_glyph_map_t *map, unsigned capacity)
+int font_psf2(font_t *out, const void *data, size_t bytes,
+                   glyph_map_t *map, unsigned capacity)
 {
     const uint8_t *p = data;
     if (!out || !data || bytes < 32 || le32(p) != 0x864ab572 || le32(p + 4) != 0)
@@ -37,7 +37,7 @@ int ciel_font_psf2(ciel_font_t *out, const void *data, size_t bytes,
         return CIEL_ERR_UNSUPPORTED;
     if (header < 32 || header > bytes || !count || count > (bytes - header) / 16)
         return CIEL_ERR_INVALID;
-    ciel_font_t font = {.glyphs = p + header, .count = count};
+    font_t font = {.glyphs = p + header, .count = count};
     size_t at = header + 16 * count;
     if (flags) {
         if (!map || !capacity || capacity > SIZE_MAX / sizeof(*map))
@@ -64,7 +64,7 @@ int ciel_font_psf2(ciel_font_t *out, const void *data, size_t bytes,
                 if (index == capacity)
                     return CIEL_ERR_NO_MEMORY;
                 if (!map[index].slot)
-                    map[index] = (ciel_glyph_map_t){scalar, i + 1};
+                    map[index] = (glyph_map_t){scalar, i + 1};
             }
             if (at == bytes)
                 return CIEL_ERR_INVALID;
@@ -77,7 +77,7 @@ int ciel_font_psf2(ciel_font_t *out, const void *data, size_t bytes,
     return 0;
 }
 
-const uint8_t *ciel_font_glyph(const ciel_font_t *font, uint32_t scalar)
+const uint8_t *font_glyph(const font_t *font, uint32_t scalar)
 {
     if (font && font->render) {
         const uint8_t *rows = font->render(font->context, scalar);
@@ -97,14 +97,14 @@ const uint8_t *ciel_font_glyph(const ciel_font_t *font, uint32_t scalar)
     return font8x16[scalar <= 255 ? scalar : '?'];
 }
 
-void ciel_font_metrics(const ciel_font_t *font, ciel_font_metrics_t *out)
+void font_metrics(const font_t *font, font_metrics_t *out)
 {
     (void)font;
     if (out)
-        *out = (ciel_font_metrics_t){.width = 8, .height = 16, .ascent = 13, .descent = 3};
+        *out = (font_metrics_t){.width = 8, .height = 16, .ascent = 13, .descent = 3};
 }
 
-unsigned ciel_font_measure(const ciel_font_t *font, const char *utf8, size_t max_bytes)
+unsigned font_measure(const font_t *font, const char *utf8, size_t max_bytes)
 {
     (void)font;
     if (!utf8)
@@ -115,7 +115,7 @@ unsigned ciel_font_measure(const ciel_font_t *font, const char *utf8, size_t max
     return (unsigned)(ciel_utf8_cells(utf8, len) * 8);
 }
 
-unsigned ciel_font_draw(const ciel_font_t *font, const ciel_font_surface_t *s,
+unsigned font_draw(const font_t *font, const font_surface_t *s,
                         int x, int y, int max_width, const char *value, uint32_t color)
 {
     if (!s || !s->pixels || !value || max_width < 8)
@@ -138,7 +138,7 @@ unsigned ciel_font_draw(const ciel_font_t *font, const ciel_font_surface_t *s,
         x += 8;
         if (!visible || left >= tx + tw || x <= tx || ch == ' ')
             continue;
-        const uint8_t *glyph = ciel_font_glyph(font, ch);
+        const uint8_t *glyph = font_glyph(font, ch);
         for (int row = first; row < last; row++) {
             int py = y + row;
             if (!glyph[row])

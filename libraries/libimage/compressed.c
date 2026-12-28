@@ -136,7 +136,7 @@ static void close_image(void *obj)
 }
 
 #ifdef WEBP
-int ciel_webp_decode(ciel_webp_reader_t read, void *ctx, uint32_t *pixels,
+int webp_decode(webp_reader_t read, void *ctx, uint32_t *pixels,
                      unsigned capacity, unsigned *w, unsigned *h)
 {
     void *obj = NULL;

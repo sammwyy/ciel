@@ -4,7 +4,7 @@
 #include <string.h>
 
 typedef struct {
-    ciel_png_read_fn read;
+    png_read_fn read;
     void *ctx;
     uint32_t *pixels;
     unsigned width, height, color_type, bpp, out_w, out_h, y, dest_y;
@@ -64,7 +64,7 @@ static int begin(png_t *p)
         return -1;
     p->left = big(header);
     memcpy(p->type, header + 4, 4);
-    p->crc = ciel_crc32(0, p->type, 4);
+    p->crc = deflate_crc32(0, p->type, 4);
     return p->left > p->budget;
 }
 
@@ -72,7 +72,7 @@ static int piece(png_t *p, uint8_t *data, unsigned n)
 {
     if (n > p->left || read_exact(p, data, n))
         return -1;
-    p->crc = ciel_crc32(p->crc, data, n);
+    p->crc = deflate_crc32(p->crc, data, n);
     p->left -= n;
     return 0;
 }
@@ -185,7 +185,7 @@ static int rows(void *ctx, const void *data, unsigned size)
     return 0;
 }
 
-static int png_run(ciel_png_read_fn read, void *ctx, uint32_t *pixels, unsigned capacity,
+static int png_run(png_read_fn read, void *ctx, uint32_t *pixels, unsigned capacity,
                    unsigned max_w, unsigned max_h, int exact, unsigned *width,
                    unsigned *height, unsigned budget)
 {
@@ -263,7 +263,7 @@ static int png_run(ciel_png_read_fn read, void *ctx, uint32_t *pixels, unsigned 
     p.row = calloc(p.width, p.bpp);
     if (!p.row)
         return -1;
-    int rc = ciel_inflate((ciel_filter_t){&p, idat, rows}, CIEL_ZLIB,
+    int rc = deflate_decode((codec_stream_t){&p, idat, rows}, DEFLATE_ZLIB,
                           (1 + p.width * p.bpp) * p.height);
     free(p.row);
     if (rc || p.y != p.height || p.dest_y != p.out_h)
@@ -278,7 +278,7 @@ static int png_run(ciel_png_read_fn read, void *ctx, uint32_t *pixels, unsigned 
     return 0;
 }
 
-int ciel_png_fit(ciel_png_read_fn read, void *context, uint32_t *pixels,
+int png_fit(png_read_fn read, void *context, uint32_t *pixels,
                  unsigned capacity, unsigned max_width, unsigned max_height,
                  unsigned *width, unsigned *height, unsigned budget)
 {
@@ -286,7 +286,7 @@ int ciel_png_fit(ciel_png_read_fn read, void *context, uint32_t *pixels,
                    width, height, budget);
 }
 
-int ciel_png_decode(ciel_png_read_fn read, void *context, uint32_t *pixels,
+int png_decode(png_read_fn read, void *context, uint32_t *pixels,
                     unsigned capacity, unsigned *width, unsigned *height)
 {
     return png_run(read, context, pixels, capacity, 4096, 4096, 1,

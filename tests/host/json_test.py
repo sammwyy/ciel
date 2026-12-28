@@ -26,31 +26,31 @@ static int emit(void *ctx, const void *src, unsigned n) {
     return 0;
 }
 
-static int on_null(void *ctx) { return ciel_json_null(ctx); }
-static int on_bool(void *ctx, int v) { return ciel_json_bool(ctx, v); }
-static int on_num(void *ctx, const char *s, size_t n) { return ciel_json_raw_number(ctx, s, n); }
-static int on_str(void *ctx, const char *s, size_t n) { return ciel_json_string_n(ctx, s, n); }
-static int on_key(void *ctx, const char *s, size_t n) { return ciel_json_key_n(ctx, s, n); }
-static int on_bo(void *ctx) { return ciel_json_begin_object(ctx); }
-static int on_eo(void *ctx) { return ciel_json_end_object(ctx); }
-static int on_ba(void *ctx) { return ciel_json_begin_array(ctx); }
-static int on_ea(void *ctx) { return ciel_json_end_array(ctx); }
+static int on_null(void *ctx) { return json_null(ctx); }
+static int on_bool(void *ctx, int v) { return json_bool(ctx, v); }
+static int on_num(void *ctx, const char *s, size_t n) { return json_raw_number(ctx, s, n); }
+static int on_str(void *ctx, const char *s, size_t n) { return json_string_n(ctx, s, n); }
+static int on_key(void *ctx, const char *s, size_t n) { return json_key_n(ctx, s, n); }
+static int on_bo(void *ctx) { return json_begin_object(ctx); }
+static int on_eo(void *ctx) { return json_end_object(ctx); }
+static int on_ba(void *ctx) { return json_begin_array(ctx); }
+static int on_ea(void *ctx) { return json_end_array(ctx); }
 
 static int roundtrip_1byte(const char *in, size_t in_len, char *out, size_t out_cap) {
     out_t o = {0};
-    ciel_json_writer_t w;
-    ciel_json_writer_init(&w, emit, &o);
-    ciel_json_handler_t h = {&w, on_null, on_bool, on_num, on_str, on_key, on_bo, on_eo, on_ba, on_ea};
+    json_writer_t w;
+    json_writer_init(&w, emit, &o);
+    json_handler_t h = {&w, on_null, on_bool, on_num, on_str, on_key, on_bo, on_eo, on_ba, on_ea};
     char scratch[512];
-    ciel_json_parser_t p;
-    ciel_json_parser_init(&p, h, scratch, sizeof(scratch));
+    json_parser_t p;
+    json_parser_init(&p, h, scratch, sizeof(scratch));
     for (size_t i = 0; i < in_len; i++) {
-        int rc = ciel_json_feed(&p, in + i, 1);
+        int rc = json_feed(&p, in + i, 1);
         if (rc) return rc;
     }
-    int rc = ciel_json_finish(&p);
+    int rc = json_finish(&p);
     if (rc) return rc;
-    rc = ciel_json_writer_finish(&w);
+    rc = json_writer_finish(&w);
     if (rc) return rc;
     if (o.used >= out_cap) return -99;
     memcpy(out, o.buf, o.used + 1);
@@ -84,11 +84,11 @@ int main(int argc, char **argv) {
     /* 2. Number helpers */
     int64_t iv = 0;
     double dv = 0;
-    if (ciel_json_parse_int("-9223372036854775808", 20, &iv) || iv != INT64_MIN) return 3;
-    if (ciel_json_parse_int("9223372036854775807", 19, &iv) || iv != INT64_MAX) return 4;
-    if (ciel_json_parse_int("9223372036854775808", 19, &iv) != CIEL_JSON_ERR_OVERFLOW) return 5;
-    if (ciel_json_parse_int("3.14", 4, &iv) != CIEL_JSON_ERR_SYNTAX) return 6;
-    if (ciel_json_parse_double("-1.25e2", 7, &dv) || dv != -125.0) return 7;
+    if (json_parse_int("-9223372036854775808", 20, &iv) || iv != INT64_MIN) return 3;
+    if (json_parse_int("9223372036854775807", 19, &iv) || iv != INT64_MAX) return 4;
+    if (json_parse_int("9223372036854775808", 19, &iv) != JSON_ERR_OVERFLOW) return 5;
+    if (json_parse_int("3.14", 4, &iv) != JSON_ERR_SYNTAX) return 6;
+    if (json_parse_double("-1.25e2", 7, &dv) || dv != -125.0) return 7;
 
     /* 3. Strict RFC 8259 rejections */
     const char *bad[] = {
@@ -106,27 +106,27 @@ int main(int argc, char **argv) {
         }
     }
 
-    /* 4. Depth limit: 64 OK, 65 rejected with CIEL_JSON_ERR_DEPTH */
+    /* 4. Depth limit: 64 OK, 65 rejected with JSON_ERR_DEPTH */
     char deep64[129], deep65[131];
     memset(deep64, '[', 64); memset(deep64 + 64, ']', 64); deep64[128] = 0;
     memset(deep65, '[', 65); memset(deep65 + 65, ']', 65); deep65[130] = 0;
     if (roundtrip_1byte(deep64, 128, out, sizeof(out)) != 0) return 60;
-    if (roundtrip_1byte(deep65, 130, out, sizeof(out)) != CIEL_JSON_ERR_DEPTH) return 61;
+    if (roundtrip_1byte(deep65, 130, out, sizeof(out)) != JSON_ERR_DEPTH) return 61;
 
     /* 5. Writer direct API & invalid state checks */
     out_t o = {0};
-    ciel_json_writer_t w;
-    ciel_json_writer_init(&w, emit, &o);
-    if (ciel_json_begin_object(&w) ||
-        ciel_json_key(&w, "id") || ciel_json_int(&w, -42) ||
-        ciel_json_key(&w, "big") || ciel_json_uint(&w, UINT64_MAX) ||
-        ciel_json_key(&w, "ok") || ciel_json_bool(&w, 1) ||
-        ciel_json_end_object(&w) || ciel_json_writer_finish(&w))
+    json_writer_t w;
+    json_writer_init(&w, emit, &o);
+    if (json_begin_object(&w) ||
+        json_key(&w, "id") || json_int(&w, -42) ||
+        json_key(&w, "big") || json_uint(&w, UINT64_MAX) ||
+        json_key(&w, "ok") || json_bool(&w, 1) ||
+        json_end_object(&w) || json_writer_finish(&w))
         return 70;
     if (strcmp(o.buf, "{\"id\":-42,\"big\":18446744073709551615,\"ok\":true}"))
         return 71;
-    ciel_json_writer_init(&w, emit, &o);
-    if (ciel_json_begin_object(&w) || ciel_json_int(&w, 1) != CIEL_JSON_ERR_STATE)
+    json_writer_init(&w, emit, &o);
+    if (json_begin_object(&w) || json_int(&w, 1) != JSON_ERR_STATE)
         return 72;
     return 0;
 }

@@ -15,7 +15,7 @@ static uint32_t le32(const uint8_t *bytes)
            ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
 }
 
-static int exact(ciel_bmp_reader_t read, void *context,
+static int exact(bmp_reader_t read, void *context,
                  uint8_t *bytes, unsigned length)
 {
     while (length) {
@@ -91,7 +91,7 @@ static int decode(void *object, uint32_t *pixels, unsigned capacity)
     return 0;
 }
 
-int ciel_bmp_decode(media_read_fn read, void *ctx, uint32_t *pixels,
+int bmp_decode(media_read_fn read, void *ctx, uint32_t *pixels,
                     unsigned capacity, unsigned *width, unsigned *height)
 {
     bitmap_t bmp;

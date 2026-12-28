@@ -16,7 +16,7 @@ int main(void)
 {
     unsigned w = 0, h = 0;
     int fd = open("/tests/rows.png", O_RDONLY);
-    if (fd < 0 || ciel_png_fit(read_fd, &fd, pixels, 128 * 96, 128, 96, &w, &h, 2 * 1024 * 1024) ||
+    if (fd < 0 || png_fit(read_fd, &fd, pixels, 128 * 96, 128, 96, &w, &h, 2 * 1024 * 1024) ||
         w != 128 || h != 64 || close(fd))
         return 1;
     for (unsigned y = 0; y < h; y++)
@@ -27,17 +27,17 @@ int main(void)
                 return 2;
         }
     fd = open("/tests/dot.png", O_RDONLY);
-    if (fd < 0 || ciel_png_decode(read_fd, &fd, pixels, 64, &w, &h) ||
+    if (fd < 0 || png_decode(read_fd, &fd, pixels, 64, &w, &h) ||
         w != 8 || h != 8 || (pixels[0] >> 24) != 255 || close(fd))
         return 3;
     fd = open("/apps/media_player.app/assets/cover.jpg", O_RDONLY);
-    if (fd < 0 || ciel_jpeg_probe(read_fd, &fd, &w, &h, 2 * 1024 * 1024) ||
+    if (fd < 0 || jpeg_probe(read_fd, &fd, &w, &h, 2 * 1024 * 1024) ||
         w != 160 || h != 160 || lseek(fd, 0, SEEK_SET) != 0 ||
-        ciel_jpeg_fit(read_fd, &fd, pixels, 128 * 96, 32, 32, &w, &h, 2 * 1024 * 1024) ||
+        jpeg_fit(read_fd, &fd, pixels, 128 * 96, 32, 32, &w, &h, 2 * 1024 * 1024) ||
         w != 32 || h != 32 || close(fd))
         return 4;
     fd = open("/tests/dot.jpg", O_RDONLY);
-    if (fd < 0 || ciel_jpeg_decode(read_fd, &fd, pixels, 64, &w, &h) ||
+    if (fd < 0 || jpeg_decode(read_fd, &fd, pixels, 64, &w, &h) ||
         w != 8 || h != 8 || (pixels[0] >> 24) != 255 || close(fd))
         return 5;
     return 0;

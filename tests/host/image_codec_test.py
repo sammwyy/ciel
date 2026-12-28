@@ -68,13 +68,13 @@ int main(int argc, char **argv) {
     unsigned w = 0, h = 0;
     int rc;
     if (argv[1][0] == 'p')
-        rc = max_w ? ciel_png_fit(mem_read, &m, pix, cap, max_w, max_h, &w, &h, 1<<20)
-                   : ciel_png_decode(mem_read, &m, pix, cap, &w, &h);
+        rc = max_w ? png_fit(mem_read, &m, pix, cap, max_w, max_h, &w, &h, 1<<20)
+                   : png_decode(mem_read, &m, pix, cap, &w, &h);
     else if (argv[1][0] == 'j')
-        rc = max_w ? ciel_jpeg_fit(mem_read, &m, pix, cap, max_w, max_h, &w, &h, 1<<20)
-                   : ciel_jpeg_decode(mem_read, &m, pix, cap, &w, &h);
+        rc = max_w ? jpeg_fit(mem_read, &m, pix, cap, max_w, max_h, &w, &h, 1<<20)
+                   : jpeg_decode(mem_read, &m, pix, cap, &w, &h);
     else
-        rc = ciel_jpeg_probe(mem_read, &m, &w, &h, 1<<20);
+        rc = jpeg_probe(mem_read, &m, &w, &h, 1<<20);
     if (rc) return 1;
     printf("%u %u\\n", w, h);
     if (argv[1][0] != 'r')

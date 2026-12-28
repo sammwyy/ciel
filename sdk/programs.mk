@@ -28,7 +28,7 @@ define save_debug
 	$(OBJCOPY) --strip-debug $@
 endef
 endif
-USER_RULES := sdk/programs.mk libraries/libraries.mk tests/userspace/probes.mk
+USER_RULES := sdk/programs.mk libraries/libraries.mk libraries/codecs.mk tests/userspace/probes.mk
 
 $(CRT): sdk/crt/$(ARCH)/crt0.S sdk/programs.mk
 	@mkdir -p $(@D)
@@ -156,7 +156,7 @@ $(BUILD)/sysroot/usr/lib/libcielcxx.a: libraries/libcxx/runtime.cpp sdk/i686-cie
 SDK_ROOT := $(BUILD)/sysroot
 SDK_HEADERS := sdk/include/uapi libraries/libc/standard \
     $(addsuffix /include,$(addprefix libraries/,libc libciel libgfx libfont libui libtext libimage libpng libjpeg libaudio \
-        libcrypto libtls libhttp media libdeflate archive libini libjson libxml)) third_party/bearssl/inc
+        libcrypto libtls libhttp media libdeflate libbzip2 liblzma libzstd archive libini libjson libxml)) third_party/bearssl/inc
 SDK_INPUTS := $(CRT) $(STATIC_SCRIPT) $(USER_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \
      $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(PACK_LIBS) $(DATA_LIBS) \
      $(USER_LIB)/libbmp.a $(USER_LIB)/libpng.a $(USER_LIB)/libjpeg.a \

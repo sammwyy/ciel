@@ -37,7 +37,7 @@ int main(int argc, char **argv)
     }
     int handle = ciel_dlopen("libprivate.so");
     int bmp = ciel_dlopen("libbmp.so.1");
-    if (handle <= 0 || !ciel_dlsym(bmp, "ciel_bmp_decode") ||
+    if (handle <= 0 || !ciel_dlsym(bmp, "bmp_decode") ||
         ciel_path(CIEL_APP_BUNDLE, "../outside", path, sizeof(path)) != -1 ||
         ciel_path(CIEL_APP_DATA, "result", path, sizeof(path)))
         return 2;

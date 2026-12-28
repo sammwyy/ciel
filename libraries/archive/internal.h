@@ -7,7 +7,7 @@
 #include <unistd.h>
 
 typedef struct {
-    ciel_archive_sink_t sink;
+    archive_sink_t sink;
     int fd;
     unsigned entries, budget;
     uint32_t offset, remaining;
@@ -15,10 +15,12 @@ typedef struct {
     union {
         struct {
             uint8_t header[512];
-            unsigned used, left, padding, zeros;
+            unsigned used, left, padding, zeros, headers;
+            int not_tar;
         } tar;
         struct {
             uint32_t size, crc;
+            void *cipher;
             /* Directory search and local-name comparison never overlap. */
             uint8_t scratch[CIEL_PATH_MAX];
         } zip;
@@ -29,6 +31,5 @@ int archive_start(reader_t *r);
 int archive_exact(int fd, uint32_t at, void *dst, unsigned n);
 int archive_write_exact(int fd, uint32_t at, const void *src, unsigned n);
 int archive_valid_path(char *name, unsigned n, int dir);
-int archive_transfer(reader_t *r, int (*push)(void *, const void *, unsigned),
-                     int compression, unsigned limit);
+int archive_pull(void *ctx, void *dst, unsigned n);
 int archive_entry(reader_t *r, unsigned n, unsigned size, int dir);

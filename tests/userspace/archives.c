@@ -1,3 +1,4 @@
+#include <ciel/api.h>
 #include <deflate.h>
 #include <fcntl.h>
 #include <string.h>
@@ -61,15 +62,15 @@ static int gen_read(void *ctx, void *dst, unsigned bytes)
     return (int)bytes;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
-    if (ciel_crc32(0, "123456789", 9) != 0xcbf43926u)
+    if (deflate_crc32(0, "123456789", 9) != 0xcbf43926u)
         return 1;
     for (int i = 0; i < 2; i++) {
         int fd = open(i ? "/tests/lib/pack.tgz" : "/tests/lib/pack.zip", O_RDONLY);
-        int (*visit)(int, unsigned, uint32_t, ciel_archive_sink_t) = i ? ciel_tar_read : ciel_zip_read;
+        int (*visit)(int, unsigned, uint32_t, archive_sink_t) = i ? ciel_tar_read : ciel_zip_read;
         result_t result = {0};
-        ciel_archive_sink_t sink = {&result, entry, data};
+        archive_sink_t sink = {&result, entry, data};
         if (fd < 0 || lseek(fd, 7, SEEK_SET) != 7 || visit(fd, 3, SIZE + 3, sink) ||
             result.entries != 3 || result.bytes != SIZE + 3 || lseek(fd, 0, SEEK_CUR) != 7)
             return 2 + i;
@@ -77,23 +78,29 @@ int main(void)
         if (!visit(fd, 3, SIZE + 2, sink) || result.bytes > 3 || close(fd))
             return 4 + i;
     }
-    static const char *const paths[] = {
-        "/tmp/rw_store.zip", "/tmp/rw_deflate.zip", "/tmp/rw_plain.tar", "/tmp/rw_gzip.tgz"
-    };
-    for (int i = 0; i < 4; i++) {
-        int is_tar = i >= 2;
-        int opt = i & 1;
-        int fd = open(paths[i], O_RDWR | O_CREAT | O_TRUNC, 0600);
+    const int methods[] = {ZIP_STORE, ZIP_DEFLATE, ZIP_BZIP2, ZIP_LZMA, ZIP_ZSTD};
+    int aes = argc > 1 && !strcmp(argv[1], "aes");
+    for (int i = 0; i < (aes ? 15 : 10); i++) {
+        int is_tar = i < 5;
+        const char *path = "/tmp/rw-archive";
+        int fd = ciel_open_flags("/tmp/rw-archive.tmp", CIEL_O_RDWR | CIEL_O_STAGED);
+        if (fd < 0)
+            return 6;
+        zip_options_t opt = {methods[i % 5], i >= 10 ? "probe" : NULL};
         gen_t g = {0};
-        ciel_archive_source_t src = {&g, gen_next, gen_read};
-        int rc = (is_tar ? ciel_tar_write : ciel_zip_write)(fd, opt, src);
-        result_t result = {0};
-        ciel_archive_sink_t sink = {&result, entry, data};
-        int rd = rc ? -1 : (is_tar ? ciel_tar_read : ciel_zip_read)(fd, 3, SIZE + 3, sink);
-        close(fd);
-        unlink(paths[i]);
-        if (fd < 0 || rc || rd || result.entries != 3 || result.bytes != SIZE + 3)
+        archive_source_t src = {&g, gen_next, gen_read};
+        int rc = is_tar ? tar_write(fd, i, src) : zip_write(fd, &opt, src);
+        if (rc || lseek(fd, 0, SEEK_CUR) != 0 || ciel_publish_file(path, -1, fd))
             return 10 + i;
+        fd = open(path, O_RDONLY);
+        result_t result = {0};
+        archive_sink_t sink = {&result, entry, data};
+        int rd = is_tar ? tar_read(fd, 3, SIZE + 3, sink) :
+                          zip_read(fd, 3, SIZE + 3, sink, &opt);
+        close(fd);
+        unlink(path);
+        if (rd || result.entries != 3 || result.bytes != SIZE + 3)
+            return 30 + i;
     }
     return 0;
 }

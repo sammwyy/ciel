@@ -11,7 +11,7 @@ typedef struct ciel_canvas {
     int tx, ty, width, height;
     int surface_width, surface_height;
     const ciel_gui_theme_t *theme;
-    const ciel_font_t *font; /* NULL selects the built-in bitmap. */
+    const font_t *font; /* NULL selects the built-in bitmap. */
 } ciel_canvas_t;
 
 /* Average XRGB channels independently, without carrying into adjacent bytes. */

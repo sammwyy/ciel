@@ -256,7 +256,7 @@ int main(int argc, char **argv)
     int fd = ciel_open("/apps/image_viewer.app/assets/demo.bmp");
     if (fd < 0 || ciel_image_decode(read_bytes, &fd, pixels, 128 * 96, &w, &h) ||
         w != 128 || h != 96 || ciel_seek(fd, 0) ||
-        ciel_bmp_decode(read_bytes, &fd, direct, 128 * 96, &w, &h) ||
+        bmp_decode(read_bytes, &fd, direct, 128 * 96, &w, &h) ||
         memcmp(pixels, direct, sizeof(pixels)) || ciel_close(fd))
         return 2;
     if (argc > 1)

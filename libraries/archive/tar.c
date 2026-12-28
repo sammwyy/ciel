@@ -31,6 +31,11 @@ static int tar_header(reader_t *r)
         r->tar.zeros++;
         return 0;
     }
+    if (!r->tar.headers && memcmp(h + 257, "ustar", 5)) {
+        r->tar.not_tar = 1;
+        return -1;
+    }
+    r->tar.headers++;
     for (unsigned i = 148; i < 156; i++)
         sum = sum - h[i] + ' ';
     int dir = h[156] == '5';
@@ -52,7 +57,7 @@ static int tar_header(reader_t *r)
     return archive_entry(r, n + leaf, size, dir);
 }
 
-/* Raw TAR and gzip output use exactly the same 512-byte state machine. */
+/* All codecs feed the same 512-byte state machine. */
 static int tar_data(void *ctx, const void *data, unsigned bytes)
 {
     reader_t *r = ctx;
@@ -86,16 +91,23 @@ static int tar_data(void *ctx, const void *data, unsigned bytes)
     return 0;
 }
 
-int ciel_tar_read(int fd, unsigned max_entries, uint32_t max_payload, ciel_archive_sink_t sink)
+int tar_read(int fd, unsigned max_entries, uint32_t max_payload, archive_sink_t sink)
 {
     reader_t r = {.fd = fd, .sink = sink, .entries = max_entries, .budget = max_payload};
-    uint8_t signature[2];
-    if (archive_start(&r) || archive_exact(fd, 0, signature, 2))
+    if (archive_start(&r))
         return -1;
     /* Include record padding in the inflation bound, not the payload quota. */
     uint64_t bound = max_payload + (uint64_t)max_entries * 1024 + 10240;
-    int compression = signature[0] == 31 && signature[1] == 139 ? CIEL_GZIP : -1;
-    if (archive_transfer(&r, tar_data, compression, bound > UINT32_MAX ? UINT32_MAX : (unsigned)bound))
+    int rc = archive_decompress((codec_stream_t){&r, archive_pull, tar_data}, archive_detect(fd),
+                                bound > UINT32_MAX ? UINT32_MAX : (unsigned)bound);
+    if (r.tar.not_tar || (!rc && !r.tar.headers && (r.tar.zeros < 2 || r.tar.used)))
+        return TAR_ERR_NOT_TAR;
+    if (rc)
         return -1;
     return r.tar.zeros >= 2 && !r.tar.used ? 0 : -1;
+}
+
+int ciel_tar_read(int fd, unsigned entries, uint32_t limit, archive_sink_t sink)
+{
+    return tar_read(fd, entries, limit, sink) ? -1 : 0;
 }

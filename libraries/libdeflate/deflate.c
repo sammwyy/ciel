@@ -14,7 +14,7 @@ static const uint16_t distances[] = {
 static unsigned extra_len(unsigned n) { return n < 8 || n == 28 ? 0 : n / 4 - 1; }
 static unsigned extra_dist(unsigned n) { return n < 4 ? 0 : n / 2 - 1; }
 
-uint32_t ciel_crc32(uint32_t previous, const void *data, unsigned size)
+uint32_t deflate_crc32(uint32_t previous, const void *data, unsigned size)
 {
     static const uint32_t nibble[] = {
         0,0x1db71064,0x3b6e20c8,0x26d930ac,0x76dc4190,0x6b6b51f4,0x4db26158,0x5005713c,
@@ -31,7 +31,7 @@ uint32_t ciel_crc32(uint32_t previous, const void *data, unsigned size)
 }
 
 typedef struct {
-    ciel_filter_t io;
+    codec_stream_t io;
     int format, error;
     unsigned bits, count, pos, end, total, check;
     uint8_t buf[1024];
@@ -39,9 +39,9 @@ typedef struct {
 
 static void update(stream_t *s, const uint8_t *p, unsigned n)
 {
-    if (s->format == CIEL_GZIP)
-        s->check = ciel_crc32(s->check, p, n);
-    else if (s->format == CIEL_ZLIB) {
+    if (s->format == DEFLATE_GZIP)
+        s->check = deflate_crc32(s->check, p, n);
+    else if (s->format == DEFLATE_ZLIB) {
         unsigned a = s->check & 65535, b = s->check >> 16;
         while (n--) {
             a += *p++;
@@ -230,7 +230,7 @@ static int blocks(reader_t *r)
 static unsigned header_byte(stream_t *s)
 {
     uint8_t byte = take(s, 8);
-    s->check = ciel_crc32(s->check, &byte, 1);
+    s->check = deflate_crc32(s->check, &byte, 1);
     return byte;
 }
 
@@ -238,7 +238,7 @@ static int decode(reader_t *r)
 {
     stream_t *s = &r->s;
     r->window = WINDOW;
-    if (s->format == CIEL_GZIP) {
+    if (s->format == DEFLATE_GZIP) {
         if (header_byte(s) != 31 || header_byte(s) != 139 || header_byte(s) != 8)
             return -1;
         unsigned flags = header_byte(s);
@@ -258,7 +258,7 @@ static int decode(reader_t *r)
         if ((flags & 2) && take(s, 16) != (s->check & 65535))
             return -1;
         s->check = 0;
-    } else if (s->format == CIEL_ZLIB) {
+    } else if (s->format == DEFLATE_ZLIB) {
         unsigned cm = take(s, 8);
         unsigned fl = take(s, 8);
         if ((cm & 15) != 8 || cm > 120 || (fl & 32) || (256 * cm + fl) % 31)
@@ -268,16 +268,16 @@ static int decode(reader_t *r)
     }
     if (blocks(r))
         return -1;
-    if (s->format == CIEL_GZIP && (word(s) != s->check || word(s) != s->total))
+    if (s->format == DEFLATE_GZIP && (word(s) != s->check || word(s) != s->total))
         return -1;
-    if (s->format == CIEL_ZLIB && word(s) != __builtin_bswap32(s->check))
+    if (s->format == DEFLATE_ZLIB && word(s) != __builtin_bswap32(s->check))
         return -1;
     return s->error || s->pos != s->end || s->io.read(s->io.ctx, s->buf, 1) != 0 ? -1 : 0;
 }
 
-int ciel_inflate(ciel_filter_t filter, int format, uint32_t limit)
+int deflate_decode(codec_stream_t filter, int format, uint32_t limit)
 {
-    if (!filter.read || !filter.write || (unsigned)format > CIEL_GZIP)
+    if (!filter.read || !filter.write || (unsigned)format > DEFLATE_GZIP)
         return -1;
     reader_t *r = calloc(1, sizeof(*r));
     if (!r)
@@ -355,19 +355,19 @@ static void encode(stream_t *s, uint8_t *p, unsigned size, uint16_t *hash)
     fixed(s, 256);
 }
 
-int ciel_deflate(ciel_filter_t filter, int format)
+int deflate_encode(codec_stream_t filter, int format)
 {
-    if (!filter.read || !filter.write || (unsigned)format > CIEL_GZIP)
+    if (!filter.read || !filter.write || (unsigned)format > DEFLATE_GZIP)
         return -1;
-    stream_t s = {.io = filter, .format = format, .check = format == CIEL_ZLIB};
+    stream_t s = {.io = filter, .format = format, .check = format == DEFLATE_ZLIB};
     uint16_t *hash = malloc(2048 + BLOCK);
     if (!hash)
         return -1;
     uint8_t *p = (uint8_t *)(hash + 1024);
-    if (format == CIEL_GZIP) {
+    if (format == DEFLATE_GZIP) {
         memcpy(s.buf, "\x1f\x8b\x08\0\0\0\0\0\0\xff", 10);
         s.pos = 10;
-    } else if (format == CIEL_ZLIB)
+    } else if (format == DEFLATE_ZLIB)
         put(&s, 0x0178, 16);
     while (!s.error) {
         int n = filter.read(filter.ctx, p, BLOCK);
@@ -385,11 +385,11 @@ int ciel_deflate(ciel_filter_t filter, int format)
     put(&s, 3, 3);
     fixed(&s, 256);
     put(&s, 0, (8 - s.count) & 7);
-    if (format != CIEL_RAW) {
-        unsigned sum = format == CIEL_ZLIB ? __builtin_bswap32(s.check) : s.check;
+    if (format != DEFLATE_RAW) {
+        unsigned sum = format == DEFLATE_ZLIB ? __builtin_bswap32(s.check) : s.check;
         put(&s, sum & 65535, 16);
         put(&s, sum >> 16, 16);
-        if (format == CIEL_GZIP) {
+        if (format == DEFLATE_GZIP) {
             put(&s, s.total & 65535, 16);
             put(&s, s.total >> 16, 16);
         }

@@ -2,7 +2,7 @@
 #include "../../third_party/tjpgd/tjpgd.h"
 
 typedef struct {
-    ciel_jpeg_read_fn read;
+    jpeg_read_fn read;
     void *ctx;
     uint32_t *pixels;
     unsigned width, height, remaining, source_w, source_h;
@@ -73,7 +73,7 @@ static int fit_tile(JDEC *jpg, void *rgb, JRECT *r)
     return 1;
 }
 
-int ciel_jpeg_probe(ciel_jpeg_read_fn read, void *context,
+int jpeg_probe(jpeg_read_fn read, void *context,
                     unsigned *width, unsigned *height, unsigned budget)
 {
     if (!read || !width || !height || !budget)
@@ -89,7 +89,7 @@ int ciel_jpeg_probe(ciel_jpeg_read_fn read, void *context,
     return 0;
 }
 
-static int jpeg_run(ciel_jpeg_read_fn read, void *ctx, uint32_t *pixels, unsigned capacity,
+static int jpeg_run(jpeg_read_fn read, void *ctx, uint32_t *pixels, unsigned capacity,
                     unsigned max_w, unsigned max_h, int exact, unsigned *width,
                     unsigned *height, unsigned budget)
 {
@@ -123,7 +123,7 @@ static int jpeg_run(ciel_jpeg_read_fn read, void *ctx, uint32_t *pixels, unsigne
     return 0;
 }
 
-int ciel_jpeg_fit(ciel_jpeg_read_fn read, void *context, uint32_t *pixels,
+int jpeg_fit(jpeg_read_fn read, void *context, uint32_t *pixels,
                   unsigned capacity, unsigned max_width, unsigned max_height,
                   unsigned *width, unsigned *height, unsigned budget)
 {
@@ -131,7 +131,7 @@ int ciel_jpeg_fit(ciel_jpeg_read_fn read, void *context, uint32_t *pixels,
                     width, height, budget);
 }
 
-int ciel_jpeg_decode(ciel_jpeg_read_fn read, void *context, uint32_t *pixels,
+int jpeg_decode(jpeg_read_fn read, void *context, uint32_t *pixels,
                      unsigned capacity, unsigned *width, unsigned *height)
 {
     return jpeg_run(read, context, pixels, capacity, 4096, 4096, 1,

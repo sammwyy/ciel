@@ -272,7 +272,7 @@ static int body(source_t *src)
     if (expanded_limit && src->response->encoded) {
         if (!src->response->gzip)
             return problem("unsupported content encoding");
-        if (ciel_inflate((ciel_filter_t){src, pull, deliver}, CIEL_GZIP, expanded_limit))
+        if (deflate_decode((codec_stream_t){src, pull, deliver}, DEFLATE_GZIP, expanded_limit))
             return failure ? -1 : problem("invalid or oversized gzip response");
         return 0;
     }

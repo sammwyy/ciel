@@ -17,9 +17,9 @@ with tempfile.TemporaryDirectory() as tmp:
 static int pull(void *ctx, void *p, unsigned n) { return fread(p, 1, n, stdin); }
 static int push(void *ctx, const void *p, unsigned n) { return fwrite(p, 1, n, stdout) != n; }
 int main(int argc, char **argv) {
-    ciel_filter_t f = {0, pull, push};
-    return argc == 2 ? ciel_deflate(f, atoi(argv[1])) :
-                       ciel_inflate(f, atoi(argv[1]), atoi(argv[2]));
+    codec_stream_t f = {0, pull, push};
+    return argc == 2 ? deflate_encode(f, atoi(argv[1])) :
+                       deflate_decode(f, atoi(argv[1]), atoi(argv[2]));
 }
 """)
     for fmt, window in enumerate((-15, 15, 31)):

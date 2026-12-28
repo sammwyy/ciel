@@ -532,6 +532,12 @@ int process_file_range(regs_t *frame)
     file_t view = {.node = file->node, .flags = file->flags & ~CIEL_O_APPEND,
                    .offset = range.offset};
     int rc = write ? file_write(&view, range.buffer, n) : file_read(&view, range.buffer, n);
+    /* pwrite leaves the offset alone, but the descriptor owns this new
+     * revision too. Otherwise publishing a staged archive reports BUSY. */
+    if (write && rc > 0 && file->revision != view.revision) {
+        file->revision = view.revision;
+        file->cursor = (fs_cursor_t){0};
+    }
     return rc < 0 ? fs_public_error(-rc) : rc;
 }
 

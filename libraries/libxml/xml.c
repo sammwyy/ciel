@@ -33,26 +33,26 @@ static int is_xml_char(uint32_t cp)
            (cp >= 0x10000u && cp <= 0x10ffffu);
 }
 
-static int fail(ciel_xml_parser_t *p, int err)
+static int fail(xml_parser_t *p, int err)
 {
     p->error = err;
     return err;
 }
 
-static int flush_text(ciel_xml_parser_t *p)
+static int flush_text(xml_parser_t *p)
 {
     if (!p->tok_len)
-        return CIEL_XML_OK;
+        return XML_OK;
     char *buf = p->scratch + p->stack_top;
     buf[p->tok_len] = 0;
     size_t len = p->tok_len;
     p->tok_len = 0;
     if (p->handler.text && p->handler.text(p->handler.ctx, buf, len))
-        return fail(p, CIEL_XML_ERR_ABORT);
-    return CIEL_XML_OK;
+        return fail(p, XML_ERR_ABORT);
+    return XML_OK;
 }
 
-static int tok_push(ciel_xml_parser_t *p, char c, int stream_text)
+static int tok_push(xml_parser_t *p, char c, int stream_text)
 {
     size_t base = p->state == ST_ATTR_VAL ? p->attr_off : p->stack_top;
     if (base + p->tok_len + 1 >= p->cap) {
@@ -61,13 +61,13 @@ static int tok_push(ciel_xml_parser_t *p, char c, int stream_text)
                 return p->error;
         }
         if (base + p->tok_len + 1 >= p->cap)
-            return fail(p, CIEL_XML_ERR_OVERFLOW);
+            return fail(p, XML_ERR_OVERFLOW);
     }
     p->scratch[base + p->tok_len++] = c;
-    return CIEL_XML_OK;
+    return XML_OK;
 }
 
-static int tok_utf8(ciel_xml_parser_t *p, uint32_t cp, int stream_text)
+static int tok_utf8(xml_parser_t *p, uint32_t cp, int stream_text)
 {
     if (cp <= 0x7fu)
         return tok_push(p, (char)cp, stream_text);
@@ -94,23 +94,23 @@ static int tok_utf8(ciel_xml_parser_t *p, uint32_t cp, int stream_text)
     for (unsigned i = 0; i < n; i++)
         if (tok_push(p, tmp[i], 0))
             return p->error;
-    return CIEL_XML_OK;
+    return XML_OK;
 }
 
-static int push_element(ciel_xml_parser_t *p)
+static int push_element(xml_parser_t *p)
 {
     if (!p->tok_len)
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
     if (!p->depth) {
         if (p->saw_root)
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         p->saw_root = 1;
     }
-    if (p->depth >= CIEL_XML_MAX_DEPTH)
-        return fail(p, CIEL_XML_ERR_DEPTH);
+    if (p->depth >= XML_MAX_DEPTH)
+        return fail(p, XML_ERR_DEPTH);
     if (p->stack_top > UINT16_MAX || p->tok_len > UINT16_MAX ||
         p->stack_top + p->tok_len + 1 >= p->cap)
-        return fail(p, CIEL_XML_ERR_OVERFLOW);
+        return fail(p, XML_ERR_OVERFLOW);
     size_t off = p->stack_top;
     size_t len = p->tok_len;
     p->scratch[off + len] = 0;
@@ -121,32 +121,32 @@ static int push_element(ciel_xml_parser_t *p)
     p->tok_len = 0;
     if (p->handler.start_element &&
         p->handler.start_element(p->handler.ctx, p->scratch + off))
-        return fail(p, CIEL_XML_ERR_ABORT);
-    return CIEL_XML_OK;
+        return fail(p, XML_ERR_ABORT);
+    return XML_OK;
 }
 
-static int pop_element(ciel_xml_parser_t *p, int check_name)
+static int pop_element(xml_parser_t *p, int check_name)
 {
     if (!p->depth)
-        return fail(p, CIEL_XML_ERR_MISMATCH);
+        return fail(p, XML_ERR_MISMATCH);
     uint8_t top = (uint8_t)(p->depth - 1u);
     size_t off = p->frame_off[top];
     size_t len = p->frame_len[top];
     if (check_name) {
         if (p->tok_len != len ||
             memcmp(p->scratch + off, p->scratch + p->stack_top, len))
-            return fail(p, CIEL_XML_ERR_MISMATCH);
+            return fail(p, XML_ERR_MISMATCH);
     }
     p->depth = top;
     p->stack_top = off;
     p->tok_len = 0;
     if (p->handler.end_element &&
         p->handler.end_element(p->handler.ctx, p->scratch + off))
-        return fail(p, CIEL_XML_ERR_ABORT);
-    return CIEL_XML_OK;
+        return fail(p, XML_ERR_ABORT);
+    return XML_OK;
 }
 
-static int resolve_entity(ciel_xml_parser_t *p)
+static int resolve_entity(xml_parser_t *p)
 {
     p->ent[p->ent_len] = 0;
     uint32_t cp = 0;
@@ -158,63 +158,63 @@ static int resolve_entity(ciel_xml_parser_t *p)
             i = 2;
         }
         if (i >= p->ent_len)
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         for (; i < p->ent_len; i++) {
             unsigned char c = (unsigned char)p->ent[i];
             unsigned d;
             if (c >= '0' && c <= '9') d = (unsigned)(c - '0');
             else if (base == 16 && c >= 'a' && c <= 'f') d = (unsigned)(c - 'a' + 10);
             else if (base == 16 && c >= 'A' && c <= 'F') d = (unsigned)(c - 'A' + 10);
-            else return fail(p, CIEL_XML_ERR_SYNTAX);
+            else return fail(p, XML_ERR_SYNTAX);
             if (cp > 0x10ffffu)
-                return fail(p, CIEL_XML_ERR_SYNTAX);
+                return fail(p, XML_ERR_SYNTAX);
             cp = cp * base + d;
         }
         if (!is_xml_char(cp))
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
     } else if (!strcmp(p->ent, "amp")) cp = '&';
     else if (!strcmp(p->ent, "lt")) cp = '<';
     else if (!strcmp(p->ent, "gt")) cp = '>';
     else if (!strcmp(p->ent, "quot")) cp = '"';
     else if (!strcmp(p->ent, "apos")) cp = '\'';
-    else return fail(p, CIEL_XML_ERR_SYNTAX);
+    else return fail(p, XML_ERR_SYNTAX);
 
     int is_text = p->ret_state == ST_TEXT;
     p->state = p->ret_state;
     return tok_utf8(p, cp, is_text);
 }
 
-static int validate_utf8_byte(ciel_xml_parser_t *p, unsigned char c)
+static int validate_utf8_byte(xml_parser_t *p, unsigned char c)
 {
     if (p->utf8_need) {
         if ((c & 0xc0u) != 0x80u)
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         p->utf8_cp = (p->utf8_cp << 6) | (c & 0x3fu);
         if (--p->utf8_need == 0) {
             if (p->utf8_cp < p->utf8_min || !is_xml_char(p->utf8_cp))
-                return fail(p, CIEL_XML_ERR_SYNTAX);
+                return fail(p, XML_ERR_SYNTAX);
         }
-        return CIEL_XML_OK;
+        return XML_OK;
     }
     if (c < 0x80u) {
         if (!is_xml_char(c))
-            return fail(p, CIEL_XML_ERR_SYNTAX);
-        return CIEL_XML_OK;
+            return fail(p, XML_ERR_SYNTAX);
+        return XML_OK;
     }
     if ((c & 0xe0u) == 0xc0u) { p->utf8_need = 1; p->utf8_cp = c & 0x1fu; p->utf8_min = 0x80u; }
     else if ((c & 0xf0u) == 0xe0u) { p->utf8_need = 2; p->utf8_cp = c & 0x0fu; p->utf8_min = 0x800u; }
     else if ((c & 0xf8u) == 0xf0u) { p->utf8_need = 3; p->utf8_cp = c & 0x07u; p->utf8_min = 0x10000u; }
-    else return fail(p, CIEL_XML_ERR_SYNTAX);
-    return CIEL_XML_OK;
+    else return fail(p, XML_ERR_SYNTAX);
+    return XML_OK;
 }
 
-static int step_byte(ciel_xml_parser_t *p, unsigned char c)
+static int step_byte(xml_parser_t *p, unsigned char c)
 {
     /* XML 1.0 line ending normalization: CRLF and CR -> LF. */
     if (p->saw_cr) {
         p->saw_cr = 0;
         if (c == '\n')
-            return CIEL_XML_OK;
+            return XML_OK;
     }
     if (c == '\r') {
         p->saw_cr = 1;
@@ -229,33 +229,33 @@ static int step_byte(ciel_xml_parser_t *p, unsigned char c)
         if (!p->depth) {
             if (c == '<') {
                 p->state = ST_LT;
-                return CIEL_XML_OK;
+                return XML_OK;
             }
             if (is_xml_ws(c)) {
                 p->has_prolog = 1;
-                return CIEL_XML_OK;
+                return XML_OK;
             }
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         }
         if (c == '<') {
             p->cdata_end = 0;
             if (flush_text(p))
                 return p->error;
             p->state = ST_LT;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (c == '&') {
             p->cdata_end = 0;
             p->ret_state = ST_TEXT;
             p->ent_len = 0;
             p->state = ST_ENTITY;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (c == ']') {
             if (p->cdata_end < 2)
                 p->cdata_end++;
         } else if (c == '>' && p->cdata_end == 2) {
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         } else {
             p->cdata_end = 0;
         }
@@ -269,26 +269,26 @@ static int step_byte(ciel_xml_parser_t *p, unsigned char c)
         if (c == '?') {
             p->tok_len = 0;
             p->state = ST_PI_TARGET;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         p->has_prolog = 1;
         if (c == '/') {
             if (!p->depth)
-                return fail(p, CIEL_XML_ERR_MISMATCH);
+                return fail(p, XML_ERR_MISMATCH);
             p->tok_len = 0;
             p->state = ST_END_NAME;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (c == '!') {
             p->state = ST_BANG;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (is_name_start(c)) {
             p->tok_len = 0;
             p->state = ST_START_NAME;
             return tok_push(p, (char)c, 0);
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_START_NAME:
         if (is_name_char(c))
@@ -297,73 +297,73 @@ static int step_byte(ciel_xml_parser_t *p, unsigned char c)
             if (push_element(p))
                 return p->error;
             p->state = ST_TEXT;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (c == '/') {
             if (push_element(p))
                 return p->error;
             p->state = ST_EMPTY_CLOSE;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (is_xml_ws(c)) {
             if (push_element(p))
                 return p->error;
             p->state = ST_TAG_SPACE;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_TAG_SPACE:
         if (is_xml_ws(c))
-            return CIEL_XML_OK;
+            return XML_OK;
         if (c == '>') {
             p->state = ST_TEXT;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (c == '/') {
             p->state = ST_EMPTY_CLOSE;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (is_name_start(c)) {
             p->tok_len = 0;
             p->state = ST_ATTR_NAME;
             return tok_push(p, (char)c, 0);
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_ATTR_NAME:
         if (is_name_char(c))
             return tok_push(p, (char)c, 0);
         if (c == '=' || is_xml_ws(c)) {
             if (p->stack_top + p->tok_len + 1 >= p->cap)
-                return fail(p, CIEL_XML_ERR_OVERFLOW);
+                return fail(p, XML_ERR_OVERFLOW);
             p->scratch[p->stack_top + p->tok_len] = 0;
             p->attr_off = p->stack_top + p->tok_len + 1;
             p->tok_len = 0;
             p->state = c == '=' ? ST_ATTR_QUOTE : ST_ATTR_EQ;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_ATTR_EQ:
         if (is_xml_ws(c))
-            return CIEL_XML_OK;
+            return XML_OK;
         if (c == '=') {
             p->state = ST_ATTR_QUOTE;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_ATTR_QUOTE:
         if (is_xml_ws(c))
-            return CIEL_XML_OK;
+            return XML_OK;
         if (c == '"' || c == '\'') {
             p->quote = c;
             p->tok_len = 0;
             p->state = ST_ATTR_VAL;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_ATTR_VAL:
         if (c == p->quote) {
@@ -375,16 +375,16 @@ static int step_byte(ciel_xml_parser_t *p, unsigned char c)
             p->state = ST_TAG_SPACE;
             if (p->handler.attribute &&
                 p->handler.attribute(p->handler.ctx, name, val, len))
-                return fail(p, CIEL_XML_ERR_ABORT);
-            return CIEL_XML_OK;
+                return fail(p, XML_ERR_ABORT);
+            return XML_OK;
         }
         if (c == '<')
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         if (c == '&') {
             p->ret_state = ST_ATTR_VAL;
             p->ent_len = 0;
             p->state = ST_ENTITY;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (c == '\t' || c == '\n')
             c = ' ';
@@ -392,16 +392,16 @@ static int step_byte(ciel_xml_parser_t *p, unsigned char c)
 
     case ST_EMPTY_CLOSE:
         if (c != '>')
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         if (pop_element(p, 0))
             return p->error;
         p->state = ST_TEXT;
-        return CIEL_XML_OK;
+        return XML_OK;
 
     case ST_END_NAME:
         if (!p->tok_len) {
             if (!is_name_start(c))
-                return fail(p, CIEL_XML_ERR_SYNTAX);
+                return fail(p, XML_ERR_SYNTAX);
             return tok_push(p, (char)c, 0);
         }
         if (is_name_char(c))
@@ -410,73 +410,73 @@ static int step_byte(ciel_xml_parser_t *p, unsigned char c)
             if (pop_element(p, 1))
                 return p->error;
             p->state = ST_TEXT;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (is_xml_ws(c)) {
             p->state = ST_END_SPACE;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_END_SPACE:
         if (is_xml_ws(c))
-            return CIEL_XML_OK;
+            return XML_OK;
         if (c == '>') {
             if (pop_element(p, 1))
                 return p->error;
             p->state = ST_TEXT;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_BANG:
         if (c == '-') {
             p->state = ST_COMMENT_START;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (c == '[') {
             if (!p->depth)
-                return fail(p, CIEL_XML_ERR_SYNTAX);
+                return fail(p, XML_ERR_SYNTAX);
             p->sub = 0;
             p->state = ST_CDATA_HEAD;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (c == 'D' || c == 'E' || c == 'A' || c == 'N')
-            return fail(p, CIEL_XML_ERR_DTD);
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_DTD);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_COMMENT_START:
         if (c != '-')
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         p->state = ST_COMMENT;
-        return CIEL_XML_OK;
+        return XML_OK;
 
     case ST_COMMENT:
         if (c == '-')
             p->state = ST_COMMENT_D1;
-        return CIEL_XML_OK;
+        return XML_OK;
 
     case ST_COMMENT_D1:
         p->state = c == '-' ? ST_COMMENT_D2 : ST_COMMENT;
-        return CIEL_XML_OK;
+        return XML_OK;
 
     case ST_COMMENT_D2:
         if (c == '>') {
             p->state = ST_TEXT;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_CDATA_HEAD: {
         static const char CDATA_TAG[] = "CDATA[";
         if ((char)c != CDATA_TAG[p->sub])
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         if (++p->sub == 6) {
             p->cdata_end = 0;
             p->tok_len = 0;
             p->state = ST_CDATA;
         }
-        return CIEL_XML_OK;
+        return XML_OK;
     }
 
     case ST_CDATA:
@@ -487,14 +487,14 @@ static int step_byte(ciel_xml_parser_t *p, unsigned char c)
             } else {
                 p->cdata_end++;
             }
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         if (c == '>' && p->cdata_end == 2) {
             p->cdata_end = 0;
             if (flush_text(p))
                 return p->error;
             p->state = ST_TEXT;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         while (p->cdata_end) {
             p->cdata_end--;
@@ -509,7 +509,7 @@ static int step_byte(ciel_xml_parser_t *p, unsigned char c)
     case ST_PI_TARGET:
         if (!p->tok_len) {
             if (!is_name_start(c))
-                return fail(p, CIEL_XML_ERR_SYNTAX);
+                return fail(p, XML_ERR_SYNTAX);
             return tok_push(p, (char)c, 0);
         }
         if (is_name_char(c))
@@ -522,61 +522,61 @@ static int step_byte(ciel_xml_parser_t *p, unsigned char c)
                 (t[2] == 'l' || t[2] == 'L');
             if (is_xml && (p->saw_root || p->depth || p->has_prolog ||
                            t[0] != 'x' || t[1] != 'm' || t[2] != 'l'))
-                return fail(p, CIEL_XML_ERR_SYNTAX);
+                return fail(p, XML_ERR_SYNTAX);
             p->has_prolog = 1;
             p->tok_len = 0;
             p->state = c == '?' ? ST_PI_Q : ST_PI_BODY;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
 
     case ST_PI_BODY:
         if (c == '?')
             p->state = ST_PI_Q;
-        return CIEL_XML_OK;
+        return XML_OK;
 
     case ST_PI_Q:
         if (c == '>') {
             p->state = ST_TEXT;
-            return CIEL_XML_OK;
+            return XML_OK;
         }
         p->state = c == '?' ? ST_PI_Q : ST_PI_BODY;
-        return CIEL_XML_OK;
+        return XML_OK;
 
     case ST_ENTITY:
         if (c == ';')
             return resolve_entity(p);
         if ((size_t)p->ent_len + 1 >= sizeof(p->ent))
-            return fail(p, CIEL_XML_ERR_SYNTAX);
+            return fail(p, XML_ERR_SYNTAX);
         p->ent[p->ent_len++] = (char)c;
-        return CIEL_XML_OK;
+        return XML_OK;
     }
-    return fail(p, CIEL_XML_ERR_STATE);
+    return fail(p, XML_ERR_STATE);
 }
 
-void ciel_xml_parser_init(ciel_xml_parser_t *p, ciel_xml_handler_t handler,
+void xml_parser_init(xml_parser_t *p, xml_handler_t handler,
                           char *scratch, size_t scratch_cap)
 {
     if (!p)
         return;
-    *p = (ciel_xml_parser_t){
+    *p = (xml_parser_t){
         .handler = handler,
         .scratch = scratch,
         .cap = scratch_cap,
         .state = ST_TEXT,
     };
     if (!scratch || scratch_cap < 16)
-        p->error = CIEL_XML_ERR_STATE;
+        p->error = XML_ERR_STATE;
 }
 
-int ciel_xml_feed(ciel_xml_parser_t *p, const char *data, size_t len)
+int xml_feed(xml_parser_t *p, const char *data, size_t len)
 {
     if (!p)
-        return CIEL_XML_ERR_STATE;
+        return XML_ERR_STATE;
     if (p->error)
         return p->error;
     if (!data && len)
-        return fail(p, CIEL_XML_ERR_SYNTAX);
+        return fail(p, XML_ERR_SYNTAX);
     const unsigned char *ptr = (const unsigned char *)data;
     if (!p->bom_done) {
         while (p->bom_pos < 3 && len) {
@@ -599,13 +599,13 @@ int ciel_xml_feed(ciel_xml_parser_t *p, const char *data, size_t len)
         if (rc)
             return rc;
     }
-    return CIEL_XML_OK;
+    return XML_OK;
 }
 
-int ciel_xml_finish(ciel_xml_parser_t *p)
+int xml_finish(xml_parser_t *p)
 {
     if (!p)
-        return CIEL_XML_ERR_STATE;
+        return XML_ERR_STATE;
     if (p->error)
         return p->error;
     if (!p->bom_done && p->bom_pos) {
@@ -617,26 +617,26 @@ int ciel_xml_finish(ciel_xml_parser_t *p)
         }
     }
     if (p->utf8_need || p->state != ST_TEXT || p->depth || !p->saw_root)
-        return fail(p, CIEL_XML_ERR_EOF);
-    return CIEL_XML_OK;
+        return fail(p, XML_ERR_EOF);
+    return XML_OK;
 }
 
-int ciel_xml_parse(const char *data, size_t len, ciel_xml_handler_t handler,
+int xml_parse(const char *data, size_t len, xml_handler_t handler,
                    char *scratch, size_t scratch_cap)
 {
-    ciel_xml_parser_t p;
-    ciel_xml_parser_init(&p, handler, scratch, scratch_cap);
-    int rc = ciel_xml_feed(&p, data, len);
-    return rc ? rc : ciel_xml_finish(&p);
+    xml_parser_t p;
+    xml_parser_init(&p, handler, scratch, scratch_cap);
+    int rc = xml_feed(&p, data, len);
+    return rc ? rc : xml_finish(&p);
 }
 
-int ciel_xml_read(ciel_xml_read_fn read, void *io_ctx, size_t max_bytes,
-                  ciel_xml_handler_t handler, char *scratch, size_t scratch_cap)
+int xml_read(xml_read_fn read, void *io_ctx, size_t max_bytes,
+                  xml_handler_t handler, char *scratch, size_t scratch_cap)
 {
     if (!read)
-        return CIEL_XML_ERR_IO;
-    ciel_xml_parser_t p;
-    ciel_xml_parser_init(&p, handler, scratch, scratch_cap);
+        return XML_ERR_IO;
+    xml_parser_t p;
+    xml_parser_init(&p, handler, scratch, scratch_cap);
     if (p.error)
         return p.error;
     char buf[256];
@@ -644,15 +644,15 @@ int ciel_xml_read(ciel_xml_read_fn read, void *io_ctx, size_t max_bytes,
     for (;;) {
         int got = read(io_ctx, buf, sizeof(buf));
         if (got < 0 || (unsigned)got > sizeof(buf))
-            return CIEL_XML_ERR_IO;
+            return XML_ERR_IO;
         if (!got)
             break;
         if (max_bytes && ((size_t)got > max_bytes || total > max_bytes - (size_t)got))
-            return CIEL_XML_ERR_OVERFLOW;
+            return XML_ERR_OVERFLOW;
         total += (size_t)got;
-        int rc = ciel_xml_feed(&p, buf, (size_t)got);
+        int rc = xml_feed(&p, buf, (size_t)got);
         if (rc)
             return rc;
     }
-    return ciel_xml_finish(&p);
+    return xml_finish(&p);
 }

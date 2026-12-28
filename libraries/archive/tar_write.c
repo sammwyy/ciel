@@ -4,7 +4,7 @@
 enum { TAR_NEXT, TAR_HEAD, TAR_DATA, TAR_PAD, TAR_TAIL, TAR_DONE };
 
 typedef struct {
-    ciel_archive_source_t src;
+    archive_source_t src;
     int fd, state;
     uint32_t offset, left;
     unsigned pos;
@@ -133,18 +133,18 @@ static int tar_push(void *ctx, const void *src, unsigned n)
     return 0;
 }
 
-int ciel_tar_write(int fd, int gzip, ciel_archive_source_t source)
+int tar_write(int fd, int compression, archive_source_t source)
 {
     struct stat st;
     if (!source.next || !source.read || fstat(fd, &st) || !S_ISREG(st.st_mode))
         return -1;
     tar_writer_t w = {.src = source, .fd = fd, .state = TAR_NEXT};
-    if (gzip)
-        return ciel_deflate((ciel_filter_t){&w, tar_pull, tar_push}, CIEL_GZIP);
-    uint8_t buf[1024];
-    int n;
-    while ((n = tar_pull(&w, buf, sizeof(buf))) > 0)
-        if (tar_push(&w, buf, (unsigned)n))
-            return -1;
-    return n;
+    if ((unsigned)compression > TAR_COMP_ZSTD)
+        return -1;
+    return archive_compress((codec_stream_t){&w, tar_pull, tar_push}, compression);
+}
+
+int ciel_tar_write(int fd, int gzip, archive_source_t source)
+{
+    return tar_write(fd, gzip ? TAR_COMP_GZIP : TAR_COMP_NONE, source);
 }

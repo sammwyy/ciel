@@ -129,24 +129,24 @@ static int outlines(void)
         [236] = 49, 51, 53, 35, 7, 7, 16
     };
     const char *path = "/tmp/outline.ttf";
-    ciel_truetype_t face;
-    ciel_glyph_cache_t cache[1];
-    ciel_font_t font;
+    truetype_t face;
+    glyph_cache_t cache[1];
+    font_t font;
     if (ciel_replace_file(path, -1, ttf, sizeof(ttf)))
         return 0;
     int fd = ciel_open(path);
-    if (fd < 0 || ciel_font_truetype(&font, &face, fd, cache, 1))
+    if (fd < 0 || font_truetype(&font, &face, fd, cache, 1))
         return 0;
-    const uint8_t *rows = ciel_font_glyph(&font, 'A');
+    const uint8_t *rows = font_glyph(&font, 'A');
     if (rows != cache->rows || rows[0] != 0xfe || rows[15] != 0xfe ||
-        ciel_seek(fd, 0) || ciel_font_glyph(&font, 'A') != rows)
+        ciel_seek(fd, 0) || font_glyph(&font, 'A') != rows)
         return 0;
     uint8_t first[2];
     return ciel_read(fd, first, 2) == 2 && first[0] == 0 && first[1] == 1 &&
-           ciel_font_glyph(&font, 'B') == ciel_font_glyph(NULL, 'B') &&
-           ciel_font_glyph(&font, 'A') == rows &&
+           font_glyph(&font, 'B') == font_glyph(NULL, 'B') &&
+           font_glyph(&font, 'A') == rows &&
            !ciel_replace_file(path, fd, ttf, sizeof(ttf)-1) &&
-           ciel_font_truetype(&font, &face, fd, cache, 1) == CIEL_ERR_INVALID &&
+           font_truetype(&font, &face, fd, cache, 1) == CIEL_ERR_INVALID &&
            !ciel_close(fd) && !ciel_unlink(path);
 }
 
@@ -162,13 +162,13 @@ static int fonts(void)
         0x72, 0xb5, 0x4a, 0x86, [8] = 32, [12] = 1, [16] = 2, [20] = 16, [24] = 16, [28] = 8,
         [32] = 0x80, [48] = 0x40, [64] = 'A', 0xff, 0xce, 0xa9, 0xfe, 'a', 'b', 0xff
     };
-    ciel_font_t font;
-    ciel_glyph_map_t map[4];
-    if (ciel_font_psf2(&font, psf, sizeof(psf)-1, map, 4) != CIEL_ERR_INVALID ||
-        ciel_font_psf2(&font, psf, sizeof(psf), map, 1) != CIEL_ERR_NO_MEMORY ||
-        ciel_font_psf2(&font, psf, sizeof(psf), map, 4) ||
-        ciel_font_glyph(&font, 'a') != ciel_font_glyph(NULL, 'a') ||
-        ciel_font_glyph(&font, 0x2603) != ciel_font_glyph(NULL, '?'))
+    font_t font;
+    glyph_map_t map[4];
+    if (font_psf2(&font, psf, sizeof(psf)-1, map, 4) != CIEL_ERR_INVALID ||
+        font_psf2(&font, psf, sizeof(psf), map, 1) != CIEL_ERR_NO_MEMORY ||
+        font_psf2(&font, psf, sizeof(psf), map, 4) ||
+        font_glyph(&font, 'a') != font_glyph(NULL, 'a') ||
+        font_glyph(&font, 0x2603) != font_glyph(NULL, '?'))
         return 0;
     uint32_t tile[16] = {0};
     ciel_canvas_t c = {.tile = tile, .width = 16, .height = 1, .surface_width = 16, .font = &font};

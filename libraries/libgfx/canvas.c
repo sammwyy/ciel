@@ -26,13 +26,13 @@ void ciel_canvas_text(ciel_canvas_t *canvas, int x, int y, int max_width,
 {
     if (!canvas)
         return;
-    ciel_font_surface_t surface = {
+    font_surface_t surface = {
         .pixels = canvas->tile, .stride = canvas->width,
         .tx = canvas->tx, .ty = canvas->ty,
         .width = canvas->width, .height = canvas->height,
         .surface_width = canvas->surface_width,
     };
-    ciel_font_draw(canvas->font, &surface, x, y, max_width, value, color);
+    font_draw(canvas->font, &surface, x, y, max_width, value, color);
 }
 
 void ciel_canvas_frame(ciel_canvas_t *canvas, int x, int y, int width,

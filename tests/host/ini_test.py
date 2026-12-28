@@ -69,8 +69,8 @@ int main(int argc, char **argv) {
     char scratch[128];
     log_t l = {0};
     chunk1_t c = {sample, strlen(sample), 0};
-    ciel_ini_handler_t h = {&l, on_sec, on_ent};
-    if (ciel_ini_read(read1, &c, 4096, 0, h, scratch, sizeof(scratch)) != CIEL_INI_OK)
+    ini_handler_t h = {&l, on_sec, on_ent};
+    if (ini_read(read1, &c, 4096, 0, h, scratch, sizeof(scratch)) != INI_OK)
         return 1;
     const char *want =
         ":global=one=two@2\\n"
@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
     /* 2. Strict mode rejects padded keys/sections, accepts exact manifest */
     const char *strict_ok = "[app]\\nid=org.ciel.ed\\nname=Text Editor\\n";
     l = (log_t){0};
-    if (ciel_ini_parse(strict_ok, strlen(strict_ok), CIEL_INI_STRICT, h, scratch, sizeof(scratch)))
+    if (ini_parse(strict_ok, strlen(strict_ok), INI_STRICT, h, scratch, sizeof(scratch)))
         return 3;
     if (l.sections != 1 || l.entries != 2)
         return 4;
@@ -100,43 +100,43 @@ int main(int argc, char **argv) {
         "key =val\\n",
     };
     for (size_t i = 0; i < sizeof(bad_cases) / sizeof(*bad_cases); i++) {
-        if (ciel_ini_parse(bad_cases[i], strlen(bad_cases[i]), CIEL_INI_STRICT, h, scratch, sizeof(scratch)) != CIEL_INI_ERR_SYNTAX)
+        if (ini_parse(bad_cases[i], strlen(bad_cases[i]), INI_STRICT, h, scratch, sizeof(scratch)) != INI_ERR_SYNTAX)
             return 10 + (int)i;
     }
     /* Embedded NUL */
-    if (ciel_ini_parse("a=b\\0c\\n", 6, 0, h, scratch, sizeof(scratch)) != CIEL_INI_ERR_SYNTAX)
+    if (ini_parse("a=b\\0c\\n", 6, 0, h, scratch, sizeof(scratch)) != INI_ERR_SYNTAX)
         return 20;
     /* Overlong line */
-    if (ciel_ini_parse("key=0123456789\\n", 15, 0, h, scratch, 8) != CIEL_INI_ERR_OVERFLOW)
+    if (ini_parse("key=0123456789\\n", 15, 0, h, scratch, 8) != INI_ERR_OVERFLOW)
         return 21;
     /* Callback abort */
     l = (log_t){.abort_at = 2};
-    if (ciel_ini_parse(strict_ok, strlen(strict_ok), 0, h, scratch, sizeof(scratch)) != CIEL_INI_ERR_ABORT)
+    if (ini_parse(strict_ok, strlen(strict_ok), 0, h, scratch, sizeof(scratch)) != INI_ERR_ABORT)
         return 22;
 
-    /* 3. Writer + round-trip through ciel_ini_read_fd preserving fd offset */
+    /* 3. Writer + round-trip through ini_read_fd preserving fd offset */
     out_t o = {0};
-    ciel_ini_writer_t w;
-    ciel_ini_writer_init(&w, write_mem, &o);
-    if (ciel_ini_write_comment(&w, "Ciel config") ||
-        ciel_ini_write_section(&w, "audio") ||
-        ciel_ini_write_int(&w, "volume", 75) ||
-        ciel_ini_write_int(&w, "gain", -625) ||
-        ciel_ini_write_int(&w, "min", INT64_MIN) ||
-        ciel_ini_write_bool(&w, "muted", 0) ||
-        ciel_ini_write_bool(&w, "enabled", 1) ||
-        ciel_ini_write_pair(&w, "device", "default") ||
-        ciel_ini_writer_flush(&w))
+    ini_writer_t w;
+    ini_writer_init(&w, write_mem, &o);
+    if (ini_write_comment(&w, "Ciel config") ||
+        ini_write_section(&w, "audio") ||
+        ini_write_int(&w, "volume", 75) ||
+        ini_write_int(&w, "gain", -625) ||
+        ini_write_int(&w, "min", INT64_MIN) ||
+        ini_write_bool(&w, "muted", 0) ||
+        ini_write_bool(&w, "enabled", 1) ||
+        ini_write_pair(&w, "device", "default") ||
+        ini_writer_flush(&w))
         return 30;
-    if (!ciel_ini_write_section(&w, "bad]sec") || !ciel_ini_write_pair(&w, "a=b", "c") ||
-        !ciel_ini_write_pair(&w, "k", "v\\nx"))
+    if (!ini_write_section(&w, "bad]sec") || !ini_write_pair(&w, "a=b", "c") ||
+        !ini_write_pair(&w, "k", "v\\nx"))
         return 31;
 
     int fd = open(argv[1], O_RDWR | O_CREAT | O_TRUNC, 0600);
     if (fd < 0 || write(fd, o.buf, o.used) != (ssize_t)o.used || lseek(fd, 5, SEEK_SET) != 5)
         return 32;
     l = (log_t){0};
-    if (ciel_ini_read_fd(fd, 4096, CIEL_INI_STRICT, h) != CIEL_INI_OK ||
+    if (ini_read_fd(fd, 4096, INI_STRICT, h) != INI_OK ||
         lseek(fd, 0, SEEK_CUR) != 5 || l.sections != 1 || l.entries != 6)
         return 33;
     if (!strstr(l.out, "audio:min=-9223372036854775808@5") ||

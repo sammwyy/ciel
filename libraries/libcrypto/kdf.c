@@ -2,6 +2,7 @@
 #include <ciel/crypto.h>
 #include <ciel/errors.h>
 #include <ciel/string.h>
+#include <crypto.h>
 
 int ciel_hkdf_sha256(const void *key, size_t key_len, const void *salt, size_t salt_len,
                      const void *info, size_t info_len, void *out, size_t length)
@@ -19,14 +20,16 @@ int ciel_hkdf_sha256(const void *key, size_t key_len, const void *salt, size_t s
     return n == length ? 0 : CIEL_ERR_IO;
 }
 
-int ciel_pbkdf2_sha256(const void *password, size_t password_len, const void *salt,
-                       size_t salt_len, uint32_t iterations, void *out, size_t length)
+static int pbkdf2(const br_hash_class *hash, const void *password, size_t password_len,
+                  const void *salt, size_t salt_len, uint32_t iterations, void *out, size_t length)
 {
-    if ((!password && password_len) || (!salt && salt_len) || !iterations || !out || !length)
+    unsigned bytes = (hash->desc >> BR_HASHDESC_OUT_OFF) & BR_HASHDESC_OUT_MASK;
+    if ((!password && password_len) || (!salt && salt_len) || !iterations || !out || !length ||
+        length > (uint64_t)UINT32_MAX * bytes)
         return CIEL_ERR_INVALID;
     br_hmac_key_context key;
     br_hmac_context mac;
-    br_hmac_key_init(&key, &br_sha256_vtable, password ? password : "", password_len);
+    br_hmac_key_init(&key, hash, password ? password : "", password_len);
     uint8_t u[32], block[32], *dst = out;
     for (uint32_t index = 1; length; index++) {
         uint8_t counter[4] = {index >> 24, index >> 16, index >> 8, index};
@@ -35,15 +38,15 @@ int ciel_pbkdf2_sha256(const void *password, size_t password_len, const void *sa
             br_hmac_update(&mac, salt, salt_len);
         br_hmac_update(&mac, counter, sizeof(counter));
         br_hmac_out(&mac, u);
-        memcpy(block, u, sizeof(block));
+        memcpy(block, u, bytes);
         for (uint32_t i = 1; i < iterations; i++) {
             br_hmac_init(&mac, &key, 0);
-            br_hmac_update(&mac, u, sizeof(u));
+            br_hmac_update(&mac, u, bytes);
             br_hmac_out(&mac, u);
-            for (unsigned j = 0; j < sizeof(block); j++)
+            for (unsigned j = 0; j < bytes; j++)
                 block[j] ^= u[j];
         }
-        size_t n = length < sizeof(block) ? length : sizeof(block);
+        size_t n = length < bytes ? length : bytes;
         memcpy(dst, block, n);
         dst += n;
         length -= n;
@@ -53,4 +56,16 @@ int ciel_pbkdf2_sha256(const void *password, size_t password_len, const void *sa
     ciel_secret_clear(u, sizeof(u));
     ciel_secret_clear(block, sizeof(block));
     return 0;
+}
+
+int ciel_pbkdf2_sha256(const void *password, size_t password_len, const void *salt,
+                       size_t salt_len, uint32_t iterations, void *out, size_t length)
+{
+    return pbkdf2(&br_sha256_vtable, password, password_len, salt, salt_len, iterations, out, length);
+}
+
+int pbkdf2_sha1(const void *password, size_t password_len, const void *salt,
+                size_t salt_len, uint32_t iterations, void *out, size_t length)
+{
+    return pbkdf2(&br_sha1_vtable, password, password_len, salt, salt_len, iterations, out, length);
 }
