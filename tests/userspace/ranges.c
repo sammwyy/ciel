@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <ciel/api.h>
@@ -34,6 +35,13 @@ int main(int argc, char **argv)
         return contender(fd);
     int alias = dup(fd), pipefd[2], status;
     char bytes[10];
+    struct stat opened, target, link, parent;
+    if (fstat(fd, &opened) || !opened.st_ino || symlink(path, "/tmp/alias") ||
+        stat("/tmp/alias", &target) || lstat("/tmp/alias", &link) || !S_ISLNK(link.st_mode) ||
+        target.st_dev != opened.st_dev || target.st_ino != opened.st_ino ||
+        link.st_ino == opened.st_ino || stat("/tmp", &parent) || !S_ISDIR(parent.st_mode) ||
+        parent.st_ino == opened.st_ino || unlink("/tmp/alias"))
+        return 7;
     if (alias < 0 || write(fd, "abcdef", 6) != 6 || pwrite(alias, "xy", 2, 1) != 2 ||
         ftruncate(fd, 4) || ftruncate(fd, 9) || fdatasync(fd) ||
         pread(fd, bytes, sizeof(bytes), 0) != 9 || memcmp(bytes, "axyd\0\0\0\0\0", 9) ||
@@ -52,7 +60,8 @@ int main(int argc, char **argv)
         close(alias) || waitpid(pid, &status, 0) != pid || WEXITSTATUS(status) != 25)
         return 5;
     lock = (struct flock){.l_type = F_WRLCK};
-    if (fcntl(fd, F_SETLK, &lock) || close(fd) || unlink(path))
+    if (fcntl(fd, F_SETLK, &lock) || unlink(path) || fstat(fd, &target) ||
+        target.st_nlink || target.st_ino != opened.st_ino || target.st_size != 9 || close(fd))
         return 6;
     return 0;
 }
