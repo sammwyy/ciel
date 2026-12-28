@@ -1,0 +1,24 @@
+#pragma once
+#include <ciel_tree.h>
+
+namespace std {
+namespace detail {
+template<class K, class T> struct first_key {
+    const K &operator()(const pair<const K, T> &value) const { return value.first; }
+};
+}
+template<class K, class T, class Compare = less<K>>
+class map : public detail::tree<K, pair<const K, T>, detail::first_key<K, T>, Compare> {
+    using base = detail::tree<K, pair<const K, T>, detail::first_key<K, T>, Compare>;
+public:
+    using base::base;
+    using mapped_type = T;
+    T &operator[](const K &key)
+    {
+        auto it = this->find(key);
+        if (it == this->end())
+            it = this->insert({key, T{}}).first;
+        return it->second;
+    }
+};
+}

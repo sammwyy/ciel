@@ -1,0 +1,12 @@
+#pragma once
+#include <ciel_tree.h>
+
+namespace std {
+namespace detail {
+template<class K> struct identity_key {
+    const K &operator()(const K &key) const { return key; }
+};
+}
+template<class K, class Compare = less<K>>
+using set = detail::tree<K, const K, detail::identity_key<K>, Compare>;
+}

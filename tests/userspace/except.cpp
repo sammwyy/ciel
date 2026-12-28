@@ -1,6 +1,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <map>
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -73,6 +76,37 @@ int Item::live;
 
 static bool containers()
 {
+    {
+        std::map<int, std::unique_ptr<Item>> items;
+        std::set<int> keys{3, 3, 7};
+        for (int i = 0; i < 128; ++i) {
+            keys.insert(i);
+            items[i] = std::make_unique<Item>(i);
+        }
+        auto held = items.find(33);
+        for (int i = 0; i < 128; i += 2)
+            if (!keys.erase(i) || !items.erase(i) || items.erase(i))
+                return false;
+        auto copy = keys;
+        keys.clear();
+        auto a = std::make_unique<int[]>(64);
+        unsigned n = 0;
+        for (int key : copy) {
+            if (key != int(2 * n + 1) || a[n] || items[key]->n != key)
+                return false;
+            a[n++] = key;
+        }
+        if (n != 64 || held->second->n != 33 || Item::live != 64 ||
+            *copy.lower_bound(32) != 33 || *--copy.end() != 127)
+            return false;
+        for (int i = 0; i < 64; i++)
+            if (!items.erase(2 * ((i * 37) % 64) + 1))
+                return false;
+        std::map<std::string, int> counts;
+        counts.insert(std::make_pair(std::string("one"), 1));
+        if (!items.empty() || Item::live || ++counts["one"] != 2)
+            return false;
+    }
     std::string text = "123456789";
     text += text;
     std::vector<std::string> names{"c", text, "a", "b"};

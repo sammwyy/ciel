@@ -1,0 +1,9 @@
+#pragma once
+namespace std {
+template<class T> struct less {
+    constexpr bool operator()(const T &a, const T &b) const { return a < b; }
+};
+template<class T> struct greater {
+    constexpr bool operator()(const T &a, const T &b) const { return b < a; }
+};
+}

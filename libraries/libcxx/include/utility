@@ -33,6 +33,8 @@ template<class A, class B> struct pair {
     B second;
     pair() : first(), second() {}
     pair(A a, B b) : first(std::move(a)), second(std::move(b)) {}
+    template<class X, class Y> pair(pair<X, Y> other)
+        : first(std::move(other.first)), second(std::move(other.second)) {}
     bool operator==(const pair &rhs) const { return first == rhs.first && second == rhs.second; }
     bool operator<(const pair &rhs) const
     {
