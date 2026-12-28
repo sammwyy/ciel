@@ -59,7 +59,7 @@ static void timing(void)
 
 int main(int argc, char **argv)
 {
-    assert(argc >= 2);
+    assert(argc == 5);
     size_t bytes = load(argv[1], bank_data, sizeof(bank_data));
     for (size_t i = 0; i < bytes; i++)
         assert(!midi_bank_open(&bank, bank_data, i));

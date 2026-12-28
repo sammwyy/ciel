@@ -1,0 +1,14 @@
+[app]
+id=org.ciel.floe
+name=Snowfall
+version=1.0.0
+summary=Fit ice shapes together and clear complete rows
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+snowfall=main.elf
+floe=main.elf

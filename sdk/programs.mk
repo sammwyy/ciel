@@ -69,7 +69,7 @@ $(STAGE)/apps/media_player.app/manifest: private BASE_MIME := audio/wav
 endif
 
 $(MAIN_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
-GAMES := snake prism
+GAMES := snake prism floe
 GAME_ASSETS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets,$(GAMES)))
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
     $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(USER_LIB)/libmidi.a

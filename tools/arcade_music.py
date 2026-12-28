@@ -17,6 +17,25 @@ SCORES = {
         ([77, 81, 79, 77, 74, -1, 71, 74], (43, 50, 59, 65)),
         ([72, -1, -1, 0, 67, 71, 72, 74], (48, 55, 59, 64)),
     ]),
+    # Korobeiniki, traditional Russian folk tune.
+    "floe": ("Night train - Korobeiniki", 144, 81, [
+        ([76, -1, 71, 72, 74, -1, 72, 71], (40, 47, 56, 62)),
+        ([69, -1, 69, 72, 76, -1, 74, 72], (45, 52, 57, 60)),
+        ([71, -1, -1, 72, 74, -1, 76, -1], (40, 47, 56, 62)),
+        ([72, -1, 69, -1, 69, -1, -1, 0], (45, 52, 57, 60)),
+        ([74, -1, -1, 77, 81, -1, 79, 77], (38, 45, 53, 57)),
+        ([76, -1, -1, 72, 76, -1, 74, 72], (36, 43, 52, 55)),
+        ([71, -1, 71, 72, 74, -1, 76, -1], (40, 47, 56, 62)),
+        ([72, -1, 69, -1, 69, -1, -1, 0], (45, 52, 57, 60)),
+        ([76, -1, -1, -1, 72, -1, -1, -1], (45, 52, 57, 60)),
+        ([74, -1, -1, -1, 71, -1, -1, -1], (40, 47, 56, 62)),
+        ([72, -1, -1, -1, 69, -1, -1, -1], (45, 52, 57, 60)),
+        ([68, -1, -1, -1, 71, -1, -1, -1], (40, 47, 56, 62)),
+        ([76, -1, -1, -1, 72, -1, -1, -1], (45, 52, 57, 60)),
+        ([74, -1, -1, -1, 71, -1, -1, -1], (40, 47, 56, 62)),
+        ([72, -1, 76, -1, 81, -1, -1, -1], (45, 52, 57, 60)),
+        ([80, -1, -1, -1, -1, -1, 0, 0], (40, 47, 56, 62)),
+    ]),
 }
 
 # Tchaikovsky, Op. 71a, Sugar Plum Fairy. Checked against the CC0 Esipoff
@@ -57,7 +76,7 @@ def score(game):
         title, bpm, lead, bars = "Sugar Plum", 72, 8, SUGAR
     else:
         title, bpm, lead, bars = SCORES[game]
-    programs = {"snake": (lead, 32, 4, 48),
+    programs = {"snake": (lead, 32, 4, 48), "floe": (lead, 32, 4, 8, 116, 118),
                 "prism": (lead, 32, 45, 8)}
     tracks = [[] for _ in programs[game]]
     tracks[0].append((0, b"\xff\x03" + bytes([len(title)]) + title.encode()))
@@ -108,7 +127,31 @@ def score(game):
             length = 1
             while i+length < 8 and melody[i+length] == -1:
                 length += 1
-            note(0, i, key, 48*length-6, 109 if not i%2 else 99)
+            if game == "floe":
+                note(0, i, key, 48*length-5, 105 if not i%2 else 93)
+                if length > 1:
+                    note(3, i+.5, key+12, 28, 42)
+            else:
+                note(0, i, key, 48*length-6, 109 if not i%2 else 99)
+        if game == "floe":
+            # Syncopated bass and a half-time bridge under the long notes.
+            for i, key in zip((0, 1.5, 3, 4, 6.5), (root, root+12, fifth, root, fifth)):
+                note(1, i, key, 43, 91 if i in (0, 4) else 69)
+            if bar < 8:
+                for i in (1, 3.5, 5, 7):
+                    note(2, i, third, 30, 64)
+                    note(2, i, top, 30, 55)
+            else:
+                for i, key in enumerate((root+12, third, top, fifth+12, top, third, root+12, fifth)):
+                    note(2, i, key, 59, 72 if i%2 == 0 else 57)
+            for i in ((0, 3.5, 5) if bar < 8 or bar >= 12 else (0, 3)):
+                note(4, i, 36, 33, 106)
+            for i in ((2, 6) if bar < 8 or bar >= 12 else (4,)):
+                note(5, i, 38, 34, 92)
+            if bar%4 == 3:
+                note(5, 7, 42, 16, 64)
+                note(5, 7.5, 46, 16, 78)
+            continue
         for i, key in enumerate((root, fifth, root, fifth)):
             note(1, 2*i, key, 58, 73 if i%2 else 88)
             note(2, 2*i+1, third if i%2 else top, 38, 73)

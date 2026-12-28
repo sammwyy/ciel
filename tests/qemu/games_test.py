@@ -1,0 +1,149 @@
+"""Launch all three Games from Start and exercise actual PCM and libui menus."""
+from pathlib import Path
+import sys
+import time
+import wave
+
+from qemu_test import Ciel
+
+
+def run(iso, sound):
+    vm = Ciel(iso, mem=8, verbose=False)
+    wav = Path(vm.tmp) / "games.wav"
+    opened = "opened stereo PCM at 22050 Hz"
+
+    def keys(*codes):
+        for code in codes:
+            vm.key(code)
+            time.sleep(.065)
+
+    def shot(name):
+        if "--shots" in sys.argv and sound:
+            from PIL import Image
+            path = Path(vm.tmp) / "screen.ppm"
+            time.sleep(.16)
+            vm.cmd("screendump", filename=str(path))
+            Image.open(path).save(Path("build") / f"game-{name}.png")
+
+    def board():
+        # Compare just the play area, excluding the taskbar clock and the
+        # shell's transient "Starting ..." notification below the window.
+        path = Path(vm.tmp) / "board.ppm"
+        vm.cmd("screendump", filename=str(path))
+        header, size, depth, data = path.read_bytes().split(b"\n", 3)
+        assert (header, size, depth) == (b"P6", b"800 600", b"255")
+        return data[95*2400:430*2400]
+
+    def send(key, down):
+        vm.cmd("input-send-event", events=[{"type": "key", "data": {
+            "down": down, "key": {"type": "qcode", "data": key}}}])
+
+    try:
+        if sound:
+            vm.start(capture=str(wav))
+        else:
+            vm.launch(["qemu-system-i386", "-cdrom", iso, "-m", "8", "-display", "none",
+                       "-device", "piix3-usb-uhci,id=host", "-device", "usb-kbd,bus=host.0",
+                       "-serial", "file:"+vm.serial_path, "-qmp",
+                       f"tcp:127.0.0.1:{vm.qmp_port},server,nowait", "-no-reboot"])
+        assert vm.wait_for_serial("desktop starting"), vm.serial()
+        if not sound:
+            assert "boot keyboard ready" in vm.serial(), vm.serial()
+        time.sleep(.5)
+        for index, (name, command) in enumerate((("Brickwave", "brickwave"), ("Snake", "snake"),
+                                                 ("Snowfall", "snowfall"))):
+            start = len(vm.serial())
+            keys("f12", "home", "down", "down", "down", "right")
+            if not index:
+                shot("menu")
+            keys(*(["down"]*index), "ret")
+            assert vm.wait_for_serial(f"'{name}'", 5, start), vm.serial()[start:]
+            time.sleep(.2)
+            shot(command)
+            keys("ret")
+            if sound:
+                assert vm.wait_for_serial(opened, 4, start), vm.serial()[start:]
+            if command == "snowfall":
+                # Holding Down and Left through a landing must not drag the
+                # next piece away from spawn. A new press should still move it.
+                send("left", True)
+                send("down", True)
+                time.sleep(1.02)
+                spawn = board()[:70*2400]
+                time.sleep(.25)
+                assert spawn == board()[:70*2400], "held directions leaked past landing"
+                send("down", False)
+                send("left", False)
+                keys("right")
+                assert spawn != board()[:70*2400], "new input was ignored at spawn"
+                send("spc", True)
+                time.sleep(.21)
+                dropped = board()[-100*2400:]
+                time.sleep(.55)
+                send("spc", False)
+                assert dropped == board()[-100*2400:], "held Space dropped more than one piece"
+                keys("left", "left", "left", "spc", "right", "right", "up", "spc", "spc")
+            elif command == "brickwave":
+                # Hold briefly, well below the PS/2 typematic delay.
+                send("left", True)
+                time.sleep(.1)
+                moving = board()
+                time.sleep(.14)
+                send("left", False)
+                time.sleep(.09)
+                stopped = board()
+                assert moving != stopped, "keyboard movement stalled before repeat"
+                time.sleep(.14)
+                assert stopped == board(), "paddle moved after key release"
+                keys("spc", "right")
+            time.sleep(.85)
+            shot(command+"-play")
+            if command == "brickwave":
+                keys("p")
+                time.sleep(.15)
+                # Compare the brick rows, not the moving ball or the serve text.
+                bricks = board()[18*2400:141*2400]
+                vm.key("alt", "f4")
+                assert vm.wait_for_serial("ring 3 exit status 0", 5, start), vm.serial()[start:]
+                start = len(vm.serial())
+                keys("f12", "home", "down", "down", "down", "right", "ret")
+                assert vm.wait_for_serial("'Brickwave'", 5, start)
+                time.sleep(.2)
+                shot("brickwave-resume")
+                keys("ret")
+                time.sleep(.2)
+                assert board()[18*2400:141*2400] == bricks, "checkpoint lost brick progress"
+            keys("f10", "right")
+            shot("options")
+            keys("down", "down", "down", "ret", "left", "tab", "right")
+            shot("volume")
+            keys("ret", "p")
+            shot(command+"-pause")
+            start = len(vm.serial())
+            keys("p", "m", "m", "f2")
+            if command == "brickwave":
+                keys("up", "ret")
+            time.sleep(.45)
+            if sound:
+                assert vm.serial()[start:].count(opened) == 3, vm.serial()[start:]
+            else:
+                assert opened not in vm.serial(), vm.serial()
+            vm.key("alt", "f4")
+            assert vm.wait_for_serial("ring 3 exit status 0", 5, start), vm.serial()[start:]
+        vm.stop()
+        if sound:
+            with wave.open(str(wav)) as f:
+                samples = memoryview(f.readframes(f.getnframes())).cast("h")
+                assert f.getnframes() > f.getframerate()*3
+                assert max(samples) > 500 and min(samples) < -500
+        print("Games: menu, gameplay, pause, mute, restart and exit (8 MiB, %s): OK" %
+              ("PS/2, AC97" if sound else "USB keyboard, no sound device"))
+    finally:
+        if vm.proc and vm.proc.poll() is None:
+            vm.stop()
+        vm.cleanup()
+
+
+if __name__ == "__main__":
+    for audio in (True, False):
+        run(sys.argv[1], audio)

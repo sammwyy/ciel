@@ -168,6 +168,125 @@ static void test(void)
     game_reset();
     assert(!campaign.resume);
 }
+#elif defined(TEST_floe)
+#include "floe/main.c"
+static void landing(void)
+{
+    game_reset();
+    for (int ms = 0; ms < 1100; ms += TICK_MS)
+        game_step();
+    assert(y == 0);
+    game_step();
+    assert(y == 1);
+    motion = -1;
+    game_key(CIEL_KEY_LEFT);
+    down = true;
+    game_key(CIEL_KEY_DOWN);
+    while (fits(&piece, x, y+1))
+        game_step();
+    game_step();
+    assert(y > 0);
+    game_step();
+    assert(!y && x == W/2);
+    for (int i = 0; i < 8; i++)
+        game_step();
+    assert(!y && x == W/2);
+
+    /* A hard drop should not swallow a fresh turn or move on the same tick. */
+    next = shapes[2];
+    game_key(' ');
+    game_key(CIEL_KEY_RIGHT);
+    game_key(CIEL_KEY_UP);
+    assert(x == W/2+1 && turned);
+    game_key(CIEL_KEY_DOWN);
+    assert(y == 2);
+    while (fits(&piece, x, y+1))
+        y++;
+    game_key(CIEL_KEY_DOWN);
+    assert(!y && x == W/2);
+    score = 0;
+}
+
+static void test(void)
+{
+    landing();
+    game_reset();
+    unsigned seen = 0;
+    for (int i = 0; i < SHAPES; i++) {
+        seen |= 1u << (piece.color-1);
+        for (int angle = 0; angle < 4; angle++) {
+            game_key(CIEL_KEY_UP);
+            assert(fits(&piece, x, y));
+            for (int a = 0; a < BLOCKS; a++)
+                for (int b = 0; b < a; b++)
+                    assert(piece.cell[a].x != piece.cell[b].x || piece.cell[a].y != piece.cell[b].y);
+        }
+        spawn();
+    }
+    assert(seen == (1u << SHAPES)-1);
+    /* Rotate a bar flush against the floor, then back against the wall. */
+    piece = shapes[0];
+    y = H-1;
+    game_key(CIEL_KEY_UP);
+    assert(y == H-3 && fits(&piece, x, y));
+    x = 0;
+    game_key('z');
+    assert(x == 1 && fits(&piece, x, y));
+    assert(!memcmp(piece.cell, shapes[0].cell, sizeof(piece.cell)));
+    game_reset();
+    /* A full row should move a floating cell exactly one row. */
+    ice[5*W+6] = 3;
+    for (int i = 0; i < W; i++)
+        ice[CELLS-W+i] = i%3+1;
+    ice[CELLS-2*W] = 5;
+    assert(melt() == 1 && ice[CELLS-W] == 5 && ice[6*W+6] == 3);
+    for (int i = 0; i < 5; i++)
+        ice[CELLS-W+i] = 4;
+    assert(melt() == 0 && ice[CELLS-W] == 4);
+    game_reset();
+    while (fits(&piece, x, y+1))
+        y++;
+    for (int i = 0; i < LOCK_TICKS-1; i++)
+        game_step();
+    game_key(CIEL_KEY_LEFT);
+    assert(x == W/2-1 && !score);
+    for (int i = 0; i < LOCK_TICKS; i++)
+        game_step();
+    assert(!y && ice[CELLS-W+W/2-1]);
+    game_reset();
+    unsigned old = tint(0);
+    int delay = interval();
+    for (int n = 0; n < ROW_TARGET/2; n++) {
+        memset(ice+CELLS-2*W, 1, 2*W);
+        for (int j = H-2; j < H; j++)
+            ice[j*W+x] = ice[j*W+x+1] = 0;
+        piece = shapes[1];
+        y = H-2;
+        lock();
+        assert(lines == (n+1)*2 && combo == n+1 && last_bonus == 300u+60u*n);
+    }
+    assert(level == 2 && score && tint(0) != old && interval() < delay);
+    /* Rotate an upright fork into a pocket under an overhang. */
+    piece = shapes[2];
+    y = H-2;
+    game_key('z');
+    ice[(y-1)*W+x-1] = 1;
+    ice[y*W+x-2] = ice[y*W+x+2] = 2;
+    game_key(CIEL_KEY_UP);
+    game_key(' ');
+    assert(!strcmp(last_move, "Ice twist") && last_bonus == 300);
+    /* An ordinary spin with free space on either side earns no twist. */
+    game_reset();
+    piece = shapes[2];
+    y = H-2;
+    game_key(CIEL_KEY_UP);
+    game_key(' ');
+    assert(!last_bonus && !combo);
+    next = shapes[1];
+    ice[W/2] = 3;
+    spawn();
+    assert(state == LOST);
+}
 #endif
 
 int main(void)

@@ -295,7 +295,7 @@ read-only. Page Up/Down moves through 4 KiB sections.
 
 ### Games
 
-Start > Games lists offline games. **Enter** starts or pauses play,
+Start > Games lists three offline games. **Enter** starts or pauses play,
 **F2** restarts, **M** toggles sound and **Esc** pauses or exits. Switching
 windows pauses play. **Options > Volume** adjusts music and effects
 separately without changing the system volume. **F10** opens the menu.
@@ -315,6 +315,20 @@ If the audio device is busy, pause and resume to try again.
   The game saves on stage changes, lost balls and exit. A new game replaces
   the checkpoint. Live RAM-only profiles lose saves at shutdown. Music:
   Tchaikovsky's *Dance of the Sugar Plum Fairy*.
+- **Snowfall** (`snowfall`): move with left/right, rotate clockwise with
+  Up or X and counterclockwise with Z. Each new piece ignores directions
+  held over from the last one. You can move or rotate immediately before
+  gravity starts. Hold Down for one point per step and a quick lock on
+  landing; release it before landing for more time to adjust. Tap Down
+  on a grounded piece to lock it immediately, or press Space for an
+  instant drop worth two points per step. Only complete
+  rows disappear. Clearing one to four rows scores 100, 300, 600 or 1000
+  points. Each successive clearing piece adds another 60 to the streak
+  bonus. Rotate into a pocket blocked on both sides and above for an
+  **Ice twist** worth 150 plus 150 per row. These bonuses and row points
+  scale with level. Every six rows change the palette and raise the level;
+  gravity reaches one step every 50 ms at level 16. Music: *Night Train*,
+  an arrangement of the traditional Russian song *Korobeiniki*.
 
 ### Web Browser
 
