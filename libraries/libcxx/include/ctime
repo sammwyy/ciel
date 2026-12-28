@@ -1,0 +1,6 @@
+#pragma once
+#include <time.h>
+namespace std {
+using ::time_t; using ::clock_t; using ::tm; using ::time; using ::clock;
+using ::difftime; using ::gmtime; using ::localtime; using ::mktime; using ::strftime;
+}

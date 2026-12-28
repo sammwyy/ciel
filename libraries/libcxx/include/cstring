@@ -1,0 +1,8 @@
+#pragma once
+#include <string.h>
+namespace std {
+using ::size_t; using ::strlen; using ::strchr; using ::strrchr; using ::strstr;
+using ::strcpy; using ::strncpy; using ::strcat; using ::strncat; using ::strerror;
+using ::strcmp; using ::strncmp; using ::strspn; using ::strcspn; using ::strpbrk;
+using ::memchr; using ::memcmp; using ::memcpy; using ::memmove; using ::memset;
+}

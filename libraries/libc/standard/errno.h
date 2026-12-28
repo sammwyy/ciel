@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef __cplusplus
+extern "C"
+#endif
 int *__errno_location(void);
 #define errno (*__errno_location())
 

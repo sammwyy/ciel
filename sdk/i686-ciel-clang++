@@ -5,7 +5,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 sysroot=${CIEL_SYSROOT:-${CIEL_BUILD:-$root/build}/sysroot}
 lib=$sysroot/usr/lib
 flags=(-m32 -march=i586 -mno-sse -mno-sse2 -std=c++17 -fno-builtin
-       -nostdinc -isystem "$sysroot/usr/include" -isystem "$(clang++ -print-resource-dir)/include"
+       -nostdinc -isystem "$sysroot/usr/include/c++" -isystem "$sysroot/usr/include"
+       -isystem "$(clang++ -print-resource-dir)/include"
        -Ulinux -U__linux -U__linux__ -U__gnu_linux__ -D__ciel__=1
        -fno-stack-protector -fno-pic -fno-pie -fno-use-cxa-atexit -fsjlj-exceptions
        -ffunction-sections -fdata-sections)

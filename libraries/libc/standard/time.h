@@ -15,6 +15,9 @@ struct timespec {
     long tv_nsec;
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 time_t time(time_t *out);
 clock_t clock(void);
 double difftime(time_t end, time_t start);
@@ -26,3 +29,6 @@ time_t mktime(struct tm *date);
 size_t strftime(char *buf, size_t max, const char *format, const struct tm *date);
 int clock_gettime(clockid_t clock, struct timespec *out);
 int nanosleep(const struct timespec *duration, struct timespec *remaining);
+#ifdef __cplusplus
+}
+#endif

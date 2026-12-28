@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <new>
 #include <stdlib.h>
 #include <ciel/tls.h>
 
@@ -11,7 +12,6 @@ public:
 };
 type_info::~type_info() = default;
 [[noreturn]] void terminate() noexcept { abort(); }
-struct bad_alloc {};
 }
 
 namespace __cxxabiv1 {

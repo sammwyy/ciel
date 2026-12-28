@@ -120,7 +120,9 @@ programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk
 .PHONY: sdk
 .PHONY: cxx-sdk
 cxx-sdk: $(BUILD)/sysroot/usr/lib/libcielcxx.a
-$(BUILD)/sysroot/usr/lib/libcielcxx.a: libraries/libcxx/runtime.cpp sdk/i686-ciel-clang++ $(BUILD)/sysroot/.ready
+$(BUILD)/sysroot/usr/lib/libcielcxx.a: libraries/libcxx/runtime.cpp sdk/i686-ciel-clang++ $(BUILD)/sysroot/.ready $(wildcard libraries/libcxx/include/*)
+	@mkdir -p $(BUILD)/sysroot/usr/include/c++
+	@cp libraries/libcxx/include/* $(BUILD)/sysroot/usr/include/c++/
 	CIEL_BUILD=$(abspath $(BUILD)) bash sdk/i686-ciel-clang++ -Os -c $< -o $(BUILD)/cxx-runtime.o
 	ar rcs $@ $(BUILD)/cxx-runtime.o
 SDK_ROOT := $(BUILD)/sysroot
