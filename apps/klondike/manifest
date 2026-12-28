@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.klondike
+name=Klondike
+version=1.0.0
+summary=Draw one card and build four foundations
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+klondike=main.elf

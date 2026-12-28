@@ -22,11 +22,13 @@ static board_t fixture;
 #define board chessboard
 #include "../chess/main.c"
 #undef board
+#include "cards.c"
 
 static void setup(int kind, int variant)
 {
     mode = kind;
-    fixture.init = kind == MINES ? mines_init : kind == BOXES ? boxes_init : kind == TILES ? tiles_init : chess_init;
+    fixture.init = kind == MINES ? mines_init : kind == BOXES ? boxes_init :
+                   kind == TILES ? tiles_init : kind == CHESS ? chess_init : cards_init;
     start(variant);
 }
 
@@ -96,6 +98,26 @@ static void mahjong(void)
     assert(!pos.result && rack->remaining == 2 && hint(false));
 }
 
+static void cards(void)
+{
+    setup(KLONDIKE, 0);
+    assert(t->stock == 24 && !ordered(6, 5));
+    cards_t original = *t;
+    for (int i = 0; i < 24; i++)
+        draw_stock();
+    assert(t->discarded == 24);
+    draw_stock();
+    assert(t->stock == 24 && !memcmp(original.deck, t->deck, 24));
+    memset(t, 0, sizeof(*t));
+    push(0, 3);
+    push(0, 1);
+    t->hidden[0] = 1;
+    assert(!transfer(0, 1, 1));
+    assert(transfer(0, 1, HOME_PILE) && !t->hidden[0]);
+    push(1, 15);
+    assert(transfer(HOME_PILE, 0, 1) && !t->foundation[0]);
+}
+
 static unsigned perft(const chess_t *p, int levels)
 {
     if (!levels)
@@ -141,6 +163,7 @@ int main(void)
     mines();
     rooms_test();
     mahjong();
+    cards();
     chess();
     puts("Board game rules: OK");
 }

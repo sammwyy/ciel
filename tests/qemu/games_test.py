@@ -8,7 +8,7 @@ from qemu_test import Ciel
 from tray_test import TABLET, click
 
 
-GAMES = ("Boxshift", "Brickwave", "Chess", "Mahjong", "Minefield", "Snake", "Snowfall")
+GAMES = ("Boxshift", "Brickwave", "Chess", "Klondike", "Mahjong", "Minefield", "Snake", "Snowfall")
 
 
 def open_game(vm, name, shot=None):
@@ -54,7 +54,7 @@ def boards(iso, sound):
                        f"tcp:127.0.0.1:{vm.qmp_port},server,nowait", "-no-reboot"])
         assert vm.wait_for_serial("desktop starting")
         time.sleep(.45)
-        for name in ("Boxshift", "Chess", "Mahjong", "Minefield"):
+        for name in ("Boxshift", "Chess", "Klondike", "Mahjong", "Minefield"):
             start = open_game(vm, name)
             before = field()
             if name == "Boxshift":
@@ -67,6 +67,8 @@ def boards(iso, sound):
             elif name == "Minefield":
                 click(vm, 224, 167, "right")
                 click(vm, 350, 299)
+            else:
+                click(vm, 88, 128)  # Draw or deal.
             assert field(name) != before, f"{name}: board did not change"
             assert (opened in vm.serial()[start:]) == sound, f"{name}: unexpected PCM state"
             if name != "Minefield":
