@@ -16,6 +16,9 @@ struct sockaddr_storage { sa_family_t ss_family; uint32_t __data[31]; };
 #define SO_ERROR 1
 #define SO_TYPE 2
 #define SO_ACCEPTCONN 3
+#define SO_REUSEADDR 4
+#define SO_RCVTIMEO 5
+#define SO_SNDTIMEO 6
 #define SHUT_RD 0
 #define SHUT_WR 1
 #define SHUT_RDWR 2
@@ -33,6 +36,7 @@ int accept(int fd, struct sockaddr *address, socklen_t *length);
 int getsockname(int fd, struct sockaddr *address, socklen_t *length);
 int getpeername(int fd, struct sockaddr *address, socklen_t *length);
 int getsockopt(int fd, int level, int option, void *value, socklen_t *length);
+int setsockopt(int fd, int level, int option, const void *value, socklen_t length);
 ssize_t send(int fd, const void *data, size_t size, int flags);
 ssize_t recv(int fd, void *data, size_t size, int flags);
 ssize_t sendto(int fd, const void *data, size_t size, int flags,

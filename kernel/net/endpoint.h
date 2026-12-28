@@ -20,11 +20,12 @@ typedef struct endpoint {
     struct stream *stream;
     ciel_endpoint_t local, peer;
     packet_t *tx, *first, *last;
-    unsigned queued, backlog;
+    unsigned queued, backlog, rx_ms, tx_ms;
     int error;
     bool datagram, released, connecting, connected, eof;
     bool async_connect, error_read;
     bool stop_read, stop_write, fin_acked;
+    bool reuse, passive;
 } endpoint_t;
 
 void net_worker_wake(void);

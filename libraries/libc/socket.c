@@ -1,5 +1,6 @@
 #include <netinet/in.h>
 #include <string.h>
+#include <sys/time.h>
 #include <ciel/socket.h>
 #include "internal.h"
 
@@ -27,6 +28,33 @@ int socket(int family, int type, int protocol)
     return fail(EPROTONOSUPPORT);
 }
 
+int setsockopt(int fd, int level, int option, const void *value, socklen_t length)
+{
+    if (!value)
+        return fail(EFAULT);
+    if (level != SOL_SOCKET)
+        return fail(ENOPROTOOPT);
+    ciel_socket_io_t io = {0};
+    if (option == SO_REUSEADDR) {
+        int reuse;
+        if (length < sizeof(reuse))
+            return fail(EINVAL);
+        memcpy(&reuse, value, sizeof(reuse));
+        io.size = reuse != 0;
+        return request(CIEL_SOCKET_SET_REUSE, fd, &io);
+    }
+    if (option != SO_RCVTIMEO && option != SO_SNDTIMEO)
+        return fail(ENOPROTOOPT);
+    struct timeval tv;
+    if (length < sizeof(tv))
+        return fail(EINVAL);
+    memcpy(&tv, value, sizeof(tv));
+    if (tv.tv_usec < 0 || tv.tv_usec >= 1000000 || tv.tv_sec < 0 || tv.tv_sec > INT32_MAX / 1000)
+        return fail(EINVAL);
+    io.size = tv.tv_sec * 1000 + (tv.tv_usec + 999) / 1000;
+    return request(option == SO_RCVTIMEO ? CIEL_SOCKET_SET_RX_MS : CIEL_SOCKET_SET_TX_MS, fd, &io);
+}
+
 int getsockopt(int fd, int level, int option, void *value, socklen_t *length)
 {
     if (!value || !length)
@@ -38,11 +66,21 @@ int getsockopt(int fd, int level, int option, void *value, socklen_t *length)
     case SO_ERROR: op = CIEL_SOCKET_ERROR; break;
     case SO_TYPE: op = CIEL_SOCKET_TYPE; break;
     case SO_ACCEPTCONN: op = CIEL_SOCKET_ACCEPTING; break;
+    case SO_REUSEADDR: op = CIEL_SOCKET_GET_REUSE; break;
+    case SO_RCVTIMEO: op = CIEL_SOCKET_GET_RX_MS; break;
+    case SO_SNDTIMEO: op = CIEL_SOCKET_GET_TX_MS; break;
     default: return fail(ENOPROTOOPT);
     }
     int result = request(op, fd, &(ciel_socket_io_t){0});
     if (result < 0)
         return -1;
+    if (option == SO_RCVTIMEO || option == SO_SNDTIMEO) {
+        struct timeval tv = {result / 1000, (result % 1000) * 1000};
+        if (*length > sizeof(tv))
+            *length = sizeof(tv);
+        memcpy(value, &tv, *length);
+        return 0;
+    }
     if (option == SO_ERROR && result) {
         int saved = errno;
         __result(-result);

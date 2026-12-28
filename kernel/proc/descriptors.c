@@ -185,8 +185,25 @@ NORETURN void proc_retry_io(regs_t *frame, void *key)
     arch_leave_user(0);
 }
 
+static int wait_socket(regs_t *frame, file_t *file, unsigned op, uint64_t deadline)
+{
+    if (file->flags & CIEL_O_NONBLOCK)
+        return CIEL_AGAIN;
+    unsigned ms = net_socket_timeout(file, op);
+    if (ms) {
+        uint64_t now = timer_ticks();
+        if (deadline && now >= deadline)
+            return op == CIEL_SOCKET_CONNECT ? CIEL_ERR_IN_PROGRESS : CIEL_AGAIN;
+        proc_read_timer(proc_current)->deadline = deadline ? deadline : now + ms;
+    }
+    proc_retry_io(frame, file);
+}
+
 int process_socket(regs_t *frame)
 {
+    channel_timer_t *timer = proc_read_timer(proc_current);
+    uint64_t deadline = timer->deadline;
+    timer->deadline = 0;
     unsigned op = frame->ebx;
     if (op == CIEL_SOCKET_STREAM || op == CIEL_SOCKET_DATAGRAM) {
         int fd = proc_free_fd();
@@ -215,8 +232,8 @@ int process_socket(regs_t *frame)
     if (fd < 0)
         return fd;
     int rc = net_socket_request(file, op, &io, fd ? &proc_current->files[fd] : NULL);
-    if (rc == CIEL_AGAIN && !(io.flags & CIEL_SOCKET_NOWAIT) && !(file->flags & CIEL_O_NONBLOCK))
-        proc_retry_io(frame, file);
+    if (rc == CIEL_AGAIN && !(io.flags & CIEL_SOCKET_NOWAIT))
+        return wait_socket(frame, file, op, deadline);
     if (!rc && fd)
         proc_current->files[fd]->flags = CIEL_O_RDWR;
     if (rc >= 0 && (op == CIEL_SOCKET_ACCEPT || op == CIEL_SOCKET_LOCAL ||
@@ -243,8 +260,8 @@ int process_transfer(regs_t *frame)
             return CIEL_ERR_INVALID;
         ciel_socket_io_t io = {.size = frame->edx, .buffer = (void *)frame->ecx};
         int rc = net_socket_request(f, op, &io, NULL);
-        if (rc == CIEL_AGAIN && !(f->flags & CIEL_O_NONBLOCK))
-            proc_retry_io(frame, f);
+        if (rc == CIEL_AGAIN)
+            return wait_socket(frame, f, op, saved.deadline);
         return rc;
     }
     if (!process_user_buffer(frame->ecx, n, !write))

@@ -84,13 +84,18 @@ static bool matches(ciel_endpoint_t local, ciel_endpoint_t dst)
     return local.port && local.port == dst.port && (!local.address || local.address == dst.address);
 }
 
-static bool busy(bool datagram, ciel_endpoint_t local)
+static bool busy(endpoint_t *binding, ciel_endpoint_t local, bool explicit_port)
 {
     for (unsigned i = 0; i < ARRAY_SIZE(sockets); i++) {
         endpoint_t *ep = sockets[i];
-        if (ep && ep->datagram == datagram && (!ep->released || ep->tx) &&
-            (matches(ep->local, local) || matches(local, ep->local)))
-            return true;
+        if (!ep || ep->datagram != binding->datagram || (ep->released && !ep->tx) ||
+            (!matches(ep->local, local) && !matches(local, ep->local)))
+            continue;
+        /* Allow a restarted listener beside surviving accepted streams,
+         * never a second listener or ambiguous datagram recipient. */
+        if (explicit_port && binding->reuse && ep->passive && ep->reuse && ep->connected)
+            continue;
+        return true;
     }
     return false;
 }
@@ -110,8 +115,8 @@ static int bind_endpoint(endpoint_t *ep, ciel_endpoint_t local)
             local.port = next++;
             if (next == 49152)
                 next = 32768;
-        } while (busy(ep->datagram, local));
-    } else if (busy(ep->datagram, local))
+        } while (busy(ep, local, false));
+    } else if (busy(ep, local, true))
         return CIEL_ERR_ADDRESS_BUSY;
     ep->local = local;
     net_worker_wake();
@@ -191,6 +196,10 @@ endpoint_t *net_socket_incoming(ciel_endpoint_t src, ciel_endpoint_t dst)
             ep->local = dst;
             ep->peer = src;
             ep->listener = listener;
+            ep->passive = true;
+            ep->reuse = listener->reuse;
+            ep->rx_ms = listener->rx_ms;
+            ep->tx_ms = listener->tx_ms;
         }
         return ep;
     }
@@ -283,6 +292,12 @@ static int receive(endpoint_t *ep, ciel_socket_io_t *io)
     return n;
 }
 
+unsigned net_socket_timeout(file_t *file, unsigned op)
+{
+    endpoint_t *ep = ((socket_file_t *)file)->endpoint;
+    return op == CIEL_SOCKET_SEND || op == CIEL_SOCKET_CONNECT ? ep->tx_ms : ep->rx_ms;
+}
+
 int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t **accepted)
 {
     endpoint_t *ep = ((socket_file_t *)file)->endpoint;
@@ -296,6 +311,21 @@ int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t *
         return ep->datagram ? CIEL_SOCKET_DATAGRAM : CIEL_SOCKET_STREAM;
     if (op == CIEL_SOCKET_ACCEPTING)
         return ep->backlog != 0;
+    switch (op) {
+    case CIEL_SOCKET_GET_REUSE: return ep->reuse;
+    case CIEL_SOCKET_SET_REUSE: ep->reuse = io->size != 0; return 0;
+    case CIEL_SOCKET_GET_RX_MS: return ep->rx_ms;
+    case CIEL_SOCKET_GET_TX_MS: return ep->tx_ms;
+    case CIEL_SOCKET_SET_RX_MS:
+    case CIEL_SOCKET_SET_TX_MS:
+        if (io->size > INT32_MAX)
+            return CIEL_ERR_INVALID;
+        if (op == CIEL_SOCKET_SET_RX_MS)
+            ep->rx_ms = io->size;
+        else
+            ep->tx_ms = io->size;
+        return 0;
+    }
     if (ep->error)
         return ep->error;
     switch (op) {
@@ -319,6 +349,13 @@ int net_socket_request(file_t *file, unsigned op, ciel_socket_io_t *io, file_t *
         }
         if (ep->connected && !ep->datagram)
             return CIEL_ERR_CONNECTED;
+        if (!ep->datagram && ep->local.port)
+            for (unsigned i = 0; i < ARRAY_SIZE(sockets); i++) {
+                endpoint_t *other = sockets[i];
+                if (other && other != ep && !other->datagram && other->local.port == ep->local.port &&
+                    matches(other->peer, io->peer) && (!other->released || other->tx))
+                    return CIEL_ERR_ADDRESS_BUSY;
+            }
         int rc = route(ep, io->peer, true);
         if (rc)
             return rc;
