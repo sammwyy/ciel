@@ -142,8 +142,8 @@ int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)
     return -1;
 }
 
-/* The caller has restored this task's address space before completing
- * the suspended syscall. */
+/* The caller has restored this task's address space. A buffer validated
+ * at syscall entry may have been evicted during the wait. */
 void proc_finish_wait(process_t *p)
 {
     if (p->wait_set) {
@@ -160,34 +160,52 @@ void proc_finish_wait(process_t *p)
     if (p->reply && !p->network_async) {
         net_job_result_t *reply = p->reply;
         if (p->frame.eax == CIEL_SYS_IOCTL) {
-            if (p->frame.ecx == CIEL_IOCTL_NET_DNS)
-                ((ciel_dns_probe_t *)p->frame.edx)->address = reply->value;
-            if (p->frame.ecx == CIEL_IOCTL_NET_DNS6 && reply->success)
-                memcpy(((ciel_dns6_probe_t *)p->frame.edx)->address, reply->text, 16);
+            if (p->frame.ecx == CIEL_IOCTL_NET_DNS || p->frame.ecx == CIEL_IOCTL_NET_DNS6) {
+                bool wide = p->frame.ecx == CIEL_IOCTL_NET_DNS6;
+                unsigned bytes = wide ? sizeof(ciel_dns6_probe_t) : sizeof(ciel_dns_probe_t);
+                if (!process_user_buffer(p->frame.edx, bytes, true))
+                    reply->success = false;
+                else if (!wide)
+                    ((ciel_dns_probe_t *)p->frame.edx)->address = reply->value;
+                else if (reply->success)
+                    memcpy(((ciel_dns6_probe_t *)p->frame.edx)->address, reply->text, 16);
+            }
             p->frame.eax = !reply->success ? -1 :
                            p->frame.ecx == CIEL_IOCTL_NET_PING ? reply->value : 0;
         } else if (p->frame.ebx >= CIEL_NET_GET) {
-            if (reply->value > 0 && (p->frame.ebx & 255) != CIEL_NET_SEND)
-                memcpy((void *)p->frame.esi, reply->text, reply->value);
+            if (reply->value > 0 && (p->frame.ebx & 255) != CIEL_NET_SEND) {
+                if (process_user_buffer(p->frame.esi, reply->value, true))
+                    memcpy((void *)p->frame.esi, reply->text, reply->value);
+                else
+                    reply->value = CIEL_ERR_INVALID;
+            }
             p->frame.eax = reply->value;
-        } else {
+        } else if (process_user_buffer(p->frame.esi, CIEL_NET_BLOCK, true)) {
             strcpy((char *)p->frame.esi, reply->text);
             p->frame.eax = reply->success ? 0 : 1;
-        }
+        } else
+            p->frame.eax = CIEL_ERR_INVALID;
         kfree(p->reply);
         p->reply = NULL;
     }
     if (p->blocked_gui_address) {
         ciel_gui_event_t event;
-        KASSERT(desktop_user_window_next(p->pid, p->frame.ebx, &event) == 1);
-        memcpy((void *)p->blocked_gui_address, &event, sizeof(event));
-        p->frame.eax = 1;
+        if (process_user_buffer(p->blocked_gui_address, sizeof(event), true)) {
+            KASSERT(desktop_user_window_next(p->pid, p->frame.ebx, &event) == 1);
+            memcpy((void *)p->blocked_gui_address, &event, sizeof(event));
+            p->frame.eax = 1;
+        } else
+            p->frame.eax = CIEL_ERR_INVALID;
         p->blocked_gui_address = 0;
     }
     if (p->wait_ready) {
-        if (p->waiting_status_address)
-            *(int *)p->waiting_status_address = p->waited_status;
         p->frame.eax = p->waited_pid;
+        if (p->waiting_status_address) {
+            if (process_user_buffer(p->waiting_status_address, sizeof(int), true))
+                *(int *)p->waiting_status_address = p->waited_status;
+            else
+                p->frame.eax = CIEL_ERR_INVALID;
+        }
         p->waiting_status_address = 0;
         p->wait_ready = false;
     }

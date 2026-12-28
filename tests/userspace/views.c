@@ -92,6 +92,16 @@ static int pressure(void)
 int main(int argc, char **argv)
 {
     const char *name = "/channel";
+    if (argc > 1 && !strcmp(argv[1], "invalidate")) {
+        int fd = open("/tmp/status", O_RDWR);
+        int *status = mmap(NULL, PAGE, RW, MAP_SHARED, fd, 0);
+        if (status == MAP_FAILED || *status != 7)
+            return 51;
+        usleep(20000);
+        if (msync(status, PAGE, MS_SYNC | MS_INVALIDATE))
+            return 52;
+        return 23;
+    }
     if (argc > 1) {
         int fd = shm_open(name, O_RDWR, 0);
         char *data = mmap(NULL, PAGE, RW, MAP_SHARED, fd, SIZE - PAGE);
@@ -144,5 +154,19 @@ int main(int argc, char **argv)
         munmap(v, SIZE) || munmap(alias, PAGE))
         return 6;
     int result = mapped_file();
-    return result ? result : pressure();
+    if (result)
+        return result;
+    fd = open("/tmp/status", O_CREAT | O_RDWR | O_EXCL, 0600);
+    if (fd < 0 || ftruncate(fd, PAGE))
+        return 53;
+    int *out = mmap(NULL, PAGE, RW, MAP_SHARED, fd, 0);
+    if (out == MAP_FAILED)
+        return 54;
+    *out = 7;
+    args[1] = "invalidate";
+    if (posix_spawn(&pid, "/tests/views.elf", NULL, NULL, args, NULL) ||
+        ciel_wait(pid, out) != pid || *out != 23 || munmap(out, PAGE) ||
+        close(fd) || unlink("/tmp/status"))
+        return 55;
+    return pressure();
 }
