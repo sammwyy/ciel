@@ -28,6 +28,20 @@ def compile_sqlite(root, tests, cc):
 #include "sqlite3.h"
 
 static sqlite3 *db;
+static const sqlite3_io_methods *original;
+
+/* Stop inside checkpoint, after the first main-file write but before
+ * SQLite can finish copying the committed frames or reset the WAL. */
+static int first_write(sqlite3_file *file, const void *data, int n, sqlite3_int64 at)
+{
+    int rc = original->xWrite(file, data, n, at);
+    if (rc || original->xSync(file, SQLITE_SYNC_FULL))
+        return SQLITE_IOERR;
+    puts("checkpoint partially copied");
+    for (;;)
+        sleep(1);
+}
+
 static int scalar(const char *sql, const char *expected)
 {
     sqlite3_stmt *stmt;
@@ -80,6 +94,44 @@ int main(int argc, char **argv)
     if (sqlite3_open(path, &db))
         return 1;
     if (wal) {
+        if (!strcmp(argv[1], "wal-recover")) {
+            if (access("/data/shared.db-wal", F_OK) ||
+                scalar("SELECT group_concat(n) FROM t", "11,22") ||
+                scalar("SELECT sum(length(b)) FROM t", "18000") ||
+                scalar("PRAGMA integrity_check", "ok") ||
+                sqlite3_wal_checkpoint_v2(db, NULL, SQLITE_CHECKPOINT_TRUNCATE, NULL, NULL) ||
+                sqlite3_close(db) || sqlite3_open(path, &db) ||
+                scalar("SELECT sum(n) FROM t", "33") || sqlite3_close(db) || unlink(path))
+                return 20;
+            return 0;
+        }
+        if (!strcmp(argv[1], "wal-cut") || !strcmp(argv[1], "wal-checkpoint")) {
+            if (scalar("PRAGMA journal_mode=WAL", "wal") ||
+                sqlite3_wal_autocheckpoint(db, 0) ||
+                run("PRAGMA synchronous=FULL; CREATE TABLE t(n,b);"
+                    "INSERT INTO t VALUES(11,zeroblob(9000));"
+                    "INSERT INTO t VALUES(22,zeroblob(9000))", SQLITE_OK))
+                return 17;
+            sqlite3_file *file;
+            if (!strcmp(argv[1], "wal-cut")) {
+                if (run("BEGIN; DELETE FROM t; INSERT INTO t VALUES(99,zeroblob(9000))", SQLITE_OK) ||
+                    sqlite3_db_cacheflush(db) ||
+                    sqlite3_file_control(db, "main", SQLITE_FCNTL_JOURNAL_POINTER, &file) ||
+                    !file || file->pMethods->xSync(file, SQLITE_SYNC_FULL))
+                    return 18;
+                puts("uncommitted WAL flushed");
+                for (;;)
+                    sleep(1);
+            }
+            if (sqlite3_file_control(db, "main", SQLITE_FCNTL_FILE_POINTER, &file) || !file)
+                return 19;
+            original = file->pMethods;
+            sqlite3_io_methods hooked = *original;
+            hooked.xWrite = first_write;
+            file->pMethods = &hooked;
+            sqlite3_wal_checkpoint_v2(db, NULL, SQLITE_CHECKPOINT_TRUNCATE, NULL, NULL);
+            return 21;
+        }
         if (!strcmp(argv[1], "wal-write"))
             return run("BEGIN IMMEDIATE; INSERT INTO t VALUES(22); COMMIT", SQLITE_OK) ||
                    sqlite3_close(db) ? 12 : 27;
@@ -185,6 +237,19 @@ if __name__ == "__main__":
                 reboot.select_boot_mode("text")
                 assert reboot.wait_for_serial("text console ready"), reboot.serial()
                 reboot.run_program("sqlite", args="recover")
+                for mode, marker in (("wal-cut", "uncommitted WAL flushed"),
+                                     ("wal-checkpoint", "checkpoint partially copied")):
+                    start = len(reboot.serial())
+                    reboot.line(f"run /tests/sqlite.elf {mode}")
+                    assert reboot.wait_for_serial(marker, 35, start), reboot.serial()[start:]
+                    reboot.stop()
+                    reboot.cleanup()
+                    reboot = Ciel(vm.iso, mem=8, verbose=False)
+                    reboot.start([disk], extra=("-cpu", "pentium,-apic"))
+                    reboot.select_boot_mode("text")
+                    assert reboot.wait_for_serial("text console ready"), reboot.serial()
+                    reboot.run_program("sqlite", args="wal-recover")
+                    print(f"SQLite {filesystem}: recovery after {marker}: OK")
                 reboot.line("shutdown")
                 assert reboot.proc.wait(timeout=15) == 0
             finally:
