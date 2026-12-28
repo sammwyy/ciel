@@ -37,6 +37,7 @@ int *__errno_location(void);
 #define ENOTEMPTY 39
 #define ELOOP 40
 #define EOVERFLOW 75
+#define EILSEQ 84
 #define ENOTSUP 95
 #define ENOTSOCK 88
 #define EDESTADDRREQ 89

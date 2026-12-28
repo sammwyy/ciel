@@ -1,5 +1,6 @@
 #pragma once
 #define CHAR_BIT __CHAR_BIT__
+#define MB_LEN_MAX 4
 #define SCHAR_MAX __SCHAR_MAX__
 #define SCHAR_MIN (-SCHAR_MAX - 1)
 #define UCHAR_MAX (SCHAR_MAX * 2 + 1)

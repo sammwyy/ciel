@@ -15,6 +15,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <wchar.h>
 
 #ifdef __linux__
 #error The target cannot advertise the host ABI
@@ -259,5 +260,17 @@ int main(int argc, char **argv)
     if (fd < 0 || read(fd, buf, 4) != 4 || memcmp(buf, "exit", 4) ||
         close(fd) || unlink("/tmp/exit-buffer"))
         return 59;
+    mbstate_t state = {0};
+    wchar_t wc, wide[6];
+    const char utf8[] = "A\xc3\xb1\xe7\x95\x8c\xf0\x9f\x8c\x8d";
+    const wchar_t *p = wide;
+    char encoded[sizeof(utf8)];
+    if (mbrtowc(&wc, utf8 + 6, 2, &state) != (size_t)-2 || mbsinit(&state) ||
+        mbrtowc(&wc, utf8 + 8, 2, &state) != 2 || wc != 0x1f30d || !mbsinit(&state) ||
+        mbrtowc(&wc, "\xed\xa0", 2, NULL) != (size_t)-1 || errno != EILSEQ ||
+        mbstowcs(wide, utf8, 6) != 4 || wcswidth(wide, 5) != 6 ||
+        wcsrtombs(encoded, &p, 8, NULL) != 6 || p != wide + 3 ||
+        wcsrtombs(encoded + 6, &p, 5, NULL) != 4 || p || strcmp(encoded, utf8))
+        return 62;
     return puts("standard runtime OK") == EOF;
 }

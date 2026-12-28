@@ -6,6 +6,12 @@ extern "C" {
 
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
+#define MB_CUR_MAX 4
+size_t mbstowcs(wchar_t *dst, const char *src, size_t n);
+size_t wcstombs(char *dst, const wchar_t *src, size_t n);
+int mbtowc(wchar_t *dst, const char *src, size_t n);
+int mblen(const char *src, size_t n);
+int wctomb(char *dst, wchar_t wc);
 
 void *malloc(size_t size);
 void *calloc(size_t count, size_t size);
