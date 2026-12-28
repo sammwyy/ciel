@@ -622,6 +622,28 @@ def browse_image(vm):
     assert vm.wait_for_serial("closed window", start=start), vm.serial()[start:]
     print("Files preview and viewer picker, failed BMP switch and JPEG reload: OK")
 
+    # With the terminal open, the full 1024x512 buffer would leave too
+    # little room for a second frame on the compact desktop.
+    vm.start_jobs("view /tests/rows.png", "'Image Viewer'")
+    vm.key("1")
+    time.sleep(.35)
+    vm.key("equal")
+    time.sleep(.35)
+    start = len(vm.serial())
+    vm.key("f10")
+    vm.key("left")  # Go > Previous image: dot.webp
+    vm.key("ret")
+    assert vm.wait_for_serial("libwebp.so.1 read-only pages", 5, start), vm.serial()[start:]
+    start = len(vm.serial())
+    vm.key("ctrl", "e")
+    assert vm.wait_for_serial("'Brush'", 5, start), vm.serial()[start:]
+    assert "libwebp.so.1 read-only pages" in vm.serial()[start:]
+    for key in [("alt", "f4"), ("esc",)]:
+        start = len(vm.serial())
+        vm.key(*key)
+        assert vm.wait_for_serial("exit main.elf:", 5, start), vm.serial()[start:]
+    print("Viewer zoom, Go menu and opening the selected WebP in Brush: OK")
+
 
 if __name__ == "__main__":
     main()

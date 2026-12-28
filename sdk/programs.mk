@@ -129,7 +129,8 @@ RAW_ELFS := $(TEST_STAGE)/hello.elf \
             $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(RAW_PROBES)))
 $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS) $(LIBGCC)
 
-$(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libimage.so.1
+$(USER_OBJ)/apps/image_viewer/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(STAGE)/apps/image_viewer.app/main.elf: $(USER_OBJ)/apps/image_viewer/picture.o $(SHARED)/libimage.so.1
 $(USER_OBJ)/apps/brush/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
 $(STAGE)/apps/brush.app/main.elf: $(addprefix $(USER_OBJ)/apps/brush/,paint.o export.o files.o view.o colors.o) \
     $(SHARED)/libimage.so.1 $(SHARED)/libdeflate.so.1

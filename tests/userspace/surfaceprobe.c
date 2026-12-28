@@ -452,6 +452,8 @@ int main(int argc, char **argv)
              ciel_task_info(ciel_getpid(), &task) == 0 &&
              task.memory.graphics_kib == after.graphics_kib && task.threads == 1 &&
              !strcmp(task.username, ciel_get_user()) &&
+             ciel_gui_blit(handle, (const uint32_t *)0x00100000u, 2, 2) == -1 &&
+             ciel_gui_blit(handle, &pixel, CIEL_GUI_IMAGE_WIDTH + 1, 1) == -1 &&
              ciel_gui_surface_update(handle + 1, 0) == -1 &&
              ciel_gui_surface_update(handle, 3) == -1 &&
              ciel_gui_surface_update(handle, CIEL_FRAME_CANCEL) == -1 &&

@@ -461,11 +461,24 @@ Use **0** to fit, **1** for actual size and **G** for a pixel grid at 4x or high
   BMP exports use a white background;
   JPEG is import-only. Save defaults to PNG for new pictures and JPEG imports.
 
-### Images and audio
+### Image Viewer
 
-Run `view` to open the bundled picture. In Image Viewer, **Ctrl+O** picks
-a BMP, PNG, JPEG or WebP and **F5** reloads it. A failed switch keeps the
-current picture. **Music Player** plays PCM16 WAV, Ogg Vorbis, MP3 and
+Run `view` for the bundled lighthouse or `view picture.png` for a file.
+Open a BMP, PNG, JPEG or WebP with **Ctrl+O** or drop it from Files.
+**Left** and **Right** browse pictures in the same folder by name, wrapping
+at either end. **F5** reloads the file. A failed switch keeps the current picture.
+
+- Use the wheel to zoom around the pointer, or **+** and **-** around the
+  center. Drag to pan. **0** fits the window and **1** shows one decoded
+  pixel per screen pixel. When memory is tight, the status bar labels a
+  reduced **Preview** and shows its dimensions instead of the original's.
+- **View > Transparency grid** switches between a checkerboard and white.
+- **Ctrl+C** copies the original file for pasting in Files or Brush.
+  **Ctrl+E** opens that file in Brush, even when viewing a reduced preview.
+
+### Audio
+
+**Music Player** plays PCM16 WAV, Ogg Vorbis, MP3 and
 native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
 
 - `play` resumes the last track on normal exit, including its paused state
