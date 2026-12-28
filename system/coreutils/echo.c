@@ -6,7 +6,7 @@ int cmd_echo(int argc, char **argv)
     if (argc == 1 && eq(argv[0], "/system/bin/echo.elf")) {
         char line[64];
         out("ring3: type a line> ");
-        int n = ciel_read(0, line, sizeof(line));
+        int n = read(STDIN_FILENO, line, sizeof(line));
         return n < 0 || !out("ring3 echo: ") || !write_all(1, line, n);
     }
     bool newline = argc < 2 || !eq(argv[1], "-n");

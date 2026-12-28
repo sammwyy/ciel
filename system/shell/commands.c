@@ -1,3 +1,4 @@
+#include <fcntl.h>
 #include "session.h"
 
 static char env[CIEL_ENV_MAX], aliases[512], previous[CIEL_PATH_MAX];
@@ -168,14 +169,14 @@ static int source(const char *path)
 {
     if (sourcing)
         return error("source", "nested source is not supported");
-    int fd = ciel_open(path);
+    int fd = open(path, O_RDONLY);
     if (fd < 0)
         return error("source", path);
     sourcing = true;
     int result = 0, r = 0;
     unsigned n = 0;
     char line[LINE], c;
-    while (!leaving && (r = ciel_read(fd, &c, 1)) >= 0) {
+    while (!leaving && (r = read(fd, &c, 1)) >= 0) {
         if (!r || c == '\n') {
             line[n] = 0;
             if (n && *line != '#')
@@ -190,7 +191,7 @@ static int source(const char *path)
             line[n++] = c;
     }
     sourcing = false;
-    ciel_close(fd);
+    close(fd);
     return !leaving && r < 0 ? error("source", "read failed") : result;
 }
 
@@ -316,10 +317,9 @@ int builtin(int argc, char **argv)
     if (eq(name, "cd")) {
         char here[CIEL_PATH_MAX];
         const char *to = !a ? home : eq(a, "-") ? previous : a;
-        if (argc > 2 || !*to || ciel_path(CIEL_PATH_CWD, NULL, here, sizeof(here)) ||
-            ciel_chdir(to))
+        if (argc > 2 || !*to || !getcwd(here, sizeof(here)) || chdir(to))
             return error("cd", "directory unavailable");
-        ciel_strlcpy(previous, here, sizeof(previous));
+        strlcpy(previous, here, sizeof(previous));
         return 0;
     }
     if (eq(name, "alias") || eq(name, "unset") || eq(name, "export"))

@@ -1,4 +1,5 @@
 #include <ciel/regex.h>
+#include <fcntl.h>
 #include "box.h"
 
 typedef struct {
@@ -16,20 +17,20 @@ static int next(input_t *in)
                 return -1;
             const char *path = *in->paths++;
             in->left--;
-            in->fd = eq(path, "-") ? 0 : ciel_open(path);
+            in->fd = eq(path, "-") ? STDIN_FILENO : open(path, O_RDONLY);
             if (in->fd < 0) {
                 error("cannot open", path);
                 return -2;
             }
         }
-        int n = ciel_read(in->fd, in->buf, sizeof(in->buf));
+        int n = read(in->fd, in->buf, sizeof(in->buf));
         if (n < 0) {
             error("input", "read failed");
             return -2;
         }
         if (!n) {
             if (in->fd)
-                ciel_close(in->fd);
+                close(in->fd);
             in->fd = -1;
         }
         in->pos = 0;

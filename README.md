@@ -105,6 +105,16 @@ in separate address spaces. The compositor and window manager run in the
 kernel. See the [source map](ARCHITECTURE.md#3-repository-layout) and
 [application guide](docs/programs.md) for the code layout and build rules.
 
+To port C source, build the [SDK sysroot](docs/programs.md#sdk-wrapper)
+and recompile against Ciel's `libc` and `libm`. This is a subset of C and
+POSIX interfaces, not a Linux binary runtime. The optional
+[zlib test](tests/qemu/zlib_port_test.py) runs upstream's unmodified example.
+
+```sh
+make sdk
+sdk/i686-ciel-gcc main.c -o main.elf -pthread -lm
+```
+
 ```sh
 make test          # Host tests
 make check         # Host tests and QEMU integration tests

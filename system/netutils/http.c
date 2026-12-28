@@ -1,5 +1,7 @@
-#include "../cli.h"
 #include <ciel/http.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include "../cli.h"
 
 /* One invocation owns one connection. Only headers and a single read block
  * are buffered; the body goes directly to a file, pipe or terminal. */
@@ -60,7 +62,7 @@ static bool options(int argc, char **argv)
         if (argc == 3) {
             if (*argv[2] != '/' || strlen(argv[2]) >= sizeof(path))
                 return false;
-            ciel_strlcpy(path, argv[2], sizeof(path));
+            strlcpy(path, argv[2], sizeof(path));
         }
         return true;
     }
@@ -172,11 +174,11 @@ static int receive(void *ctx, const void *data, unsigned n)
     int fd = *(int *)ctx;
     const char *p = data;
     while (n) {
-        int sent = ciel_write(fd, p, n);
+        int sent = write(fd, p, n);
         if (sent <= 0) {
-            write_error = sent == CIEL_ERR_NO_MEMORY ?
+            write_error = sent < 0 && errno == ENOMEM ?
                 "Out of memory. For large files use a disk-backed home, not Live RAM or /tmp." :
-                sent ? ciel_strerror(sent) : "write failed";
+                sent ? strerror(errno) : "write failed";
             return -1;
         }
         p += sent;
@@ -230,13 +232,13 @@ int http(int argc, char **argv)
     if (strlen(opt.url) + prefix_size + strlen(path) >= sizeof(url))
         return problem("URL too long");
     memcpy(url, "http://", prefix_size);
-    ciel_strlcpy(url + prefix_size, opt.url, sizeof(url) - prefix_size);
+    strlcpy(url + prefix_size, opt.url, sizeof(url) - prefix_size);
     const char *authority = strstr(url, "://") + 3;
     const char *target = authority;
     while (*target && *target != '/' && *target != '?' && *target != '#')
         target++;
     if (!*target && *path)
-        ciel_strlcpy(url + strlen(url), path, sizeof(url) - strlen(url));
+        strlcpy(url + strlen(url), path, sizeof(url) - strlen(url));
     char filename[CIEL_NAME_MAX], stage[CIEL_PATH_MAX];
     if (opt.remote && !opt.output && !(opt.wget && opt.head)) {
         const char *base = target, *p = target;
@@ -252,15 +254,15 @@ int http(int argc, char **argv)
     bool file = opt.output && !eq(opt.output, "-") && !(opt.wget && opt.head);
     int fd = 1;
     if (file) {
-        ciel_dirent_t e;
-        if (ciel_stat(opt.output, &e) == 1)
+        struct stat e;
+        if (!stat(opt.output, &e))
             return problem("output already exists");
         unsigned prefix = leaf(opt.output) - opt.output;
         if (prefix + 21 >= sizeof(stage))
             return problem("output path too long");
         memcpy(stage, opt.output, prefix);
         memcpy(stage + prefix, ".download-", 10);
-        ciel_u32(stage + prefix + 10, ciel_getpid());
+        ciel_u32(stage + prefix + 10, getpid());
         fd = ciel_open_flags(stage, CIEL_O_WRONLY | CIEL_O_STAGED);
         if (fd < 0)
             return problem(ciel_strerror(fd));
@@ -276,7 +278,7 @@ int http(int argc, char **argv)
             else if (ciel_ioctl(fd, CIEL_IOCTL_FILE_SYNC, 0))
                 status = problem("File published but final disk flush failed");
         }
-        if (ciel_close(fd) && !status)
+        if (close(fd) && !status)
             status = problem("close failed");
         if (!status && opt.wget && !opt.silent) {
             if (progress_shown)

@@ -69,10 +69,11 @@ $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display
                                          $(USER_OBJ)/apps/control_panel/background.o $(SHARED)/libimage.so.1
 FAT_FORMAT := $(USER_OBJ)/apps/diskman/exfat.o $(USER_OBJ)/third_party/fatfs/ff.o $(USER_OBJ)/third_party/fatfs/ffunicode.o
 $(FAT_FORMAT): private USER_CFLAGS += -DCIEL_FORMATTER -Ithird_party/fatfs -Os -ffunction-sections -fdata-sections
-$(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o ext2.o ntfs.o cli.o view.o) $(FAT_FORMAT) $(LIBGCC)
+$(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o ext2.o ntfs.o cli.o view.o) $(FAT_FORMAT)
 $(STAGE)/apps/taskmgr.app/main.elf: $(USER_OBJ)/apps/taskmgr/stats.o $(USER_OBJ)/apps/taskmgr/view.o
 $(STAGE)/apps/explorer.app/main.elf: $(USER_OBJ)/apps/explorer/view.o $(USER_OBJ)/apps/explorer/details.o
-$(USER_OBJ)/system/%.o: USER_CFLAGS += -Os -Isystem/shell/include -ffunction-sections -fdata-sections
+$(USER_OBJ)/system/%.o: USER_CFLAGS += -Os -Isystem/shell/include -Ilibraries/libc/standard \
+    -nostdinc -isystem $(CC_HEADERS) -ffunction-sections -fdata-sections
 $(UTIL_ELFS) $(APP_ELFS): private USER_LDFLAGS += --gc-sections
 $(STAGE)/system/bin/corebox.elf: $(patsubst %.c,$(USER_OBJ)/%.o,$(wildcard system/coreutils/*.c)) \
                                   $(USER_OBJ)/system/shell/regex.o
@@ -86,7 +87,7 @@ $(TEST_STAGE)/surfaceprobe.elf: $(UI_LIBS)
 
 RAW_ELFS := $(TEST_STAGE)/hello.elf \
             $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(RAW_PROBES)))
-$(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS)
+$(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS) $(LIBGCC)
 
 $(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libimage.so.1
 $(STAGE)/apps/editor.app/main.elf: $(USER_OBJ)/apps/editor/draft.o $(USER_LIB)/libtext.a

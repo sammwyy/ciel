@@ -1,3 +1,4 @@
+#include <fcntl.h>
 #include "session.h"
 
 char home[CIEL_PATH_MAX];
@@ -46,7 +47,7 @@ void collect(void)
     ciel_process_info_t p;
     for (int i = 0; ciel_proclist(i, &p) == 1;) {
         bool tracked = false;
-        if (p.state == CIEL_PROC_EXITED && p.parent_pid == (unsigned)ciel_getpid()) {
+        if (p.state == CIEL_PROC_EXITED && p.parent_pid == (unsigned)getpid()) {
             for (int j = 0; j < JOBS; j++)
                 for (int k = 0; jobs[j].group && k < jobs[j].count; k++)
                     tracked |= jobs[j].pid[k] == (int)p.pid;
@@ -171,8 +172,8 @@ static int redirect(sh_command_t *cmd, int fd[3], int opened[3])
         if (!paths[i])
             continue;
         bool append = i == 1 ? cmd->redirect == SH_REDIR_APPEND : cmd->append_error;
-        int flags = i ? CIEL_O_WRONLY | CIEL_O_CREAT | (append ? CIEL_O_APPEND : CIEL_O_TRUNC) : 0;
-        opened[i] = ciel_open_flags(paths[i], flags);
+        int flags = i ? O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC) : O_RDONLY;
+        opened[i] = open(paths[i], flags, 0666);
         if (opened[i] < 0)
             return error("cannot redirect", paths[i]);
         fd[i] = opened[i];
@@ -186,16 +187,16 @@ static int run_builtin(sh_command_t *cmd, int fd[3])
     for (int i = 0; i < 3; i++) {
         if (fd[i] == i)
             continue;
-        saved[i] = ciel_dup(i, -1);
-        if (saved[i] < 0 || ciel_dup(fd[i], i) < 0)
+        saved[i] = dup(i);
+        if (saved[i] < 0 || dup2(fd[i], i) < 0)
             goto restore;
     }
     result = builtin(cmd->argc, cmd->argv);
 restore:
     for (int i = 0; i < 3; i++)
         if (saved[i] >= 0) {
-            ciel_dup(saved[i], i);
-            ciel_close(saved[i]);
+            dup2(saved[i], i);
+            close(saved[i]);
         }
     return result;
 }
@@ -239,16 +240,16 @@ static int pipeline(sh_segment_t *segment)
         return error("shell", "job table full");
     if (!local) {
         *job = (job_t){0};
-        ciel_strlcpy(job->name, segment->stages->argv[0], sizeof(job->name));
+        strlcpy(job->name, segment->stages->argv[0], sizeof(job->name));
     }
     int previous = -1;
     for (int i = 0; i < segment->nstages; i++) {
         sh_command_t *c = segment->stages + i;
-        int pipe[2] = {-1, -1}, opened[3] = {-1, -1, -1};
+        int ends[2] = {-1, -1}, opened[3] = {-1, -1, -1};
         bool more = i + 1 < segment->nstages;
         int result = 1, pid = -1;
-        bool failed = more && ciel_pipe(pipe);
-        ciel_spawn_io_t io = {{i ? previous : 0, more ? pipe[1] : 1, 2},
+        bool failed = more && pipe(ends);
+        ciel_spawn_io_t io = {{i ? previous : 0, more ? ends[1] : 1, 2},
                               interactive && !local ? job->group : -1};
         if (failed)
             error("pipe", "out of descriptors or memory");
@@ -272,17 +273,17 @@ static int pipeline(sh_segment_t *segment)
         }
         for (int k = 0; k < 3; k++)
             if (opened[k] >= 0)
-                ciel_close(opened[k]);
+                close(opened[k]);
         if (previous >= 0)
-            ciel_close(previous);
-        if (pipe[1] >= 0)
-            ciel_close(pipe[1]);
-        previous = pipe[0];
+            close(previous);
+        if (ends[1] >= 0)
+            close(ends[1]);
+        previous = ends[0];
         if (local)
             return result;
         if (failed) {
             if (previous >= 0)
-                ciel_close(previous);
+                close(previous);
             for (int k = 0; k < job->count; k++) {
                 ciel_kill(job->pid[k]);
                 ciel_wait(job->pid[k], NULL);

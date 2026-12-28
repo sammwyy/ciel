@@ -523,9 +523,9 @@ types) so a 64-bit port stays possible.
       pathname is the only menu launch target. Keep kernel-internal callbacks
       limited to trusted UI code until the compositor moves to userspace.
 - [x] Native system calls, with standard source interfaces in libc.
-- [ ] Initial set: `open close read write lseek stat fstat readdir mkdir
-      unlink rename`, `mmap munmap`, `spawn/exec exit wait getpid`,
-      `pipe dup2`, `poll`, `clock_gettime nanosleep`, `ioctl`.
+- [x] Use standard file I/O, pipes and redirection in the base utilities
+      and shell. Retain native job control, staging and desktop operations.
+- [ ] Extend `posix_spawn`, `waitpid`, `exec` and device control for ports.
 
 ### VFS
 

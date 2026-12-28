@@ -3,13 +3,14 @@
 #include <ciel/string.h>
 #include <ciel/version.h>
 #include <stdbool.h>
+#include <unistd.h>
 
 static inline bool eq(const char *a, const char *b) { return !strcmp(a, b); }
 
 static inline bool write_all(int fd, const char *s, unsigned n)
 {
     while (n) {
-        int sent = ciel_write(fd, s, n);
+        int sent = write(fd, s, n);
         if (sent <= 0)
             return false;
         s += sent;

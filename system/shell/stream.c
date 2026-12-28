@@ -81,7 +81,7 @@ static void complete(char line[LINE])
         for (unsigned i = 0; (name = command_name(i)); i++) {
             if (!strncmp(name, part, len)) {
                 hits++;
-                ciel_strlcpy(match, name, sizeof(match));
+                strlcpy(match, name, sizeof(match));
             }
         }
     }
@@ -93,13 +93,13 @@ static void complete(char line[LINE])
         while (fd >= 0 && ciel_readdir(fd, &item) == 1)
             if (!strncmp(item.name, part, len)) {
                 hits++;
-                ciel_strlcpy(match, item.name, sizeof(match));
+                strlcpy(match, item.name, sizeof(match));
             }
         if (fd >= 0)
-            ciel_close(fd);
+            close(fd);
     }
     if (hits == 1 && part - line + strlen(match) < LINE)
-        ciel_strlcpy(part, match, LINE - (part - line));
+        strlcpy(part, match, LINE - (part - line));
 }
 
 int readline(char *line)
@@ -171,7 +171,7 @@ int readline(char *line)
                     index--;
                 else
                     index++;
-                ciel_strlcpy(line, index == entries ? "" : recall(index), LINE);
+                strlcpy(line, index == entries ? "" : recall(index), LINE);
                 cursor = n = strlen(line);
             } else if (c == 'D' && cursor)
                 cursor--;
