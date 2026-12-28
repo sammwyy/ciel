@@ -14,3 +14,8 @@ typedef struct {
     int owner;
     unsigned type, origin;
 } ciel_file_lock_t;
+
+typedef struct {
+    uint64_t size, inode;
+    unsigned device, links, uid, gid, writable;
+} ciel_file_info_t;

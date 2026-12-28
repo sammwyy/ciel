@@ -5,7 +5,6 @@
 #include <ciel/tty/console.h>
 #include <ciel/mm/heap.h>
 #include <ciel/net/socket.h>
-#include <uapi/ciel/file.h>
 
 /* The open description owns the staging node, not its path. Cancellation
  * must never remove a different file subsequently created at that path. */
@@ -47,7 +46,8 @@ int process_file_open(const char *path, uint32_t flags)
     if (result == FS_ERR_NOENT && ((flags & CIEL_O_CREAT) || staged))
         result = fs_create(fs_root(), path, &node);
     if (!result) {
-        result = file_open(node, flags & ~CIEL_O_CREAT, &proc_current->files[available]);
+        result = node->type == FS_DIR && !flags ? file_opendir(node, &proc_current->files[available]) :
+                 file_open(node, flags & ~CIEL_O_CREAT, &proc_current->files[available]);
         if (!result)
             proc_current->files[available]->flags |= status;
         if (staged && result)
@@ -411,6 +411,33 @@ int process_file_stat(int fd, uint64_t *size)
         return CIEL_ERR_DEVICE_REMOVED;
     *size = fs_size(file->node);
     return file->directory ? CIEL_DIRENT_DIR : CIEL_DIRENT_FILE;
+}
+
+void process_node_info(fs_node_t *node, ciel_file_info_t *info)
+{
+    static unsigned next_device, next_ram_inode;
+    mount_t *mount = node->vnode.mount;
+    if (mount && !mount->device_id)
+        mount->device_id = ++next_device;
+    if (!mount && !node->vnode.id)
+        node->vnode.id = ++next_ram_inode;
+    const ciel_user_t *user = process_user();
+    /* FAT has no inode, and the first cluster changes on truncate. */
+    *info = (ciel_file_info_t){
+        .device = mount ? mount->device_id : 0,
+        .inode = mount && !mount->fs->link && node->location ? node->location : node->vnode.id,
+        .size = fs_size(node), .writable = fs_writable(node),
+        .links = node->unlinked ? 0 : node->vnode.multiple_links ? 2 : 1,
+        .uid = user->uid, .gid = user->gid
+    };
+}
+
+int process_fd_info(int fd, ciel_file_info_t *info)
+{
+    int kind = process_file_stat(fd, &info->size);
+    if (kind >= 0 && proc_descriptor(fd)->node)
+        process_node_info(proc_descriptor(fd)->node, info);
+    return kind;
 }
 
 int process_file_size(int fd, uint64_t *size)

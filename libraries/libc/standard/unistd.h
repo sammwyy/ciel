@@ -22,9 +22,21 @@ int dup(int fd);
 int dup2(int fd, int target);
 int pipe(int pair[2]);
 pid_t getpid(void);
+uid_t getuid(void);
+uid_t geteuid(void);
+gid_t getgid(void);
+gid_t getegid(void);
+int fchown(int fd, uid_t uid, gid_t gid);
 int chdir(const char *path);
 char *getcwd(char *buf, size_t size);
 int unlink(const char *path);
+int rmdir(const char *path);
+#define F_OK 0
+#define X_OK 1
+#define W_OK 2
+#define R_OK 4
+int access(const char *path, int mode);
+int usleep(unsigned microseconds);
 int symlink(const char *target, const char *path);
 ssize_t readlink(const char *path, char *buf, size_t size);
 unsigned sleep(unsigned seconds);

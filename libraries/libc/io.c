@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 #include "internal.h"
 
@@ -192,6 +193,48 @@ int unlink(const char *path)
     return path_call(CIEL_SYS_UNLINK, path, 0);
 }
 
+int rmdir(const char *path)
+{
+    return path_call(CIEL_SYS_RMDIR, path, 0);
+}
+
+/* Access is governed by the session namespace, not mutable Unix mode bits. */
+int fchmod(int fd, mode_t mode)
+{
+    struct stat st;
+    if (fstat(fd, &st))
+        return -1;
+    return (st.st_mode & 07777) == (mode & 07777) ? 0 : __result(CIEL_ERR_UNSUPPORTED);
+}
+
+int fchown(int fd, uid_t uid, gid_t gid)
+{
+    struct stat st;
+    if (fstat(fd, &st))
+        return -1;
+    return (uid == (uid_t)-1 || st.st_uid == uid) && (gid == (gid_t)-1 || st.st_gid == gid) ?
+           0 : __result(CIEL_ERR_UNSUPPORTED);
+}
+
+int utimes(const char *path, const struct timeval times[2])
+{
+    if (times)
+        return __result(CIEL_ERR_UNSUPPORTED);
+    return path_call(CIEL_SYS_TOUCH_EXISTING, path, 0);
+}
+
+int access(const char *path, int mode)
+{
+    struct stat st;
+    if (mode & ~(R_OK | W_OK | X_OK))
+        return __result(CIEL_ERR_INVALID);
+    if (stat(path, &st))
+        return -1;
+    if ((mode & ~(st.st_mode >> 6)) != 0)
+        return __result(CIEL_ERR_ACCESS);
+    return 0;
+}
+
 int symlink(const char *target, const char *path)
 {
     return __result(invoke4(CIEL_SYS_FS_ACTION, CIEL_FS_SYMLINK, (uintptr_t)path,
@@ -221,25 +264,61 @@ static int metadata(struct stat *out, unsigned kind, uint64_t size)
     }
     out->st_size = size;
     out->st_mode = kind == CIEL_DIRENT_DIR ? S_IFDIR :
+                   kind == CIEL_DIRENT_SYMLINK ? S_IFLNK :
                    kind == CIEL_DIRENT_PIPE ? S_IFIFO :
                    kind == CIEL_DIRENT_SOCKET ? S_IFSOCK :
                    kind == CIEL_DIRENT_CHAR ? S_IFCHR : S_IFREG;
     return 0;
 }
 
-int fstat(int fd, struct stat *out)
+/* Keep the original 12-byte stat ABI for already linked applications. */
+int legacy_fstat(int fd, struct stat *out) __asm__("fstat");
+int legacy_stat(const char *path, struct stat *out) __asm__("stat");
+int legacy_fstat(int fd, struct stat *out)
 {
     uint64_t size;
     int kind = __result(invoke(CIEL_SYS_FSTAT, fd, (uintptr_t)&size, 0));
     return kind < 0 ? -1 : metadata(out, kind, size);
 }
 
-int stat(const char *path, struct stat *out)
+int legacy_stat(const char *path, struct stat *out)
 {
     ciel_dirent_t e;
     if (path_call(CIEL_SYS_STAT, path, (uintptr_t)&e) < 0)
         return -1;
     return metadata(out, e.type, e.size);
+}
+
+static int details(int kind, const ciel_file_info_t *info, struct stat *out)
+{
+    if (kind < 0 || metadata(out, kind, info->size))
+        return -1;
+    out->st_mode |= 0400 | (info->writable ? 0200 : 0) | (kind == CIEL_DIRENT_DIR ? 0100 : 0);
+    out->st_dev = info->device;
+    out->st_ino = info->inode;
+    out->st_uid = info->uid;
+    out->st_gid = info->gid;
+    out->st_nlink = info->links;
+    out->st_blksize = 4096;
+    return 0;
+}
+
+int stat(const char *path, struct stat *out)
+{
+    ciel_file_info_t info;
+    return details(path_call(CIEL_SYS_FILE_INFO, path, (uintptr_t)&info), &info, out);
+}
+
+int lstat(const char *path, struct stat *out)
+{
+    ciel_file_info_t info;
+    return details(path_call(CIEL_SYS_LINK_INFO, path, (uintptr_t)&info), &info, out);
+}
+
+int fstat(int fd, struct stat *out)
+{
+    ciel_file_info_t info;
+    return details(__result(invoke(CIEL_SYS_FD_INFO, fd, (uintptr_t)&info, 0)), &info, out);
 }
 
 struct __directory {

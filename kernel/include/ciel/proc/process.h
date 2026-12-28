@@ -8,6 +8,7 @@
 #include <ciel/types.h>
 #include <uapi/ciel/desktop.h>
 #include <uapi/ciel/session.h>
+#include <uapi/ciel/file.h>
 
 #define PROCESS_MAX 8
 
@@ -46,6 +47,8 @@ int process_shared_unmap(uintptr_t address);
 int process_dup(int from, int to);
 int process_file_flags(int fd, unsigned set, unsigned flags);
 int process_file_range(regs_t *frame);
+void process_node_info(fs_node_t *node, ciel_file_info_t *info);
+int process_fd_info(int fd, ciel_file_info_t *info);
 int process_file_lock(regs_t *frame);
 int process_transfer(regs_t *frame);
 int process_socket(regs_t *frame);

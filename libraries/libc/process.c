@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 #include "internal.h"
@@ -11,6 +12,19 @@ pid_t getpid(void)
 {
     return invoke(CIEL_SYS_GETPID, 0, 0, 0);
 }
+
+static unsigned identity(int group)
+{
+    ciel_user_t user;
+    if (invoke(CIEL_SYS_ACCOUNT, CIEL_CURRENT_USER, (uintptr_t)&user, 0) != 1)
+        return (unsigned)-1;
+    return group ? user.gid : user.uid;
+}
+
+uid_t getuid(void) { return identity(0); }
+gid_t getgid(void) { return identity(1); }
+uid_t geteuid(void) { return getuid(); }
+gid_t getegid(void) { return getgid(); }
 
 char *getenv(const char *name)
 {
@@ -95,6 +109,21 @@ int clock_gettime(clockid_t clock, struct timespec *out)
     out->tv_sec = clock == CLOCK_REALTIME ? ticks : ticks / 1000;
     out->tv_nsec = clock == CLOCK_REALTIME ? 0 : (ticks % 1000) * 1000000;
     return 0;
+}
+
+int gettimeofday(struct timeval *tv, void *zone)
+{
+    (void)zone;
+    struct timespec now;
+    if (clock_gettime(CLOCK_REALTIME, &now))
+        return -1;
+    *tv = (struct timeval){now.tv_sec, now.tv_nsec / 1000};
+    return 0;
+}
+
+int usleep(unsigned us)
+{
+    return nanosleep(&(struct timespec){us / 1000000, (us % 1000000) * 1000}, NULL);
 }
 
 time_t time(time_t *out)

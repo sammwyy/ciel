@@ -15,7 +15,7 @@ struct mount {
     fs_node_t *root;
     const filesystem_t *fs;
     void *data;
-    uint32_t serial, refs;
+    uint32_t serial, refs, device_id;
     uint8_t uuid[16];
     char label[FS_NAME_MAX];
     bool writable, failed, needs_recovery, private_profile, joliet;

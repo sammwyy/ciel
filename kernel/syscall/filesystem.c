@@ -60,9 +60,17 @@ static int stat_user_path(const regs_t *frame)
     if (!copy_user_path(frame->ebx, frame->ecx, path))
         return -1;
     fs_node_t *node;
-    fs_result_t r = fs_walk(fs_root(), path, true, &node);
+    fs_result_t r = fs_walk(fs_root(), path, frame->eax != CIEL_SYS_LINK_INFO, &node);
     if (r)
         return fs_public_error(r);
+    if (frame->eax != CIEL_SYS_STAT) {
+        ciel_file_info_t info;
+        process_node_info(node, &info);
+        if (!copy_to_user(output, &info, sizeof(info)))
+            return CIEL_ERR_INVALID;
+        return node->type == FS_DIR ? CIEL_DIRENT_DIR :
+               node->type == FS_SYMLINK ? CIEL_DIRENT_SYMLINK : CIEL_DIRENT_FILE;
+    }
     ciel_dirent_t entry = {
         .type = node->type == FS_DIR ? CIEL_DIRENT_DIR : CIEL_DIRENT_FILE,
         .size = fs_size(node),
@@ -116,6 +124,14 @@ void sys_stat(regs_t *frame)
 
 void sys_fstat(regs_t *frame)
 {
+    if (frame->eax == CIEL_SYS_FD_INFO) {
+        ciel_file_info_t info = {0};
+        int kind = process_fd_info(frame->ebx, &info);
+        if (kind >= 0 && !copy_to_user(frame->ecx, &info, sizeof(info)))
+            kind = CIEL_ERR_INVALID;
+        frame->eax = kind;
+        return;
+    }
     uint64_t size;
     int kind = process_file_stat(frame->ebx, &size);
     if (kind >= 0 && !copy_to_user(frame->ecx, &size, sizeof(size)))
@@ -176,6 +192,20 @@ void sys_file_mutation(regs_t *frame)
     char path[FS_PATH_MAX];
     if (!copy_user_path(frame->ebx, frame->ecx, path)) {
         frame->eax = (uint32_t)-1;
+        return;
+    }
+    if (frame->eax == CIEL_SYS_TOUCH_EXISTING) {
+        fs_node_t *node;
+        fs_result_t rc = fs_walk(fs_root(), path, true, &node);
+        frame->eax = fs_public_error(rc ? rc : node->vnode.mount ? FS_ERR_UNSUPPORTED :
+                                     fs_touch(fs_root(), path, NULL));
+        return;
+    }
+    if (frame->eax == CIEL_SYS_RMDIR) {
+        fs_node_t *node;
+        fs_result_t rc = fs_walk(fs_root(), path, false, &node);
+        frame->eax = fs_public_error(rc ? rc : node->type != FS_DIR ? FS_ERR_NOTDIR :
+                                     fs_remove_node(node, false));
         return;
     }
     frame->eax = (uint32_t)(frame->eax == CIEL_SYS_MKDIR ?
