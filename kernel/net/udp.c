@@ -56,7 +56,7 @@ void net_receive_udp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
     size_t payload_length = total - UDP_HDR;
     if (source == DHCP_SERVER && destination == DHCP_CLIENT)
         net_dhcp_receive(payload, payload_length);
-    else if (source == DNS_PORT && destination == 49152 && net_be32(ip->src) == net.config.dns)
+    else if (!net.dns_ipv6 && source == DNS_PORT && destination == 49152 && net_be32(ip->src) == net.config.dns)
         net_dns_receive(payload, payload_length);
     else if (net.config.configured && payload_length <= DATAGRAM_MAX &&
              (!udp->checksum || !udp_checksum(ip->src, ip->dst, udp, payload, payload_length)))

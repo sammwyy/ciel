@@ -13,7 +13,8 @@ typedef struct PACKED {
 static const ciel_ip6_t loop = {{[15] = 1}};
 static const ciel_ip6_t nodes = {{0xff, 2, [15] = 1}};
 static struct {
-    ciel_ip6_t address, router;
+    ciel_ip6_t address, router, resolver;
+    uint64_t resolver_end;
     uint64_t valid, preferred, route, tentative, retry;
     unsigned requests;
     bool direct;
@@ -115,7 +116,7 @@ static void advertise(ciel_ip6_t router, const uint8_t *data, unsigned n)
 {
     if (n < 16 || !on_link(router))
         return;
-    const uint8_t *prefix = NULL;
+    const uint8_t *prefix = NULL, *rdnss = NULL;
     for (unsigned i = 16; i < n;) {
         if (n - i < 2 || !data[i + 1] || data[i + 1] * 8u > n - i)
             return;
@@ -126,9 +127,20 @@ static void advertise(ciel_ip6_t router, const uint8_t *data, unsigned n)
             if (global(network) && !prefix)
                 prefix = data + i;
         }
+        if (data[i] == 25 && data[i + 1] >= 3 && (data[i + 1] & 1) && !rdnss)
+            rdnss = data + i;
         i += data[i + 1] * 8u;
     }
     uint64_t now = timer_ticks();
+    if (rdnss) {
+        ciel_ip6_t server;
+        memcpy(server.bytes, rdnss + 8, 16);
+        unsigned ttl = seconds(rdnss + 4);
+        if ((on_link(server) || global(server)) && (ttl || ip6_equal(server, slaac.resolver))) {
+            slaac.resolver = server;
+            slaac.resolver_end = now + 1000ull * ttl;
+        }
+    }
     unsigned lifetime = data[6] * 256u + data[7];
     if (lifetime || ip6_equal(router, slaac.router)) {
         slaac.router = router;
@@ -151,7 +163,7 @@ static void advertise(ciel_ip6_t router, const uint8_t *data, unsigned n)
     slaac.retry = MIN(slaac.preferred, slaac.route);
 }
 
-/* Run only while IPv6 sockets exist. Do not block an IPv4 boot on discovery. */
+/* A socket or a DNS job can trigger discovery without delaying IPv4 boot. */
 bool ip6_service(void)
 {
     uint64_t now = timer_ticks();
@@ -180,6 +192,29 @@ bool ip6_service(void)
         slaac.retry = now + 4000;
     }
     return slaac.tentative || (slaac.requests && now < slaac.retry);
+}
+
+bool ip6_resolver(uint8_t peer[16], uint64_t deadline)
+{
+    if (slaac.resolver_end <= timer_ticks() && !slaac.tentative)
+        slaac.retry = slaac.requests = 0;
+    do {
+        ip6_service();
+        net_poll();
+        ciel_ip6_t src;
+        if (slaac.resolver_end > timer_ticks() && ip6_source(slaac.resolver, &src)) {
+            memcpy(peer, slaac.resolver.bytes, 16);
+            return true;
+        }
+    } while (timer_ticks() < deadline && net_pause());
+    return false;
+}
+
+bool ip6_query(const uint8_t peer[16], const void *data, unsigned n)
+{
+    ciel_endpoint_t dst = {.ipv6 = 1, .port = DNS_PORT};
+    memcpy(dst.address6.bytes, peer, 16);
+    return ip6_datagram((ciel_endpoint_t){.ipv6 = 1, .port = 49152}, dst, data, n);
 }
 
 static bool discovery(const uint8_t mac[6], ciel_ip6_t dst, ciel_ip6_t target, bool reply)
@@ -299,6 +334,11 @@ void net_receive_ipv6(const uint8_t mac[6], const uint8_t *frame, size_t length)
         const udp_hdr_t *udp = (const udp_hdr_t *)data;
         if (!udp->checksum || net_be16(udp->length) != n || !udp->dst)
             return;
+        if (net_be16(udp->dst) == 49152) {
+            if (net.dns_ipv6 && net_be16(udp->src) == DNS_PORT && !memcmp(h->src.bytes, net.dns_peer, 16))
+                net_dns_receive(data + UDP_HDR, n - UDP_HDR);
+            return;
+        }
         net_datagram_receive((ciel_endpoint_t){.port = net_be16(udp->src), .ipv6 = 1, .address6 = h->src},
                              (ciel_endpoint_t){.port = net_be16(udp->dst), .ipv6 = 1, .address6 = local},
                              data + UDP_HDR, n - UDP_HDR);

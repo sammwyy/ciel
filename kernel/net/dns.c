@@ -8,7 +8,7 @@
 
 typedef struct {
     char name[128];
-    uint32_t server;
+    uint8_t server[16];
     uint8_t address[16], type;
     uint64_t expires;
 } cached_t;
@@ -106,10 +106,20 @@ void net_dns_receive(const uint8_t *payload, size_t length)
 static bool lookup(const char *name, void *address, unsigned type, uint32_t timeout_ms)
 {
     unsigned bytes = type == 1 ? 4 : 16;
-    if (!name || !*name || !address || !net.config.configured || !net.config.dns)
+    if (!name || !*name || !address)
         return false;
+    uint64_t deadline = timer_ticks() + timeout_ms;
+    net.dns_ipv6 = !net.config.configured || !net.config.dns;
+    if (net.dns_ipv6) {
+        if (!ip6_resolver(net.dns_peer, deadline))
+            return false;
+    } else {
+        memset(net.dns_peer, 0, 12);
+        memcpy(net.dns_peer + 12, &net.config.dns, 4);
+    }
     for (unsigned i = 0; i < ARRAY_SIZE(cache); i++)
-        if (cache[i].type == type && cache[i].server == net.config.dns && cache[i].expires > timer_ticks() &&
+        if (cache[i].type == type && !memcmp(cache[i].server, net.dns_peer, 16) &&
+            cache[i].expires > timer_ticks() &&
             !kstrcasecmp(cache[i].name, name)) {
             memcpy(address, cache[i].address, bytes);
             return true;
@@ -145,9 +155,8 @@ static bool lookup(const char *name, void *address, unsigned type, uint32_t time
     question_size = p - question;
     net.dns_waiting = true;
     net.dns_received = false;
-    bool sent = net_send_udp(net.config.dns, 49152, DNS_PORT, query,
-                             (size_t)(p - query));
-    uint64_t deadline = timer_ticks() + timeout_ms;
+    bool sent = net.dns_ipv6 ? ip6_query(net.dns_peer, query, p - query) :
+                net_send_udp(net.config.dns, 49152, DNS_PORT, query, p - query);
     while (sent && timer_ticks() < deadline && net.dns_waiting && !net.dns_received) {
         net_poll();
         if (!net.dns_received && !net_pause())
@@ -161,7 +170,7 @@ static bool lookup(const char *name, void *address, unsigned type, uint32_t time
     if (answer_ttl && strlen(name) < sizeof(cache[0].name)) {
         cached_t *entry = cache + victim++ % ARRAY_SIZE(cache);
         strlcpy(entry->name, name, sizeof(entry->name));
-        entry->server = net.config.dns;
+        memcpy(entry->server, net.dns_peer, 16);
         entry->type = type;
         memcpy(entry->address, address, bytes);
         entry->expires = timer_ticks() + answer_ttl * 1000;

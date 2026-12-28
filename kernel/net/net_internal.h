@@ -75,7 +75,8 @@ typedef struct {
     bool arp_valid, initialized;
     bool ping_waiting, ping_received;
     uint16_t ping_id, ping_seq;
-    bool dns_waiting, dns_received;
+    bool dns_waiting, dns_received, dns_ipv6;
+    uint8_t dns_peer[16];
     uint16_t dns_id;
     uint8_t dns_answer[16];
     bool dhcp_waiting, dhcp_offer_received, dhcp_ack;
@@ -112,6 +113,8 @@ bool net_send_udp(uint32_t destination, uint16_t source_port,
 bool net_dhcp_exchange(bool boot);
 void net_dhcp_receive(const uint8_t *payload, size_t length);
 void net_dns_receive(const uint8_t *payload, size_t length);
+bool ip6_resolver(uint8_t peer[16], uint64_t deadline);
+bool ip6_query(const uint8_t peer[16], const void *data, unsigned n);
 bool net_dns_lookup6(const char *name, void *address, uint32_t timeout_ms);
 
 #endif /* CIEL_NET_INTERNAL_H */

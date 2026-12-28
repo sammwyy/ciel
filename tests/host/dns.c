@@ -8,6 +8,8 @@ static unsigned queries;
 uint64_t timer_ticks(void) { return ticks; }
 bool net_pause(void) { return false; }
 void net_poll(void) {}
+bool ip6_resolver(uint8_t peer[16], uint64_t deadline) { return false; }
+bool ip6_query(const uint8_t peer[16], const void *data, unsigned n) { return false; }
 
 bool net_send_udp(uint32_t destination, uint16_t source_port, uint16_t destination_port,
                   const void *payload, size_t length)

@@ -126,7 +126,7 @@ def link_local(iso, wire):
 
 
 def routed(iso, wire, fast):
-    """Private Ethernet: one router, IPv4 DNS, off-link IPv6 UDP and TCP."""
+    """One router, IPv4 DNS or IPv6-only RDNSS, off-link IPv6 UDP and TCP."""
     vm = Ciel(iso, mem=8, verbose=False)
     wire.bind(("127.0.0.1", 0))
     wire.settimeout(8)
@@ -160,7 +160,7 @@ def routed(iso, wire, fast):
         assert vm.wait_for_serial("text console ready", 20), vm.serial()[-500:]
         assert vm.wait_for_serial("No DHCP lease", 15), vm.serial()[-500:]
         start = len(vm.serial())
-        vm.line("run /tests/sockets.elf routed")
+        vm.line("run /tests/sockets.elf " + ("only6" if fast else "routed"))
         dad = answered = echoed = False
         received = 0
         segments = 0
@@ -175,6 +175,7 @@ def routed(iso, wire, fast):
             if frame[12:14] == b"\x08\x00":
                 if frame[36:38] != b"\0\x35":
                     continue
+                assert not fast
                 q = frame[42:14+int.from_bytes(frame[16:18], "big")]
                 assert q[12:] == b"\4echo\4test\0\0\x1c\0\1"
                 a = q[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + q[12:]
@@ -196,6 +197,8 @@ def routed(iso, wire, fast):
                 if body[0] == 133:
                     ra = struct.pack("!BBHBBHII", 134, 0, 0, 64, 0, 600, 0, 0)
                     ra += struct.pack("!BBBBIII", 3, 4, 64, 192, 900, 600, 0) + ip("2001:db8:1::")
+                    if fast:
+                        ra += struct.pack("!BBHI", 25, 3, 0, 600) + router
                     send6(58, ra, router, ip("ff02::1"), bytes.fromhex("333300000001"))
                 elif body[0] == 135 and src == bytes(16):
                     assert body[8:24] == guest
@@ -203,6 +206,15 @@ def routed(iso, wire, fast):
                 else:
                     assert body[0] == 135 and body[8:24] == router
                     send6(58, b"\x88\0\0\0\xe0\0\0\0" + router + b"\2\1" + mac, router, src)
+                continue
+            if proto == 17 and body[2:4] == b"\0\x35":
+                assert fast and dst == router and body[:2] == b"\xc0\0"
+                q = body[8:]
+                assert q[12:] == b"\4echo\4test\0\0\x1c\0\1"
+                a = q[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + q[12:]
+                a += b"\xc0\x0c" + struct.pack("!HHIH", 28, 1, 60, 16) + remote
+                send6(17, struct.pack("!HHHH", 53, 49152, len(a)+8, 0) + a, router, src)
+                answered = True
                 continue
             assert answered and dad and src == guest and dst == remote and frame[:6] == mac
             port = int.from_bytes(body[:2], "big")

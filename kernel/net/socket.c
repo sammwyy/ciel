@@ -118,7 +118,8 @@ static int bind_endpoint(endpoint_t *ep, ciel_endpoint_t local)
         local.address && local.address != LOOPBACK && local.address != net.config.address)
         return CIEL_ERR_ADDRESS;
     /* Reserve the DHCP/DNS ports and the HTTP worker's TCP client range. */
-    if (!local.ipv6 && (ep->datagram ? local.port == DHCP_CLIENT || local.port == 49152 : local.port > 49152))
+    if (ep->datagram ? local.port == 49152 || (!local.ipv6 && local.port == DHCP_CLIENT) :
+                       !local.ipv6 && local.port > 49152)
         return CIEL_ERR_ADDRESS_BUSY;
     if (!local.port) {
         do {

@@ -34,7 +34,8 @@ int process_network(regs_t *frame, unsigned kind, const char *host, const char *
                     const char *agent)
 {
     if (proc_current->reply || !net_available() ||
-        (kind != NET_JOB_DHCP && !net_config()->configured))
+        (kind != NET_JOB_DHCP && kind != NET_JOB_DNS && kind != NET_JOB_DNS6 &&
+         !net_config()->configured))
         return -1;
     proc_current->reply = kmalloc(sizeof(*proc_current->reply));
     if (!proc_current->reply)

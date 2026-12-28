@@ -38,11 +38,11 @@ static int connect_async(int fd, const struct addrinfo *address, int expected)
     return 0;
 }
 
-static int routed(void)
+static int routed(int only6)
 {
     ciel_net_settings_t config = {.address = 0xc0000202, .netmask = 0xffffff00, .dns = 0xc0000201};
     int fd = socket(AF_INET6, SOCK_DGRAM, 0);
-    if (fd < 0 || ciel_ioctl(0, CIEL_IOCTL_NET_MANUAL, (uintptr_t)&config))
+    if (fd < 0 || (!only6 && ciel_ioctl(0, CIEL_IOCTL_NET_MANUAL, (uintptr_t)&config)))
         return 60;
     struct addrinfo hints = {.ai_family = AF_INET6, .ai_socktype = SOCK_DGRAM}, *info;
     if (getaddrinfo("echo.test", "4268", &hints, &info))
@@ -163,7 +163,9 @@ static void *worker(void *arg)
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "routed"))
-        return routed();
+        return routed(0);
+    if (argc == 2 && !strcmp(argv[1], "only6"))
+        return routed(1);
     if (argc == 2 && !strcmp(argv[1], "pressure"))
         return pressure();
     struct addrinfo *info, hints = {.ai_family = AF_INET, .ai_flags = AI_NUMERICHOST};
