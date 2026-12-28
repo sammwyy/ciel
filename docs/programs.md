@@ -237,7 +237,7 @@ text/plain=org.ciel.editor
   the kernel revalidates even if the notification was missed.
 - Negative results include `CIEL_APP_UNSUPPORTED` (no association),
   `CIEL_APP_AMBIGUOUS`, `CIEL_APP_NO_GUI`, `CIEL_APP_VERSION`,
-  `CIEL_APP_ARCH`, `CIEL_APP_ELF`, `CIEL_APP_DEPENDENCY` and
+  `CIEL_APP_ARCH`, `CIEL_APP_ELF`, `CIEL_APP_DEPENDENCY`, `CIEL_ERR_NO_MEMORY` and
   `CIEL_APP_FAILED`. Use `ciel_launch_message(result)` before another
   launch to include the missing library name.
 
@@ -1124,7 +1124,9 @@ A process can open multiple windows. Keep a separate view per window and
 use `ciel_wait_many` with one `CIEL_WAIT_WINDOW` item per handle to dispatch
 events. A blocking `ciel_gui_event` waits only on its own window. Surfaces,
 timers and input queues are independent; closing one does not close siblings.
-The desktop shares a pool of eight user windows across all processes.
+Windows are allocated on demand, subject to the owner's graphics budget
+and available system memory. `ciel_load_info_t.process_max` is zero when
+there is no fixed process slot limit.
 
 Open the view before installing callbacks. For a GUI-only app,
 `ciel_widget_pump` paints the initial frame, blocks for input, and drains

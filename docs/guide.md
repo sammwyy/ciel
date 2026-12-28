@@ -162,6 +162,8 @@ mode without overwriting your preference.
 Double-click a title bar to maximize a window. Drag the lower-right
 corner to resize it. Click a taskbar indicator to open its panel. Click it
 again, click elsewhere or press **Esc** to dismiss it.
+When space is tight, task buttons show only icons. Use the arrows or
+scroll the wheel over the buttons to reach windows that do not fit.
 
 - **Network** shows the current address. Use **Network settings** for DHCP. With
   the experimental Wi-Fi adapter, pick a network, check its security mode
@@ -622,7 +624,8 @@ automatically; `reap PID` handles an exited orphan.
 
 ### Limits
 
-There are eight process slots system-wide, including Terminal and the shell.
+Process and window counts depend on available memory, not a fixed number
+of slots. Terminal and its shell are separate processes.
 The interactive line limit is 511 bytes. External commands accept 16
 arguments including the name, fitting in the initial stack page. `cat`,
 `head` and `wc` stream input; `grep` accepts text lines up to 4096 bytes

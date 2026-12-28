@@ -79,8 +79,8 @@ static int start_image(fs_node_t *file, const char *cwd, int argc, const char *c
             return CIEL_APP_FAILED;
         /* The BSP owns the only login session and publishes READY before
          * returning a PID. Never use a remembered PID or a CLI helper. */
-        for (unsigned i = 0; i < PROCESS_MAX; i++) {
-            process_t *p = &proc_table[i];
+        for (unsigned i = 0; i < proc_slots; i++) {
+            process_t *p = proc_table[i];
             if (p->state != PROCESS_UNUSED && p->state != PROCESS_EXITED &&
                 p->graphical_entry && p->bundle == bundle && !strcmp(p->app_id, app->id) &&
                 !strcmp(p->instance_key ? p->instance_key : "", key ? key : ""))

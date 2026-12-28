@@ -65,8 +65,8 @@ void process_on_tick(regs_t *frame)
 uint64_t process_next_wakeup(void)
 {
     uint64_t next = ~(uint64_t)0;
-    for (unsigned i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = &proc_table[i];
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
         if (p->stopped || p->held || p->state == PROCESS_UNUSED || p->state == PROCESS_EXITED)
             continue;
         if (p->state != PROCESS_BLOCKED || p->hungup || p->blocked_audio)
@@ -89,13 +89,14 @@ void process_schedule(void)
     if (proc_current || thread_current() || lapic_id() != smp_bsp_apic_id())
         return;
     proc_network_wake();
-    for (unsigned i = 0; i < PROCESS_MAX; i++)
-        if (proc_table[i].hungup && proc_table[i].state != PROCESS_EXITED)
-            process_kill(proc_table[i].pid);
+    for (unsigned i = 0; i < proc_slots; i++)
+        if (proc_table[i]->hungup && proc_table[i]->state != PROCESS_EXITED)
+            process_kill(proc_table[i]->pid);
     process_t *p = NULL;
-    for (size_t i = 0; i < PROCESS_MAX; i++) {
-        next_slot = (next_slot + 1) % PROCESS_MAX;
-        process_t *candidate = &proc_table[next_slot];
+    for (size_t i = 0; i < proc_slots; i++) {
+        if (++next_slot >= proc_slots)
+            next_slot = 0;
+        process_t *candidate = proc_table[next_slot];
         if (candidate->held || candidate->stopped || candidate->hungup)
             continue;
         if (candidate->state == PROCESS_BLOCKED && candidate->wait_set)

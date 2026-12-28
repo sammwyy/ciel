@@ -34,6 +34,7 @@ typedef struct {
     unsigned arena_bytes;
     elf_backing_t code;
     uintptr_t read_ahead;
+    unsigned reclaim_cursor;
     file_t *files[CIEL_FDS], *control;
     void *blocked_io;
     channel_timer_t read_timer;
@@ -79,7 +80,10 @@ typedef struct {
 
 /* Only the BSP dispatches userspace. The scheduler alone changes the
  * current pointer; the table and task layout never leave this directory. */
-extern process_t proc_table[PROCESS_MAX];
+/* Keep task addresses stable for locks and blocked I/O. Entries below
+ * proc_slots are allocated once and reused until logout. */
+extern process_t **proc_table;
+extern unsigned proc_slots;
 extern process_t *proc_current;
 
 process_t *proc_live(unsigned pid);

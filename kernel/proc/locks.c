@@ -17,8 +17,8 @@ static unsigned used;
 
 static void changed(fs_node_t *node)
 {
-    for (unsigned i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = proc_table + i;
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
         if ((!p->blocked_io && !p->threads) || p->state == PROCESS_EXITED || p->state == PROCESS_UNUSED)
             continue;
         for (unsigned fd = 0; fd < CIEL_FDS; fd++) {

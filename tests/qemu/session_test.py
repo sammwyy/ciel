@@ -68,12 +68,12 @@ def run(iso):
         vm.key("ctrl", "alt", "t")
         assert vm.wait_for_serial("opened window", start=start)
         vm.line("cd /shared; pwd > /tmp/second")
-        # Six slots are occupied. A third stage cannot start; the two
-        # held children must be released before the next two-stage job.
-        failed = vm.start_jobs("cat | cat | cat", "killed pid")
+        # An invalid final stage must release both held children. The next
+        # pipeline crosses the old eight-process ceiling in the second PTY.
+        failed = vm.start_jobs("cat | cat | missing-stage", "killed pid")
         assert len(failed) == 2 and all(f"killed pid {p}\n" in vm.serial() for p in failed)
-        second = vm.start_jobs("cat | cat", "spawned pid")
-        assert len(second) == 2, vm.serial()
+        second = vm.start_jobs("cat | cat | cat", "spawned pid")
+        assert len(second) == 3, vm.serial()
         vm.key("ctrl", "c")
         for pid in second:
             assert vm.wait_for_serial(f"killed pid {pid}\n", start=start)

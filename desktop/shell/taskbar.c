@@ -5,6 +5,11 @@
 #define QUICK_ITEM_W    24
 #define TASK_START_X    (START_BUTTON_W + 18 + (quick_visible() ? QUICK_COUNT * QUICK_ITEM_W + 10 : 0))
 #define TASK_BUTTON_W   148
+#define TASK_MIN_STEP   26
+#define TASK_ARROW_W    20
+
+/* Count back from the top of the stack so new windows stay visible. */
+static size_t task_offset;
 
 typedef struct {
     const char *role;
@@ -23,6 +28,14 @@ static const quick_item_t quick_items[QUICK_COUNT] = {
 static bool quick_visible(void)
 {
     return !(preferences_shell() & CIEL_HIDE_QUICK);
+}
+
+static size_t task_capacity(void)
+{
+    int available = gfx_width() - TASK_START_X - shell_tray_width() - 8;
+    if (available >= (int)wm_count() * TASK_MIN_STEP)
+        return wm_count();
+    return MAX(1, (available - 2 * TASK_ARROW_W) / TASK_MIN_STEP);
 }
 
 rect_t shell_taskbar_rect(void)
@@ -53,16 +66,25 @@ rect_t shell_task_button_rect(size_t index)
     int    start = TASK_START_X;
     int    width = TASK_BUTTON_W;
     int    avail = bar.w - start - shell_tray_width() - 8;
-    size_t count = wm_count();
-    if (count && (int)(count * (size_t)(width + 4)) > avail)
-        width = MAX(70, avail / (int)count - 4);
+    size_t count = task_capacity();
+    if (count < wm_count()) {
+        size_t first = wm_count() - count - MIN(task_offset, wm_count() - count);
+        if (index < first || index >= first + count)
+            return (rect_t){0};
+        index -= first;
+        start += TASK_ARROW_W;
+        avail -= 2 * TASK_ARROW_W;
+    }
+    if (count)
+        width = MIN(width, avail / (int)count - 4);
     return rect_make(start + (int)index * (width + 4), bar.y + 4, width,
                      TASKBAR_HEIGHT - 8);
 }
 
-static bool task_button_visible(rect_t r)
+static rect_t task_arrow(bool right)
 {
-    return r.x + r.w <= gfx_width() - shell_tray_width() - 4;
+    int x = right ? gfx_width() - shell_tray_width() - 8 - TASK_ARROW_W : TASK_START_X;
+    return rect_make(x, shell_taskbar_rect().y + 4, TASK_ARROW_W - 2, TASKBAR_HEIGHT - 8);
 }
 
 /* Rounded 2px early-2000s glossy pill button. */
@@ -145,19 +167,37 @@ void shell_draw_taskbar(void)
 
     /* One rounded glossy button per window, highlighting the focused one. */
     window_t *focused = wm_focused();
+    static int last_focus;
+    int focus = focused ? focused->id : 0;
+    if (last_focus != focus)
+        task_offset = 0;
+    last_focus = focus;
+    size_t overflow = wm_count() - task_capacity();
+    task_offset = MIN(task_offset, overflow);
+    if (overflow) {
+        for (int i = 0; i < 2; i++) {
+            rect_t arrow = task_arrow(i);
+            shell_draw_glossy_pill(arrow, COLOR_PANEL_LIGHT, COLOR_PANEL, COLOR_ACCENT_TEXT, COLOR_BORDER);
+            bool enabled = i ? task_offset > 0 : task_offset < overflow;
+            widget_text_centered(arrow, i ? ">" : "<", enabled ? COLOR_TEXT_DARK : COLOR_TEXT_DIM);
+        }
+    }
     size_t    index   = 0;
     for (window_t *w = wm_bottom(); w; w = w->above, index++) {
         rect_t r = shell_task_button_rect(index);
-        if (!task_button_visible(r))
-            break;
+        if (!r.w)
+            continue;
         bool active = (w == focused) && !w->minimized;
         if (active)
             shell_draw_glossy_pill(r, t->bevel, t->button, COLOR_PANEL_LIGHT, t->title);
         else
             shell_draw_glossy_pill(r, COLOR_PANEL_LIGHT, COLOR_PANEL, COLOR_ACCENT_TEXT, COLOR_BORDER);
-        if (!w->icon_name ||
-            !widget_icon_name(r.x + 5, r.y + (r.h - 16) / 2, 16, w->icon_name))
-            widget_icon(r.x + 5, r.y + (r.h - 16) / 2, 16, ICON_APP);
+        bool compact = r.w < 62;
+        int x = r.x + (compact ? (r.w - 16) / 2 : 5);
+        if (!w->icon_name || !widget_icon_name(x, r.y + (r.h - 16) / 2, 16, w->icon_name))
+            widget_icon(x, r.y + (r.h - 16) / 2, 16, ICON_APP);
+        if (compact)
+            continue;
 
         gfx_clip_push(rect_make(r.x + 25, r.y, r.w - 30, r.h));
         gfx_text(r.x + 26, r.y + (r.h - FONT_H) / 2, w->title,
@@ -177,6 +217,20 @@ bool shell_handle_taskbar_click(const mouse_event_t *ev)
             shell_handle_tray_click(ev, (tray_item_t)i);
             return true;
         }
+    size_t capacity = task_capacity();
+    if (capacity < wm_count() && ev->x >= TASK_START_X &&
+        ev->x < gfx_width() - shell_tray_width() - 8) {
+        bool prev = rect_contains(task_arrow(false), ev->x, ev->y);
+        bool next = rect_contains(task_arrow(true), ev->x, ev->y);
+        if (ev->wheel || ((prev || next) && (ev->pressed & MOUSE_LEFT))) {
+            if (ev->wheel ? ev->wheel > 0 : prev)
+                task_offset = MIN(task_offset + capacity, wm_count() - capacity);
+            else
+                task_offset = task_offset > capacity ? task_offset - capacity : 0;
+            shell_damage.taskbar = true;
+            return true;
+        }
+    }
     if (!ev->pressed)
         return true;
 
@@ -197,7 +251,7 @@ bool shell_handle_taskbar_click(const mouse_event_t *ev)
     size_t index = 0;
     for (window_t *w = wm_bottom(); w; w = w->above, index++) {
         rect_t r = shell_task_button_rect(index);
-        if (!task_button_visible(r) || !rect_contains(r, ev->x, ev->y))
+        if (!rect_contains(r, ev->x, ev->y))
             continue;
         if (ev->pressed & MOUSE_RIGHT) {
             shell_open_window_menu(ev->x, shell_taskbar_rect().y - 1, w);

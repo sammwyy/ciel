@@ -161,25 +161,23 @@ void sys_message_receive(regs_t *frame)
 
 void sys_proclist(regs_t *frame)
 {
-    process_info_t list[PROCESS_MAX];
-    size_t count = process_list(list, PROCESS_MAX);
+    process_info_t task;
     if (!process_user_buffer(frame->ecx, sizeof(ciel_process_info_t),
                              true)) {
         frame->eax = (uint32_t)-1;
         return;
     }
-    if (frame->ebx >= count) {
+    if (!process_info(frame->ebx, &task)) {
         frame->eax = 0;
         return;
     }
-    const process_info_t *p = &list[frame->ebx];
     ciel_process_info_t info = {
-        .pid = p->pid, .parent_pid = p->parent_pid, .state = p->state,
-        .status = p->status, .pages = p->pages,
-        .cpu_ms = p->cpu_ticks * (1000u / TIMER_HZ),
+        .pid = task.pid, .parent_pid = task.parent_pid, .state = task.state,
+        .status = task.status, .pages = task.pages,
+        .cpu_ms = task.cpu_ticks * (1000u / TIMER_HZ),
     };
-    strlcpy(info.executable, p->executable, sizeof(info.executable));
-    strlcpy(info.app_id, p->app_id, sizeof(info.app_id));
+    strlcpy(info.executable, task.executable, sizeof(info.executable));
+    strlcpy(info.app_id, task.app_id, sizeof(info.app_id));
     frame->eax = copy_to_user(frame->ecx, &info, sizeof(info)) ? 1 : -1;
 }
 

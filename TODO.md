@@ -452,7 +452,7 @@ types) so a 64-bit port stays possible.
       enters ring 3 and frees the address space on return. GUI programs
       live in `apps/` and share the same process loader.
 - [x] Preempt i386 user execution with the PIT and resume its saved register
-      frame in a later slice. Up to eight processes have separate address
+      frame in a later slice. Processes have separate address
       spaces and kernel stacks on the BSP; `&` starts background jobs.
       `jobs`, `fg`, `bg` and `kill` work in both environments. QEMU
       covers child processes with 8 MiB and preemption alongside kernel AP

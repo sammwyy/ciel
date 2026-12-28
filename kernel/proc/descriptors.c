@@ -147,8 +147,8 @@ void process_socket_changed(file_t *file)
 void proc_file_changed(file_t *file, channel_t *ch)
 {
     void *key = file ? (void *)file : (void *)ch;
-    for (unsigned i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = proc_table + i;
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
         if (p->threads)
             proc_thread_wake(p, THREAD_CHANNEL, (uintptr_t)key);
         if (p->state == PROCESS_BLOCKED && p->wait_set && !p->wait_set->changed) {
@@ -326,8 +326,8 @@ int process_tty(regs_t *frame)
     if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED ||
         op == CIEL_TTY_SET_MODE || op == CIEL_TTY_SET_ATTR || op == CIEL_TTY_FLUSH_INPUT ||
         op == CIEL_TTY_FLUSH_OUTPUT || op == CIEL_TTY_FLUSH_BOTH) {
-        for (unsigned i = 0; proc_current->session && i < PROCESS_MAX; i++) {
-            process_t *owner = proc_table + i;
+        for (unsigned i = 0; proc_current->session && i < proc_slots; i++) {
+            process_t *owner = proc_table[i];
             if (owner->pid == proc_current->session && owner->control &&
                 proc_descriptor(fd) == owner->control && proc_current->group != owner->foreground)
                 return CIEL_ERR_ACCESS;

@@ -28,6 +28,45 @@ def open_game(vm, name, shot=None):
     return start
 
 
+def multitask(iso):
+    vm = Ciel(iso, mem=32, verbose=False)
+    try:
+        vm.start()
+        assert vm.wait_for_serial("desktop starting")
+        time.sleep(.4)
+        for name in ("Boxshift", "Minefield", "Mahjong", "Klondike", "Spider", "FreeCell", "Chess"):
+            open_game(vm, name)
+        vm.key("ctrl", "shift", "esc")
+        assert vm.wait_for_serial("'Task Manager'", 5)
+        for name in ("Snake", "Brickwave", "Snowfall"):
+            open_game(vm, name)
+        # Exercise another growth boundary, a non-last window close and
+        # Show Desktop's full stacking order, not just the first 32 entries.
+        for _ in range(24):
+            start = len(vm.serial())
+            vm.key("meta_l", "e")
+            assert vm.wait_for_serial("'File Explorer'", 5, start), vm.serial()[start:]
+        assert "closed window" not in vm.serial()
+        start = len(vm.serial())
+        vm.key("ctrl", "shift", "esc")
+        assert vm.wait_for_serial("activated window", 5, start)
+        vm.key("meta_l", "d")
+        time.sleep(.2)
+        vm.key("meta_l", "d")
+        time.sleep(.2)
+        vm.key("alt", "f4")
+        assert vm.wait_for_serial("ring 3 exit status 0", 5, start), vm.serial()[start:]
+        assert "'Task Manager'" in vm.serial()[start:].split("closed window")[-1]
+        start = len(vm.serial())
+        vm.key("ctrl", "shift", "esc")
+        assert vm.wait_for_serial("'Task Manager'", 5, start)
+        assert "opened window" in vm.serial()[start:]
+        print("35 simultaneous windows, restore and reopen (32 MiB): OK")
+    finally:
+        vm.stop()
+        vm.cleanup()
+
+
 def boards(iso, sound):
     vm = Ciel(iso, mem=8, verbose=False)
     wav = Path(vm.tmp) / "boards.wav"
@@ -233,6 +272,7 @@ def run(iso, sound):
 
 
 if __name__ == "__main__":
+    multitask(sys.argv[1])
     for audio in (True, False):
         run(sys.argv[1], audio)
         boards(sys.argv[1], audio)

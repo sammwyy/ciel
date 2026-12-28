@@ -22,7 +22,7 @@ enum {
     HOVER_TRAY  = 1,    /* + tray_item_t */
     HOVER_QUICK = 50,   /* + quick launch index */
     HOVER_TASK  = 100,  /* + task button index */
-    HOVER_ICON  = 200,  /* + desktop icon index */
+    HOVER_ICON  = 1 << 30, /* + desktop icon index */
 };
 
 static int hover_target_at(int x, int y)

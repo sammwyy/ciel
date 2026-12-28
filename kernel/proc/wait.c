@@ -17,8 +17,8 @@ NORETURN void process_block_audio(regs_t *frame, uint32_t maximum)
 
 void process_audio_wake(void)
 {
-    for (size_t i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = &proc_table[i];
+    for (size_t i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
         if (p->state != PROCESS_BLOCKED || !p->blocked_audio)
             continue;
         int ready = user_audio_wait_ready(p->pid, 1, p->audio_threshold);
@@ -74,8 +74,8 @@ void proc_network_wake(void)
 {
     net_job_result_t result;
     while (net_async_take_result(&result))
-        for (unsigned i = 0; i < PROCESS_MAX; i++) {
-            process_t *p = proc_table + i;
+        for (unsigned i = 0; i < proc_slots; i++) {
+            process_t *p = proc_table[i];
             if (p->state != PROCESS_UNUSED && p->state != PROCESS_EXITED &&
                 p->network == result.id && p->reply) {
                 *p->reply = result;
@@ -116,8 +116,8 @@ int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)
 {
     if (!proc_current || !pid)
         return -1;
-    for (size_t i = 0; i < PROCESS_MAX; i++) {
-        process_t *child = &proc_table[i];
+    for (size_t i = 0; i < proc_slots; i++) {
+        process_t *child = proc_table[i];
         if (child->state == PROCESS_UNUSED || child->pid != pid ||
             child->parent_pid != proc_current->pid)
             continue;

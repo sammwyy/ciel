@@ -4,6 +4,8 @@
 #include <ciel/types.h>
 #include <uapi/ciel/desktop.h>
 
+#define GUI_SURFACE_RESERVE (192u * 1024)
+
 /* Trusted compositor service. Handles are scoped to the caller's PID. */
 void desktop_user_window_init(void);
 int desktop_request_frame(uint32_t pid, int handle);

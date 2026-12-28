@@ -4,14 +4,10 @@
 #include <ciel/audio/user_audio.h>
 #include <ciel/user_window.h>
 
-process_t proc_table[PROCESS_MAX];
+process_t **proc_table;
+unsigned proc_slots;
 
 static uint32_t retired_ms;
-
-uint32_t process_retired_ms(void)
-{
-    return retired_ms;
-}
 
 bool process_active(void)
 {
@@ -27,33 +23,47 @@ int process_kill_child(uint32_t child_pid)
 {
     if (!proc_current || !child_pid)
         return -1;
-    for (size_t i = 0; i < PROCESS_MAX; i++)
-        if (proc_table[i].pid == child_pid &&
-            proc_table[i].parent_pid == proc_current->pid)
+    for (size_t i = 0; i < proc_slots; i++)
+        if (proc_table[i]->pid == child_pid &&
+            proc_table[i]->parent_pid == proc_current->pid)
             return process_kill(child_pid) ? 0 : -1;
     return -1;
 }
 
-size_t process_list(process_info_t *out, size_t capacity)
+bool process_info(size_t index, process_info_t *out)
 {
     size_t count = 0;
-    for (size_t i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = &proc_table[i];
-        if (p->state == PROCESS_UNUSED)
+    for (size_t i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
+        if (p->state == PROCESS_UNUSED || count++ != index)
             continue;
-        if (count < capacity) {
-            out[count] = (process_info_t){
-                .pid = p->pid, .parent_pid = p->parent_pid,
-                .state = p->state, .status = p->status,
-                .pages = p->state == PROCESS_EXITED ? 0 :
-                         (uint32_t)user_space_pages(&p->space),
-                .cpu_ticks = p->cpu_ticks,
-                .executable = p->executable, .app_id = p->app_id,
-            };
-        }
-        count++;
+        *out = (process_info_t){
+            .pid = p->pid, .parent_pid = p->parent_pid,
+            .state = p->state, .status = p->status,
+            .pages = p->state == PROCESS_EXITED ? 0 : user_space_pages(&p->space),
+            .cpu_ticks = p->cpu_ticks,
+            .executable = p->executable, .app_id = p->app_id,
+        };
+        return true;
     }
-    return count;
+    return false;
+}
+
+void process_load(ciel_load_info_t *info)
+{
+    uint32_t ticks = 0, pages = 0, live = 0;
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
+        if (p->state == PROCESS_UNUSED || p->state == PROCESS_EXITED)
+            continue;
+        ticks += p->cpu_ticks;
+        pages += user_space_pages(&p->space);
+        live++;
+    }
+    info->user_ms = ticks * (1000u / TIMER_HZ) + retired_ms;
+    info->user_kib = pages * (PAGE_SIZE / 1024);
+    info->processes = live;
+    info->process_max = 0;
 }
 
 static void memory_usage(process_t *p, ciel_memory_info_t *info)
@@ -93,10 +103,11 @@ const char *process_app_id(uint32_t pid)
 
 process_t *proc_live(unsigned pid)
 {
-    for (unsigned i = 0; pid && i < PROCESS_MAX; i++)
-        if (proc_table[i].pid == pid && proc_table[i].state != PROCESS_UNUSED &&
-            proc_table[i].state != PROCESS_EXITED)
-            return proc_table + i;
+    for (unsigned i = 0; pid && i < proc_slots; i++) {
+        process_t *p = proc_table[i];
+        if (p->pid == pid && p->state != PROCESS_UNUSED && p->state != PROCESS_EXITED)
+            return p;
+    }
     return NULL;
 }
 
@@ -155,12 +166,12 @@ void proc_release(process_t *p)
 
 void proc_complete(process_t *p)
 {
-    for (size_t i = 0; i < PROCESS_MAX; i++)
-        if (proc_table[i].parent_pid == p->pid)
-            proc_table[i].parent_pid = 0;
+    for (size_t i = 0; i < proc_slots; i++)
+        if (proc_table[i]->parent_pid == p->pid)
+            proc_table[i]->parent_pid = 0;
 
-    for (size_t i = 0; i < PROCESS_MAX; i++) {
-        process_t *parent = &proc_table[i];
+    for (size_t i = 0; i < proc_slots; i++) {
+        process_t *parent = proc_table[i];
         if (parent->pid != p->parent_pid ||
             parent->state != PROCESS_BLOCKED ||
             parent->waiting_pid != p->pid)
@@ -209,12 +220,16 @@ void process_end_session(void)
 {
     proc_shm_clear();
     KASSERT(!proc_current);
-    for (unsigned i = 0; i < PROCESS_MAX; i++)
-        if (proc_table[i].state != PROCESS_UNUSED && proc_table[i].state != PROCESS_EXITED)
-            process_kill(proc_table[i].pid);
-    for (unsigned i = 0; i < PROCESS_MAX; i++)
-        KASSERT(proc_table[i].state == PROCESS_UNUSED || proc_table[i].state == PROCESS_EXITED);
-    memset(proc_table, 0, sizeof(proc_table));
+    for (unsigned i = 0; i < proc_slots; i++)
+        if (proc_table[i]->state != PROCESS_UNUSED && proc_table[i]->state != PROCESS_EXITED)
+            process_kill(proc_table[i]->pid);
+    while (proc_slots) {
+        process_t *p = proc_table[--proc_slots];
+        KASSERT(p->state == PROCESS_UNUSED || p->state == PROCESS_EXITED);
+        kfree(p);
+    }
+    kfree(proc_table);
+    proc_table = NULL;
     dynlink_reclaim();
     preview_reclaim();
     clipboard_clear();
@@ -222,8 +237,8 @@ void process_end_session(void)
 
 bool process_reap(uint32_t pid, int *status)
 {
-    for (size_t i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = &proc_table[i];
+    for (size_t i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
         if (p->pid != pid || p->state != PROCESS_EXITED ||
             p->parent_pid != 0)
             continue;

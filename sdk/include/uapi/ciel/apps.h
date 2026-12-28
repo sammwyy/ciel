@@ -1,6 +1,8 @@
 #ifndef CIEL_UAPI_APPS_H
 #define CIEL_UAPI_APPS_H
 
+#include "errors.h"
+
 #define CIEL_PATH_MAX 512
 #define CIEL_NAME_MAX 64
 #define CIEL_ICON_KEY_MAX (CIEL_NAME_MAX + 1)
@@ -30,7 +32,8 @@ static inline const char *ciel_launch_error(int status)
     case CIEL_APP_REFUSED: return "Application cannot accept this request";
     case CIEL_APP_ELF: return "Invalid or unreadable ELF executable";
     case CIEL_APP_BUSY: return "Application is busy or closing";
-    case CIEL_APP_FAILED: return "Cannot launch: check memory, access and libraries";
+    case CIEL_ERR_NO_MEMORY: return "Not enough memory to launch. Close an application.";
+    case CIEL_APP_FAILED: return "Cannot launch: check access and libraries";
     default: return "Invalid request or application not installed";
     }
 }

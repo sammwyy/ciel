@@ -2,16 +2,19 @@
 #include <ciel/mm/heap.h>
 #include <arch/io.h>
 #include <ciel/mm/memory.h>
+#include <ciel/user_window.h>
 
 static uint32_t next_pid = 1;
 load_stats_t load_stats;
 
 static bool pid_in_use(uint32_t pid)
 {
-    for (size_t i = 0; i < PROCESS_MAX; i++)
-        if (proc_table[i].state != PROCESS_UNUSED &&
-            (proc_table[i].pid == pid || proc_table[i].group == pid || proc_table[i].session == pid))
+    for (size_t i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
+        if (p->state != PROCESS_UNUSED &&
+            (p->pid == pid || p->group == pid || p->session == pid))
             return true;
+    }
     return false;
 }
 
@@ -68,31 +71,40 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
 {
     process_t *parent = proc_current;
     process_t *p = NULL;
-    for (size_t i = 0; i < PROCESS_MAX; i++)
-        if (proc_table[i].state == PROCESS_UNUSED) {
-            p = &proc_table[i];
+    for (size_t i = 0; i < proc_slots; i++) {
+        process_t *slot = proc_table[i];
+        if (slot->state == PROCESS_UNUSED) {
+            p = slot;
             break;
         }
-    if (!p)
-        for (size_t i = 0; i < PROCESS_MAX; i++)
-            if (proc_table[i].state == PROCESS_EXITED &&
-                proc_table[i].parent_pid == 0) {
-                p = &proc_table[i];
-                break;
-            }
-    if (!p)
-        return -1;
-    memset(p, 0, sizeof(*p));
-
-    if (pmm_free_bytes() < 128 * 1024 + (PROCESS_KERNEL_STACK_FRAMES + 5) * PAGE_SIZE)
+        if (!p && slot->state == PROCESS_EXITED && !slot->parent_pid)
+            p = slot;
+    }
+    /* Desktop launches need room for the first frame as well as the
+     * compositor's reserve. Check again after mapping the actual image. */
+    size_t reserve = separate ? GUI_SURFACE_RESERVE + 128 * 1024 : 128 * 1024;
+    if (pmm_free_bytes() < reserve + (PROCESS_KERNEL_STACK_FRAMES + 5) * PAGE_SIZE)
         return CIEL_ERR_NO_MEMORY;
+    if (!p) {
+        if (proc_slots % 8 == 0) {
+            process_t **grown = krealloc(proc_table, (proc_slots + 8) * sizeof(*grown));
+            if (!grown)
+                return CIEL_ERR_NO_MEMORY;
+            proc_table = grown;
+        }
+        p = kcalloc(1, sizeof(*p));
+        if (!p)
+            return CIEL_ERR_NO_MEMORY;
+        proc_table[proc_slots++] = p;
+    } else
+        memset(p, 0, sizeof(*p));
     p->kernel_stack = pmm_alloc_contig(PROCESS_KERNEL_STACK_FRAMES);
     if (!p->kernel_stack)
-        return -1;
+        return CIEL_ERR_NO_MEMORY;
     p->libraries = kcalloc(1, sizeof(*p->libraries));
     if (!p->libraries || !user_space_init(&p->space)) {
         proc_release(p);
-        return -1;
+        return CIEL_ERR_NO_MEMORY;
     }
     p->space.fixed_pages += PROCESS_KERNEL_STACK_FRAMES;
     if (parent) {
@@ -104,7 +116,7 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
         !user_space_map(&p->space, USER_STACK_TOP - 8192) ||
         !user_space_map(&p->space, USER_TLS_BASE)) {
         proc_release(p);
-        return -1;
+        return CIEL_ERR_NO_MEMORY;
     }
     if (!proc_inherit(p, parent, io, separate) || (strcmp(cwd, "/") && !(p->cwd = kstrdup(cwd)))) {
         proc_release(p);
@@ -178,9 +190,11 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
     else
         user_space_kernel();
     irq_restore(interrupts);
-    if (!loaded) {
+    if (!loaded || (separate && pmm_free_bytes() < reserve)) {
+        int error = *missing ? CIEL_APP_DEPENDENCY :
+                    pmm_free_bytes() < reserve ? CIEL_ERR_NO_MEMORY : -1;
         proc_release(p);
-        return *missing ? CIEL_APP_DEPENDENCY : -1;
+        return error;
     }
     p->entry = (uintptr_t)entry;
     /* Queue the known entry page instead of entering ring 3 just to

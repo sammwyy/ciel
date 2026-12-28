@@ -1,11 +1,36 @@
 #include "taskmgr.h"
 #include <ciel/string.h>
+#include <stdlib.h>
 
 manager_t tm;
 
-static struct {
+typedef struct {
     uint32_t pid, cpu_ms;
-} previous[MAX_ROWS];
+} cpu_sample_t;
+
+static cpu_sample_t *previous;
+static unsigned capacity;
+
+static bool reserve_rows(unsigned count)
+{
+    if (count <= capacity)
+        return true;
+    unsigned next = capacity ? capacity * 2 : 8;
+    if (next < count)
+        next = count;
+    if (next > SIZE_MAX / sizeof(row_t))
+        return false;
+    cpu_sample_t *history = realloc(previous, next * sizeof(*history));
+    if (!history)
+        return false;
+    previous = history;
+    row_t *rows = realloc(tm.rows, next * sizeof(*rows));
+    if (!rows)
+        return false;
+    tm.rows = rows;
+    capacity = next;
+    return true;
+}
 
 static void describe(row_t *row)
 {
@@ -150,14 +175,18 @@ void sample(void)
     unsigned selected_pid = tm.selected < 0 ? 0 : tm.rows[tm.selected].info.pid;
     if (!last_load.uptime_ms)
         selected_pid = ciel_getpid();
+    int old_count = tm.count;
     tm.count = 0;
     tm.threads = 0;
     tm.selected = -1;
     ciel_process_info_t info;
-    for (unsigned i = 0; tm.count < MAX_ROWS &&
-                         ciel_proclist(i, &info) == 1; i++) {
+    for (unsigned i = 0; ciel_proclist(i, &info) == 1; i++) {
         if (info.state == CIEL_PROC_EXITED)
             continue;
+        if (!reserve_rows(tm.count + 1)) {
+            tm.message = "Not enough memory to list all processes";
+            break;
+        }
         row_t *row = &tm.rows[tm.count];
         if (ciel_task_info(info.pid, &row->task))
             continue;
@@ -168,7 +197,7 @@ void sample(void)
         row->info = info;
         row->cpu_percent = 0;
         describe(row);
-        for (unsigned p = 0; p < MAX_ROWS; p++)
+        for (int p = 0; p < old_count; p++)
             if (previous[p].pid == info.pid) {
                 uint32_t used = info.cpu_ms - previous[p].cpu_ms;
                 if (elapsed)
@@ -177,9 +206,9 @@ void sample(void)
                 break;
             }
     }
-    for (int p = 0; p < MAX_ROWS; p++) {
-        previous[p].pid = p < tm.count ? tm.rows[p].info.pid : 0;
-        previous[p].cpu_ms = p < tm.count ? tm.rows[p].info.cpu_ms : 0;
+    for (int p = 0; p < tm.count; p++) {
+        previous[p].pid = tm.rows[p].info.pid;
+        previous[p].cpu_ms = tm.rows[p].info.cpu_ms;
     }
     if (tm.selected < 0 && (tm.modal == CONFIRM || tm.modal == PROPERTIES)) {
         tm.modal = NONE;

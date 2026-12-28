@@ -13,9 +13,9 @@ void process_console_key(unsigned pid, char c)
 
 void process_hangup(unsigned session)
 {
-    for (unsigned i = 0; session && i < PROCESS_MAX; i++)
-        if (proc_table[i].session == session && proc_table[i].state != PROCESS_EXITED)
-            proc_table[i].hungup = true;
+    for (unsigned i = 0; session && i < proc_slots; i++)
+        if (proc_table[i]->session == session && proc_table[i]->state != PROCESS_EXITED)
+            proc_table[i]->hungup = true;
 }
 
 void process_signal(unsigned session, unsigned group, unsigned sig)
@@ -23,8 +23,8 @@ void process_signal(unsigned session, unsigned group, unsigned sig)
     process_t *owner = proc_live(session);
     if (!owner || !group || owner->foreground != group)
         return;
-    for (unsigned i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = proc_table + i;
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
         if (p->session != session || p->group != group || p->state == PROCESS_EXITED)
             continue;
         if (!sig)
@@ -64,8 +64,8 @@ int process_job(unsigned op, unsigned id)
         return p && p->session == s->pid && p != s && process_kill(id) ? 0 : -1;
     }
     if (op == CIEL_JOB_REAP) {
-        for (unsigned i = 0; i < PROCESS_MAX; i++) {
-            process_t *p = proc_table + i;
+        for (unsigned i = 0; i < proc_slots; i++) {
+            process_t *p = proc_table[i];
             if (p->pid == id && p->state == PROCESS_EXITED && p->session == s->pid &&
                 !p->parent_pid)
                 return process_reap(id, NULL) ? 0 : -1;
@@ -75,8 +75,8 @@ int process_job(unsigned op, unsigned id)
     if (op > CIEL_JOB_STOP)
         return -1;
     bool found = false;
-    for (unsigned i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = proc_table + i;
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
         if (p->state == PROCESS_UNUSED || p->session != s->pid || p->group != id)
             continue;
         p->stopped = op == CIEL_JOB_STOP;

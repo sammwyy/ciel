@@ -10,8 +10,6 @@
 #include <uapi/ciel/session.h>
 #include <uapi/ciel/file.h>
 
-#define PROCESS_MAX 8
-
 typedef enum {
     PROCESS_UNUSED,
     PROCESS_READY,
@@ -92,11 +90,10 @@ int process_shm(const char *name, unsigned flags, bool remove);
 bool process_unmap(uintptr_t base, unsigned length);
 void process_text_fault(regs_t *frame, uintptr_t address);
 void process_reclaim_text(void);
-size_t process_list(process_info_t *out, size_t capacity);
+bool process_info(size_t index, process_info_t *out);
+void process_load(ciel_load_info_t *info);
 const char *process_app_id(uint32_t pid);
 bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]);
-/* Milliseconds of CPU time consumed by processes that have exited. */
-uint32_t process_retired_ms(void);
 bool process_kill(uint32_t pid);
 void process_end_session(void);
 void clipboard_clear(void);

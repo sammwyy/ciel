@@ -19,7 +19,7 @@ code.
 The desktop compositor still runs in ring 0. The console and Terminal
 each launch `/system/bin/shell.elf` in ring 3. Other programs run through
 a command, an explicit ELF path or the desktop menu.
-The boot processor can run up to eight user processes. Timer preemption keeps the
+The boot processor schedules user processes from a growable table. Timer preemption keeps the
 console responsive when a user program loops. They have console I/O and filesystem access
 through private integer descriptors over RAM and mounted filesystems.
 User programs can create child processes with `spawn` and wait for their
@@ -32,7 +32,7 @@ exit without blocking the boot processor.
 | Privilege           | Kernel/desktop ring 0; shell, utilities and apps ring 3     |
 | Paging              | Supervisor identity map (PSE); 4 KiB user pages per process  |
 | Memory isolation    | Ring-3 programs cannot access the kernel or each other       |
-| Processes           | Eight slots, distinct address spaces and kernel stacks; BSP-only scheduling |
+| Processes           | On-demand slots, distinct address spaces and kernel stacks; BSP-only scheduling |
 | Threads             | 32 kernel slots; up to 8 preemptible user contexts per process on the BSP |
 | SMP                 | APs brought up via ACPI MADT + LAPIC INIT/SIPI               |
 | Interrupts          | 8259 PIC, PIT or calibrated BSP LAPIC timer                   |

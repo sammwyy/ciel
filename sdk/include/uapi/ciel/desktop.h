@@ -215,7 +215,7 @@ typedef struct {
     uint32_t memory_total_kib, memory_free_kib;
     uint32_t heap_total_kib, heap_used_kib;
     uint32_t user_kib;
-    uint32_t processes, process_max;
+    uint32_t processes, process_max; /* 0 max: no fixed slot limit */
 } ciel_load_info_t;
 
 #endif

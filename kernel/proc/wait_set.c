@@ -55,8 +55,8 @@ static int item_ready(process_t *p, const ciel_wait_item_t *item, uint64_t elaps
     case CIEL_WAIT_PROCESS:
         if (handle <= 0 || item->events != CIEL_EXITED)
             return CIEL_ERR_INVALID;
-        for (unsigned i = 0; i < PROCESS_MAX; i++) {
-            process_t *child = proc_table + i;
+        for (unsigned i = 0; i < proc_slots; i++) {
+            process_t *child = proc_table[i];
             if (child->pid == (unsigned)handle && child->parent_pid == p->pid)
                 return child->state == PROCESS_EXITED ? CIEL_EXITED : 0;
         }

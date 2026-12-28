@@ -323,28 +323,15 @@ void wm_show_desktop(void)
     bool any_visible = false;
     for (window_t *w = bottom_window; w; w = w->above)
         any_visible |= !w->minimized;
-    /* Restore walks bottom to top so the stacking order is preserved; each
-     * wm_focus() lifts its window above the ones restored before it. */
-    window_t *next;
-    for (window_t *w = bottom_window; w; w = next) {
-        next = w->above;
+    /* Keep the stacking order intact; focus follows the top visible window. */
+    for (window_t *w = bottom_window; w; w = w->above) {
         if (any_visible && !w->minimized) {
             w->minimized = true;
             w->desktop_hidden = true;
+        } else if (!any_visible && w->desktop_hidden) {
+            w->minimized = false;
+            w->desktop_hidden = false;
         }
-    }
-    if (any_visible) {
-        wm_invalidate_all();
-        return;
-    }
-    window_t *order[32];
-    size_t count = 0;
-    for (window_t *w = bottom_window; w && count < ARRAY_SIZE(order); w = w->above)
-        if (w->desktop_hidden)
-            order[count++] = w;
-    for (size_t i = 0; i < count; i++) {
-        order[i]->desktop_hidden = false;
-        wm_focus(order[i]);
     }
     wm_invalidate_all();
 }

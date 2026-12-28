@@ -3,7 +3,7 @@
 
 #include <ciel/widgets.h>
 
-enum { HISTORY = 60, MAX_ROWS = 16, MAX_DEVICES = 64 };
+enum { HISTORY = 60, MAX_DEVICES = 64 };
 enum { PROCESSES, PERFORMANCE, MEMORY, DEVICES, GRAPHICS, TABS };
 enum { NAME, PID, USER, CPU, RAM, THREADS, COLUMNS };
 enum { NONE, PROPERTIES, CONFIRM, HELP };
@@ -18,7 +18,7 @@ typedef struct {
 } row_t;
 
 typedef struct {
-    row_t rows[MAX_ROWS];
+    row_t *rows;
     ciel_pci_info_t devices[MAX_DEVICES];
     int count, device_count, selected;
     unsigned threads, bound, self;

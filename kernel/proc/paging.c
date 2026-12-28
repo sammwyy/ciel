@@ -205,8 +205,8 @@ void process_prefetch_text(void)
 {
     if (pmm_free_bytes() < 2 * 1024 * 1024)
         return;
-    for (unsigned i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = &proc_table[i];
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
         uintptr_t page = p->read_ahead;
         p->read_ahead = 0;
         if (!page || !p->code.file || p->state != PROCESS_READY ||
@@ -226,10 +226,11 @@ void process_reclaim_text(void)
     uint64_t available = pmm_free_bytes();
     if (available >= 512 * 1024)
         return;
-    static unsigned next, cursors[PROCESS_MAX];
-    for (unsigned i = 0; i < PROCESS_MAX; i++) {
-        unsigned slot = next++ % PROCESS_MAX;
-        process_t *p = proc_table + slot;
+    static unsigned next;
+    for (unsigned i = 0; i < proc_slots; i++) {
+        if (next >= proc_slots)
+            next = 0;
+        process_t *p = proc_table[next++];
         if (p->state != PROCESS_BLOCKED && p->state != PROCESS_READY)
             continue;
 #ifndef CIEL_ZRAM
@@ -237,7 +238,7 @@ void process_reclaim_text(void)
             continue;
 #endif
         if (p->space.directory) {
-            user_space_reclaim(&p->space, &cursors[slot]);
+            user_space_reclaim(&p->space, &p->reclaim_cursor);
             break;
         }
     }
@@ -245,8 +246,8 @@ void process_reclaim_text(void)
     if (available >= 512 * 1024)
         return;
     unsigned need = (512 * 1024 - available) / PAGE_SIZE;
-    for (unsigned i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = &proc_table[i];
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
         if (p->state != PROCESS_BLOCKED || !p->code.file)
             continue;
         p->read_ahead = 0;
