@@ -2,6 +2,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
+#include <pty.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,6 +63,30 @@ static int files(void)
     return 0;
 }
 
+static int terminal(void)
+{
+    int master, slave;
+    struct termios mode;
+    struct winsize size = {.ws_row = 32, .ws_col = 90}, actual;
+    if (openpty(&master, &slave, NULL, NULL, &size) || !isatty(slave) ||
+        ioctl(slave, TIOCGWINSZ, &actual) || actual.ws_row != 32 || actual.ws_col != 90 ||
+        tcgetattr(slave, &mode) || !(mode.c_lflag & ICANON))
+        return 40;
+    mode.c_lflag &= ~ECHO;
+    struct pollfd watch[2] = {{master, POLLIN, 0}, {slave, POLLIN, 0}};
+    char buf[16];
+    if (tcsetattr(slave, TCSANOW, &mode) || write(master, "ab\b", 3) != 3 ||
+        poll(watch, 2, 0) || write(master, "\n", 1) != 1 || poll(watch, 2, 0) != 1 ||
+        !watch[1].revents || read(slave, buf, sizeof(buf)) != 2 || memcmp(buf, "a\n", 2))
+        return 41;
+    cfmakeraw(&mode);
+    if (tcsetattr(slave, TCSANOW, &mode) || write(master, "\3\4\32", 3) != 3 ||
+        read(slave, buf, sizeof(buf)) != 3 || memcmp(buf, "\3\4\32", 3) ||
+        write(master, "x", 1) != 1 || tcflush(slave, TCIFLUSH) || poll(watch, 2, 0))
+        return 42;
+    return close(slave) || close(master);
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "child"))
@@ -70,6 +96,8 @@ int main(int argc, char **argv)
     if (!home || chdir(home) || !getcwd(cwd, sizeof(cwd)) || strcmp(cwd, home))
         return 12;
     int status = files();
+    if (!status)
+        status = terminal();
     if (status)
         return status;
     int pipefd[2];

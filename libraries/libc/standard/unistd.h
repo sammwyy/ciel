@@ -9,6 +9,7 @@
 #define SEEK_END 2
 
 int close(int fd);
+int isatty(int fd);
 ssize_t read(int fd, void *buf, size_t bytes);
 ssize_t write(int fd, const void *buf, size_t bytes);
 off_t lseek(int fd, off_t offset, int origin);

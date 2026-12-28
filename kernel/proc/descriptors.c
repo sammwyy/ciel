@@ -245,15 +245,17 @@ int process_transfer(regs_t *frame)
 
 int process_tty(int fd, unsigned op, unsigned value)
 {
-    if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED) {
+    if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED ||
+        op == CIEL_TTY_SET_MODE || op == CIEL_TTY_FLUSH_INPUT) {
         for (unsigned i = 0; proc_current->session && i < PROCESS_MAX; i++) {
             process_t *owner = proc_table + i;
             if (owner->pid == proc_current->session && owner->control &&
                 proc_descriptor(fd) == owner->control && proc_current->group != owner->foreground)
-                return -1;
+                return CIEL_ERR_ACCESS;
         }
     }
-    return channel_control(proc_descriptor(fd), op, value);
+    file_t *file = proc_descriptor(fd);
+    return file ? channel_control(file, op, value) : CIEL_ERR_BAD_DESCRIPTOR;
 }
 
 static void watch_wake(file_t *file)

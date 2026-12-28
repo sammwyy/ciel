@@ -24,7 +24,7 @@ struct channel {
     ring_t *out, *in;
     unsigned refs, session, foreground, master, size;
     unsigned pending, eof;
-    bool raw, closed, console;
+    bool raw, echo, signals, closed, console;
 };
 
 static unsigned push(ring_t *q, const char *s, unsigned n)
@@ -84,6 +84,7 @@ bool channel_pair(file_t **a, file_t **b, bool terminal)
         return false;
     ch->size = 25 << 16 | 80;
     ch->master = terminal ? process_current_pid() : 0;
+    ch->echo = ch->signals = terminal;
     ch->out = kcalloc(1, sizeof(ring_t));
     if (terminal)
         ch->in = kcalloc(1, sizeof(ring_t));
@@ -108,6 +109,7 @@ file_t *channel_console(bool video)
         return NULL;
     ch->console = video;
     ch->raw = video;
+    ch->signals = true;
     ch->size = 25 << 16 | 80;
     if (video)
         ch->in = kcalloc(1, sizeof(ring_t));
@@ -144,9 +146,10 @@ static int output(channel_t *ch, const char *s, unsigned n)
 void channel_input(channel_t *ch, char c)
 {
     ring_t *q = ch->in;
-    if ((c == 3 || c == 26) && ch->foreground) {
+    if (ch->signals && (c == 3 || c == 26) && ch->foreground) {
         q->count = ch->pending = ch->eof = 0;
-        output(ch, c == 3 ? "^C\n" : "^Z\n", 3);
+        if (ch->echo)
+            output(ch, c == 3 ? "^C\n" : "^Z\n", 3);
         process_signal(ch->session, ch->foreground, c == 26);
         return;
     }
@@ -154,7 +157,8 @@ void channel_input(channel_t *ch, char c)
         if (ch->pending) {
             q->count--;
             ch->pending--;
-            output(ch, "\b", 1);
+            if (ch->echo)
+                output(ch, "\b", 1);
         }
         return;
     }
@@ -167,10 +171,10 @@ void channel_input(channel_t *ch, char c)
             return;
         if (!push(q, &c, 1))
             return;
-        if (!ch->raw) {
+        if (ch->echo)
             output(ch, &c, 1);
+        if (!ch->raw)
             ch->pending = c == '\n' ? 0 : ch->pending + 1;
-        }
     }
     if (q->count != ch->pending || ch->eof)
         process_channel_wake(ch);
@@ -216,7 +220,8 @@ int channel_transfer(file_t *f, void *buf, unsigned n, bool write, uint32_t grou
         unsigned i = 0;
         for (; i < n; i++) {
             char c = ((char *)buf)[i];
-            if (ch->in->count == sizeof(ch->in->bytes) && c != 3 && c != 26)
+            if (ch->in->count == sizeof(ch->in->bytes) &&
+                !(ch->signals && ch->foreground && (c == 3 || c == 26)))
                 break;
             channel_input(ch, c);
         }
@@ -262,10 +267,21 @@ int channel_control(file_t *f, unsigned op, unsigned value)
         return !ch->console;
     if (op == CIEL_TTY_SIZE)
         return ch->size;
+    if (op == CIEL_TTY_GET_MODE)
+        return (ch->raw ? 0 : CIEL_TTY_LINE) | (ch->echo ? CIEL_TTY_ECHO : 0) |
+               (ch->signals ? CIEL_TTY_SIGNALS : 0);
     if (op == CIEL_TTY_RESIZE && f->flags == MASTER && (value >> 16) && (value & 65535))
         ch->size = value;
-    else if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED) {
-        ch->raw = op == CIEL_TTY_RAW;
+    else if (op == CIEL_TTY_FLUSH_INPUT)
+        ch->in->count = ch->pending = ch->eof = 0;
+    else if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED || op == CIEL_TTY_SET_MODE) {
+        if (op != CIEL_TTY_SET_MODE)
+            value = CIEL_TTY_SIGNALS | (op == CIEL_TTY_RAW ? 0 : CIEL_TTY_LINE | CIEL_TTY_ECHO);
+        if (value & ~(CIEL_TTY_LINE | CIEL_TTY_ECHO | CIEL_TTY_SIGNALS))
+            return -1;
+        ch->raw = !(value & CIEL_TTY_LINE);
+        ch->echo = value & CIEL_TTY_ECHO;
+        ch->signals = value & CIEL_TTY_SIGNALS;
         if (ch->raw)
             ch->pending = 0;
     } else
@@ -292,6 +308,8 @@ void channel_foreground(channel_t *ch, unsigned group)
 {
     ch->foreground = group;
     ch->raw = !group;
+    ch->echo = group != 0;
+    ch->signals = true;
     ch->pending = 0;
     process_channel_wake(ch);
 }

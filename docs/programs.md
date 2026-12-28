@@ -571,6 +571,13 @@ echoes and edits a line, with Ctrl+D for EOF at the start of a line.
 `CIEL_TTY_RAW` disables that editing and echo; `CIEL_TTY_COOKED` restores
 them. Ctrl+C and Ctrl+Z still target the foreground group.
 
+`openpty` returns anonymous master/slave descriptors (pass a null name).
+Use `isatty`, `TIOCGWINSZ` and master-only `TIOCSWINSZ` for geometry.
+`tcgetattr` and `tcsetattr(TCSANOW)` control canonical lines, echo and
+signal keys independently. `cfmakeraw` disables all three. Input uses
+fixed control characters, `VMIN=1`, `VTIME=0`; `tcflush` accepts `TCIFLUSH`.
+Unsupported modes return `ENOTSUP` instead of silently dropping flags.
+
 Group `-1` inherits. The interactive session owner calls
 `ciel_job(CIEL_JOB_SESSION, 0)` once, then spawns group `0` to hold a new
 leader, or uses its positive PID to join more stages before releasing them
