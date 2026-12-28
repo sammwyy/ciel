@@ -91,7 +91,7 @@ with TLS 1.3 or 1.2 (1.2 only on minimal), using
 can exceed guest RAM. It is discarded when QEMU exits. Boot the standard
 ISO directly or use `make run DATA=ram` for a RAM-only home.
 To keep files between sessions, [create a persistent
-profile](docs/guide.md#storage) on a separate EXT2 image. The CD still
+profile](docs/guide.md#storage) on a separate EXT2 or journaled EXT4 image. The CD still
 boots the system.
 
 Each account has a private home under `/users`. Files in `/shared` are

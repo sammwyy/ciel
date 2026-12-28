@@ -326,14 +326,18 @@ in `sockaddr_in`; libc converts to Ciel's numeric endpoints.
 
 `AF_INET6` sockets have their own port space and use `sockaddr_in6`.
 `inet_pton`, `inet_ntop` and `getaddrinfo` support numeric IPv6, and explicit
-`AF_INET6` resolves `localhost` to `::1`. Unspecified-family hostnames still
-use IPv4. With one Ethernet device Ciel derives a `fe80::/64` address from
+`AF_INET6` resolves `localhost` to `::1` and queries AAAA through the
+configured IPv4 resolver. A and AAAA share four cache entries, keyed by
+server, name and type. Unspecified-family hostnames still use IPv4.
+With one Ethernet device Ciel derives a `fe80::/64` address from
 the MAC (modified EUI-64); scope 0 or 1 selects that link. The kernel uses
 solicited-node discovery and a one-neighbor cache. The E1000 driver accepts
-the solicited-node multicast address. There is no AAAA lookup, duplicate
-address detection, router discovery, global route, dual-stack mapping,
-fragmentation, extension-header processing or public multicast API. Off-link
-IPv6 destinations return `ENETUNREACH`. The HTTP helpers remain IPv4.
+the solicited-node and all-nodes multicast groups. IPv6 sockets trigger
+router solicitation. One autonomous /64 prefix and one default router
+are supported. A new SLAAC address stays tentative for a one-second
+duplicate probe. A first connect can return `ENETUNREACH` until discovery
+completes. No dual-stack mapping, fragmentation, extension headers,
+privacy addresses, DHCPv6 or public multicast API. The HTTP helpers remain IPv4.
 
 `SOCK_DGRAM` and `SOCK_STREAM` are ordinary descriptors for `dup`, `poll`,
 `read`, `write`, `fstat` and `close`. Use `bind` and `recvfrom` for UDP,
@@ -359,9 +363,13 @@ This does not allow competing listeners or duplicate UDP bindings.
 There are 16 system-wide endpoints and eight TCP streams shared with
 native downloads. The listen backlog is at most four. UDP queues at most
 four datagrams per socket, each at most 1472 bytes on IPv4 or 1452 on IPv6.
-TCP sockets limit each send to the advertised window, probe a closed
-window and retry lost segments. There is still only one outstanding segment,
-not full congestion control or TIME_WAIT. IPv4 UDP ports 68 and 49152 and
+TCP sockets retain one write of at most 4096 bytes (1024-byte fallback
+under pressure). The sender starts at two segments, slides on cumulative
+ACKs, grows more slowly above its threshold, and reduces the congestion
+window to one segment on timeout. The same buffer backs retransmission.
+Zero-window probes are separate from loss recovery. No out-of-order
+receive queue, fast retransmit or TIME_WAIT. Native HTTP jobs still send
+one segment at a time. IPv4 UDP ports 68 and 49152 and
 IPv4 TCP ports above 49152 are reserved for native
 services. For TCP, `shutdown(SHUT_WR)` queues FIN after outstanding data
 and leaves the socket readable. `SHUT_RD` discards input and `SHUT_RDWR`
@@ -584,7 +592,7 @@ and synchronize access with messages; the mapping is not a snapshot.
 `ciel_shared_unmap` takes the exact address returned by `ciel_shared_map`.
 Unmapping does not close a descriptor. Process exit releases both.
 
-The current i386 limit is 64 KiB of mappings per process, rounded up to
+The `ciel_shared_map` limit is 64 KiB per process, rounded up to
 4 KiB pages per mapping. The last page is fully accessible, including
 padding. Use a separate region for data that must not be shared.
 
@@ -730,7 +738,24 @@ regions (`fd = -1`, offset zero, read or read/write). The address is a hint.
 The separate 64 MiB virtual window uses 4 KiB pages. First access, including
 kernel copy-in/out, allocates the backing frame; a user fault with no free
 RAM terminates the process. `munmap` supports page-aligned subranges.
-File-backed, fixed and executable mappings are not supported.
+Use `MAP_PRIVATE` for ordinary readable files with page-aligned offsets.
+The first access reads one page on the BSP, zero-filling a short final
+page. Private writes never reach the file. The open description survives
+close and unlink; this is not a snapshot of pages not yet read. A fault
+beyond EOF or a failed read terminates the process. `MAP_SHARED` on
+ordinary files is restricted to read-only views of non-writable files.
+`MAP_POPULATE` requests eager page-in instead. `PROT_NONE` reserves an
+anonymous private guard. Fixed addresses, executable mapping requests,
+writeback and `msync` are unsupported. The Pentium has no NX bit.
+
+For named shared pages use `shm_open("/name", O_CREAT | O_RDWR, 0600)`,
+`ftruncate`, then `mmap` with `MAP_SHARED`. These objects use the 64 MiB
+mapping window, **not** the smaller `ciel_shared_map` region. Names are
+session- and user-local, not files; the mode argument cannot grant access
+to another user. `dup`, `close`, `fstat` and `shm_unlink` work independently
+of active views. Shrinking a mapped object returns `EBUSY`. The system
+allows 64 objects, allocating zeroed frames on first access up to one
+eighth of physical memory, with a 512 KiB free-memory threshold.
 
 `ciel_open` opens for reading. Use `ciel_open_flags` with `CIEL_O_WRONLY`
 or `CIEL_O_RDWR` and optional `CIEL_O_CREAT`, `CIEL_O_TRUNC` or
@@ -1117,14 +1142,16 @@ The current subset is **not** a complete ISO C or POSIX implementation:
 - Build with `-pthread` for joinable workers, normal mutexes, conditions
   and unnamed, process-private semaphores. Up to seven workers plus the
   initial thread share one PID, heap and file table. Each worker has a
-  64 KiB stack, low guard page, independent errno and lazy FPU state.
+  64 KiB demand-paged stack, low guard page, independent errno and lazy FPU state.
   Join workers to release their slots and stacks. Scheduling is preemptive
   on the boot CPU, not parallel execution on multiple cores.
-- Use null attributes. No cancellation, detached workers or worker TLS
-  templates from DSOs yet. Load dependencies before starting workers;
-  `pthread_create` rejects active `PT_TLS` libraries and dynamic open/close
-  is disabled while workers run. Serialize access to the same `FILE` and
-  environment. Blocking native audio, DNS and legacy network calls still
+- Use null attributes. No cancellation or detached workers. Load libraries
+  before starting workers; dynamic open/close stays disabled while workers
+  run. Initial-exec and global-dynamic `PT_TLS` templates are copied from
+  the original ELF at thread creation, not from the creator's mutable data.
+  Up to 12 modules share 3968 bytes in the existing TCB page. `dlsym`
+  resolves TLS in the calling worker. Serialize environment changes.
+  Blocking native audio, DNS and legacy network calls still
   suspend the whole process. Socket and pipe I/O, `poll`, window events, sleeps and child waits
   can suspend one thread while another makes progress.
 
@@ -1143,28 +1170,59 @@ executes that bytecode with the same interpreter. The checks include
 protected errors, coroutines, table sorting, binary temporary files, math
 and UTC dates.
 
-Two more optional tests use upstream releases with no source patches:
+Additional optional tests use upstream sources without patches:
 
 ```
 python3 tests/qemu/sqlite_port_test.py path/to/sqlite-amalgamation-3500400.zip
+python3 tests/qemu/sqlite_port_test.py --journal path/to/sqlite-amalgamation-3500400.zip
 python3 tests/qemu/ncurses_port_test.py path/to/ncurses-6.5.tar.gz
+python3 tests/qemu/kilo_port_test.py path/to/kilo-323d93b29bd89a2cb446de90c4ed4fea1764176e.tar.gz
 ```
 
 SQLite 3.50.4 uses the Unix VFS, a rollback journal, in-memory temporary
-storage and `SQLITE_THREADSAFE=0` (single-threaded processes). WAL, mmap and extension
-loading are disabled. The test creates a new disposable EXT2 image with
+storage and `SQLITE_THREADSAFE=0` (single-threaded processes). WAL and
+extension loading are disabled. A read-only fixture on the ISO exercises
+`xFetch` with `PRAGMA mmap_size=65536`; mutable databases use ordinary I/O.
+The test creates a new disposable EXT2 image with
 e2fsprogs, checks writer contention and rollback, then interrupts the VM
 after flushing and syncing uncommitted database pages. After reboot SQLite
 must recover the original row, pass `integrity_check` and remove the hot
 journal. This tests a synchronized filesystem boundary, **not** arbitrary
 power loss: an unclean EXT2 volume still requires separate recovery.
+`--journal` instead creates a journaled EXT4 profile and omits the extra
+database `xSync` before stopping QEMU. SQLite still syncs its rollback journal.
 
 The ncurses 6.5 narrow build uses the host `tic` compiler, Ciel terminfo
 and an isolated test image. It exercises colors, screen updates, scrolling
-and input pushback on the console and graphical PTY. All four port tests
+and input pushback on the console and graphical PTY. Kilo checks raw
+input, save and reopen against actual file contents. The port tests
 use a Pentium with 8 MiB, verify the supplied archive digest and leave
 upstream code and binaries out of normal builds. These are integration
 probes, not complete upstream test suites.
+
+`<wchar.h>` provides restartable UTF-8 conversion, basic wide string
+operations and approximate terminal widths for common combining, CJK
+and emoji ranges. Implicit conversion state is per-thread. This does
+not provide Unicode normalization, grapheme segmentation or new fonts.
+`getline` and `getdelim` grow caller-owned buffers; free the result even
+after encountering EOF.
+
+### Optional C++ SDK
+
+Run `make -j16 cxx-sdk`, then `sdk/i686-ciel-clang++ -Os demo.cpp -o demo.elf`.
+This is an i586 static C++17 subset using Clang i386 SjLj exceptions,
+not the host's multilib runtime or a full C++ standard library. The wrapper
+uses the Ciel startup arrays and `atexit`. The optional archive provides
+ordinary new/delete, local static guards, cleanup, rethrow and typed
+catches (exact types and simple public single inheritance). No DWARF
+unwinding, general `dynamic_cast`, multiple inheritance matching or
+cross-DSO throws. Use `extern "C"` around C headers without linkage guards.
+Only C++ programs link the archive. To run its probe separately:
+
+```sh
+make -j16 BUILD=build/cxx CXX_PROBE=1 build/cxx/ciel-test.iso
+python3 tests/qemu/cxx_test.py build/cxx/ciel-test.iso
+```
 
 Run `make sdk`, then use `sdk/i686-ciel-gcc`. This is a wrapper around
 host GCC with i386 multilib and binutils, not a hosted libc or a cross GCC.

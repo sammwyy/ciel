@@ -513,8 +513,9 @@ renamed or removed until its last process exits.
 
 ### Create an account volume
 
-Ciel boots from the CD and stores account data on a separate EXT2 disk.
-The following commands run on the host. Install `e2fsprogs` for `mkfs.ext2`.
+Ciel boots from the CD and stores account data on a separate disk.
+The following commands run on the host. Install `e2fsprogs` for `mkfs.ext2`
+or `mkfs.ext4`.
 Use a new filename outside `build/` so `make clean` cannot erase your data.
 The [creation tool](../tools/create_data.py) refuses existing paths.
 
@@ -528,6 +529,14 @@ data_uuid=$(python3 tools/create_data.py "$HOME/ciel-data.img" \
     --user "alice:admins:Alice Example" --user "bob:users:Bob Example" \
     --tip "alice:Our first campsite")
 ```
+
+For automatic journal recovery, add `--journal` **when creating a new
+image** (at least 32 MiB). This selects a restricted 4 KiB EXT4 layout
+instead of EXT2. It does not convert an existing image. On startup Ciel
+checks the selected UUID, profile marker and journal before checkpointing
+committed changes. Incomplete transactions are discarded. This protects
+filesystem transactions, not unsaved application buffers, and does not
+enable arbitrary Linux EXT4 profiles.
 
 Build an ISO for that UUID and attach both images to QEMU:
 

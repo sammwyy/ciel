@@ -118,8 +118,8 @@ in ring 0 and its migration requires runtime changes.
       allocations sized to ELF load segments. Share read-only pages and
       keep private data while rejecting layouts that exceed user space;
       exercise a library larger than 64 KiB at 8/16 MiB.
-- [ ] Extend the dynamic ABI with per-thread DSO TLS templates,
-      weak-version fallbacks, eviction of globally cached read-only pages
+- [x] Initialize DSO TLS from ELF templates per worker and resolve TLS symbols per thread.
+- [ ] Extend the dynamic ABI with weak-version fallbacks, eviction of globally cached read-only pages
       and more flexible address-space allocation. Reject unsupported ELF
       metadata instead of skipping it.
 - [x] Target source ports with Ciel libc and libm, not glibc compatibility
@@ -129,8 +129,10 @@ in ring 0 and its migration requires runtime changes.
       data, remaining safe i386 relocation types, weak symbols, symbol
       scope/interposition and validated RELRO. Keep application loaders
       and constructors in ring 3.
-- [ ] Extend native services for source ports: file mappings, descriptor
-      and TTY semantics, signals and per-thread library state.
+- [x] Demand-page private file views and sparse named shared memory.
+- [ ] Add coherent writable shared file pages, writeback and msync.
+- [x] Provide an optional static i586 C++ runtime with SjLj exceptions.
+- [ ] Extend C++ RTTI, exception matching and standard library support.
 - [x] Demand-page immutable ISO executable text, including dynamic SDK programs,
       and evict cold idle libraries first when exceeding the cache budget.
 - [ ] Measure larger source ports against the 4–16 MiB boot targets.
@@ -473,7 +475,7 @@ types) so a 64-bit port stays possible.
 - [x] Inherit a working directory for relative paths.
 - [x] Preemptible joinable user threads, independent FPU state and errno,
       private mutexes, conditions, semaphores, word waits and `poll`.
-- [ ] Add detached workers, thread attributes, cancellation, stream locks
+- [ ] Add detached workers, thread attributes, cancellation
       and per-thread audio and network waits.
 - [x] `exec` loads an ELF into a fresh address space with a user stack,
       `argc`/`argv` and an entry point; the booting shell owns the initial
@@ -539,6 +541,7 @@ types) so a 64-bit port stays possible.
 - [x] Create managed MBR/GPT volumes, with mirrored GPT tables and CRC validation.
 - [x] Read and write a journal-free EXT4 profile with inline extents.
 - [x] Format and recover a bounded JBD2 profile; promote and collapse an extent leaf.
+- [x] Recover explicitly selected journaled account volumes at boot.
 - [ ] Support general JBD2 recovery, deeper writable trees and checksummed EXT4 writes.
 - [x] Mount, write and format single-FAT exFAT with 512-byte sectors.
 - [x] Mount clean NTFS 3.x volumes read-only and read ordinary data streams.
@@ -674,8 +677,10 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Respect TCP receive windows, probe zero windows and support socket
       timeouts and listener address reuse.
 - [x] Add numeric IPv6, TCP/UDP loopback and local-link neighbor discovery.
-- [ ] Add congestion control, TIME_WAIT, persistent settings, multiple
-      interfaces, IPv6 router discovery, duplicate detection and AAAA lookups.
+- [x] Slide TCP socket windows and back off on loss; test dropped segments.
+- [x] Resolve AAAA, discover a router, probe a SLAAC address and route off-link.
+- [ ] Add fast retransmit, TIME_WAIT, persistent settings, multiple
+      interfaces, IPv6-only DNS transport and multiple SLAAC prefixes.
 
 ### Compositor and client protocol
 
@@ -739,7 +744,8 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Recompile zlib and Lua from unmodified source outside the base image.
 - [x] Test stock ncurses on console and PTY, and SQLite contention and
       hot-journal recovery on a synchronized disposable EXT2 volume.
-- [ ] Exercise an external terminal editor and unsynchronized crash recovery.
+- [x] Exercise an external terminal editor and cuts before and after journal commit.
+- [x] Add restartable wide-character conversions and common terminal widths.
 - [ ] Package format and install location for third-party apps.
 - [ ] Users, groups and permission checks.
 - [ ] Move DNS and DHCP transactions to a userspace service.

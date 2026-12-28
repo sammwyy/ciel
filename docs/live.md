@@ -265,7 +265,8 @@ The system volume and the RAM-backed `/` namespace are distinct:
   exercises this path with a disposable populated EXT2 image and a
   file absent from the CD. This is not an installer.
 - `make data-iso DATA_UUID=...` remains an independent opt-in writable
-  profile, not a system selector. It requires its own marked EXT2 volume.
+  profile, not a system selector. It requires its own marked EXT2 or
+  [journaled EXT4 volume](guide.md#create-an-account-volume).
 
 The selected system must have `/system/bin/shell.elf`, `/system/bin/corebox.elf`, `/system/lib`,
 `/apps/terminal.app/manifest` and, for the test kernel, `/tests`. Its
