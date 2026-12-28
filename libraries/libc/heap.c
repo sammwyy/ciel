@@ -56,6 +56,11 @@ int shm_unlink(const char *name)
     return __result(invoke(CIEL_SYS_SHM_UNLINK, (uintptr_t)name, 0, 0));
 }
 
+int msync(void *base, size_t length, int flags)
+{
+    return __result(invoke(CIEL_SYS_MSYNC, (uintptr_t)base, length, flags));
+}
+
 int munmap(void *base, size_t length)
 {
     if (!invoke(CIEL_SYS_UNMAP, (uintptr_t)base, length, 0))

@@ -48,6 +48,16 @@ struct filesystem {
 };
 
 extern const filesystem_t ramfs_fs;
+/* Installed only while userspace shares resident file pages. All callbacks
+ * run on the BSP, never from interrupt or block completion context. */
+typedef struct {
+    void *(*lookup)(fs_node_t *, uint64_t);
+    void (*resize)(fs_node_t *, uint64_t);
+    fs_result_t (*sync)(mount_t *);
+    bool (*busy)(fs_node_t *);
+} fs_pages_t;
+extern const fs_pages_t *fs_pages;
+fs_result_t storage_flush(mount_t *mount);
 void ramfs_release(fs_node_t *node);
 extern const filesystem_t fat_fs;
 extern const filesystem_t exfat_fs;

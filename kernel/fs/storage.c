@@ -178,6 +178,12 @@ bool storage_online(const mount_t *m)
 
 fs_result_t storage_sync(mount_t *m)
 {
+    fs_result_t r = fs_pages ? fs_pages->sync(m) : FS_OK;
+    return r ? r : storage_flush(m);
+}
+
+fs_result_t storage_flush(mount_t *m)
+{
     if (!storage_online(m))
         return FS_ERR_REMOVED;
     if (!m || !m->writable)

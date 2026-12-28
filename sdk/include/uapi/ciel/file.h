@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 enum { CIEL_VIEW_WRITE = 1, CIEL_VIEW_SHARED = 2, CIEL_VIEW_POPULATE = 4 };
+enum { CIEL_MS_SYNC = 1, CIEL_MS_ASYNC = 2, CIEL_MS_INVALIDATE = 4 };
 typedef struct {
     int64_t offset;
     unsigned bytes, flags;

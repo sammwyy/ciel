@@ -27,6 +27,7 @@ typedef struct file_view {
     file_t *file;
     uintptr_t start, end;
     uint64_t offset;
+    bool shared;
 } view_t;
 
 static object_t *names;
@@ -212,9 +213,9 @@ int process_file_map(int fd, ciel_view_t v)
             return CIEL_ERR_UNSUPPORTED;
         if ((f->flags & 3) == CIEL_O_WRONLY)
             return CIEL_ERR_ACCESS;
-        /* Never present a private copy as a coherent writable file cache. */
-        if ((v.flags & CIEL_VIEW_SHARED) && ((v.flags & CIEL_VIEW_WRITE) || fs_writable(f->node)))
-            return CIEL_ERR_UNSUPPORTED;
+        if ((v.flags & (CIEL_VIEW_SHARED | CIEL_VIEW_WRITE)) == (CIEL_VIEW_SHARED | CIEL_VIEW_WRITE) &&
+            (!(f->flags & CIEL_O_RDWR) || !fs_writable(f->node)))
+            return CIEL_ERR_ACCESS;
     }
     view_t *m = kmalloc(sizeof(*m));
     if (!m)
@@ -226,7 +227,8 @@ int process_file_map(int fd, ciel_view_t v)
     }
     if (o)
         o->views++;
-    *m = (view_t){proc_current->views, file_share(f), base, ALIGN_UP(base + v.bytes, PAGE_SIZE), v.offset};
+    *m = (view_t){proc_current->views, file_share(f), base, ALIGN_UP(base + v.bytes, PAGE_SIZE),
+                  v.offset, !!(v.flags & CIEL_VIEW_SHARED)};
     proc_current->views = m;
     if ((v.flags & CIEL_VIEW_POPULATE) && !process_user_buffer(base, v.bytes, false)) {
         process_unmap(base, v.bytes);
@@ -247,6 +249,8 @@ bool proc_view_fill(process_t *p, uintptr_t page)
     void *frame;
     if (o)
         frame = shared_frame(o, pos);
+    else if (m->shared)
+        frame = proc_cache_map(p, page, m->file->node, pos);
     else {
         fs_node_t *node = m->file->node;
         uint64_t size = fs_size(node);
@@ -262,15 +266,42 @@ bool proc_view_fill(process_t *p, uintptr_t page)
     }
     if (!frame)
         return false;
-    user_space_fill(&p->space, page, frame, o != NULL);
+    user_space_fill(&p->space, page, frame, m->shared);
     return true;
+}
+
+int process_msync(uintptr_t base, unsigned bytes, unsigned flags)
+{
+    if (!bytes || (base & (PAGE_SIZE - 1)) || base < USER_MAP_BASE || base >= USER_MAP_END ||
+        bytes > USER_MAP_END - base || flags & ~(CIEL_MS_SYNC | CIEL_MS_ASYNC | CIEL_MS_INVALIDATE) ||
+        !!(flags & CIEL_MS_SYNC) == !!(flags & CIEL_MS_ASYNC))
+        return CIEL_ERR_INVALID;
+    uintptr_t end = ALIGN_UP(base + bytes, PAGE_SIZE);
+    while (base < end) {
+        view_t *m = proc_current->views;
+        while (m && (base < m->start || base >= m->end))
+            m = m->next;
+        if (!m)
+            return CIEL_ERR_NO_MEMORY;
+        uintptr_t next = MIN(end, m->end);
+        if (m->shared && m->file->node) {
+            uint64_t pos = m->offset + (base - m->start);
+            fs_result_t r = proc_cache_sync(m->file->node, pos, pos + (next - base), flags);
+            if (r)
+                return fs_public_error(r);
+        }
+        base = next;
+    }
+    return 0;
 }
 
 bool proc_view_release(process_t *p, uintptr_t start, uintptr_t end)
 {
+    bool cached = false;
     for (view_t **link = &p->views; *link;) {
         view_t *m = *link;
         object_t *o = object(m->file);
+        cached |= !o && m->shared && start < m->end && end > m->start;
         if (start <= m->start && end >= m->end) {
             *link = m->next;
             if (o)
@@ -301,5 +332,7 @@ bool proc_view_release(process_t *p, uintptr_t start, uintptr_t end)
         }
         link = &m->next;
     }
+    if (cached)
+        proc_cache_release(p, start, end);
     return true;
 }

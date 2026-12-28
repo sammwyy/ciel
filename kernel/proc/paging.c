@@ -158,6 +158,7 @@ void process_prefetch_text(void)
 
 void process_reclaim_text(void)
 {
+    proc_cache_reclaim();
     /* Recheck after idle library eviction. Keep blocked tasks' return
      * instructions hot unless we are also reclaiming the block cache. */
     uint64_t available = pmm_free_bytes();

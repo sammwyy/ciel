@@ -33,6 +33,8 @@ static fs_result_t replace(fs_node_t *cwd, const char *path, file_t *expected,
     if (!fs_writable(dir))
         return FS_ERR_ROFS;
     mount_t *m = dir->vnode.mount;
+    if (fs_pages && ((dest && fs_pages->busy(dest)) || (stage && fs_pages->busy(stage))))
+        return FS_ERR_BUSY;
     if (dest && m && !m->fs->swap_contents)
         return FS_ERR_UNSUPPORTED;
     if (stage) {

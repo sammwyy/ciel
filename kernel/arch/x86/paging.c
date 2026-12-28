@@ -216,6 +216,21 @@ void user_space_fill(user_space_t *space, uintptr_t address, void *frame, bool s
     __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
 }
 
+/* Only the BSP runs userspace. CR3 reloads discard non-current translations. */
+unsigned user_space_sample(user_space_t *space, uintptr_t page, unsigned clear)
+{
+    uint32_t *pte = &private_table(space, page)[(page >> 12) & 1023];
+    uint32_t old = *pte;
+    unsigned flags = (old >> 5) & (VM_ACCESSED | VM_DIRTY);
+    if (clear & VM_EVICT)
+        *pte = (old & (PDE_USER | PDE_WRITABLE)) | PTE_BACKED;
+    else
+        *pte = old & ~(clear << 5);
+    if (old != *pte)
+        __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
+    return flags;
+}
+
 bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
 {
     if (address < USER_MAP_BASE || address >= USER_MAP_END)

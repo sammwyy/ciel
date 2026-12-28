@@ -1,3 +1,4 @@
+#include <ciel/api.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <spawn.h>
@@ -8,6 +9,79 @@
 #include <unistd.h>
 
 enum { PAGE = 4096, SIZE = 16 * 1024 * 1024, RW = PROT_READ | PROT_WRITE };
+
+static int mapped_file(void)
+{
+    int fd = open("/tmp/cache", O_CREAT | O_RDWR | O_EXCL, 0600);
+    if (fd < 0 || ftruncate(fd, 2 * PAGE + 7))
+        return 31;
+    int ro = open("/tmp/cache", O_RDONLY);
+    char *a = mmap(NULL, 3 * PAGE, RW, MAP_SHARED, fd, 0);
+    char *b = mmap(NULL, PAGE, PROT_READ, MAP_SHARED, ro, PAGE);
+    if (a == MAP_FAILED || b == MAP_FAILED || *b ||
+        mmap(NULL, PAGE, RW, MAP_SHARED, ro, 0) != MAP_FAILED || errno != EACCES)
+        return 32;
+    memcpy(a + PAGE - 2, "abcde", 5);
+    char buf[5];
+    if (memcmp(b, "cde", 3) || pread(ro, buf, 5, PAGE - 2) != 5 || memcmp(buf, "abcde", 5) ||
+        pwrite(fd, "XYZ", 3, PAGE - 1) != 3 || memcmp(b, "YZe", 3) ||
+        msync(a + 1, PAGE, MS_SYNC) != -1 || errno != EINVAL ||
+        msync(a, PAGE, MS_SYNC | MS_ASYNC) != -1 || errno != EINVAL ||
+        msync(a, 2 * PAGE, MS_SYNC | MS_INVALIDATE) || memcmp(b, "YZe", 3))
+        return 33;
+    a[2 * PAGE + 6] = '!';
+    a[2 * PAGE + 7] = 'x';
+    struct stat st;
+    if (fsync(fd) || fstat(fd, &st) || st.st_size != 2 * PAGE + 7 ||
+        ftruncate(fd, 3 * PAGE) || a[2 * PAGE + 7] || ftruncate(fd, PAGE) ||
+        ftruncate(fd, 3 * PAGE) || b[0] || a[2 * PAGE + 6])
+        return 34;
+    a[PAGE] = 'Z';
+    if (munmap(a + PAGE, PAGE) || b[0] != 'Z' || munmap(b, PAGE) ||
+        munmap(a, 3 * PAGE) || pread(ro, buf, 1, PAGE) != 1 || buf[0] != 'Z' ||
+        close(fd) || close(ro) || unlink("/tmp/cache"))
+        return 35;
+    return 0;
+}
+
+static int pressure(void)
+{
+    ciel_system_info_t sys;
+    if (ciel_sysinfo(&sys) || sys.memory_total_kib > 4096)
+        return 0;
+    int fd = open("/tmp/cold", O_CREAT | O_RDWR | O_EXCL, 0600);
+    if (fd < 0 || ftruncate(fd, 16 * PAGE))
+        return 41;
+    char *data = mmap(NULL, 16 * PAGE, RW, MAP_SHARED, fd, 0);
+    volatile char *load = mmap(NULL, SIZE, RW, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (data == MAP_FAILED || load == MAP_FAILED)
+        return 42;
+    for (unsigned i = 0; i < 16; i++)
+        data[i * PAGE] = i + 1;
+    ciel_memory_info_t before, after;
+    if (ciel_process_memory(ciel_getpid(), &before))
+        return 43;
+    for (unsigned n = 0; n < SIZE; n += PAGE) {
+        if (ciel_sysinfo(&sys))
+            return 44;
+        if (sys.memory_free_kib < 320)
+            break;
+        load[n] = 1;
+    }
+    for (unsigned i = 0; i < 96; i++) {
+        usleep(1000);
+        if (ciel_process_memory(ciel_getpid(), &after))
+            return 45;
+        if (after.shared_kib < before.shared_kib)
+            break;
+    }
+    if (munmap((void *)load, SIZE) || after.shared_kib >= before.shared_kib)
+        return 46;
+    for (unsigned i = 0; i < 16; i++)
+        if (data[i * PAGE] != i + 1)
+            return 47;
+    return munmap(data, 16 * PAGE) || close(fd) || unlink("/tmp/cold");
+}
 
 int main(int argc, char **argv)
 {
@@ -63,5 +137,6 @@ int main(int argc, char **argv)
         strcmp(alias, "world") || shm_open(name, O_RDONLY, 0) >= 0 || errno != ENOENT ||
         munmap(v, SIZE) || munmap(alias, PAGE))
         return 6;
-    return 0;
+    int result = mapped_file();
+    return result ? result : pressure();
 }

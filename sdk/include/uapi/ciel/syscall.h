@@ -141,6 +141,7 @@
 #define CIEL_SYS_FILE_MAP 129u /* fd, ciel_view_t */
 #define CIEL_SYS_SHM_OPEN 130u /* name, flags */
 #define CIEL_SYS_SHM_UNLINK 131u
+#define CIEL_SYS_MSYNC 132u
 #define CIEL_MAP_PRIVATE_WRITE 1u
 #define CIEL_MAP_POPULATE 2u
 #define CIEL_MAP_STACK_GUARD 4u
