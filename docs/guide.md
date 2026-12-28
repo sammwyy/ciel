@@ -273,6 +273,37 @@ for the snapshot. Save manually if the editor reports a recovery error.
 Files larger than 256 KiB, or too large for available memory, open
 read-only. Page Up/Down moves through 4 KiB sections.
 
+### Web Browser
+
+Open **Start > Internet > Web Browser** or run `surftable` in a graphical
+Terminal. The window title is **Surftable**. Its start page and guide
+work offline. Files opens `.html` and `.htm` documents in Surftable by
+default. You can also pass a path or a URL:
+
+```sh
+surftable https://example.com/
+surftable /users/sammy/documents/index.html
+```
+
+Press **Ctrl+L** to edit the address and **Enter** to go. A bare host
+uses HTTPS. Use **Ctrl+O** for a local file, **Ctrl+Left/Right** for
+history and **F5** to reload. Click a link or select it with **Tab** or
+**Shift+Tab** and press **Enter**. The wheel, arrows, Page Up/Down and
+Home/End scroll the page.
+
+Surftable reads small UTF-8 HTML pages and HTTP plain text. It supports
+headings, paragraphs, lists, preformatted text, links, fragments, images
+and basic CSS. It doesn't run JavaScript, submit forms or implement
+modern layouts such as flexbox or grid. Requests are synchronous: a slow
+server can delay interaction until the transfer finishes or times out.
+
+The document limit is 128 KiB after gzip expansion. Surftable loads up
+to three external stylesheets (24 KiB each) and three images (128 KiB
+each, fitted to 160 x 96). Automatic network requests for these resources
+stay on the page's origin and do not follow redirects. A network page
+cannot open local files. The browser keeps 16 history entries in memory,
+not a cache of previous pages.
+
 ### Images and audio
 
 Run `view` to open the bundled picture. In Image Viewer, **Ctrl+O** picks

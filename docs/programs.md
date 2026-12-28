@@ -150,7 +150,7 @@ In Files, right-click a document and choose **Open with...**, or press
 Ctrl+O. Pick an app by name and ID. Enter opens once; Ctrl+Enter remembers
 the displayed extension or MIME type after a successful launch. Arrow keys
 navigate pages. Settings > Defaults (Ctrl+D in Settings) shows the effective
-app for five roles and lets you change or reset individual personal file
+app for six roles and lets you change or reset individual personal file
 associations, including stale ones. Reset removes the override, not the app.
 
 In Terminal, `open my notes.md` passes a single path, not shell source.
@@ -165,7 +165,7 @@ targets its own ID. Inspect it in Files with Ctrl+Enter.
 The resolver uses up to 64 prefix bytes and the system's bounded
 `libraries.idx` signature records, without loading decoders. It checks
 `WAVE` as well as `RIFF`. A signature beats a conflicting known extension.
-Fallback maps common text, source and configuration suffixes to `text/plain`,
+Fallback maps `.htm` and `.html` to `text/html`, common text, source and configuration suffixes to `text/plain`,
 bmp/png/jpg/jpeg/webp to images, and wav/ogg/mp3/flac to audio. Only the last suffix counts:
 `a.b.MD` and `.a.md` match `md`; `.profile`, `note.` and `README` have no
 suffix and require a recognized signature. Unknown suffixes can still
@@ -184,6 +184,7 @@ image_viewer=org.ciel.image_viewer
 media_player=org.ciel.media_player
 terminal=org.ciel.terminal
 file_manager=org.ciel.explorer
+web_browser=org.ciel.surftable
 
 [extensions]
 md=org.ciel.editor
@@ -193,7 +194,7 @@ text/plain=org.ciel.editor
 ```
 
 1. Check personal settings before global ones. In each scope try extension,
-   MIME, then a compatible role (text editor, image viewer or media player).
+   MIME, then a compatible role (text editor, web browser, image viewer or media player).
    Look up role-only actions directly. A document requires a matching
    extension **or** MIME declaration; a role alone is insufficient.
    Global defaults select global installations only.

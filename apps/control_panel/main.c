@@ -47,8 +47,9 @@ static char fields[4][16], message[96];
 static const struct { const char *role, *label; } roles[] = {
     { "text_editor", "Text" }, { "image_viewer", "Images" },
     { "media_player", "Audio" }, { "terminal", "Terminal" },
-    { "file_manager", "Files" }
+    { "file_manager", "Files" }, { "web_browser", "Browser" }
 };
+enum { ROLE_END = 62 + 28 * (sizeof(roles) / sizeof(roles[0])) };
 static char effective[sizeof(roles) / sizeof(roles[0])][CIEL_NAME_MAX];
 static ciel_handler_t association;
 static unsigned association_index;
@@ -155,20 +156,21 @@ static void paint_defaults(ciel_canvas_t *canvas, int x, int w)
         ciel_canvas_button(canvas, x + 74, y, w - 142, 25, effective[i], false);
         ciel_canvas_button(canvas, x + w - 62, y, 62, 25, "Reset", false);
     }
-    ciel_canvas_fill(canvas, x, 207, w, 1, t->border);
+    int top = ROLE_END + 5;
+    ciel_canvas_fill(canvas, x, top, w, 1, t->border);
     if (!has_association) {
-        ciel_canvas_text(canvas, x, 220, w, "No personal file associations", t->muted);
-        ciel_canvas_text(canvas, x, 242, w, "Use Open with... in Files", t->muted);
+        ciel_canvas_text(canvas, x, top + 13, w, "No personal file associations", t->muted);
+        ciel_canvas_text(canvas, x, top + 35, w, "Use Open with... in Files", t->muted);
         return;
     }
-    ciel_canvas_text(canvas, x, 218, 88, association.kind == CIEL_MIME ? "MIME:" : "Extension:", t->muted);
-    ciel_canvas_text(canvas, x + 90, 218, w - 160, association.key, t->foreground);
+    ciel_canvas_text(canvas, x, top + 11, 88, association.kind == CIEL_MIME ? "MIME:" : "Extension:", t->muted);
+    ciel_canvas_text(canvas, x + 90, top + 11, w - 160, association.key, t->foreground);
     if (association_index)
-        ciel_canvas_button(canvas, x + w - 62, 214, 28, 23, "<", false);
+        ciel_canvas_button(canvas, x + w - 62, top + 7, 28, 23, "<", false);
     if (has_next)
-        ciel_canvas_button(canvas, x + w - 28, 214, 28, 23, ">", false);
-    ciel_canvas_button(canvas, x, 242, w - 68, 26, association.app.name, false);
-    ciel_canvas_button(canvas, x + w - 62, 242, 62, 26, "Reset", false);
+        ciel_canvas_button(canvas, x + w - 28, top + 7, 28, 23, ">", false);
+    ciel_canvas_button(canvas, x, top + 35, w - 68, 26, association.app.name, false);
+    ciel_canvas_button(canvas, x + w - 62, top + 35, 62, 26, "Reset", false);
 }
 
 static void defaults_click(int x, int y, int w)
@@ -177,14 +179,15 @@ static void defaults_click(int x, int y, int w)
         return;
     unsigned kind;
     const char *key;
-    if (y >= 62 && y < 202 && x >= 74) {
+    int top = ROLE_END + 5;
+    if (y >= 62 && y < ROLE_END && x >= 74) {
         kind = CIEL_ROLE;
         key = roles[(y - 62) / 28].role;
-    } else if (has_association && y >= 242 && y < 268) {
+    } else if (has_association && y >= top + 35 && y < top + 61) {
         kind = association.kind;
         key = association.key;
     } else {
-        if (has_association && y >= 214 && y < 237) {
+        if (has_association && y >= top + 7 && y < top + 30) {
             if (x >= w - 62 && x < w - 34 && association_index)
                 association_index--;
             else if (x >= w - 28 && has_next)

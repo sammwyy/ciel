@@ -217,6 +217,10 @@ $(SAMPLES):
 
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS) $(REGISTRY)
+$(STAGE)/apps/surftable.app/assets/%.html: apps/surftable/%.html
+	@mkdir -p $(@D)
+	cp $< $@
+LIVE_FILES += $(addprefix $(STAGE)/apps/surftable.app/assets/,home.html help.html)
 ifneq ($(PROFILE),minimal)
 $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	@mkdir -p $(@D)
@@ -328,6 +332,7 @@ check: test $(ISO) $(TEST_ISO)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
 	python3 tests/qemu/network_test.py $(TEST_ISO)
+	python3 tests/qemu/surftable_test.py $(ISO)
 	python3 tests/qemu/socket_test.py $(TEST_ISO)
 	python3 tests/qemu/crypto_test.py $(TEST_ISO)
 	python3 tests/qemu/tpm_test.py $(TEST_ISO)

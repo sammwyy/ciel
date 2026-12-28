@@ -48,7 +48,8 @@ include tests/userspace/probes.mk
 
 # Source directories determine physical names, never application identities.
 MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,$(wildcard apps/*/manifest))
-APP_ELFS := $(patsubst %/manifest,%/main.elf,$(MANIFESTS))
+MAIN_ELFS := $(patsubst %/manifest,%/main.elf,$(filter-out %/surftable.app/manifest,$(MANIFESTS)))
+APP_ELFS := $(MAIN_ELFS) $(STAGE)/apps/surftable.app/surftable.elf
 COREUTILS := corebox netutils shell file_dialog
 EXAMPLES := hello pcm_demo
 UTIL_ELFS := $(addprefix $(STAGE)/system/bin/,$(addsuffix .elf,$(COREUTILS)))
@@ -67,7 +68,7 @@ $(STAGE)/apps/media_player.app/manifest: private BASE_FORMAT := wav
 $(STAGE)/apps/media_player.app/manifest: private BASE_MIME := audio/wav
 endif
 
-$(APP_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
+$(MAIN_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
                                          $(USER_OBJ)/apps/control_panel/panel.o \
                                          $(USER_OBJ)/apps/control_panel/background.o $(SHARED)/libimage.so.1
@@ -94,6 +95,9 @@ RAW_ELFS := $(TEST_STAGE)/hello.elf \
 $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS) $(LIBGCC)
 
 $(STAGE)/apps/image_viewer.app/main.elf: $(SHARED)/libimage.so.1
+$(USER_OBJ)/apps/surftable/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
+$(STAGE)/apps/surftable.app/surftable.elf: $(addprefix $(USER_OBJ)/apps/surftable/,main.o document.o resource.o) \
+    $(UI_LIBS) $(USER_LIB)/libhtml.a $(USER_LIB)/libcss.a $(HTTP_LINK) $(SHARED)/libimage.so.1
 $(USER_OBJ)/apps/archiver/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
 $(STAGE)/apps/archiver.app/main.elf: $(USER_OBJ)/apps/archiver/archive_ops.o $(USER_OBJ)/apps/archiver/view.o \
                                      $(USER_LIB)/libzip.a $(USER_LIB)/libtar.a $(CODEC_LIBS) \

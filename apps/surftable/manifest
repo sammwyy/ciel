@@ -1,0 +1,22 @@
+[app]
+id=org.ciel.surftable
+name=Web Browser
+version=1.0.0
+summary=Browse HTML documents and websites
+
+[desktop]
+exec=surftable.elf
+icon=system:network
+category=Internet
+roles=web_browser
+
+[files]
+extensions=html,htm
+mime=text/html
+
+[commands]
+surftable=surftable.elf
+
+[requires]
+system=1.0
+architecture=x86

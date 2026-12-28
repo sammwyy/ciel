@@ -14,7 +14,7 @@ static const unsigned config[] = { CIEL_PATH_USER_CONFIG, CIEL_PATH_CONFIG };
 static const struct { const char *role, *id; } factory[] = {
     { "terminal", "org.ciel.terminal" }, { "file_manager", "org.ciel.explorer" },
     { "image_viewer", "org.ciel.image_viewer" }, { "media_player", "org.ciel.media_player" },
-    { "text_editor", "org.ciel.editor" }
+    { "text_editor", "org.ciel.editor" }, { "web_browser", "org.ciel.surftable" }
 };
 
 typedef struct {
@@ -33,7 +33,8 @@ void catalog_info(const app_entry_t *app, ciel_app_info_t *info)
 static const char *suffix_type(const char *ext)
 {
     static const struct { const char *extensions, *mime; } types[] = {
-        { "txt,md,log,conf,c,h,ini,cfg,csv,json,xml,yml,yaml,toml,sh,py,js,css,html,rs,cpp,hpp,asm,s,mk",
+        { "html,htm", "text/html" },
+        { "txt,md,log,conf,c,h,ini,cfg,csv,json,xml,yml,yaml,toml,sh,py,js,css,rs,cpp,hpp,asm,s,mk",
           "text/plain" }, { "bmp", "image/bmp" },
         { "jpg,jpeg", "image/jpeg" }, { "png", "image/png" }, { "webp", "image/webp" },
         { "wav", "audio/wav" }, { "ogg", "audio/ogg" },
@@ -107,7 +108,9 @@ static int target(unsigned kind, const char *key, target_t *t)
     }
     if (!*t->mime)
         strcpy(t->mime, suffix_type(t->ext));
-    if (!strncmp(t->mime, "text/", 5))
+    if (!strcmp(t->mime, "text/html"))
+        strcpy(t->role, "web_browser");
+    else if (!strncmp(t->mime, "text/", 5))
         strcpy(t->role, "text_editor");
     else if (!strncmp(t->mime, "image/", 6))
         strcpy(t->role, "image_viewer");

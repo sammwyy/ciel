@@ -2,6 +2,7 @@
 """Ensure the boot image cannot load the retired ring-0 application ABI."""
 
 import argparse
+import configparser
 from pathlib import Path
 import struct
 import subprocess
@@ -25,8 +26,11 @@ def main():
         apps = Path(__file__).resolve().parents[2] / "apps"
         expected = {path.parent.name for path in apps.glob("*/manifest")}
         assert expected, "no app sources"
-        assert {f"apps/{app}.app/{file}" for app in expected
-                for file in ("manifest", "main.elf")} <= names
+        for app in expected:
+            manifest = configparser.ConfigParser(interpolation=None)
+            manifest.read(apps / app / "manifest")
+            entry = manifest["desktop"]["exec"]
+            assert {f"apps/{app}.app/{file}" for file in ("manifest", entry)} <= names
         assert {n for n in names if n.startswith("system/bin/")} == {
             "system/bin/corebox.elf", "system/bin/netutils.elf", "system/bin/shell.elf",
             "system/bin/file_dialog.elf"}
