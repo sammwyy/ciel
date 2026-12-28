@@ -1,5 +1,17 @@
 #include "internal.h"
 #include <ciel/mm/memory.h>
+#include <ciel/window_manager.h>
+
+/* A single eager request can cross every scheduler watermark. Free only
+ * disposable caches here: never unmap another live syscall argument. */
+static void prepare_growth(unsigned bytes)
+{
+    if (bytes && pmm_free_bytes() < (uint64_t)bytes + 512 * 1024) {
+        preview_reclaim();
+        wm_reclaim_cache(bytes + 512 * 1024);
+        dynlink_reclaim();
+    }
+}
 
 /* Grow into unused space at the end of the executable region, never into
  * a mapped segment, a nonresident text page or the library allocator. */
@@ -11,6 +23,8 @@ uintptr_t process_arena(unsigned bytes)
         return 0;
     unsigned target = ALIGN_UP(bytes, PAGE_SIZE);
     unsigned old = p->arena_bytes;
+    if (target > old)
+        prepare_growth(target - old);
     while (p->arena_bytes < target) {
         uintptr_t page = base + p->arena_bytes;
         if ((p->code.file && page < p->code.address + p->code.memsz &&
@@ -30,6 +44,9 @@ uintptr_t process_arena(unsigned bytes)
 
 uintptr_t process_map(unsigned length, unsigned flags)
 {
+    if ((flags & CIEL_MAP_POPULATE) && length <= (proc_current->space.limit - proc_current->space.charged) * PAGE_SIZE &&
+        length <= proc_current->space.budget - user_space_used(&proc_current->space))
+        prepare_growth(length);
     return user_space_reserve(&proc_current->space, length, flags);
 }
 
@@ -42,6 +59,39 @@ int process_mapping_limit(unsigned kib)
         space->limit = kib / 4;
     }
     return space->limit * 4;
+}
+
+int process_memory_budget(unsigned total, unsigned graphics, ciel_budget_t *out)
+{
+    user_space_t *s = &proc_current->space;
+    unsigned used = (user_space_used(s) + 1023) / 1024;
+    unsigned gui = (s->graphics + 1023) / 1024;
+    if ((total && (total % 4 || total > s->budget / 1024 || total < used)) ||
+        (graphics && (graphics % 4 || graphics > s->graphics_limit / 1024 || graphics < gui)))
+        return CIEL_ERR_INVALID;
+    if (total)
+        s->budget = total * 1024;
+    if (graphics)
+        s->graphics_limit = graphics * 1024;
+    if (out)
+        *out = (ciel_budget_t){s->budget / 1024, s->graphics_limit / 1024, used, gui};
+    return 0;
+}
+
+size_t process_graphics_room(unsigned pid)
+{
+    process_t *p = proc_live(pid);
+    if (!p)
+        return 0;
+    const user_space_t *s = &p->space;
+    return MIN(s->budget - user_space_used(s), s->graphics_limit - s->graphics);
+}
+
+void process_graphics_update(unsigned pid, size_t bytes)
+{
+    process_t *p = proc_live(pid);
+    if (p)
+        p->space.graphics = bytes;
 }
 
 bool process_unmap(uintptr_t base, unsigned length)

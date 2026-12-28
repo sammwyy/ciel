@@ -252,6 +252,22 @@ bool load_library(shared_library_t *library, user_space_t *space)
 {
     const fs_node_t *file = library->file;
     const elf_header_t *header = library->header;
+    const program_header_t *ph = programs(header, header);
+    /* Reject over-budget loads before populating the global code cache. */
+    unsigned room = (space->budget - user_space_used(space)) / PAGE_SIZE;
+    unsigned need = 0;
+    for (unsigned i = 0; i < header->phnum; i++) {
+        if (ph[i].type != ELF_LOAD || !ph[i].memsz)
+            continue;
+        unsigned pages = (ph[i].vaddr + ph[i].memsz - 1) / PAGE_SIZE - ph[i].vaddr / PAGE_SIZE + 1;
+        if (pages > room)
+            return false;
+        room -= pages;
+        if (!library->ready || (ph[i].flags & ELF_WRITE))
+            need += pages;
+    }
+    if (need && pmm_free_bytes() < need * PAGE_SIZE + 128 * 1024)
+        return false;
     if (!library->ready) {
         if (!cache_readonly(library))
             return false;
@@ -259,7 +275,6 @@ bool load_library(shared_library_t *library, user_space_t *space)
     } else {
         klog("[ld  ] reused %s read-only pages\n", file->name);
     }
-    const program_header_t *ph = programs(header, header);
     for (unsigned i = 0; i < header->phnum; i++) {
         if (ph[i].type != ELF_LOAD || !ph[i].memsz)
             continue;

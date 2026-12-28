@@ -386,6 +386,28 @@ static int multiple_windows(void)
            !ciel_gui_close(b);
 }
 
+static int window_budget(void)
+{
+    static uint32_t tile[64 * 64];
+    for (unsigned i = 0; i < 64 * 64; i++)
+        tile[i] = i;
+    int w = ciel_gui_open("Budget", 240, 180);
+    ciel_budget_t initial, pending, after;
+    if (w < 0 || ciel_gui_surface_config(w, 128, 64) ||
+        ciel_memory_budget(0, 0, &initial))
+        return 0;
+    unsigned limit = ((initial.graphics_kib + 3) & ~3u) + 20;
+    if (ciel_memory_budget(0, limit, NULL) || ciel_gui_surface_update(w, CIEL_FRAME_BEGIN) ||
+        ciel_gui_surface_tile(w, 0, 0, 64, 64, tile) || ciel_memory_budget(0, 0, &pending) ||
+        pending.graphics_kib < initial.graphics_kib + 16 ||
+        ciel_gui_surface_tile(w, 64, 0, 64, 64, tile) >= 0 ||
+        ciel_gui_blit(w, tile, 64, 64) >= 0 || ciel_gui_surface_update(w, CIEL_FRAME_CANCEL) ||
+        ciel_memory_budget(0, 0, &after) || after.graphics_kib != initial.graphics_kib ||
+        ciel_gui_surface_tile(w, 64, 0, 64, 64, tile) || ciel_gui_close(w))
+        return 0;
+    return !ciel_memory_budget(0, 0, &after) && !after.graphics_kib;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "theme"))
@@ -455,7 +477,7 @@ int main(int argc, char **argv)
              !after.graphics_kib && !after.cache_kib &&
              ciel_gui_surface_update(handle, 0) == -1 &&
              ciel_gui_surface_tile(handle, 0, 0, 1, 1, &pixel) == -1 &&
-             controls() && widgets() && multiple_windows();
+             controls() && widgets() && multiple_windows() && window_budget();
     if (!ok)
         ciel_gui_close(handle);
     const char *message = ok ? "ring3: surface bounds and theme isolated\n" :

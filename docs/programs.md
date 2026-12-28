@@ -514,6 +514,25 @@ values across processes to estimate physical RAM: one frame may appear
 in several mappings. Window allocations are already part of the kernel
 heap. The display back buffer is system-wide, not a per-process charge.
 
+`ciel_memory_budget(total_kib, graphics_kib, &budget)` queries or lowers
+two inherited ceilings together. Zero leaves a ceiling unchanged, `NULL`
+omits the result. New ceilings must be multiples of 4 KiB and cover current
+usage. `used_kib` includes resident user pages (including shared aliases,
+arena, stack, executable and libraries), compressed mappings at full size,
+page tables, the process kernel stack and `graphics_kib`. The latter covers
+all windows together, including pending and previous tile generations,
+client buffers and disposable compositor copies. This is a logical charge,
+not physical RSS: unmapped IPC objects, filesystem data, allocator overhead
+and other kernel objects are not included. The defaults are three quarters
+of physical memory (maximum 128 MiB) and half (maximum 64 MiB) respectively.
+Children inherit the ceilings, not the parent's accumulated usage.
+
+When a growth request approaches the reserve, Ciel sheds idle previews,
+compositor copies and unused libraries before allocating. A failed arena
+extension or eager mapping rolls back; a denied demand fault can terminate
+the faulting process. Check all allocation results. Cancel a failed frame
+with `CIEL_FRAME_CANCEL` to release its unpublished tiles.
+
 `ciel_pci_info(index, &info)` returns 1 per present PCI function, 0 at
 the end and a negative value on error. The device's bus address, class,
 vendor/device IDs and registered driver name are copied into the result.
@@ -798,8 +817,8 @@ Dirty private file pages never get discarded or written to the file.
 Pass a multiple of four to lower it, also for future children. The default
 is three quarters of physical RAM, capped at the mapping window. Resident
 aliases and compressed pages count in full; untouched reservations do not.
-This is not a total RSS cap: executable, arena, GUI and kernel allocations
-are separate. Use `MAP_POPULATE` for an up-front allocation failure rather
+This tighter mapping-only cap applies alongside `ciel_memory_budget`.
+Use `MAP_POPULATE` for an up-front allocation failure rather
 than risking a later failed page fault.
 
 `make -j16 ZRAM=1` builds a separate image in `build/zram/`. Below 384 KiB

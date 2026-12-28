@@ -262,7 +262,8 @@ static rect_t bounds(const tile_surface_t *s, unsigned x, unsigned y)
     return rect_make(x * TW, y * TH, MIN(TW, s->width - x * TW), MIN(TH, s->height - y * TH));
 }
 
-bool tiles_put(tile_surface_t *s, const ciel_gui_tile_t *t, const uint32_t *pixels)
+bool tiles_put_limited(tile_surface_t *s, const ciel_gui_tile_t *t, const uint32_t *pixels,
+                       size_t limit)
 {
     if (!s || !t || !pixels || !t->width || !t->height || t->width > TW || t->height > TH ||
         t->x >= s->width || t->y >= s->height || t->width > s->width - t->x ||
@@ -296,15 +297,17 @@ bool tiles_put(tile_surface_t *s, const ciel_gui_tile_t *t, const uint32_t *pixe
                 return false;
             const image_t *prior = slot->next ? slot->next : slot->front;
             unsigned total = s->pending_words - (prior ? prior->words : 0) + img->words;
-            if (total > MAX_WORDS) {
+            bool unchanged = slot->front && bytes(slot->front) == bytes(img) &&
+                             !memcmp(slot->front, img, bytes(img));
+            if (total > MAX_WORDS ||
+                (!unchanged && s->bytes - bytes(slot->next) + bytes(img) > limit)) {
                 release(img);
                 return false;
             }
             s->pending_words = total;
             s->bytes -= bytes(slot->next);
             release(slot->next);
-            if (slot->front && bytes(slot->front) == bytes(img) &&
-                !memcmp(slot->front, img, bytes(img))) {
+            if (unchanged) {
                 release(img);
                 img = NULL;
             }

@@ -2,6 +2,7 @@
 #include <ciel/compositor.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/heap.h>
+#include <ciel/mm/memory.h>
 #include <ciel/proc/process.h>
 #include <ciel/lib/string.h>
 #include <ciel/user_window.h>
@@ -321,6 +322,7 @@ static void user_close(window_t *window)
     tiles_free(client->surface);
     tiles_free(client->previous);
     client->surface = client->previous = NULL;
+    wm_account_graphics(client->pid);
     client->head = client->tail = 0;
     enqueue(client, (ciel_gui_event_t){ .type = CIEL_GUI_CLOSE });
 }
@@ -406,7 +408,8 @@ int desktop_user_window_open(uint32_t pid, const char *title, int width, int hei
     for (size_t i = 0; i < ARRAY_SIZE(clients) && slot == ARRAY_SIZE(clients); i++)
         if (!clients[i])
             slot = i;
-    if (slot == ARRAY_SIZE(clients))
+    if (slot == ARRAY_SIZE(clients) || process_graphics_room(pid) < sizeof(gui_client_t) + sizeof(window_t) ||
+        pmm_free_bytes() < 160 * 1024)
         return -1;
     gui_client_t *client = kcalloc(1, sizeof(*client));
     if (!client)
@@ -434,6 +437,7 @@ int desktop_user_window_open(uint32_t pid, const char *title, int width, int hei
     }
     strlcpy(client->icon, app ? app->icon_name : "app", sizeof(client->icon));
     window->icon_name = client->icon;
+    wm_account_graphics(pid);
     wm_invalidate(window);
     return client->handle;
 }
@@ -479,8 +483,12 @@ int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
     window_t *win = client->window;
     bool full = win->awaiting_frame || client->columns != columns ||
                 client->rows != length / columns || (!client->colors && colors);
-    if (colors && !client->colors && !(client->colors = kmalloc(CIEL_GUI_TEXT_SIZE)))
-        return -1;
+    if (colors && !client->colors) {
+        if (process_graphics_room(pid) < CIEL_GUI_TEXT_SIZE || pmm_free_bytes() < 160 * 1024 ||
+            !(client->colors = kmalloc(CIEL_GUI_TEXT_SIZE)))
+            return -1;
+        wm_account_graphics(pid);
+    }
     if (!win->retained) {
         win->retained = true;
         wm_drop_cache(win);
@@ -524,25 +532,44 @@ void desktop_user_window_tool(uint32_t pid, ciel_task_info_t *info)
     }
 }
 
-static void account_window(gui_client_t *client, ciel_memory_info_t *info)
+static size_t client_bytes(const gui_client_t *client)
 {
     size_t bytes = sizeof(*client);
+    if (client->window)
+        bytes += sizeof(window_t);
     if (client->colors)
         bytes += CIEL_GUI_TEXT_SIZE;
     if (client->pixels)
         bytes += client->pixel_width * client->pixel_height * sizeof(uint32_t);
-    bytes += tiles_bytes(client->surface) + tiles_bytes(client->previous);
-    info->graphics_kib += (bytes + 1023) / 1024;
-    if (client->window)
-        info->cache_kib += (client->window->surface_words * sizeof(uint32_t) + 1023) / 1024;
+    return bytes + tiles_bytes(client->surface) + tiles_bytes(client->previous);
+}
+
+/* At most PROCESS_MAX clients. Recount on the BSP after a change rather
+ * than trying to undo individual tile charges on cancel or resize. */
+void wm_account_graphics(unsigned pid)
+{
+    size_t bytes = 0;
+    for (size_t i = 0; i < ARRAY_SIZE(clients); i++) {
+        gui_client_t *c = clients[i];
+        if (c && c->pid == pid) {
+            bytes += client_bytes(c);
+            if (c->window)
+                bytes += c->window->surface_words * sizeof(uint32_t);
+        }
+    }
+    process_graphics_update(pid, bytes);
 }
 
 void desktop_user_window_memory(uint32_t pid, ciel_memory_info_t *info)
 {
     info->graphics_kib = info->cache_kib = 0;
     for (size_t i = 0; i < ARRAY_SIZE(clients); i++)
-        if (clients[i] && clients[i]->pid == pid)
-            account_window(clients[i], info);
+        if (clients[i] && clients[i]->pid == pid) {
+            info->graphics_kib += (client_bytes(clients[i]) + 1023) / 1024;
+            window_t *w = clients[i]->window;
+            if (w)
+                info->cache_kib += (w->surface_words * sizeof(uint32_t) + 1023) / 1024;
+        }
 }
 
 int desktop_user_window_ready(uint32_t pid, int handle)
@@ -588,6 +615,7 @@ int desktop_user_window_close(uint32_t pid, int handle)
         if (clients[i] == client)
             clients[i] = NULL;
     kfree(client);
+    wm_account_graphics(pid);
     return 0;
 }
 
@@ -626,9 +654,16 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
     if (client->surface && client->surface_width == width &&
         client->surface_height == height)
         return 0;
+    if (pmm_free_bytes() < 192 * 1024)
+        return -1;
     tile_surface_t *replacement = tiles_create(width, height);
     if (!replacement)
         return -1;
+    size_t reuse = client->previous ? tiles_bytes(client->surface) : 0;
+    if (tiles_bytes(replacement) > process_graphics_room(pid) + reuse) {
+        tiles_free(replacement);
+        return -1;
+    }
     /* During repeated resizes keep only the last published generation. */
     if (client->previous)
         tiles_free(client->surface);
@@ -640,6 +675,7 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
     window_t *win = client->window;
     win->retained = true;
     wm_drop_cache(win);
+    wm_account_graphics(pid);
     return 0;
 }
 
@@ -695,15 +731,19 @@ int desktop_user_window_surface_tile(uint32_t pid,
     gui_client_t *client = tile ? lookup(pid, tile->handle) : NULL;
     if (!client || !client->window || !client->surface)
         return -1;
-    if (!tiles_put(client->surface, tile, pixels)) {
+    size_t limit = tiles_bytes(client->surface) + process_graphics_room(pid);
+    if (pmm_free_bytes() < 192 * 1024 ||
+        !tiles_put_limited(client->surface, tile, pixels, limit)) {
         if (!client->surface_updating)
             tiles_cancel(client->surface);
+        wm_account_graphics(pid);
         return -1;
     }
     frame_stats.uploaded++;
     frame_stats.upload_bytes += tile->width * tile->height * sizeof(uint32_t);
     if (!client->surface_updating)
         publish(client);
+    wm_account_graphics(pid);
     return 0;
 }
 
@@ -731,6 +771,7 @@ int desktop_user_window_surface_update(uint32_t pid, int handle,
         frame_stats.paint_ms += (uint32_t)timer_ticks() - client->paint_start;
         publish(client);
     }
+    wm_account_graphics(pid);
     return 0;
 }
 
@@ -772,13 +813,18 @@ int desktop_user_window_blit(uint32_t pid, int handle, const uint32_t *pixels,
         width > CIEL_GUI_IMAGE_WIDTH || height > CIEL_GUI_IMAGE_HEIGHT)
         return -1;
     if (width != client->pixel_width || height != client->pixel_height) {
-        uint32_t *replacement = kmalloc((size_t)width * height * sizeof(uint32_t));
+        size_t bytes = (size_t)width * height * sizeof(uint32_t);
+        size_t prior = client->pixel_width * client->pixel_height * sizeof(uint32_t);
+        if (bytes > process_graphics_room(pid) + prior || pmm_free_bytes() < bytes + 160 * 1024)
+            return -1;
+        uint32_t *replacement = kmalloc(bytes);
         if (!replacement)
             return -1;
         kfree(client->pixels);
         client->pixels = replacement;
         client->pixel_width = width;
         client->pixel_height = height;
+        wm_account_graphics(pid);
     }
     memcpy(client->pixels, pixels, (size_t)width * height * sizeof(uint32_t));
     client->window->awaiting_frame = false;

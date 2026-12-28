@@ -3,13 +3,25 @@
 #include <ciel/mm/memory_policy.h>
 #include <ciel/mm/memory.h>
 #include <ciel/lib/string.h>
+#include <ciel/proc/process.h>
+#include <ciel/user_window.h>
 
 void wm_drop_cache(window_t *win)
 {
+    unsigned pid = win->surface ? desktop_user_window_pid(win) : 0;
     kfree(win->surface);
     win->surface = NULL;
     win->surface_words = 0;
     win->surface_valid = false;
+    if (pid)
+        wm_account_graphics(pid);
+}
+
+void wm_reclaim_cache(size_t target_bytes)
+{
+    for (window_t *w = wm_bottom(); w && pmm_free_bytes() < target_bytes; w = w->above)
+        if (w->surface)
+            wm_drop_cache(w);
 }
 
 bool wm_surface_resize(window_t *win)
@@ -21,12 +33,16 @@ bool wm_surface_resize(window_t *win)
     if (win->surface && win->surface_words == words)
         return true;
     wm_drop_cache(win);
-    if (!words || pmm_free_bytes() < words * sizeof(uint32_t) + 1024 * 1024)
+    unsigned pid = desktop_user_window_pid(win);
+    if (!words || pmm_free_bytes() < words * sizeof(uint32_t) + 1024 * 1024 ||
+        (pid && process_graphics_room(pid) < words * sizeof(uint32_t)))
         return false;
     win->surface = (uint32_t *)kmalloc(words * sizeof(uint32_t));
     if (!win->surface)
         return false;
     win->surface_words = words;
+    if (pid)
+        wm_account_graphics(pid);
     return true;
 }
 

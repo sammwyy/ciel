@@ -84,19 +84,28 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
         return -1;
     memset(p, 0, sizeof(*p));
 
+    if (pmm_free_bytes() < 128 * 1024 + (PROCESS_KERNEL_STACK_FRAMES + 5) * PAGE_SIZE)
+        return CIEL_ERR_NO_MEMORY;
     p->kernel_stack = pmm_alloc_contig(PROCESS_KERNEL_STACK_FRAMES);
     if (!p->kernel_stack)
         return -1;
     p->libraries = kcalloc(1, sizeof(*p->libraries));
-    if (!p->libraries || !user_space_init(&p->space) ||
-        !user_space_map(&p->space, USER_STACK_TOP - 4096) ||
+    if (!p->libraries || !user_space_init(&p->space)) {
+        proc_release(p);
+        return -1;
+    }
+    p->space.fixed_pages += PROCESS_KERNEL_STACK_FRAMES;
+    if (parent) {
+        p->space.limit = parent->space.limit;
+        p->space.budget = parent->space.budget;
+        p->space.graphics_limit = parent->space.graphics_limit;
+    }
+    if (!user_space_map(&p->space, USER_STACK_TOP - 4096) ||
         !user_space_map(&p->space, USER_STACK_TOP - 8192) ||
         !user_space_map(&p->space, USER_TLS_BASE)) {
         proc_release(p);
         return -1;
     }
-    if (parent)
-        p->space.limit = MIN(p->space.limit, parent->space.limit);
     if (!proc_inherit(p, parent, io, separate) || (strcmp(cwd, "/") && !(p->cwd = kstrdup(cwd)))) {
         proc_release(p);
         return -1;

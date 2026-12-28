@@ -83,6 +83,7 @@ void      wm_draw_window(window_t *win, rect_t damage);
 bool      wm_window_cached(const window_t *win);
 void      wm_blit_window(window_t *win);
 void      wm_drop_cache(window_t *win);
+void      wm_reclaim_cache(size_t target_bytes);
 rect_t    wm_client_rect(const window_t *win);
 void      wm_set_title(window_t *win, const char *title);
 void      wm_cycle_focus(void);

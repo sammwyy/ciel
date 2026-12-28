@@ -134,6 +134,7 @@ in ring 0 and its migration requires runtime changes.
 - [x] Reclaim cold shared file pages under memory pressure.
 - [x] Reclaim clean private file pages and optionally compress cold anonymous pages.
 - [x] Share private reads until first write, enforce inherited mapping budgets and pack low-color pages.
+- [x] Bound user pages, page tables, kernel stacks and window storage under inherited process ceilings.
 - [x] Provide an optional static i586 C++ runtime with SjLj exceptions.
 - [x] Ship header-only C++ containers, strings and algorithms in the optional SDK.
 - [x] Add AVL-backed map and set plus unique_ptr for objects and arrays.
@@ -212,9 +213,7 @@ driver fallbacks and the environments tested.
 - [x] Bind userspace ELF files in ramfs to the reserved initrd instead of
       copying them into a second heap buffer. On write, allocate a private
       copy.
-- [ ] Continue reducing the compositor and per-window surface memory
-      footprint: every opened window currently allocates a cached
-      32-bit surface in addition to the desktop back buffer.
+- [x] Limit window memory across generations and shed optional compositor copies under pressure.
 - [x] Remove the SSE2 requirement from kernel and SDK. Test x87 and SSE
       state switching with QEMU Pentium and Pentium III models.
 - [ ] Test the BIOS, x87, PIC and VBE paths on physical pre-SSE2 PCs.

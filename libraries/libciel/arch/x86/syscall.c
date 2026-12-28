@@ -169,6 +169,11 @@ int ciel_mapping_limit(unsigned kib)
     return invoke(CIEL_SYS_MAPPING_LIMIT, kib, 0, 0);
 }
 
+int ciel_memory_budget(unsigned total_kib, unsigned graphics_kib, ciel_budget_t *out)
+{
+    return invoke(CIEL_SYS_MEMORY_BUDGET, total_kib, graphics_kib, (uintptr_t)out);
+}
+
 int ciel_wait(int pid, int *status)
 {
     return invoke(CIEL_SYS_WAIT, (unsigned)pid, (unsigned)status, 0);

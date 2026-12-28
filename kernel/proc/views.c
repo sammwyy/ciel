@@ -247,7 +247,7 @@ bool proc_view_fill(process_t *p, uintptr_t page, bool write)
     uint64_t pos = m->offset + (page - m->start);
     object_t *o = object(m->file);
     bool copying = user_space_cow(&p->space, page);
-    if (!copying && p->space.charged >= p->space.limit)
+    if (!copying && (p->space.charged >= p->space.limit || !user_space_has_page(&p->space)))
         return false;
     bool cow = !m->shared && !write;
     void *frame;

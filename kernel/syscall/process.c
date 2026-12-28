@@ -63,6 +63,16 @@ void sys_mapping_limit(regs_t *frame)
     frame->eax = process_mapping_limit(frame->ebx);
 }
 
+void sys_memory_budget(regs_t *frame)
+{
+    ciel_budget_t *out = (void *)frame->edx;
+    if (out && !process_user_buffer(frame->edx, sizeof(*out), true)) {
+        frame->eax = CIEL_ERR_INVALID;
+        return;
+    }
+    frame->eax = process_memory_budget(frame->ebx, frame->ecx, out);
+}
+
 void sys_msync(regs_t *frame)
 {
     frame->eax = process_msync(frame->ebx, frame->ecx, frame->edx);

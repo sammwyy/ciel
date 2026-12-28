@@ -3,6 +3,7 @@
 #define CIEL_USER_VM_H
 
 #include <ciel/types.h>
+#include <ciel/mm/memory.h>
 #include <uapi/ciel/tls.h>
 #include <uapi/ciel/session.h>
 
@@ -21,7 +22,20 @@ typedef struct {
     uint32_t *directory;
     uint32_t *table;
     uint16_t charged, limit;
+    /* Non-mmap user pages, page tables and the process kernel stack. */
+    uint16_t fixed_pages;
+    uint32_t budget, graphics, graphics_limit; /* bytes */
 } user_space_t;
+
+static inline unsigned user_space_used(const user_space_t *space)
+{
+    return (space->fixed_pages + space->charged) * PAGE_SIZE + space->graphics;
+}
+
+static inline bool user_space_has_page(const user_space_t *space)
+{
+    return user_space_used(space) + PAGE_SIZE <= space->budget;
+}
 
 bool user_space_init(user_space_t *space);
 bool user_space_map(user_space_t *space, uintptr_t address);

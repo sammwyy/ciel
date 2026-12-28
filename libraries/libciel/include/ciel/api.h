@@ -101,6 +101,8 @@ int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
 int ciel_wait(int pid, int *status);
 /* Zero queries; otherwise lower the inherited mapping budget in 4 KiB steps. */
 int ciel_mapping_limit(unsigned kib);
+/* Zero leaves that ceiling unchanged. Both changes succeed or neither does. */
+int ciel_memory_budget(unsigned total_kib, unsigned graphics_kib, ciel_budget_t *out);
 int ciel_getpid(void);
 int ciel_opendir(const char *path);
 /* Read one ciel_file_event_t at a time. EOF means the path was detached. */

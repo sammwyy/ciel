@@ -143,6 +143,7 @@
 #define CIEL_SYS_SHM_UNLINK 131u
 #define CIEL_SYS_MSYNC 132u
 #define CIEL_SYS_MAPPING_LIMIT 133u
+#define CIEL_SYS_MEMORY_BUDGET 134u /* total KiB, graphics KiB, optional ciel_budget_t */
 #define CIEL_MAP_PRIVATE_WRITE 1u
 #define CIEL_MAP_POPULATE 2u
 #define CIEL_MAP_STACK_GUARD 4u

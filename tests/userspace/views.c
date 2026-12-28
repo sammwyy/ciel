@@ -99,6 +99,19 @@ static int pressure(void)
 int main(int argc, char **argv)
 {
     const char *name = "/channel";
+    ciel_budget_t budget;
+    if (argc > 1 && !strcmp(argv[1], "exhaust")) {
+        if (ciel_memory_budget(0, 0, &budget) || budget.graphics_limit_kib != 64 ||
+            ciel_memory_budget(0, 68, NULL) >= 0 ||
+            ciel_memory_budget(budget.used_kib + 32, 0, NULL))
+            return 59;
+        volatile char *p = mmap(NULL, 16 * PAGE, RW, MAP_PRIVATE | MAP_ANON, -1, 0);
+        if (p == MAP_FAILED)
+            return 60;
+        for (unsigned i = 0; i < 16; i++)
+            p[i * PAGE] = 1;
+        return 61;
+    }
     if (argc > 1 && !strcmp(argv[1], "invalidate")) {
         int fd = open("/tmp/status", O_RDWR);
         int *status = mmap(NULL, PAGE, RW, MAP_SHARED, fd, 0);
@@ -178,12 +191,31 @@ int main(int argc, char **argv)
     result = pressure();
     if (result)
         return result;
+    int flags = MAP_PRIVATE | MAP_ANON | MAP_POPULATE;
     if (ciel_mapping_limit(0) < 64 || ciel_mapping_limit(64) != 64 ||
         ciel_mapping_limit(68) >= 0 || ciel_mapping_limit(33) >= 0)
         return 56;
-    int flags = MAP_PRIVATE | MAP_ANON | MAP_POPULATE;
     if (mmap(NULL, 17 * PAGE, RW, flags, -1, 0) != MAP_FAILED || errno != ENOMEM)
         return 57;
+    if (ciel_memory_budget(0, 64, &budget) || ciel_memory_budget(4, 32, NULL) >= 0)
+        return 62;
+    args[1] = "exhaust";
+    if (posix_spawn(&pid, "/tests/views.elf", NULL, NULL, args, NULL) ||
+        ciel_wait(pid, &status) != pid || status != 142)
+        return 63;
+    /* Failed eager growth must roll back both frames and new page tables. */
+    char *arena = ciel_resize_arena(PAGE);
+    if (!arena || ciel_memory_budget(0, 0, &budget))
+        return 64;
+    *arena = 73;
+    unsigned cap = budget.used_kib + 48;
+    if (ciel_memory_budget(cap, 0, NULL) || ciel_resize_arena(16 * PAGE) || *arena != 73 ||
+        ciel_memory_budget(cap + 4, 0, NULL) >= 0)
+        return 65;
+    ciel_resize_arena(0);
+    if (mmap(NULL, 16 * PAGE, RW, flags, -1, 0) != MAP_FAILED ||
+        ciel_memory_budget(0, 0, &budget) || budget.used_kib + 52 != cap)
+        return 66;
     v = mmap(NULL, 8 * PAGE, RW, flags, -1, 0);
     if (v == MAP_FAILED || ciel_mapping_limit(4) >= 0 || munmap(v, 8 * PAGE))
         return 58;

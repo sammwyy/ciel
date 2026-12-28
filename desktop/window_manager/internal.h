@@ -20,5 +20,6 @@ rect_t wm_resize_grip_rect(const window_t *win);
 rect_t wm_titlebar_rect(const window_t *win);
 bool wm_is_top_corner_cut(int sx, int sy, int w);
 bool wm_surface_resize(window_t *win);
+void wm_account_graphics(unsigned pid);
 
 #endif

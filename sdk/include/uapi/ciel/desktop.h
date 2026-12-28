@@ -163,6 +163,11 @@ typedef struct {
 } ciel_memory_info_t;
 
 typedef struct {
+    uint32_t limit_kib, graphics_limit_kib;
+    uint32_t used_kib, graphics_kib; /* graphics included in used_kib */
+} ciel_budget_t;
+
+typedef struct {
     ciel_memory_info_t memory;
     char username[32];
     uint32_t threads; /* live userspace execution contexts */

@@ -4,6 +4,7 @@
 #include <ciel/audio/audio.h>
 #include <ciel/core/bus.h>
 #include <ciel/desktop.h>
+#include <ciel/window_manager.h>
 #include <ciel/fs/block.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/proc/dynlink.h>
@@ -29,8 +30,10 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     process_schedule();
     fs_io_poll();
     fs_reclaim();
-    if (pmm_free_bytes() < 768 * 1024)
+    if (pmm_free_bytes() < 768 * 1024) {
         preview_reclaim();
+        wm_reclaim_cache(768 * 1024);
+    }
     if (pmm_free_bytes() < 512 * 1024) {
         dynlink_reclaim();
         process_reclaim_text();

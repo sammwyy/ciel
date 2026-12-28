@@ -23,6 +23,8 @@ def main():
         vm.line("run /tests/views.elf")
         assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
         assert "ring 3 exit status 22\n" in vm.serial()[start:], vm.serial()[start:]
+        assert "ring 3 exit status 142\n" in vm.serial()[start:], vm.serial()[start:]
+        print("Inherited budget, child fault containment and allocation rollback: OK")
         start = len(vm.serial())
         vm.line("run /tests/ranges.elf")
         assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]

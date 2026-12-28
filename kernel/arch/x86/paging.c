@@ -115,6 +115,10 @@ bool user_space_init(user_space_t *space)
     space->charged = 0;
     space->limit = MIN((USER_MAP_END - USER_MAP_BASE) / PAGE_SIZE,
                        (pmm_total_bytes() / PAGE_SIZE) * 3 / 4);
+    space->fixed_pages = 2; /* directory and first table */
+    space->budget = MIN(128u * 1024 * 1024, (pmm_total_bytes() / PAGE_SIZE) * 3 / 4 * PAGE_SIZE);
+    space->graphics_limit = MIN(64u * 1024 * 1024, pmm_total_bytes() / (2 * PAGE_SIZE) * PAGE_SIZE);
+    space->graphics = 0;
     space->directory = pmm_alloc_frame();
     if (!space->directory)
         return false;
@@ -139,7 +143,8 @@ bool user_space_map(user_space_t *space, uintptr_t address)
         (address & (PAGE_SIZE - 1)))
         return false;
     size_t index = (address - USER_BASE) / PAGE_SIZE;
-    if (space->table[index] & PDE_PRESENT)
+    if ((space->table[index] & PDE_PRESENT) || !user_space_has_page(space) ||
+        pmm_free_bytes() < 128 * 1024)
         return false;
     void *frame = pmm_alloc_frame();
     if (!frame)
@@ -147,6 +152,7 @@ bool user_space_map(user_space_t *space, uintptr_t address)
     memset(frame, 0, PAGE_SIZE);
     space->table[index] = (uint32_t)(uintptr_t)frame |
                           PDE_PRESENT | PDE_WRITABLE | PDE_USER;
+    space->fixed_pages++;
     __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
     return true;
 }
@@ -159,10 +165,11 @@ bool user_space_map_shared(user_space_t *space, uintptr_t address, void *frame, 
         (address & (PAGE_SIZE - 1)))
         return false;
     size_t index = (address - USER_BASE) / PAGE_SIZE;
-    if (space->table[index] & PDE_PRESENT)
+    if ((space->table[index] & PDE_PRESENT) || !user_space_has_page(space))
         return false;
     space->table[index] = (uint32_t)(uintptr_t)frame |
                           PDE_PRESENT | PDE_USER | PTE_SHARED | (writable ? PDE_WRITABLE : 0);
+    space->fixed_pages++;
     __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
     return true;
 }
@@ -177,6 +184,7 @@ void user_space_unmap(user_space_t *space, uintptr_t address)
     if (!(entry & PDE_PRESENT))
         return;
     space->table[index] = 0;
+    space->fixed_pages--;
     __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
     if (!(entry & PTE_SHARED))
         pmm_free_frame((void *)(uintptr_t)(entry & ~0xfffu));
@@ -322,7 +330,8 @@ bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
         return false;
     if (!(*pte & PDE_PRESENT)) {
         if ((*pte & PTE_BACKED) || (!(*pte & PTE_SHARED) &&
-            (space->charged >= space->limit || pmm_free_bytes() < 128 * 1024)))
+            (space->charged >= space->limit || !user_space_has_page(space) ||
+             pmm_free_bytes() < 128 * 1024)))
             return false;
         void *frame = pmm_alloc_frame();
         if (!frame)
@@ -379,6 +388,7 @@ bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes)
             i++;
         if (i == 1024) {
             space->directory[index] = 0;
+            space->fixed_pages--;
             pmm_free_frame(table);
         }
     }
@@ -405,9 +415,12 @@ uintptr_t user_space_reserve(user_space_t *space, size_t bytes, unsigned flags)
     for (uintptr_t p = base; p < base + bytes; p += PAGE_SIZE) {
         uint32_t *table = private_table(space, p);
         if (!table) {
+            if (!user_space_has_page(space) || pmm_free_bytes() < 128 * 1024)
+                goto rollback;
             table = pmm_alloc_frame();
             if (!table)
                 goto rollback;
+            space->fixed_pages++;
             memset(table, 0, PAGE_SIZE);
             space->directory[p >> 22] = (uintptr_t)table | PDE_USER | PDE_WRITABLE | PDE_PRESENT;
         }
