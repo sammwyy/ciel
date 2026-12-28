@@ -124,9 +124,16 @@ unicode-sdk: $(BUILD)/sysroot/usr/lib/libunicode.a
 $(BUILD)/generated/unicode_tables.h: tools/unicode_tables.py $(addprefix $(UCD)/,UnicodeData.txt EastAsianWidth.txt PropList.txt)
 	@mkdir -p $(@D)
 	python3 $< "$(UCD)" > $@.tmp && mv $@.tmp $@
-$(BUILD)/sysroot/usr/lib/libunicode.a: libraries/libc/unicode.c $(BUILD)/generated/unicode_tables.h $(BUILD)/sysroot/.ready
+$(BUILD)/generated/unicode_sequences.h: tools/unicode_sequences.py tools/unicode_tables.py \
+    $(addprefix $(UCD)/,UnicodeData.txt DerivedNormalizationProps.txt DerivedCoreProperties.txt \
+                       auxiliary/GraphemeBreakProperty.txt emoji/emoji-data.txt)
+	@mkdir -p $(@D)
+	python3 $< "$(UCD)" > $@.tmp && mv $@.tmp $@
+$(BUILD)/sysroot/usr/lib/libunicode.a: libraries/libc/unicode.c libraries/libc/sequences.c \
+    $(BUILD)/generated/unicode_tables.h $(BUILD)/generated/unicode_sequences.h $(BUILD)/sysroot/.ready
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc -Os -I$(BUILD)/generated -c $< -o $(BUILD)/unicode.o
-	ar rcs $@ $(BUILD)/unicode.o
+	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc -Os -I$(BUILD)/generated -c libraries/libc/sequences.c -o $(BUILD)/sequences.o
+	ar rcs $@ $(BUILD)/unicode.o $(BUILD)/sequences.o
 
 .PHONY: cxx-sdk
 cxx-sdk: $(BUILD)/sysroot/usr/lib/libcielcxx.a
