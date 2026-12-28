@@ -13,7 +13,7 @@ from qemu_test import Ciel
 
 
 @contextlib.contextmanager
-def source_port(name, digest, compile_port):
+def source_port(name, digest, compile_port, *, disk=None, identity=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("archive", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build"))
@@ -47,15 +47,17 @@ def source_port(name, digest, compile_port):
         listing = work / "port.list"
         listing.write_text("\n".join(members + extra) + "\n")
         iso = work / "port.iso"
+        profile = ["--data-uuid", str(identity)] if disk else []
         subprocess.run(["python3", "boot/bios/build_image.py", build / "ciel-test.elf",
-                        listing, "boot/bios/loader.asm", work / "boot.img", "--iso", iso],
+                        listing, "boot/bios/loader.asm", work / "boot.img", "--iso", iso, *profile],
                        check=True)
         vm = Ciel(str(iso), mem=8, verbose=False)
         try:
-            vm.start(extra=("-cpu", "pentium,-apic"))
+            vm.start([disk] if disk else [], extra=("-cpu", "pentium,-apic"))
             vm.select_boot_mode("text")
             assert vm.wait_for_serial("text console ready"), vm.serial()
             yield vm
         finally:
-            vm.stop()
+            if vm.proc and vm.proc.poll() is None:
+                vm.stop()
             vm.cleanup()
