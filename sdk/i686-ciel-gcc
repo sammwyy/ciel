@@ -21,7 +21,7 @@ for arg; do
         -pthread|-lpthread) flags+=(-D_REENTRANT); continue ;;
         -E|-S|-c) compile_only=1 ;;
         -static) static=1 ;;
-        -lui|-lgfx|-ltext|-lciel|-lc|-ldl|-lzip|-ltar) ;;
+        -lui|-lgfx|-ltext|-lciel|-lc|-ldl|-lzip|-ltar|-lpng|-ljpeg) ;;
         -l*|*.so|*.so.*) script=$lib/x86.ld ;;
     esac
     args+=("$arg")

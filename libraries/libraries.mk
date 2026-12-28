@@ -120,10 +120,17 @@ $(USER_OBJ)/third_party/musl/%.o $(USER_OBJ)/pic/third_party/musl/%.o: private U
     -nostdinc -isystem $(CC_HEADERS) -Ilibraries/libc/math_port -Ilibraries/libc/standard \
     -include features.h -Os -fexcess-precision=standard -Wno-unused-but-set-variable -Wno-parentheses
 $(USER_LIB)/libmath.a: $(addprefix $(USER_OBJ)/,$(MATH_OBJECTS))
+$(USER_OBJ)/libraries/libpng/png.o $(USER_OBJ)/pic/libraries/libpng/png.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard
+$(USER_OBJ)/pic/libraries/libpng/png.o: private USER_CFLAGS += -fvisibility=hidden
+$(USER_OBJ)/libraries/libjpeg/jpeg.o $(USER_OBJ)/pic/libraries/libjpeg/jpeg.o \
+$(USER_OBJ)/third_party/tjpgd/tjpgd.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o: private USER_CFLAGS += -Os
+$(USER_OBJ)/pic/libraries/libjpeg/jpeg.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o: private USER_CFLAGS += -fvisibility=hidden
 $(USER_LIB)/libbmp.a: $(USER_OBJ)/libraries/libimage/bmp.o
+$(USER_LIB)/libpng.a: $(USER_OBJ)/libraries/libpng/png.o
+$(USER_LIB)/libjpeg.a: $(USER_OBJ)/libraries/libjpeg/jpeg.o $(USER_OBJ)/third_party/tjpgd/tjpgd.o
 $(UI_LIBS) $(STATIC_LIBS) $(PACK_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
 $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(USER_LIB)/libtext.a \
-$(USER_LIB)/libbmp.a: libraries/libraries.mk
+$(USER_LIB)/libbmp.a $(USER_LIB)/libpng.a $(USER_LIB)/libjpeg.a: libraries/libraries.mk
 	@mkdir -p $(@D)
 	$(RM) $@
 	$(AR) rcsD $@ $(filter %.o,$^)
@@ -164,11 +171,9 @@ $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arc
                        $(PIC)/libciel/errors.o $(SHARED)/libc.so.1
 $(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(PIC)/media/decoder.o $(PIC)/media/metadata.o \
                          $(PIC)/media/playlist.o $(PIC)/media/index.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
-$(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o: USER_CFLAGS += -Os -fvisibility=hidden
-$(SHARED)/libimage.so.1: $(PIC)/libimage/thumbnail.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o
-$(PIC)/libimage/png_rows.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard -fvisibility=hidden
-$(SHARED)/libimage.so.1: $(PIC)/libimage/png_rows.o
-$(SHARED)/libimage.so.1: $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libimage.so.1: $(PIC)/libimage/thumbnail.o $(PIC)/libjpeg/jpeg.o \
+                         $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o $(PIC)/libpng/png.o \
+                         $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(PIC)/libaudio/equalizer.o \
                         $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
 $(SHARED)/libmath.so.1: $(addprefix $(USER_OBJ)/pic/,$(MATH_OBJECTS))

@@ -46,10 +46,14 @@ $(RUNTIME_PROBES): $(TEST_STAGE)/%.elf: tests/userspace/%.c sdk/i686-ciel-gcc $(
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -O2 -Wall -Werror $(if $(findstring threads,$@),-pthread) -o $@
 SDK_PROBES += $(RUNTIME_PROBES)
 
-SDK_PROBES += $(TEST_STAGE)/archives.elf
+SDK_PROBES += $(TEST_STAGE)/archives.elf $(TEST_STAGE)/imgcodecs.elf
 $(TEST_STAGE)/archives.elf: tests/userspace/archives.c sdk/i686-ciel-gcc $(PACK_LIBS) $(STATIC_LIBS) $(CRT)
 	@mkdir -p $(@D)
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -Os -Wall -Werror -o $@ -lzip -ltar -ldeflate
+$(TEST_STAGE)/imgcodecs.elf: tests/userspace/imgcodecs.c sdk/i686-ciel-gcc \
+                             $(USER_LIB)/libpng.a $(USER_LIB)/libjpeg.a $(USER_LIB)/libdeflate.a $(STATIC_LIBS) $(CRT)
+	@mkdir -p $(@D)
+	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc -static $< -Os -Wall -Werror -o $@ -lpng -ljpeg -ldeflate
 PACK_FIXTURES := $(TEST_LIB)/pack.zip $(TEST_LIB)/pack.tgz
 MEDIA_FIXTURES += $(PACK_FIXTURES)
 $(PACK_FIXTURES): tests/media/archives.py

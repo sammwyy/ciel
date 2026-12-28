@@ -14,7 +14,9 @@ if __name__ == "__main__":
         vm.run_program("mediaprobe", args="consume")
         print("8 MiB cross-process preview copy and same-size replacement invalidation: OK")
         vm.run_program("mediaprobe", args="scaled")
-        print("8 MiB: 1024x512 RGBA scanlines and reduced JPEG over short reads: OK")
+        log = vm.run_program("imgcodecs")
+        assert "libimage.so.1" not in log, log
+        print("8 MiB: 1024x512 RGBA scanlines, reduced JPEG and standalone libpng/libjpeg: OK")
         for ext in ("mp3", "flac", "ogg", "wav"):
             vm.run_program("mediaprobe", args=f"art /tests/tagged-{ext}.bin Artist")
         vm.run_program("mediaprobe", args="seek /tests/tagged-wav.bin")
