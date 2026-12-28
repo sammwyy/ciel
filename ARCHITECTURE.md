@@ -285,6 +285,16 @@ can still stall this loop.
   user context can enter the kernel at a time. Word waits compare and sleep
   in one dispatch, and blocked pipe, window and child calls retry the trap
   with fresh user-buffer validation. Returning from `main` ends the process.
+- `kernel/proc/signals.c` allocates dispositions on first use. Delivery
+  saves the interrupted frame and FPU image in the kernel, then dispatches
+  through libc on a checked user stack. The return syscall takes no register
+  values from userspace. Ctrl+C targets the foreground group; the shell's
+  stop, resume and forced cleanup paths remain separate.
+- IPv4 sockets share open descriptions, readiness and per-thread waits
+  with other files. The pinned network worker owns Ethernet and stream
+  progress; it keeps queued data in kernel memory across ARP waits, never
+  retaining a user pointer. Last close detaches the file before the worker
+  reclaims an endpoint. Loopback works without a driver or a DHCP lease.
 - [Live boot](docs/live.md) does not import an archive. Only El Torito
   code, the kernel and AP trampoline enter RAM before storage discovery.
   The ustar reader remains independently testable, not part of Live startup.
