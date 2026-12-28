@@ -24,6 +24,8 @@ struct termios {
 #define BRKINT 16
 #define PARMRK 32
 #define IXON 64
+#define INPCK 128
+#define OPOST 1
 #define CSIZE 0x30
 #define CS8 0x30
 #define TCSANOW 0

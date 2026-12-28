@@ -43,6 +43,8 @@ int getc(FILE *stream);
 int getchar(void);
 int ungetc(int c, FILE *stream);
 char *fgets(char *buf, int size, FILE *stream);
+ssize_t getdelim(char **line, size_t *capacity, int delimiter, FILE *stream);
+ssize_t getline(char **line, size_t *capacity, FILE *stream);
 int fputc(int c, FILE *stream);
 int putc(int c, FILE *stream);
 int putchar(int c);

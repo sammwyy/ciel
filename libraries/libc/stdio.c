@@ -420,6 +420,49 @@ int ungetc(int c, FILE *f)
     return rc;
 }
 
+ssize_t getdelim(char **line, size_t *capacity, int delimiter, FILE *f)
+{
+    if (!line || !capacity) {
+        errno = EINVAL;
+        return -1;
+    }
+    flockfile(f);
+    size_t used = 0;
+    for (;;) {
+        if (!*line || used + 1 >= *capacity) {
+            if (used >= SSIZE_MAX) {
+                errno = EOVERFLOW;
+                f->error = 1;
+                break;
+            }
+            size_t n = used < 64 ? 128 : used * 2;
+            char *p = realloc(*line, n);
+            if (!p) {
+                f->error = 1;
+                break;
+            }
+            *capacity = n;
+            *line = p;
+        }
+        int c = getc_unlocked(f);
+        if (c == EOF)
+            break;
+        (*line)[used++] = c;
+        if (c == (unsigned char)delimiter)
+            break;
+    }
+    if (used)
+        (*line)[used] = 0;
+    ssize_t result = used && !f->error ? (ssize_t)used : -1;
+    funlockfile(f);
+    return result;
+}
+
+ssize_t getline(char **line, size_t *capacity, FILE *f)
+{
+    return getdelim(line, capacity, '\n', f);
+}
+
 char *fgets(char *buf, int size, FILE *f)
 {
     if (size < 1)
