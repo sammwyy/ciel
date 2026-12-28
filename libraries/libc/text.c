@@ -1,4 +1,45 @@
 #include <ciel/text.h>
+#include "grapheme.h"
+
+#ifdef CIEL_GRAPHEMES
+#include "unicode_breaks.h"
+#endif
+
+static unsigned cluster_property(uint32_t c)
+{
+    if (c < 128)
+        return c == '\r' ? G_CR : c == '\n' ? G_LF : c < 32 || c == 127 ? G_Control : G_Other;
+#ifdef CIEL_GRAPHEMES
+    unsigned lo = 0, end = sizeof(clusters) / sizeof(clusters[0]);
+    while (lo + 1 < end) {
+        unsigned mid = (lo + end) / 2;
+        if ((clusters[mid] >> 8) > c)
+            end = mid;
+        else
+            lo = mid;
+    }
+    return clusters[lo] & 255;
+#else
+    /* Compact fallback when building without the UCD. */
+    if (c == 0x200d) return G_ZWJ;
+    if (c - 0x1f1e6 < 26) return G_RI;
+    if (c - 0x300 < 112 || c - 0x1ab0 < 80 || c - 0x1dc0 < 64 ||
+        c - 0x20d0 < 48 || c - 0xfe00 < 16 || c - 0xfe20 < 16 ||
+        c - 0x1f3fb < 5 || c - 0xe0020 < 96 || c - 0xe0100 < 240 ||
+        c == 0x200c || c == 0x3099 || c == 0x309a)
+        return G_Extend;
+    if (c - 0x1100 < 96) return G_L;
+    if (c - 0x1160 < 72) return G_V;
+    if (c - 0x11a8 < 88) return G_T;
+    if (c - 0x1f000 < 0xb00 || c - 0x2600 < 0x200) return PICTURE;
+    return c < 160 || c == 0xfffd ? G_Control : G_Other;
+#endif
+}
+
+int ciel_cluster_feed(ciel_cluster_t *state, uint32_t scalar)
+{
+    return cluster_step(state, scalar, cluster_property(scalar));
+}
 
 size_t ciel_utf8_decode(const void *data, size_t available, uint32_t *scalar)
 {
@@ -70,18 +111,31 @@ size_t ciel_utf8_prev(const char *s, size_t at)
     if (!at)
         return 0;
     size_t i = at - 1;
-    while (i && at - i < 4 && (s[i] & 0xc0) == 0x80)
-        i--;
-    uint32_t ch;
-    return ciel_utf8_decode(s + i, at - i, &ch) == at - i ? i : at - 1;
+    while (i && ((uint8_t)s[i] >= 128 || (uint8_t)s[i-1] >= 128 ||
+                 (s[i] == '\n' && s[i-1] == '\r')))
+        --i;
+    size_t last = i;
+    while (i < at) {
+        last = i;
+        i += ciel_utf8_offset(s + i, at - i, 1);
+    }
+    return last;
 }
 
 size_t ciel_utf8_offset(const char *s, size_t n, size_t cells)
 {
     size_t at = 0;
     uint32_t ch;
-    while (at < n && cells--)
-        at += ciel_utf8_decode(s + at, n - at, &ch);
+    ciel_cluster_t state = {0};
+    while (at < n) {
+        size_t bytes = ciel_utf8_decode(s + at, n - at, &ch);
+        if (ciel_cluster_feed(&state, ch)) {
+            if (!cells)
+                break;
+            cells--;
+        }
+        at += bytes;
+    }
     return at;
 }
 
@@ -89,7 +143,10 @@ size_t ciel_utf8_cells(const char *s, size_t n)
 {
     size_t count = 0;
     uint32_t ch;
-    for (size_t at = 0; at < n; count++)
+    ciel_cluster_t state = {0};
+    for (size_t at = 0; at < n;) {
         at += ciel_utf8_decode(s + at, n - at, &ch);
+        count += ciel_cluster_feed(&state, ch);
+    }
     return count;
 }

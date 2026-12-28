@@ -32,22 +32,27 @@ void ciel_canvas_text(ciel_canvas_t *canvas, int x, int y, int max_width,
     int tx = canvas->tx, ty = canvas->ty, tw = canvas->width, th = canvas->height;
     int right = minimum((int)canvas->surface_width, x + max_width);
     int first = maximum(0, ty - y), last = minimum(16, ty + th - y);
-    for (; x < tx + tw && x + 8 <= right && *value; x += 8) {
+    ciel_cluster_t state = {0};
+    for (; x < tx + tw && x + 8 <= right && *value;) {
         uint32_t ch = (uint8_t)*value;
         if (ch < 128)
             value++;
         else
             value += ciel_utf8_decode(value, 4, &ch);
-        if (x + 8 <= tx || ch == ' ')
+        if (!ciel_cluster_feed(&state, ch))
+            continue;
+        int left = x;
+        x += 8;
+        if (x <= tx || ch == ' ')
             continue;
         const uint8_t *glyph = ciel_font_glyph(canvas->font, ch);
         for (int row = first; row < last; row++) {
             int py = y + row;
             if (!glyph[row])
                 continue;
-            for (int col = maximum(0, tx - x); col < minimum(8, tx + tw - x); col++)
+            for (int col = maximum(0, tx - left); col < minimum(8, tx + tw - left); col++)
                 if (glyph[row] & (0x80u >> col))
-                    canvas->tile[(py - ty) * tw + x + col - tx] = color;
+                    canvas->tile[(py - ty) * tw + left + col - tx] = color;
         }
     }
 }

@@ -68,7 +68,13 @@ static bool replace(ciel_input_edit_t *e, char *text, unsigned cap, unsigned n,
         memcpy(text + lo, src, bytes);
     if (e->first > lo)
         e->first = lo;
-    e->anchor = e->caret = lo + bytes;
+    unsigned end = lo + bytes;
+    /* Inserting a base before existing marks can join across the edit. */
+    if (end && (uint8_t)text[end] >= 128) {
+        unsigned start = ciel_utf8_prev(text, end);
+        end = start + ciel_utf8_offset(text + start, n - (hi - lo) + bytes - start, 1);
+    }
+    e->anchor = e->caret = end;
     return true;
 }
 

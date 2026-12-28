@@ -197,6 +197,10 @@ static void insert_text(const char *text, unsigned size)
         ciel_strlcpy(active->message, "Document or memory limit reached", sizeof(active->message));
         return;
     }
+    if (active->doc.cursor && (uint8_t)ciel_doc_byte(&active->doc, active->doc.cursor) >= 128) {
+        unsigned previous = ciel_doc_prev(&active->doc, active->doc.cursor);
+        active->doc.cursor = active->doc.anchor = ciel_doc_next(&active->doc, previous);
+    }
     changed();
 }
 
@@ -502,19 +506,33 @@ static unsigned first_column(unsigned line, unsigned columns)
     return !active->wrap && line == cursor_line && cursor_x >= columns ? cursor_x - columns + 1 : 0;
 }
 
-static void paint_source(ciel_canvas_t *c, int x, int y, const char *line,
-                         unsigned start, unsigned stop, ciel_token_t token)
+/* A cluster can contain arbitrarily many bytes. Paint its leading glyph
+ * directly from the gap buffer, without a width-times-four scratch line. */
+static void paint_clusters(ciel_canvas_t *c, int x, int y, unsigned start,
+                           unsigned stop, ciel_token_t token)
 {
     const ciel_gui_theme_t *t = c->theme;
     const uint32_t colors[] = {t->foreground, t->accent, t->muted, t->danger, t->accent};
-    for (unsigned at = start; at < stop && x < c->tx + c->width;) {
-        while (token.end <= at)
-            token = ciel_doc_c_next(&active->doc, token.end);
-        unsigned end = token.end < stop ? token.end : stop;
-        const char *text = line + (at - start);
-        int width = ciel_utf8_cells(text, end - at) * 8;
-        ciel_canvas_text(c, x, y, width, text, colors[token.kind]);
-        x += width;
+    unsigned lo = selection_start(), hi = selection_end();
+    for (unsigned at = start; at < stop && x < c->tx + c->width; x += 8) {
+        unsigned end = ciel_doc_next(&active->doc, at);
+        if (x + 8 > c->tx) {
+            uint32_t color = t->foreground;
+            if (options[2].checked) {
+                while (token.end <= at)
+                    token = ciel_doc_c_next(&active->doc, token.end);
+                color = colors[token.kind];
+            }
+            if (lo != hi && lo < end && hi > at) {
+                ciel_canvas_fill(c, x, y, 8, 16, t->selection);
+                color = t->accent_text;
+            }
+            char glyph[5] = {0};
+            for (unsigned i = 0; i < 4 && i < end - at; i++)
+                glyph[i] = ciel_doc_byte(&active->doc, at + i);
+            if ((uint8_t)glyph[0] >= 32)
+                ciel_canvas_text(c, x, y, 8, glyph, color);
+        }
         at = end;
     }
 }
@@ -560,7 +578,6 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
         ciel_canvas_fill(canvas, 0, DOC-4, x0-6, h-DOC, theme->panel_light);
         ciel_canvas_fill(canvas, x0-6, DOC-4, 1, h-DOC, theme->border);
     }
-    char line[CIEL_GUI_SURFACE_MAX_WIDTH / 2 + 1];
     const ciel_font_t *original_font = canvas->font;
     canvas->font = text_font;
     for (unsigned y = 0; y < visible_count; y++) {
@@ -581,23 +598,7 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
                              current ? theme->accent : theme->muted);
         }
         unsigned stop = ciel_doc_at_column(&active->doc, start, end, columns);
-        for (unsigned at = start; at < stop; at++) {
-            uint8_t ch = ciel_doc_byte(&active->doc, at);
-            line[at - start] = ch < 32 ? ' ' : ch;
-        }
-        line[stop - start] = 0;
-        unsigned first = selection_start() > start ? selection_start() : start;
-        unsigned last = selection_end() < stop ? selection_end() : stop;
-        if (options[2].checked)
-            paint_source(canvas, x0, py, line, start, stop, rows[y].token);
-        else
-            ciel_canvas_text(canvas, x0, py, w - x0 - 8, line, theme->foreground);
-        if (first < last) {
-            int x = x0 + ciel_utf8_cells(line, first - start) * 8;
-            int width = ciel_utf8_cells(line + (first - start), last - first) * 8;
-            ciel_canvas_fill(canvas, x, py, width, 16, theme->selection);
-            ciel_canvas_text(canvas, x, py, width, line + (first - start), theme->accent_text);
-        }
+        paint_clusters(canvas, x0, py, start, stop, rows[y].token);
     }
     canvas->font = original_font;
     if (cursor_line >= active->top_line && cursor_line < active->top_line + visible_count &&

@@ -22,6 +22,10 @@ $(TAGGED): apps/media_player/cover.jpg tests/media/tagged.py
 	@mkdir -p $(@D)
 	python3 tests/media/tagged.py $(filter %.mp3 %.flac %.ogg %.wav,$^) apps/media_player/cover.jpg $@
 MEDIA_FIXTURES += $(TAGGED)
+MEDIA_FIXTURES += $(TEST_STAGE)/rows.png
+$(TEST_STAGE)/rows.png: tests/media/rows.py
+	@mkdir -p $(@D)
+	python3 $< $@
 PROBE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(PROBES)))
 SDK_PROBES := $(TEST_STAGE)/mathprobe.elf $(TEST_STAGE)/staticmath.elf
 $(SDK_PROBES): tests/userspace/mathprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libdl.a \

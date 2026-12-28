@@ -129,7 +129,15 @@ $(BUILD)/generated/unicode_sequences.h: tools/unicode_sequences.py tools/unicode
                        auxiliary/GraphemeBreakProperty.txt emoji/emoji-data.txt)
 	@mkdir -p $(@D)
 	python3 $< "$(UCD)" > $@.tmp && mv $@.tmp $@
-$(BUILD)/sysroot/usr/lib/libunicode.a: libraries/libc/unicode.c libraries/libc/sequences.c \
+ifneq ($(filter 1,$(GRAPHEMES) $(UNICODE_PROBE)),)
+$(BUILD)/generated/unicode_breaks.h: tools/unicode_sequences.py tools/unicode_tables.py \
+    $(addprefix $(UCD)/,DerivedCoreProperties.txt auxiliary/GraphemeBreakProperty.txt emoji/emoji-data.txt)
+	@mkdir -p $(@D)
+	python3 $< "$(UCD)" --breaks > $@.tmp && mv $@.tmp $@
+$(USER_OBJ)/libraries/libc/text.o $(USER_OBJ)/pic/libraries/libc/text.o: $(BUILD)/generated/unicode_breaks.h
+$(USER_OBJ)/libraries/libc/text.o $(USER_OBJ)/pic/libraries/libc/text.o: private USER_CFLAGS += -DCIEL_GRAPHEMES -I$(BUILD)/generated
+endif
+$(BUILD)/sysroot/usr/lib/libunicode.a: libraries/libc/unicode.c libraries/libc/sequences.c libraries/libc/grapheme.h \
     $(BUILD)/generated/unicode_tables.h $(BUILD)/generated/unicode_sequences.h $(BUILD)/sysroot/.ready
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc -Os -I$(BUILD)/generated -c $< -o $(BUILD)/unicode.o
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc -Os -I$(BUILD)/generated -c libraries/libc/sequences.c -o $(BUILD)/sequences.o

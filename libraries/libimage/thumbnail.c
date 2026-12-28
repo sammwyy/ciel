@@ -1,5 +1,6 @@
 #include <ciel/api.h>
 #include <ciel/media.h>
+#include "fit.h"
 #include "../../third_party/tjpgd/tjpgd.h"
 
 typedef struct {
@@ -26,18 +27,6 @@ static size_t pull(JDEC *jpg, uint8_t *dst, size_t count)
         t->remaining -= got;
     }
     return done;
-}
-
-static int tile(JDEC *jpg, void *rgb, JRECT *rect)
-{
-    thumbnail_t *t = jpg->device;
-    uint8_t *p = rgb;
-    if (rect->right >= t->width || rect->bottom >= t->height)
-        return 0;
-    for (unsigned y = rect->top; y <= rect->bottom; y++)
-        for (unsigned x = rect->left; x <= rect->right; x++, p += 3)
-            t->pixels[y * t->width + x] = 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
-    return 1;
 }
 
 /* Map MCU boundaries to disjoint destination rectangles. Even a 4K
@@ -67,40 +56,50 @@ static int read_file(void *ctx, void *dst, unsigned count)
     return ciel_read(*(int *)ctx, dst, count);
 }
 
-int ciel_image_fit(int fd, uint32_t *pixels, unsigned max_w, unsigned max_h,
-                   unsigned *width, unsigned *height)
+static int fit(media_read_fn read, void *ctx, uint32_t *pixels, unsigned capacity,
+               unsigned max_w, unsigned max_h, unsigned *width, unsigned *height, unsigned budget)
 {
-    if (!pixels || !width || !height || !max_w || !max_h || max_w > 4096 || max_h > 4096 ||
-        ciel_seek(fd, 0))
+    if (!read || !pixels || !capacity || !width || !height || !max_w || !max_h ||
+        max_w > 4096 || max_h > 4096)
         return -1;
-    thumbnail_t t = {.input = {.read = read_file, .context = &fd}, .pixels = pixels,
-                     .remaining = 8 * 1024 * 1024};
-    JDEC jpg;
-    uint32_t workspace[1536];
-    if (read_file(&fd, t.input.prefix, 2) != 2)
-        return -1;
-    t.input.size = 2;
-    if (memcmp(t.input.prefix, "\xff\xd8", 2) ||
-        jd_prepare(&jpg, pull, workspace, sizeof(workspace), &t)) {
-        if (ciel_seek(fd, 0) || ciel_image_decode(read_file, &fd, pixels, max_w * max_h, width, height))
+    thumbnail_t t = {.input = {.read = read, .context = ctx}, .pixels = pixels, .remaining = budget};
+    uint8_t *prefix = t.input.prefix;
+    while (t.input.size < 29) {
+        unsigned want = 29 - t.input.size;
+        int n = read(ctx, prefix + t.input.size, want);
+        if (n < 0 || (unsigned)n > want)
+            return -1;
+        if (!n)
+            break;
+        t.input.size += n;
+    }
+    if (t.input.size == 29 && !memcmp(prefix, "\x89PNG\r\n\x1a\n", 8) &&
+        prefix[24] == 8 && (prefix[25] == 2 || prefix[25] == 6) && !prefix[28])
+        return image_png_fit(&t.input, budget, pixels, capacity, max_w, max_h, width, height);
+    if (t.input.size < 2 || memcmp(prefix, "\xff\xd8", 2)) {
+        if (ciel_image_decode(ciel_media_read, &t.input, pixels, capacity, width, height))
             return -1;
         return *width <= max_w && *height <= max_h ? 0 : -1;
     }
-    if (jpg.width > 4096 || jpg.height > 4096)
+    JDEC jpg;
+    uint32_t workspace[1536];
+    if (jd_prepare(&jpg, pull, workspace, sizeof(workspace), &t) ||
+        !jpg.width || !jpg.height || jpg.width > 4096 || jpg.height > 4096)
         return -1;
-    t.width = jpg.width;
-    t.height = jpg.height;
-    if (t.width > max_w || t.height > max_h) {
-        if (t.width * max_h > t.height * max_w) {
-            t.height = t.height * max_w / t.width;
-            t.width = max_w;
-        } else {
-            t.width = t.width * max_h / t.height;
-            t.height = max_h;
-        }
+    image_bounds(jpg.width, jpg.height, max_w, max_h, capacity, &t.width, &t.height);
+    /* Keep full-resolution chroma reconstruction when no scaling is
+     * necessary and a seekable input can retry the lightweight decoder. */
+    if (read == read_file && t.width == jpg.width && t.height == jpg.height &&
+        t.width <= 320 && t.height <= 192) {
+        int fd = *(int *)ctx;
+        if (!ciel_seek(fd, 0) && !ciel_image_decode(read_file, ctx, pixels, capacity, width, height))
+            return 0;
+        t.input.size = t.input.pos = 0;
+        t.remaining = budget;
+        if (ciel_seek(fd, 0) || jd_prepare(&jpg, pull, workspace, sizeof(workspace), &t) ||
+            jpg.width != t.width || jpg.height != t.height)
+            return -1;
     }
-    if (!t.width || !t.height)
-        return -1;
     unsigned scale = 0;
     while (scale < 3 && ((unsigned)jpg.width >> (scale + 1)) >= t.width &&
            ((unsigned)jpg.height >> (scale + 1)) >= t.height)
@@ -114,36 +113,30 @@ int ciel_image_fit(int fd, uint32_t *pixels, unsigned max_w, unsigned max_h,
     return 0;
 }
 
+int ciel_image_fit_stream(media_read_fn read, void *ctx, uint32_t *pixels, unsigned max_w,
+                          unsigned max_h, unsigned *width, unsigned *height)
+{
+    return fit(read, ctx, pixels, max_w * max_h, max_w, max_h, width, height, 8 * 1024 * 1024);
+}
+
+int ciel_image_fit(int fd, uint32_t *pixels, unsigned max_w, unsigned max_h,
+                   unsigned *width, unsigned *height)
+{
+    if (!pixels || !width || !height || !max_w || !max_h || max_w > 4096 || max_h > 4096 ||
+        ciel_seek(fd, 0))
+        return -1;
+    if (!ciel_image_fit_stream(read_file, &fd, pixels, max_w, max_h, width, height))
+        return 0;
+    /* Only retry unsupported progressive JPEGs with the seekable provider. */
+    uint8_t sig[2];
+    if (ciel_seek(fd, 0) || read_file(&fd, sig, 2) != 2 || memcmp(sig, "\xff\xd8", 2) ||
+        ciel_seek(fd, 0) || ciel_image_decode(read_file, &fd, pixels, max_w*max_h, width, height))
+        return -1;
+    return *width <= max_w && *height <= max_h ? 0 : -1;
+}
+
 int ciel_image_thumbnail(media_read_fn read, void *ctx, uint32_t *pixels,
                          unsigned capacity, unsigned *width, unsigned *height)
 {
-    if (!read || !pixels || !width || !height)
-        return -1;
-    thumbnail_t t = {.input = {.read = read, .context = ctx}, .pixels = pixels,
-                     .remaining = 2 * 1024 * 1024};
-    while (t.input.size < 2) {
-        int n = read(ctx, t.input.prefix + t.input.size, 2 - t.input.size);
-        if (n <= 0 || (unsigned)n > 2 - t.input.size)
-            return -1;
-        t.input.size += n;
-    }
-    if (memcmp(t.input.prefix, "\xff\xd8", 2))
-        return ciel_image_decode(ciel_media_read, &t.input, pixels, capacity, width, height);
-    JDEC jpg;
-    uint32_t workspace[1536];
-    if (jd_prepare(&jpg, pull, workspace, sizeof(workspace), &t))
-        return -1;
-    for (unsigned scale = 0; scale <= 3; scale++) {
-        t.width = jpg.width >> scale;
-        t.height = jpg.height >> scale;
-        if (!t.width || !t.height || t.width > 192 || t.height > 192 ||
-            t.width > capacity / t.height)
-            continue;
-        if (jd_decomp(&jpg, tile, scale))
-            return -1;
-        *width = t.width;
-        *height = t.height;
-        return 0;
-    }
-    return -1;
+    return fit(read, ctx, pixels, capacity, 192, 192, width, height, 2 * 1024 * 1024);
 }

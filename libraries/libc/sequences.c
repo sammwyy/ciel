@@ -1,4 +1,5 @@
 #include <ciel/unicode.h>
+#include "grapheme.h"
 
 typedef struct { uint32_t cp, first, second; } decomposition_t;
 #include "unicode_sequences.h"
@@ -124,44 +125,14 @@ size_t ciel_normalize(const uint32_t *src, size_t length, uint32_t *out, size_t 
 
 size_t ciel_grapheme(const uint32_t *src, size_t length)
 {
-    enum { PICTURE = 16, CONSONANT = 32, EXTEND = 64, LINKER = 128 };
-    unsigned prev = G_Other, indic = 0, emoji = 0, regional = 0;
+    ciel_cluster_t state = {0};
     for (size_t i = 0; i < length; i++) {
         uint32_t cp = src[i];
         if (cp > 0x10ffff || cp - 0xd800 < 0x800)
             return i ? i : 1;
         unsigned prop = property(clusters, COUNT(clusters), cp);
-        unsigned g = prop & 15;
-        if (cp - S_BASE < S_COUNT)
-            g = (cp - S_BASE) % T_COUNT ? G_LVT : G_LV;
-        if (i) {
-            if (prev == G_CR && g == G_LF)
-                return i + 1;
-            if ((g >= G_CR && g <= G_Control) || (prev >= G_CR && prev <= G_Control))
-                return i;
-            if (!((prev == G_L && (g == G_L || g == G_V || g == G_LV || g == G_LVT)) ||
-                  ((prev == G_LV || prev == G_V) && (g == G_V || g == G_T)) ||
-                  ((prev == G_LVT || prev == G_T) && g == G_T) ||
-                  g == G_Extend || g == G_ZWJ || g == G_SpacingMark || prev == G_Prepend ||
-                  (indic == 2 && (prop & CONSONANT)) || (emoji == 2 && (prop & PICTURE)) ||
-                  (regional && g == G_Regional_Indicator)))
-                return i;
-        }
-        /* Track consonant/linker and pictograph/ZWJ contexts without rescans. */
-        if (prop & CONSONANT)
-            indic = 1;
-        else if (indic && (prop & LINKER))
-            indic = 2;
-        else if (!(prop & EXTEND))
-            indic = 0;
-        if (prop & PICTURE)
-            emoji = 1;
-        else if (emoji == 1 && g == G_ZWJ)
-            emoji = 2;
-        else if (emoji != 1 || g != G_Extend)
-            emoji = 0;
-        regional = g == G_Regional_Indicator && !regional;
-        prev = g;
+        if (cluster_step(&state, cp, prop) && i)
+            return i;
     }
     return length;
 }

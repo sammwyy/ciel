@@ -23,6 +23,9 @@ def verify(lib, root):
     lib.ciel_normalize.restype = c.c_size_t
     lib.ciel_grapheme.argtypes = [ptr, c.c_size_t]
     lib.ciel_grapheme.restype = c.c_size_t
+    for func in (lib.ciel_utf8_cells, lib.ciel_utf8_prev, lib.ciel_utf8_offset):
+        func.argtypes = [c.c_char_p, c.c_size_t] + ([c.c_size_t] if func == lib.ciel_utf8_offset else [])
+        func.restype = c.c_size_t
     count = 0
     for line in cases(root / "NormalizationTest.txt"):
         columns = [[int(x, 16) for x in field.split()] for field in line.split(";")[:5]]
@@ -46,9 +49,15 @@ def verify(lib, root):
                 breaks.append(len(points))
             elif token != "\u00d7":
                 points.append(int(token, 16))
-        for start, end in zip(breaks, breaks[1:]):
+        text = "".join(map(chr, points))
+        encoded = text.encode()
+        assert lib.ciel_utf8_cells(encoded, len(encoded)) == len(breaks) - 1, line
+        for i, (start, end) in enumerate(zip(breaks, breaks[1:])):
             src = scalars(points[start:])
             assert lib.ciel_grapheme(src, len(src)) == end - start, (line, start)
+            stop = len(text[:end].encode())
+            assert lib.ciel_utf8_offset(encoded, len(encoded), i+1) == stop, (line, i)
+            assert lib.ciel_utf8_prev(encoded, stop) == len(text[:start].encode()), (line, i)
         count += 1
     print(f"{count} grapheme break sequences: OK")
 
@@ -59,6 +68,10 @@ if __name__ == "__main__":
         so = Path(work) / "sequences.so"
         with (Path(work) / "unicode_sequences.h").open("w") as header:
             subprocess.run([sys.executable, "tools/unicode_sequences.py", root], stdout=header, check=True)
+        with (Path(work) / "unicode_breaks.h").open("w") as header:
+            subprocess.run([sys.executable, "tools/unicode_sequences.py", root, "--breaks"],
+                           stdout=header, check=True)
         subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-I", work, "-Ilibraries/libc/include",
-                        "libraries/libc/sequences.c", "-o", so], check=True)
+                        "-DCIEL_GRAPHEMES", "libraries/libc/text.c", "libraries/libc/sequences.c",
+                        "-o", so], check=True)
         verify(c.CDLL(str(so)), root)

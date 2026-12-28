@@ -17,7 +17,9 @@ int ciel_image_preview(int fd, uint32_t *pixels, unsigned capacity, unsigned *wi
     int result = ciel_image_thumbnail(read_image, &fd, pixels, capacity, width, height);
     /* A JPEG outside the reduced decoder's profile may still fit the
      * normal decoder (e.g. a small progressive JPEG). */
-    if (result && !ciel_seek(fd, 0))
+    uint8_t sig[2];
+    if (result && !ciel_seek(fd, 0) && ciel_read(fd, sig, 2) == 2 &&
+        sig[0] == 0xff && sig[1] == 0xd8 && !ciel_seek(fd, 0))
         result = ciel_image_decode(read_image, &fd, pixels, capacity, width, height);
     if (!result)
         ciel_preview_put(fd, pixels, *width, *height);

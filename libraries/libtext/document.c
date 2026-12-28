@@ -203,27 +203,39 @@ unsigned ciel_doc_next(const ciel_document_t *d, unsigned at)
         return d->length;
     if (ciel_doc_byte(d, at) == '\r' && at + 1 < d->length && ciel_doc_byte(d, at + 1) == '\n')
         return at + 2;
-    if ((uint8_t)ciel_doc_byte(d, at) < 128)
+    if ((uint8_t)ciel_doc_byte(d, at) < 128 && (uint8_t)ciel_doc_byte(d, at+1) < 128)
         return at + 1;
-    char bytes[4];
-    unsigned n = d->length - at < 4 ? d->length - at : 4;
-    for (unsigned i = 0; i < n; i++)
-        bytes[i] = ciel_doc_byte(d, at + i);
-    uint32_t ch;
-    return at + ciel_utf8_decode(bytes, n, &ch);
+    ciel_cluster_t state = {0};
+    for (unsigned start = at; at < d->length;) {
+        char bytes[4];
+        unsigned n = d->length - at < 4 ? d->length - at : 4;
+        for (unsigned i = 0; i < n; i++)
+            bytes[i] = ciel_doc_byte(d, at + i);
+        uint32_t ch;
+        unsigned size = ciel_utf8_decode(bytes, n, &ch);
+        if (ciel_cluster_feed(&state, ch) && at != start)
+            break;
+        at += size;
+    }
+    return at;
 }
 
 unsigned ciel_doc_prev(const ciel_document_t *d, unsigned at)
 {
     if (at > d->length)
         return d->length;
-    if (at >= 2 && ciel_doc_byte(d, at-1) == '\n' && ciel_doc_byte(d, at-2) == '\r')
-        return at - 2;
-    char bytes[4];
-    unsigned n = at < 4 ? at : 4;
-    for (unsigned i = 0; i < n; i++)
-        bytes[i] = ciel_doc_byte(d, at - n + i);
-    return at - n + ciel_utf8_prev(bytes, n);
+    if (!at)
+        return 0;
+    unsigned i = at-1;
+    while (i && ((uint8_t)ciel_doc_byte(d, i) >= 128 || (uint8_t)ciel_doc_byte(d, i-1) >= 128 ||
+                 (ciel_doc_byte(d, i) == '\n' && ciel_doc_byte(d, i-1) == '\r')))
+        i--;
+    unsigned last = i;
+    while (i < at) {
+        last = i;
+        i = ciel_doc_next(d, i);
+    }
+    return last;
 }
 
 unsigned ciel_doc_columns(const ciel_document_t *d, unsigned at, unsigned end)

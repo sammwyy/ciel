@@ -159,6 +159,8 @@ $(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(PIC)/media/decoder.o $(PIC)/m
                          $(PIC)/media/playlist.o $(PIC)/media/index.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o: USER_CFLAGS += -Os -fvisibility=hidden
 $(SHARED)/libimage.so.1: $(PIC)/libimage/thumbnail.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o
+$(PIC)/libimage/png_rows.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard -fvisibility=hidden
+$(SHARED)/libimage.so.1: $(PIC)/libimage/png_rows.o
 $(SHARED)/libimage.so.1: $(PIC)/libimage/image.o $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(PIC)/libaudio/equalizer.o \
                         $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1

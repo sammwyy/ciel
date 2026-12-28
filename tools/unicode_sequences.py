@@ -39,9 +39,12 @@ def generate(root):
         print(f"    {index},")
     print("};")
 
+    graphemes(root)
+
+
+def graphemes(root):
     names = ["Other", "CR", "LF", "Control", "Extend", "ZWJ", "Regional_Indicator",
              "Prepend", "SpacingMark", "L", "V", "T", "LV", "LVT"]
-    print("enum { " + ", ".join("G_" + name for name in names) + " };")
     props = bytearray(0x110000)
     for first, last, name in codepoints(root / "auxiliary/GraphemeBreakProperty.txt"):
         if name not in ("LV", "LVT"):  # Hangul syllables use arithmetic.
@@ -57,4 +60,4 @@ def generate(root):
 
 
 if __name__ == "__main__":
-    generate(Path(sys.argv[1]))
+    (graphemes if "--breaks" in sys.argv else generate)(Path(sys.argv[1]))

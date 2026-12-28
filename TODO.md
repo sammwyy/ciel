@@ -133,6 +133,7 @@ in ring 0 and its migration requires runtime changes.
 - [x] Add coherent writable shared file pages, writeback and msync.
 - [x] Reclaim cold shared file pages under memory pressure.
 - [x] Reclaim clean private file pages and optionally compress cold anonymous pages.
+- [x] Share private reads until first write, enforce inherited mapping budgets and pack low-color pages.
 - [x] Provide an optional static i586 C++ runtime with SjLj exceptions.
 - [x] Ship header-only C++ containers, strings and algorithms in the optional SDK.
 - [x] Add AVL-backed map and set plus unique_ptr for objects and arrays.
@@ -149,6 +150,7 @@ in ring 0 and its migration requires runtime changes.
 - [x] Load PNG/JPEG/WebP and Ogg/Vorbis, MP3 and native FLAC decoders in userspace.
 - [x] Link WAV, MP3, Vorbis and FLAC directly through one SDK decoder contract.
 - [x] Stream embedded audio tags and covers into Music Player, including large JPEG thumbnails.
+- [x] Fit baseline JPEG tiles and filtered PNG scanlines directly into bounded outputs.
 - [x] Show duration and remaining time and seek in MP3 and FLAC files.
 - [x] Seek Vorbis files by granule position and accelerate cold jumps in CBR Info MP3s.
 - [x] Load local M3U, M3U8 and PLS playlists, persist favorites and scan folders in batches.
@@ -767,7 +769,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [ ] Package format and install location for third-party apps.
 - [ ] Users, groups and permission checks.
 - [ ] Move DNS and DHCP transactions to a userspace service.
-- [x] Preserve UTF-8 tags and navigate by scalar in the editor and libui inputs.
+- [x] Preserve UTF-8 tags and navigate by cluster in the editor, libui inputs and Terminal output.
 - [x] Decode UTF-8 in Terminal and the boot console, including split writes.
 - [x] Support optional Unicode PSF2 8x16 fonts with bitmap fallback on canvases.
 - [x] Rasterize optional TrueType outlines on demand with a bounded glyph cache.

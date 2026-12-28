@@ -7,9 +7,14 @@
 /* Row numbers are relative to the oldest retained row. Resizing clips the
  * right edge rather than reinterpreting output that has already arrived. */
 #define ROWS 96u
+struct extra {
+    uint8_t column, size;
+    char bytes[30];
+};
 static struct row {
     char ch[CIEL_GUI_COLS];
     uint8_t color[CIEL_GUI_COLS];
+    struct extra extra[2];
 } screen[ROWS], *alternate;
 static unsigned first, top, scrollback, x, y, cols, rows, color = 7;
 static ciel_vt_t vt = CIEL_VT_INIT;
@@ -24,8 +29,16 @@ static struct row *row(unsigned n)
     return &screen[(first + n) % ROWS];
 }
 
+static void forget(struct row *r, unsigned start, unsigned end)
+{
+    for (unsigned i = 0; i < 2; i++)
+        if (r->extra[i].column >= start && r->extra[i].column < end)
+            r->extra[i].size = 0;
+}
+
 static void erase(unsigned n, unsigned from)
 {
+    forget(row(n), from, CIEL_GUI_COLS);
     memset(row(n)->ch + from, ' ', CIEL_GUI_COLS - from);
     memset(row(n)->color + from, color, CIEL_GUI_COLS - from);
 }
@@ -136,6 +149,7 @@ static void display(unsigned char c)
             if (n > vt.end - i)
                 n = vt.end - i;
             memset(r->ch + start, ' ', n);
+            forget(r, start, start + n);
             memset(r->color + start, color, n);
             i += n;
         }
@@ -157,6 +171,7 @@ static void display(unsigned char c)
             y--;
             x = cols - 1;
         }
+        forget(row(y), x, x+1);
         row(y)->ch[x] = ' ';
         return;
     }
@@ -170,8 +185,59 @@ static void display(unsigned char c)
         return;
     if (x == cols)
         display('\n');
+    forget(row(y), x, x+1);
     row(y)->ch[x] = c;
     row(y)->color[x++] = color;
+}
+
+/* The video ABI has one byte per cell. Keep a small UTF-8 sidecar for
+ * clipboard selection without widening the entire scrollback buffer. */
+static void display_scalar(uint32_t cp)
+{
+    static ciel_cluster_t state;
+    static int truncated;
+    if (cp < 32 || cp == 127) {
+        state = (ciel_cluster_t){0};
+        display(cp);
+        return;
+    }
+    int first_scalar = ciel_cluster_feed(&state, cp);
+    if (first_scalar) {
+        truncated = 0;
+        display(cp < 128 || (cp >= 160 && cp <= 255) ? cp : '?');
+        if (cp < 128 || (cp >= 160 && cp <= 255))
+            return;
+    }
+    if (!x || truncated)
+        return;
+    struct row *r = row(y);
+    struct extra *slot = NULL;
+    for (unsigned i = 0; i < 2; i++) {
+        if (r->extra[i].size && r->extra[i].column == x-1) {
+            slot = &r->extra[i];
+            break;
+        }
+        if (!r->extra[i].size)
+            slot = &r->extra[i];
+    }
+    if (!slot) {
+        truncated = 1;
+        return;
+    }
+    if (!slot->size) {
+        slot->column = x-1;
+        if (!first_scalar)
+            slot->size = ciel_utf8_encode((uint8_t)r->ch[x-1], slot->bytes);
+    }
+    char bytes[4];
+    unsigned n = ciel_utf8_encode(cp, bytes);
+    if (n > sizeof(slot->bytes) - slot->size) {
+        slot->size = 0;
+        truncated = 1;
+        return;
+    }
+    memcpy(slot->bytes + slot->size, bytes, n);
+    slot->size += n;
 }
 
 static bool selected(int at)
@@ -208,10 +274,17 @@ static void copy(void)
             buf[n++] = '\n';
         }
         char encoded[4];
-        unsigned bytes = ciel_utf8_encode((uint8_t)row(top - scrollback + i / cols)->ch[i % cols], encoded);
+        struct row *r = row(top - scrollback + i / cols);
+        unsigned bytes = ciel_utf8_encode((uint8_t)r->ch[i % cols], encoded);
+        const char *data = encoded;
+        for (unsigned j = 0; j < 2; j++)
+            if (r->extra[j].size && r->extra[j].column == i % cols) {
+                bytes = r->extra[j].size;
+                data = r->extra[j].bytes;
+            }
         if (bytes > sizeof(buf) - n)
             break;
-        memcpy(buf+n, encoded, bytes);
+        memcpy(buf+n, data, bytes);
         n += bytes;
     }
     if (n)
@@ -336,7 +409,7 @@ int main(int argc, char **argv)
                 uint32_t cells[2];
                 unsigned count = ciel_utf8_feed(&stream, (uint8_t)buf[i], cells);
                 for (unsigned j = 0; j < count; j++)
-                    display(cells[j] < 128 || (cells[j] >= 160 && cells[j] <= 255) ? cells[j] : '?');
+                    display_scalar(cells[j]);
             }
         if (!n || sources[2].ready)
             break;

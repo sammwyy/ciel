@@ -13,6 +13,8 @@ if __name__ == "__main__":
         vm.run_program("mediaprobe", args="publish")
         vm.run_program("mediaprobe", args="consume")
         print("8 MiB cross-process preview copy and same-size replacement invalidation: OK")
+        vm.run_program("mediaprobe", args="scaled")
+        print("8 MiB: 1024x512 RGBA scanlines and reduced JPEG over short reads: OK")
         for ext in ("mp3", "flac", "ogg", "wav"):
             vm.run_program("mediaprobe", args=f"art /tests/tagged-{ext}.bin Artist")
         vm.run_program("mediaprobe", args="seek /tests/tagged-wav.bin")

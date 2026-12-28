@@ -47,10 +47,11 @@ struct ciel_sound {
 
 int ciel_formats(unsigned family, unsigned caps, ciel_format_t *out, unsigned capacity);
 int ciel_image_decode(media_read_fn, void *, uint32_t *, unsigned, unsigned *, unsigned *);
-/* Decode baseline JPEG at reduced resolution; other formats use normal limits. */
+/* Fit RGB(A) PNG rows or baseline JPEG tiles, or use the normal provider. */
 int ciel_image_thumbnail(media_read_fn, void *, uint32_t *, unsigned, unsigned *, unsigned *);
-/* Fit a baseline JPEG into the requested bounds without a full-size decode.
- * Other codecs still obey their native limits. */
+/* Supply max_width * max_height pixels. Stream inputs need no seek. */
+int ciel_image_fit_stream(media_read_fn, void *, uint32_t *, unsigned max_width,
+                          unsigned max_height, unsigned *width, unsigned *height);
 int ciel_image_fit(int fd, uint32_t *pixels, unsigned max_width, unsigned max_height,
                    unsigned *width, unsigned *height);
 /* Uses the advisory preview cache. Supply a separate seekable descriptor. */

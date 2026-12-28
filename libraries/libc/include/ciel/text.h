@@ -2,7 +2,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Byte offsets, one cell per scalar. Malformed bytes advance individually. */
+/* Byte offsets, one cell per cluster. Malformed bytes advance individually. */
+typedef struct { uint8_t prev, indic, emoji, regional, started; } ciel_cluster_t;
+int ciel_cluster_feed(ciel_cluster_t *state, uint32_t scalar);
 size_t ciel_utf8_decode(const void *data, size_t available, uint32_t *scalar);
 size_t ciel_utf8_encode(uint32_t scalar, char out[4]);
 size_t ciel_utf8_prev(const char *text, size_t at);

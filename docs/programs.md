@@ -1293,7 +1293,7 @@ probes, not complete upstream test suites.
 `<wchar.h>` provides restartable UTF-8 conversion, basic wide string
 operations and approximate terminal widths for common combining, CJK
 and emoji ranges. Implicit conversion state is per-thread. This does
-not provide Unicode normalization, grapheme segmentation or new fonts.
+not provide full Unicode normalization or new fonts.
 `getline` and `getdelim` grow caller-owned buffers; free the result even
 after encountering EOF.
 
@@ -1313,8 +1313,11 @@ CIEL_NFC)` measures workspace in scalars; pass a distinct output array
 of that capacity for the second call. The returned normalized length
 may be smaller. `SIZE_MAX` reports invalid input or insufficient space.
 Run `python3 tests/host/unicode_test.py /usr/share/unicode/ucd` for the
-UCD normalization and grapheme break vectors. This does not change
-the base editor's scalar navigation or add font shaping.
+UCD normalization and grapheme break vectors. To use the full UCD break
+properties for all userland text, build in a separate directory with
+`make -j16 BUILD=build/intl GRAPHEMES=1`. The usual build has no UCD
+dependency and handles common combining marks, Hangul, emoji modifiers,
+ZWJ sequences and flags with compact approximate properties.
 
 ### Optional C++ SDK
 
@@ -1458,9 +1461,11 @@ rewinds to zero. Tags are returned as UTF-8, truncated at scalar boundaries.
 `<ciel/text.h>` provides bounded UTF-8 conversion and cursor offsets.
 Terminal and the boot console decode UTF-8 across read boundaries. The
 framebuffer and Terminal have Latin-1 cells; hardware text mode maps to
-CP437. Unsupported scalars take one question mark. Terminal re-encodes
-selected cells as UTF-8 on copy. Input fields use byte offsets
-but move and delete one scalar at a time, not a whole grapheme cluster.
+CP437. The editor, canvas, libui inputs and Terminal use one cell per
+cluster, displaying its first glyph or a question mark, not font shaping.
+The editor and inputs keep UTF-8 byte offsets and delete whole clusters.
+Terminal handles clusters across reads and keeps up to two extended
+clipboard entries of 30 bytes per row; overflow copies the displayed glyph.
 
 `ciel_font_psf2` accepts uncompressed version-zero 8x16 PSF2 data. Assign
 the returned font to `canvas->font` when painting. Keep the source bytes
@@ -1518,10 +1523,15 @@ Keep a zero-initialized `ciel_eq_t` per stream; reset it after a seek.
 Combined gains saturate at -36 and +18 dB and samples clip to S16.
 The flat path leaves samples unchanged. No floating point or SIMD required.
 
-`ciel_image_thumbnail` in `-limage` scales baseline JPEG during decode
-by 1, 2, 4 or 8 into at most 192 x 192 pixels, with a 6 KiB work buffer
-and a 2 MiB input budget. PNG, WebP and BMP use the regular image limits
-and installed providers. See `apps/media_player/library.c` for the callback.
+`ciel_image_fit_stream` in `-limage` takes a callback and a destination
+of `max_width * max_height` pixels. `ciel_image_fit` accepts a descriptor.
+Both fit baseline JPEG tiles and noninterlaced 8-bit RGB/RGBA PNG rows up
+to 4096 x 4096 with an 8 MiB input budget. `ciel_image_thumbnail` uses
+192 x 192 bounds, the caller's pixel capacity and a 2 MiB input budget.
+JPEG uses a 6 KiB workspace, decoder scaling by 1, 2, 4 or 8 and a final
+tile resample. PNG uses the streaming zlib filter plus one source scanline,
+checking chunk CRCs and the Adler-32 trailer. Only publish pixels after
+success. Other formats use installed providers and their regular limits.
 
 For a preview of a file, `ciel_image_preview(fd, pixels, capacity, &w, &h)`
 checks a shared cache before decoding. Use a separate readable descriptor;

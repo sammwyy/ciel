@@ -213,8 +213,33 @@ static int previews(int publish)
     return ciel_close(fd);
 }
 
+static int scaled_images(void)
+{
+    unsigned w, h;
+    int fd = ciel_open("/tests/rows.png");
+    if (fd < 0 || ciel_image_fit_stream(read_bytes, &fd, pixels, 128, 96, &w, &h) ||
+        w != 128 || h != 64 || ciel_close(fd))
+        return 90;
+    for (unsigned y = 0; y < h; y++)
+        for (unsigned x = 0; x < w; x++) {
+            uint32_t expected = (255 - y*4) << 24 | (x*8 % 64) << 16 | (y*8 % 256) << 8 | (x % 8);
+            if (pixels[y*w+x] != expected)
+                return 91;
+        }
+    fd = ciel_open("/apps/media_player.app/assets/cover.jpg");
+    if (fd < 0 || ciel_image_fit_stream(read_bytes, &fd, pixels, 13, 11, &w, &h) ||
+        w != 11 || h != 11 || ciel_close(fd))
+        return 92;
+    for (unsigned i = 0; i < w*h; i++)
+        if (pixels[i] >> 24 != 255)
+            return 93;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "scaled"))
+        return scaled_images();
     if (argc == 2 && !strcmp(argv[1], "eq"))
         return equalizer();
     if (argc == 2 && !strcmp(argv[1], "publish"))

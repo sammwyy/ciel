@@ -1,6 +1,7 @@
 #include <ciel/api.h>
 #include <ciel/document.h>
 #include <ciel/string.h>
+#include <ciel/text.h>
 
 static bool shared_arena(void)
 {
@@ -50,6 +51,14 @@ static bool document_index(void)
         ciel_doc_c_at(&d, 4114).kind != CIEL_TEXT_KEYWORD ||
         !ciel_doc_edit(&d, 4096, 1, " ", 1) ||
         ciel_doc_c_at(&d, 4098).kind != CIEL_TEXT_KEYWORD)
+        return false;
+    const char clusters[] = "e\xcc\x81\xf0\x9f\x91\xa9\xf0\x9f\x8f\xbd\xe2\x80\x8d\xf0\x9f\x92\xbb!";
+    memcpy(data, clusters, sizeof(clusters));
+    ciel_doc_reset(&d, sizeof(clusters)-1);
+    if (!ciel_doc_edit(&d, 5, 1, clusters + 5, 1) ||
+        ciel_doc_next(&d, 0) != 3 || ciel_doc_next(&d, 3) != 18 || ciel_doc_prev(&d, 18) != 3 ||
+        ciel_doc_columns(&d, 0, d.length) != 3 || ciel_utf8_cells(clusters, d.length) != 3 ||
+        ciel_utf8_offset(clusters, d.length, 2) != 18 || ciel_utf8_prev(clusters, 18) != 3)
         return false;
     const char sample[] = "a\xc3\xb1z\r\nxy\r\n";
     memcpy(data, sample, sizeof(sample));
@@ -113,7 +122,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "unicode")) {
         if (!shared_arena() || !document_index())
             return 2;
-        const char sample[] = "uno uno\r\n\xc3\xb1\xc3\xbc\r\n";
+        const char sample[] = "uno uno\r\nn\xcc\x83\xc3\xbc\r\n";
         return ciel_replace_file("/tmp/unicode.txt", -1, sample, sizeof(sample)-1) ? 1 : 0;
     }
     if (argc > 1 && !strcmp(argv[1], "verify-unicode"))

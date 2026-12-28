@@ -15,11 +15,6 @@ static const ciel_tool_t tools[] = {{"Open", "folder"}, {"Reload", "refresh"}};
 static ciel_draw_command_t commands[2];
 static ciel_display_list_t toolbar = {commands, 0, 2};
 
-static int read_file(void *context, void *buffer, unsigned length)
-{
-    return ciel_read(*(int *)context, buffer, length);
-}
-
 static void load_image(const char *name)
 {
     int fd = ciel_open(name);
@@ -39,16 +34,15 @@ static void load_image(const char *name)
     if (bytes)
         memcpy(previous, pixels, bytes);
     unsigned width, height;
-    int result = ciel_image_decode(read_file, &fd, pixels,
-                                  CIEL_GUI_IMAGE_WIDTH * CIEL_GUI_IMAGE_HEIGHT,
-                                  &width, &height);
+    int result = ciel_image_fit(fd, pixels, CIEL_GUI_IMAGE_WIDTH, CIEL_GUI_IMAGE_HEIGHT,
+                                &width, &height);
     if (!result)
         ciel_preview_put(fd, pixels, width, height);
     ciel_close(fd);
     if (result < 0) {
         if (bytes)
             memcpy(pixels, previous, bytes);
-        error = "Invalid or unsupported image (max 320 x 192)";
+        error = "Invalid or unsupported image";
     } else {
         error = NULL;
         image_width = width;
@@ -84,6 +78,8 @@ static void draw_image(ciel_canvas_t *canvas, int w, int h)
         draw_h = max_h;
         draw_w = (int)(image_width * (unsigned)max_h / image_height);
     }
+    if (draw_w < 1) draw_w = 1;
+    if (draw_h < 1) draw_h = 1;
     int x = 16 + (max_w - draw_w) / 2;
     int y = 36 + (max_h - draw_h) / 2;
     int first_x = x + (canvas->tx > x ? (canvas->tx - x) / 16 * 16 : 0);
