@@ -102,7 +102,8 @@ void process_gui_wake(uint32_t pid)
         return;
     if (p->wait_set)
         p->wait_set->changed = true;
-    if (p->blocked_gui_address)
+    if (p->blocked_gui_address && ((p->activation && !p->activation_notified) ||
+        desktop_user_window_ready(pid, p->frame.ebx) == 1))
         p->state = PROCESS_READY;
 }
 
@@ -169,7 +170,7 @@ void proc_finish_wait(process_t *p)
     }
     if (p->blocked_gui_address) {
         ciel_gui_event_t event;
-        KASSERT(desktop_user_window_next(p->pid, 1, &event) == 1);
+        KASSERT(desktop_user_window_next(p->pid, p->frame.ebx, &event) == 1);
         memcpy((void *)p->blocked_gui_address, &event, sizeof(event));
         p->frame.eax = 1;
         p->blocked_gui_address = 0;

@@ -363,6 +363,29 @@ static int live_theme(void)
     return 35;
 }
 
+static int multiple_windows(void)
+{
+    int a = ciel_gui_open("First", 240, 180);
+    int b = ciel_gui_open("Second", 300, 220);
+    ciel_gui_size_t small, large;
+    if (a <= 0 || b <= 0 || a == b || ciel_gui_surface_size(a, &small) ||
+        ciel_gui_surface_size(b, &large) || small.width >= large.width ||
+        ciel_gui_present(a, "A", 1, 1) || ciel_gui_present(b, "B", 1, 1) ||
+        ciel_gui_timer(a, 20) || ciel_gui_timer(b, 100))
+        return 0;
+    /* A's earlier timer must not complete a blocking read of B's queue. */
+    ciel_gui_event_t event;
+    do {
+        if (ciel_gui_event(b, &event) != 1)
+            return 0;
+    } while (event.type != CIEL_GUI_TIMER);
+    ciel_wait_item_t queued = {CIEL_WAIT_WINDOW, a, CIEL_EVENT, 0};
+    return ciel_wait_many(&queued, 1, 0) == 1 && queued.ready == CIEL_EVENT &&
+           !ciel_gui_close(a) && ciel_gui_surface_size(a, &small) < 0 &&
+           !ciel_gui_surface_size(b, &small) && small.width == large.width &&
+           !ciel_gui_close(b);
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "theme"))
@@ -432,7 +455,7 @@ int main(int argc, char **argv)
              !after.graphics_kib && !after.cache_kib &&
              ciel_gui_surface_update(handle, 0) == -1 &&
              ciel_gui_surface_tile(handle, 0, 0, 1, 1, &pixel) == -1 &&
-             controls() && widgets();
+             controls() && widgets() && multiple_windows();
     if (!ok)
         ciel_gui_close(handle);
     const char *message = ok ? "ring3: surface bounds and theme isolated\n" :

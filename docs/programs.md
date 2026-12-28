@@ -722,6 +722,12 @@ archive members are pulled in. Use `<ciel/widgets.h>` for controls,
 
 ### Widget frames
 
+A process can open multiple windows. Keep a separate view per window and
+use `ciel_wait_many` with one `CIEL_WAIT_WINDOW` item per handle to dispatch
+events. A blocking `ciel_gui_event` waits only on its own window. Surfaces,
+timers and input queues are independent; closing one does not close siblings.
+The desktop shares a pool of eight user windows across all processes.
+
 Open the view before installing callbacks. For a GUI-only app,
 `ciel_widget_pump` paints the initial frame, blocks for input, and drains
 up to eight queued events before the next flush. Dispatch every event;

@@ -12,6 +12,7 @@
 
 typedef struct {
     uint32_t pid;
+    int handle;
     window_t *window;
     char icon[CIEL_ICON_KEY_MAX];
     char cells[CIEL_GUI_TEXT_SIZE];
@@ -37,12 +38,27 @@ typedef struct {
 static gui_client_t *clients[PROCESS_MAX];
 static bool available;
 
-static gui_client_t *client_for(uint32_t pid)
+static gui_client_t *lookup(uint32_t pid, int handle)
 {
     for (size_t i = 0; pid && i < ARRAY_SIZE(clients); i++)
-        if (clients[i] && clients[i]->pid == pid)
+        if (clients[i] && clients[i]->pid == pid && clients[i]->handle == handle)
             return clients[i];
     return NULL;
+}
+
+/* Process-level notifications follow the lowest live handle. */
+static gui_client_t *client_for(uint32_t pid)
+{
+    gui_client_t *first = NULL;
+    for (size_t i = 0; pid && i < ARRAY_SIZE(clients); i++) {
+        gui_client_t *c = clients[i];
+        if (!c || c->pid != pid)
+            continue;
+        if (!first || (c->window && !first->window) ||
+            ((c->window == NULL) == (first->window == NULL) && c->handle < first->handle))
+            first = c;
+    }
+    return first;
 }
 
 uint32_t desktop_user_window_pid(const struct window *window)
@@ -98,8 +114,8 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
 
 int desktop_request_frame(uint32_t pid, int handle)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window)
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window)
         return -1;
     client->frame_requested = true;
     return 0;
@@ -140,8 +156,8 @@ void desktop_frame_tick(uint32_t now)
 
 int desktop_user_window_hover(uint32_t pid, int handle, unsigned height)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window || height > CIEL_GUI_SURFACE_MAX_HEIGHT)
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window || height > CIEL_GUI_SURFACE_MAX_HEIGHT)
         return -1;
     client->hover_height = height;
     client->hovering = false;
@@ -317,8 +333,8 @@ static const app_class_t user_class = {
 
 int desktop_confirm_close(uint32_t pid, int handle)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window)
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window)
         return -1;
     client->confirm_close = true;
     return 0;
@@ -382,7 +398,7 @@ bool desktop_activate(uint32_t pid)
 
 int desktop_user_window_open(uint32_t pid, const char *title, int width, int height)
 {
-    if (!available || !pid || client_for(pid) ||
+    if (!available || !pid ||
         width < WINDOW_MIN_W || width > (int)CIEL_GUI_SURFACE_MAX_WIDTH ||
         height < WINDOW_MIN_H || height > (int)CIEL_GUI_SURFACE_MAX_HEIGHT)
         return -1;
@@ -396,6 +412,9 @@ int desktop_user_window_open(uint32_t pid, const char *title, int width, int hei
     if (!client)
         return -1;
     client->pid = pid;
+    client->handle = 1;
+    while (lookup(pid, client->handle))
+        client->handle++;
     clients[slot] = client;
     window_t *window = wm_open(&user_class, width, height, title, NULL);
     if (!window) {
@@ -416,7 +435,7 @@ int desktop_user_window_open(uint32_t pid, const char *title, int width, int hei
     strlcpy(client->icon, app ? app->icon_name : "app", sizeof(client->icon));
     window->icon_name = client->icon;
     wm_invalidate(window);
-    return 1;
+    return client->handle;
 }
 
 int desktop_user_window_dialog(uint32_t pid, const char *icon)
@@ -451,8 +470,8 @@ int desktop_user_window_dialog(uint32_t pid, const char *icon)
 int desktop_user_window_present(uint32_t pid, int handle, const char *cells,
                                 size_t length, size_t columns, const uint8_t *colors)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window ||
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window ||
         !columns || columns > CIEL_GUI_COLS ||
         !length || length > CIEL_GUI_TEXT_SIZE ||
         length % columns || length / columns > CIEL_GUI_ROWS)
@@ -505,34 +524,39 @@ void desktop_user_window_tool(uint32_t pid, ciel_task_info_t *info)
     }
 }
 
-void desktop_user_window_memory(uint32_t pid, ciel_memory_info_t *info)
+static void account_window(gui_client_t *client, ciel_memory_info_t *info)
 {
-    gui_client_t *client = client_for(pid);
-    if (!client)
-        return;
     size_t bytes = sizeof(*client);
     if (client->colors)
         bytes += CIEL_GUI_TEXT_SIZE;
     if (client->pixels)
         bytes += client->pixel_width * client->pixel_height * sizeof(uint32_t);
     bytes += tiles_bytes(client->surface) + tiles_bytes(client->previous);
-    info->graphics_kib = (bytes + 1023) / 1024;
+    info->graphics_kib += (bytes + 1023) / 1024;
     if (client->window)
-        info->cache_kib = (client->window->surface_words * sizeof(uint32_t) + 1023) / 1024;
+        info->cache_kib += (client->window->surface_words * sizeof(uint32_t) + 1023) / 1024;
+}
+
+void desktop_user_window_memory(uint32_t pid, ciel_memory_info_t *info)
+{
+    info->graphics_kib = info->cache_kib = 0;
+    for (size_t i = 0; i < ARRAY_SIZE(clients); i++)
+        if (clients[i] && clients[i]->pid == pid)
+            account_window(clients[i], info);
 }
 
 int desktop_user_window_ready(uint32_t pid, int handle)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client)
+    gui_client_t *client = lookup(pid, handle);
+    if (!client)
         return -1;
     return client->head != client->tail || (client->window && client->theme_changed);
 }
 
 int desktop_user_window_next(uint32_t pid, int handle, ciel_gui_event_t *event)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client)
+    gui_client_t *client = lookup(pid, handle);
+    if (!client)
         return -1;
     if (process_activation_event(pid)) {
         *event = (ciel_gui_event_t){ .type = CIEL_GUI_ACTIVATE };
@@ -547,23 +571,16 @@ int desktop_user_window_next(uint32_t pid, int handle, ciel_gui_event_t *event)
         return 0;
     *event = client->events[client->head];
     client->head = (client->head + 1) % GUI_QUEUE;
+    if (!client->window && event->type == CIEL_GUI_CLOSE)
+        desktop_user_window_close(pid, handle);
     return 1;
 }
 
 int desktop_user_window_close(uint32_t pid, int handle)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window)
-        return -1;
-    desktop_user_window_release(pid);
-    return 0;
-}
-
-void desktop_user_window_release(uint32_t pid)
-{
-    gui_client_t *client = client_for(pid);
+    gui_client_t *client = lookup(pid, handle);
     if (!client)
-        return;
+        return -1;
     if (client->window)
         wm_close(client->window);
     kfree(client->pixels);
@@ -571,13 +588,21 @@ void desktop_user_window_release(uint32_t pid)
         if (clients[i] == client)
             clients[i] = NULL;
     kfree(client);
+    return 0;
+}
+
+void desktop_user_window_release(uint32_t pid)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(clients); i++)
+        if (clients[i] && clients[i]->pid == pid)
+            desktop_user_window_close(pid, clients[i]->handle);
 }
 
 int desktop_user_window_size(uint32_t pid, int handle,
                              ciel_gui_size_t *size)
 {
-    gui_client_t *client = client_for(pid);
-    if (!size || handle != 1 || !client || !client->window)
+    gui_client_t *client = lookup(pid, handle);
+    if (!size || !client || !client->window)
         return -1;
     rect_t area = wm_client_rect(client->window);
     bool preview = client->surface && wm_resize_preview(client->window);
@@ -589,8 +614,8 @@ int desktop_user_window_size(uint32_t pid, int handle,
 int desktop_user_window_surface_config(uint32_t pid, int handle,
                                        uint32_t width, uint32_t height)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window ||
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window ||
         !width || !height ||
         width > CIEL_GUI_SURFACE_MAX_WIDTH ||
         height > CIEL_GUI_SURFACE_MAX_HEIGHT)
@@ -620,8 +645,8 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
 
 int desktop_user_window_resize(uint32_t pid, int handle, unsigned width, unsigned height)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window || client->surface_updating ||
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window || client->surface_updating ||
         width < WINDOW_MIN_W || width > CIEL_GUI_SURFACE_MAX_WIDTH ||
         height < WINDOW_MIN_H || height > CIEL_GUI_SURFACE_MAX_HEIGHT)
         return -1;
@@ -667,8 +692,8 @@ int desktop_user_window_surface_tile(uint32_t pid,
                                      const ciel_gui_tile_t *tile,
                                      const uint32_t *pixels)
 {
-    gui_client_t *client = client_for(pid);
-    if (!tile || tile->handle != 1 || !client || !client->window || !client->surface)
+    gui_client_t *client = tile ? lookup(pid, tile->handle) : NULL;
+    if (!client || !client->window || !client->surface)
         return -1;
     if (!tiles_put(client->surface, tile, pixels)) {
         if (!client->surface_updating)
@@ -685,8 +710,8 @@ int desktop_user_window_surface_tile(uint32_t pid,
 int desktop_user_window_surface_update(uint32_t pid, int handle,
                                        uint32_t commit)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window || !client->surface ||
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window || !client->surface ||
         commit > CIEL_FRAME_CANCEL)
         return -1;
     if (commit == CIEL_FRAME_BEGIN) {
@@ -742,8 +767,8 @@ void desktop_user_window_theme(ciel_gui_theme_t *theme)
 int desktop_user_window_blit(uint32_t pid, int handle, const uint32_t *pixels,
                              uint32_t width, uint32_t height)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window || !width || !height ||
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window || !width || !height ||
         width > CIEL_GUI_IMAGE_WIDTH || height > CIEL_GUI_IMAGE_HEIGHT)
         return -1;
     if (width != client->pixel_width || height != client->pixel_height) {
@@ -763,8 +788,8 @@ int desktop_user_window_blit(uint32_t pid, int handle, const uint32_t *pixels,
 
 int desktop_user_window_timer(uint32_t pid, int handle, uint32_t interval_ms)
 {
-    gui_client_t *client = client_for(pid);
-    if (handle != 1 || !client || !client->window ||
+    gui_client_t *client = lookup(pid, handle);
+    if (!client || !client->window ||
         (interval_ms && (interval_ms < 20 || interval_ms > 1000)))
         return -1;
     client->timer_interval = interval_ms;

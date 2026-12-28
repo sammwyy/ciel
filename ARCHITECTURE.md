@@ -313,7 +313,7 @@ can still stall this loop.
   never a waitable PID. See [activation](docs/programs.md#activation).
 - The `legacy-native-apps` tag preserves the former fixed-slot apps and
   their function-pointer ABI. The current kernel reserves no app arena.
-- The trusted compositor offers one window handle per process, text-cell
+- The trusted compositor offers multiple process-local window handles, text-cell
   frame submission (bounded copy-in) and blocking keyboard/mouse/resize/close
   events. The process table wakes only the blocked owner of a window.
   It also accepts one bounded XRGB8888 surface per window, configured against
