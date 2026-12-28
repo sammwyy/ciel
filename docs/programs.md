@@ -317,6 +317,12 @@ responses with a strong ETag. It requires an exact 206 suffix, identical
 total length and matching validator. A nonzero expansion limit opts into
 gzip with checksum verification. Stage output until the whole call succeeds.
 
+`http_post_form` sends an already URL-encoded string as
+`application/x-www-form-urlencoded` with an explicit length. It never
+retries the body. With redirects enabled, 301/302/303 continue as GET;
+307/308 fail rather than replay a submission. Like downloads, this call
+is synchronous and accepts an expansion budget for gzip responses.
+
 `<deflate.h>` in `-ldeflate` offers streaming `deflate_encode` and
 `deflate_decode` filters for raw DEFLATE, zlib and single-member gzip.
 The encoder uses fixed codes and a block-local 4 KiB history; decoding
@@ -980,7 +986,21 @@ root-to-leaf `css_element_t` path and merges matching rules into a
 inline declarations apply last. Supports type, class, ID, universal,
 compound, descendant and comma-separated selectors, colors, backgrounds,
 display, text alignment and decoration, weight, italics, preformatted
-whitespace, pixel font sizes and uniform pixel padding and margins.
+whitespace, sizes, four-sided padding and margins. `css_pixels` resolves
+px, em, rem, %, vw and vh against the supplied metrics. The style also
+describes flex direction, wrapping, growth and alignment, gaps and up to
+12 grid tracks (px, fr, repeat and auto-fit/auto-fill with minmax),
+line height, borders, vertical alignment and background tiling.
+Use `css_apply_viewport` with the current content width for `min-width`,
+`max-width`, `width<=` and `width>=` media queries. `css_apply` ignores
+conditional rules. Hex colors accept an optional alpha component; the
+returned high byte is inverse opacity. Simple `:root` variables defined
+earlier in the same sheet and `var()` fallback literals are supported;
+this is not a full inherited custom property implementation. Gradients
+are approximated with the first and last colors of the base layer.
+`css_parse_images` takes an optional URL interning callback. Resolve
+relative URLs against the stylesheet location and return a nonzero
+image ID or zero to skip. The callback must not retain the URL pointer.
 Neither library requires the other or a GUI. See [Surftable](../apps/surftable/document.c)
 for a two-pass example with 96 rules, 39 nested elements and 2048 layout boxes.
 

@@ -146,7 +146,7 @@ static int private_ca(ciel_tls_t *t, const char *path)
     return ok;
 }
 
-enum { BAD_CA = -100, BAD_TIME, BAD_NAME, NO_ENTROPY, BAD_CERT, HANDSHAKE };
+enum { BAD_CA = -100, BAD_TIME, BAD_NAME, NO_ENTROPY, BAD_CERT, HANDSHAKE, EXPIRED, FUTURE };
 
 const char *ciel_tls_error(int status)
 {
@@ -156,6 +156,8 @@ const char *ciel_tls_error(int status)
     case BAD_NAME: return "TLS requires a DNS hostname";
     case NO_ENTROPY: return "TLS needs a secure random source";
     case BAD_CERT: return "TLS certificate verification failed";
+    case EXPIRED: return "TLS certificate has expired";
+    case FUTURE: return "TLS certificate is not yet valid";
     case HANDSHAKE: return "TLS handshake failed";
     default: return ciel_strerror(status);
     }
@@ -244,8 +246,15 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
     }
     mbedtls_ssl_set_bio(&t->ssl, t, transmit, receive, NULL);
     int result = mbedtls_ssl_handshake(&t->ssl);
-    if (result || mbedtls_ssl_get_verify_result(&t->ssl)) {
+    uint32_t flags = mbedtls_ssl_get_verify_result(&t->ssl);
+    if (result || flags) {
         status = result == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ? BAD_CERT : HANDSHAKE;
+        if (status == BAD_CERT && flags != UINT32_MAX) {
+            if (flags & MBEDTLS_X509_BADCERT_EXPIRED)
+                status = EXPIRED;
+            else if (flags & MBEDTLS_X509_BADCERT_FUTURE)
+                status = FUTURE;
+        }
         goto fail;
     }
     *out = t;

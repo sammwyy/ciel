@@ -7,7 +7,8 @@
 #include <ciel/version.h>
 
 static ciel_http_options_t opt;
-static char host[128], path[256], location[384], line[1024];
+static char host[128], path[2048], location[2048], line[4096];
+static const char *form;
 static char block[CIEL_NET_BLOCK];
 static int pos, end, status;
 static bool secure, busy;
@@ -334,6 +335,20 @@ static int connect_host(void)
     return 0;
 }
 
+static int transmit(const char *data, unsigned size)
+{
+    if (tls)
+        return ciel_tls_write(tls, data, size) ? problem("TLS write failed") : 0;
+    while (size) {
+        int n = ciel_stream_transmit(stream, data, size);
+        if (n <= 0)
+            return problem("HTTP write failed");
+        data += n;
+        size -= n;
+    }
+    return 0;
+}
+
 static int request(const char *agent, const ciel_http_range_t *range, bool keep, const char *tag)
 {
     if (!tls && stream < 0 && connect_host())
@@ -343,8 +358,12 @@ static int request(const char *agent, const ciel_http_range_t *range, bool keep,
         ciel_u32(first, range->first);
         ciel_u32(last, range->last);
     }
-    const char *parts[] = {opt.head ? "HEAD " : "GET ", path, " HTTP/1.1\r\nHost: ",
+    char length[11] = "";
+    if (form)
+        ciel_u32(length, strlen(form));
+    const char *parts[] = {form ? "POST " : opt.head ? "HEAD " : "GET ", path, " HTTP/1.1\r\nHost: ",
                            host, "\r\nUser-Agent: ", agent,
+                           form ? "\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: " : "", length,
                            expanded_limit && !range ? "\r\nAccept-Encoding: gzip" : "\r\nAccept-Encoding: identity",
                            range ? "\r\nRange: bytes=" : "", first, range ? "-" : "", last,
                            *tag ? "\r\nIf-Range: " : "", tag,
@@ -356,19 +375,10 @@ static int request(const char *agent, const ciel_http_range_t *range, bool keep,
             return problem("request too long");
         used += size;
     }
-    if (tls) {
-        if (ciel_tls_write(tls, line, used))
-            return problem("TLS write failed");
-        end = ciel_tls_read(tls, block, sizeof(block));
-    } else {
-        for (unsigned sent = 0; sent < used;) {
-            int n = ciel_stream_transmit(stream, line + sent, used - sent);
-            if (n <= 0)
-                return problem("HTTP write failed");
-            sent += n;
-        }
-        end = ciel_stream_receive(stream, block, sizeof(block));
-    }
+    if (transmit(line, used) || (form && *form && transmit(form, strlen(form))))
+        return -1;
+    end = tls ? ciel_tls_read(tls, block, sizeof(block)) :
+                ciel_stream_receive(stream, block, sizeof(block));
     return 0;
 }
 
@@ -413,6 +423,9 @@ static int transfer(const ciel_http_range_t *range, unsigned count, unsigned ret
             return problem("invalid or incomplete HTTP response");
         if (opt.follow && *location && (code == 301 || code == 302 || code == 303 ||
                                         code == 307 || code == 308)) {
+            if (form && (code == 307 || code == 308))
+                return problem("refusing to resend form");
+            form = NULL;
             if (*tag)
                 return problem("redirect during partial transfer");
             if (!opt.redirects)
@@ -506,6 +519,20 @@ int ciel_http_fetch(const ciel_http_options_t *options, const char **error)
 int ciel_http_download(const ciel_http_options_t *options, unsigned limit, const char **error)
 {
     return fetch(options, NULL, 0, 2, limit, NULL, 0, error);
+}
+
+int http_post_form(const ciel_http_options_t *options, const char *encoded,
+                   unsigned limit, const char **error)
+{
+    if (!options || !encoded || options->head || busy) {
+        if (error)
+            *error = "invalid form request";
+        return -1;
+    }
+    form = encoded;
+    int result = fetch(options, NULL, 0, 0, limit, NULL, 0, error);
+    form = NULL;
+    return result;
 }
 
 int ciel_http_batch(const ciel_http_options_t *options, const char *const *paths,

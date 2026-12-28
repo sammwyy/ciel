@@ -20,6 +20,10 @@ int ciel_http_fetch(const ciel_http_options_t *options, const char **error);
  * with a strong ETag can resume interrupted reads, at most twice. */
 int ciel_http_download(const ciel_http_options_t *options, unsigned expanded_limit,
                        const char **error);
+/* Submit an already URL-encoded form. Never retry or replay its payload.
+ * With follow set, 301/302/303 switch to GET; 307/308 are not followed. */
+int http_post_form(const ciel_http_options_t *options, const char *encoded,
+                   unsigned expanded_limit, const char **error);
 /* Fetch the initial URL then origin-relative paths, without redirects.
  * request() marks body boundaries. Stops at the first non-200 response. */
 int ciel_http_batch(const ciel_http_options_t *options, const char *const *paths,

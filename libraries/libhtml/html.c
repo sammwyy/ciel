@@ -112,6 +112,8 @@ static unsigned entity(const char *s, size_t n)
     static const struct { const char *name; unsigned value; } names[] = {
         {"lt", '<'}, {"gt", '>'}, {"amp", '&'}, {"quot", '"'}, {"apos", '\''},
         {"nbsp", 160}, {"copy", 169}, {"reg", 174}, {"hellip", 8230},
+        {"laquo", 171}, {"raquo", 187}, {"times", 215}, {"divide", 247},
+        {"deg", 176}, {"plusmn", 177}, {"pound", 163}, {"euro", 8364},
         {"mdash", 8212}, {"ndash", 8211}, {"bull", 8226}, {"middot", 183},
         {"lsquo", 8216}, {"rsquo", 8217}, {"ldquo", 8220}, {"rdquo", 8221}
     };
