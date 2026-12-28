@@ -2,6 +2,7 @@
 #include <ciel/desktop_shell.h>
 #include <ciel/mm/heap.h>
 #include <uapi/ciel/errors.h>
+#include <uapi/ciel/signal.h>
 
 void process_console_key(unsigned pid, char c)
 {
@@ -29,7 +30,7 @@ void process_signal(unsigned session, unsigned group, bool stop)
         if (stop)
             p->stopped = true;
         else
-            process_kill(p->pid);
+            proc_notify(p, CIEL_SIGINT);
     }
     if (stop && owner->waiting_pid) {
         owner->waiting_pid = owner->waiting_status_address = 0;

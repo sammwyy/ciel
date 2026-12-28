@@ -122,6 +122,9 @@
 #define CIEL_SYS_YIELD 110u
 #define CIEL_SYS_FSTAT 111u /* fd, uint64_t *size -> CIEL_DIRENT_* */
 #define CIEL_SYS_SOCKET 112u /* operation, descriptor, ciel_socket_io_t * */
+#define CIEL_SYS_SIGNAL 113u /* number, handler, user dispatch entry */
+#define CIEL_SYS_NOTIFY 114u /* own or child pid, number */
+#define CIEL_SYS_SIGNAL_RETURN 115u
 #define CIEL_MAP_PRIVATE_WRITE 1u
 #define CIEL_MAP_POPULATE 2u
 #define CIEL_MAP_STACK_GUARD 4u

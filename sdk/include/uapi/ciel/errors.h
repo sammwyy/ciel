@@ -35,4 +35,5 @@
 #define CIEL_ERR_CONNECTED      (-61)
 #define CIEL_ERR_NOT_CONNECTED  (-62)
 #define CIEL_ERR_REFUSED        (-63)
+#define CIEL_ERR_INTERRUPTED    (-64)
 #endif

@@ -142,6 +142,32 @@ void proc_thread_wake(process_t *p, enum thread_wait kind, uintptr_t key)
     wake(p, kind, key, false);
 }
 
+void proc_threads_interrupt(process_t *p)
+{
+    group_t *g = p->threads;
+    if (!g || !g->saved)
+        return;
+    for (unsigned i = 0; i < ARRAY_SIZE(g->slots); i++) {
+        context_t *c = &g->slots[i];
+        if (!c->tls || c->wait == THREAD_DONE)
+            continue;
+        if (c->wait == THREAD_SET) {
+            kfree(c->set);
+            c->set = NULL;
+        }
+        if (c->wait == THREAD_CHANNEL || c->wait == THREAD_CHILD)
+            c->frame.eip += 2;
+        if (c->wait == THREAD_SET || c->wait == THREAD_TIMER ||
+            c->wait == THREAD_CHANNEL || c->wait == THREAD_CHILD)
+            c->frame.eax = CIEL_ERR_INTERRUPTED;
+        /* Joins and GUI calls already point back at int $0x80; word
+         * waiters recheck their predicate after a spurious wakeup. */
+        c->wait = THREAD_RUN;
+        p->state = PROCESS_READY;
+        return;
+    }
+}
+
 static NORETURN void park(regs_t *frame, enum thread_wait kind, uintptr_t key, bool retry)
 {
     process_t *p = proc_current;

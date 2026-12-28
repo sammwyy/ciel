@@ -42,6 +42,7 @@ typedef struct {
     net_job_result_t *reply;
     regs_t frame;
     struct thread_group *threads;
+    struct signal_state *signals;
     void *kernel_stack;
     void *fpu;
     uintptr_t entry, user_sp;
@@ -78,6 +79,12 @@ void proc_release(process_t *p);
 void proc_disk_release(process_t *p);
 void proc_unmap_all(process_t *p);
 void proc_complete(process_t *p);
+bool proc_terminate(process_t *p, unsigned status);
+void proc_notify(process_t *p, unsigned sig);
+int proc_signal_enter(process_t *p);
+void proc_signal_restore(process_t *p);
+void proc_signals_free(process_t *p);
+void proc_threads_interrupt(process_t *p);
 int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
                      const char *const argv[], const app_entry_t *app, bool graphical,
                      const ciel_spawn_io_t *io, bool separate);

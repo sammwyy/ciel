@@ -47,6 +47,7 @@ int process_dup(int from, int to);
 int process_transfer(regs_t *frame);
 int process_socket(regs_t *frame);
 int process_thread_call(regs_t *frame);
+int process_signal_call(regs_t *frame);
 int process_tty(int fd, unsigned op, unsigned value);
 int process_job(unsigned op, unsigned id);
 int process_environment(char *block, unsigned length, bool set);

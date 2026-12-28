@@ -461,7 +461,8 @@ types) so a 64-bit port stays possible.
       Parents wait without blocking the kernel, child statuses are retained
       until wait, and exiting parents orphan their children to the kernel.
 - [x] Add session-local job groups, cancellation, stop and resume.
-- [ ] Support user-defined signal handlers.
+- [x] Deliver user handlers for INT, ABRT, TERM, USR1 and USR2 in ring 3.
+- [ ] Extend signal delivery with masks, sigaction and distinct wait statuses.
 - [x] Route process standard streams through terminal/TTY file descriptors
       so `run` works from the graphical terminal too.
 - [x] Processes have separate address spaces, kernel stacks, PIDs, exit
@@ -503,7 +504,7 @@ types) so a 64-bit port stays possible.
       cannot mark writable stack/data pages non-executable.
 - [ ] Reserve a low-memory base userspace program separately from the
       application archive. On 4 MiB the loader intentionally omits the entire initrd.
-- [ ] Signals or an equivalent asynchronous notification mechanism **(decision)**.
+- [x] Preserve foreground job control with catchable Ctrl+C.
 
 ### Syscall interface
 

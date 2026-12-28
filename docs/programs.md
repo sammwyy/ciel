@@ -1021,8 +1021,15 @@ The current subset is **not** a complete ISO C or POSIX implementation:
   permission bits. `rename` does not overwrite; `fdopen` rejects append.
 - `posix_spawn` accepts a null environment (inherit), no attributes or file
   actions. `waitpid` requires an explicit child PID and supports `WNOHANG`.
-  Exit status is encoded for `WEXITSTATUS`; no Unix signal delivery yet.
+  Exit status is encoded for `WEXITSTATUS` (including native `128 + signal`
+  termination codes, not separate POSIX signal metadata).
   Monotonic timers have millisecond resolution, wall time whole seconds.
+- `signal`, `raise` and `kill` cover INT, ABRT, TERM, USR1 and USR2;
+  KILL is always fatal. Target yourself or a direct child by positive PID.
+  Ctrl+C sends INT to the foreground group. Handlers run in user mode,
+  return normally and may interrupt descriptor waits with `EINTR`. One
+  handler runs at a time per process, with repeated pending signals
+  coalesced. No masks, `sigaction`, fault recovery or alternate stacks.
 - `poll` accepts up to 16 descriptors with input, output, hangup, error
   and invalid-descriptor events. Negative descriptors are ignored.
 - Build with `-pthread` for joinable workers, normal mutexes, conditions
@@ -1035,8 +1042,8 @@ The current subset is **not** a complete ISO C or POSIX implementation:
   templates from DSOs yet. Load dependencies before starting workers;
   `pthread_create` rejects active `PT_TLS` libraries and dynamic open/close
   is disabled while workers run. Serialize access to the same `FILE` and
-  environment. Blocking native audio and network calls still suspend the
-  whole process. Pipe I/O, `poll`, window events, sleeps and child waits
+  environment. Blocking native audio, DNS and legacy network calls still
+  suspend the whole process. Socket and pipe I/O, `poll`, window events, sleeps and child waits
   can suspend one thread while another makes progress.
 
 For an external integration check, obtain the upstream archive from

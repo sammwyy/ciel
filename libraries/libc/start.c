@@ -1,3 +1,4 @@
+#include <signal.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include "internal.h"
@@ -43,7 +44,11 @@ _Noreturn void _exit(int status)
 }
 
 _Noreturn void _Exit(int status) { _exit(status); }
-_Noreturn void abort(void) { _exit(134); }
+_Noreturn void abort(void)
+{
+    raise(SIGABRT);
+    _exit(134);
+}
 
 _Noreturn void exit(int status)
 {

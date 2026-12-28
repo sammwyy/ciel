@@ -12,6 +12,7 @@ char *strerror(int error)
     case 0: return "Success";
     case EPERM: return "Operation not permitted";
     case ENOENT: return "No such file or directory";
+    case ESRCH: return "No such process";
     case EINTR: return "Interrupted system call";
     case EIO: return "Input/output error";
     case E2BIG: return "Argument list too long";
@@ -64,6 +65,7 @@ int __result(int result)
         return result;
     switch (result) {
     case CIEL_AGAIN: errno = EAGAIN; break;
+    case CIEL_ERR_INTERRUPTED: errno = EINTR; break;
     case CIEL_BROKEN_PIPE: errno = EPIPE; break;
     case CIEL_ERR_NOT_FOUND: errno = ENOENT; break;
     case CIEL_ERR_ACCESS: errno = EACCES; break;

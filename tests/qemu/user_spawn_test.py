@@ -19,6 +19,13 @@ def main():
         assert vm.wait_for_serial("[tty] text console ready", timeout=30), vm.serial()
 
         vm.run_program("spawn_badarg")
+        vm.run_program("signals")
+        for mode in ("read", "spin"):
+            start = len(vm.serial())
+            vm.line("run /tests/signals.elf " + mode)
+            assert vm.wait_for_serial("waiting for interrupt", start=start), vm.serial()[start:]
+            vm.key("ctrl", "c")
+            assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
         start = len(vm.serial())
         vm.line("run /tests/runtime.elf")
         assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]

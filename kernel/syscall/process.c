@@ -56,6 +56,11 @@ void sys_thread(regs_t *frame)
     frame->eax = process_thread_call(frame);
 }
 
+void sys_signal(regs_t *frame)
+{
+    frame->eax = process_signal_call(frame);
+}
+
 void sys_unmap(regs_t *frame)
 {
     frame->eax = process_unmap(frame->ebx, frame->ecx) ? 0 : CIEL_ERR_INVALID;

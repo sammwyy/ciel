@@ -58,7 +58,7 @@ pid_t waitpid(pid_t pid, int *status, int options)
     int code;
     int result = invoke(options ? CIEL_SYS_WAIT_POLL : CIEL_SYS_WAIT, pid, (uintptr_t)&code, 0);
     if (result < 0) {
-        errno = result == CIEL_STOPPED ? EINTR : ECHILD;
+        errno = result == CIEL_STOPPED || result == CIEL_ERR_INTERRUPTED ? EINTR : ECHILD;
         return -1;
     }
     if (result && status)

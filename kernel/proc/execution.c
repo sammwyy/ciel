@@ -124,16 +124,16 @@ void process_schedule(void)
     gdt_set_kernel_stack((uintptr_t)p->kernel_stack +
                          PROCESS_KERNEL_STACK_FRAMES * 4096);
     gdt_set_user_tls(proc_thread_tls(p));
+    int status = proc_signal_enter(p);
     if (p->fpu)
         enter_fpu(p);
     else
         arch_user_fpu_disable();
-    int status;
     if (!p->started) {
         p->started = true;
         klog("[proc] entering ring 3 at 0x%08x\n", (uint32_t)p->entry);
         status = arch_enter_user(p->entry, p->user_sp);
-    } else {
+    } else if (!status) {
         status = arch_resume_user(&p->frame);
     }
     arch_user_fpu_enable();
@@ -144,6 +144,7 @@ void process_schedule(void)
     }
     user_space_kernel();
     proc_current = NULL;
+    proc_signal_restore(p);
     proc_threads_save(p);
     if (p->state == PROCESS_RUNNING) {
         p->status = status;

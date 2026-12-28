@@ -133,6 +133,7 @@ void proc_release(process_t *p)
     kfree(p->instance_key);
     p->instance_key = NULL;
     proc_threads_free(p);
+    proc_signals_free(p);
     kfree(p->fpu);
     p->fpu = NULL;
     if (p->libraries) {
@@ -185,21 +186,21 @@ void proc_complete(process_t *p)
     }
 }
 
+bool proc_terminate(process_t *p, unsigned status)
+{
+    if (!p || (p->state != PROCESS_READY && p->state != PROCESS_BLOCKED))
+        return false;
+    p->status = status;
+    p->state = PROCESS_EXITED;
+    proc_release(p);
+    klog("[proc] killed pid %u\n", p->pid);
+    proc_complete(p);
+    return true;
+}
+
 bool process_kill(uint32_t pid)
 {
-    for (size_t i = 0; i < PROCESS_MAX; i++) {
-        process_t *p = &proc_table[i];
-        if (p->pid != pid ||
-            (p->state != PROCESS_READY && p->state != PROCESS_BLOCKED))
-            continue;
-        p->status = 130;
-        p->state = PROCESS_EXITED;
-        proc_release(p);
-        klog("[proc] killed pid %u\n", pid);
-        proc_complete(p);
-        return true;
-    }
-    return false;
+    return proc_terminate(proc_live(pid), 130);
 }
 
 void process_end_session(void)
