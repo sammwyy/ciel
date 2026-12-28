@@ -1,5 +1,4 @@
 #include <ciel/canvas.h>
-#include <ciel/text.h>
 
 static int minimum(int a, int b) { return a < b ? a : b; }
 static int maximum(int a, int b) { return a > b ? a : b; }
@@ -25,36 +24,15 @@ void ciel_canvas_fill(ciel_canvas_t *canvas, int x, int y, int w, int h,
 void ciel_canvas_text(ciel_canvas_t *canvas, int x, int y, int max_width,
                       const char *value, uint32_t color)
 {
-    if (!canvas || !value || max_width < 8 || y >= canvas->ty + canvas->height ||
-        y + 16 <= canvas->ty || x >= canvas->tx + canvas->width ||
-        x + max_width <= canvas->tx)
+    if (!canvas)
         return;
-    int tx = canvas->tx, ty = canvas->ty, tw = canvas->width, th = canvas->height;
-    int right = minimum((int)canvas->surface_width, x + max_width);
-    int first = maximum(0, ty - y), last = minimum(16, ty + th - y);
-    ciel_cluster_t state = {0};
-    for (; x < tx + tw && x + 8 <= right && *value;) {
-        uint32_t ch = (uint8_t)*value;
-        if (ch < 128)
-            value++;
-        else
-            value += ciel_utf8_decode(value, 4, &ch);
-        if (!ciel_cluster_feed(&state, ch))
-            continue;
-        int left = x;
-        x += 8;
-        if (x <= tx || ch == ' ')
-            continue;
-        const uint8_t *glyph = ciel_font_glyph(canvas->font, ch);
-        for (int row = first; row < last; row++) {
-            int py = y + row;
-            if (!glyph[row])
-                continue;
-            for (int col = maximum(0, tx - left); col < minimum(8, tx + tw - left); col++)
-                if (glyph[row] & (0x80u >> col))
-                    canvas->tile[(py - ty) * tw + left + col - tx] = color;
-        }
-    }
+    ciel_font_surface_t surface = {
+        .pixels = canvas->tile, .stride = canvas->width,
+        .tx = canvas->tx, .ty = canvas->ty,
+        .width = canvas->width, .height = canvas->height,
+        .surface_width = canvas->surface_width,
+    };
+    ciel_font_draw(canvas->font, &surface, x, y, max_width, value, color);
 }
 
 void ciel_canvas_frame(ciel_canvas_t *canvas, int x, int y, int width,

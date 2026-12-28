@@ -1,6 +1,6 @@
 #include <ciel/api.h>
-#include <ciel/canvas.h>
 #include <ciel/string.h>
+#include <font.h>
 #include <stdbool.h>
 
 /* Bounded, fixed-point outlines. Neither hint bytecode nor external
