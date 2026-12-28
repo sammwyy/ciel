@@ -3,7 +3,7 @@
 
 int main(void)
 {
-    int handle = ciel_dlopen("libcielbmp.so.1");
+    int handle = ciel_dlopen("libbmp.so.1");
     uint8_t *code = ciel_dlsym(handle, "ciel_bmp_decode");
     if (handle <= 0 || !code)
         return 1;

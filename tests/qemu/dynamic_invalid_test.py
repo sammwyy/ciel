@@ -147,7 +147,7 @@ def boot_variant(source, kernel, loader, modes, temp):
     image = temp / "ciel-boot.img"
     iso = temp / "invalid.iso"
     # A stale optional-provider record must not disable the remaining codecs.
-    missing = "system/lib/libcielwebp.so.1"
+    missing = "system/lib/libwebp.so.1"
     variant = temp / "variant.list"
     variant.write_text("".join(f"{n}\n" for n in names if n != missing))
     subprocess.run(["python3", "boot/bios/build_image.py", kernel, variant, loader,

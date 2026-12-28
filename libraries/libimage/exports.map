@@ -1,0 +1,7 @@
+{
+    global:
+        ciel_image_codec_v1;
+        ciel_bmp_decode;
+        ciel_webp_decode;
+    local: *;
+};

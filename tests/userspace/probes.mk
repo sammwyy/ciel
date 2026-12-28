@@ -9,7 +9,7 @@ $(TEST_STAGE)/httpprobe.elf: $(HTTP_LINK)
 $(TEST_STAGE)/documents.elf: $(USER_LIB)/libtext.a
 $(TEST_STAGE)/formats.elf: $(SHARED)/libmedia.so.1
 $(TEST_STAGE)/mediaprobe.elf: $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1 \
-                             $(SHARED)/libmedia.so.1 $(SHARED)/libcielbmp.so.1
+                             $(SHARED)/libmedia.so.1 $(SHARED)/libbmp.so.1
 MEDIA_FIXTURES := $(addprefix $(TEST_STAGE)/,dot.png dot.jpg dot.webp tone.ogg tone.mp3 tone.flac)
 $(MEDIA_FIXTURES): $(TEST_STAGE)/%: tests/media/%
 	@mkdir -p $(@D)

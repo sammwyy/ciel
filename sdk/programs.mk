@@ -156,7 +156,7 @@ SDK_HEADERS := sdk/include/uapi libraries/libc/standard \
     $(addsuffix /include,$(addprefix libraries/,libc libciel libgfx libui libtext libimage libaudio \
         libcrypto libtls libhttp media libdeflate archive)) third_party/bearssl/inc
 SDK_INPUTS := $(CRT) $(STATIC_SCRIPT) $(USER_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \
-     $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(PACK_LIBS) \
+     $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(PACK_LIBS) $(USER_LIB)/libbmp.a \
      $(USER_LIB)/libmath.a $(USER_LIB)/libm.a $(USER_LIB)/libm.so $(SDK_NAMES)
 SDK_READY := $(SDK_ROOT)/.ready
 sdk: $(SDK_READY)

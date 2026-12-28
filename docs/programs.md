@@ -17,7 +17,7 @@ headers even when they share names such as `<ciel/desktop.h>`.
 | `system/shell/` | `build/rootfs/system/bin/shell.elf` | `/system/bin/shell.elf` |
 | `system/coreutils/` | `build/rootfs/system/bin/corebox.elf` | `/system/bin/corebox.elf` |
 | `system/netutils/` | `build/rootfs/system/bin/netutils.elf` | `/system/bin/netutils.elf` |
-| `libraries/libimage/bmp.c` | `build/rootfs/system/lib/libcielbmp.so.1` | `/system/lib/libcielbmp.so.1` |
+| `libraries/libimage/bmp.c` | `build/rootfs/system/lib/libbmp.so.1` | `/system/lib/libbmp.so.1` |
 | `sdk/examples/hello.c` | `build/rootfs/tests/hello.elf` | `/tests/hello.elf` (test only) |
 
 `make` and `make run` use `build/ciel.iso`. `make build/ciel-test.iso` adds

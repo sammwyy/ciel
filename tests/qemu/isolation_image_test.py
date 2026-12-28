@@ -31,7 +31,7 @@ def main():
             "system/bin/corebox.elf", "system/bin/netutils.elf", "system/bin/shell.elf",
             "system/bin/file_dialog.elf"}
         assert {"system/lib/libimage.so.1", "system/lib/libaudio.so.1",
-                "system/lib/libcielbmp.so.1", "system/lib/libwav.so.1",
+                "system/lib/libbmp.so.1", "system/lib/libwav.so.1",
                 "system/registry/libraries.idx"} <= names
         for name in names:
             path = Path(name)

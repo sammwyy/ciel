@@ -35,9 +35,9 @@ def main():
         vm.run_program("libtamper", status=142)
         log = vm.run_program("formats")
         assert not any(f"lib{codec}.so" in log for codec in
-                       ("cielbmp", "wav", "cielstb", "cielwebp", "vorbis", "mp3", "flac")), log
+                       ("bmp", "wav", "cielstb", "webp", "vorbis", "mp3", "flac")), log
         log = vm.run_program("mediaprobe")
-        assert log.count("libcielbmp.so.1 read-only pages") == 1, log
+        assert log.count("libbmp.so.1 read-only pages") == 1, log
         assert "libwav.so.1" not in log, log
         audio = dict(wav="/apps/media_player.app/assets/demo.wav", mp3="/tests/tone.mp3",
                      vorbis="/tests/tone.ogg", flac="/tests/tone.flac")

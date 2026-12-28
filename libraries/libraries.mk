@@ -120,17 +120,19 @@ $(USER_OBJ)/third_party/musl/%.o $(USER_OBJ)/pic/third_party/musl/%.o: private U
     -nostdinc -isystem $(CC_HEADERS) -Ilibraries/libc/math_port -Ilibraries/libc/standard \
     -include features.h -Os -fexcess-precision=standard -Wno-unused-but-set-variable -Wno-parentheses
 $(USER_LIB)/libmath.a: $(addprefix $(USER_OBJ)/,$(MATH_OBJECTS))
+$(USER_LIB)/libbmp.a: $(USER_OBJ)/libraries/libimage/bmp.o
 $(UI_LIBS) $(STATIC_LIBS) $(PACK_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
-$(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(USER_LIB)/libtext.a: libraries/libraries.mk
+$(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(USER_LIB)/libtext.a \
+$(USER_LIB)/libbmp.a: libraries/libraries.mk
 	@mkdir -p $(@D)
 	$(RM) $@
 	$(AR) rcsD $@ $(filter %.o,$^)
 
 AUDIO_CODECS := wav
-PUBLIC := c ciel math media image audio cielbmp crypto deflate
+PUBLIC := c ciel math media image audio bmp crypto deflate
 ifneq ($(PROFILE),minimal)
 AUDIO_CODECS += vorbis mp3 flac
-PUBLIC += cielstb cielwebp tls http
+PUBLIC += cielstb webp tls http
 endif
 PUBLIC += $(AUDIO_CODECS)
 MEDIA_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(PUBLIC)))
@@ -153,8 +155,8 @@ $(AUDIO_LIBS): $(SHARED)/lib%.so.1: $(PIC)/codecs/%.o $(SHARED)/libmedia.so.1 \
 $(SHARED)/libflac.so.1: $(PIC)/codecs/flac_scratch.o
 $(SHARED)/libcielstb.so.1: $(PIC)/libimage/compressed.o $(PIC)/libimage/decoders/stb_image.o \
                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
-$(SHARED)/libcielwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \
-                             $(PIC)/media/scratch.o $(SHARED)/libc.so.1
+$(SHARED)/libwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/simplewebp.o \
+                        $(PIC)/media/scratch.o $(SHARED)/libc.so.1 libraries/libimage/exports.map
 $(SHARED)/libc.so.1: $(addprefix $(PIC)/libc/,$(LIBC_OBJECTS)) $(LIBGCC)
 $(SHARED)/libc.so.1: private USER_LDFLAGS += --exclude-libs ALL
 $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arch/$(ARCH)/handlers.o \
@@ -178,7 +180,7 @@ $(USER_LIB)/libm.a $(USER_LIB)/libm.so: libraries/libraries.mk
 	@mkdir -p $(@D)
 	printf 'INPUT ( libmath%s )\n' $(suffix $@) > $@
 $(MEDIA_LIBS): HASH_STYLE := sysv
-$(SHARED)/libcielbmp.so.1: $(PIC)/libimage/bmp.o
+$(SHARED)/libbmp.so.1: $(PIC)/libimage/bmp.o libraries/libimage/exports.map
 REGISTRY := $(STAGE)/system/registry/libraries.idx
 $(REGISTRY): libraries/media/providers.txt tools/providers.py libraries/libraries.mk $(MEDIA_LIBS)
 	@mkdir -p $(@D)

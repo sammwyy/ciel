@@ -591,7 +591,7 @@ def browse_image(vm):
     vm.key("ctrl", "a")
     vm.line("/apps/image_viewer.app/assets")
     # A selection loads the decoder, but not a separate viewer window.
-    assert vm.wait_for_serial("libcielbmp.so.1 read-only pages", start=start), vm.serial()[start:]
+    assert vm.wait_for_serial("libbmp.so.1 read-only pages", start=start), vm.serial()[start:]
     assert "'Image Viewer'" not in vm.serial()[start:]
     vm.key("ctrl", "f")
     vm.line("BMP")
@@ -608,7 +608,7 @@ def browse_image(vm):
     vm.line("/tmp")
     start = len(vm.serial())
     finish_portal(vm)
-    assert vm.wait_for_serial("libcielbmp.so.1 read-only pages", 5, start), vm.serial()[start:]
+    assert vm.wait_for_serial("libbmp.so.1 read-only pages", 5, start), vm.serial()[start:]
     start = len(vm.serial())
     vm.key("f5")  # A failed switch must retain the JPEG path.
     assert vm.wait_for_serial("libcielstb.so.1 read-only pages", 5, start), vm.serial()[start:]

@@ -2,6 +2,7 @@
 #include <ciel/media.h>
 #include <ciel/string.h>
 #ifdef WEBP
+#include <webp.h>
 #define SIMPLEWEBP_CIEL
 #define SIMPLEWEBP_DISABLE_STDIO
 #include "../../third_party/simplewebp/simplewebp.h"
@@ -133,6 +134,19 @@ static void close_image(void *obj)
 #endif
     scratch_reset();
 }
+
+#ifdef WEBP
+int ciel_webp_decode(ciel_webp_reader_t read, void *ctx, uint32_t *pixels,
+                     unsigned capacity, unsigned *w, unsigned *h)
+{
+    void *obj = NULL;
+    if (!read || !pixels || !w || !h || open_image(read, ctx, w, h, &obj))
+        return -1;
+    int rc = decode(obj, pixels, capacity);
+    close_image(obj);
+    return rc;
+}
+#endif
 
 const ciel_provider_t *ciel_image_codec_v1(void)
 {
