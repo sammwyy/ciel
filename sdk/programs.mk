@@ -118,6 +118,16 @@ $(SHARED_LIBS): $(USER_RULES)
 programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) sdk
 
 .PHONY: sdk
+.PHONY: unicode-sdk
+UCD ?= /usr/share/unicode/ucd
+unicode-sdk: $(BUILD)/sysroot/usr/lib/libunicode.a
+$(BUILD)/generated/unicode_tables.h: tools/unicode_tables.py $(addprefix $(UCD)/,UnicodeData.txt EastAsianWidth.txt PropList.txt)
+	@mkdir -p $(@D)
+	python3 $< "$(UCD)" > $@.tmp && mv $@.tmp $@
+$(BUILD)/sysroot/usr/lib/libunicode.a: libraries/libc/unicode.c $(BUILD)/generated/unicode_tables.h $(BUILD)/sysroot/.ready
+	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc -Os -I$(BUILD)/generated -c $< -o $(BUILD)/unicode.o
+	ar rcs $@ $(BUILD)/unicode.o
+
 .PHONY: cxx-sdk
 cxx-sdk: $(BUILD)/sysroot/usr/lib/libcielcxx.a
 $(BUILD)/sysroot/usr/lib/libcielcxx.a: libraries/libcxx/runtime.cpp sdk/i686-ciel-clang++ $(BUILD)/sysroot/.ready $(wildcard libraries/libcxx/include/*)
