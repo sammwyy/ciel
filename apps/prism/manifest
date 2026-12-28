@@ -1,0 +1,14 @@
+[app]
+id=org.ciel.prism
+name=Brickwave
+version=1.0.0
+summary=Break eight constellations and catch falling power-ups
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Games
+
+[commands]
+brickwave=main.elf
+prism=main.elf

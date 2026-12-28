@@ -19,6 +19,31 @@ SCORES = {
     ]),
 }
 
+# Tchaikovsky, Op. 71a, Sugar Plum Fairy. Checked against the CC0 Esipoff
+# transcription https://noctavepiano.com/en/sheet-music/tchaikovsky-fee-dragee/
+# Two-beat bars; melody in sixteenths, plucked bass and answers in eighths.
+THEME = [
+    ([0,0,91,88,91,0,90,0], [40, (55,59), 52, (57,60)]),
+    ([87,0,88,0,86,86,86,0], [52, (58,61), 52, (59,62)]),
+    ([85,85,85,0,84,84,84,0], [52, (61,64), 52, (63,66)]),
+    ([83,88,84,88,83,0,0,0], [52, (60,66), 52, 0]),
+]
+SUGAR = [
+    ([], [40, (55,59,64), 40, (57,60,66)]),
+    ([], [40, (58,61,67), 40, (57,60,63)]),
+]*2 + THEME + [
+    ([0,0,79,76,79,0,78,0], [46, (55,60), 45, (54,60)]),
+    ([84,0,83,0,91,91,91,0], [43, (55,59), 42, (54,58)]),
+    ([90,90,90,0,88,88,88,0], [54, (56,59), 54, (58,61)]),
+    ([87,90,88,90,87,0,0,0], [47, (54,58), 47, 0]),
+] + THEME + [
+    ([0,0,76,73,76,0,75,0], [49, (54,61), 54, 0]),
+    ([0,0,74,71,74,0,73,0], [47, (52,59), 52, 0]),
+    ([0,0,72,69,72,0,71,0], [45, (50,57), 50, 0]),
+    ([], [43, (54,57), (52,55), 35]),
+]
+
+
 def vlq(n):
     result = bytes([n & 127])
     while n > 127:
@@ -28,22 +53,54 @@ def vlq(n):
 
 
 def score(game):
-    title, bpm, lead, bars = SCORES[game]
-    tracks = [[] for _ in range(4)]
+    if game == "prism":
+        title, bpm, lead, bars = "Sugar Plum", 72, 8, SUGAR
+    else:
+        title, bpm, lead, bars = SCORES[game]
+    programs = {"snake": (lead, 32, 4, 48),
+                "prism": (lead, 32, 45, 8)}
+    tracks = [[] for _ in programs[game]]
     tracks[0].append((0, b"\xff\x03" + bytes([len(title)]) + title.encode()))
     tracks[0].append((0, b"\xff\x51\x03" + (60000000//bpm).to_bytes(3, "big")))
-    for ch, program in enumerate((lead, 32, 4, 48)):
+    if game == "prism":
+        tracks[0].append((0, b"\xff\x58\x04\x02\x02\x18\x08"))
+    for ch, program in enumerate(programs[game]):
         tracks[ch].append((0, bytes([0xc0+ch, program])))
         tracks[ch].append((0, bytes([0xb0+ch, 10, (69, 61, 40, 86, 64, 59)[ch]])))
 
-    unit = 48
+    unit = 24 if game == "prism" else 48
 
     def note(channel, offset, pitch, duration, velocity):
         start = int((bar*8 + offset)*unit)
         tracks[channel].append((start, bytes([0x90+channel, pitch, velocity])))
         tracks[channel].append((start+duration, bytes([0x80+channel, pitch, 0])))
 
+    runs = {7: (52,50,48,47), 11: (47,45,43,42), 15: (67,66,64,62),
+            16: (66,64,63,61), 17: (64,62,61,59), 18: (62,60,59,57)}
     for bar, (melody, harmony) in enumerate(bars):
+        if game == "prism":
+            for i, key in enumerate(melody):
+                if key:
+                    note(0, i, key, 13 if i%2 else 19, 90 if i%2 else 110)
+                    if not i%2:
+                        note(3, i, key-12, 14, 48)
+            for i, chord in enumerate(harmony):
+                if isinstance(chord, tuple):
+                    for key in chord:
+                        note(2, i*2, key, 26, 61 if bar < 4 else 46)
+                elif chord:
+                    note(1, i*2, chord, 35, 72)
+                    if bar < 4:
+                        note(2, i*2, chord+12, 32, 66)
+            if bar in runs:
+                for i, key in enumerate(runs[bar]):
+                    note(2, 6+i/2, key, 11, 83-i*4)
+            if bar == 19:
+                for i, key in enumerate((71,75,78,83)):
+                    note(0, 2+i/2, key, 10, 91)
+                note(0, 4, 76, 36, 109)
+                note(3, 6, 59, 22, 79)
+            continue
         root, fifth, third, top = harmony
         for i, key in enumerate(melody):
             if key <= 0:

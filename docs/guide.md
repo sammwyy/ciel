@@ -304,6 +304,17 @@ If the audio device is busy, pause and resume to try again.
 
 - **Snake** (`snake`): turn with the arrow keys or WASD. Eat apples to grow
   and speed up. Avoid the walls and your own tail. Music: *The Orchard*.
+- **Brickwave** (`brickwave`): select Easy, Normal or Hard with the arrows
+  and Enter. Move with the mouse or left/right (A/D). Click or press Space
+  to serve. Aim with the paddle edges. Catch **W** for a wider paddle,
+  **S** to slow the ball, **+** for a life or **B** for a one-hit barrier.
+  Clear eight stages. Each of two continues restores three lives and
+  restarts the current stage at its entry score. Losing the last ball with
+  no continues left ends the run. Reopen and select **Resume** to serve
+  again with your saved bricks, score, lives, continues and difficulty.
+  The game saves on stage changes, lost balls and exit. A new game replaces
+  the checkpoint. Live RAM-only profiles lose saves at shutdown. Music:
+  Tchaikovsky's *Dance of the Sugar Plum Fairy*.
 
 ### Web Browser
 

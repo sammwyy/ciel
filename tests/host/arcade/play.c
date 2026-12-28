@@ -41,6 +41,133 @@ static void test(void)
         game_step();
     assert(state == LOST);
 }
+#elif defined(TEST_prism)
+#include "prism/main.c"
+static checkpoint_t disk;
+static bool exists;
+int ciel_path(unsigned kind, const char *relative, char *out, unsigned capacity)
+{
+    assert(kind == CIEL_APP_DATA && capacity > strlen(relative));
+    strcpy(out, relative);
+    return 0;
+}
+int ciel_open(const char *name) { assert(!strcmp(name, "campaign")); return exists ? 4 : CIEL_ERR_NOT_FOUND; }
+int ciel_close(int fd) { assert(fd == 4); return 0; }
+int ciel_read(int fd, void *buf, unsigned n)
+{
+    assert(fd == 4 && n == sizeof(disk));
+    memcpy(buf, &disk, n);
+    return n;
+}
+int ciel_replace_file(const char *name, int expected, const void *buf, unsigned n)
+{
+    assert(!strcmp(name, "campaign") && expected == (exists ? 4 : -1) && n == sizeof(disk));
+    memcpy(&disk, buf, n);
+    exists = true;
+    return 0;
+}
+
+static void last_brick(void)
+{
+    memset(bricks, 0, sizeof(bricks));
+    remaining = bricks[0][0] = 1;
+    game_key(' ');
+    x = 22;
+    y = 43;
+    game_step();
+}
+
+static void miss(void)
+{
+    game_key(' ');
+    x = 12;
+    y = H+R;
+    vy = 4;
+    game_step();
+}
+
+static void test(void)
+{
+    game_reset();
+    assert(!campaign.resume);
+    int distance = 0;
+    for (int i = 1; i <= 3; i++) {
+        begin(i);
+        game_key(' ');
+        int from = y;
+        for (int j = 0; j < 10; j++)
+            game_step();
+        assert(from-y > distance);
+        distance = from-y;
+    }
+    begin(2);
+    motion = 1;
+    game_key(CIEL_KEY_RIGHT);
+    for (int i = 0; i < 8; i++) {
+        int pos = paddle;
+        game_step();
+        assert(paddle > pos && paddle-pos < 15 && paddle == x);
+    }
+    motion = 0;
+    int pos = paddle;
+    game_step();
+    assert(paddle == pos);
+    game_pointer(W/2, W, false);
+    assert(paddle == W/2);
+    game_key(' ');
+    for (int i = 0; i < 60 && !score; i++)
+        game_step();
+    assert(score && lives == 3 && drops[0].kind);
+    int total = remaining;
+    save();
+    memset(bricks, 0, sizeof(bricks));
+    game_reset();
+    assert(campaign.resume);
+    begin(0);
+    assert(remaining == total && score && serve && difficulty == 1);
+    for (int i = WIDE; i <= BARRIER; i++) {
+        drops[0] = (drop_t){i, paddle, PAD-7};
+        bonuses();
+        assert(!drops[0].kind);
+    }
+    game_key(' ');
+    assert(width > normal_width() && slow && lives == 4 && barrier);
+    y = H-11;
+    vy = 4;
+    game_step();
+    assert(vy < 0 && !barrier && lives == 4);
+    begin(1);
+    last_brick();
+    assert(level == 2 && serve && disk.stage == 2 && disk.points == score);
+    unsigned base = score;
+    for (int attempt = RETRIES; attempt > 0; attempt--) {
+        score += 123;
+        for (int i = 0; i < 3; i++)
+            miss();
+        assert(state == PLAYING && level == 2 && retries == attempt-1 && lives == 3);
+        assert(score == base);
+        game_reset();
+        begin(0);
+        assert(difficulty == 0 && level == 2 && retries == attempt-1);
+    }
+    for (int i = 0; i < 3; i++)
+        miss();
+    assert(state == LOST && !valid(&disk));
+    state = PLAYING;
+    begin(3);
+    assert(!score && level == 1);
+    for (int i = 0; i < STAGES; i++)
+        last_brick();
+    assert(state == WON && !valid(&disk));
+    /* A bad on-disk difficulty or colour must not index outside a table. */
+    disk = (checkpoint_t){1, 1, 0, 0, 3, 3, 2, {{1}}};
+    game_reset();
+    assert(!campaign.resume);
+    disk.difficulty = 1;
+    disk.field[0][0] = 7;
+    game_reset();
+    assert(!campaign.resume);
+}
 #endif
 
 int main(void)

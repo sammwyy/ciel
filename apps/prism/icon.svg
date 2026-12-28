@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="192" height="192">
+  <defs>
+    <linearGradient id="chrome" x2="0" y2="1">
+      <stop stop-color="#9baec6"/><stop offset=".19" stop-color="#fff"/>
+      <stop offset=".44" stop-color="#ebfcff"/><stop offset=".53" stop-color="#56729c"/>
+      <stop offset=".82" stop-color="#bed0e5"/><stop offset="1" stop-color="#5a7ca8"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".1" y2="1">
+      <stop stop-color="#a6ffff"/><stop offset=".44" stop-color="#1aaaff"/>
+      <stop offset="1" stop-color="#1542ad"/>
+    </linearGradient>
+    <radialGradient id="ball" cx=".27" cy=".22" r=".8">
+      <stop stop-color="white"/><stop offset=".35" stop-color="#fff57b"/>
+      <stop offset=".7" stop-color="#ffb911"/><stop offset="1" stop-color="#ef5807"/>
+    </radialGradient>
+    <linearGradient id="trail" x1=".8" y1="0" x2=".2" y2="1">
+      <stop stop-color="#ff6118" stop-opacity="0"/><stop offset="1" stop-color="#ff8804"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="32" cy="56" rx="29" ry="5" fill="#14234d" opacity=".24"/>
+  <g stroke-width="2" stroke-linejoin="round">
+    <g transform="rotate(-10 12 11)">
+      <rect x="2" y="6" width="24" height="13" rx="2" stroke="#0e397e" fill="url(#blue)"/>
+      <path d="M4 15V8H23" stroke="#d1ffff" fill="none"/>
+    </g>
+    <g transform="rotate(16 48 11)">
+      <rect x="36" y="5" width="24" height="13" rx="2" stroke="#a21e2f" fill="#e83232"/>
+      <path d="M38 16V7H57L55 11H42Z" fill="#ff9582"/>
+      <path d="M40 8H53" stroke="#ffefc5"/>
+    </g>
+    <path d="M31 9L18 25L32 41L48 16L32 28L37 15L26 24Z" fill="url(#trail)"/>
+    <path d="M12 23L18 25L14 31Z" fill="#ffbf21" stroke="#f96404"/>
+    <path d="M47 28L54 24L52 32Z" fill="#ff714b" stroke="#c53029"/>
+    <circle cx="26" cy="34" r="10.5" stroke="#994011" fill="url(#ball)"/>
+    <ellipse cx="23" cy="30" rx="3.5" ry="2.8" fill="white"/>
+    <g transform="rotate(-12 32 50)">
+      <rect x="3" y="43" width="58" height="14" rx="7" fill="url(#chrome)" stroke="#142c5c" stroke-width="2.5"/>
+      <path d="M15 43H10C1 43 1 57 10 57H15ZM49 43H54C63 43 63 57 54 57H49Z" fill="url(#blue)" stroke="#093a7e"/>
+      <path d="M7 47H12M51 47H56" stroke="white"/>
+    </g>
+  </g>
+</svg>
