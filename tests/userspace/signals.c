@@ -1,9 +1,12 @@
 #include <errno.h>
+#include <poll.h>
+#include <pty.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <string.h>
 #include <unistd.h>
+#include <ciel/api.h>
 
 static volatile sig_atomic_t seen;
 static pthread_t origin;
@@ -75,8 +78,50 @@ static void *worker(void *arg)
     return arg;
 }
 
+static int watch_size(void)
+{
+    origin = pthread_self();
+    sigset_t mask, pending;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGWINCH);
+    struct winsize size;
+    char c;
+    /* The newline is sent after the resize. Mask WINCH so a fast parent
+     * cannot deliver it between the ready marker and the blocking read. */
+    if (signal(SIGWINCH, handle) == SIG_ERR || sigprocmask(SIG_BLOCK, &mask, NULL) ||
+        write(1, "!", 1) != 1 || read(0, &c, 1) != 1 || c != '\n' || seen ||
+        sigpending(&pending) || !sigismember(&pending, SIGWINCH) ||
+        sigprocmask(SIG_UNBLOCK, &mask, NULL) || seen != SIGWINCH ||
+        ioctl(0, TIOCGWINSZ, &size) || size.ws_row != 21 || size.ws_col != 67)
+        return 11;
+    return 24;
+}
+
+static int resize_job(void)
+{
+    int master, slave, status;
+    if (openpty(&master, &slave, NULL, NULL, NULL) || dup2(slave, 0) != 0 ||
+        ciel_job(CIEL_JOB_SESSION, 0))
+        return 12;
+    const char *argv[] = {"/tests/signals.elf", "watch"};
+    ciel_spawn_io_t job = {{slave, slave, 2}, 0};
+    int pid = ciel_spawn_io(argv[0], 2, argv, &job);
+    struct pollfd event = {master, POLLIN, 0};
+    struct winsize size = {.ws_row = 21, .ws_col = 67};
+    char c;
+    if (pid <= 0 || ciel_job(CIEL_JOB_FG, pid) || poll(&event, 1, 3000) != 1 ||
+        read(master, &c, 1) != 1 || c != '!' || ioctl(master, TIOCSWINSZ, &size) ||
+        write(master, "\n", 1) != 1 || ciel_wait(pid, &status) != pid || status != 24)
+        return 13;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "watch"))
+        return watch_size();
+    if (argc == 2 && !strcmp(argv[1], "resize"))
+        return resize_job();
     if (argc > 1) {
         origin = pthread_self();
         int restart = !strcmp(argv[1], "restart");

@@ -20,6 +20,10 @@ def main():
 
         vm.run_program("spawn_badarg")
         vm.run_program("signals")
+        start = len(vm.serial())
+        vm.line("run /tests/signals.elf resize")
+        assert vm.wait_for_serial("ring 3 exit status 0\n", start=start), vm.serial()[start:]
+        assert "ring 3 exit status 24\n" in vm.serial()[start:], vm.serial()[start:]
         for mode in ("read", "spin", "restart"):
             start = len(vm.serial())
             vm.line("run /tests/signals.elf " + mode)
