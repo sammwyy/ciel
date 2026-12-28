@@ -4,6 +4,7 @@
 #include <ciel/lib/printf.h>
 #include <ciel/tty/console.h>
 #include <ciel/mm/heap.h>
+#include <ciel/net/socket.h>
 
 /* The open description owns the staging node, not its path. Cancellation
  * must never remove a different file subsequently created at that path. */
@@ -115,12 +116,18 @@ void process_channel_wake(channel_t *ch)
     proc_file_changed(NULL, ch);
 }
 
+void process_socket_changed(file_t *file)
+{
+    proc_file_changed(file, NULL);
+}
+
 void proc_file_changed(file_t *file, channel_t *ch)
 {
+    void *key = file ? (void *)file : (void *)ch;
     for (unsigned i = 0; i < PROCESS_MAX; i++) {
         process_t *p = proc_table + i;
         if (p->threads)
-            proc_thread_wake(p, THREAD_CHANNEL, (uintptr_t)ch);
+            proc_thread_wake(p, THREAD_CHANNEL, (uintptr_t)key);
         if (p->state == PROCESS_BLOCKED && p->wait_set && !p->wait_set->changed) {
             for (unsigned j = 0; j < p->frame.ecx; j++) {
                 const ciel_wait_item_t *item = p->wait_set->items + j;
@@ -135,11 +142,60 @@ void proc_file_changed(file_t *file, channel_t *ch)
                 }
             }
         }
-        if (ch && p->state == PROCESS_BLOCKED && p->blocked_channel == ch) {
-            p->blocked_channel = NULL;
+        if (key && p->state == PROCESS_BLOCKED && p->blocked_io == key) {
+            p->blocked_io = NULL;
             p->state = PROCESS_READY;
         }
     }
+}
+
+/* Retry in the owner's address space and revalidate all pointers, including
+ * when a sibling drained or closed the descriptor before dispatch. */
+static NORETURN void retry_io(regs_t *frame, void *key)
+{
+    if (proc_current->threads)
+        proc_thread_retry(frame, THREAD_CHANNEL, (uintptr_t)key);
+    proc_current->frame = *frame;
+    proc_current->frame.eip -= 2;
+    proc_current->blocked_io = key;
+    proc_current->state = PROCESS_BLOCKED;
+    arch_leave_user(0);
+}
+
+int process_socket(regs_t *frame)
+{
+    unsigned op = frame->ebx;
+    if (op == CIEL_SOCKET_STREAM || op == CIEL_SOCKET_DATAGRAM) {
+        int fd = proc_free_fd();
+        if (fd < 0)
+            return fd;
+        int rc = net_socket_open(&proc_current->files[fd], op == CIEL_SOCKET_DATAGRAM);
+        return rc ? rc : fd;
+    }
+    file_t *file = proc_descriptor(frame->ecx);
+    if (!net_is_socket(file))
+        return file ? CIEL_ERR_NOT_SOCKET : CIEL_ERR_BAD_DESCRIPTOR;
+    ciel_socket_io_t io;
+    if (!process_user_buffer(frame->edx, sizeof(io), true))
+        return CIEL_ERR_INVALID;
+    memcpy(&io, (void *)frame->edx, sizeof(io));
+    if (io.flags & ~(CIEL_SOCKET_NOWAIT | CIEL_SOCKET_PEEK) ||
+        (io.flags && op != CIEL_SOCKET_RECEIVE && op != CIEL_SOCKET_SEND))
+        return CIEL_ERR_INVALID;
+    if ((op == CIEL_SOCKET_RECEIVE || op == CIEL_SOCKET_SEND) && io.size &&
+        !process_user_buffer((uintptr_t)io.buffer, net_socket_bytes(file, op, io.size),
+                             op == CIEL_SOCKET_RECEIVE))
+        return CIEL_ERR_INVALID;
+    int fd = op == CIEL_SOCKET_ACCEPT ? proc_free_fd() : 0;
+    if (fd < 0)
+        return fd;
+    int rc = net_socket_request(file, op, &io, fd ? &proc_current->files[fd] : NULL);
+    if (rc == CIEL_AGAIN && !(io.flags & CIEL_SOCKET_NOWAIT))
+        retry_io(frame, file);
+    if (rc >= 0 && (op == CIEL_SOCKET_ACCEPT || op == CIEL_SOCKET_LOCAL ||
+                    op == CIEL_SOCKET_PEER || op == CIEL_SOCKET_RECEIVE))
+        memcpy((void *)frame->edx, &io, sizeof(io));
+    return rc == 0 && fd ? fd : rc;
 }
 
 int process_transfer(regs_t *frame)
@@ -149,6 +205,18 @@ int process_transfer(regs_t *frame)
     unsigned n = MIN(frame->edx, 1024u);
     if (!f)
         return CIEL_ERR_BAD_DESCRIPTOR;
+    if (net_is_socket(f)) {
+        unsigned op = write ? CIEL_SOCKET_SEND : CIEL_SOCKET_RECEIVE;
+        if (!frame->edx)
+            return 0;
+        if (!process_user_buffer(frame->ecx, net_socket_bytes(f, op, frame->edx), !write))
+            return CIEL_ERR_INVALID;
+        ciel_socket_io_t io = {.size = frame->edx, .buffer = (void *)frame->ecx};
+        int rc = net_socket_request(f, op, &io, NULL);
+        if (rc == CIEL_AGAIN)
+            retry_io(frame, f);
+        return rc;
+    }
     if (!process_user_buffer(frame->ecx, n, !write))
         return -1;
     void *buf = (void *)frame->ecx;
@@ -172,15 +240,7 @@ int process_transfer(regs_t *frame)
     int count = channel_transfer(f, buf, n, write, proc_current->group);
     if (count != CIEL_AGAIN || channel_control(f, CIEL_TTY_MASTER, 0) == 1)
         return count;
-    if (proc_current->threads)
-        proc_thread_retry(frame, THREAD_CHANNEL, (uintptr_t)f->channel);
-    /* No bytes transferred: retry int $0x80 in the owner's address space.
-     * A competing reader may consume the data before this slot runs. */
-    proc_current->frame = *frame;
-    proc_current->frame.eip -= 2;
-    proc_current->blocked_channel = f->channel;
-    proc_current->state = PROCESS_BLOCKED;
-    arch_leave_user(0);
+    retry_io(frame, f->channel);
 }
 
 int process_tty(int fd, unsigned op, unsigned value)
@@ -299,6 +359,8 @@ int process_file_stat(int fd, uint64_t *size)
     if (!file)
         return CIEL_ERR_BAD_DESCRIPTOR;
     *size = 0;
+    if (net_is_socket(file))
+        return CIEL_DIRENT_SOCKET;
     if (file->channel)
         return channel_is_pipe(file) ? CIEL_DIRENT_PIPE : CIEL_DIRENT_CHAR;
     if (!file->node)
@@ -375,7 +437,8 @@ int process_file_close(int fd)
         return CIEL_ERR_BAD_DESCRIPTOR;
     proc_current->files[fd] = NULL;
     if (proc_current->threads)
-        proc_thread_wake(proc_current, THREAD_CHANNEL, (uintptr_t)file->channel);
+        proc_thread_wake(proc_current, THREAD_CHANNEL, file->channel ?
+                         (uintptr_t)file->channel : (uintptr_t)file);
     file_close(file);
     return 0;
 }

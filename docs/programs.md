@@ -318,6 +318,26 @@ connection when possible. It closes the connection when the batch ends.
 Discard all partial output unless the final result is 206. This is not a
 general connection pool or a multipart response parser.
 
+For IPv4, use `<sys/socket.h>`, `<netinet/in.h>`, `<arpa/inet.h>` and
+`<netdb.h>`. `getaddrinfo` resolves IPv4 literals, localhost and DNS A
+records (up to 63 bytes of host name) with numeric services, `http` and
+`https`. It returns a list owned by `freeaddrinfo`. Use network byte order
+in `sockaddr_in`; libc converts to Ciel's numeric endpoints.
+
+`SOCK_DGRAM` and `SOCK_STREAM` are ordinary descriptors for `dup`, `poll`,
+`read`, `write`, `fstat` and `close`. Use `bind` and `recvfrom` for UDP,
+or `bind`, `listen` and `accept` for TCP. `connect` supports both. `send`
+queues data; handle partial writes and check `recv` for EOF. `MSG_DONTWAIT`
+is per call, `MSG_PEEK` does not consume data. A blocked socket call parks
+only its caller. `127.0.0.1` works without an Ethernet adapter.
+
+There are 16 system-wide endpoints and eight TCP streams shared with
+native downloads. The listen backlog is at most four. UDP queues at most
+four datagrams per socket, each at most 1472 bytes. TCP uses one outstanding
+segment and bounded retries, not full congestion control or TIME_WAIT.
+UDP ports 68 and 49152 and TCP ports above 49152 are reserved for native
+services. No IPv6, multicast, `shutdown` or socket options yet.
+
 For a raw HTTP response, call `ciel_network(CIEL_NET_GET, host, path, block)`
 or use `CIEL_NET_HEAD`. Supply a `CIEL_NET_BLOCK` byte buffer. The return
 value is a byte count, not a string length. Repeat with `CIEL_NET_READ`

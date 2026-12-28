@@ -41,6 +41,18 @@ char *strerror(int error)
     case EOVERFLOW: return "Value too large";
     case ENOTSUP: return "Operation not supported";
     case ETIMEDOUT: return "Operation timed out";
+    case ENOTSOCK: return "Not a socket";
+    case EDESTADDRREQ: return "Destination address required";
+    case EMSGSIZE: return "Message too long";
+    case EPROTONOSUPPORT: return "Protocol not supported";
+    case EAFNOSUPPORT: return "Address family not supported";
+    case EADDRINUSE: return "Address already in use";
+    case EADDRNOTAVAIL: return "Address not available";
+    case ENETUNREACH: return "Network unreachable";
+    case ECONNRESET: return "Connection reset";
+    case EISCONN: return "Already connected";
+    case ENOTCONN: return "Not connected";
+    case ECONNREFUSED: return "Connection refused";
     default: return "Unknown error";
     }
 }
@@ -71,6 +83,16 @@ int __result(int result)
     case CIEL_ERR_CROSS_DEVICE: errno = EXDEV; break;
     case CIEL_ERR_LOOP: errno = ELOOP; break;
     case CIEL_ERR_NO_DESCRIPTORS: errno = EMFILE; break;
+    case CIEL_ERR_NOT_SOCKET: errno = ENOTSOCK; break;
+    case CIEL_ERR_DESTINATION: errno = EDESTADDRREQ; break;
+    case CIEL_ERR_MESSAGE_SIZE: errno = EMSGSIZE; break;
+    case CIEL_ERR_ADDRESS_BUSY: errno = EADDRINUSE; break;
+    case CIEL_ERR_ADDRESS: errno = EADDRNOTAVAIL; break;
+    case CIEL_ERR_UNREACHABLE: errno = ENETUNREACH; break;
+    case CIEL_ERR_RESET: errno = ECONNRESET; break;
+    case CIEL_ERR_CONNECTED: errno = EISCONN; break;
+    case CIEL_ERR_NOT_CONNECTED: errno = ENOTCONN; break;
+    case CIEL_ERR_REFUSED: errno = ECONNREFUSED; break;
     case CIEL_ERR_INVALID: errno = EINVAL; break;
     default: errno = EIO; break;
     }

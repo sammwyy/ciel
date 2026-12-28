@@ -31,7 +31,7 @@ $(SDK_PROBES): tests/userspace/mathprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libdl.a
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -o $@ -ldl $(if $(findstring staticmath,$@),-static -lmath,-lm)
 
 RUNTIME_PROBES := $(TEST_STAGE)/heaptest.elf $(TEST_STAGE)/runtime.elf
-RUNTIME_PROBES += $(TEST_STAGE)/threads.elf
+RUNTIME_PROBES += $(TEST_STAGE)/threads.elf $(TEST_STAGE)/sockets.elf
 $(RUNTIME_PROBES): $(TEST_STAGE)/%.elf: tests/userspace/%.c sdk/i686-ciel-gcc $(STATIC_SCRIPT) $(STATIC_LIBS) $(CRT)
 	@mkdir -p $(@D)
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -O2 -Wall -Werror $(if $(findstring threads,$@),-pthread) -o $@

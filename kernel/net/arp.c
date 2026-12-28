@@ -62,7 +62,19 @@ void net_receive_arp(const uint8_t *data, size_t length)
     if (length < sizeof(arp_pkt_t))
         return;
     const arp_pkt_t *arp = (const arp_pkt_t *)data;
-    if (net_be16(arp->htype) == 1 && net_be16(arp->ptype) == 0x0800 &&
-        arp->hlen == 6 && arp->plen == 4 && net_be16(arp->operation) == 2)
+    if (net_be16(arp->htype) != 1 || net_be16(arp->ptype) != 0x0800 ||
+        arp->hlen != 6 || arp->plen != 4)
+        return;
+    if (net_be16(arp->operation) == 2)
         learn(net_be32(arp->sender_ip), arp->sender_mac);
+    else if (net_be16(arp->operation) == 1 && net.config.configured &&
+             net_be32(arp->target_ip) == net.config.address) {
+        arp_pkt_t reply = *arp;
+        reply.operation = net_be16(2);
+        reply.target_ip = arp->sender_ip;
+        reply.sender_ip = arp->target_ip;
+        memcpy(reply.target_mac, arp->sender_mac, 6);
+        memcpy(reply.sender_mac, net.mac, 6);
+        net_send_frame(reply.target_mac, 0x0806, &reply, sizeof(reply));
+    }
 }

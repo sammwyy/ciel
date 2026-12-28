@@ -177,8 +177,8 @@ void proc_complete(process_t *p)
     if (parent && parent->wait_set)
         parent->wait_set->changed = true;
     if (parent && parent->control && parent->state == PROCESS_BLOCKED &&
-        parent->blocked_channel == parent->control->channel && !parent->foreground) {
-        parent->blocked_channel = NULL;
+        parent->blocked_io == parent->control->channel && !parent->foreground) {
+        parent->blocked_io = NULL;
         parent->frame.eip += 2;
         parent->frame.eax = CIEL_CHILD_CHANGED;
         parent->state = PROCESS_READY;

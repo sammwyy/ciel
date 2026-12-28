@@ -164,6 +164,7 @@ static int metadata(struct stat *out, unsigned kind, uint64_t size)
     out->st_size = size;
     out->st_mode = kind == CIEL_DIRENT_DIR ? S_IFDIR :
                    kind == CIEL_DIRENT_PIPE ? S_IFIFO :
+                   kind == CIEL_DIRENT_SOCKET ? S_IFSOCK :
                    kind == CIEL_DIRENT_CHAR ? S_IFCHR : S_IFREG;
     return 0;
 }

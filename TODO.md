@@ -652,12 +652,12 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [ ] Expose the existing PCM syscall handle through an audio device node
       with a write interface; the mixer moves to
       userspace.
-- [ ] Socket syscalls for the network stack; `net_ping`, `net_dns_lookup`,
-      DHCP control become userspace programs or a service.
+- [x] Expose IPv4 sockets and DNS A resolution through libc and native descriptors.
 - [x] Multiplex outbound TCP channels, cache DNS records and expose streaming libhttp.
 - [x] Reuse HTTP/1.1 connections for validated byte-range batches; add curl -r.
 - [ ] Add general connection pooling, resumable files, gzip/deflate and HTTP/2.
-- [ ] Add loopback, UDP and TCP file descriptors, listening sockets,
+- [x] Exercise loopback and Ethernet UDP and TCP clients and servers in QEMU.
+- [ ] Extend TCP flow control, shutdown and TIME_WAIT; add socket options,
       persistent network settings, multiple interfaces, routes and IPv6.
 
 ### Compositor and client protocol
@@ -723,8 +723,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
       text editor, a scripting language interpreter.
 - [ ] Package format and install location for third-party apps.
 - [ ] Users, groups and permission checks.
-- [ ] Network userland: sockets API in libc, DNS resolver, DHCP client as a
-      service.
+- [ ] Move DNS and DHCP transactions to a userspace service.
 - [x] Preserve UTF-8 tags and navigate by scalar in the editor and libui inputs.
 - [x] Decode UTF-8 in Terminal and the boot console, including split writes.
 - [x] Support optional Unicode PSF2 8x16 fonts with bitmap fallback on canvases.

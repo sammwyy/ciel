@@ -2,6 +2,11 @@
 #include <ciel/net/net.h>
 #include <uapi/ciel/settings.h>
 
+void sys_socket(regs_t *frame)
+{
+    frame->eax = process_socket(frame);
+}
+
 uint32_t network_settings(regs_t *frame)
 {
     uintptr_t arg = frame->edx;

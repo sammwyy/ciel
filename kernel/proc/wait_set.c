@@ -1,6 +1,7 @@
 #include "internal.h"
 #include <ciel/mm/heap.h>
 #include <ciel/user_window.h>
+#include <ciel/net/socket.h>
 
 static int fd_ready(process_t *p, int fd, unsigned events)
 {
@@ -9,6 +10,8 @@ static int fd_ready(process_t *p, int fd, unsigned events)
     if (!events || (events & ~(CIEL_READABLE | CIEL_WRITABLE)))
         return CIEL_ERR_INVALID;
     file_t *f = p->files[fd];
+    if (net_is_socket(f))
+        return net_socket_ready(f, events);
     if (f->channel)
         return channel_ready(f, events, p->group);
     if (file_is_watch(f))
@@ -35,6 +38,8 @@ static int item_ready(process_t *p, const ciel_wait_item_t *item, uint64_t elaps
         if (handle >= CIEL_FDS || !p->files[handle])
             return CIEL_INVALID_FD;
         file_t *f = p->files[handle];
+        if (net_is_socket(f))
+            return net_socket_ready(f, item->events);
         int ready = f->channel ? channel_ready(f, 0, p->group) : 0;
         for (unsigned bit = CIEL_READABLE; bit <= CIEL_WRITABLE; bit <<= 1) {
             if (!(item->events & bit))

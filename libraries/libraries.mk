@@ -85,6 +85,7 @@ $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \
                         $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/session.o \
                         $(USER_OBJ)/libraries/libciel/paths.o $(USER_OBJ)/libraries/libciel/errors.o
 LIBC_OBJECTS := string.o strings.o text.o errno.o heap.o io.o convert.o process.o stdio.o printf.o pthread.o start.o
+LIBC_OBJECTS += inet.o socket.o
 $(USER_OBJ)/libraries/libc/printf.o $(USER_OBJ)/pic/libraries/libc/printf.o: private USER_CFLAGS += \
     -isystem third_party/nanoprintf
 $(USER_OBJ)/libraries/libc/%.o $(USER_OBJ)/pic/libraries/libc/%.o: private USER_CFLAGS += \

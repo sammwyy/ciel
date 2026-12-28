@@ -1,24 +1,28 @@
-/* Minimal TCP client used by the HTTP helper. */
+/* IPv4 stream transport shared by file descriptors and native HTTP jobs. */
 
 #include <arch/platform.h>
+#include <arch/io.h>
 #include <ciel/lib/string.h>
 #include <ciel/sched/timer.h>
 #include <ciel/lib/printf.h>
 #include <ciel/mm/heap.h>
 #include <uapi/ciel/errors.h>
 
-#include "net_internal.h"
+#include "endpoint.h"
 
 /* One advertised receive window, independent of the document size. Only
  * the worker sends ACKs, outside net_poll (ARP can itself poll for input). */
-enum { WINDOW = 8 * CIEL_NET_BLOCK, SMALL_WINDOW = 2 * CIEL_NET_BLOCK };
-typedef struct {
+enum { SMALL_WINDOW = 2 * CIEL_NET_BLOCK };
+typedef struct stream {
     uint32_t owner, channel, ip, seq, ack, confirmed;
     uint64_t deadline;
     uint16_t local, remote;
     bool connected, closed, failed, pending;
     unsigned capacity, head, used;
     uint8_t *data;
+    endpoint_t *endpoint;
+    unsigned attempts;
+    bool passive;
 } stream_t;
 
 static stream_t streams[8];
@@ -26,7 +30,7 @@ static stream_t streams[8];
 static stream_t *lookup(uint32_t pid, unsigned channel)
 {
     for (unsigned i = 0; i < ARRAY_SIZE(streams); i++)
-        if (streams[i].owner == pid && streams[i].channel == channel)
+        if (!streams[i].endpoint && streams[i].owner == pid && streams[i].channel == channel)
             return streams + i;
     return NULL;
 }
@@ -35,7 +39,7 @@ static stream_t *lookup(uint32_t pid, unsigned channel)
 void net_http_release(uint32_t pid)
 {
     for (unsigned i = 0; i < ARRAY_SIZE(streams); i++)
-        if (streams[i].owner == pid)
+        if (!streams[i].endpoint && streams[i].owner == pid)
             streams[i].owner = 0;
 }
 
@@ -55,7 +59,7 @@ static stream_t *allocate(uint32_t pid, unsigned channel)
         stream_t *s = streams + i;
         if (s->owner || s->data)
             continue;
-        unsigned capacity = WINDOW;
+        unsigned capacity = STREAM_WINDOW;
         uint8_t *data = kmalloc(capacity);
         if (!data) {
             capacity = SMALL_WINDOW;
@@ -115,29 +119,74 @@ static bool net_send_tcp(stream_t *s, uint32_t sequence, uint8_t flags,
     tcp->window = net_be16(s->capacity - s->used);
     if (length)
         memcpy(data + TCP_HDR, payload, length);
-    tcp->checksum = tcp_checksum(net_be32(net.config.address),
+    uint32_t src = s->endpoint ? s->endpoint->local.address : net.config.address;
+    tcp->checksum = tcp_checksum(net_be32(src),
                                  net_be32(s->ip), tcp, payload, length);
+    if (s->endpoint && s->ip == src) {
+        ip_hdr_t ip = {.src = net_be32(src), .dst = net_be32(src)};
+        net_receive_tcp(&ip, data, TCP_HDR + length);
+        net_worker_wake();
+        return true;
+    }
     return net_send_ipv4(s->ip, 6, data, TCP_HDR + length);
 }
 
-void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
+static stream_t *socket_stream(endpoint_t *ep)
 {
-    if (length < TCP_HDR || net_be32(ip->dst) != net.config.address)
+    stream_t *s = allocate(UINT32_MAX, 0);
+    if (!s) {
+        ep->error = CIEL_ERR_NO_MEMORY;
+        net_socket_notify(ep);
+        return NULL;
+    }
+    ep->stream = s;
+    s->endpoint = ep;
+    s->ip = ep->peer.address;
+    s->remote = ep->peer.port;
+    s->local = ep->local.port;
+    s->seq = (uint32_t)timer_ticks() ^ arch_cycle_sample() ^ ((uint32_t)s->local << 16);
+    s->seq++;
+    return s;
+}
+
+static void receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
+{
+    uint32_t local = net_be32(ip->dst), remote = net_be32(ip->src);
+    if (length < TCP_HDR || (local != net.config.address && local != LOOPBACK))
         return;
     const tcp_hdr_t *tcp = (const tcp_hdr_t *)data;
+    uint16_t src = net_be16(tcp->src), dst = net_be16(tcp->dst);
+    size_t header = (size_t)(tcp->offset >> 4) * 4;
+    if (header < TCP_HDR || header > length || !src || !dst ||
+        tcp_checksum(ip->src, ip->dst, tcp, data + TCP_HDR, length - TCP_HDR))
+        return;
     stream_t *s = NULL;
     for (unsigned i = 0; i < ARRAY_SIZE(streams); i++)
-        if (streams[i].owner && streams[i].local == net_be16(tcp->dst)) {
+        if (streams[i].owner && streams[i].local == dst && streams[i].ip == remote &&
+            streams[i].remote == src && (!streams[i].endpoint ||
+            streams[i].endpoint->local.address == local)) {
             s = streams + i;
             break;
         }
-    if (!s || s->closed || s->failed || net_be32(ip->src) != s->ip ||
-        net_be16(tcp->src) != s->remote)
-        return;
     uint32_t sequence = net_be32(tcp->seq);
     uint8_t flags = tcp->flags;
-    size_t header = (size_t)(tcp->offset >> 4) * 4;
-    if (header < TCP_HDR || header > length)
+    if (!s && (flags & (TCP_FLAG_SYN | TCP_FLAG_RST | TCP_FLAG_ACK | TCP_FLAG_FIN)) == TCP_FLAG_SYN) {
+        endpoint_t *ep = net_socket_incoming((ciel_endpoint_t){remote, src, 0},
+                                             (ciel_endpoint_t){local, dst, 0});
+        if (ep && (s = socket_stream(ep))) {
+            s->passive = true;
+            s->ack = sequence + 1;
+        } else if (remote == local) {
+            for (unsigned i = 0; i < ARRAY_SIZE(streams); i++) {
+                stream_t *client = streams + i;
+                if (client->endpoint && client->local == src && client->remote == dst &&
+                    !client->connected && client->ip == local)
+                    client->failed = true;
+            }
+        }
+        return;
+    }
+    if (!s || s->failed)
         return;
     size_t payload_length = length - header;
     if (flags & TCP_FLAG_RST) {
@@ -145,16 +194,27 @@ void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
         return;
     }
     if (!s->connected) {
-        if ((flags & (TCP_FLAG_SYN | TCP_FLAG_ACK)) == (TCP_FLAG_SYN | TCP_FLAG_ACK) &&
-            net_be32(tcp->ack) == s->seq) {
-            s->ack = sequence + 1;
-            s->connected = true;
+        if (!(flags & TCP_FLAG_ACK) || net_be32(tcp->ack) != s->seq ||
+            (s->passive ? sequence != s->ack : !(flags & TCP_FLAG_SYN)))
+            return;
+        s->connected = true;
+        s->attempts = 0;
+        s->deadline = 0;
+        if (s->endpoint) {
+            s->endpoint->connected = true;
+            net_socket_notify(s->endpoint);
         }
-        return;
+        if (!s->passive) {
+            s->ack = sequence + 1;
+            s->pending = s->endpoint != NULL;
+            return;
+        }
     }
     if ((flags & TCP_FLAG_ACK) && net_be32(tcp->ack) == s->seq)
         s->confirmed = s->seq;
-    if (!payload_length && !(flags & TCP_FLAG_FIN))
+    if (s->connected && (flags & TCP_FLAG_SYN) && !s->passive)
+        s->pending = true;
+    if (s->closed || (!payload_length && !(flags & TCP_FLAG_FIN)))
         return;
     s->pending = true;
     if (sequence != s->ack || payload_length > s->capacity - s->used)
@@ -170,18 +230,104 @@ void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
         s->ack++;
         s->closed = true;
     }
+    if (s->endpoint) {
+        s->endpoint->eof = s->closed;
+        net_socket_notify(s->endpoint);
+    }
 }
 
-static unsigned drain(stream_t *s, uint8_t *out)
+void net_receive_tcp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
 {
-    unsigned n = MIN(s->used, CIEL_NET_BLOCK);
+    /* The BSP may preempt the worker between packets, not during a ring update. */
+    bool saved = irq_save();
+    receive_tcp(ip, data, length);
+    irq_restore(saved);
+}
+
+static unsigned drain(stream_t *s, uint8_t *out, unsigned limit, bool peek)
+{
+    unsigned n = MIN(s->used, limit);
     unsigned first = MIN(n, s->capacity - s->head);
     memcpy(out, s->data + s->head, first);
     if (first < n)
         memcpy(out + first, s->data, n - first);
-    s->head = (s->head + n) % s->capacity;
-    s->used -= n;
+    if (!peek) {
+        s->head = (s->head + n) % s->capacity;
+        s->used -= n;
+    }
     return n;
+}
+
+bool net_tcp_readable(const endpoint_t *ep)
+{
+    return ep->stream && ep->stream->used;
+}
+
+int net_tcp_receive(endpoint_t *ep, void *buffer, unsigned size, bool peek)
+{
+    if (!size)
+        return 0;
+    if (!net_tcp_readable(ep))
+        return ep->eof ? 0 : CIEL_AGAIN;
+    unsigned n = drain(ep->stream, buffer, size, peek);
+    if (!peek) {
+        ep->stream->pending = true;
+        net_worker_wake();
+    }
+    return n;
+}
+
+/* Advance at most one outstanding segment per socket per worker turn. */
+void net_tcp_step(endpoint_t *ep)
+{
+    stream_t *s = ep->stream ? ep->stream : socket_stream(ep);
+    if (!s)
+        return;
+    uint64_t now = timer_ticks();
+    if (s->failed) {
+        ep->error = s->connected ? CIEL_ERR_RESET : CIEL_ERR_REFUSED;
+    } else {
+        if (s->connected && ep->tx && s->attempts && s->confirmed == s->seq) {
+            packet_t *sent = ep->tx;
+            ep->tx = NULL;
+            s->attempts = 0;
+            s->deadline = 0;
+            kfree(sent);
+            net_socket_notify(ep);
+        }
+        if ((!s->connected || ep->tx) && now >= s->deadline) {
+            if (s->attempts == 4) {
+                ep->error = CIEL_ERR_TIMEOUT;
+            } else {
+                unsigned flags = s->connected ? TCP_FLAG_ACK :
+                    TCP_FLAG_SYN | (s->passive ? TCP_FLAG_ACK : 0);
+                unsigned n = s->connected ? ep->tx->size : 0;
+                if (!s->attempts && n)
+                    s->seq += n;
+                s->deadline = now + (400u << s->attempts++);
+                s->pending = false;
+                if (!net_send_tcp(s, s->seq - (n ? n : 1), flags, n ? ep->tx->data : NULL, n))
+                    ep->error = CIEL_ERR_UNREACHABLE;
+            }
+        } else if (s->connected && s->pending) {
+            s->pending = false;
+            if (!net_send_tcp(s, s->seq, TCP_FLAG_ACK, NULL, 0))
+                ep->error = CIEL_ERR_UNREACHABLE;
+        }
+    }
+    if (ep->error)
+        net_socket_notify(ep);
+}
+
+void net_tcp_release(endpoint_t *ep)
+{
+    stream_t *s = ep->stream;
+    if (!s)
+        return;
+    if (s->connected && !s->failed)
+        net_send_tcp(s, s->seq, TCP_FLAG_FIN | TCP_FLAG_ACK, NULL, 0);
+    kfree(s->data);
+    *s = (stream_t){0};
 }
 
 /* BSP syscall, with the worker idle. Leave the last block for the worker
@@ -191,7 +337,8 @@ unsigned net_stream_buffered(uint32_t pid, unsigned channel, void *out)
     if (!pid || net_async_busy())
         return 0;
     stream_t *s = lookup(pid, channel);
-    return s && !s->pending && !s->failed && s->used > CIEL_NET_BLOCK ? drain(s, out) : 0;
+    return s && !s->pending && !s->failed && s->used > CIEL_NET_BLOCK ?
+           drain(s, out, CIEL_NET_BLOCK, false) : 0;
 }
 
 static bool send_segment(stream_t *s, unsigned flags, const char *bytes, unsigned n)
@@ -323,7 +470,7 @@ int net_http_read(uint32_t pid, unsigned channel, net_job_kind_t kind, const cha
         if (!legacy)
             return CIEL_AGAIN;
     }
-    unsigned n = drain(s, (uint8_t *)response);
+    unsigned n = drain(s, (uint8_t *)response, CIEL_NET_BLOCK, false);
     if ((s->pending || (n && !s->closed)) &&
         !send_segment(s, TCP_FLAG_ACK | (s->closed ? TCP_FLAG_FIN : 0), NULL, 0))
         goto fail;

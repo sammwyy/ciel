@@ -2,7 +2,7 @@
 
 #include <ciel/lib/string.h>
 
-#include "net_internal.h"
+#include "endpoint.h"
 
 static uint16_t udp_checksum(uint32_t source, uint32_t destination,
                              const udp_hdr_t *udp, const void *payload,
@@ -37,6 +37,8 @@ bool net_send_udp(uint32_t destination, uint16_t source_port,
     memcpy(data + UDP_HDR, payload, length);
     udp->checksum = udp_checksum(net_be32(net.config.address),
                                  net_be32(destination), udp, payload, length);
+    if (!udp->checksum)
+        udp->checksum = 0xffff;
     return net_send_ipv4(destination, 17, data, UDP_HDR + length);
 }
 
@@ -56,4 +58,9 @@ void net_receive_udp(const ip_hdr_t *ip, const uint8_t *data, size_t length)
         net_dhcp_receive(payload, payload_length);
     else if (source == DNS_PORT && destination == 49152 && net_be32(ip->src) == net.config.dns)
         net_dns_receive(payload, payload_length);
+    else if (net.config.configured && payload_length <= DATAGRAM_MAX &&
+             (!udp->checksum || !udp_checksum(ip->src, ip->dst, udp, payload, payload_length)))
+        net_datagram_receive((ciel_endpoint_t){net_be32(ip->src), source, 0},
+                             (ciel_endpoint_t){net_be32(ip->dst), destination, 0},
+                             payload, payload_length);
 }

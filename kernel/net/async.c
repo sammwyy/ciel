@@ -12,7 +12,7 @@
 #include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
 #include <ciel/sched/thread.h>
-#include "net_internal.h"
+#include "endpoint.h"
 
 #define NET_JOB_QUEUE 16
 #define NET_JOB_TEXT  128
@@ -32,6 +32,13 @@ static net_job_result_t result;
 static uint32_t job_head, job_tail, next_id, owner;
 static bool cancelled;
 static kernel_thread_t *worker;
+static bool socket_kick;
+
+void net_worker_wake(void)
+{
+    socket_kick = true;
+    thread_wake(worker);
+}
 
 static bool ring_full(uint32_t head, uint32_t tail)
 {
@@ -140,7 +147,7 @@ static void process_job(const net_job_t *job)
 static void net_worker(void *arg)
 {
     UNUSED(arg);
-    if (!net_config()->configured) {
+    if (net_available() && !net_config()->configured) {
         if (net_request_dhcp()) {
             char address[16];
             net_format_address(net_config()->address, address, sizeof(address));
@@ -150,6 +157,8 @@ static void net_worker(void *arg)
     }
     for (;;) {
         net_stream_reap();
+        socket_kick = false;
+        bool sockets = net_sockets_service();
         net_job_t job;
         bool have_job = false;
         bool saved = irq_save();
@@ -179,8 +188,12 @@ static void net_worker(void *arg)
         /* Both submit and completion run on the BSP. Keep the empty
          * check and handoff indivisible with respect to preemption. */
         saved = irq_save();
-        if (result.id || job_tail == job_head)
-            thread_block();
+        if (!socket_kick && (result.id || job_tail == job_head)) {
+            if (sockets)
+                thread_sleep(3);
+            else
+                thread_block();
+        }
         irq_restore(saved);
     }
 }

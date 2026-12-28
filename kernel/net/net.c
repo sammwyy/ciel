@@ -61,7 +61,8 @@ void net_poll(void)
         size_t header = (size_t)(ip->version_ihl & 0x0F) * 4;
         size_t total = net_be16(ip->length);
         if (header < IP_HDR || header > total || total > payload_length ||
-            (ip->version_ihl >> 4) != 4 || (net_be16(ip->flags_offset) & 0x3fff))
+            (ip->version_ihl >> 4) != 4 || (net_be16(ip->flags_offset) & 0x3fff) ||
+            (net_be32(ip->src) >> 24) == 127 || net_checksum(ip, header))
             continue;
         payload_length = total;
         if (net.dhcp_waiting || !net.config.configured) {

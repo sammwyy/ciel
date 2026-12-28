@@ -30,7 +30,7 @@ typedef struct {
     elf_backing_t code;
     uintptr_t read_ahead;
     file_t *files[CIEL_FDS], *control;
-    channel_t *blocked_channel;
+    void *blocked_io;
     wait_set_t *wait_set;
     struct shared_mapping *mappings;
     unsigned session, group, foreground;
