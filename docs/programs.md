@@ -719,11 +719,17 @@ even when the function also returns a window event.
 
 ## Link libraries
 
-The SDK exposes the shared ABI under `sdk/include/uapi/ciel/`. Most
-programs define `main` and use the wrappers declared in `<ciel/api.h>`.
-The startup object in `sdk/crt/` runs constructors, calls `main`, runs
-destructors and exits. The low-level hello example supplies its own
-`_start` and calls the ABI directly.
+Define `main` and include standard headers for portable code. Include
+`<ciel/api.h>` for native extensions such as window events or job control.
+The SDK exposes the shared ABI under `sdk/include/uapi/ciel/`.
+The startup object in `sdk/crt/` aligns the stack and enters libc in ring 3.
+Library initialization runs before executable constructors, which run in
+priority order before `main`. Returning from `main` or calling `exit` runs
+up to 32 `atexit` handlers in reverse registration order, then executable
+destructors in reverse priority order, then library finalizers. Keep any
+DSO containing a registered handler loaded until exit. `_Exit`, `_exit`
+and abnormal termination skip cleanup. The low-level hello example supplies
+its own `_start` and calls the ABI directly.
 
 The build links `libciel.a` and `libc.a` for programs using the startup
 object. GUI programs also link `libui.a` and `libgfx.a`. Only referenced

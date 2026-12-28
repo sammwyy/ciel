@@ -1,6 +1,8 @@
 # Static runtime and shared media libraries for Ciel programs.
 UI_LIBS := $(USER_LIB)/libui.a $(USER_LIB)/libgfx.a
 STATIC_LIBS := $(USER_LIB)/libciel.a $(USER_LIB)/libc.a
+$(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \
+$(USER_OBJ)/pic/libraries/libciel/arch/$(ARCH)/syscall.o: private USER_CFLAGS += -Ilibraries/libc/standard
 BEAR := third_party/bearssl
 MBED := third_party/mbedtls
 CC_HEADERS := $(shell $(CC) -print-file-name=include)
@@ -82,7 +84,7 @@ $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \
                         $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/handlers.o \
                         $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/session.o \
                         $(USER_OBJ)/libraries/libciel/paths.o $(USER_OBJ)/libraries/libciel/errors.o
-LIBC_OBJECTS := string.o strings.o text.o errno.o heap.o io.o convert.o process.o stdio.o printf.o pthread.o
+LIBC_OBJECTS := string.o strings.o text.o errno.o heap.o io.o convert.o process.o stdio.o printf.o pthread.o start.o
 $(USER_OBJ)/libraries/libc/printf.o $(USER_OBJ)/pic/libraries/libc/printf.o: private USER_CFLAGS += \
     -isystem third_party/nanoprintf
 $(USER_OBJ)/libraries/libc/%.o $(USER_OBJ)/pic/libraries/libc/%.o: private USER_CFLAGS += \

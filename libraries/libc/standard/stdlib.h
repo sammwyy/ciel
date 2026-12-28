@@ -18,5 +18,6 @@ long labs(long n);
 long strtol(const char *s, char **end, int base);
 unsigned long strtoul(const char *s, char **end, int base);
 _Noreturn void exit(int status);
+int atexit(void (*callback)(void));
 _Noreturn void _Exit(int status);
 _Noreturn void abort(void);

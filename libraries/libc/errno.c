@@ -1,12 +1,9 @@
 #include "internal.h"
-#include <ciel/tls.h>
 
 int *__errno_location(void)
 {
     /* Both static code and DSOs address the same thread control block. */
-    int *tcb;
-    __asm__("movl %%gs:0, %0" : "=r"(tcb));
-    return tcb + CIEL_TLS_ERRNO_WORD;
+    return (int *)&__tcb()[CIEL_TLS_ERRNO_WORD];
 }
 
 char *strerror(int error)

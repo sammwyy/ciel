@@ -37,6 +37,13 @@ $(RUNTIME_PROBES): $(TEST_STAGE)/%.elf: tests/userspace/%.c sdk/i686-ciel-gcc $(
 	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -O2 -Wall -Werror $(if $(findstring threads,$@),-pthread) -o $@
 SDK_PROBES += $(RUNTIME_PROBES)
 
+LIFECYCLE_PROBES := $(TEST_STAGE)/lifecycle.elf $(TEST_STAGE)/staticlife.elf
+$(LIFECYCLE_PROBES): tests/userspace/lifecycle.c sdk/i686-ciel-gcc
+	@mkdir -p $(@D)
+	CIEL_BUILD=$(abspath $(BUILD)) sdk/i686-ciel-gcc $< -Os -Wl,--gc-sections \
+		$(if $(findstring staticlife,$@),-static) -lm -o $@
+SDK_PROBES += $(LIFECYCLE_PROBES)
+
 DIRECT_PROBES := $(addprefix $(TEST_STAGE)/direct_,$(addsuffix .elf,$(AUDIO_CODECS)))
 SDK_PROBES += $(DIRECT_PROBES) $(TEST_STAGE)/cryptoprobe.elf
 $(TEST_STAGE)/sharedcrypto.elf: tests/userspace/cryptoprobe.c sdk/i686-ciel-gcc $(USER_LIB)/libcrypto.so \

@@ -1,6 +1,7 @@
 #include <ciel/api.h>
 #include <ciel/syscall.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <sys/random.h>
 #include "invoke.h"
 
@@ -464,14 +465,5 @@ int ciel_kill(int child_pid)
 
 __attribute__((noreturn)) void ciel_exit(int status)
 {
-    for (;;) {
-        void (*finalizer)(void) = (void (*)(void))(unsigned)
-            invoke(CIEL_SYS_DL_FINI_NEXT, 0, 0, 0);
-        if (!finalizer)
-            break;
-        finalizer();
-    }
-    invoke(CIEL_SYS_EXIT, (unsigned)status, 0, 0);
-    for (;;)
-        ;
+    exit(status);
 }

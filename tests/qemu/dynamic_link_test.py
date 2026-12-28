@@ -27,6 +27,11 @@ def main():
                       "largeprobe", "libprobe", "manylibs", "mathprobe", "staticmath"):
             vm.run_program(probe)
 
+        for probe in ("lifecycle", "staticlife"):
+            for arg, status in (("", 23), ("exit", 24), ("_Exit", 25)):
+                log = vm.run_program(probe, args=arg, status=status)
+                assert log.count("finalized\n") == (arg != "_Exit"), log
+
         vm.run_program("libtamper", status=142)
         log = vm.run_program("formats")
         assert not any(f"libciel{codec}.so" in log for codec in

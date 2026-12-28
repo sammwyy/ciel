@@ -10,9 +10,7 @@
 
 pthread_t pthread_self(void)
 {
-    pthread_t self;
-    __asm__("movl %%gs:0, %0" : "=r"(self));
-    return self;
+    return (pthread_t)__tcb();
 }
 
 int pthread_equal(pthread_t a, pthread_t b) { return a == b; }
@@ -42,6 +40,7 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr,
         return EAGAIN;
     uintptr_t tls = stack + STACK_BYTES;
     *(uintptr_t *)tls = tls;
+    ((uintptr_t *)tls)[CIEL_TLS_RUNTIME_WORD] = __tcb()[CIEL_TLS_RUNTIME_WORD];
     /* i386 cdecl entry: ESP+4 is 16-byte aligned. No return into the creator. */
     uintptr_t *sp = (uintptr_t *)tls - 5;
     sp[0] = 0;

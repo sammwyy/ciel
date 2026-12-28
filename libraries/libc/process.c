@@ -66,23 +66,6 @@ pid_t waitpid(pid_t pid, int *status, int options)
     return result;
 }
 
-_Noreturn void _exit(int status)
-{
-    invoke(CIEL_SYS_EXIT, status, 0, 0);
-    __builtin_unreachable();
-}
-
-_Noreturn void _Exit(int status) { _exit(status); }
-_Noreturn void abort(void) { _exit(134); }
-
-_Noreturn void exit(int status)
-{
-    int callback;
-    while ((callback = invoke(CIEL_SYS_DL_FINI_NEXT, 0, 0, 0)) > 0)
-        ((void (*)(void))callback)();
-    _exit(status);
-}
-
 int clock_gettime(clockid_t clock, struct timespec *out)
 {
     if (clock != CLOCK_REALTIME && clock != CLOCK_MONOTONIC)

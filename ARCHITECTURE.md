@@ -249,7 +249,7 @@ can still stall this loop.
   `lib/` precedes `/system/lib` except for reserved system names. Neither
   the current directory nor other installations participate. The loader validates
   `DT_INIT`/`DT_INIT_ARRAY` and queues at most 32 user entry points per
-  process. `crt0` and the `libciel` loader wrapper consume that queue in ring 3
+  process. Libc startup and the `libciel` loader wrapper consume that queue in ring 3
   after relocation and dependency initialization. `dlclose` counts direct
   opens and retains the dependency closure of all active handles and
   executable `DT_NEEDED` roots. Once unreachable, a library's private pages
@@ -260,8 +260,12 @@ can still stall this loop.
   reclaiming blocked processes' immutable ISO code, including SDK
   executables with dynamic imports. Link metadata is never demand-paged.
   `DT_FINI` and `DT_FINI_ARRAY` callbacks are validated and invoked by
-  `libciel` in ring 3, in reverse dependency order on clean exit or before
-  `dlclose` unmaps a library. Faults and kills skip destructors.
+  the runtime in ring 3, in reverse dependency order on clean exit or before
+  `dlclose` unmaps a library. Both executable linker scripts keep sorted
+  `.init_array` and `.fini_array` entries in the read-only segment. They are
+  statically resolved, not dynamic tags for the kernel to interpret. The
+  initial stack holds the shared exit-handler list; each thread control block
+  points to it. Faults and kills skip destructors.
   ELF32 i386 TLS uses a private process page, a `%gs` segment with
   per-module bounds in its thread control block, and bounded `PT_TLS`
   templates. The loader handles `R_386_TLS_TPOFF`, `R_386_TLS_DTPMOD32`
