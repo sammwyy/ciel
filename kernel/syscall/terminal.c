@@ -20,7 +20,7 @@ void sys_file_flags(regs_t *frame)
 
 void sys_tty(regs_t *frame)
 {
-    frame->eax = process_tty(frame->ebx, frame->ecx, frame->edx);
+    frame->eax = process_tty(frame);
 }
 
 void sys_job(regs_t *frame)

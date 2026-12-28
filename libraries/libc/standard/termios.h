@@ -16,8 +16,11 @@ struct termios {
 #define TCSADRAIN 1
 #define TCSAFLUSH 2
 #define TCIFLUSH 0
+#define TCOFLUSH 1
+#define TCIOFLUSH 2
 
 int tcgetattr(int fd, struct termios *mode);
 int tcsetattr(int fd, int action, const struct termios *mode);
 int tcflush(int fd, int queue);
+int tcdrain(int fd);
 void cfmakeraw(struct termios *mode);

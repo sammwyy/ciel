@@ -230,6 +230,7 @@ int proc_signal_enter(process_t *p)
     args[1] = sig;
     args[2] = handler;
     s->saved = p->frame;
+    proc_read_timer(p)->deadline = 0;
     s->fpu = p->fpu;
     p->fpu = NULL;
     s->active = proc_thread_tls(p);

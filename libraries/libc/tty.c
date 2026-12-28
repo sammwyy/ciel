@@ -25,10 +25,12 @@ static const struct termios defaults = {
 
 int tcgetattr(int fd, struct termios *mode)
 {
-    int flags = control(fd, CIEL_TTY_GET_MODE, 0);
+    int flags = control(fd, CIEL_TTY_GET_ATTR, 0);
     if (flags < 0)
         return -1;
     *mode = defaults;
+    mode->c_cc[VMIN] = flags >> CIEL_TTY_MIN_SHIFT;
+    mode->c_cc[VTIME] = flags >> CIEL_TTY_TIME_SHIFT;
     mode->c_lflag = (flags & CIEL_TTY_LINE ? ICANON : 0) | (flags & CIEL_TTY_ECHO ? ECHO : 0) |
                     (flags & CIEL_TTY_SIGNALS ? ISIG : 0);
     return 0;
@@ -41,20 +43,32 @@ void cfmakeraw(struct termios *mode)
 
 int tcflush(int fd, int queue)
 {
-    return queue == TCIFLUSH ? control(fd, CIEL_TTY_FLUSH_INPUT, 0) : __result(CIEL_ERR_UNSUPPORTED);
+    switch (queue) {
+    case TCIFLUSH: return control(fd, CIEL_TTY_FLUSH_INPUT, 0);
+    case TCOFLUSH: return control(fd, CIEL_TTY_FLUSH_OUTPUT, 0);
+    case TCIOFLUSH: return control(fd, CIEL_TTY_FLUSH_BOTH, 0);
+    default: return __result(CIEL_ERR_INVALID);
+    }
+}
+
+int tcdrain(int fd)
+{
+    return control(fd, CIEL_TTY_DRAIN, 0);
 }
 
 int tcsetattr(int fd, int action, const struct termios *mode)
 {
-    if (action == TCSADRAIN || action == TCSAFLUSH)
-        return __result(CIEL_ERR_UNSUPPORTED);
-    if (action != TCSANOW)
+    if (action != TCSANOW && action != TCSADRAIN && action != TCSAFLUSH)
         return __result(CIEL_ERR_INVALID);
     unsigned flags = mode->c_lflag;
     if (flags & ~(ICANON | ECHO | ISIG) || mode->c_iflag || mode->c_oflag ||
-        mode->c_cflag != CS8 || memcmp(mode->c_cc, defaults.c_cc, NCCS))
+        mode->c_cflag != CS8 || memcmp(mode->c_cc + VINTR, defaults.c_cc + VINTR, NCCS - VINTR))
         return __result(CIEL_ERR_UNSUPPORTED);
-    return control(fd, CIEL_TTY_SET_MODE, (flags & ICANON ? CIEL_TTY_LINE : 0) |
+    return control(fd, CIEL_TTY_SET_ATTR, (flags & ICANON ? CIEL_TTY_LINE : 0) |
+                   (mode->c_cc[VMIN] << CIEL_TTY_MIN_SHIFT) |
+                   (mode->c_cc[VTIME] << CIEL_TTY_TIME_SHIFT) |
+                   (action == TCSANOW ? 0 : CIEL_TTY_WAIT_OUTPUT) |
+                   (action == TCSAFLUSH ? CIEL_TTY_DISCARD_INPUT : 0) |
                    (flags & ECHO ? CIEL_TTY_ECHO : 0) | (flags & ISIG ? CIEL_TTY_SIGNALS : 0));
 }
 

@@ -73,6 +73,8 @@ uint64_t process_next_wakeup(void)
             return 0;
         if (p->threads)
             next = MIN(next, proc_threads_deadline(p));
+        if (p->blocked_io && p->read_timer.deadline)
+            next = MIN(next, p->read_timer.deadline);
         if (p->wait_set) {
             if (p->wait_set->changed)
                 return 0;
@@ -98,6 +100,11 @@ void process_schedule(void)
             continue;
         if (candidate->state == PROCESS_BLOCKED && candidate->wait_set)
             proc_check_wait_set(candidate);
+        if (candidate->state == PROCESS_BLOCKED && candidate->blocked_io && candidate->read_timer.deadline &&
+            timer_ticks() >= candidate->read_timer.deadline) {
+            candidate->blocked_io = NULL;
+            candidate->state = PROCESS_READY;
+        }
         if ((candidate->state == PROCESS_READY || candidate->state == PROCESS_BLOCKED) &&
             proc_threads_pick(candidate)) {
             p = candidate;

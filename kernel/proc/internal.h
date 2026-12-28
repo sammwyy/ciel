@@ -35,6 +35,7 @@ typedef struct {
     uintptr_t read_ahead;
     file_t *files[CIEL_FDS], *control;
     void *blocked_io;
+    channel_timer_t read_timer;
     wait_set_t *wait_set;
     struct shared_mapping *mappings;
     unsigned session, group, foreground;
@@ -114,6 +115,7 @@ enum thread_wait { THREAD_RUN, THREAD_WORD, THREAD_TIMER, THREAD_JOIN, THREAD_SE
 void proc_threads_free(process_t *p);
 unsigned proc_threads_count(const process_t *p);
 uintptr_t proc_thread_tls(const process_t *p);
+channel_timer_t *proc_read_timer(process_t *p);
 void proc_threads_save(process_t *p);
 bool proc_threads_pick(process_t *p);
 uint64_t proc_threads_deadline(const process_t *p);

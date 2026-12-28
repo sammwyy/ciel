@@ -4,6 +4,7 @@
 #include <limits.h>
 #include <poll.h>
 #include <pty.h>
+#include <pthread.h>
 #include <setjmp.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -90,6 +91,13 @@ static int conversions(void)
     }
 }
 
+static void *drain(void *arg)
+{
+    int master = *(int *)arg;
+    char c;
+    return read(master, &c, 1) == 1 && c == '!' ? arg : NULL;
+}
+
 static int terminal(void)
 {
     int master, slave;
@@ -111,6 +119,33 @@ static int terminal(void)
         read(slave, buf, sizeof(buf)) != 3 || memcmp(buf, "\3\4\32", 3) ||
         write(master, "x", 1) != 1 || tcflush(slave, TCIFLUSH) || poll(watch, 2, 0))
         return 42;
+    mode.c_cc[VMIN] = 0;
+    if (tcsetattr(slave, TCSANOW, &mode) || read(slave, buf, 1) != 0)
+        return 43;
+    mode.c_cc[VTIME] = 1;
+    struct timespec before, after;
+    if (tcsetattr(slave, TCSANOW, &mode) || clock_gettime(CLOCK_MONOTONIC, &before) ||
+        read(slave, buf, 1) != 0 || clock_gettime(CLOCK_MONOTONIC, &after) ||
+        (after.tv_sec - before.tv_sec) * 1000000000LL + after.tv_nsec - before.tv_nsec < 90000000)
+        return 44;
+    mode.c_cc[VMIN] = 3;
+    mode.c_cc[VTIME] = 0;
+    if (tcsetattr(slave, TCSANOW, &mode) || write(master, "ab", 2) != 2 ||
+        poll(watch, 2, 0) || write(master, "c", 1) != 1 || poll(watch, 2, 0) != 1 ||
+        read(slave, buf, sizeof(buf)) != 3 || memcmp(buf, "abc", 3))
+        return 45;
+    pthread_t worker;
+    void *result;
+    mode.c_cc[VTIME] = 1;
+    if (write(master, "x", 1) != 1 || write(slave, "!", 1) != 1 ||
+        pthread_create(&worker, NULL, drain, &master) || tcsetattr(slave, TCSAFLUSH, &mode) ||
+        pthread_join(worker, &result) || result != &master || poll(watch, 2, 0) ||
+        tcgetattr(slave, &mode) || mode.c_cc[VMIN] != 3 || mode.c_cc[VTIME] != 1 ||
+        write(master, "hi", 2) != 2 || read(slave, buf, 3) != 2 || memcmp(buf, "hi", 2))
+        return 46;
+    if (write(slave, "out", 3) != 3 || tcflush(slave, TCOFLUSH) ||
+        tcdrain(slave) || poll(watch, 2, 0))
+        return 47;
     return close(slave) || close(master);
 }
 

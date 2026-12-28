@@ -32,6 +32,7 @@ struct channel {
     ring_t *out, *in;
     unsigned refs, session, foreground, master, size;
     unsigned pending, eof;
+    uint8_t minimum, timeout;
     bool raw, echo, signals, closed, console;
 };
 
@@ -96,6 +97,7 @@ bool channel_pair(file_t **a, file_t **b, bool terminal)
     ch->size = 25 << 16 | 80;
     ch->master = terminal ? process_current_pid() : 0;
     ch->echo = ch->signals = terminal;
+    ch->minimum = 1;
     ch->out = kcalloc(1, sizeof(ring_t));
     if (terminal)
         ch->in = kcalloc(1, sizeof(ring_t));
@@ -120,6 +122,7 @@ file_t *channel_console(bool video)
         return NULL;
     ch->console = video;
     ch->raw = video;
+    ch->minimum = 1;
     ch->signals = true;
     ch->size = 25 << 16 | 80;
     if (video)
@@ -203,7 +206,8 @@ int channel_ready(const file_t *f, unsigned events, unsigned group)
         bool input = kind == SLAVE || kind == VGA;
         const ring_t *q = input ? ch->in : ch->out;
         bool allowed = !input || !ch->session || group == ch->foreground;
-        if (ch->closed || !q || (allowed && (q->count > (input ? ch->pending : 0) ||
+        unsigned needed = input && ch->raw && !ch->timeout && ch->minimum ? ch->minimum : 1;
+        if (ch->closed || !q || (allowed && (q->count >= (input ? ch->pending : 0) + needed ||
                                               (input && ch->eof))))
             ready |= CIEL_READABLE;
     }
@@ -215,7 +219,8 @@ int channel_ready(const file_t *f, unsigned events, unsigned group)
     return ready;
 }
 
-int channel_transfer(file_t *f, void *buf, unsigned n, bool write, uint32_t group)
+int channel_transfer(file_t *f, void *buf, unsigned n, bool write, uint32_t group,
+                     channel_timer_t *timer)
 {
     channel_t *ch = f->channel;
     unsigned kind = side(f);
@@ -239,12 +244,36 @@ int channel_transfer(file_t *f, void *buf, unsigned n, bool write, uint32_t grou
         return i ? (int)i : CIEL_AGAIN;
     }
     bool input = kind == SLAVE || kind == VGA;
+    if (!input || !ch->raw || !ch->timeout)
+        timer->deadline = 0;
     if (input && ch->session && group != ch->foreground && !ch->closed)
         return CIEL_AGAIN;
     ring_t *q = input ? ch->in : ch->out;
     if (!q)
         return 0;
     unsigned available = q->count - (input ? ch->pending : 0);
+    if (input && ch->raw && !ch->closed && !(f->flags & CIEL_O_NONBLOCK)) {
+        unsigned needed = MIN(n, ch->minimum);
+        if (!needed && !ch->timeout && !available)
+            return 0;
+        if (available < needed || (!needed && !available)) {
+            if (!ch->timeout || (needed && !available)) {
+                timer->deadline = 0;
+                return CIEL_AGAIN;
+            }
+            /* VMIN=0 starts a read timer. Otherwise start with the first
+             * byte and restart only for more input, not unrelated wakeups. */
+            uint64_t now = timer_ticks();
+            if (!timer->deadline || timer->count != available) {
+                timer->count = available;
+                timer->deadline = now + 100u * ch->timeout;
+            }
+            if (now < timer->deadline)
+                return CIEL_AGAIN;
+            if (!available)
+                return 0;
+        }
+    }
     if (!available) {
         if (input && ch->eof) {
             ch->eof--;
@@ -278,21 +307,42 @@ int channel_control(file_t *f, unsigned op, unsigned value)
         return !ch->console;
     if (op == CIEL_TTY_SIZE)
         return ch->size;
-    if (op == CIEL_TTY_GET_MODE)
+    if (op == CIEL_TTY_GET_MODE || op == CIEL_TTY_GET_ATTR)
         return (ch->raw ? 0 : CIEL_TTY_LINE) | (ch->echo ? CIEL_TTY_ECHO : 0) |
-               (ch->signals ? CIEL_TTY_SIGNALS : 0);
+               (ch->signals ? CIEL_TTY_SIGNALS : 0) |
+               (op == CIEL_TTY_GET_MODE ? 0 : (ch->minimum << CIEL_TTY_MIN_SHIFT) |
+                                               (ch->timeout << CIEL_TTY_TIME_SHIFT));
+    if (op == CIEL_TTY_DRAIN || (op == CIEL_TTY_SET_ATTR && (value & CIEL_TTY_WAIT_OUTPUT))) {
+        if (ch->closed)
+            return CIEL_ERR_IO;
+        if (ch->out && ch->out->count)
+            return CIEL_AGAIN;
+        if (op == CIEL_TTY_DRAIN)
+            return 0;
+    }
     if (op == CIEL_TTY_RESIZE && side(f) == MASTER && (value >> 16) && (value & 65535)) {
         if (ch->size != value) {
             ch->size = value;
             process_signal(ch->session, ch->foreground, CIEL_SIGWINCH);
         }
-    } else if (op == CIEL_TTY_FLUSH_INPUT)
-        ch->in->count = ch->pending = ch->eof = 0;
-    else if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED || op == CIEL_TTY_SET_MODE) {
-        if (op != CIEL_TTY_SET_MODE)
+    } else if (op == CIEL_TTY_FLUSH_INPUT || op == CIEL_TTY_FLUSH_OUTPUT || op == CIEL_TTY_FLUSH_BOTH) {
+        if (op != CIEL_TTY_FLUSH_OUTPUT)
+            ch->in->count = ch->pending = ch->eof = 0;
+        if (op != CIEL_TTY_FLUSH_INPUT && ch->out)
+            ch->out->count = 0;
+    } else if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED ||
+               op == CIEL_TTY_SET_MODE || op == CIEL_TTY_SET_ATTR) {
+        if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED)
             value = CIEL_TTY_SIGNALS | (op == CIEL_TTY_RAW ? 0 : CIEL_TTY_LINE | CIEL_TTY_ECHO);
-        if (value & ~(CIEL_TTY_LINE | CIEL_TTY_ECHO | CIEL_TTY_SIGNALS))
+        unsigned allowed = CIEL_TTY_LINE | CIEL_TTY_ECHO | CIEL_TTY_SIGNALS;
+        if (op == CIEL_TTY_SET_ATTR)
+            allowed |= 0xffff00u | CIEL_TTY_WAIT_OUTPUT | CIEL_TTY_DISCARD_INPUT;
+        if (value & ~allowed)
             return -1;
+        if (value & CIEL_TTY_DISCARD_INPUT)
+            ch->in->count = ch->pending = ch->eof = 0;
+        ch->minimum = op == CIEL_TTY_SET_ATTR ? value >> CIEL_TTY_MIN_SHIFT : 1;
+        ch->timeout = value >> CIEL_TTY_TIME_SHIFT;
         ch->raw = !(value & CIEL_TTY_LINE);
         ch->echo = value & CIEL_TTY_ECHO;
         ch->signals = value & CIEL_TTY_SIGNALS;
@@ -322,6 +372,8 @@ void channel_foreground(channel_t *ch, unsigned group)
 {
     ch->foreground = group;
     ch->raw = !group;
+    ch->minimum = 1;
+    ch->timeout = 0;
     ch->echo = group != 0;
     ch->signals = true;
     ch->pending = 0;

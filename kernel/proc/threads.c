@@ -12,6 +12,7 @@ typedef struct {
     uint64_t deadline;
     enum thread_wait wait;
     thread_signals_t signals;
+    channel_timer_t read_timer;
 } context_t;
 
 typedef struct thread_group {
@@ -62,6 +63,12 @@ uintptr_t proc_thread_tls(const process_t *p)
     return p->threads ? p->threads->slots[p->threads->current].tls : USER_TLS_TOP;
 }
 
+channel_timer_t *proc_read_timer(process_t *p)
+{
+    group_t *g = p->threads;
+    return g ? &g->slots[g->current].read_timer : &p->read_timer;
+}
+
 thread_signals_t *proc_thread_signals(process_t *p)
 {
     group_t *g = p->threads;
@@ -97,6 +104,8 @@ uint64_t proc_threads_deadline(const process_t *p)
             const context_t *c = &g->slots[i];
             if (c->wait == THREAD_TIMER)
                 next = MIN(next, c->deadline);
+            if (c->wait == THREAD_CHANNEL && c->read_timer.deadline)
+                next = MIN(next, c->read_timer.deadline);
             if (c->set)
                 next = MIN(next, c->set->changed ? 0 : c->set->deadline);
         }
@@ -113,6 +122,7 @@ static void interrupt_wait(process_t *p, context_t *c)
         c->set = NULL;
     }
     bool retry = c->wait == THREAD_CHANNEL || c->wait == THREAD_CHILD;
+    c->read_timer.deadline = 0;
     if (retry && !proc_signal_restart(p, sig)) {
         c->frame.eip += 2;
         c->frame.eax = CIEL_ERR_INTERRUPTED;
@@ -136,6 +146,8 @@ bool proc_threads_pick(process_t *p)
         if (p->signals && c->wait != THREAD_RUN)
             interrupt_wait(p, c);
         if (c->wait == THREAD_TIMER && now >= c->deadline)
+            c->wait = THREAD_RUN;
+        if (c->wait == THREAD_CHANNEL && c->read_timer.deadline && now >= c->read_timer.deadline)
             c->wait = THREAD_RUN;
         if (c->set && proc_wait_result(p, c->set, &c->frame)) {
             p->wait_set = c->set;

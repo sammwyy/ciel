@@ -581,9 +581,12 @@ them. Ctrl+C and Ctrl+Z still target the foreground group.
 
 `openpty` returns anonymous master/slave descriptors (pass a null name).
 Use `isatty`, `TIOCGWINSZ` and master-only `TIOCSWINSZ` for geometry.
-`tcgetattr` and `tcsetattr(TCSANOW)` control canonical lines, echo and
-signal keys independently. `cfmakeraw` disables all three. Input uses
-fixed control characters, `VMIN=1`, `VTIME=0`; `tcflush` accepts `TCIFLUSH`.
+`tcgetattr` and `tcsetattr` control canonical lines, echo and signal keys
+independently. `cfmakeraw` disables all three. Control characters are fixed;
+noncanonical input supports `VMIN` and `VTIME` (deciseconds). A nonzero
+timer starts with the read if `VMIN=0`, or after the first byte otherwise.
+`O_NONBLOCK` takes precedence. `tcdrain`, `TCSADRAIN` and `TCSAFLUSH` wait
+for PTY output to be consumed. `tcflush` can discard input, output or both.
 Unsupported modes return `ENOTSUP` instead of silently dropping flags.
 
 Group `-1` inherits. The interactive session owner calls

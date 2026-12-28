@@ -226,6 +226,9 @@ int process_socket(regs_t *frame)
 
 int process_transfer(regs_t *frame)
 {
+    channel_timer_t *timer = proc_read_timer(proc_current);
+    channel_timer_t saved = *timer;
+    timer->deadline = 0;
     file_t *f = proc_descriptor(frame->ebx);
     bool write = frame->eax == CIEL_SYS_WRITE;
     unsigned n = MIN(frame->edx, 1024u);
@@ -263,16 +266,21 @@ int process_transfer(regs_t *frame)
             memcpy(buf, bounce, count);
         return count;
     }
-    int count = channel_transfer(f, buf, n, write, proc_current->group);
+    int count = channel_transfer(f, buf, n, write, proc_current->group, &saved);
     if (count != CIEL_AGAIN || (f->flags & CIEL_O_NONBLOCK))
         return count;
+    if (!write)
+        *timer = saved;
     retry_io(frame, f->channel);
 }
 
-int process_tty(int fd, unsigned op, unsigned value)
+int process_tty(regs_t *frame)
 {
+    int fd = frame->ebx;
+    unsigned op = frame->ecx, value = frame->edx;
     if (op == CIEL_TTY_RAW || op == CIEL_TTY_COOKED ||
-        op == CIEL_TTY_SET_MODE || op == CIEL_TTY_FLUSH_INPUT) {
+        op == CIEL_TTY_SET_MODE || op == CIEL_TTY_SET_ATTR || op == CIEL_TTY_FLUSH_INPUT ||
+        op == CIEL_TTY_FLUSH_OUTPUT || op == CIEL_TTY_FLUSH_BOTH) {
         for (unsigned i = 0; proc_current->session && i < PROCESS_MAX; i++) {
             process_t *owner = proc_table + i;
             if (owner->pid == proc_current->session && owner->control &&
@@ -281,7 +289,12 @@ int process_tty(int fd, unsigned op, unsigned value)
         }
     }
     file_t *file = proc_descriptor(fd);
-    return file ? channel_control(file, op, value) : CIEL_ERR_BAD_DESCRIPTOR;
+    if (!file)
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    int rc = channel_control(file, op, value);
+    if (rc == CIEL_AGAIN && (op == CIEL_TTY_DRAIN || op == CIEL_TTY_SET_ATTR))
+        retry_io(frame, file->channel);
+    return rc;
 }
 
 static void watch_wake(file_t *file)

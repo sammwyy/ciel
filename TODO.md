@@ -584,7 +584,8 @@ types) so a 64-bit port stays possible.
 - [x] Pseudo-terminals for the graphical terminal emulator.
 - [x] Anonymous `openpty`, window geometry and independent canonical, echo
       and signal control via `termios`.
-- [ ] Extend terminal timing, drain and output processing for ncurses.
+- [x] Add per-reader VMIN/VTIME deadlines, output drain and queue flushing.
+- [ ] Extend output processing and programmable control keys for ncurses.
 - [ ] `klog` to a ring buffer readable from userspace.
 - [ ] Panic screen: stop depending on `gfx_*` drawing primitives
       (`kernel/core/panic.c`); render through the console.
