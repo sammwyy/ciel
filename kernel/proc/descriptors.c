@@ -5,6 +5,7 @@
 #include <ciel/tty/console.h>
 #include <ciel/mm/heap.h>
 #include <ciel/net/socket.h>
+#include <uapi/ciel/file.h>
 
 /* The open description owns the staging node, not its path. Cancellation
  * must never remove a different file subsequently created at that path. */
@@ -173,7 +174,7 @@ void proc_file_changed(file_t *file, channel_t *ch)
 
 /* Retry in the owner's address space and revalidate all pointers, including
  * when a sibling drained or closed the descriptor before dispatch. */
-static NORETURN void retry_io(regs_t *frame, void *key)
+NORETURN void proc_retry_io(regs_t *frame, void *key)
 {
     if (proc_current->threads)
         proc_thread_retry(frame, THREAD_CHANNEL, (uintptr_t)key);
@@ -215,7 +216,7 @@ int process_socket(regs_t *frame)
         return fd;
     int rc = net_socket_request(file, op, &io, fd ? &proc_current->files[fd] : NULL);
     if (rc == CIEL_AGAIN && !(io.flags & CIEL_SOCKET_NOWAIT) && !(file->flags & CIEL_O_NONBLOCK))
-        retry_io(frame, file);
+        proc_retry_io(frame, file);
     if (!rc && fd)
         proc_current->files[fd]->flags = CIEL_O_RDWR;
     if (rc >= 0 && (op == CIEL_SOCKET_ACCEPT || op == CIEL_SOCKET_LOCAL ||
@@ -243,7 +244,7 @@ int process_transfer(regs_t *frame)
         ciel_socket_io_t io = {.size = frame->edx, .buffer = (void *)frame->ecx};
         int rc = net_socket_request(f, op, &io, NULL);
         if (rc == CIEL_AGAIN && !(f->flags & CIEL_O_NONBLOCK))
-            retry_io(frame, f);
+            proc_retry_io(frame, f);
         return rc;
     }
     if (!process_user_buffer(frame->ecx, n, !write))
@@ -271,7 +272,7 @@ int process_transfer(regs_t *frame)
         return count;
     if (!write)
         *timer = saved;
-    retry_io(frame, f->channel);
+    proc_retry_io(frame, f->channel);
 }
 
 int process_tty(regs_t *frame)
@@ -293,7 +294,7 @@ int process_tty(regs_t *frame)
         return CIEL_ERR_BAD_DESCRIPTOR;
     int rc = channel_control(file, op, value);
     if (rc == CIEL_AGAIN && (op == CIEL_TTY_DRAIN || op == CIEL_TTY_SET_ATTR))
-        retry_io(frame, file->channel);
+        proc_retry_io(frame, file->channel);
     return rc;
 }
 
@@ -423,10 +424,41 @@ int process_file_size(int fd, uint64_t *size)
     return 0;
 }
 
+int process_file_range(regs_t *frame)
+{
+    file_t *file = proc_descriptor(frame->ebx);
+    if (!file)
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    if (!file->node || file->node->read_stream)
+        return CIEL_ERR_UNSUPPORTED;
+    if (file->directory)
+        return CIEL_ERR_IS_DIRECTORY;
+    bool write = frame->eax != CIEL_SYS_PREAD;
+    if (write ? !(file->flags & 3) : (file->flags & 3) == CIEL_O_WRONLY)
+        return CIEL_ERR_BAD_DESCRIPTOR;
+    if (!storage_online(file->node->vnode.mount))
+        return CIEL_ERR_DEVICE_REMOVED;
+    if (frame->eax == CIEL_SYS_FTRUNCATE) {
+        int64_t size = ((uint64_t)frame->edx << 32) | frame->ecx;
+        return size < 0 ? CIEL_ERR_INVALID : fs_public_error(fs_truncate(file->node, size));
+    }
+    if (!process_user_buffer(frame->ecx, sizeof(ciel_file_range_t), false))
+        return CIEL_ERR_INVALID;
+    ciel_file_range_t range = *(const ciel_file_range_t *)frame->ecx;
+    unsigned n = MIN(range.size, 16384u);
+    if (range.offset < 0 || (n && !process_user_buffer((uintptr_t)range.buffer, n, !write)))
+        return CIEL_ERR_INVALID;
+    /* Borrow the open node for this syscall, never its shared cursor. */
+    file_t view = {.node = file->node, .flags = file->flags & ~CIEL_O_APPEND,
+                   .offset = range.offset};
+    int rc = write ? file_write(&view, range.buffer, n) : file_read(&view, range.buffer, n);
+    return rc < 0 ? fs_public_error(-rc) : rc;
+}
+
 int process_file_sync(int fd)
 {
     file_t *file = proc_descriptor(fd);
-    if (!file || !file->node || !(file->flags & 3))
+    if (!file || !file->node || file->node->read_stream)
         return CIEL_ERR_BAD_DESCRIPTOR;
     return fs_public_error(storage_sync(file->node->vnode.mount));
 }
@@ -477,6 +509,8 @@ int process_file_close(int fd)
     if (!file)
         return CIEL_ERR_BAD_DESCRIPTOR;
     proc_current->files[fd] = NULL;
+    if (file->node)
+        proc_unlock_files(proc_current, file->node);
     if (proc_current->threads)
         proc_thread_wake(proc_current, THREAD_CHANNEL, file->channel ?
                          (uintptr_t)file->channel : (uintptr_t)file);

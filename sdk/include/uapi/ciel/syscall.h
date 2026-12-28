@@ -129,6 +129,10 @@
 #define CIEL_SYS_SIGMASK 117u /* operation, bit mask -> previous mask */
 #define CIEL_SYS_RAISE 118u /* signal the calling thread */
 #define CIEL_SYS_FILE_FLAGS 119u /* fd, set (0/1), flags */
+#define CIEL_SYS_PREAD 120u /* fd, ciel_file_range_t */
+#define CIEL_SYS_PWRITE 121u
+#define CIEL_SYS_FTRUNCATE 122u /* fd, size low, size high */
+#define CIEL_SYS_FILE_LOCK 123u /* fd, command, ciel_file_lock_t */
 #define CIEL_MAP_PRIVATE_WRITE 1u
 #define CIEL_MAP_POPULATE 2u
 #define CIEL_MAP_STACK_GUARD 4u

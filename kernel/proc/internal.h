@@ -99,6 +99,8 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
                      const char *const argv[], const app_entry_t *app, bool graphical,
                      const ciel_spawn_io_t *io, bool separate);
 file_t *proc_descriptor(int fd);
+void proc_unlock_files(process_t *p, fs_node_t *node);
+NORETURN void proc_retry_io(regs_t *frame, void *key);
 int proc_free_fd(void);
 bool proc_message_pair(file_t **a, file_t **b);
 int proc_message_ready(file_t *file, unsigned events);

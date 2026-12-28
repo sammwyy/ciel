@@ -207,3 +207,13 @@ void sys_transfer(regs_t *frame)
 {
     frame->eax = process_transfer(frame);
 }
+
+void sys_file_range(regs_t *frame)
+{
+    frame->eax = process_file_range(frame);
+}
+
+void sys_file_lock(regs_t *frame)
+{
+    frame->eax = process_file_lock(frame);
+}

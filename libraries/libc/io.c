@@ -29,13 +29,29 @@ int fcntl(int fd, int command, ...)
 {
     if (command == F_GETFL)
         return __result(invoke(CIEL_SYS_FILE_FLAGS, fd, 0, 0));
-    if (command != F_SETFL)
+    if (command != F_SETFL && command != F_GETLK && command != F_SETLK && command != F_SETLKW)
         return __result(CIEL_ERR_UNSUPPORTED);
     va_list args;
     va_start(args, command);
-    int flags = va_arg(args, int);
+    if (command == F_SETFL) {
+        int flags = va_arg(args, int);
+        va_end(args);
+        return __result(invoke(CIEL_SYS_FILE_FLAGS, fd, 1, flags));
+    }
+    struct flock *lock = va_arg(args, struct flock *);
     va_end(args);
-    return __result(invoke(CIEL_SYS_FILE_FLAGS, fd, 1, flags));
+    if (!lock) {
+        errno = EFAULT;
+        return -1;
+    }
+    ciel_file_lock_t request = {.type = lock->l_type, .origin = lock->l_whence,
+                                .start = lock->l_start, .length = lock->l_len};
+    unsigned op = command == F_GETLK ? CIEL_LOCK_QUERY :
+                  command == F_SETLK ? CIEL_LOCK_TRY : CIEL_LOCK_WAIT;
+    int rc = __result(invoke(CIEL_SYS_FILE_LOCK, fd, op, (uintptr_t)&request));
+    if (!rc && command == F_GETLK)
+        *lock = (struct flock){request.type, request.origin, request.start, request.length, request.owner};
+    return rc;
 }
 
 int creat(const char *path, mode_t mode)
@@ -65,6 +81,34 @@ ssize_t write(int fd, const void *buf, size_t n)
 {
     return transfer(CIEL_SYS_WRITE, fd, (uintptr_t)buf, n);
 }
+
+static ssize_t at(unsigned call, int fd, void *buf, size_t bytes, off_t offset)
+{
+    ciel_file_range_t range = {offset, buf, bytes};
+    int rc = invoke(call, fd, (uintptr_t)&range, 0);
+    if (rc == CIEL_ERR_UNSUPPORTED) {
+        errno = ESPIPE;
+        return -1;
+    }
+    return __result(rc);
+}
+
+ssize_t pread(int fd, void *buf, size_t bytes, off_t offset)
+{
+    return at(CIEL_SYS_PREAD, fd, buf, bytes, offset);
+}
+
+ssize_t pwrite(int fd, const void *buf, size_t bytes, off_t offset)
+{
+    return at(CIEL_SYS_PWRITE, fd, (void *)buf, bytes, offset);
+}
+
+int ftruncate(int fd, off_t size)
+{
+    return __result(invoke(CIEL_SYS_FTRUNCATE, fd, (unsigned)size, (uint64_t)size >> 32));
+}
+
+int fdatasync(int fd) { return fsync(fd); }
 
 off_t lseek(int fd, off_t offset, int origin)
 {

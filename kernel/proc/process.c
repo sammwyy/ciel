@@ -118,6 +118,7 @@ void proc_release(process_t *p)
     p->wait_set = NULL;
     net_async_cancel(p->pid);
     kfree(p->reply);
+    proc_unlock_files(p, NULL);
     for (size_t i = 0; i < ARRAY_SIZE(p->files); i++)
         file_close(p->files[i]);
     proc_unmap_all(p);
