@@ -192,6 +192,7 @@ def main(build):
         print("8 MiB: 3 TiB USB, GPT backup beyond 2 TiB: OK")
         choices(build, Path(tmp))
         portable_root(build, Path(tmp), "exfat")
+        portable_root(build, Path(tmp), "ntfs")
 
 
 def portable_root(build, tmp, fs):
@@ -223,7 +224,13 @@ def portable_root(build, tmp, fs):
         assert vm.wait_for_serial("keepme", 10, start)
     root = tmp / "root.img"
     root.write_bytes(disk.read_bytes()[1 << 20:127 << 20])
-    subprocess.run(["fsck.exfat", "-n", root], check=True)
+    if fs == "ntfs":
+        subprocess.run(["ntfsresize", "-fi", root], check=True, stdout=subprocess.DEVNULL)
+        for path in ("tests/hello.elf", "apps/terminal.app/main.elf"):
+            actual = subprocess.check_output(["ntfscat", root, "/" + path])
+            assert actual == (build / "rootfs" / path).read_bytes()
+    else:
+        subprocess.run(["fsck.exfat", "-n", root], check=True)
     print(f"8 MiB: GPT + {fs}, projected home, staged settings, update and reboot: OK")
 
 

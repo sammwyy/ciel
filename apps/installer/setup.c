@@ -13,11 +13,11 @@ static bool graphical, review, running, finished;
 static char confirmation[sizeof(target.name)];
 static ciel_input_edit_t edit;
 static const char *status;
-static const char *const filesystems[] = {"EXT2", "EXT4", "FAT16", "FAT32", "EXFAT"};
+static const char *const filesystems[] = {"EXT2", "EXT4", "FAT16", "FAT32", "EXFAT", "NTFS"};
 static const char *const tables[] = {"MBR", "GPT"};
 static const char *const firmware[] = {"BIOS"};
 static const ciel_radios_t table_row = {{142, 142, 204, 28}, 2, 4};
-static const ciel_radios_t root_row = {{142, 174, 396, 28}, CIEL_ROOT_COUNT, 4};
+static const ciel_radios_t root_row = {{110, 174, 430, 28}, CIEL_ROOT_COUNT, 2};
 
 static int request(unsigned action)
 {
@@ -47,6 +47,8 @@ static const char *problem(void)
             return "FAT16 supports up to 2047 MiB. Select another format.";
         if (image.filesystem == CIEL_ROOT_FAT32)
             return "FAT32 requires 33 MiB to just under 2 TiB.";
+        if (image.filesystem == CIEL_ROOT_NTFS)
+            return "Ciel NTFS requires 64 MiB to 8 TiB.";
     }
     if (error == CIEL_ERR_UNSUPPORTED)
         return "Start Ciel from the new Live CD or Live USB first.";
@@ -203,7 +205,7 @@ static int choice(const char *arg, const char *prompt, const char *const *names,
 static int console(int argc, char **argv)
 {
     if (argc != 2 && !(format_data && (argc == 4 || argc == 5))) {
-        puts(format_data ? "installer DEVICE [mbr|gpt ext2|ext4|fat16|fat32|exfat [bios]]" : "updater DEVICE");
+        puts(format_data ? "installer DEVICE [mbr|gpt ext2|ext4|fat16|fat32|exfat|ntfs [bios]]" : "updater DEVICE");
         return 1;
     }
     error = authorize();
@@ -211,10 +213,10 @@ static int console(int argc, char **argv)
         scan(0, argv[1]);
     if (format_data && !problem()) {
         puts("Boot: BIOS only. UEFI is not yet supported.");
-        puts("NTFS is data only. FAT and exFAT have no Unix permissions or links.");
+        puts("NTFS requires Ciel-managed media. Only EXT supports Unix permissions and links.");
         int table = argc == 2 && target.sectors > UINT32_MAX ? 1 :
                     choice(argc > 2 ? argv[2] : NULL, "Partition table (MBR/GPT)", tables, 2, 0);
-        int fs = table < 0 ? -1 : choice(argc > 2 ? argv[3] : NULL, "System + data (EXT2/EXT4/FAT16/FAT32/exFAT)",
+        int fs = table < 0 ? -1 : choice(argc > 2 ? argv[3] : NULL, "System + data (EXT2/EXT4/FAT16/FAT32/exFAT/NTFS)",
                                         filesystems, CIEL_ROOT_COUNT, 0);
         if (fs < 0 || (argc == 5 && choice(argv[4], NULL, firmware, 1, 0) < 0)) {
             puts("Unsupported installation option. No changes made.");
@@ -293,14 +295,15 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         ciel_canvas_radios(c, table_row, tables, image.gpt);
         if (target.sectors > UINT32_MAX)
             ciel_canvas_text(c, 350, 148, w-364, "GPT required", t->muted);
-        ciel_canvas_text(c, 20, 180, 120, "Format (F)", t->muted);
+        ciel_canvas_text(c, 20, 180, 88, "Format (F)", t->muted);
         ciel_canvas_radios(c, root_row, filesystems, image.filesystem);
-        ciel_canvas_text(c, 20, 207, w-40, "NTFS: data volumes only", t->muted);
+        ciel_canvas_text(c, 20, 207, w-40, image.filesystem == CIEL_ROOT_NTFS ?
+                         "Ciel-managed NTFS only. Not a Windows installation." :
+                         "Only EXT supports Unix permissions and links.", t->muted);
         if (!problem())
             layout(line, sizeof(line));
         ciel_canvas_text(c, 20, 231, w-40, problem() ?: line, problem() ? t->danger : t->foreground);
-        ciel_canvas_text(c, 20, 255, w-40, image.filesystem >= CIEL_ROOT_FAT16 ?
-                         "FAT has no Unix permissions or links. Erases entire disk." : warning(), t->danger);
+        ciel_canvas_text(c, 20, 255, w-40, warning(), t->danger);
     } else if (problem())
         ciel_canvas_text(c, 20, 184, w-40, problem(), t->danger);
     else {

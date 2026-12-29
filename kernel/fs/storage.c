@@ -163,6 +163,7 @@ fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *),
         return FS_ERR_NOENT;
     block_device_t *dev = selected->device;
     bool journal = selected->fs == &ext4_fs;
+    bool initialized = false;
     if ((journal && !selected->journaled) || selected->needs_recovery ||
         dev->read_only || !dev->flush || !dev->write)
         return FS_ERR_ROFS;
@@ -179,8 +180,12 @@ fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *),
         if (required || selected->private_profile || !setup ||
             memcmp(magic, journal ? "CIEL-JOUR-0\n" : "CIEL-DATA-0\n", sizeof(magic)))
             return FS_ERR_INVAL;
-        if (journal && selected->fs->enable_writes(selected))
-            return FS_ERR_IO;
+        if (selected->fs->enable_writes) {
+            fs_result_t status = selected->fs->enable_writes(selected);
+            if (status)
+                return status;
+            initialized = true;
+        }
         fs_hold(selected->root);
         fs_result_t status = setup(selected);
         fs_drop(selected->root);
@@ -191,7 +196,7 @@ fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *),
         return FS_ERR_INVAL;
     /* Probe and authenticate against the read-only journal overlay first.
      * Only the explicitly selected profile may checkpoint onto the disk. */
-    if (journal) {
+    if (selected->fs->enable_writes && !initialized) {
         fs_result_t status = selected->fs->enable_writes(selected);
         if (status)
             return status;
@@ -274,7 +279,7 @@ fs_result_t storage_probe(block_device_t *device, bool writable, mount_t **out)
     if (result)
         goto fail;
 
-    if (v->fs == &ext2_fs || v->fs == &ext4_fs ||
+    if (v->fs == &ext2_fs || v->fs == &ext4_fs || (v->fs == &ntfs_fs && !mount->readonly) ||
         ((v->fs == &fat_fs || v->fs == &exfat_fs) && memcmp(v->uuid, (uint8_t[16]){0}, 16))) {
         fs_node_t *node;
         fs_result_t status = fs_lookup(mount, ".ciel-auth", &node);

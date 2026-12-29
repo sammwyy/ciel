@@ -69,13 +69,15 @@ static bool fat_root(unsigned fs)
 
 static unsigned partition_type(unsigned fs)
 {
-    if (fs == CIEL_ROOT_EXFAT)
+    if (fs == CIEL_ROOT_EXFAT || fs == CIEL_ROOT_NTFS)
         return 0x07;
     return fs == CIEL_ROOT_FAT16 ? 0x0e : fs == CIEL_ROOT_FAT32 ? 0x0c : ROOT;
 }
 
 static bool root_matches(const mount_t *v, unsigned fs)
 {
+    if (fs == CIEL_ROOT_NTFS)
+        return v->fs == &ntfs_fs && !v->root->readonly;
     if (fs == CIEL_ROOT_EXFAT)
         return v->fs == &exfat_fs;
     if (fat_root(fs))
@@ -108,12 +110,20 @@ static bool valid_disk(block_device_t *d, mbr_t *m, ciel_image_t *plan)
     plan->filesystem = m->filesystem;
     uint8_t sb[120];
     char uuid[32];
-    bool fat = fat_root(plan->filesystem);
-    unsigned offset = plan->filesystem == CIEL_ROOT_EXFAT ? 32 : fat ? 0 : 1024;
-    if (!block_bytes(d, start * 512 + offset, sb, sizeof(sb)) ||
-        (fat ? memcmp(sb + 96, "CIELFAT1", 8) != 0 : get16(sb + 56) != 0xef53))
-        return false;
-    uuid_text(uuid, sb + 104);
+    if (plan->filesystem == CIEL_ROOT_NTFS) {
+        uint8_t serial[16] = {0};
+        if (!block_bytes(d, start * 512, sb, sizeof(sb)) || memcmp(sb + 96, "CIEL-NTFS-2", 11))
+            return false;
+        memcpy(serial, sb + 72, 8);
+        uuid_text(uuid, serial);
+    } else {
+        bool fat = fat_root(plan->filesystem);
+        unsigned offset = plan->filesystem == CIEL_ROOT_EXFAT ? 32 : fat ? 0 : 1024;
+        if (!block_bytes(d, start * 512 + offset, sb, sizeof(sb)) ||
+            (fat ? memcmp(sb + 96, "CIELFAT1", 8) != 0 : get16(sb + 56) != 0xef53))
+            return false;
+        uuid_text(uuid, sb + 104);
+    }
     return !memcmp(uuid, m->profile, 32);
 }
 
@@ -252,6 +262,7 @@ static fs_result_t plan_copy(copy_t *c, mount_t *source, block_device_t *d, bool
             return FS_ERR_UNSUPPORTED;
         p->root_mib = capacity - reserved;
         if ((p->filesystem == CIEL_ROOT_EXT4 && p->root_mib < 16) ||
+            (p->filesystem == CIEL_ROOT_NTFS && (p->root_mib < 64 || p->root_mib > (1u << 23))) ||
             (p->filesystem == CIEL_ROOT_FAT16 && p->root_mib > 2047) ||
             (p->filesystem == CIEL_ROOT_FAT32 && (p->root_mib < 33 || p->root_mib > UINT32_MAX / MIB)))
             return FS_ERR_INVAL;
@@ -315,7 +326,7 @@ static fs_result_t write_gpt(block_device_t *d, copy_t *c, const uint8_t uuid[16
     gpt_entry_t entries[4] = {0};
     for (unsigned i = 0; i < 2; i++) {
         gpt_entry_t *e = &entries[i];
-        memcpy(e->type, !i ? bios_boot : fat_root(c->plan.filesystem) ? basic_data : linux_data, 16);
+        memcpy(e->type, !i ? bios_boot : partition_type(c->plan.filesystem) != ROOT ? basic_data : linux_data, 16);
         memcpy(e->guid, uuid, 16);
         e->guid[15] ^= i + 1;
         e->first = i ? c->plan.root_start : BOOT_START;
