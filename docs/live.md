@@ -456,6 +456,8 @@ driver's exact descriptor match. Only one adapter can own the link.
 Tag 11 (`acpi:power`) matches any power hint. `power/acpi.ko` is an
 explicit dependency of the four consumers; a rejected interpreter prevents
 all four from starting without affecting BIOS video or PS/2.
+Tag 12 (`ps2:alps`) requires a named PS/2 device with a recognized
+[ALPS v2 signature](hardware.md#laptop-input), not just an auxiliary port.
 
 With [PnP BIOS 1.0a](https://www.osdever.net/documents/PNPBIOSSpecification-v1.0a.pdf)
 the loader reads functions 0 and 1 (current, not next-boot resources).

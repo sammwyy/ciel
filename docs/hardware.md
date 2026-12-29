@@ -126,7 +126,22 @@ accumulator and Settings pointer speed without changing the controller's
 force curve or disabling its external mouse. The controller merges reports,
 so the middle-button gesture also applies to that mouse. Identification
 and scrolling were host-tested, not tested on a physical ThinkPad. No
-ALPS protocol or four-byte guest was validated.
+four-byte guest was validated.
+
+For ALPS, the i8042 driver checks the E6 report and an exact E7 model
+signature before requesting `input/alps.ko`. Only non-interleaved v2
+GlidePoint `53-02-0a` / `53-02-14` and DualPoint `22-02-14` (Latitude D600)
+are selected. The module repeats the check, enables hardware tapping,
+requests absolute mode, verifies a six-byte remote report and returns to
+stream mode before attaching. The D600 path restores stick routing even
+if verification fails. The host model covers relative and pressure-127
+stick reports, buttons, tap, right-edge scrolling and failed mode changes.
+No physical tests, interleaved packets, separate stick-button quirks or
+multitouch. The ambiguous `73-02-64` v3/v4 signature stays relative.
+References: [ALPS packet and identification notes](https://docs.kernel.org/input/devices/alps.html),
+[model signatures](https://github.com/torvalds/linux/blob/v6.12/drivers/input/mouse/alps.c)
+and [NetBSD protocol notes and sequences](https://github.com/NetBSD/src/blob/trunk/sys/dev/pckbport/alps.c).
+These are reverse-engineered references, not a public vendor manual.
 
 ## Laptop power
 

@@ -11,6 +11,7 @@
 #include <ciel/device/input.h>
 #include <arch/io.h>
 #include <ciel/kernel.h>
+#include "alps.h"
 #include "trackpoint.h"
 
 #define PS2_DATA   0x60
@@ -35,7 +36,7 @@ static uint8_t buttons;
 static uint8_t ps2_buttons, usb_buttons;
 static bool    present, auxiliary;
 static void (*extension)(uint8_t);
-static bool synaptics;
+static const char *pad;
 static bool trackpoint;
 
 static bool wait_write(void)
@@ -227,9 +228,12 @@ static void identify_pointer(void)
     if (minor < 0 || version < 0)
         return;
 #ifndef CIEL_NO_MODULES
-    synaptics = signature == 0x47 && (version & 15) >= 4;
+    if (signature == 0x47 && (version & 15) >= 4)
+        pad = "ps2:synaptics";
+    else if (!signature && mouse_command(0xf6) && alps_identify(mouse_command, aux_read))
+        pad = "ps2:alps";
 #endif
-    if (!signature && trackpoint_identify(mouse_command, aux_read)) {
+    if (!pad && !signature && trackpoint_identify(mouse_command, aux_read)) {
         trackpoint = true;
         klog("[mous] IBM TrackPoint middle-button scrolling\n");
     }
@@ -238,7 +242,7 @@ static void identify_pointer(void)
 static bool install(bool (*configure)(void), void (*decode)(uint8_t))
 {
     bool saved = irq_save();
-    if (extension || !configure || !decode || !synaptics || (inb(PS2_STATUS) & 1)) {
+    if (extension || !configure || !decode || !pad || (inb(PS2_STATUS) & 1)) {
         irq_restore(saved);
         return false;
     }
@@ -246,8 +250,14 @@ static bool install(bool (*configure)(void), void (*decode)(uint8_t))
     bool ok = mouse_command(0xf5) && configure() && mouse_command(0xf4);
     if (ok)
         extension = decode;
-    else if (!mouse_command(0xf6) || !mouse_command(0xf4))
-        klog("[mous] failed to restore relative reporting\n");
+    else {
+        /* A failed remote poll may still have packet bytes before the
+         * next ACK. Never read a pending keyboard byte as auxiliary data. */
+        for (unsigned i = 0; i < 6 && (inb(PS2_STATUS) & 0x21) == 0x21; i++)
+            (void)inb(PS2_DATA);
+        if (!mouse_command(0xf6) || !mouse_command(0xf4))
+            klog("[mous] failed to restore relative reporting\n");
+    }
     irq_restore(saved);
     return ok;
 }
@@ -332,9 +342,9 @@ static void mouse_init(void)
         return;
 
     auxiliary = present = true;
-    if (synaptics) {
+    if (pad) {
         static ps2_aux_t aux = {mouse_command, aux_read, install, aux_report};
-        device_register("ps2:synaptics", DEVICE_BUS_PS2, &aux);
+        device_register(pad, DEVICE_BUS_PS2, &aux);
     }
     irq_install(12, mouse_isr);
 }

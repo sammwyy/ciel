@@ -44,5 +44,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert index([f"acpi:battery={paths[0]}"])[-4:] == bytes.fromhex("ffff0100")
     assert index([f"ps2:synaptics={paths[0]}"])[-4:] == bytes.fromhex("ffff0900")
     assert index([f"usb:network={paths[0]}"])[-4:] == bytes.fromhex("ffff0a00")
+    assert index([f"ps2:alps={paths[0]}"])[-4:] == bytes.fromhex("ffff0c00")
     assert index([f"1000:0001,1000:0001={paths[0]}"]) == index([f"1000:0001={paths[0]}"])
     print("Driver directory limits, deterministic output, dependencies and aliases: OK")

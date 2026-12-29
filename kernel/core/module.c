@@ -295,7 +295,7 @@ static bool load_record(const record_t *r)
 
 enum { BATTERY = 1, USB_HOST_PRESENT, PS2_AUX, ISA_SB16, APM_BIOS,
        ACPI_LID, ACPI_VIDEO, ACPI_THERMAL, SYNAPTICS, USB_NETWORK,
-       ACPI_POWER, PCI_CLASS = 0x100, PCI_REV = 0x200 };
+       ACPI_POWER, ALPS, PCI_CLASS = 0x100, PCI_REV = 0x200 };
 
 static bool valid_matches(const match_t *ids, unsigned count)
 {
@@ -303,7 +303,7 @@ static bool valid_matches(const match_t *ids, unsigned count)
         if (ids[i].vendor != 0xffff)
             continue;
         unsigned tag = ids[i].device;
-        if (tag >= BATTERY && tag <= ACPI_POWER)
+        if (tag >= BATTERY && tag <= ALPS)
             continue;
         if (++i >= count)
             return false;
@@ -372,7 +372,7 @@ static bool matches_hardware(const match_t *ids, unsigned count)
 {
     static const char *const hints[] = {
         [ISA_SB16] = "isa:sb16", [APM_BIOS] = "apm:bios",
-        [SYNAPTICS] = "ps2:synaptics"
+        [SYNAPTICS] = "ps2:synaptics", [ALPS] = "ps2:alps"
     };
     for (unsigned i = 0; i < count; i++) {
         unsigned tag = ids[i].vendor == 0xffff ? ids[i].device : 0;
@@ -391,7 +391,7 @@ static bool matches_hardware(const match_t *ids, unsigned count)
                 (tag == USB_HOST_PRESENT && usb_host_present()) ||
                 (tag == PS2_AUX && mouse_ps2_present()))
                 return true;
-            if (tag == ISA_SB16 || tag == APM_BIOS || tag == SYNAPTICS) {
+            if (tag < ARRAY_SIZE(hints) && hints[tag]) {
                 device_bus_t bus = tag == ISA_SB16 ? DEVICE_BUS_ISA :
                                    tag == APM_BIOS ? DEVICE_BUS_APM :
                                    DEVICE_BUS_PS2;

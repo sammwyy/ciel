@@ -198,13 +198,14 @@ DRIVERS := $(STAGE)/system/drivers
 NET_MODULES := $(addprefix $(DRIVERS)/network/,$(addsuffix .ko,$(NET_DRIVERS) e1000e))
 PCM_MODULES := $(addprefix $(DRIVERS)/audio/,$(addsuffix .ko,$(PCM_DRIVERS)))
 VIDEO_MODULES := $(addprefix $(DRIVERS)/video/,$(addsuffix .ko,$(subst _,-,$(VIDEO_DRIVERS))))
-INPUT_MODULES := $(DRIVERS)/input/synaptics.ko
+INPUT_MODULES := $(DRIVERS)/input/synaptics.ko $(DRIVERS)/input/alps.ko
 DRIVER_INDEX := $(STAGE)/system/registry/drivers.idx
 MODULE_FLAGS := -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -MMD -MP
 $(DRIVERS)/video/virtio-gpu.ko: kernel/drivers/video/virtio_gpu.c
 $(DRIVERS)/video/svga.ko: kernel/drivers/video/svga.c
 $(DRIVERS)/video/vbva.ko: kernel/drivers/video/vbva.c
 $(DRIVERS)/input/synaptics.ko: kernel/drivers/input/synaptics.c
+$(DRIVERS)/input/alps.ko: kernel/drivers/input/alps.c
 $(VIDEO_MODULES) $(INPUT_MODULES): Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(MODULE_FLAGS) -c $(filter %.c,$^) -o $@
@@ -281,6 +282,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    1274:5000,1274:1371=$(DRIVERS)/audio/es137x.ko \
 	    isa:sb16=$(DRIVERS)/audio/sb16.ko \
 	    ps2:synaptics=$(DRIVERS)/input/synaptics.ko \
+	    ps2:alps=$(DRIVERS)/input/alps.ko \
 	    1af4:1050=$(DRIVERS)/video/virtio-gpu.ko 15ad:0405=$(DRIVERS)/video/svga.ko \
 	    80ee:beef=$(DRIVERS)/video/vbva.ko \
 	    class:040300,15ad:1977,1002:4383,1002:437b,1022:780d=$(DRIVERS)/audio/hda.ko \
@@ -417,7 +419,7 @@ $(B44_TEST): tests/host/b44.c kernel/drivers/net/b44.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
 RHINE_TEST := $(BUILD)/tests/rhine
-PAD_TEST := $(BUILD)/tests/synaptics
+PAD_TEST := $(BUILD)/tests/synaptics $(BUILD)/tests/alps
 PCM_TESTS := $(addprefix $(BUILD)/tests/,ac97-via es137x hda)
 SATA_TEST := $(BUILD)/tests/sata-pio
 ECM_TEST := $(BUILD)/tests/cdc-ether
@@ -439,7 +441,8 @@ $(SATA_TEST): tests/host/sata-pio.c kernel/drivers/block/ata.c $(HOST_HEADERS) M
 $(PCM_TESTS): $(BUILD)/tests/%: tests/host/%.c kernel/drivers/audio/%.c kernel/drivers/audio/ac97.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
-$(PAD_TEST): tests/host/synaptics.c kernel/drivers/input/synaptics.c kernel/drivers/input/trackpoint.h $(HOST_HEADERS) Makefile
+$(BUILD)/tests/alps: kernel/drivers/input/alps.h
+$(PAD_TEST): $(BUILD)/tests/%: tests/host/%.c kernel/drivers/input/%.c kernel/drivers/input/trackpoint.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
 $(RHINE_TEST): tests/host/rhine.c kernel/drivers/net/rhine.c $(HOST_HEADERS) Makefile
@@ -480,7 +483,7 @@ test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000E_TEST) $(RHINE_TEST) $(PAD_TEST
 	@$(B44_TEST)
 	@$(E1000E_TEST)
 	@$(RHINE_TEST)
-	@$(PAD_TEST)
+	@for test in $(PAD_TEST); do $$test || exit 1; done
 	@for test in $(PCM_TESTS); do $$test || exit 1; done
 	@$(SATA_TEST)
 	@$(ECM_TEST)
