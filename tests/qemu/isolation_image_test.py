@@ -23,6 +23,7 @@ def main():
         assert names == set(Path(args.members).read_text().splitlines()) | {
             "boot/ciel-boot.img", "boot.catalog", "system/live.id"}, names
         assert not any(n.startswith("tests/") for n in names)
+        assert {"system/fonts/reader.bin", "system/fonts/OFL.txt"} <= names
         apps = Path(__file__).resolve().parents[2] / "apps"
         expected = {path.parent.name for path in apps.glob("*/manifest")}
         assert expected, "no app sources"
@@ -48,6 +49,9 @@ def main():
                     continue
             if name == "system/firmware/rtw8821c_fw.bin":
                 assert (Path(tmp) / path).read_bytes() == Path("third_party/rtl8821ce/rtw8821c_fw.bin").read_bytes()
+                continue
+            if name in ("system/fonts/reader.bin", "system/fonts/OFL.txt"):
+                assert (Path(tmp) / path).read_bytes() == (apps / "surftable" / path.name).read_bytes()
                 continue
             if name == "system/sounds/sky.sf2":
                 bank = (Path(tmp) / path).read_bytes()
