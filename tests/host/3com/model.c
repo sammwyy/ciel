@@ -19,6 +19,7 @@ static unsigned window, eeprom, download, upload, tx_error, resets, resumes;
 static unsigned station_words[3], stuck, bus_master;
 static unsigned clocks, header, bit;
 static unsigned options, transceiver, free_thresh, phy_address, ticks;
+static unsigned product, compatibility, capabilities, dn_poll;
 static bool beat;
 static const ethernet_backend_t *active;
 
@@ -32,8 +33,16 @@ static uint16_t inw(uint16_t port)
 {
     if (port == 0x100e)
         return stuck == 1 ? 0x1000 : 0;
-    if (!window && port == 0x100c)
-        return (uint16_t[]){0x0050, 0xda12, 0x3456}[eeprom];
+    if (!window && port == 0x100c) {
+        if (eeprom == 3)
+            return product;
+        if (eeprom == 14)
+            return compatibility;
+        if (eeprom == 16)
+            return capabilities;
+        assert(eeprom >= 10 && eeprom <= 12);
+        return (uint16_t[]){0x0050, 0xda12, 0x3456}[eeprom - 10];
+    }
     if (window == 3 && port == 0x1008)
         return options;
     if (window == 4 && port == 0x100a)
@@ -48,6 +57,8 @@ static void outb(uint16_t port, uint8_t value)
 {
     if (port == 0x102f)
         free_thresh = value;
+    else if (port == 0x102d)
+        dn_poll = value;
     else
         tx_error = value;
 }
@@ -64,8 +75,8 @@ static void outw(uint16_t port, uint16_t value)
         if (value == 0x2000 && stuck == 2)
             stuck = 1;
     } else if (!window && port == 0x100a) {
-        assert(value >= 0x8a && value <= 0x8c);
-        eeprom = value - 0x8a;
+        assert((value & 0xffc0) == 0x80);
+        eeprom = value & 63;
     } else if (window == 2 && port < 0x1006) {
         station_words[(port - 0x1000) / 2] = value;
     } else if (window == 4 && port == 0x1008 && (value & 1)) {
@@ -99,7 +110,7 @@ bool wifi_present(void) { return false; }
 uint64_t timer_ticks(void) { return ticks; }
 uint16_t pci_io_bar(const pci_device_t *p, unsigned bar, size_t length)
 {
-    assert(!bar && length == (p->device_id == 0x9055 ? 128 : 64));
+    assert(!bar && length == (p->device_id == 0x9055 || p->device_id == 0x9200 ? 128 : 64));
     return 0x1000;
 }
 bool pci_enable_bus_master(const pci_device_t *p) { bus_master = 4; return true; }
@@ -153,6 +164,34 @@ int main(void)
     assert(active->receive(frame, 64) == 64 && frame[63] == 0x5a);
     assert(resumes == before + 3 && !lists->up[0].status && !lists->up[2].status);
     assert(transceiver == 8 && !free_thresh);
+    bus_master = download = 0;
+    dma_free(&memory);
+    active = NULL;
+    lists = NULL;
+    p.device_id = 0x9200;
+    assert(!driver.match(&dev));
+    p.revision = 0x78;
+    assert(driver.match(&dev) && !probe(&dev) && !bus_master);
+    product = 0x9200;
+    capabilities = 0x72a2;
+    compatibility = 0x100;
+    assert(!probe(&dev) && !memory.virt);
+    compatibility = 0;
+    capabilities &= ~0x200;
+    assert(!probe(&dev) && !memory.virt);
+    capabilities |= 0x200;
+    dn_poll = 5;
+    assert(probe(&dev) && !dn_poll && linked && phy == 24);
+    assert(active->send(frame, 61) && !lists->down.status && lists->down.length == 0x8000003d);
+    lists->up[0].status = 0x8040;
+    assert(active->receive(frame, 64) == 64);
+    phy_address = 0;
+    ticks += 1000;
+    download = 0;
+    assert(!active->send(frame, 61));
+    phy_address = 24;
+    ticks += 1000;
+    assert(active->send(frame, 61));
     for (unsigned i = 0; i < 2; i++) {
         bus_master = download = free_thresh = 0;
         dma_free(&memory);
@@ -174,5 +213,5 @@ int main(void)
         assert(lists->down.length == 0x8000003e && !lists->output[61]);
     }
     free(memory.virt);
-    puts("3C900/905/905B media, descriptor ownership, errors and rollback: OK");
+    puts("3C900/905/905B/905C EEPROM, media, descriptor ownership, errors and rollback: OK");
 }

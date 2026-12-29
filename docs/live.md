@@ -216,7 +216,10 @@ the separate HDA tests capture output to a temporary WAV file.
 - AudioPCI: ES1370 (`1274:5000`) and ES1371 (`1274:1371`) stereo
   playback. QEMU exposes ES1370, not the ES1371 codec used by Workstation.
 - 3Com: `3c59x.ko` uses the 3C900-TPO link beat, the external 3C905-TX
-  MII or the internal 3C905B-TX PHY. The original 64-byte port map needs
+  MII or the internal 3C905B/C-TX PHY. The [3C905C-TX](https://people.freebsd.org/~wpaul/3Com/3c90xc.pdf)
+  path requires `10b7:9200` revision 78h, EEPROM product 9200h, zero failure
+  level and the bus-master and no-length capabilities. It uses Type 0
+  descriptors with download polling disabled. The original 64-byte port map needs
   a FIFO threshold and an even length in the download header. These paths
   use a host register model, not a QEMU NIC or a physical card.
 - Networking: PCnet (`1022:2000`), RTL8139 and Intel 82540EM/82545EM

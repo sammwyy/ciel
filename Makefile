@@ -269,7 +269,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	python3 tools/drivers.py $@ 8086:100e,8086:100f,8086:100c=$(DRIVERS)/network/e1000.ko \
 	    8086:10d3=$(DRIVERS)/network/e1000e.ko \
 	    8086:1229,8086:1209=$(DRIVERS)/network/e100.ko \
-	    10b7:9000,10b7:9050,10b7:9055=$(DRIVERS)/network/3c59x.ko \
+	    10b7:9000,10b7:9050,10b7:9055,10b7:9200@78=$(DRIVERS)/network/3c59x.ko \
 	    1106:3065@40,1106:3106@95=$(DRIVERS)/network/rhine.ko \
 	    usb:network=$(DRIVERS)/network/cdc-ether.ko \
 	    1022:2000=$(DRIVERS)/network/pcnet.ko \

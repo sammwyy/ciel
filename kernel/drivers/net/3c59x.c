@@ -1,4 +1,4 @@
-/* 3Com 89-0766-000: 3C900-TPO, 3C905-TX and 3C905B-TX.
+/* 3Com 89-0766-000 and 89-0931-000: 3C900-TPO and 3C905/B/C-TX.
  * A single terminating download descriptor avoids racing a cached DnNextPtr. */
 #include <arch/io.h>
 #include <arch/platform.h>
@@ -13,7 +13,8 @@ enum {
     RX_ENABLE = 0x2000, TX_ENABLE = 0x4800, UP_UNSTALL = 0x3001,
     DOWNLOAD = 0x24, UPLOAD = 0x38, TX_STATUS = 0x1b,
     COMPLETE = 0x8000, ERROR = 0x4000, LAST_FRAGMENT = 0x80000000u,
-    RX = 8, BUFFER = 1536, TPO = 0x9000, EXTERNAL_MII = 0x9050, INTERNAL_PHY = 0x9055
+    RX = 8, BUFFER = 1536, TPO = 0x9000, EXTERNAL_MII = 0x9050,
+    CYCLONE = 0x9055, TORNADO = 0x9200
 };
 
 typedef struct {
@@ -31,7 +32,7 @@ static dma_buffer_t memory;
 static lists_t *lists;
 static unsigned rx, model, phy;
 static uint64_t next_link;
-static bool linked;
+static bool linked, internal;
 
 static bool idle(unsigned offset, unsigned mask)
 {
@@ -49,17 +50,32 @@ static bool command(unsigned value)
     return idle(CMD, BUSY);
 }
 
+static bool eeprom_read(unsigned index, unsigned *word)
+{
+    if (!idle(10, 0x8000))
+        return false;
+    outw(io + 10, 0x80 | index);
+    if (!idle(10, 0x8000))
+        return false;
+    *word = inw(io + 12);
+    return true;
+}
+
 static bool station(void)
 {
     if (!command(SELECT))
         return false;
+    unsigned word;
+    /* Table 11: require compatibility level zero, full bus mastering
+     * and Type 0 DPDs without a length in FrameStartHeader. */
+    if (model == TORNADO &&
+        (!eeprom_read(3, &word) || word != TORNADO ||
+         !eeprom_read(14, &word) || (word >> 8) ||
+         !eeprom_read(16, &word) || word == 0xffff || (word & 0x220) != 0x220))
+        return false;
     for (unsigned i = 0; i < 3; i++) {
-        if (!idle(10, 0x8000))
+        if (!eeprom_read(10 + i, &word))
             return false;
-        outw(io + 10, 0x8a + i); /* read OEM node address */
-        if (!idle(10, 0x8000))
-            return false;
-        unsigned word = inw(io + 12);
         mac[2 * i] = word >> 8;
         mac[2 * i + 1] = word;
     }
@@ -104,7 +120,7 @@ static bool media(void)
         outw(io + 10, 0xc0); /* jabber guard and link beat */
         return true;
     }
-    if (model == INTERNAL_PHY) {
+    if (internal) {
         phy = 24;
         unsigned status = mii(1);
         return status && status != 0xffff;
@@ -157,7 +173,9 @@ static bool reset_tx(void)
 {
     if (!command(TX_RESET))
         return false;
-    if (model != INTERNAL_PHY)
+    if (internal)
+        outb(io + 0x2d, 0); /* DnPoll must not retain a terminating DPD. */
+    else
         outb(io + 0x2f, 6); /* TxFreeThresh: one 1536-byte packet */
     return true;
 }
@@ -177,10 +195,10 @@ static bool send(const void *data, size_t n)
         return false;
     memcpy(lists->output, data, n);
     unsigned length = MAX(60u, n);
-    if (model != INTERNAL_PHY)
+    if (!internal)
         length = ALIGN_UP(length, 2u);
     memset(lists->output + n, 0, length - n);
-    lists->down.status = model == INTERNAL_PHY ? 0 : length;
+    lists->down.status = internal ? 0 : length;
     lists->down.length = LAST_FRAGMENT | length;
     __atomic_thread_fence(__ATOMIC_RELEASE);
     outl(io + DOWNLOAD, memory.phys + RX * sizeof(packet_t));
@@ -217,9 +235,11 @@ static bool match(const kernel_device_t *d)
     /* Original 40-0336 ASICs do not implement the B revision encoding. */
     if (p->device_id == TPO || p->device_id == EXTERNAL_MII)
         return p->revision != 0xff;
+    if (p->device_id == TORNADO)
+        return p->revision == 0x78;
     unsigned chip = p->revision >> 5;
     /* RevisionId, pp. 71-72: other vendor codes are reserved. */
-    return p->device_id == INTERNAL_PHY &&
+    return p->device_id == CYCLONE &&
            (!chip || ((chip == 1 || chip == 3) && !(p->revision & 3)));
 }
 
@@ -230,7 +250,8 @@ static bool probe(kernel_device_t *d)
     if (ethernet_available() || wifi_present() || memory.virt)
         return false;
     model = p->device_id;
-    io = pci_io_bar(p, 0, model == INTERNAL_PHY ? 128 : 64);
+    internal = model == CYCLONE || model == TORNADO;
+    io = pci_io_bar(p, 0, internal ? 128 : 64);
     if (!io)
         return false;
     unsigned option = model == TPO ? 8 : model == EXTERNAL_MII ? 64 : 2;
@@ -238,7 +259,7 @@ static bool probe(kernel_device_t *d)
     if (!command(0x7000) || !command(0x7800) || !command(SELECT | 3) ||
         !(inw(io + 8) & option))
         goto restore;
-    unsigned mask = model == INTERNAL_PHY ? 15 : 7;
+    unsigned mask = internal ? 15 : 7;
     outl(io, (inl(io) & ~(mask << 20)) | (xcvr << 20));
     if (!command(RX_RESET) || !reset_tx() || !command(0x8fff) ||
         !station() || !media() || !dma_alloc(&memory, sizeof(lists_t)))
