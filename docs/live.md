@@ -15,12 +15,14 @@ for the AP trampoline. The loader checks the kernel's entire in-memory
 range including BSS. It masks interrupts only during each 32 KiB or smaller
 flat-segment copy, not during BIOS disk reads. This prevents a BIOS IRQ
 from reloading the destination segment with a real-mode base.
-The v6 handoff is 4082 bytes, with a 128-byte command
+The v7 handoff is 4084 bytes, with a 128-byte command
 line, 128 E820 slots, BIOS drive at 3224, driver-index digest at 3228 and
 an optional framebuffer at 3260, and the monitor and candidate sizes at
 3284 and 3288. A count at 3292 precedes up to 128 validated width, height
 and depth triples at 3296. An 18-byte optional APM record follows at
-4064. Rebuild loader and kernel together; the
+4064. A 16-bit count at 4082 gives the size in bytes of the current
+PnP BIOS system nodes at 20000h (up to 32 KiB in reserved low RAM;
+zero if absent, ffffh on an incomplete enumeration). Rebuild loader and kernel together; the
 kernel requires an exact size and version match.
 The two legacy initrd bounds must be zero. No TAR is imported, borrowed,
 reserved or freed. Recovery documents are embedded independently.
@@ -427,9 +429,16 @@ Tag 11 (`acpi:power`) matches any power hint. `power/acpi.ko` is an
 explicit dependency of the four consumers; a rejected interpreter prevents
 all four from starting without affecting BIOS video or PS/2.
 
-For a known ISA assignment only, `boot/bios/build_image.py --sb16 16`
+With [PnP BIOS 1.0a](https://www.osdever.net/documents/PNPBIOSSpecification-v1.0a.pdf)
+the loader reads functions 0 and 1 (current, not next-boot resources).
+The kernel publishes the original systemboard nodes and checks only their
+[allocated descriptors](https://www.osdever.net/documents/PNP-ISA-v1.0a.pdf).
+An exact [Creative CTL0001 or CTL0031](https://retronn.de/ftp/archiv/DirectX/dx5/directx/drivers/usa/sb16awe.inf)
+assignment at 220h-22fh, IRQ 5 and DMA 1/5 selects 16-bit DMA automatically.
+For a known ISA assignment, `boot/bios/build_image.py --sb16 16`
 or `--sb16 8` declares ports 220h-22fh, IRQ 5 and DMA 1/5. The default
-image does not scan ISA ports. This checks other published ISA resources,
+image does not scan ISA ports. A malformed, partial or conflicting resource
+list blocks even a manual assignment. This checks other published ISA resources,
 PCI interrupt lines and I/O BAR starts, not PCI BAR extents or hidden
 legacy decoders. It does not perform ISA PnP isolation or program jumpers.
 

@@ -9,7 +9,7 @@ import wave
 from qemu_test import Ciel
 
 
-def check(iso, controller, codec, nic="rtl8139"):
+def check(iso, controller, codec, nic="rtl8139", pnp=False):
     vm = Ciel(iso, mem=8, verbose=False)
     audio = Path(vm.tmp) / "output.wav"
     try:
@@ -32,6 +32,8 @@ def check(iso, controller, codec, nic="rtl8139"):
             "AC97": "ac97-audio", "ES1370": "audiopci", "sb16": "sb16"
         }[codec]
         assert driver + " bound" in vm.serial()
+        if pnp:
+            assert " sb16=" not in vm.serial() and "16-bit DMA" in vm.serial()
         assert ("PCnet" if nic == "pcnet" else "RTL8139") in vm.serial()
         assert vm.wait_for_serial("(DHCP)", 5), vm.serial()
         vm.line("ifconfig")
@@ -55,7 +57,16 @@ def check(iso, controller, codec, nic="rtl8139"):
         if vm.proc and vm.proc.poll() is None:
             vm.stop()
         vm.cleanup()
-    print(codec, "captured PCM and", nic, "DHCP: OK")
+    print(codec + (" PnP BIOS" if pnp else ""), "captured PCM and", nic, "DHCP: OK")
+
+
+def pnp_audio(build, tmp):
+    rom, loader, iso = tmp / "pnp.bin", tmp / "loader.asm", tmp / "pnp.iso"
+    subprocess.run(["nasm", "-f", "bin", "tests/qemu/pnp.asm", "-o", rom], check=True)
+    loader.write_text(f'%define PNP_FIXTURE "{rom}"\n%include "boot/bios/loader.asm"\n')
+    subprocess.run(["python3", "boot/bios/build_image.py", build / "ciel-test.elf",
+                    build / "test.list", loader, tmp / "pnp.img", "--iso", iso], check=True)
+    check(str(iso), None, "sb16", pnp=True)
 
 
 if __name__ == "__main__":
@@ -72,3 +83,4 @@ if __name__ == "__main__":
                                 build / "test.list", "boot/bios/loader.asm", Path(tmp) / "isa.img",
                                 "--iso", iso, "--sb16", width], check=True)
                 check(str(iso), None, "sb16")
+            pnp_audio(build, Path(tmp))

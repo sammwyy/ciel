@@ -9,6 +9,14 @@ typedef struct {
     bool use16;
 } isa_resources_t;
 
-void isa_publish(const char *cmdline);
+/* DEVICE_BUS_PNP publishes the original, validated BIOS node in low RAM. */
+typedef struct __attribute__((packed)) {
+    uint16_t size;
+    uint8_t handle, id[4], type[3];
+    uint16_t attributes;
+    uint8_t resources[];
+} isa_pnp_node_t;
+
+void isa_publish(const char *cmdline, const void *nodes, size_t bytes);
 
 #endif

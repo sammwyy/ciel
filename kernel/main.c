@@ -308,7 +308,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     driver_init_phase(INIT_DRIVERS);
     driver_init_phase(INIT_BUS);
 #ifndef CIEL_NO_MODULES
-    isa_publish(boot_cmdline);
+    isa_publish(boot_cmdline, (const void *)BOOT_PNP_BASE, info->pnp_bytes);
     apm_publish(info);
 #endif
     driver_bind_all();

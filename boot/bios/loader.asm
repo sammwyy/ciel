@@ -16,7 +16,10 @@ org 0x7c00
 %define MODE_LIST       (BOOT_INFO + 3296)
 %define MAX_MODES       128
 %define BOOT_APM        (MODE_LIST + MAX_MODES * 6)
-%if HANDOFF = 6
+%define BOOT_PNP        (BOOT_APM + 18)
+%if HANDOFF = 7
+%define BOOT_SIZE       (BOOT_PNP + 2 - BOOT_INFO)
+%elif HANDOFF = 6
 %define BOOT_SIZE       (BOOT_APM + 18 - BOOT_INFO)
 %elif HANDOFF = 5
 %define BOOT_SIZE       (BOOT_APM - BOOT_INFO)
@@ -114,8 +117,11 @@ entry:
     mov [si + 4], ax
     call read_disk
 
+%if HANDOFF = 7
+    call find_pnp
+%endif
     call choose_display
-%if HAS_APM && HANDOFF = 6
+%if HAS_APM && HANDOFF >= 6
     call find_apm
 %endif
     cli
@@ -727,7 +733,115 @@ show_selection:
     jbe .row
     ret
 
-%if HAS_APM && HANDOFF = 6
+%if HANDOFF = 7
+; PnP BIOS 1.0a 4.4-4.5.2. Read only current assignments. The AP
+; trampoline is still at 10000h; keep the snapshot in separate low RAM.
+%ifdef PNP_FIXTURE
+%define PNP_ROM 0x8a0
+%else
+%define PNP_ROM 0xf000
+%endif
+find_pnp:
+    push es
+    mov ax, PNP_ROM
+    mov es, ax
+    xor bx, bx
+.scan:
+    cmp dword [es:bx], '$PnP'
+    jne .next
+    cmp word [es:bx + 4], 0x2110
+    jne .next
+    mov si, bx
+    mov cx, 33
+    xor al, al
+.checksum:
+    add al, [es:si]
+    inc si
+    loop .checksum
+    test al, al
+    jnz .next
+    movzx eax, word [es:bx + 15]
+    shl eax, 4
+    movzx edx, word [es:bx + 13]
+    add eax, edx
+    sub eax, PNP_ROM * 16
+    cmp eax, 0xffff
+    jbe .found
+.next:
+    add bx, 16
+    cmp bx, 0xffdf
+    jbe .scan
+.done:
+    pop es
+    ret
+.found:
+    mov eax, [es:bx + 13]
+    mov [pnp_entry], eax
+    mov ax, [es:bx + 27]
+    mov [pnp_data], ax
+    push ax
+    push ds
+    push word pnp_max
+    push ds
+    push word pnp_count
+    push word 0
+    call far [pnp_entry]
+    add sp, 12
+    test ax, ax
+    jnz .done
+    cmp byte [pnp_count], 0
+    je .done
+    mov word [BOOT_PNP], 0xffff
+    cmp word [pnp_max], 14
+    jb .done
+    mov eax, 0x20000
+    mov edx, 0x28000
+    call range_available
+    jc .done
+    mov ax, 0x2000
+    mov es, ax
+    xor di, di
+.node:
+    mov ax, 0x8000
+    sub ax, di
+    cmp ax, [pnp_max]
+    jb .done
+    mov word [es:di], 0
+    push word [pnp_data]
+    push word 1                  ; dynamic, not next boot
+    push es
+    push di
+    push ds
+    push word pnp_handle
+    push word 1
+    call far [pnp_entry]
+    add sp, 14
+    test ax, ax
+    jnz .done
+    mov ax, [es:di]
+    cmp ax, 14
+    jb .done
+    cmp ax, [pnp_max]
+    ja .done
+    add di, ax
+    dec byte [pnp_count]
+    jz .last
+    cmp byte [pnp_handle], 0xff
+    jne .node
+    jmp .done
+.last:
+    cmp byte [pnp_handle], 0xff
+    jne .done
+    mov [BOOT_PNP], di
+    jmp .done
+pnp_entry: dd 0
+pnp_data: dw 0
+pnp_max: dw 0
+pnp_count: dw 0
+pnp_handle: dw 0
+%endif
+
+%if HAS_APM && HANDOFF >= 6
 ; Intel/Microsoft APM 1.2 sections 4.6.1 and 4.6.4. Do not take
 ; ownership from ACPI, a prior OS connection or a disabled BIOS.
 find_apm:
@@ -926,4 +1040,8 @@ protected_entry:
     mov edx, KERNEL_ENTRY
     jmp edx
 
+%ifdef PNP_FIXTURE
+    times PNP_ROM * 16 - 0x7c00 - ($-$$) db 0
+    incbin PNP_FIXTURE
+%endif
     times LOADER_SECTORS * 2048-($-$$) db 0

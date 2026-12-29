@@ -2,7 +2,7 @@
 #ifndef CIEL_BOOT_INFO_H
 #define CIEL_BOOT_INFO_H
 
-#define CIEL_BOOT_VERSION 6
+#define CIEL_BOOT_VERSION 7
 
 #ifndef __ASSEMBLER__
 #include <ciel/kernel.h>
@@ -12,6 +12,8 @@
 #define BOOT_DISPLAY_MODES 128u
 #define BOOT_MEMORY_USABLE 1u
 #define BOOT_MEMORY_ENTRIES 128u
+#define BOOT_PNP_BASE 0x20000u
+#define BOOT_PNP_LIMIT 0x8000u
 
 typedef struct PACKED {
     uint64_t base;
@@ -49,6 +51,7 @@ typedef struct PACKED {
     uint32_t mode_count;
     struct { uint16_t width, height, bpp; } modes[BOOT_DISPLAY_MODES];
     boot_apm_t apm;
+    uint16_t pnp_bytes; /* current system nodes at BOOT_PNP_BASE, ffff if incomplete */
 } boot_info_t;
 
 _Static_assert(sizeof(boot_memory_entry_t) == 24, "boot memory entry size");
@@ -60,7 +63,8 @@ _Static_assert(__builtin_offsetof(boot_info_t, framebuffer) == 3260, "framebuffe
 _Static_assert(__builtin_offsetof(boot_info_t, preferred_width) == 3284, "monitor offset");
 _Static_assert(__builtin_offsetof(boot_info_t, modes) == 3296, "display modes offset");
 _Static_assert(__builtin_offsetof(boot_info_t, apm) == 4064, "APM offset");
-_Static_assert(sizeof(boot_info_t) == 4082,
+_Static_assert(__builtin_offsetof(boot_info_t, pnp_bytes) == 4082, "PnP offset");
+_Static_assert(sizeof(boot_info_t) == 4084,
                "boot information size");
 #endif
 

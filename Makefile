@@ -417,6 +417,10 @@ VIA_TEST := $(BUILD)/tests/ac97-via
 SATA_TEST := $(BUILD)/tests/sata-pio
 ECM_TEST := $(BUILD)/tests/cdc-ether
 APM_TEST := $(BUILD)/tests/apm
+ISA_TEST := $(BUILD)/tests/isa
+$(ISA_TEST): tests/host/isa.c kernel/drivers/bus/isa.c boot/common/include/ciel/boot_info.h $(HOST_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $< -o $@
 $(APM_TEST): tests/host/apm.c kernel/drivers/power/apm.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
@@ -464,7 +468,7 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(APM_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(B44_TEST)
@@ -474,6 +478,7 @@ test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $
 	@$(SATA_TEST)
 	@$(ECM_TEST)
 	@$(APM_TEST)
+	@$(ISA_TEST)
 	@$(WIFI_TEST)
 	@$(MIDI_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@for test in $(GAME_TESTS); do $$test || exit 1; done
