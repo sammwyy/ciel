@@ -200,6 +200,10 @@ the separate HDA tests capture output to a temporary WAV file.
   layouts, not the analog path. VT8233A lacks DXS0 and is excluded.
 - AudioPCI: ES1370 (`1274:5000`) and ES1371 (`1274:1371`) stereo
   playback. QEMU exposes ES1370, not the ES1371 codec used by Workstation.
+- 3Com: `3c59x.ko` uses the 3C900-TPO link beat, the external 3C905-TX
+  MII or the internal 3C905B-TX PHY. The original 64-byte port map needs
+  a FIFO threshold and an even length in the download header. These paths
+  use a host register model, not a QEMU NIC or a physical card.
 - Networking: PCnet (`1022:2000`), RTL8139 and Intel 82540EM/82545EM
   (`8086:100e` and `8086:100f`) with QEMU user networking. RTL8168 and RTL8169
   use a basic descriptor and PHY path. Only the ring logic was host-tested:

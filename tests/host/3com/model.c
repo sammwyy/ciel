@@ -1,4 +1,4 @@
-/* Windowed 3C905B register model, never execute port I/O on the host. */
+/* Windowed 3C90x register model, never execute port I/O on the host. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +18,8 @@ static void io_wait(void) {}
 static unsigned window, eeprom, download, upload, tx_error, resets, resumes;
 static unsigned station_words[3], stuck, bus_master;
 static unsigned clocks, header, bit;
+static unsigned options, transceiver, free_thresh, phy_address, ticks;
+static bool beat;
 static const ethernet_backend_t *active;
 
 static uint8_t inb(uint16_t port)
@@ -33,14 +35,22 @@ static uint16_t inw(uint16_t port)
     if (!window && port == 0x100c)
         return (uint16_t[]){0x0050, 0xda12, 0x3456}[eeprom];
     if (window == 3 && port == 0x1008)
-        return 2;
+        return options;
+    if (window == 4 && port == 0x100a)
+        return beat ? 0x8c0 : 0xc0;
     if (window == 4 && port == 0x1008)
         return bit << 1;
     return 0;
 }
 
 static uint32_t inl(uint16_t port) { return port == 0x1024 ? download : 0; }
-static void outb(uint16_t port, uint8_t value) { tx_error = value; }
+static void outb(uint16_t port, uint8_t value)
+{
+    if (port == 0x102f)
+        free_thresh = value;
+    else
+        tx_error = value;
+}
 
 static void outw(uint16_t port, uint16_t value)
 {
@@ -63,9 +73,11 @@ static void outw(uint16_t port, uint16_t value)
             header = ((header << 1) | ((value >> 1) & 1)) & 0x3fff;
             clocks = 0;
         } else {
-            assert((header >> 5) == (6 << 5 | 24));
+            assert((header >> 10) == 6);
             unsigned data = (header & 31) == 1 ? 0x24 : 0x100;
             bit = clocks >= 2 && clocks < 18 ? (data >> (17 - clocks)) & 1 : 0;
+            if (((header >> 5) & 31) != phy_address)
+                bit = 1;
             clocks++;
         }
     }
@@ -73,6 +85,8 @@ static void outw(uint16_t port, uint16_t value)
 
 static void outl(uint16_t port, uint32_t value)
 {
+    if (port == 0x1000)
+        transceiver = value >> 20;
     if (port == 0x1024)
         download = value;
     if (port == 0x1038)
@@ -82,10 +96,10 @@ static void outl(uint16_t port, uint32_t value)
 bool ethernet_available(void) { return active != NULL; }
 void ethernet_attach(const ethernet_backend_t *backend) { active = backend; }
 bool wifi_present(void) { return false; }
-uint64_t timer_ticks(void) { return 0; }
+uint64_t timer_ticks(void) { return ticks; }
 uint16_t pci_io_bar(const pci_device_t *p, unsigned bar, size_t length)
 {
-    assert(!bar && length == 128);
+    assert(!bar && length == (p->device_id == 0x9055 ? 128 : 64));
     return 0x1000;
 }
 bool pci_enable_bus_master(const pci_device_t *p) { bus_master = 4; return true; }
@@ -110,6 +124,8 @@ int main(void)
 {
     pci_device_t p = {.vendor_id = 0x10b7, .device_id = 0x9055, .class_code = 2};
     kernel_device_t dev = {.bus_data = &p};
+    options = 2;
+    phy_address = 24;
     p.revision = 0x40;
     assert(!driver.match(&dev));
     p.revision = 0x24;
@@ -136,6 +152,27 @@ int main(void)
     memset(lists->input[2], 0x5a, 64);
     assert(active->receive(frame, 64) == 64 && frame[63] == 0x5a);
     assert(resumes == before + 3 && !lists->up[0].status && !lists->up[2].status);
+    assert(transceiver == 8 && !free_thresh);
+    for (unsigned i = 0; i < 2; i++) {
+        bus_master = download = free_thresh = 0;
+        dma_free(&memory);
+        active = NULL;
+        lists = NULL;
+        p.device_id = i ? 0x9000 : 0x9050;
+        p.revision = 0;
+        assert(driver.match(&dev) && !probe(&dev));
+        options = i ? 8 : 64;
+        phy_address = 7;
+        assert(probe(&dev) && free_thresh == 6 && transceiver == (i ? 0 : 6));
+        if (i) {
+            assert(!active->send(frame, 61));
+            beat = true;
+            ticks += 1000;
+        } else
+            assert(phy == 7);
+        assert(active->send(frame, 61) && lists->down.status == 62);
+        assert(lists->down.length == 0x8000003e && !lists->output[61]);
+    }
     free(memory.virt);
-    puts("3C905B register model, descriptor ownership, errors and rollback: OK");
+    puts("3C900/905/905B media, descriptor ownership, errors and rollback: OK");
 }

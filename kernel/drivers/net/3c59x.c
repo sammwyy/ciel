@@ -1,4 +1,4 @@
-/* 3Com 89-0766-000: 3C905B-TX, windowed I/O and full bus mastering.
+/* 3Com 89-0766-000: 3C900-TPO, 3C905-TX and 3C905B-TX.
  * A single terminating download descriptor avoids racing a cached DnNextPtr. */
 #include <arch/io.h>
 #include <arch/platform.h>
@@ -13,7 +13,7 @@ enum {
     RX_ENABLE = 0x2000, TX_ENABLE = 0x4800, UP_UNSTALL = 0x3001,
     DOWNLOAD = 0x24, UPLOAD = 0x38, TX_STATUS = 0x1b,
     COMPLETE = 0x8000, ERROR = 0x4000, LAST_FRAGMENT = 0x80000000u,
-    RX = 8, BUFFER = 1536
+    RX = 8, BUFFER = 1536, TPO = 0x9000, EXTERNAL_MII = 0x9050, INTERNAL_PHY = 0x9055
 };
 
 typedef struct {
@@ -29,7 +29,7 @@ static uint16_t io;
 static uint8_t mac[6];
 static dma_buffer_t memory;
 static lists_t *lists;
-static unsigned rx;
+static unsigned rx, model, phy;
 static uint64_t next_link;
 static bool linked;
 
@@ -83,7 +83,7 @@ static unsigned clock_mii(unsigned bits)
 
 static unsigned mii(unsigned reg)
 {
-    unsigned header = (6 << 10) | (24 << 5) | reg;
+    unsigned header = (6 << 10) | (phy << 5) | reg;
     for (unsigned i = 0; i < 32; i++)
         clock_mii(6);
     for (int i = 13; i >= 0; i--)
@@ -96,6 +96,31 @@ static unsigned mii(unsigned reg)
     return missing ? 0xffff : value;
 }
 
+static bool media(void)
+{
+    if (!command(SELECT | 4))
+        return false;
+    if (model == TPO) {
+        outw(io + 10, 0xc0); /* jabber guard and link beat */
+        return true;
+    }
+    if (model == INTERNAL_PHY) {
+        phy = 24;
+        unsigned status = mii(1);
+        return status && status != 0xffff;
+    }
+    /* The DP83840 is external. Address 18h is reserved for the
+     * on-chip transceiver, not an alias for an external PHY. */
+    for (phy = 0; phy < 32; phy++) {
+        if (phy == 24)
+            continue;
+        unsigned status = mii(1);
+        if (status && status != 0xffff)
+            return true;
+    }
+    return false;
+}
+
 static void link_update(void)
 {
     uint64_t now = timer_ticks();
@@ -105,11 +130,19 @@ static void link_update(void)
     linked = false;
     if (!command(SELECT | 4))
         return;
+    if (model == TPO) {
+        unsigned media_status = inw(io + 10);
+        linked = media_status != 0xffff && (media_status & 0x800);
+        return;
+    }
     mii(1);
     unsigned status = mii(1);
     if (status == 0xffff || !(status & 4))
         return;
-    unsigned modes = mii(4) & mii(5);
+    unsigned local = mii(4), partner = mii(5);
+    if (local == 0xffff || partner == 0xffff)
+        return;
+    unsigned modes = local & partner;
     bool full = (status & 32) && ((modes & 0x100) || (!(modes & 0x80) && (modes & 0x40)));
     if (command(SELECT | 3)) {
         outw(io + 6, (inw(io + 6) & ~32u) | (full ? 32 : 0));
@@ -120,6 +153,15 @@ static void link_update(void)
 static bool ready(void) { return lists != NULL; }
 static const uint8_t *address(void) { return mac; }
 
+static bool reset_tx(void)
+{
+    if (!command(TX_RESET))
+        return false;
+    if (model != INTERNAL_PHY)
+        outb(io + 0x2f, 6); /* TxFreeThresh: one 1536-byte packet */
+    return true;
+}
+
 static bool send(const void *data, size_t n)
 {
     link_update();
@@ -128,16 +170,18 @@ static bool send(const void *data, size_t n)
     unsigned status = inb(io + TX_STATUS);
     if (status & 0x80) {
         outb(io + TX_STATUS, 0);
-        if ((status & 0x3c) && (!command(TX_RESET) || !command(TX_ENABLE)))
+        if ((status & 0x3c) && (!reset_tx() || !command(TX_ENABLE)))
             return false;
     }
     if (inl(io + DOWNLOAD))
         return false;
     memcpy(lists->output, data, n);
-    if (n < 60)
-        memset(lists->output + n, 0, 60 - n);
-    lists->down.status = 0;
-    lists->down.length = LAST_FRAGMENT | MAX(60u, n);
+    unsigned length = MAX(60u, n);
+    if (model != INTERNAL_PHY)
+        length = ALIGN_UP(length, 2u);
+    memset(lists->output + n, 0, length - n);
+    lists->down.status = model == INTERNAL_PHY ? 0 : length;
+    lists->down.length = LAST_FRAGMENT | length;
     __atomic_thread_fence(__ATOMIC_RELEASE);
     outl(io + DOWNLOAD, memory.phys + RX * sizeof(packet_t));
     return true;
@@ -168,10 +212,15 @@ static size_t receive(void *data, size_t capacity)
 static bool match(const kernel_device_t *d)
 {
     const pci_device_t *p = d->bus_data;
+    if (p->vendor_id != 0x10b7 || p->class_code != 2 || p->subclass)
+        return false;
+    /* Original 40-0336 ASICs do not implement the B revision encoding. */
+    if (p->device_id == TPO || p->device_id == EXTERNAL_MII)
+        return p->revision != 0xff;
     unsigned chip = p->revision >> 5;
     /* RevisionId, pp. 71-72: other vendor codes are reserved. */
-    return p->vendor_id == 0x10b7 && p->device_id == 0x9055 && p->class_code == 2 &&
-           !p->subclass && (!chip || ((chip == 1 || chip == 3) && !(p->revision & 3)));
+    return p->device_id == INTERNAL_PHY &&
+           (!chip || ((chip == 1 || chip == 3) && !(p->revision & 3)));
 }
 
 static bool probe(kernel_device_t *d)
@@ -180,14 +229,20 @@ static bool probe(kernel_device_t *d)
     const pci_device_t *p = d->bus_data;
     if (ethernet_available() || wifi_present() || memory.virt)
         return false;
-    io = pci_io_bar(p, 0, 128);
-    if (!io || !command(0x7000) || !command(0x7800) || !command(SELECT | 3) ||
-        !(inw(io + 8) & 2))
+    model = p->device_id;
+    io = pci_io_bar(p, 0, model == INTERNAL_PHY ? 128 : 64);
+    if (!io)
         return false;
-    outl(io, (inl(io) & ~(15u << 20)) | (8u << 20));
-    if (!command(RX_RESET) || !command(TX_RESET) || !station() ||
-        !command(SELECT | 4) || mii(1) == 0xffff || !dma_alloc(&memory, sizeof(lists_t)))
-        return false;
+    unsigned option = model == TPO ? 8 : model == EXTERNAL_MII ? 64 : 2;
+    unsigned xcvr = model == TPO ? 0 : model == EXTERNAL_MII ? 6 : 8;
+    if (!command(0x7000) || !command(0x7800) || !command(SELECT | 3) ||
+        !(inw(io + 8) & option))
+        goto restore;
+    unsigned mask = model == INTERNAL_PHY ? 15 : 7;
+    outl(io, (inl(io) & ~(mask << 20)) | (xcvr << 20));
+    if (!command(RX_RESET) || !reset_tx() || !command(0x8fff) ||
+        !station() || !media() || !dma_alloc(&memory, sizeof(lists_t)))
+        goto restore;
     dma_zero(&memory);
     lists_t *l = memory.virt;
     for (unsigned i = 0; i < RX; i++) {
@@ -203,6 +258,7 @@ static bool probe(kernel_device_t *d)
     if (!command(UP_UNSTALL) || !command(TX_ENABLE) || !command(RX_ENABLE))
         goto fail;
     lists = l;
+    rx = next_link = 0;
     link_update();
     ethernet_attach(&backend);
     return true;
@@ -210,6 +266,9 @@ fail:
     pci_config_write16(p->bus, p->slot, p->func, 4, p->command & ~4);
     if (!(pci_config_read16(p->bus, p->slot, p->func, 4) & 4))
         dma_free(&memory);
+    return false;
+restore:
+    pci_config_write16(p->bus, p->slot, p->func, 4, p->command);
     return false;
 }
 
