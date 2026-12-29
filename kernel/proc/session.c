@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/desktop_shell.h>
+#include <ciel/fs/disk.h>
 #include <ciel/mm/heap.h>
 #include <uapi/ciel/errors.h>
 #include <uapi/ciel/signal.h>
@@ -121,8 +122,10 @@ int process_disk_access(bool request)
 void proc_disk_release(process_t *p)
 {
     shell_disk_release(p->pid);
-    if (disk_owner == p)
+    if (disk_owner == p) {
+        disk_image_cancel();
         disk_owner = NULL;
+    }
 }
 
 bool process_foreground_terminal(unsigned pid, unsigned *terminal)

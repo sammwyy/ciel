@@ -22,6 +22,7 @@
 #include <ciel/tty/console.h>
 #include <ciel/desktop.h>
 #include <ciel/device/driver.h>
+#include <ciel/device/entropy.h>
 #include <ciel/device/isa.h>
 #include <ciel/fs/vfs.h>
 #include <ciel/gfx/graphics.h>
@@ -175,15 +176,56 @@ static void boot_warn(const char *message)
     klog("[boot] WARN %s\n", message);
 }
 
+static fs_result_t setup_account(mount_t *volume)
+{
+    account_setup_t form = {0};
+    if (gfx_active())
+        desktop_setup(&form);
+    else
+        tty_setup(&form);
+    uint8_t salt[16];
+    if (kernel_random(salt, sizeof(salt)) != sizeof(salt)) {
+        /* A public salt needs uniqueness, not secrecy. Older PCs may
+         * have no hardware RNG; mix the volume identity and setup time. */
+        struct { uint8_t uuid[16]; rtc_time_t time; uint64_t us; char name[32]; } seed = {0};
+        memcpy(seed.uuid, volume->uuid, 16);
+        rtc_read(&seed.time);
+        seed.us = timer_monotonic_us();
+        strcpy(seed.name, form.name);
+        uint8_t digest[32];
+        sha256(&seed, sizeof(seed), digest);
+        memcpy(salt, digest, sizeof(salt));
+    }
+    form.spanish_keyboard = keyboard_get_layout() == KEYBOARD_LAYOUT_ES;
+    fs_result_t r = account_create(volume, &form, salt);
+    secret_clear(&form, sizeof(form));
+    key_event_t key;
+    while (keyboard_poll(&key))
+        ;
+    if (!r)
+        klog("[setup] administrator created\n");
+    return r;
+}
+
+static int session_login(fs_node_t *auth)
+{
+    if (auth) {
+        fs_node_t *file = fs_child(auth->parent, ".ciel-keyboard");
+        char layout[2];
+        bool es = file && file->size == 2 && fs_read_at(file, 0, layout, 2) && !memcmp(layout, "ES", 2);
+        keyboard_set_layout(es ? KEYBOARD_LAYOUT_ES : KEYBOARD_LAYOUT_US);
+    }
+    return gfx_active() ? desktop_login(auth) : tty_login(auth);
+}
+
 /* The display is available to the login prompt, but the desktop and
  * application catalog must not see a home until authentication succeeds. */
 static void start_session(bool relogin)
 {
-    int (*login)(fs_node_t *) = gfx_active() ? desktop_login : tty_login;
-    fs_result_t profile = relogin ? fs_relogin(login) : storage_activate(boot_cmdline, login);
+    fs_result_t profile = relogin ? fs_relogin(session_login) : storage_activate(boot_cmdline, session_login, setup_account);
     if (!relogin)
         storage_hide_profiles();
-    if (!profile && !relogin && !account_installed() && login(NULL) != 0)
+    if (!profile && !relogin && !account_installed() && session_login(NULL) != 0)
         profile = FS_ERR_ACCESS;
     if (!profile && !relogin)
         disk_restore_mounts();
@@ -324,8 +366,8 @@ void kmain(uint32_t magic, uint32_t info_addr)
     if (root_status)
         boot_fail("System volume: %s", fs_strerror(root_status));
     else {
-        boot_step("System", "%s (read-only)",
-                  strstr(boot_cmdline, "root=live:") ? "Live ISO" : "EXT2");
+        boot_step("System", "%s", strstr(boot_cmdline, "root=disk:") ? "Installed system" :
+                  strstr(boot_cmdline, "root=live:") ? "Live ISO (read-only)" : "EXT2 (read-only)");
         milestone("System volume mounted");
     }
     fs_seal();

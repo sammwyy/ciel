@@ -55,6 +55,8 @@ static int lookup(ciel_disk_info_t *info, scan_t *scan, block_device_t **device)
         strlcpy(info->name, view->name, sizeof(info->name));
         if (disk->protected_disk) {
             info->flags = CIEL_DISK_PROTECTED;
+            if (disk->ciel_installed && !disk->refs)
+                info->flags |= CIEL_DISK_INSTALLED;
             return 1;
         }
         if (disk->partitioned && view == disk)
@@ -160,6 +162,8 @@ unsigned disk_arrival(block_device_t *disk, bool mount)
     if (disk->removed || disk->refs || disk->busy || disk->protected_disk)
         return 0;
     if (!mount) {
+        if (install_detect(disk))
+            return 0;
         if (disk->sector_size != 2048)
             disk->partitioned = partition_scan(disk, has_partition, NULL) == FS_OK;
         return 0;

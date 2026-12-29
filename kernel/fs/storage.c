@@ -1,7 +1,7 @@
 /* Mounted backends keep references to their block device. Partition
  * views therefore live as long as the mount, not just the probe. */
 
-#include <ciel/fs/vfs.h>
+#include "internal.h"
 #include <ciel/core/accounts.h>
 #include <ciel/mm/heap.h>
 #include <ciel/fs/partition.h>
@@ -44,7 +44,8 @@ fs_result_t storage_root(const char *cmd, bool tests)
         return FS_ERR_INVAL;
     key += 5;
     bool live = !strncmp(key, "live:", 5);
-    if (!live && strncmp(key, "UUID=", 5))
+    bool installed = !strncmp(key, "disk:", 5);
+    if (!live && !installed && strncmp(key, "UUID=", 5))
         return FS_ERR_UNSUPPORTED;
     key += 5;
     uint8_t uuid[16] = {0};
@@ -59,20 +60,34 @@ fs_result_t storage_root(const char *cmd, bool tests)
     }
     if (!nonzero || (key[32] && key[32] != ' '))
         return FS_ERR_INVAL;
-    mount_t *chosen = NULL;
+    mount_t *chosen = NULL, *installed_root = NULL;
+    if (installed) {
+        const char *profile = strstr(key + 32, " ciel.data=");
+        if (!profile || strlen(profile + 11) != 32)
+            return FS_ERR_INVAL;
+        fs_result_t status = install_mount(key, profile + 11, &installed_root);
+        if (status)
+            return status;
+        fs_node_t *pending;
+        if (fs_lookup(installed_root->root, ".ciel-updating", &pending) != FS_ERR_NOENT)
+            return FS_ERR_CORRUPT;
+    }
     fs_iter_t it = {0};
     fs_node_t *volumes = fs_child(fs_root(), "volumes");
     for (fs_node_t *d; (d = fs_next(volumes, &it)); ) {
         mount_t *m = d->vnode.mount;
-        if (!m || m->private_profile)
+        if (!m || (installed ? m != installed_root : m->private_profile))
             continue;
-        if (live) {
+        if (live || installed) {
             char marker[32];
             fs_node_t *id;
-            if (m->fs != &iso9660_fs || fs_resolve(d, "system/live.id", &id) ||
+            if ((live && m->fs != &iso9660_fs) || fs_resolve(d, "system/live.id", &id) ||
                 id->size != sizeof(marker) || !fs_read_at(id, 0, marker, sizeof(marker)) ||
-                memcmp(marker, key, sizeof(marker)))
+                memcmp(marker, key, sizeof(marker))) {
+                if (installed)
+                    return FS_ERR_CORRUPT;
                 continue;
+            }
         } else if (m->fs != &ext2_fs || memcmp(m->uuid, uuid, 16))
             continue;
         if (chosen)
@@ -86,7 +101,7 @@ fs_result_t storage_root(const char *cmd, bool tests)
     fs_result_t r = fs_system_root(chosen, tests);
     if (!r) {
         (chosen->device->parent ?: chosen->device)->protected_disk = true;
-        klog("[root] root=%s%.32s via %s (%s, read-only)\n", live ? "live:" : "UUID=", key,
+        klog("[root] root=%s%.32s via %s (%s, read-only)\n", installed ? "disk:" : live ? "live:" : "UUID=", key,
              chosen->device->name, chosen->fs->name);
     }
     return r;
@@ -103,7 +118,8 @@ void storage_hide_profiles(void)
     }
 }
 
-fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *))
+fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *),
+                             fs_result_t (*setup)(mount_t *))
 {
     const char *required = strstr(cmd, "ciel.auth=");
     const char *hex = required ? required : strstr(cmd, "ciel.data=");
@@ -124,6 +140,16 @@ fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *))
         return FS_ERR_INVAL;
     fs_node_t *volumes = fs_child(fs_root(), "volumes");
     mount_t *selected = NULL;
+    bool installed = strstr(cmd, "root=disk:") != NULL;
+    if (installed) {
+        /* The system and profile share one mount, already removed from
+         * /volumes by fs_system_root. Never substitute another drive. */
+        fs_node_t *system = fs_child(fs_root(), "system");
+        selected = system ? system->vnode.mount : NULL;
+        if (!selected || !selected->device->parent || !selected->device->parent->ciel_installed ||
+            memcmp(selected->uuid, uuid, 16))
+            return FS_ERR_INVAL;
+    }
     fs_iter_t it = {0};
     for (fs_node_t *d; (d = fs_next(volumes, &it)); ) {
         mount_t *m = d->vnode.mount;
@@ -147,6 +173,17 @@ fs_result_t storage_activate(const char *cmd, int (*login)(fs_node_t *))
         return FS_ERR_INVAL;
     if (!memcmp(magic, journal ? "CIEL-JOUR-2\n" : "CIEL-DATA-2\n", sizeof(magic))) {
         fs_result_t status = account_load(selected->root, login);
+        if (status)
+            return status;
+    } else if (installed) {
+        if (required || selected->private_profile || !setup ||
+            memcmp(magic, journal ? "CIEL-JOUR-0\n" : "CIEL-DATA-0\n", sizeof(magic)))
+            return FS_ERR_INVAL;
+        if (journal && selected->fs->enable_writes(selected))
+            return FS_ERR_IO;
+        fs_hold(selected->root);
+        fs_result_t status = setup(selected);
+        fs_drop(selected->root);
         if (status)
             return status;
     } else if (required || selected->private_profile ||
@@ -237,7 +274,8 @@ fs_result_t storage_probe(block_device_t *device, bool writable, mount_t **out)
     if (result)
         goto fail;
 
-    if (v->fs == &ext2_fs || v->fs == &ext4_fs) {
+    if (v->fs == &ext2_fs || v->fs == &ext4_fs ||
+        (v->fs == &fat_fs && memcmp(v->uuid, (uint8_t[16]){0}, 16))) {
         fs_node_t *node;
         fs_result_t status = fs_lookup(mount, ".ciel-auth", &node);
         if (status == FS_ERR_NOENT)
@@ -300,6 +338,8 @@ size_t storage_mount_device(block_device_t *device)
         return 0;
     if (device->sector_size == 2048)
         return storage_probe(device, false, NULL) == FS_OK;
+    if (install_detect(device))
+        return device->ciel_iso && storage_probe(device, false, NULL) == FS_OK;
     size_t mounted = 0;
     /* A FAT boot sector can have a signature and boot code in the MBR
      * slots. Recognize its BPB first, except on a protective MBR. */

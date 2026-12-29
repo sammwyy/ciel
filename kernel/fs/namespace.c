@@ -135,7 +135,7 @@ fs_result_t fs_system_root(mount_t *m, bool tests)
     return FS_OK;
 }
 
-/* Switch all four roots together before the first process starts. The
+/* Switch personal roots together before the first process starts. The
  * underlying volume is hidden: no second path can bypass /apps policy. */
 fs_result_t fs_project(mount_t *m)
 {
@@ -143,11 +143,14 @@ fs_result_t fs_project(mount_t *m)
     fs_node_t *old[5], *dirs[5], *home;
     const ciel_user_t *user = account_current();
     unsigned count = account_installed() ? 5 : 4;
-    if (data_root || m->refs)
+    bool installed = system_root == m->root;
+    if (data_root || m->refs != (unsigned)installed || (installed && !account_installed()))
         return FS_ERR_BUSY;
     for (unsigned i = 0; i < count; i++) {
         old[i] = fs_child(fs_root(), roots[i]);
-        dirs[i] = fs_child(m->root, roots[i]);
+        /* The installed /apps is already published and sealed. Personal
+         * packages live under ~/.apps, not in the factory directory. */
+        dirs[i] = installed && i == 3 ? old[i] : fs_child(m->root, roots[i]);
         if (!old[i] || !dirs[i] || dirs[i]->type != FS_DIR)
             return FS_ERR_INVAL;
         for (unsigned j = 0; j < i; j++)
@@ -159,7 +162,7 @@ fs_result_t fs_project(mount_t *m)
     if (!apps || apps->type != FS_DIR)
         return FS_ERR_INVAL;
     /* The merged applications directory needs only factory bundle names. */
-    if (old[3]->vnode.mount) {
+    if (!installed && old[3]->vnode.mount) {
         fs_iter_t it = {0};
         for (fs_node_t *app; (app = fs_next(old[3], &it)); )
             if (!fs_child(old[3], app->name))
@@ -168,9 +171,13 @@ fs_result_t fs_project(mount_t *m)
             return it.error;
     }
     data_root = m->root;
-    vfs_node_unlink(data_root);
-    m->refs++;
-    global_apps = dirs[3];
+    if (installed)
+        system_root = NULL; /* transfer the single mount reference */
+    else {
+        vfs_node_unlink(data_root);
+        m->refs++;
+        global_apps = dirs[3];
+    }
     if (account_installed()) {
         /* Never project the physical users directory. Only this home is
          * reachable, even by commands or loaders that bypass file_open. */
@@ -183,6 +190,8 @@ fs_result_t fs_project(mount_t *m)
             dirs[1]->readonly = dirs[2]->readonly = true;
     }
     for (unsigned i = account_installed() ? 1 : 0; i < count; i++) {
+        if (installed && i == 3)
+            continue;
         vfs_node_unlink(dirs[i]);
         dirs[i]->mountpoint = true;
         if (dirs[i] == global_apps) {

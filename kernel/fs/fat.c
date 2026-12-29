@@ -6,7 +6,7 @@
 
 static fs_result_t mount_fat(mount_t *m)
 {
-    uint8_t boot[90], sig[2];
+    uint8_t boot[120], sig[2];
     block_device_t *d = m->device;
     if (!block_bytes(d, 0, boot, sizeof(boot)) || !block_bytes(d, 510, sig, 2))
         return FS_ERR_IO;
@@ -40,6 +40,8 @@ static fs_result_t mount_fat(mount_t *m)
                   .cluster_size = per * sector, .last = clusters + 1, .width = width,
                   .copies = copies, .root_entries = entries, .hint = 2 };
     m->root->vnode.id = first;
+    if (!memcmp(boot + 96, "CIELFAT1", 8))
+        memcpy(m->uuid, boot + 104, sizeof(m->uuid));
     if (!entries && get16(boot + 48) && get16(boot + 48) < reserved)
         f->info = get16(boot + 48) * sector;
     unsigned ext = entries ? 38 : 66;
@@ -305,9 +307,28 @@ static fs_result_t truncate_fat(fs_node_t *node, uint64_t size)
     return fat_free(m, tail);
 }
 
+/* Installed profiles use staged saves for preferences and documents.
+ * FAT has no journal: detach the new chain before publishing it, so a
+ * power loss can orphan a chain but cannot leave two names owning it. */
+static fs_result_t swap_fat(fs_node_t *dest, fs_node_t *stage)
+{
+    mount_t *m = dest->vnode.mount;
+    if (!m->device->parent || !m->device->parent->ciel_installed)
+        return FS_ERR_UNSUPPORTED;
+    uint32_t old = dest->vnode.id, size = dest->size;
+    uint32_t next = stage->vnode.id, length = stage->size;
+    if (publish(stage, 0, 0) || !block_flush(m->device) ||
+        publish(dest, next, length) || !block_flush(m->device) ||
+        publish(stage, old, size) || !block_flush(m->device)) {
+        m->failed = true;
+        return FS_ERR_IO;
+    }
+    return FS_OK;
+}
+
 const filesystem_t fat_fs = {
     .name = "fat", .mount = mount_fat, .unmount = unmount_fat,
     .next = vfat_next, .transfer = transfer, .fold_case = true,
     .create = vfat_create, .remove = vfat_remove, .rename = vfat_rename,
-    .truncate = truncate_fat,
+    .truncate = truncate_fat, .swap_contents = swap_fat,
 };

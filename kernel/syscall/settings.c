@@ -16,6 +16,11 @@
 #include <uapi/ciel/settings.h>
 #include <uapi/ciel/wifi.h>
 
+static bool disk_manager(void)
+{
+    return !process_disk_access(false) && !strcmp(process_app_id(process_current_pid()), "org.ciel.diskman");
+}
+
 static int disk_io(uintptr_t address, bool write)
 {
     ciel_disk_io_t io;
@@ -23,6 +28,8 @@ static int disk_io(uintptr_t address, bool write)
         return CIEL_ERR_ACCESS;
     if (!copy_from_user(&io, address, sizeof(io)))
         return CIEL_ERR_INVALID;
+    if (!disk_manager() && (!write || !disk_image_format_range(&io)))
+        return CIEL_ERR_ACCESS;
     block_device_t *d = block_device_first();
     while (d && d->registration != io.device)
         d = d->next_disk;
@@ -71,7 +78,7 @@ void sys_ioctl(regs_t *frame)
         frame->eax = preferences_media();
         return;
     case CIEL_IOCTL_MEDIA_SET:
-        if (process_disk_access(false) || frame->edx > CIEL_MEDIA_IGNORE)
+        if (!disk_manager() || frame->edx > CIEL_MEDIA_IGNORE)
             break;
         preferences_set_media(frame->edx);
         frame->eax = 0;
@@ -89,13 +96,28 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_DISK_ACCESS:
         frame->eax = process_disk_access(true);
         return;
+    case CIEL_IOCTL_DISK_IMAGE: {
+        ciel_image_t image;
+        const char *id = process_app_id(process_current_pid());
+        if (process_disk_access(false) ||
+            (strcmp(id, "org.ciel.installer") && strcmp(id, "org.ciel.updater"))) {
+            frame->eax = CIEL_ERR_ACCESS;
+            return;
+        }
+        if (!copy_from_user(&image, frame->edx, sizeof(image)) ||
+            !process_user_buffer(frame->edx, sizeof(image), true))
+            break;
+        int r = fs_public_error(disk_image(&image, !strcmp(id, "org.ciel.updater")));
+        frame->eax = r ? r : copy_to_user(frame->edx, &image, sizeof(image)) ? 0 : CIEL_ERR_INVALID;
+        return;
+    }
     case CIEL_IOCTL_DISK_READ:
     case CIEL_IOCTL_DISK_WRITE:
         frame->eax = disk_io(frame->edx, frame->ecx == CIEL_IOCTL_DISK_WRITE);
         return;
     case CIEL_IOCTL_DISK_APPLY: {
         ciel_disk_request_t request;
-        if (process_disk_access(false)) {
+        if (!disk_manager()) {
             frame->eax = CIEL_ERR_ACCESS;
             return;
         }

@@ -25,7 +25,7 @@ static uint64_t u64(const uint8_t *p)
     return ((uint64_t)u32(p + 4) << 32) | u32(p);
 }
 
-static uint32_t crc(uint32_t v, const uint8_t *p, unsigned n)
+uint32_t partition_crc(uint32_t v, const uint8_t *p, unsigned n)
 {
     while (n--) {
         v ^= *p++;
@@ -93,7 +93,7 @@ static fs_result_t gpt(block_device_t *d, uint64_t lba, extent_t **list, gpt_ide
         return FS_ERR_CORRUPT;
     uint32_t check = u32(h + 16);
     memset(h + 16, 0, 4);
-    if (~crc(~0u, h, sizeof(h)) != check)
+    if (~partition_crc(~0u, h, sizeof(h)) != check)
         return FS_ERR_CORRUPT;
     uint64_t lo = u64(h + 40), hi = u64(h + 48), table = u64(h + 72);
     uint32_t count = u32(h + 80), width = u32(h + 84);
@@ -106,7 +106,7 @@ static fs_result_t gpt(block_device_t *d, uint64_t lba, extent_t **list, gpt_ide
     for (uint64_t pos = 0; pos < bytes; pos += sizeof(part)) {
         if (!block_bytes(d, table * sector + pos, part, sizeof(part)))
             return FS_ERR_IO;
-        sum = crc(sum, part, sizeof(part));
+        sum = partition_crc(sum, part, sizeof(part));
         if (!list || pos % width || !memcmp(part, zero, 16))
             continue;
         uint64_t begin = u64(part + 32), end = u64(part + 40);
