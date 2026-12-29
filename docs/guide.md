@@ -982,4 +982,6 @@ scenarios need `mkfs.ntfs`, `ntfscp`, `ntfscat`, `ntfsfix` and
 All QEMU scenarios share QMP port `4455`.
 
 Use `make live-memory` to compare boots with and without a 16 MiB optional
-resource, and `make verify-reproducible` to compare two clean builds.
+resource, and `make -j16 verify-reproducible` to compare the kernel ELF and
+ISO from two clean staging directories without deleting existing builds.
+The second build uses the C locale to check for locale-dependent link order.

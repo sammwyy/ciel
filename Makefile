@@ -84,6 +84,9 @@ endif
 ifeq ($(PROFILE),debug)
 CFLAGS += -Og -DCIEL_DEBUG
 endif
+# Keep the generated header directory stable in DWARF across staging trees.
+DEBUG_HEADERS ?= $(if $(filter release,$(PROFILE)),build,$(BUILD))/generated
+CFLAGS += -fdebug-prefix-map=$(BUILD)/generated=$(DEBUG_HEADERS)
 ifeq ($(E1000),builtin)
 CFLAGS += -DCIEL_NO_MODULES
 endif
@@ -168,7 +171,7 @@ $(BUILD)/%.c.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
-$(BUILD)/%.S.o: %.S
+$(BUILD)/%.S.o: %.S Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -MMD -MP -c $< -o $@
 
@@ -556,25 +559,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 
 # Build the kernel and ISO twice from a clean tree and compare the results.
 verify-reproducible:
-	@$(MAKE) --no-print-directory clean >/dev/null
-	@$(MAKE) --no-print-directory $(ISO) >/dev/null
-	@kfirst=$$(sha256sum $(KERNEL) | cut -d' ' -f1); \
-	 ifirst=$$(sha256sum $(ISO) | cut -d' ' -f1); \
-	 sleep 2; \
-	 $(MAKE) --no-print-directory clean >/dev/null; \
-	 $(MAKE) --no-print-directory $(ISO) >/dev/null; \
-	 ksecond=$$(sha256sum $(KERNEL) | cut -d' ' -f1); \
-	 isecond=$$(sha256sum $(ISO) | cut -d' ' -f1); \
-	 if [ "$$kfirst" = "$$ksecond" ] && [ "$$ifirst" = "$$isecond" ]; then \
-	     echo "reproducible: two clean builds produced an identical kernel and ISO"; \
-	     echo "  kernel sha256 $$kfirst"; \
-	     echo "  iso    sha256 $$ifirst"; \
-	 else \
-	     echo "NOT reproducible:"; \
-	     echo "  kernel $$kfirst / $$ksecond"; \
-	     echo "  iso    $$ifirst / $$isecond"; \
-	     exit 1; \
-	 fi
+	+@python3 tools/verify_reproducible.py "$(MAKE)" "$(BUILD)" "$(NAME)" "$(DEBUG_HEADERS)"
 
 clean:
 	rm -rf $(BUILD)

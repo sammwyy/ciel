@@ -6,7 +6,8 @@ $(USER_OBJ)/pic/libraries/libciel/arch/$(ARCH)/syscall.o: private USER_CFLAGS +=
 BEAR := third_party/bearssl
 MBED := third_party/mbedtls
 CC_HEADERS := $(shell $(CC) -print-file-name=include)
-BEAR_SRC := $(filter-out $(BEAR)/src/rand/sysrng.c,$(wildcard $(BEAR)/src/*/*.c))
+# GNU make wildcards follow LC_COLLATE; link objects in byte order.
+BEAR_SRC := $(filter-out $(BEAR)/src/rand/sysrng.c,$(sort $(wildcard $(BEAR)/src/*/*.c)))
 BEAR_OBJ := $(patsubst %.c,$(USER_OBJ)/%.o,$(BEAR_SRC))
 SSL_OBJ := $(filter $(USER_OBJ)/$(BEAR)/src/ssl/%,$(BEAR_OBJ))
 SHA_OBJ := $(USER_OBJ)/third_party/sha-intrinsics/sha256-x86.o
@@ -45,7 +46,7 @@ TLS_LINK := $(USER_LIB)/libtls.a $(USER_LIB)/libcrypto.a $(LIBGCC)
 HTTP_LINK := $(USER_LIB)/libhttp.a $(USER_LIB)/libdeflate.a $(TLS_LINK)
 else
 TLS_UNUSED := psa_crypto_aead aes gcm chachapoly chacha20 poly1305 sha3
-TLS_SRC := $(filter-out $(addprefix $(MBED)/library/,$(addsuffix .c,$(TLS_UNUSED))),$(wildcard $(MBED)/library/*.c))
+TLS_SRC := $(filter-out $(addprefix $(MBED)/library/,$(addsuffix .c,$(TLS_UNUSED))),$(sort $(wildcard $(MBED)/library/*.c)))
 TLS_PIC := $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(TLS_SRC) libraries/libtls/modern.c libraries/libtls/provider.c)
 $(TLS_PIC): private USER_CFLAGS += $(MBED_FLAGS) -ffunction-sections -fdata-sections -I$(BUILD)/generated
 $(BUILD)/generated/tls_roots.h: tools/tls_roots.py libraries/libtls/cacert.pem
@@ -120,7 +121,7 @@ $(USER_LIB)/libc.a: $(addprefix $(USER_OBJ)/libraries/libc/,$(LIBC_OBJECTS))
 
 # Recreate each archive so removed members cannot survive an incremental build.
 $(USER_LIB)/libdl.a: $(USER_OBJ)/libraries/libciel/dl.o
-MATH_OBJECTS := $(patsubst %.c,%.o,$(wildcard third_party/musl/math/*.c)) libraries/libc/math.o
+MATH_OBJECTS := $(patsubst %.c,%.o,$(sort $(wildcard third_party/musl/math/*.c))) libraries/libc/math.o
 $(USER_OBJ)/third_party/musl/%.o $(USER_OBJ)/pic/third_party/musl/%.o: private USER_CFLAGS += \
     -nostdinc -isystem $(CC_HEADERS) -Ilibraries/libc/math_port -Ilibraries/libc/standard \
     -include features.h -Os -fexcess-precision=standard -Wno-unused-but-set-variable -Wno-parentheses

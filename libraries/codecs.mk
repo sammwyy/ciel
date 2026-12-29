@@ -3,7 +3,7 @@ CODECS := bzip2 lzma zstd
 CODEC_INCLUDES := $(addprefix -Ilibraries/lib,$(addsuffix /include,$(CODECS)))
 BZ_SRC := $(wildcard third_party/bzip2/*.c)
 XZ_SRC := $(wildcard third_party/xz/liblzma/*/*.c)
-ZS_SRC := $(wildcard third_party/zstd/*/*.c)
+ZS_SRC := $(sort $(wildcard third_party/zstd/*/*.c))
 BZ_FLAGS := -DBZ_NO_STDIO -Wno-implicit-fallthrough -Wno-unused-parameter -Wno-unused-but-set-variable
 XZ_FLAGS := -DHAVE_CONFIG_H -Ilibraries/liblzma -Ithird_party/xz/common \
     $(addprefix -Ithird_party/xz/liblzma/,api common check lz rangecoder lzma delta simple)
