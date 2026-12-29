@@ -1456,8 +1456,9 @@ linker records the library's SONAME. `DT_NEEDED` and `ciel_dlopen` accept
 library basenames, not paths. Runtime stems generated from `PUBLIC` plus
 `libdl`, `libui`, `libgfx` and `libfont` resolve only from `/system/lib`, including
 their versioned forms. Other dependencies search
-the owning bundle's `lib/` first and then `/system/lib`, never the working
-directory. Two bundles can supply different files with the same SONAME.
+the owning bundle's `lib/` first, then `~/.lib/` for personal catalog apps
+only, then `/system/lib`. The working directory is never searched. Two bundles
+can supply different files with the same SONAME.
 Only test executables directly under `/tests` use `/tests/lib`.
 
 ### SDK wrapper

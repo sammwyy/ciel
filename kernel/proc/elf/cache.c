@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/fs/catalog.h>
 
 static const char *const runtime_names[] = {
 #include "runtime.h"
@@ -396,6 +397,15 @@ int library_slot(const char *name, const dynlink_state_t *state)
     fs_node_t *file = reserved ? NULL : fs_child(state->private_lib, name);
     if ((state->required_origin == 1 && file) || (state->required_origin == 2 && !file))
         return -1;
+    /* Explicit system/private opens keep their original provenance. */
+    if (!file && !reserved && state->personal && !state->required_origin) {
+        fs_node_t *home;
+        if (fs_resolve(fs_root(), known_path(CIEL_PATH_HOME), &home) == FS_OK) {
+            fs_node_t *dir = fs_child(home, ".lib");
+            if (dir && dir->type == FS_DIR)
+                file = fs_child(dir, name);
+        }
+    }
     fs_node_t *system;
     if (!file && fs_resolve(fs_root(), "/system/lib", &system) == FS_OK)
         file = fs_child(system, name);

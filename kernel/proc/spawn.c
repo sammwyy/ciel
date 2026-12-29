@@ -151,6 +151,7 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
         }
         p->bundle->pins++;
         fs_hold(p->bundle);
+        p->libraries->personal = app->personal;
         p->libraries->private_lib = fs_child(p->bundle, "lib");
     } else if (file->parent == fs_child(fs_root(), "tests") && file->parent->readonly) {
         p->libraries->private_lib = fs_child(file->parent, "lib");

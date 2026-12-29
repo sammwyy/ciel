@@ -246,8 +246,9 @@ can still stall this loop.
   `kernel/arch/x86/paging.c` maps their cached read-only physical frames
   into each process and gives each process private writable pages.
   A cache slot identifies the resolved file, not its SONAME. Private
-  `lib/` precedes `/system/lib` except for reserved system names. Neither
-  the current directory nor other installations participate. The loader validates
+  `lib/` precedes `/system/lib` except for reserved system names. Personal
+  catalog apps also search `~/.lib/` between these locations. Global and
+  standalone executables never search personal libraries. The loader validates
   `DT_INIT`/`DT_INIT_ARRAY` and queues at most 32 user entry points per
   process. Libc startup and the `libciel` loader wrapper consume that queue in ring 3
   after relocation and dependency initialization. `dlclose` counts direct
