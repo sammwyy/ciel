@@ -488,7 +488,7 @@ $(WIFI_TEST): tests/host/wifi/driver.c kernel/core/digest.c $(filter-out %/pci.c
 	    $(filter-out %/pci.c %/radio.c,$(filter %.c,$^)) -o $@
 
 MIDI_TEST := $(BUILD)/tests/midi
-$(MIDI_TEST): tests/host/arcade/music.c libraries/libmidi/midi.c libraries/libmidi/bank.c libraries/libmidi/include/midi.h
+$(MIDI_TEST): tests/host/arcade/music.c libraries/libmidi/midi.c libraries/libmidi/bank.c libraries/libmidi/internal.h libraries/libmidi/include/midi.h
 	@mkdir -p $(@D)
 	$(CC) -std=c11 -Wall -Wextra -Werror -O1 $(HOST_SAN) -Ilibraries/libmidi/include $(filter %.c,$^) -o $@
 
