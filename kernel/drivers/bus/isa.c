@@ -104,9 +104,36 @@ static bool publish_nodes(const uint8_t *nodes, size_t bytes, bool *found)
     return !conflict;
 }
 
+static bool pci_conflict(const pci_device_t *p, const isa_resources_t *r)
+{
+    if (p->irq_pin && p->irq_line == r->irq)
+        return true;
+    unsigned type = p->header_type & 0x7f;
+    unsigned bars = type == 0 ? 6 : type == 1 ? 2 : 0;
+    for (unsigned bar = 0; bar < bars; bar++) {
+        uint32_t raw = pci_config_read32(p->bus, p->slot, p->func, 0x10 + bar * 4);
+        if (!(raw & 1)) {
+            if ((raw & 6) == 4)
+                bar++; /* high half of a 64-bit memory address */
+            continue;
+        }
+        unsigned base = raw & ~3u;
+        if (!base || base >= r->port + r->count)
+            continue;
+        /* PCI BARs are naturally aligned powers of two. The low set bit
+         * bounds the window without rewriting an active device's BAR. */
+        if (base + (base & -base) > r->port)
+            return true;
+    }
+    return false;
+}
+
 static bool reserve(const char *name, isa_resources_t *r)
 {
     static unsigned irqs = 0x7107, dma = 1 << 4; /* platform IRQs and cascade */
+    if (!r->count || !r->port || r->port + r->count > 65536 ||
+        r->irq >= 16 || r->dma8 >= 4 || r->dma16 < 5 || r->dma16 >= 8)
+        return false;
     unsigned channels = (1u << r->dma8) | (1u << r->dma16);
     if ((irqs & (1u << r->irq)) || (dma & channels))
         return false;
@@ -116,20 +143,11 @@ static bool reserve(const char *name, isa_resources_t *r)
             continue;
         if (d->bus == DEVICE_BUS_ISA) {
             const isa_resources_t *other = d->bus_data;
-            if (other->port < r->port + r->count && r->port < other->port + other->count)
+            if (other->irq == r->irq || other->dma8 == r->dma8 || other->dma16 == r->dma16 ||
+                (other->port < r->port + r->count && r->port < other->port + other->count))
                 return false;
-        } else if (d->bus == DEVICE_BUS_PCI) {
-            const pci_device_t *p = d->bus_data;
-            if (p->irq_pin && p->irq_line == r->irq)
-                return false;
-            if (p->header_type & 0x7f)
-                continue;
-            for (unsigned bar = 0; bar < 6; bar++) {
-                uint32_t raw = pci_config_read32(p->bus, p->slot, p->func, 0x10 + bar * 4);
-                if ((raw & 1) && (raw & ~3u) >= r->port && (raw & ~3u) < r->port + r->count)
-                    return false;
-            }
-        }
+        } else if (d->bus == DEVICE_BUS_PCI && pci_conflict(d->bus_data, r))
+            return false;
     }
     if (!device_register(name, DEVICE_BUS_ISA, r))
         return false;

@@ -7,13 +7,13 @@
 #include "../../kernel/drivers/bus/isa.c"
 
 static kernel_device_t devices[5];
-static unsigned total, bar;
+static unsigned total, bar, high;
 static pci_device_t pci = {.irq_pin = 1, .irq_line = 11};
 
 void klog(const char *fmt, ...) {}
 uint32_t pci_config_read32(uint8_t b, uint8_t s, uint8_t f, uint8_t off)
 {
-    return off == 0x10 ? bar : 0;
+    return off == 0x10 ? bar : off == 0x14 ? high : 0;
 }
 size_t device_count(void) { return total; }
 kernel_device_t *device_at(size_t i) { assert(i < total); return &devices[i]; }
@@ -68,7 +68,22 @@ int main(void)
         assert(total == 3 && devices[2].bus == DEVICE_BUS_PNP);
     }
     total = 1;
-    bar = 0;
+    bar = 0x201;
+    assert(pci_conflict(&pci, &sb)); /* possible 64-byte window starts below 220h */
+    pci.header_type = 1;
+    assert(pci_conflict(&pci, &sb));
+    pci.header_type = 0;
+    bar = 0x211;
+    assert(!pci_conflict(&pci, &sb)); /* largest possible end is 21fh */
+    bar = 0x80000004;
+    high = 0x221;
+    assert(!pci_conflict(&pci, &sb));
+    assert(!reserve("invalid", &(isa_resources_t){0x220, 16, 32, 1, 5, false}));
+    assert(!reserve("invalid", &(isa_resources_t){0x220, 16, 5, 1, 4, false}));
+    isa_resources_t other = {0x300, 8, 7, 1, 6, false};
+    device_register("other", DEVICE_BUS_ISA, &other);
+    assert(!reserve("collision", &sb));
+    total = 1;
     isa_publish("", nodes, sizeof(nodes));
     assert(total == 4 && !strcmp(devices[3].name, "isa:sb16") && sb.use16);
     assert(!reserve("duplicate", &sb));

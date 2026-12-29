@@ -462,8 +462,12 @@ For a known ISA assignment, `boot/bios/build_image.py --sb16 16`
 or `--sb16 8` declares ports 220h-22fh, IRQ 5 and DMA 1/5. The default
 image does not scan ISA ports. A malformed, partial or conflicting resource
 list blocks even a manual assignment. This checks other published ISA resources,
-PCI interrupt lines and I/O BAR starts, not PCI BAR extents or hidden
-legacy decoders. It does not perform ISA PnP isolation or program jumpers.
+PCI interrupt lines and assigned I/O BARs of endpoints and PCI bridges.
+An aligned PCI BAR cannot be larger than the lowest set bit of its base:
+for example, 210h cannot reach 220h, but 200h might. Ciel rejects possible
+overlaps rather than sizing live BARs by writing them. This can reject
+otherwise usable hardware. It cannot see hidden legacy decoders and does
+not perform ISA PnP isolation or program jumpers.
 
 The little-endian CDI2 format separates module identity from hardware IDs.
 Rebuild the kernel and system volume together when changing this format.
