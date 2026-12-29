@@ -4,9 +4,6 @@
 
 package_t *available, *installed;
 char pkg_error[192], receipts[PATH];
-static pkg_repo_t repo;
-static char index_path[PATH];
-static uint8_t public_key[32];
 static int lock = -1;
 
 int fail(const char *format, ...)
@@ -50,15 +47,13 @@ static bool decode(const char *hex, uint8_t *bytes, unsigned n)
     return true;
 }
 
-static int config(void)
+static int cache_path(const pkg_repo_t *repo, char index_path[PATH])
 {
-    if (pkg_repo(false, &repo))
-        return -1;
     /* Keep mirrors and keys separate, including after a global setting changes. */
     char identity[340], name[48] = "index-";
     uint8_t digest[32];
-    int n = snprintf(identity, sizeof(identity), "%s %s", repo.url, repo.key);
-    if (!decode(repo.key, public_key, 32) || ciel_sha256(identity, n, digest))
+    int n = snprintf(identity, sizeof(identity), "%s %s", repo->url, repo->key);
+    if (ciel_sha256(identity, n, digest))
         return fail("Invalid repository configuration");
     encode(name + 6, digest, 16);
     strcat(name, ".idx");
@@ -67,7 +62,7 @@ static int config(void)
     return 0;
 }
 
-static bool valid_id(const char *s)
+bool valid_id(const char *s)
 {
     if (!isalnum(*s) || strlen(s) > 40)
         return false;
@@ -97,7 +92,7 @@ int pkg_compare(package_t *a, package_t *b)
     return n ? n : atoi(a->revision) - atoi(b->revision);
 }
 
-package_t *parse(char *line)
+static package_t *parse(char *line, const pkg_repo_t *repo)
 {
     char *end = strchr(line, '\n');
     if (!end || end[1])
@@ -109,6 +104,27 @@ package_t *parse(char *line)
     char **fields[] = {&p->id,     &p->version, &p->revision, &p->type, &p->category, &p->system,
                        &p->target, &p->deps,    &p->size,     &p->sha,  &p->summary};
     char *s = strcpy(p->row, line);
+    if (repo) {
+        p->repo = repo;
+        p->origin = repo->id;
+        p->signer = repo->key;
+    } else if (*s == '@') {
+        char *key = strchr(++s, ':');
+        char *row = key ? strchr(key + 1, '\t') : NULL;
+        if (!row)
+            goto bad;
+        *key++ = 0;
+        *row++ = 0;
+        uint8_t bytes[32];
+        if (!valid_id(s) || !decode(key, bytes, 32))
+            goto bad;
+        p->origin = s;
+        p->signer = key;
+        s = row;
+    } else {
+        /* Receipts written before multiple repositories belonged to ciel. */
+        p->origin = "ciel";
+    }
     for (unsigned i = 0; i < sizeof(fields) / sizeof(*fields); i++) {
         if (!s || !*s)
             goto bad;
@@ -134,11 +150,49 @@ bad:
     return NULL;
 }
 
-int serialize(char out[ROW], const package_t *p)
+package_t *parse_record(char *line) { return parse(line, NULL); }
+
+int serialize(char out[RECORD], const package_t *p)
 {
-    return snprintf(out, ROW, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p->id, p->version,
-                    p->revision, p->type, p->category, p->system, p->target, p->deps, p->size,
-                    p->sha, p->summary);
+    int prefix = p->signer ? snprintf(out, RECORD, "@%s:%s\t", p->origin, p->signer) : 0;
+    return prefix + snprintf(out + prefix, RECORD - prefix,
+                             "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p->id, p->version,
+                             p->revision, p->type, p->category, p->system, p->target, p->deps,
+                             p->size, p->sha, p->summary);
+}
+
+bool pkg_same_origin(const package_t *old, const package_t *candidate)
+{
+    return !strcmp(old->origin, candidate->origin) &&
+           (!old->signer || (candidate->signer && !strcmp(old->signer, candidate->signer)));
+}
+
+/* Installed dependencies keep their origin. For new dependencies, try the
+ * parent's repository before falling back to the regular search order. */
+package_t *dependency_candidate(const char *id, const pkg_repo_t *preferred)
+{
+    package_t *old = pkg_find(installed, id), *first = NULL;
+    for (package_t *p = available; p; p = p->next) {
+        if (strcmp(p->id, id) || (old && !pkg_same_origin(old, p)))
+            continue;
+        if (!preferred || p->repo == preferred || old)
+            return p;
+        if (!first)
+            first = p;
+    }
+    return first;
+}
+
+package_t *pkg_candidate(const char *id)
+{
+    const char *colon = strchr(id, ':');
+    if (!colon)
+        return dependency_candidate(id, NULL);
+    size_t len = colon - id;
+    for (package_t *p = available; p; p = p->next)
+        if (strlen(p->origin) == len && !strncmp(p->origin, id, len) && !strcmp(p->id, colon + 1))
+            return p;
+    return NULL;
 }
 
 package_t *pkg_find(package_t *list, const char *id)
@@ -151,7 +205,14 @@ package_t *pkg_find(package_t *list, const char *id)
 
 bool pkg_matches(package_t *p, const char *term)
 {
-    const char *fields[] = {p->id, p->summary, p->target, p->category, p->type, NULL};
+    const char *fields[] = {p->id,
+                            p->summary,
+                            p->target,
+                            p->category,
+                            p->type,
+                            p->origin,
+                            p->repo ? p->repo->name : NULL,
+                            NULL};
     if (!term || !*term)
         return true;
     for (int i = 0; fields[i]; i++)
@@ -178,7 +239,7 @@ static int receive(void *ctx, const void *data, unsigned n)
     return 0;
 }
 
-int download(const char *file, unsigned limit)
+int download(const pkg_repo_t *repo, const char *file, unsigned limit)
 {
     char path[PATH], url[PATH], name[48];
     snprintf(name, sizeof(name), ".fetch-%d", ciel_getpid());
@@ -187,7 +248,7 @@ int download(const char *file, unsigned limit)
     transfer_t t = {ciel_open_flags(path, CIEL_O_STAGED | CIEL_O_RDWR), limit};
     if (t.fd < 0)
         return fail("Cannot stage download");
-    snprintf(url, PATH, "%s/v1/" CIEL_TARGET "/%s", repo.url, file);
+    snprintf(url, PATH, "%s/v1/" CIEL_TARGET "/%s", repo->url, file);
     ciel_http_options_t opt = {.url = url, .body = receive, .context = &t, .skip_error_body = true};
     const char *error = NULL;
     int status = ciel_http_download(&opt, 0, &error);
@@ -231,14 +292,15 @@ static void clear(package_t **list)
     }
 }
 
-static int validate(int fd)
+static int validate(int fd, const pkg_repo_t *repo, package_t **result)
 {
     char header[129], line[ROW];
-    uint8_t sig[64], hash[32];
+    uint8_t sig[64], hash[32], public_key[32];
     if (ciel_read(fd, header, 129) != 129 || header[128] != '\n')
         return fail("Bad index header");
     header[128] = 0;
-    if (!decode(header, sig, 64) || hash_stream(fd, hash, 512 * 1024 - 129, false) ||
+    if (!decode(repo->key, public_key, 32) || !decode(header, sig, 64) ||
+        hash_stream(fd, hash, 512 * 1024 - 129, false) ||
         ciel_ed25519_verify(public_key, hash, 32, sig) || ciel_seek(fd, 129) != 129)
         return fail("Invalid repository signature");
     int copy = dup(fd);
@@ -251,7 +313,7 @@ static int validate(int fd)
     bool ok = fgets(line, ROW, f) && !strcmp(line, "ciel-1\t" CIEL_TARGET "\n");
     package_t *items = NULL, *last = NULL;
     while (ok && fgets(line, ROW, f)) {
-        package_t *p = parse(line);
+        package_t *p = parse(line, repo);
         if (!p || (last && strcmp(last->id, p->id) >= 0)) {
             free(p);
             ok = false;
@@ -269,22 +331,24 @@ static int validate(int fd)
         clear(&items);
         return fail("Invalid or incompatible index");
     }
-    clear(&available);
-    available = items;
+    *result = items;
     return 0;
 }
 
-int pkg_update(void)
+static int refresh(const pkg_repo_t *repo)
 {
-    if (config())
+    char path[PATH];
+    if (cache_path(repo, path))
         return -1;
-    int fd = download("index.idx", 512 * 1024);
+    int fd = download(repo, "index.idx", 512 * 1024);
     if (fd < 0)
         return -1;
-    int rc = validate(fd);
+    package_t *items = NULL;
+    int rc = validate(fd, repo, &items);
+    clear(&items);
     if (!rc) {
-        int old = ciel_open(index_path);
-        rc = ciel_publish_file(index_path, old < 0 ? -1 : old, fd);
+        int old = ciel_open(path);
+        rc = ciel_publish_file(path, old < 0 ? -1 : old, fd);
         if (old >= 0)
             ciel_close(old);
         if (rc)
@@ -295,9 +359,68 @@ int pkg_update(void)
     return rc;
 }
 
-void pkg_close(void)
+int pkg_update(const char *id)
+{
+    if (pkg_repos(false))
+        return -1;
+    int updated = 0, failures = 0;
+    char first[155] = "";
+    for (pkg_repo_t *r = repositories; r; r = r->next) {
+        if (r->disabled || (id && strcmp(r->id, id)))
+            continue;
+        if (refresh(r)) {
+            if (!failures++)
+                snprintf(first, sizeof(first), "%s: %s", r->id, pkg_error);
+        } else
+            updated++;
+    }
+    if (failures)
+        return fail("%s (%d updated, %d failed)", first, updated, failures);
+    if (!updated)
+        return fail("No enabled repository matches %s", id ? id : "this profile");
+    return 0;
+}
+
+/* Never let a missing or damaged cache suppress other verified catalogs. */
+static int load_indexes(void)
+{
+    if (pkg_repos(false))
+        return -1;
+    package_t **tail = &available;
+    bool loaded = false;
+    for (pkg_repo_t *r = repositories; r; r = r->next) {
+        char path[PATH];
+        if (r->disabled || cache_path(r, path))
+            continue;
+        int fd = ciel_open(path);
+        if (fd < 0)
+            continue;
+        int rc = validate(fd, r, tail);
+        ciel_close(fd);
+        if (rc)
+            continue;
+        loaded = true;
+        while (*tail)
+            tail = &(*tail)->next;
+    }
+    if (!loaded)
+        return *pkg_error ? -1 : fail("Run pkg update first");
+    return 0;
+}
+
+void clear_catalog(void)
 {
     clear(&available);
+    while (repositories) {
+        pkg_repo_t *next = repositories->next;
+        free(repositories);
+        repositories = next;
+    }
+}
+
+void pkg_close(void)
+{
+    clear_catalog();
     clear(&installed);
     pkg_unlock();
 }
@@ -313,7 +436,7 @@ int pkg_load(bool offline)
 {
     pkg_close();
     pkg_error[0] = 0;
-    char path[PATH], line[ROW + 1];
+    char path[PATH], line[RECORD + 1];
     if (ciel_path(CIEL_APP_DATA, "installed", receipts, PATH) || directory(receipts) ||
         ciel_path(CIEL_APP_DATA, "lock", path, PATH))
         return fail("Cannot open package database");
@@ -330,7 +453,7 @@ int pkg_load(bool offline)
         if (!valid_id(e.name) || ciel_path_join(receipts, e.name, path, PATH))
             continue;
         FILE *f = fopen(path, "r");
-        package_t *p = f && fgets(line, sizeof(line), f) ? parse(line + 1) : NULL;
+        package_t *p = f && fgets(line, sizeof(line), f) ? parse_record(line + 1) : NULL;
         if (f)
             fclose(f);
         if (!p || strcmp(p->id, e.name)) {
@@ -347,14 +470,5 @@ int pkg_load(bool offline)
         return fail("Damaged package database");
     if (recover())
         return -1;
-    if (offline)
-        return 0;
-    if (config())
-        return -1;
-    int fd = ciel_open(index_path);
-    if (fd < 0)
-        return fail("Run pkg update first");
-    rc = validate(fd);
-    ciel_close(fd);
-    return rc;
+    return offline ? 0 : load_indexes();
 }

@@ -7,37 +7,61 @@ through [the normal catalog](programs.md#manifest).
 
 ## Repository settings
 
-The default image reads [pkg.conf](../rootfs/system/registry/pkg.conf) from
-`/system/registry/`. It points to `http://repo.ciel.sammwy.com` and pins an
-Ed25519 public key. The repository must serve an index signed with the
-matching key. HTTP downloads are public and signatures do not prevent replay.
+The image ships one repository, `ciel`. Its [factory configuration](../rootfs/system/registry/pkg.conf)
+pins an Ed25519 public key for `http://repo.ciel.sammwy.com`. Each additional
+repository has its own URL and public key. Get the 64 hex digits of
+`PUBLIC_KEY` from a trusted copy of the builder's configuration. A key read
+from the same unauthenticated HTTP server cannot authenticate that server.
+HTTP downloads are public and signatures do not prevent replay.
 
-Use `pkg repo` to see the effective URL, source and public key. To switch
-to a local mirror that uses the same signing key, run these commands in Ciel.
+Use `pkg repos` or `pkg repo list` to see IDs, display names, URLs, scopes
+and public keys. For example, to add a development server in QEMU, replace
+`PUBLIC_KEY` with the key from that server's builder.
 
 ```sh
-pkg repo http://10.0.2.2:8765
-pkg update
+pkg repo add local http://10.0.2.2:8765 PUBLIC_KEY Development
+pkg repos
+pkg update local
 pkg search
+pkg info local:hello
+pkg install local:hello
+pkg repo remove local
 ```
 
-A different signing key requires `pkg repo URL PUBLIC_KEY`. Use the 64 hex
-digits from the trusted builder's output. Do not copy a key from an
-unauthenticated HTTP response. Cache entries are separate for each URL and
-key. After switching, use `pkg update` or Refresh in Library.
+Both the ID before the URL and the display name after the key are optional.
+With no ID, `add` derives a stable `repo-...` ID from the URL. IDs contain up
+to 40 lowercase letters, digits, underscores or hyphens and start with a
+letter or digit. Use `pkg repo set ID URL PUBLIC_KEY [NAME]` to replace an
+entry. The shorthand `pkg repo URL [PUBLIC_KEY]` changes only `ciel` and
+keeps its current key if omitted.
 
-| Priority | Setting | Location | Reset |
-|---|---|---|---|
-| 1 | Personal | `~/.config/apps/org.ciel.library/repo` | `pkg repo reset` |
-| 2 | Machine | `/config/pkg.conf` | `pkg repo --global reset` |
-| 3 | Image | `/system/registry/pkg.conf` | Build another image |
+Settings are merged by ID. A personal entry overrides the machine entry,
+which overrides the image. Anyone can view the machine list with
+`pkg repo --global list`. Only admins can change it. For example, use
+`pkg repo --global add tools URL PUBLIC_KEY` to share a repository.
 
-Only admins can change the machine default with
-`pkg repo --global URL [PUBLIC_KEY]`. Anyone can inspect it with
-`pkg repo --global`. Without a key, the command keeps the signing key at the
-selected scope or inherits it from the next lower priority. Each override
-stores the URL and key together, separated by a space. Invalid settings
-stop the lookup. Reset the affected scope or supply a valid URL and key.
+| Scope | Location | Restore inherited settings |
+|---|---|---|
+| Personal | `~/.config/repos/ID.conf` | `pkg repo reset ID` |
+| Machine | `/config/repos/ID.conf` | `pkg repo --global reset ID` |
+| Image | `/system/registry/pkg.conf` | Build another image |
+
+For example, a personal `~/.config/repos/local.conf` for a mirror using
+the factory public key contains the following fields.
+
+```ini
+url=http://10.0.2.2:8765
+key=97071001a517c789025f500519370eaa574ff245bc50be3b740badd38748263d
+name=Development
+```
+
+Removing an entry owned by the selected scope deletes its file. Removing
+an inherited entry writes `enabled=false` in that scope. For example,
+`pkg repo remove ciel` hides the default for the current user and
+`pkg repo reset ciel` restores it. Installed packages stay on disk.
+Older profiles can still supply `ciel` through `/config/pkg.conf` or
+`~/.config/apps/org.ciel.library/repo`. An ID file wins within its scope.
+Resetting `ciel` also clears the legacy override in that scope.
 
 Packages always install in the current user's home. Settings and installed
 packages survive reboot on a persistent profile. The Live ISO alone uses
@@ -58,9 +82,12 @@ Then run the following in the registry directory.
 ```
 
 The development listener binds to 127.0.0.1 port 8765. QEMU user networking
-reaches it at http://10.0.2.2:8765. Serve only myrepo/build/ when moving to
-repo.ciel.sammwy.com. Keep the signing key and sources under data/ private.
-The published index must match the architecture and signing key in the ISO.
+reaches it at http://10.0.2.2:8765. Run the printed `pkg repo add` and
+`pkg update myrepo` commands in Ciel, or copy `myrepo/data/repos/myrepo.conf`
+into the profile's repository directory and run `pkg update myrepo`.
+Serve only `myrepo/build/` when moving to repo.ciel.sammwy.com. Keep the
+signing key and sources under `data/` private. Each published index must
+match the architecture and the key configured for that repository.
 
 To override the image default at build time, pass the path to the trusted
 public configuration explicitly. An ordinary build uses the checked-in
@@ -72,9 +99,10 @@ make -j16 PKG_CONFIG=../../ciel/registry/myrepo/data/pkg.conf
 
 ## Using the catalog
 
-Open Library from System. F5 updates the index. Type to filter by package
-name, description, category, type or target. Tab cycles through Discover,
-Installed and Updates. Select a package with arrows and press Enter twice
+Open Library from System. F5 refreshes all enabled repositories. Type to
+filter by repository ID or name, package name, description, category, type
+or target. Tab cycles through Discover, Installed and Updates.
+Select a package with arrows and press Enter twice
 to install, upgrade or remove it. Installed graphical apps can be opened
 directly. Use Terminal to run commands.
 
@@ -91,9 +119,21 @@ pkg remove hello
 pkg autoremove
 ```
 
-`pkg update` verifies the Ed25519 signature over the SHA-256 digest of the
-compact architecture index before replacing the cache. Queries then work
-offline. To install a previously downloaded archive, use
+`pkg update` refreshes all enabled repositories. `pkg update ID` refreshes
+one. Each cache is keyed by URL and public key. Ciel verifies the Ed25519
+signature over the SHA-256 digest of each architecture index before
+replacing its cache and when reading it offline. A failed update keeps the
+last verified index, continues with other repositories and returns a failure
+status. Searches combine all available verified indexes.
+
+For a new install, unqualified names select `ciel` first, then other
+repositories in ID order. Use `pkg install ID:PACKAGE` to choose explicitly.
+New dependencies prefer the parent repository, then the regular search
+order. Receipts pin the repository ID and signing key for future upgrades.
+To change the origin of an installed package, remove it and install it again.
+Legacy receipts have only the implicit `ciel` ID until the next upgrade.
+
+To install a previously downloaded archive, use
 `pkg install ./file.cpkg`. Its hash must match a package in the trusted
 index. Any missing dependencies still require network access.
 
@@ -113,7 +153,7 @@ and removal refuses modified trees. Keep mutable app state outside bundles.
 The standard Live ISO uses RAM. An installation temporarily needs space for
 the compressed download and the extracted files. Choose a writable profile
 for persistence.
-The repository index is bounded at 512 KiB and parsed into dynamically
+Each repository index is bounded at 512 KiB and parsed into dynamically
 allocated records. A package can contain up to 1,023 payload files with
 a 32 MiB limit on compressed and total uncompressed bytes.
 
@@ -124,10 +164,14 @@ then run `buildall`. From Ciel run the following with QEMU installed.
 
 ```sh
 python3 tests/qemu/pkg_config_test.py build
+python3 tests/qemu/pkg_repos_test.py build/ciel.iso
 python3 tests/qemu/pkg_test.py build/ciel.iso ../../ciel/registry/myrepo/build
 ```
 
 The first test boots a disposable EXT2 profile with two users and checks
-permissions and persistence. The second uses a disposable Live session and a separate loopback HTTP server.
-It checks signature and payload rejection, cached queries, automatic
-dependency resolution, dynamic loading and uninstall at 8 MiB.
+permissions and persistence. The second uses Python's `cryptography`
+package to create two independent signing keys and tests overlapping IDs,
+cross-repository dependencies and upgrades. The third uses a disposable
+Live session and a separate loopback HTTP server. It checks signature
+and payload rejection, cached queries, automatic dependency resolution,
+dynamic loading and uninstall at 8 MiB.

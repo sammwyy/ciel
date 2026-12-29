@@ -5,11 +5,49 @@
 
 static int usage(void)
 {
-    puts("pkg repo [--global] [URL [PUBLIC_KEY] | reset]");
-    puts("pkg update | search [TERM] | category NAME");
-    puts("pkg info ID | install ID|./FILE.cpkg | remove ID | list | verify [ID]");
+    puts("pkg repo [--global] list | add [ID] URL KEY [NAME]");
+    puts("pkg repo [--global] set ID URL KEY [NAME] | remove ID | reset [ID]");
+    puts("pkg repo [--global] URL [KEY]");
+    puts("pkg update [REPO]");
+    puts("pkg search [TERM] | category NAME");
+    puts("pkg info [REPO:]ID | install [REPO:]ID|./FILE.cpkg | remove ID | list | verify [ID]");
     puts("pkg upgrade | autoremove");
     return 0;
+}
+
+static int repo_command(int argc, char **argv)
+{
+    bool global = argc && !strcmp(argv[0], "--global");
+    if (global) {
+        argc--;
+        argv++;
+    }
+    if (!argc || (argc == 1 && !strcmp(argv[0], "list"))) {
+        if (pkg_repos(global))
+            return -1;
+        for (pkg_repo_t *r = repositories; r; r = r->next) {
+            if (r->disabled)
+                printf("%s disabled (%s)\n", r->id, r->source);
+            else
+                printf("%s %s%s%s (%s)\n%s\n", r->id, r->name, *r->name ? " " : "", r->url,
+                       r->source, r->key);
+        }
+        return 0;
+    }
+    if (!strcmp(argv[0], "reset") && argc <= 2)
+        return pkg_remove_repo(global, argc == 2 ? argv[1] : "ciel", true);
+    if (!strcmp(argv[0], "remove") && argc == 2)
+        return pkg_remove_repo(global, argv[1], false);
+    bool add = !strcmp(argv[0], "add");
+    if (add || !strcmp(argv[0], "set")) {
+        int i = add && argc >= 2 && strstr(argv[1], "://") ? 1 : 2;
+        if (argc >= i + 2 && argc <= i + 3)
+            return pkg_set_repo(global, i == 2 ? argv[1] : NULL, argv[i], argv[i + 1],
+                                argc == i + 3 ? argv[i + 2] : "", add);
+    } else if (argc <= 2 && strstr(argv[0], "://"))
+        return pkg_set_repo(global, "ciel", argv[0], argc == 2 ? argv[1] : NULL, "", false);
+    usage();
+    return 1;
 }
 
 static int command(int argc, char **argv)
@@ -17,29 +55,14 @@ static int command(int argc, char **argv)
     if (argc < 2 || !strcmp(argv[1], "help"))
         return usage();
     const char *op = argv[1], *arg = argc > 2 ? argv[2] : NULL;
-    if (!strcmp(op, "repo")) {
-        bool global = arg && !strcmp(arg, "--global");
-        int first = global ? 3 : 2;
-        if (argc == first) {
-            pkg_repo_t repo;
-            if (pkg_repo(global, &repo))
-                return -1;
-            printf("%s (%s)\n%s\n", repo.url, repo.source, repo.key);
-            return 0;
-        }
-        if (argc == first + 1 && !strcmp(argv[first], "reset"))
-            return pkg_set_repo(global, NULL, NULL);
-        if (argc <= first + 2)
-            return pkg_set_repo(global, argv[first], argc == first + 2 ? argv[first + 1] : NULL);
-        usage();
-        return 1;
-    }
+    if (!strcmp(op, "repo") || !strcmp(op, "repos"))
+        return repo_command(argc - 2, argv + 2);
     bool local = !strcmp(op, "list") || !strcmp(op, "remove") || !strcmp(op, "verify") ||
                  !strcmp(op, "autoremove") || !strcmp(op, "update");
     if (pkg_load(local))
         return -1;
-    if (!strcmp(op, "update") && argc == 2)
-        return pkg_update();
+    if (!strcmp(op, "update") && argc <= 3)
+        return pkg_update(arg);
     if (!strcmp(op, "install") && argc == 3)
         return pkg_install(arg);
     if (!strcmp(op, "remove") && argc == 3)
@@ -51,11 +74,12 @@ static int command(int argc, char **argv)
     if (!strcmp(op, "autoremove") && argc == 2)
         return pkg_autoremove();
     if (!strcmp(op, "info") && argc == 3) {
-        package_t *p = pkg_find(available, arg);
+        package_t *p = pkg_candidate(arg);
         if (!p) {
             puts("Package unavailable");
             return 1;
         }
+        printf("Repository %s (%s)\n", p->origin, p->repo->url);
         printf("%s %s-%s (%s / %s)\n%s\nRequires Ciel %s\nDependencies %s\n"
                "Target %s\nDownload %s bytes\nSHA256 %s\n",
                p->id, p->version, p->revision, p->type, p->category, p->summary, p->system, p->deps,
@@ -67,8 +91,8 @@ static int command(int argc, char **argv)
         (category && argc == 3)) {
         for (package_t *p = local ? installed : available; p; p = p->next)
             if (category ? !strcmp(p->category, arg) : pkg_matches(p, arg))
-                printf("%s %s-%s %s %s%s\n", p->id, p->version, p->revision, p->category,
-                       p->summary, p->automatic ? " [auto]" : "");
+                printf("%s %s-%s [%s] %s %s%s\n", p->id, p->version, p->revision, p->origin,
+                       p->category, p->summary, p->automatic ? " [auto]" : "");
         return 0;
     }
     usage();
@@ -90,7 +114,7 @@ static package_t *item(int index)
             continue;
         if (tab == 2) {
             package_t *old = pkg_find(installed, p->id);
-            if (!old || pkg_compare(p, old) <= 0)
+            if (!old || !pkg_same_origin(old, p) || pkg_compare(p, old) <= 0)
                 continue;
         }
         if (n++ == index)
@@ -130,12 +154,13 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *ctx)
             ciel_canvas_selection(c, (ciel_box_t){12, y, w - 24, 45});
         uint32_t ink = active ? t->accent_text : t->foreground;
         char title[160];
-        snprintf(title, sizeof(title), "%s   %s-%s   /   %s", p->id, p->version, p->revision,
-                 p->category);
+        snprintf(title, sizeof(title), "%s:%s   %s-%s   /   %s", p->origin, p->id, p->version,
+                 p->revision, p->category);
         ciel_canvas_text(c, 22, y + 5, w - 150, title, ink);
         ciel_canvas_text(c, 22, y + 24, w - 46, p->summary, active ? ink : t->muted);
-        ciel_canvas_text(c, w - 124, y + 5, 104, pkg_find(installed, p->id) ? "Installed" : p->type,
-                         ink);
+        package_t *old = pkg_find(installed, p->id);
+        const char *label = old && pkg_same_origin(old, p) ? "Installed" : p->type;
+        ciel_canvas_text(c, w - 124, y + 5, 104, label, ink);
     }
     if (!total)
         ciel_canvas_text(c, 22, 102, w - 44, "No matching packages", t->muted);
@@ -144,6 +169,10 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *ctx)
     ciel_canvas_text(c, 14, h - 33, w - 144, message, t->foreground);
     if (current) {
         package_t *old = pkg_find(installed, current->id);
+        if (tab != 1 && old && !pkg_same_origin(old, current)) {
+            ciel_canvas_text(c, w - 118, h - 33, 106, "Other source", t->muted);
+            return;
+        }
         const char *label = tab == 1                        ? "Remove"
                             : !old                          ? "Install"
                             : pkg_compare(current, old) > 0 ? "Upgrade"
@@ -172,10 +201,17 @@ static void action(bool refresh)
     package_t *p = item(selected);
     if (!refresh && !p)
         return;
-    char id[64] = "";
+    char id[84] = "";
     if (!refresh) {
-        strcpy(id, p->id);
-        package_t *old = pkg_find(installed, id);
+        if (tab == 1)
+            strcpy(id, p->id);
+        else
+            snprintf(id, sizeof(id), "%s:%s", p->origin, p->id);
+        package_t *old = pkg_find(installed, p->id);
+        if (tab != 1 && old && !pkg_same_origin(old, p)) {
+            snprintf(status, sizeof(status), "Installed from %s", old->origin);
+            return;
+        }
         if (tab != 1 && old && pkg_compare(p, old) <= 0) {
             ciel_app_info_t app;
             if (!ciel_app_info(old->target, &app) && app.graphical)
@@ -195,7 +231,7 @@ static void action(bool refresh)
     ciel_widget_flush(&ui);
     int rc = pkg_load(refresh || tab == 1);
     if (!rc)
-        rc = refresh ? pkg_update() : tab == 1 ? pkg_remove(id) : pkg_install(id);
+        rc = refresh ? pkg_update(NULL) : tab == 1 ? pkg_remove(id) : pkg_install(id);
     strlcpy(status, rc ? pkg_error : refresh ? "Index updated" : "Done", sizeof(status));
     reload();
 }

@@ -71,13 +71,13 @@ static int discard(const char *path, unsigned depth)
 int recover(void)
 {
     paths_t t;
-    char line[ROW + 1];
+    char line[RECORD + 1];
     if (ciel_path(CIEL_APP_DATA, "transaction", t.journal, PATH))
         return fail("No journal path");
     FILE *f = fopen(t.journal, "r");
     if (!f)
         return errno == ENOENT ? 0 : fail("Cannot read package journal");
-    package_t *p = fgets(line, sizeof(line), f) ? parse(line + 1) : NULL;
+    package_t *p = fgets(line, sizeof(line), f) ? parse_record(line + 1) : NULL;
     fclose(f);
     if (!p || paths(&t, p)) {
         free(p);
@@ -216,7 +216,7 @@ static int verify(package_t *p)
     if (paths(&t, p) || !exists(t.final))
         return fail("Missing %s", p->id);
     FILE *f = fopen(t.receipt, "r");
-    char line[ROW + 1];
+    char line[RECORD + 1];
     int remaining = file_count(t.final, 0);
     bool ok = remaining >= 0 && f && fgets(line, sizeof(line), f);
     while (ok && fgets(line, sizeof(line), f)) {
@@ -272,7 +272,7 @@ static int change(package_t *p, int archive, bool remove, bool automatic)
     bool app = !strcmp(p->type, "app");
     if (app && !old && !ciel_app_info(p->target, &info))
         return fail("App ID already installed");
-    char line[ROW + 1], tmp[PATH];
+    char line[RECORD + 1], tmp[PATH];
     int n = 1 + serialize(line + 1, p);
     line[0] = remove ? 'R' : old ? 'U' : 'I';
     int record = -1, expected = -1;
@@ -312,7 +312,7 @@ static int change(package_t *p, int archive, bool remove, bool automatic)
         return fail("Cannot start transaction");
     }
     if (!remove) {
-        copy = parse(line + 1);
+        copy = parse_record(line + 1);
         if (copy)
             copy->automatic = automatic;
         else
@@ -388,18 +388,29 @@ static int plan(package_t *p, unsigned depth, package_t **order, unsigned *count
     if (version_cmp(p->system, CIEL_VERSION) > 0)
         return fail("Requires Ciel %s", p->system);
     package_t *old = pkg_find(installed, p->id);
+    if (old && !pkg_same_origin(old, p))
+        return fail("%s is pinned to its original repository and key (%s)", p->id, old->origin);
     if (old && pkg_compare(old, p) > 0)
         return fail("Refusing downgrade of %s", p->id);
     p->visiting = true;
     char deps[256], *next = strcpy(deps, p->deps), *min, *name;
     while ((name = dependency(&next, &min))) {
-        package_t *dep = pkg_find(available, name);
+        package_t *dep = dependency_candidate(name, p->repo);
+        if (!dep) {
+            package_t *existing = pkg_find(installed, name);
+            if (existing && strcmp(existing->type, "app") && strcmp(existing->type, "driver") &&
+                (!min || version_cmp(existing->version, min) >= 0))
+                continue;
+        }
         if (!dep || !strcmp(dep->type, "app") || (min && version_cmp(dep->version, min) < 0))
             return fail("Unsatisfied dependency %s", name);
         if (plan(dep, depth + 1, order, count))
             return -1;
     }
     p->visiting = false;
+    for (unsigned i = 0; i < *count; i++)
+        if (!strcmp(order[i]->id, p->id))
+            return fail("Conflicting repositories for %s", p->id);
     p->planned = true;
     if (*count == 128)
         return fail("Too many dependencies");
@@ -418,10 +429,15 @@ static int install(const char *id, bool manual)
         if (local >= 0 && !fstat(local, &st) && st.st_size > 0 && st.st_size <= LIMIT &&
             !checksum(local, hash, st.st_size))
             for (package_t *p = available; p; p = p->next)
-                if (!strcmp(hash, p->sha))
+                if (!strcmp(hash, p->sha)) {
+                    package_t *old = pkg_find(installed, p->id);
+                    if (old && !pkg_same_origin(old, p))
+                        continue;
                     root = p;
+                    break;
+                }
     } else
-        root = pkg_find(available, id);
+        root = pkg_candidate(id);
     for (package_t *p = available; p; p = p->next)
         p->planned = p->visiting = false;
     package_t *order[128];
@@ -444,7 +460,7 @@ static int install(const char *id, bool manual)
         }
         char file[96], hash[65];
         snprintf(file, sizeof(file), "packages/%s.cpkg", p->sha);
-        int fd = p == root && local >= 0 ? local : download(file, atoi(p->size));
+        int fd = p == root && local >= 0 ? local : download(p->repo, file, atoi(p->size));
         if (fd < 0)
             rc = -1;
         else if (checksum(fd, hash, atoi(p->size)) || strcmp(hash, p->sha))
@@ -497,7 +513,7 @@ int pkg_upgrade(void)
 {
     for (package_t *p = available; p; p = p->next) {
         package_t *old = pkg_find(installed, p->id);
-        if (old && pkg_compare(p, old) > 0 && install(p->id, false))
+        if (old && pkg_same_origin(old, p) && pkg_compare(p, old) > 0 && install(p->id, false))
             return -1;
     }
     return 0;

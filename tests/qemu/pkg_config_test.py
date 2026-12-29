@@ -39,28 +39,40 @@ def run(build):
         subprocess.run(["python3", "boot/bios/build_image.py", build / "ciel.elf",
                         build / "live.list", "boot/bios/loader.asm", root / "boot.img",
                         "--installed", "--data-uuid", str(identity), "--iso", iso], check=True)
-        system = (build / "rootfs/system/registry/pkg.conf").read_text().split()[0]
+        system, key = (build / "rootfs/system/registry/pkg.conf").read_text().split()
         shared = "http://10.0.2.2:8765"
         personal = "http://10.0.2.2:9876/test"
         session(iso, disk, "alice", [
             ("", 0, system + " (system)"),
             (" --global " + shared, 0, ""),
+            (f" --global add tools {shared}/tools {key} Tools", 0, ""),
             ("", 0, shared + " (global)"),
         ])
         session(iso, disk, "bob", [
             ("", 0, shared + " (global)"),
             (" --global " + personal, 1, "Only admins"),
             (" --global reset", 1, "Only admins"),
+            (" --global remove tools", 1, "Only admins"),
+            (" remove tools", 0, ""),
+            (f" add mine {personal} {key} Personal", 0, ""),
             (" " + personal + "/", 0, ""),
             (" http://bad:65536", 1, "Expected HTTP"),
             (" --global", 0, shared + " (global)"),
         ])
         session(iso, disk, "bob", [
             ("", 0, personal + " (personal)"),
+            (" list", 0, "tools disabled (personal)"),
+            (" list", 0, "mine Personal " + personal + " (personal)"),
+            (" reset tools", 0, ""),
+            ("", 0, "tools Tools " + shared + "/tools (global)"),
+            (" remove mine", 0, ""),
+            (" remove mine", 1, "Unknown repository"),
             (" reset", 0, ""),
             ("", 0, shared + " (global)"),
         ])
         session(iso, disk, "alice", [
+            ("", 0, "tools Tools " + shared + "/tools (global)"),
+            (" --global remove tools", 0, ""),
             (" --global reset", 0, ""),
             ("", 0, system + " (system)"),
         ])
