@@ -1,10 +1,8 @@
 /*
  * Polling ATA PIO driver.
  *
- * This deliberately starts with the small, well-defined legacy IDE path used
- * by QEMU's `-drive if=ide` devices. It supports ATA disks with 28-bit LBA,
- * 512-byte sectors, and no DMA or interrupts. The block layer above it keeps
- * FAT and future filesystems independent from the transport.
+ * Keep firmware channel modes. Native and compatibility channels share the
+ * same LBA28 disk and packet PIO engines, without bus mastering or IRQs.
  */
 
 #include "ata.h"
@@ -15,6 +13,7 @@
 #include <ciel/kernel.h>
 #include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
+#include <ciel/mm/heap.h>
 
 typedef struct {
     uint16_t io;
@@ -26,19 +25,13 @@ typedef struct {
     ata_position_t position;
     uint32_t       sectors;
     unsigned       multiple;
-    uint16_t       identify[256];
+    unsigned       index;
+    block_device_t device;
     block_monitor_t monitor;
 } ata_disk_t;
 
-static const ata_position_t positions[ATA_MAX_DEVICES] = {
-    { ATA_PRIMARY_IO,   ATA_PRIMARY_CONTROL,   0 },
-    { ATA_PRIMARY_IO,   ATA_PRIMARY_CONTROL,   1 },
-    { ATA_SECONDARY_IO, ATA_SECONDARY_CONTROL, 0 },
-    { ATA_SECONDARY_IO, ATA_SECONDARY_CONTROL, 1 },
-};
-
-static ata_disk_t      disks[ATA_MAX_DEVICES];
-static block_device_t  devices[ATA_MAX_DEVICES];
+static ata_disk_t *channels[8];
+static bool pci_ide;
 struct {
     uint32_t cycles, commands, sectors;
 } optical_stats;
@@ -90,20 +83,20 @@ static bool ata_identify(ata_disk_t *disk)
     if (!ata_wait(disk, true))
         return false;
 
-    insw(io + ATA_REG_DATA, disk->identify, ARRAY_SIZE(disk->identify));
+    uint16_t identify[256];
+    insw(io + ATA_REG_DATA, identify, ARRAY_SIZE(identify));
 
     /* QEMU and real ATA disks expose LBA28 support in word 49. */
-    if (!(disk->identify[49] & (1u << 9)))
+    if (!(identify[49] & (1u << 9)))
         return false;
-    disk->sectors = ((uint32_t)disk->identify[61] << 16) |
-                    disk->identify[60];
-    if ((disk->identify[106] & 0xd000) == 0x5000)
+    disk->sectors = ((uint32_t)identify[61] << 16) | identify[60];
+    if ((identify[106] & 0xd000) == 0x5000)
         return false; /* LBA28 PIO here transfers exactly 256 words. */
     if (disk->sectors > 0x10000000u)
         disk->sectors = 0x10000000u;
     /* One 4 KiB transfer per DRQ when supported. Never assume the BIOS
      * has enabled multiple mode or left it at a particular block size. */
-    if ((disk->identify[47] & 0xff) >= 8 && ata_wait(disk, false)) {
+    if ((identify[47] & 0xff) >= 8 && ata_wait(disk, false)) {
         outb(io + ATA_REG_SECTOR_COUNT, 8);
         outb(io + ATA_REG_COMMAND, ATA_CMD_SET_MULTIPLE);
         io_wait();
@@ -197,9 +190,9 @@ static bool optical_probe(ata_disk_t *disk, block_device_t *dev, unsigned index)
 static void poll_optical(void *context)
 {
     ata_disk_t *disk = context;
-    unsigned i = disk - disks;
-    block_device_t *dev = devices + i;
-    if (dev->protected_disk || dev->busy || devices[i ^ 1].busy)
+    unsigned i = disk->index;
+    block_device_t *dev = &disk->device;
+    if (dev->protected_disk || dev->busy || channels[i / 2][(i ^ 1) & 1].device.busy)
         return;
     if (dev->registration && !dev->removed) {
         uint8_t cap[8];
@@ -290,16 +283,43 @@ static bool ata_write(block_device_t *device, uint64_t lba, const void *buffer,
     return true;
 }
 
-static void ata_pio_init(void)
+static bool channel(const pci_device_t *p, unsigned secondary)
 {
-    size_t count = 0;
-    memset(disks, 0, sizeof(disks));
-    memset(devices, 0, sizeof(devices));
-
-    for (size_t i = 0; i < ARRAY_SIZE(positions); i++) {
-        ata_disk_t *disk = &disks[i];
-        disk->position = positions[i];
-        block_device_t *device = &devices[i];
+    unsigned slot = secondary, count = 0;
+    uint16_t io, control;
+    uint32_t cmd = 0, ctl = 0;
+    bool native = p && (p->prog_if & (1u << (2 * secondary)));
+    if (native) {
+        unsigned offset = 0x10 + 8 * secondary;
+        cmd = pci_config_read32(p->bus, p->slot, p->func, offset);
+        ctl = pci_config_read32(p->bus, p->slot, p->func, offset + 4);
+    }
+    if (!ata_ports(p ? p->prog_if : 0, secondary, cmd, ctl, &io, &control))
+        return false;
+    for (unsigned i = 0; i < ARRAY_SIZE(channels); i++) {
+        if (!channels[i])
+            continue;
+        ata_position_t pos = channels[i]->position;
+        if (pos.io == io || pos.control == control || (control & ~7u) == pos.io ||
+            (pos.control & ~7u) == io)
+            return false;
+    }
+    while (slot < ARRAY_SIZE(channels) && channels[slot])
+        slot += 2;
+    if (slot >= ARRAY_SIZE(channels))
+        return false;
+    ata_disk_t *pair = kcalloc(2, sizeof(*pair));
+    if (!pair)
+        return false;
+    channels[slot] = pair;
+    if (p)
+        outb(control, 2); /* nIEN, including native PCI INTA# */
+    for (unsigned slave = 0; slave < 2; slave++) {
+        unsigned i = 2 * slot + slave;
+        ata_disk_t *disk = pair + slave;
+        disk->index = i;
+        disk->position = (ata_position_t){io, control, slave};
+        block_device_t *device = &disk->device;
         if (!ata_identify(disk)) {
             unsigned io = disk->position.io;
             if (inb(io + 4) != 0x14 || inb(io + 5) != 0xeb)
@@ -323,7 +343,37 @@ static void ata_pio_init(void)
         if (block_device_register(device))
             count++;
     }
-    klog("[ata ] %u disk(s) detected (PIO)\n", (unsigned)count);
+    klog("[ata ] %s PIO %04x/%04x: %u disk(s)\n", native ? "native" : "legacy",
+         io, control, count);
+    return true;
 }
 
-INITCALL(INIT_LEGACY, ata_pio_init);
+static bool match(const kernel_device_t *dev)
+{
+    const pci_device_t *p = dev->bus_data;
+    return p->class_code == 1 && p->subclass == 1 && !(p->header_type & 0x7f);
+}
+
+static bool probe(kernel_device_t *dev)
+{
+    const pci_device_t *p = dev->bus_data;
+    pci_ide = true;
+    if (!(p->command & 1))
+        return false; /* do not turn on a disabled legacy decoder */
+    bool primary = channel(p, 0);
+    return channel(p, 1) || primary;
+}
+
+static void legacy(void)
+{
+    if (!pci_ide) {
+        channel(NULL, 0);
+        channel(NULL, 1);
+    }
+}
+
+static kernel_driver_t ide_driver = {
+    .name = "pci-ide", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
+};
+REGISTER_DRIVER(ide_driver);
+INITCALL(INIT_HOST, legacy);

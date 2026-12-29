@@ -1,7 +1,7 @@
 #ifndef CIEL_ATA_H
 #define CIEL_ATA_H
 
-#define ATA_MAX_DEVICES 4
+#include <ciel/types.h>
 
 #define ATA_PRIMARY_IO       0x1F0
 #define ATA_PRIMARY_CONTROL  0x3F6
@@ -34,5 +34,22 @@
 #define ATA_STATUS_BSY       0x80
 
 #define ATA_TIMEOUT          1000000u
+
+/* PCI IDE 1.0 section 2.2. Never treat a memory BAR as an I/O address. */
+static inline bool ata_ports(unsigned prog_if, unsigned secondary, uint32_t cmd,
+                             uint32_t ctl, uint16_t *io, uint16_t *control)
+{
+    if (!(prog_if & (1u << (2 * secondary)))) {
+        *io = secondary ? ATA_SECONDARY_IO : ATA_PRIMARY_IO;
+        *control = secondary ? ATA_SECONDARY_CONTROL : ATA_PRIMARY_CONTROL;
+        return true;
+    }
+    if ((cmd & 7) != 1 || (ctl & 3) != 1 || cmd < 8 || ctl < 4 ||
+        cmd > 0xffff || ctl > 0xffff || (cmd & ~7u) == (ctl & ~7u))
+        return false;
+    *io = cmd & ~7u;
+    *control = (ctl & ~3u) + 2;
+    return true;
+}
 
 #endif

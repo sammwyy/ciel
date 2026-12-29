@@ -31,6 +31,7 @@
 #include <uapi/ciel/session.h>
 #include <uapi/ciel/watch.h>
 #include "../../kernel/drivers/net/rtl_ring.h"
+#include "../../kernel/drivers/block/ata.h"
 #include "../../desktop/window_manager/tiles.h"
 #include "../../kernel/drivers/video/svga_fifo.h"
 #include "../../libraries/libc/include/ciel/vt.h"
@@ -67,6 +68,19 @@ static const char *current_suite = "";
 #define SUITE(name)                                                           \
     current_suite = name;                                                     \
     printf("- %s\n", name)
+
+static void test_ide(void)
+{
+    SUITE("PCI IDE mixed mode and I/O bounds");
+    uint16_t io, control;
+    CHECK(ata_ports(0x8e, 0, 0, 0, &io, &control) && io == 0x1f0 && control == 0x3f6);
+    CHECK(ata_ports(0x8e, 1, 0xc001, 0xd005, &io, &control) && io == 0xc000 && control == 0xd006);
+    CHECK(ata_ports(1, 1, 0, 0, &io, &control) && io == 0x170 && control == 0x376);
+    CHECK(!ata_ports(1, 0, 0xc000, 0xd001, &io, &control));
+    CHECK(!ata_ports(1, 0, 0xc001, 0xc005, &io, &control));
+    CHECK(!ata_ports(1, 0, 0xc001, 0x10001, &io, &control));
+    CHECK(!ata_ports(1, 0, 1, 0xd001, &io, &control));
+}
 
 /* Path normalisation */
 
@@ -1535,6 +1549,7 @@ int main(void)
     test_svga_fifo();
     test_vt();
     test_frames();
+    test_ide();
     test_paths();
     test_fs_basics();
     test_fs_mutation();

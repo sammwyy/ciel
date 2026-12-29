@@ -166,6 +166,10 @@ The production ISO with this combination reached an 800x600 desktop with
 completed with both processes returning zero. The `none` backend is silent;
 the separate HDA tests capture output to a temporary WAV file.
 
+- PCI IDE (class 01.01): use each enabled controller's firmware mode per
+  channel, BAR0/1 or BAR2/3 in native I/O mode, legacy addresses otherwise.
+  No mode switching, RAID programming or bus-master DMA. Without PCI IDE
+  the two ISA channels remain available. LBA28, 512-byte disks and ATAPI.
 - AHCI: ICH9 on Q35, SATA disks and 2048-byte ATAPI media. No NCQ, port
   multipliers, SATA disk hot-swap or native SATA bootloader. Data CD/DVD
   insertion is polled on non-system IDE and AHCI optical drives. ISO 9660,
