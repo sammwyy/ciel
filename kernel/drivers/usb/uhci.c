@@ -51,6 +51,7 @@ typedef struct {
     uint16_t io;
     dma_buffer_t memory;
     usb_device_t devices[UHCI_PORT_COUNT];
+    usb_hub_t *hub;
     uint32_t periodic;
     unsigned seen;
     irq_listener_t listener;
@@ -68,7 +69,7 @@ static void acknowledge(void *context)
     }
 }
 
-/* Frame list, synchronous chain, two interrupt TDs and report buffers,
+/* Frame list, synchronous chain, interrupt TDs and report buffers,
  * then a page for bouncing synchronous transfers. */
 static uhci_td_t *chain(uhci_t *h)
 {
@@ -97,7 +98,7 @@ static void schedule(uhci_t *h, uint32_t first)
 static bool connected(usb_device_t *d)
 {
     uhci_t *h = d->host;
-    return (inw(h->io + UHCI_PORTSC + 2 * d->port) & 3) == UHCI_PORT_CONNECT;
+    return !d->lost && (inw(h->io + UHCI_PORTSC + 2 * d->port) & 3) == UHCI_PORT_CONNECT;
 }
 
 static bool submit(usb_device_t *d, unsigned count)
@@ -189,7 +190,8 @@ static bool configure(usb_device_t *d)
 static int poll(usb_device_t *d, uint8_t *report)
 {
     uhci_t *h = d->host;
-    uhci_td_t *t = chain(h) + UHCI_TD_COUNT + d->port;
+    unsigned slot = d->address - 1;
+    uhci_td_t *t = chain(h) + UHCI_TD_COUNT + slot;
     uint32_t status = t->status;
     if (status & UHCI_TD_ACTIVE)
         return 0;
@@ -208,10 +210,31 @@ static int poll(usb_device_t *d, uint8_t *report)
         h->periodic = (uintptr_t)t;
     }
     td(t, d, USB_PID_IN, d->in.number, d->in.toggle, d->in.packet,
-       h->memory.phys + 6144 + d->port * 64, t->link);
+       h->memory.phys + 6144 + slot * 64, t->link);
     if (!n)
         schedule(h, h->periodic);
     return n;
+}
+
+static void retire(usb_device_t *d)
+{
+    uhci_t *h = d->host;
+    uhci_td_t *list = chain(h) + UHCI_TD_COUNT;
+    uhci_td_t *t = &list[d->address - 1];
+    if (!t->buffer)
+        return;
+    /* Wait out any frame that may already have fetched this TD. */
+    schedule(h, UHCI_LINK_TERM);
+    timer_sleep(2);
+    memset(t, 0, sizeof(*t));
+    h->periodic = UHCI_LINK_TERM;
+    for (unsigned j = 0; j < UHCI_PORT_COUNT + USB_HUB_PORTS; j++) {
+        if (list[j].buffer) {
+            list[j].link = h->periodic;
+            h->periodic = (uintptr_t)&list[j];
+        }
+    }
+    schedule(h, h->periodic);
 }
 
 static void scan_ports(void *context)
@@ -221,23 +244,8 @@ static void scan_ports(void *context)
     for (unsigned i = 0; i < UHCI_PORT_COUNT; i++) {
         uint16_t port = h->io + UHCI_PORTSC + 2 * i;
         usb_device_t *d = &h->devices[i];
-        uhci_td_t *t = chain(h) + UHCI_TD_COUNT + i;
-        if (d->offline && t->buffer) {
-            /* Unlink before reusing the port's TD. Wait out any frame
-             * that may already have fetched it. */
-            schedule(h, UHCI_LINK_TERM);
-            timer_sleep(2);
-            memset(t, 0, sizeof(*t));
-            h->periodic = UHCI_LINK_TERM;
-            for (unsigned j = 0; j < UHCI_PORT_COUNT; j++) {
-                uhci_td_t *other = chain(h) + UHCI_TD_COUNT + j;
-                if (other->buffer) {
-                    other->link = h->periodic;
-                    h->periodic = (uintptr_t)other;
-                }
-            }
-            schedule(h, h->periodic);
-        }
+        if (d->offline && d->address)
+            retire(d);
         if (!(inw(port) & UHCI_PORT_CONNECT)) {
             h->seen &= ~(1u << i);
             continue;
@@ -251,23 +259,32 @@ static void scan_ports(void *context)
         timer_sleep(10);
         *d = (usb_device_t){.host = h, .ops = &ops, .port = i, .ep0 = 8,
                             .speed = (inw(port) & 0x100) ? 2 : 1};
-        if (!usb_enumerate(d, i + 1)) {
+        if (!usb_enumerate_root(d, &h->hub)) {
             d->offline = true;
             outw(port, 0);
         }
     }
+    usb_hub_scan(&h->hub, UHCI_PORT_COUNT, retire);
 }
 
 static bool uhci_start(const pci_device_t *pci)
 {
-    uint32_t io = pci_bar(pci, 4);
-    if (!io || io > 0xffe0 || !(pci_config_read32(pci->bus, pci->slot, pci->func, 0x20) & 1) ||
-        !pci_enable_io(pci) || !pci_enable_bus_master(pci))
-        return false;
     uhci_t *h = kcalloc(1, sizeof(*h));
     if (!h || !dma_alloc(&h->memory, 12288)) {
         kfree(h);
         return false;
+    }
+    uint16_t io = pci_io_bar(pci, 4, 32);
+    bool piix = pci->vendor_id == 0x8086 &&
+                (pci->device_id == 0x7020 || pci->device_id == 0x7112);
+    uint16_t legacy = 0;
+    if (!io || (io & 31) || !pci_enable_bus_master(pci))
+        goto fail;
+    if (piix) {
+        /* PIIX3/4 LEGSUP: disable SMI traps, route to PIRQD. Do not
+         * acknowledge the firmware's write-one-to-clear status bits. */
+        legacy = pci_config_read16(pci->bus, pci->slot, pci->func, 0xc0);
+        pci_config_write16(pci->bus, pci->slot, pci->func, 0xc0, 0x2000);
     }
     h->io = io;
     dma_zero(&h->memory);
@@ -275,6 +292,11 @@ static bool uhci_start(const pci_device_t *pci)
     schedule(h, h->periodic);
     outw(io + UHCI_CMD, UHCI_CMD_RESET);
     timer_sleep(10);
+    if (inw(io + UHCI_CMD) & UHCI_CMD_RESET) {
+        if (piix)
+            pci_config_write16(pci->bus, pci->slot, pci->func, 0xc0, legacy & 0x20ff);
+        goto fail;
+    }
     outw(io + UHCI_INTR, 0);
     outw(io + UHCI_STATUS, 0xffff);
     outl(io + UHCI_FRAME_BASE, h->memory.phys);
@@ -298,6 +320,11 @@ static bool uhci_start(const pci_device_t *pci)
         klog("[uhci] HID wakeups on IRQ %u\n", pci->irq_line);
     }
     return true;
+fail:
+    pci_config_write16(pci->bus, pci->slot, pci->func, 4, pci->command);
+    dma_free(&h->memory);
+    kfree(h);
+    return false;
 }
 
 USB_HOST(uhci, 0x00, INIT_COMPANION);

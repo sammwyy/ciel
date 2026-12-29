@@ -56,6 +56,42 @@ def hid(iso, controller):
     print(controller, "keyboard and pointer without PS/2: OK")
 
 
+def hub(iso, controller, disk):
+    vm = Ciel(iso, mem=8, verbose=False)
+    try:
+        vm.start(extra=["-machine", "i8042=off", "-device", controller + ",id=host",
+                        "-device", "usb-hub,bus=host.0,id=hub,port=1",
+                        "-device", "usb-kbd,bus=host.0,port=1.1,id=kbd",
+                        "-device", "usb-mouse,bus=host.0,port=1.2,id=mouse",
+                        "-drive", f"file={disk},format=raw,if=none,id=d,readonly=on",
+                        "-device", "usb-storage,bus=host.0,port=1.3,drive=d,id=stick", "-boot", "d"])
+        assert vm.wait_for_serial("[mem ] desktop:", 20), vm.serial()
+        assert "full-speed hub" in vm.serial() and "USB mass storage ready" in vm.serial()
+        vm.cmd("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": 8}}])
+        assert vm.wait_for_serial("relative pointer active", 5)
+        vm.cmd("device_del", id="kbd")
+        assert vm.wait_for_serial("HID device removed", 5)
+        start = len(vm.serial())
+        vm.cmd("device_add", driver="usb-kbd", bus="host.0", port="1.1", id="replacement")
+        assert vm.wait_for_serial("boot keyboard ready", 5, start)
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("[page] shell.elf", 5)
+        vm.run_program("cat", args="/volumes/VOL16/VALUE.TXT")
+        vm.cmd("device_del", id="hub")
+        assert vm.wait_for_serial("storage device removed", 5)
+        start = len(vm.serial())
+        vm.cmd("device_add", driver="usb-kbd", bus="host.0", port="1", id="direct")
+        assert vm.wait_for_serial("boot keyboard ready", 5, start)
+        vm.run_program("hello", status=17)
+        print(controller, "external hub, child hotplug, FAT and root port reuse: OK")
+    except Exception:
+        print(vm.serial()[-2600:])
+        raise
+    finally:
+        vm.stop()
+        vm.cleanup()
+
+
 def hotplug(iso, controller, disk):
     vm = Ciel(iso, mem=8, verbose=False)
     try:
@@ -99,6 +135,8 @@ if __name__ == "__main__":
         for model in sys.argv[2:] or ["piix3-usb-uhci", "pci-ohci", "usb-ehci", "qemu-xhci"]:
             check(sys.argv[1], model, image)
             hid(sys.argv[1], model)
+            if model in ("piix3-usb-uhci", "pci-ohci"):
+                hub(sys.argv[1], model, image)
             work = Path(tmp) / model
             work.mkdir()
             hotplug(sys.argv[1], model, fat_image(work, 16))

@@ -1,4 +1,4 @@
-/* Direct-attached USB devices, discovered at boot and rescanned on the BSP. */
+/* USB root ports and supported external hubs are rescanned on the BSP. */
 #ifndef CIEL_USB_H
 #define CIEL_USB_H
 

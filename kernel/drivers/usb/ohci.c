@@ -15,7 +15,7 @@ enum {
     PERIODIC = 4, CLE = 16, BLE = 32, SKIP = 1 << 14,
     CONNECT = 1, ENABLED = 2, RESET = 16, LOW_SPEED = 512, CHANGE = 1 << 16,
     OUT = 1 << 19, IN = 2 << 19, ROUND = 1 << 18, DATA0 = 2u << 24, DATA1 = 3u << 24,
-    MAX_PORTS = 15
+    MAX_PORTS = 15, SLOTS = MAX_PORTS + USB_HUB_PORTS
 };
 
 typedef struct {
@@ -30,10 +30,10 @@ typedef struct {
     uint32_t table[32], frame;
     volatile uint32_t done;
     uint8_t reserved[120];
-    ed_t control, bulk, periodic[MAX_PORTS];
-    td_t sync[4], input[MAX_PORTS][2];
+    ed_t control, bulk, periodic[SLOTS];
+    td_t sync[4], input[SLOTS][2];
     usb_setup_t setup;
-    uint8_t reports[MAX_PORTS][64];
+    uint8_t reports[SLOTS][64];
 } schedule_t;
 
 _Static_assert(sizeof(schedule_t) <= PAGE_SIZE, "OHCI schedule");
@@ -44,13 +44,14 @@ typedef struct {
     schedule_t *schedule;
     unsigned ports, seen, armed, complete;
     bool failed;
+    usb_hub_t *hub;
     usb_device_t devices[];
 } ohci_t;
 
 static bool connected(usb_device_t *d)
 {
     ohci_t *h = d->host;
-    return !h->failed && (h->regs[PORT + d->port] & (CONNECT | ENABLED | CHANGE)) ==
+    return !d->lost && !h->failed && (h->regs[PORT + d->port] & (CONNECT | ENABLED | CHANGE)) ==
                          (CONNECT | ENABLED);
 }
 
@@ -79,7 +80,7 @@ static bool collect(ohci_t *h, td_t *last)
     __atomic_thread_fence(__ATOMIC_ACQUIRE);
     uintptr_t addr = s->done & ~15u;
     bool done = false;
-    for (unsigned n = 0; addr && n < MAX_PORTS + 3; n++) {
+    for (unsigned n = 0; addr && n < SLOTS + 3; n++) {
         if (addr < (uintptr_t)s->sync || addr >= (uintptr_t)&s->setup) {
             h->failed = true;
             break;
@@ -197,7 +198,7 @@ static int poll(usb_device_t *d, uint8_t *data)
 {
     ohci_t *h = d->host;
     schedule_t *s = h->schedule;
-    unsigned i = d->port, bit = 1u << i, n = 0;
+    unsigned i = d->address - 1, bit = 1u << i, n = 0;
     td_t *td = s->input[i];
     ed_t *ed = &s->periodic[i];
     collect(h, NULL);
@@ -225,6 +226,19 @@ static int poll(usb_device_t *d, uint8_t *data)
     return n;
 }
 
+static void retire(usb_device_t *d)
+{
+    ohci_t *h = d->host;
+    unsigned i = d->address - 1, bit = 1u << i;
+    if (!(h->armed & bit))
+        return;
+    h->schedule->periodic[i].flags = SKIP;
+    timer_sleep(3);
+    collect(h, NULL);
+    h->armed &= ~bit;
+    h->complete &= ~bit;
+}
+
 static void scan_ports(void *context)
 {
     static const usb_ops_t ops = {"ohci", connected, control, configure, bulk, poll};
@@ -235,13 +249,8 @@ static void scan_ports(void *context)
         unsigned bit = 1u << i;
         if (d->ops && !d->offline)
             continue;
-        if (h->armed & bit) {
-            h->schedule->periodic[i].flags = SKIP;
-            timer_sleep(3);
-            collect(h, NULL);
-            h->armed &= ~bit;
-            h->complete &= ~bit;
-        }
+        if (d->address)
+            retire(d);
         if (!(*port & CONNECT)) {
             h->seen &= ~bit;
             continue;
@@ -257,12 +266,13 @@ static void scan_ports(void *context)
         timer_sleep(10);
         *d = (usb_device_t){.ops = &ops, .host = h, .port = i, .ep0 = 8,
                             .speed = *port & LOW_SPEED ? 2 : 1};
-        if ((*port & RESET) || !connected(d) || !usb_enumerate(d, i + 1)) {
+        if ((*port & RESET) || !connected(d) || !usb_enumerate_root(d, &h->hub)) {
             d->offline = true;
             *port = 1; /* clear port enable */
             klog("[ohci] port %u enumeration failed\n", i);
         }
     }
+    usb_hub_scan(&h->hub, h->ports, retire);
 }
 
 static bool ohci_start(const pci_device_t *pci)
@@ -298,13 +308,13 @@ static bool ohci_start(const pci_device_t *pci)
     h->regs = r;
     h->ports = ports;
     s->control.flags = s->bulk.flags = SKIP;
-    for (unsigned i = 0; i < ports; i++) {
+    for (unsigned i = 0; i < ports + USB_HUB_PORTS; i++) {
         s->periodic[i].flags = SKIP;
         if (i)
             s->periodic[i].next = (uintptr_t)&s->periodic[i - 1];
     }
     for (unsigned i = 0; i < 32; i++)
-        s->table[i] = (uintptr_t)&s->periodic[ports - 1];
+        s->table[i] = (uintptr_t)&s->periodic[ports + USB_HUB_PORTS - 1];
     __atomic_thread_fence(__ATOMIC_RELEASE);
     r[HCCA] = h->memory.phys;
     r[CONTROL_HEAD] = (uintptr_t)&s->control;

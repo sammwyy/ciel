@@ -4,6 +4,7 @@
 #include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
 #include <ciel/device/usb.h>
+#include <ciel/mm/heap.h>
 
 static usb_device_t *devices;
 static struct {
@@ -106,13 +107,140 @@ static bool endpoints(usb_device_t *d, uint8_t *config, unsigned total)
     return d->in.number && (d->hid || d->out.number);
 }
 
-bool usb_enumerate(usb_device_t *d, unsigned address)
+/* USB 2.0 chapter 11. A child keeps the root port for physical disconnect
+ * checks, but has its own address and periodic slot. */
+struct usb_hub {
+    usb_device_t *root;
+    unsigned ports, seen;
+    usb_device_t children[];
+};
+
+enum {
+    PORT_CONNECTED = 1, PORT_ENABLED = 2, PORT_OVERCURRENT = 8, PORT_RESETTING = 16,
+    PORT_LOW_SPEED = 512, CONNECTION_CHANGED = 1 << 16, RESET_CHANGED = 1 << 20,
+    ENABLE_PORT = 1, RESET_PORT = 4, POWER_PORT = 8, CLEAR_CONNECTION = 16, CLEAR_RESET = 20
+};
+
+static bool hub_feature(usb_device_t *hub, unsigned port, unsigned feature, bool set)
+{
+    return hub->ops->control(hub, (usb_setup_t){0x23, set ? 3 : 1, feature, port, 0}, NULL);
+}
+
+static bool hub_status(usb_device_t *hub, unsigned port, uint32_t *status)
+{
+    return hub->ops->control(hub, (usb_setup_t){0xa3, 0, 0, port, 4}, status);
+}
+
+static bool hub_start(usb_device_t *d, usb_hub_t **slot, unsigned configuration)
+{
+    uint8_t desc[7];
+    if (!slot || *slot || d->speed != 1 ||
+        !d->ops->control(d, (usb_setup_t){0, 9, configuration, 0, 0}, NULL) ||
+        !d->ops->control(d, (usb_setup_t){0xa0, 6, 0x2900, 0, sizeof(desc)}, desc) ||
+        desc[0] < 9 || desc[1] != 0x29 || !desc[2] || desc[2] > USB_HUB_PORTS)
+        return false;
+    unsigned ports = desc[2];
+    usb_hub_t *hub = kcalloc(1, sizeof(*hub) + ports * sizeof(usb_device_t));
+    if (!hub)
+        return false;
+    for (unsigned i = 1; i <= ports; i++) {
+        if (!hub_feature(d, i, POWER_PORT, true)) {
+            while (--i)
+                hub_feature(d, i, POWER_PORT, false);
+            kfree(hub);
+            return false;
+        }
+    }
+    timer_sleep(2 * desc[5] + 10);
+    hub->root = d;
+    hub->ports = ports;
+    *slot = hub;
+    klog("[%s] full-speed hub, %u ports\n", d->ops->name, ports);
+    return true;
+}
+
+static bool hub_reset(usb_device_t *d, unsigned port, uint32_t *status)
+{
+    timer_sleep(100);
+    if (!hub_feature(d, port, RESET_PORT, true))
+        return false;
+    for (unsigned n = 0; n < 20; n++) {
+        timer_sleep(10);
+        if (!hub_status(d, port, status) || !(*status & PORT_CONNECTED) ||
+            (*status & (PORT_OVERCURRENT | CONNECTION_CHANGED)))
+            return false;
+        if ((*status & (RESET_CHANGED | PORT_RESETTING | PORT_ENABLED)) ==
+            (RESET_CHANGED | PORT_ENABLED)) {
+            if (!hub_feature(d, port, CLEAR_RESET, false))
+                return false;
+            timer_sleep(10);
+            return true;
+        }
+    }
+    return false;
+}
+
+void usb_hub_scan(usb_hub_t **slot, unsigned roots, void (*retire)(usb_device_t *))
+{
+    usb_hub_t *hub = *slot;
+    if (!hub)
+        return;
+    usb_device_t *d = hub->root;
+    bool connected = d->ops->connected(d), active = false;
+    for (unsigned i = 0; i < hub->ports; i++) {
+        unsigned port = i + 1, bit = 1u << i;
+        usb_device_t *child = &hub->children[i];
+        if (child->offline) {
+            if (child->address)
+                retire(child);
+            *child = (usb_device_t){0};
+        }
+        uint32_t status = 0;
+        if (connected && !hub_status(d, port, &status))
+            break; /* one bounded timeout per scan if the hub stops responding */
+        if (child->ops) {
+            /* usb_poll owns removal and may still hold a busy disk. */
+            active = true;
+            if ((status & (CONNECTION_CHANGED | PORT_OVERCURRENT | PORT_CONNECTED | PORT_ENABLED)) !=
+                (PORT_CONNECTED | PORT_ENABLED))
+                child->lost = true;
+            continue;
+        }
+        if (!(status & PORT_CONNECTED) || (status & PORT_OVERCURRENT)) {
+            hub->seen &= ~bit;
+            continue;
+        }
+        if (status & CONNECTION_CHANGED) {
+            if (!hub_feature(d, port, CLEAR_CONNECTION, false))
+                continue;
+        } else if (hub->seen & bit)
+            continue;
+        hub->seen |= bit;
+        if (hub_reset(d, port, &status)) {
+            *child = (usb_device_t){.ops = d->ops, .host = d->host, .port = d->port,
+                                    .ep0 = 8, .speed = status & PORT_LOW_SPEED ? 2 : 1};
+            if (usb_enumerate(child, roots + port))
+                continue;
+            child->offline = true;
+        }
+        /* Do not leave a failed device responding at the default address. */
+        hub_feature(d, port, ENABLE_PORT, false);
+    }
+    if (!connected && !active) {
+        d->offline = true;
+        *slot = NULL;
+        kfree(hub);
+    }
+}
+
+static bool enumerate(usb_device_t *d, unsigned address, usb_hub_t **hub)
 {
     uint8_t data[512] = {0};
     const usb_ops_t *ops = d->ops;
     if (!ops->control(d, (usb_setup_t){0x80, 6, 0x100, 0, 8}, data) ||
         data[0] != 18 || data[1] != 1)
         return false;
+    bool is_hub = data[4] == 9;
     unsigned packet = d->speed == 4 && data[7] == 9 ? 512 : data[7];
     if (packet != 8 && packet != 16 && packet != 32 && packet != 64 && packet != 512)
         return false;
@@ -129,7 +257,11 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
     setup.length = data[2] | (data[3] << 8);
     if (setup.length < 9 || setup.length > sizeof(data) ||
         !ops->control(d, setup, data) || data[0] != 9 || data[1] != 2 ||
-        (data[2] | data[3] << 8) != setup.length || !data[5] || !endpoints(d, data, setup.length))
+        (data[2] | data[3] << 8) != setup.length || !data[5])
+        return false;
+    if (is_hub)
+        return hub_start(d, hub, data[5]);
+    if (!endpoints(d, data, setup.length))
         return false;
     if ((ops->configure && !ops->configure(d)) ||
         !ops->control(d, (usb_setup_t){0, 9, data[5], 0, 0}, NULL)) {
@@ -168,6 +300,16 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
     d->next = devices;
     devices = d;
     return true;
+}
+
+bool usb_enumerate_root(usb_device_t *d, usb_hub_t **hub)
+{
+    return enumerate(d, d->port + 1, hub);
+}
+
+bool usb_enumerate(usb_device_t *d, unsigned address)
+{
+    return enumerate(d, address, NULL);
 }
 
 static bool has_key(const uint8_t *report, uint8_t usage)

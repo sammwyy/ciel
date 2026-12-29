@@ -185,12 +185,16 @@ the separate HDA tests capture output to a temporary WAV file.
   No MMC, SDIO, UHS or DMA. QEMU `sdhci-pci` and `sd-card` exercise FAT I/O.
 - USB: `piix3-usb-uhci`, `pci-ohci`, `usb-ehci` and `qemu-xhci`. Attach directly
   at boot or during use; QEMU can insert a hub if ports are left implicit.
+  UHCI and OHCI also accept one external full-speed hub per controller
+  (up to eight ports, one level). The BSP polls port status, resets new
+  children and retires interrupt transfers before reusing their addresses.
+  PIIX3/4 disable legacy USB SMI traps before resetting UHCI.
   EHCI handles high-speed devices, not full/low-speed devices without
   a supported companion. One interface per device, up to four BOT disks
   (512/4096-byte sectors, 2048-byte read-only), boot keyboards, relative mice and QEMU's six-byte `usb-tablet`
   reports. Local VirtIO and VMware runs use this absolute device to avoid
   pointer capture and warping. Relative mouse speed does not apply. No general report
-  descriptor parser, hubs, UAS or SuperSpeed streams. The first usable
+  descriptor parser, EHCI/xHCI external hubs, UAS or SuperSpeed streams. The first usable
   default interface wins. BOT reset recovery clears both endpoint halts.
 - Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
   `hda-duplex`. One analog stereo output; no input, jack switching,

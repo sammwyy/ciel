@@ -33,9 +33,15 @@ struct usb_device {
     unsigned port, address, ep0, speed;
     uint8_t interface, hid, keys[8];
     usb_endpoint_t in, out;
-    bool offline, irq_input;
+    bool offline, irq_input, lost;
 };
 
+/* USB 1.x hosts route by address. Reserve additional periodic slots for
+ * a single full-speed external hub, without a transaction translator. */
+enum { USB_HUB_PORTS = 8 };
+typedef struct usb_hub usb_hub_t;
+bool usb_enumerate_root(usb_device_t *d, usb_hub_t **hub);
+void usb_hub_scan(usb_hub_t **hub, unsigned roots, void (*retire)(usb_device_t *));
 bool usb_enumerate(usb_device_t *d, unsigned address);
 void usb_watch(void *host, void (*scan)(void *));
 
