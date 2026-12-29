@@ -1,5 +1,5 @@
 /* Intel HD Audio: one analog playback path, polled CORB/RIRB and cyclic PCM. */
-#include "cyclic.h"
+#include <ciel/audio/output.h>
 #include <arch/platform.h>
 #include <ciel/mm/dma.h>
 #include <ciel/lib/string.h>
@@ -123,8 +123,13 @@ static bool setup_codec(void)
         unsigned widgets = param(group, 4);
         for (unsigned j = 0; j < (widgets & 255); j++) {
             unsigned pin = ((widgets >> 16) & 255) + j;
-            if (((param(pin, 9) >> 20) & 15) != 4 || !(param(pin, 12) & 16))
+            unsigned caps = param(pin, 9);
+            if (((caps >> 20) & 15) != 4 || !(param(pin, 12) & 16))
                 continue;
+            if ((caps & (1 << 9)) || (param(pin, 12) & (1 << 7))) {
+                klog("[hda ] skip digital output on pin %u\n", pin);
+                continue;
+            }
             unsigned config = verb(pin, 0xf1c00);
             if ((config >> 30) == 1 || ((config >> 20) & 15) > 2)
                 continue;
@@ -133,7 +138,8 @@ static bool setup_codec(void)
                 continue;
             power(dac);
             output_amp(dac, group);
-            verb(pin, 0x70740);
+            bool headphones = ((config >> 20) & 15) == 2 && (param(pin, 12) & 8);
+            verb(pin, headphones ? 0x707c0 : 0x70740);
             if (param(pin, 12) & (1 << 16))
                 verb(pin, 0x70c02);
             verb(dac, 0x70600 | (STREAM_ID << 4));
@@ -161,10 +167,10 @@ static unsigned position(void)
     return (REG32(stream + 4) / PAGE_SIZE) % PERIODS;
 }
 
-bool hda_init(const pci_device_t *pci, cyclic_output_t *output)
+static bool hda_init(const pci_device_t *pci, cyclic_output_t *output)
 {
     base = pci_mmio(pci, 0, 16384);
-    if (!base || !pci_enable_bus_master(pci) || !(REG16(0) & 0xf000))
+    if (!base || memory.virt || !pci_enable_bus_master(pci) || !(REG16(0) & 0xf000))
         return false;
     REG32(0x20) = 0; /* polling */
     REG32(8) = 0;
@@ -233,3 +239,23 @@ static bool prepare(void)
     REG32(stream + 28) = 0;
     return true;
 }
+
+static bool hda_match(const kernel_device_t *dev)
+{
+    const pci_device_t *pci = dev->bus_data;
+    return pci->class_code == 4 && pci->subclass == 3 &&
+           (pci->vendor_id == 0x8086 ||
+            (pci->vendor_id == 0x1002 && (pci->device_id == 0x4383 || pci->device_id == 0x437b)) ||
+            (pci->vendor_id == 0x1022 && pci->device_id == 0x780d) ||
+            (pci->vendor_id == 0x15ad && pci->device_id == 0x1977));
+}
+
+static bool probe(kernel_device_t *dev)
+{
+    return audio_attach_cyclic(dev->bus_data, hda_init);
+}
+
+static kernel_driver_t driver = {
+    .name = "intel-hda", .bus = DEVICE_BUS_PCI, .match = hda_match, .probe = probe
+};
+DEVICE_MODULE(driver, INIT_DRIVERS);

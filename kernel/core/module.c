@@ -1,6 +1,8 @@
 /* Boot-only ELF32 ET_REL loader. No user syscall or search path reaches it. */
 #include <arch/platform.h>
 #include <arch/acpi.h>
+#include <ciel/audio/audio.h>
+#include <ciel/audio/output.h>
 #include <ciel/device/battery.h>
 #include <ciel/device/input.h>
 #include <ciel/device/usb.h>
@@ -75,6 +77,7 @@ static const struct { const char *name; uintptr_t address; } exports[] = {
     EXPORT(timer_monotonic_us), EXPORT(timer_sleep), EXPORT(pci_config_read8),
     EXPORT(driver_register), EXPORT(driver_unregister), EXPORT(ethernet_attach),
     EXPORT(device_at), EXPORT(device_count), EXPORT(pci_io_bar), EXPORT(wifi_present),
+    EXPORT(audio_available), EXPORT(audio_attach_queue), EXPORT(audio_attach_cyclic),
     EXPORT(pci_bar), EXPORT(pci_config_read32), EXPORT(pci_enable_memory),
     EXPORT(pci_enable_bus_master), EXPORT(dma_alloc), EXPORT(dma_zero),
     EXPORT(dma_free), EXPORT(kcalloc), EXPORT(kfree), EXPORT(klog),

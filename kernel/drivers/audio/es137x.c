@@ -1,5 +1,5 @@
 /* Ensoniq AudioPCI: DAC2, stereo S16, cyclic DMA without interrupts. */
-#include "cyclic.h"
+#include <ciel/audio/output.h>
 #include <arch/io.h>
 #include <arch/platform.h>
 
@@ -107,7 +107,7 @@ static unsigned position(void)
     return ((inl(io + SIZE) >> 16) / PERIOD) % PERIODS;
 }
 
-bool es137x_init(const pci_device_t *pci, cyclic_output_t *output)
+static bool es137x_init(const pci_device_t *pci, cyclic_output_t *output)
 {
     io = pci_io_bar(pci, 0, 64);
     if (!io || !pci_enable_bus_master(pci))
@@ -130,3 +130,35 @@ bool es137x_init(const pci_device_t *pci, cyclic_output_t *output)
          legacy ? 0 : 1, io, output->rate);
     return true;
 }
+
+static bool es137x_match(const kernel_device_t *dev)
+{
+    const pci_device_t *pci = dev->bus_data;
+    if (pci->vendor_id != 0x1274 || pci->class_code != 4 || pci->subclass != 1)
+        return false;
+    if (pci->device_id == 0x5000)
+        return true;
+    if (pci->device_id != 0x1371)
+        return false;
+    /* Workstation can hang inside the ES1371 DAC2 backend, even during
+     * device reset. Do not touch its ports or enable bus mastering. */
+    for (size_t i = 0; i < device_count(); i++) {
+        const kernel_device_t *d = device_at(i);
+        const pci_device_t *p = d->bus_data;
+        if (d->bus == DEVICE_BUS_PCI && p && p->vendor_id == 0x15ad) {
+            klog("[audio] VMware ES1371 disabled; select HD Audio instead\n");
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool probe(kernel_device_t *dev)
+{
+    return audio_attach_cyclic(dev->bus_data, es137x_init);
+}
+
+static kernel_driver_t driver = {
+    .name = "audiopci", .bus = DEVICE_BUS_PCI, .match = es137x_match, .probe = probe
+};
+DEVICE_MODULE(driver, INIT_DRIVERS);

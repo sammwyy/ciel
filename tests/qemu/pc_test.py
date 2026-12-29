@@ -26,7 +26,8 @@ def check(iso, controller, codec, nic="rtl8139"):
             time.sleep(.3)  # First DHCP discover went out before the link came up.
             vm.cmd("set_link", name="nic", up=True)
         assert vm.wait_for_serial("text console ready", 15)
-        assert ("intel-hda bound" if controller else "audiopci bound") in vm.serial()
+        driver = "intel-hda" if controller else "ac97-audio" if codec == "AC97" else "audiopci"
+        assert driver + " bound" in vm.serial()
         assert ("PCnet" if nic == "pcnet" else "RTL8139") in vm.serial()
         assert vm.wait_for_serial("(DHCP)", 5), vm.serial()
         vm.line("ifconfig")
@@ -54,6 +55,7 @@ def check(iso, controller, codec, nic="rtl8139"):
 
 
 if __name__ == "__main__":
+    check(sys.argv[1], None, "AC97")
     check(sys.argv[1], "intel-hda", "hda-output")
     check(sys.argv[1], "ich9-intel-hda", "hda-duplex")
     check(sys.argv[1], None, "ES1370", "pcnet")

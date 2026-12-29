@@ -50,6 +50,8 @@ endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
 NET_DRIVERS := e1000 e100 pcnet realtek
+PCM_DRIVERS := ac97-intel es137x hda
+ARCH_DRIVERS := $(filter-out $(addprefix audio/,$(addsuffix .c,$(PCM_DRIVERS))),$(ARCH_DRIVERS))
 ARCH_DRIVERS := $(filter-out $(addprefix net/,$(addsuffix .c,$(NET_DRIVERS))),$(ARCH_DRIVERS))
 endif
 
@@ -192,14 +194,19 @@ WIFI_SRC := $(addprefix kernel/drivers/net/rtl8821ce/,pci.c radio.c station.c se
 ifeq ($(E1000),module)
 DRIVERS := $(STAGE)/system/drivers
 NET_MODULES := $(addprefix $(DRIVERS)/network/,$(addsuffix .ko,$(NET_DRIVERS) e1000e))
+PCM_MODULES := $(addprefix $(DRIVERS)/audio/,$(addsuffix .ko,$(PCM_DRIVERS)))
 DRIVER_INDEX := $(STAGE)/system/registry/drivers.idx
+MODULE_FLAGS := -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -MMD -MP
+$(DRIVERS)/audio/%.ko: kernel/drivers/audio/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(MODULE_FLAGS) -c $< -o $@
 $(DRIVERS)/network/%.ko: kernel/drivers/net/%.c Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -MMD -MP -c $< -o $@
+	$(CC) $(CFLAGS) $(MODULE_FLAGS) -c $< -o $@
 $(DRIVERS)/network/e1000e.ko: kernel/drivers/net/e1000.c Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -DCIEL_82574 -MMD -MP -c $< -o $@
--include $(NET_MODULES:.ko=.d)
+	$(CC) $(CFLAGS) $(MODULE_FLAGS) -DCIEL_82574 -c $< -o $@
+-include $(NET_MODULES:.ko=.d) $(PCM_MODULES:.ko=.d)
 WIFI_MODULE := $(STAGE)/system/drivers/network/rtl8821ce.ko
 WIFI_FW := $(STAGE)/system/firmware/rtw8821c_fw.bin
 WIFI_LICENSES := $(addprefix $(STAGE)/system/docs/rtl8821ce/,firmware.txt rtw88.txt)
@@ -241,13 +248,16 @@ $(BATTERY_MODULE): $(BATTERY_OBJ) kernel/drivers/power/module.ld
 $(BATTERY_LICENSE): third_party/uacpi/LICENSE
 	@mkdir -p $(@D)
 	cp $< $@
-$(DRIVER_INDEX): $(NET_MODULES) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
+$(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
 	@mkdir -p $(@D)
 	python3 tools/drivers.py $@ 8086:100e,8086:100f,8086:100c=$(DRIVERS)/network/e1000.ko \
 	    8086:10d3=$(DRIVERS)/network/e1000e.ko \
 	    8086:1229,8086:1209=$(DRIVERS)/network/e100.ko \
 	    1022:2000=$(DRIVERS)/network/pcnet.ko \
 	    10ec:8139,10ec:8168,10ec:8169=$(DRIVERS)/network/realtek.ko \
+	    8086:2415,8086:2425,8086:2445,8086:2485,8086:24c5,8086:24d5,8086:266e=$(DRIVERS)/audio/ac97-intel.ko \
+	    1274:5000,1274:1371=$(DRIVERS)/audio/es137x.ko \
+	    class:040300,15ad:1977,1002:4383,1002:437b,1022:780d=$(DRIVERS)/audio/hda.ko \
 	    10ec:c821=$(WIFI_MODULE) acpi:battery=$(BATTERY_MODULE)
 endif
 
@@ -292,7 +302,7 @@ $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	cp $< $@
 $(TEST_MEMBERS): $(STAGE)/apps/media_player.app/assets/cover.jpg
 endif
-LIVE_FILES += $(NET_MODULES) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(BATTERY_MODULE) $(BATTERY_LICENSE) $(DRIVER_INDEX)
+LIVE_FILES += $(NET_MODULES) $(PCM_MODULES) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(BATTERY_MODULE) $(BATTERY_LICENSE) $(DRIVER_INDEX)
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES) $(SAMPLES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@

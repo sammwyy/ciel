@@ -34,7 +34,8 @@ def main():
     if module not in members.read_text().splitlines():
         return
     second = ("-drive", f"file={iso},media=cdrom,index=3,readonly=on", "-boot", "d")
-    assert "[mod ]" not in boot(iso, ("-nic", "none"))
+    log = boot(iso, ("-nic", "none"))
+    assert "[mod ] loaded audio/ac97-intel.ko" in log and "network/" not in log, log
     assert "Ambiguous system root" in boot(iso, second, recovery=True)
     with tempfile.TemporaryDirectory() as temp:
         tree = Path(temp) / "rootfs"
