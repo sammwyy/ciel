@@ -10,12 +10,15 @@
 #include <ciel/sched/thread.h>
 #include <ciel/window_manager.h>
 
-enum { USER, PASSWORD, SUBMIT, POWER, LAYOUT, CONTROLS, NONE = -1 };
+enum { USER, PASSWORD, SUBMIT, POWER, LAYOUT, CONTROLS, CONFIRM = CONTROLS, NONE = -1 };
 enum { WIDTH = 488, HEIGHT = 186, ROW = 23, VISIBLE = 6 };
 static const color_t white = 0xffffff, edge = 0x284879;
 
 typedef struct {
     fs_node_t *auth;
+    account_setup_t *setup;
+    const char *notice;
+    unsigned overflow[3];
     int x, y, focus, menu, selected, first, hover, hot;
     int users[32], count, user;
     unsigned length, excess, delay;
@@ -25,13 +28,24 @@ typedef struct {
     kernel_thread_t *checking;
 } login_t;
 
+static int height(const login_t *s)
+{
+    return HEIGHT + (s->setup ? 127 : s->denied ? 38 : 0);
+}
+
 static rect_t control(const login_t *s, int id)
 {
     int x = s->x, y = s->y;
-    int footer = y + HEIGHT - 44 + (s->denied ? 38 : 0);
+    int footer = y + height(s) - 44;
+    if (s->setup) {
+        if (id == LAYOUT)
+            return rect_make(x + 181, y + 46, 286, 28);
+        y += 39;
+    }
     switch (id) {
     case USER:     return rect_make(x + 181, y + 46, 286, 28);
     case PASSWORD: return rect_make(x + 181, y + 85, 286, 28);
+    case CONFIRM:  return rect_make(x + 181, y + 124, 286, 28);
     case POWER:    return rect_make(x + 16, footer, 130, 30);
     case LAYOUT:   return rect_make(x + WIDTH - 210, footer, 88, 30);
     default:       return rect_make(x + WIDTH - 110, footer, 94, 30);
@@ -48,7 +62,7 @@ static rect_t menu_rect(const login_t *s)
     rect_t r = control(s, s->menu);
     r.y += r.h - 1;
     r.h = MIN(items(s), VISIBLE) * ROW + 4;
-    if (s->menu == LAYOUT) {
+    if (s->menu == LAYOUT && !s->setup) {
         r.x -= 64;
         r.w += 64;
     }
@@ -110,9 +124,9 @@ static void draw_menu(const login_t *s)
 
 static void draw(login_t *s)
 {
-    int x = s->x, y = s->y, h = HEIGHT + (s->denied ? 38 : 0);
+    int x = s->x, y = s->y, h = height(s);
     if (s->background) {
-        gfx_clip_push(rect_make(x - 1, y - 1, WIDTH + 8, HEIGHT + 84));
+        gfx_clip_push(rect_make(x - 1, y - 1, WIDTH + 8, h + 84));
         shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
         gfx_clip_pop();
         gfx_blend_rect(x + 3, y + 4, WIDTH, h, 0x09275a, 75);
@@ -126,28 +140,35 @@ static void draw(login_t *s)
     gfx_hline(x + 2, y + 1, WIDTH - 4, 0xdcecff);
     gfx_hline(x + 1, y + 24, WIDTH - 2, edge);
     widget_icon_name(x + 7, y + 5, 16, "lock");
-    widget_text_centered(rect_make(x + 1, y + 1, WIDTH, 26), "Log in", edge);
-    widget_text_centered(rect_make(x, y, WIDTH, 26), "Log in", white);
+    const char *title = s->setup ? "Ciel Setup  /  Create your administrator" : "Log in";
+    widget_text_centered(rect_make(x + 1, y + 1, WIDTH, 26), title, edge);
+    widget_text_centered(rect_make(x, y, WIDTH, 26), title, white);
     widget_icon_name(x + 24, y + 48, 48, "computer");
     widget_icon_name(x + 52, y + 76, 32, "lock");
 
-    for (int id = USER; id <= LAYOUT; id++) {
+    for (int id = USER; id < CONTROLS + !!s->setup; id++) {
         rect_t r = control(s, id);
         bool hot = s->hot == id || s->menu == id;
         bool focus = s->focus == id;
-        if (id == USER || id == PASSWORD) {
-            const char *label = id == USER ? "User name" : "Password";
+        if (id == USER || id == PASSWORD || id == CONFIRM) {
+            const char *label = id == USER ? "User name" : id == PASSWORD ? "Password" : "Confirm";
             gfx_text(r.x - 14 - gfx_text_width(label), r.y + 6, label, COLOR_TEXT_DARK);
             gfx_fill_rect(r.x, r.y, r.w, r.h, white);
             gfx_bevel(r.x, r.y, r.w, r.h, 0x657993, white);
             gfx_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2,
                      focus ? COLOR_ACCENT : 0xc6ceda);
-            if (id == USER) {
+            if (id == USER && s->setup) {
+                gfx_text(r.x + 8, r.y + 6, s->setup->name, COLOR_TEXT);
+                if (focus && s->caret)
+                    gfx_vline(r.x + 8 + gfx_text_width(s->setup->name), r.y + 5, 18, COLOR_TEXT);
+            } else if (id == USER) {
                 gfx_text(r.x + 8, r.y + 6, account_at(s->users[s->user])->username, COLOR_TEXT);
                 button(rect_make(r.x + r.w - 26, r.y + 1, 25, 26), hot || focus, false);
                 arrow(r.x + r.w - 18, r.y + 12);
             } else {
-                int n = MIN(s->length, 33u);
+                unsigned length = s->setup ? strlen(id == PASSWORD ? s->setup->password :
+                                                     s->setup->confirm) : s->length;
+                int n = MIN(length, 33u);
                 for (int j = 0; j < n; j++) {
                     gfx_fill_rect(r.x + 9 + j * 8, r.y + 11, 3, 5, COLOR_TEXT);
                     gfx_fill_rect(r.x + 8 + j * 8, r.y + 12, 5, 3, COLOR_TEXT);
@@ -157,17 +178,26 @@ static void draw(login_t *s)
             }
             continue;
         }
-        button(r, hot, focus || (id == SUBMIT && s->focus == PASSWORD));
+        button(r, hot, focus || (id == SUBMIT && s->focus == (s->setup ? CONFIRM : PASSWORD)));
         if (id == SUBMIT)
-            widget_text_centered(r, "Log in", s->checking || s->retry ? COLOR_TEXT_DIM : COLOR_TEXT_DARK);
+            widget_text_centered(r, s->setup ? "Create" : "Log in",
+                                 s->checking || s->retry ? COLOR_TEXT_DIM : COLOR_TEXT_DARK);
         else {
             widget_icon_name(r.x + 10, r.y + 7, 16, id == POWER ? "power" : "keyboard");
-            gfx_text(r.x + 33, r.y + 7, id == POWER ? "Shut Down" :
-                     keyboard_get_layout() == KEYBOARD_LAYOUT_ES ? "ES" : "US", COLOR_TEXT);
+            bool es = keyboard_get_layout() == KEYBOARD_LAYOUT_ES;
+            if (id == LAYOUT && s->setup)
+                gfx_text(x + 96, r.y + 6, "Keyboard", COLOR_TEXT_DARK);
+            gfx_text(r.x + 33, r.y + 7, id == POWER ? "Shut Down" : s->setup ?
+                     (es ? "Spanish (ES)" : "English (US)") : (es ? "ES" : "US"), COLOR_TEXT);
             arrow(r.x + r.w - 19, r.y + 13);
         }
     }
-    if (s->denied) {
+    if (s->setup) {
+        gfx_text(x + 24, y + 204, "User name: a-z, then a-z, 0-9, hyphen or underscore.", COLOR_TEXT_DIM);
+        gfx_text(x + 24, y + 226, s->notice ?: "Password: 15 to 127 characters.",
+                 s->notice && !s->submit ? 0x932e20 : COLOR_ACCENT_DARK);
+        gfx_text(x + 164, y + h - 37, "F2: Keyboard layout", COLOR_TEXT_DIM);
+    } else if (s->denied) {
         widget_icon_name(x + 20, y + 121, 16, "warning");
         gfx_text(x + 44, y + 121, "Incorrect password. Please try again.", 0x932e20);
         if (*s->tip) {
@@ -205,15 +235,24 @@ static void activate(login_t *s)
             clear_password(s);
             desktop_shutdown(s->selected == 1);
         }
-        if (s->menu == LAYOUT)
-            keyboard_set_layout(s->selected ? KEYBOARD_LAYOUT_ES : KEYBOARD_LAYOUT_US);
-        else if (s->user != s->selected) {
+        if (s->menu == LAYOUT) {
+            keyboard_layout_t layout = s->selected ? KEYBOARD_LAYOUT_ES : KEYBOARD_LAYOUT_US;
+            if (keyboard_get_layout() != layout) {
+                keyboard_set_layout(layout);
+                clear_password(s);
+                if (s->setup) {
+                    secret_clear(s->setup->password, sizeof(s->setup->password));
+                    secret_clear(s->setup->confirm, sizeof(s->setup->confirm));
+                    s->overflow[1] = s->overflow[2] = 0;
+                }
+            }
+        } else if (s->user != s->selected) {
             s->user = s->selected;
             clear_password(s);
             s->denied = false;
             s->tip[0] = 0;
         }
-        s->focus = PASSWORD;
+        s->focus = s->setup && !*s->setup->name ? USER : PASSWORD;
         s->menu = NONE;
         s->background = true;
     } else if (s->focus == PASSWORD || s->focus == SUBMIT) {
@@ -295,7 +334,7 @@ static void pointer(login_t *s, mouse_event_t m)
         return;
     }
     int hit = NONE;
-    for (int i = 0; i < CONTROLS; i++)
+    for (int i = 0; i < CONTROLS + !!s->setup; i++)
         if (rect_contains(control(s, i), m.x, m.y))
             hit = i;
     s->dirty |= hit != s->hot;
@@ -303,8 +342,112 @@ static void pointer(login_t *s, mouse_event_t m)
     if (click && hit != NONE) {
         s->focus = hit;
         s->dirty = s->caret = true;
-        if (hit != PASSWORD)
+        if (hit != PASSWORD && (!s->setup || (hit != USER && hit != CONFIRM)))
             activate(s);
+    }
+}
+
+static void setup_input(login_t *s, key_event_t key)
+{
+    static const int order[] = {USER, PASSWORD, CONFIRM, SUBMIT, POWER, LAYOUT};
+    s->dirty = s->caret = true;
+    s->blink = timer_ticks() + 550;
+    if (key.code == KEY_F2 && s->menu == NONE) {
+        s->focus = LAYOUT;
+        activate(s);
+        return;
+    }
+    if (s->menu != NONE && key.code != KEY_TAB) {
+        input(s, key);
+        if (key.code == KEY_ESCAPE)
+            s->focus = USER;
+        return;
+    }
+    if (key.code == KEY_TAB) {
+        s->menu = NONE;
+        s->background = true;
+        unsigned i = 0;
+        while (order[i] != s->focus)
+            i++;
+        unsigned n = ARRAY_SIZE(order);
+        s->focus = order[(i + (key.mods & KMOD_SHIFT ? n-1 : 1)) % n];
+    } else if (key.code == KEY_ENTER) {
+        if (s->focus == USER || s->focus == PASSWORD)
+            s->focus = s->focus == USER ? PASSWORD : CONFIRM;
+        else if (s->focus == CONFIRM)
+            s->submit = true;
+        else
+            activate(s);
+    } else if (s->focus == USER || s->focus == PASSWORD || s->focus == CONFIRM) {
+        account_setup_t *f = s->setup;
+        char *text = s->focus == USER ? f->name : s->focus == PASSWORD ? f->password : f->confirm;
+        unsigned *extra = &s->overflow[s->focus == CONFIRM ? 2 : s->focus];
+        unsigned n = strlen(text), limit = s->focus == USER ? sizeof(f->name) : sizeof(f->password);
+        if (key.code == KEY_ESCAPE) {
+            secret_clear(text, limit);
+            *extra = 0;
+        } else if (key.code == KEY_BACKSPACE && n) {
+            if (*extra)
+                (*extra)--;
+            else
+                text[n-1] = 0;
+        } else if (key.ch >= 32 && key.ch <= 126 && !(key.mods & KMOD_CTRL)) {
+            if (n + 1 < limit)
+                text[n] = key.ch;
+            else
+                (*extra)++;
+        }
+        s->notice = *extra ? "Field full. Press Esc to clear it." : NULL;
+    } else if (key.ch == ' ')
+        activate(s);
+}
+
+void desktop_setup(account_setup_t *form)
+{
+    login_t s = {.setup = form, .x = (gfx_width() - WIDTH) / 2, .focus = USER,
+                 .menu = NONE, .hot = NONE, .dirty = true, .background = true};
+    s.y = (gfx_height() - height(&s)) / 2;
+    mouse_set_bounds(gfx_width(), gfx_height());
+    gfx_clip_reset();
+    shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
+    klog("[setup] administrator prompt (graphics)\n");
+    for (;;) {
+        kernel_loop_step(NULL, NULL);
+        key_event_t key;
+        mouse_event_t mouse;
+        bool moved = false;
+        while (!s.submit && keyboard_poll(&key))
+            setup_input(&s, key);
+        while (!s.submit && mouse_poll(&mouse)) {
+            moved = true;
+            pointer(&s, mouse);
+        }
+        if (s.submit) {
+            s.notice = s.overflow[0] || s.overflow[1] || s.overflow[2] ?
+                       "Field too long. Please try again." : account_setup_error(form);
+            if (s.notice) {
+                s.submit = false;
+                s.focus = USER;
+                memset(s.overflow, 0, sizeof(s.overflow));
+                secret_clear(form, sizeof(*form));
+                klog("[setup] invalid input\n");
+            } else
+                s.notice = "Creating account...";
+            s.dirty = true;
+        }
+        if (timer_ticks() >= s.blink) {
+            s.blink = timer_ticks() + 550;
+            s.caret = !s.caret;
+            s.dirty = true;
+        }
+        if (s.dirty || moved) {
+            if (s.dirty)
+                draw(&s);
+            compositor_present(false, false);
+        }
+        if (s.submit)
+            return;
+        arch_idle();
     }
 }
 

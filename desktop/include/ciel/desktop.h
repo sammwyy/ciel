@@ -6,6 +6,8 @@
 #include <ciel/types.h>
 
 struct fs_node;
+struct account_setup;
+void desktop_setup(struct account_setup *form);
 int desktop_login(struct fs_node *auth);
 void desktop_start(void);
 void desktop_idle_reset(void);

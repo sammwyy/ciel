@@ -3,6 +3,8 @@
 
 #include <ciel/types.h>
 struct fs_node;
+struct account_setup;
+void tty_setup(struct account_setup *form);
 int tty_login(struct fs_node *auth);
 void tty_locked_recovery(void);
 

@@ -15,5 +15,14 @@ void account_tip(fs_node_t *auth, unsigned index, char tip[CIEL_LOGIN_TIP_MAX + 
 fs_result_t account_load(fs_node_t *volume, int (*login)(fs_node_t *));
 void account_reset(void);
 bool account_verify(const char *password, const uint8_t salt[16], const uint8_t expected[32]);
+void account_derive(const char *password, const uint8_t salt[16], uint8_t hash[32]);
+
+typedef struct account_setup {
+    char name[32], password[128], confirm[128];
+    bool spanish_keyboard;
+} account_setup_t;
+const char *account_setup_error(const account_setup_t *form);
+fs_result_t account_create(mount_t *volume, const account_setup_t *form,
+                           const uint8_t salt[16]);
 
 #endif

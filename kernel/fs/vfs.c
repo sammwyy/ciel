@@ -32,6 +32,22 @@ static fs_node_t *seed_dir(fs_node_t *parent, const char *name)
     return dir;
 }
 
+fs_result_t fs_seed_home(fs_node_t *home)
+{
+    static const char *const profile[] = {
+        "desktop", "documents", "downloads", "pictures", "music", "videos",
+        ".apps", ".bin", ".config", ".data", ".cache"
+    };
+    if (!home)
+        return FS_ERR_NOMEM;
+    for (size_t i = 0; i < sizeof(profile) / sizeof(*profile); i++) {
+        fs_result_t r = fs_mkdir(home, profile[i], NULL);
+        if (r)
+            return r;
+    }
+    return FS_OK;
+}
+
 void fs_init(void)
 {
     root = vfs_node_alloc("/", FS_DIR);
@@ -58,12 +74,7 @@ void fs_init(void)
 #endif
     seed_dir(root, "shared");
     fs_node_t *user = seed_dir(seed_dir(root, "users"), account_current()->username);
-    static const char *const profile[] = {
-        "desktop", "documents", "downloads", "pictures", "music", "videos",
-        ".apps", ".bin", ".config", ".data", ".cache"
-    };
-    for (size_t i = 0; i < sizeof(profile) / sizeof(*profile); i++)
-        seed_dir(user, profile[i]);
+    fs_seed_home(user);
 
     fs_node_t *docs = seed_dir(seed_dir(root, "system"), "docs");
     seed_file(docs, "README.txt", readme_txt);

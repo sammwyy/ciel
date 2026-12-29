@@ -1,4 +1,5 @@
 /* Classic ext2 and ext4. Never change checksummed metadata. */
+#include "internal.h"
 #include "jbd.h"
 #include <ciel/mm/heap.h>
 #include <ciel/fs/storage.h>
@@ -1111,6 +1112,18 @@ static fs_result_t finish(mount_t *m, fs_result_t r)
             m->failed = true;
     }
     return r;
+}
+
+/* Keep first-boot credentials and homes private on Unix hosts too. */
+fs_result_t ext2_make_private(fs_node_t *node)
+{
+    mount_t *m = node->vnode.mount;
+    if (!m || (m->fs != &ext2_fs && m->fs != &ext4_fs) || node->vnode.multiple_links)
+        return FS_ERR_INVAL;
+    inode_t i;
+    TRY(read_inode(m, node->vnode.id, &i));
+    i.mode &= ~077;
+    return finish(m, save(m, node->vnode.id, &i));
 }
 
 static int journal_transfer(fs_node_t *n, fs_cursor_t *c, uint64_t off, void *buf,

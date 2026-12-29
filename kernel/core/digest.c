@@ -90,7 +90,7 @@ void secret_clear(void *data, size_t bytes)
 /* RFC 8018 PBKDF2-HMAC-SHA256, exactly one 32-byte output block.
  * CIEL-DATA-2 fixes the cost: neither unbounded work nor weaker parameters
  * can be requested by editing an individual credential record. */
-bool account_verify(const char *password, const uint8_t salt[16], const uint8_t expected[32])
+void account_derive(const char *password, const uint8_t salt[16], uint8_t hash[32])
 {
     struct {
         uint8_t key[64], block[64], result[32];
@@ -128,9 +128,17 @@ bool account_verify(const char *password, const uint8_t salt[16], const uint8_t 
         for (unsigned j = 0; j < 32; j++)
             s.result[j] ^= s.block[j];
     }
+    memcpy(hash, s.result, 32);
+    secret_clear(&s, sizeof(s));
+}
+
+bool account_verify(const char *password, const uint8_t salt[16], const uint8_t expected[32])
+{
+    uint8_t hash[32];
+    account_derive(password, salt, hash);
     volatile unsigned diff = 0;
     for (unsigned j = 0; j < 32; j++)
-        diff |= s.result[j] ^ expected[j];
-    secret_clear(&s, sizeof(s));
+        diff |= hash[j] ^ expected[j];
+    secret_clear(hash, sizeof(hash));
     return diff == 0;
 }

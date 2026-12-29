@@ -13,6 +13,8 @@ fs_result_t vfs_replace_at(fs_node_t *dir, const char *path, file_t *expected,
 void disk_identity(mount_t *m, ciel_disk_info_t *info);
 fs_result_t disk_rule(mount_t *m, const char *name);
 void disk_restore_one(mount_t *m);
+fs_result_t fs_seed_home(fs_node_t *home);
+fs_result_t ext2_make_private(fs_node_t *node);
 
 uint32_t vfs_touch_generation(void);
 fs_node_t *vfs_node_alloc(const char *name, fs_type_t type);

@@ -39,6 +39,43 @@ static bool read_field(char *out, unsigned capacity, bool echo)
     }
 }
 
+void tty_setup(account_setup_t *form)
+{
+    console_clear();
+    console_write("\n    Ciel Setup / Create the first administrator\n"
+                  "    Password: 15 to 127 characters.\n");
+    klog("[setup] keyboard prompt\n");
+    for (;;) {
+        char layout[4];
+        console_write("\n    Keyboard: English (US) or Spanish (ES) [US]: ");
+        if (!read_field(layout, sizeof(layout), true))
+            continue;
+        if (!*layout || !kstrcasecmp(layout, "us")) {
+            keyboard_set_layout(KEYBOARD_LAYOUT_US);
+            break;
+        }
+        if (!kstrcasecmp(layout, "es")) {
+            keyboard_set_layout(KEYBOARD_LAYOUT_ES);
+            break;
+        }
+    }
+    for (;;) {
+        secret_clear(form, sizeof(*form));
+        klog("[setup] administrator prompt (text)\n");
+        console_write("\n    Username: ");
+        bool valid = read_field(form->name, sizeof(form->name), true);
+        console_write("    Password: ");
+        valid &= read_field(form->password, sizeof(form->password), false);
+        console_write("    Confirm password: ");
+        valid &= read_field(form->confirm, sizeof(form->confirm), false);
+        const char *error = valid ? account_setup_error(form) : "Field too long.";
+        if (!error)
+            break;
+        console_printf("    %s\n", error);
+    }
+    console_write("    Creating account...\n");
+}
+
 int tty_login(fs_node_t *auth)
 {
     unsigned delay = 1;
@@ -52,7 +89,7 @@ int tty_login(fs_node_t *auth)
             console_printf("    %-16s  %.42s\n", user->username,
                            strcmp(user->username, user->display_name) ? user->display_name : "");
     }
-    console_write("\n    Keyboard: US\n");
+    console_printf("\n    Keyboard: %s\n", keyboard_get_layout() == KEYBOARD_LAYOUT_ES ? "ES" : "US");
     for (;;) {
         char name[32], password[128];
         bool valid = true;

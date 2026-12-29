@@ -1,3 +1,4 @@
+#include "internal.h"
 #include <ciel/core/accounts.h>
 #include <ciel/fs/catalog.h>
 #include <ciel/kernel.h>
@@ -118,20 +119,92 @@ void account_reset(void)
     paths[CIEL_PATH_HOME] = NULL;
 }
 
+static bool valid_name(const char *name)
+{
+    if (!*name || name[31])
+        return false;
+    for (const char *p = name; *p; p++)
+        if (!(*p >= 'a' && *p <= 'z') &&
+            (p == name || !((*p >= '0' && *p <= '9') || *p == '-' || *p == '_')))
+            return false;
+    return true;
+}
+
 static bool valid(const ciel_user_t *user)
 {
     if ((user->flags & ~CIEL_ACCOUNT_DISABLED) || user->uid < 1000 ||
         (user->gid != CIEL_GROUP_USERS && user->gid != CIEL_GROUP_ADMINS) ||
-        !user->username[0] || user->username[31] || !user->display_name[0] || user->display_name[47])
+        !valid_name(user->username) || !user->display_name[0] || user->display_name[47])
         return false;
-    for (const char *p = user->username; *p; p++)
-        if (!(*p >= 'a' && *p <= 'z') &&
-            (p == user->username || !((*p >= '0' && *p <= '9') || *p == '-' || *p == '_')))
-            return false;
     for (const char *p = user->display_name; *p; p++)
         if (*p < 32 || *p > 126)
             return false;
     return true;
+}
+
+const char *account_setup_error(const account_setup_t *form)
+{
+    if (!valid_name(form->name))
+        return "Start with a-z. Use only a-z, 0-9, - or _.";
+    if (strlen(form->password) < 15)
+        return "Use 15 to 127 characters for the password.";
+    if (strcmp(form->password, form->confirm))
+        return "The passwords do not match.";
+    return NULL;
+}
+
+/* Only used immediately after creating the sole administrator locally. */
+static int first_session(fs_node_t *auth)
+{
+    return 0;
+}
+
+fs_result_t account_create(mount_t *volume, const account_setup_t *form,
+                           const uint8_t salt[16])
+{
+    fs_node_t *root = volume->root, *users = fs_child(root, "users"), *home;
+    if (accounts || volume->private_profile || !users || users->type != FS_DIR ||
+        account_setup_error(form))
+        return FS_ERR_INVAL;
+    ciel_user_t user = {.uid = 1000, .gid = CIEL_GROUP_ADMINS};
+    strcpy(user.username, form->name);
+    strcpy(user.display_name, form->name);
+    credential_t record = {.uid = user.uid};
+    memcpy(record.salt, salt, sizeof(record.salt));
+    account_derive(form->password, record.salt, record.hash);
+
+    volume->writable = true;
+    fs_result_t r = fs_mkdir(users, user.username, &home);
+    if (!r)
+        r = fs_seed_home(home);
+    if (!r && volume->fs != &fat_fs)
+        r = ext2_make_private(home);
+    /* Sign-in runs before the user's preferences can be loaded. */
+    if (!r)
+        r = vfs_replace_at(root, ".ciel-keyboard", NULL, form->spanish_keyboard ? "ES" : "US", 2);
+    if (!r)
+        r = fs_write_path(home, ".config/desktop.conf",
+                          form->spanish_keyboard ? "keyboard=1\n" : "keyboard=0\n", 11, false);
+    fs_node_t *auth;
+    if (!r)
+        r = fs_create(root, ".ciel-auth", &auth);
+    if (!r && volume->fs != &fat_fs)
+        r = ext2_make_private(auth);
+    if (!r)
+        r = fs_write_at(auth, 0, &record, sizeof(record));
+    secret_clear(&record, sizeof(record));
+    if (!r)
+        r = vfs_replace_at(root, ".ciel-accounts", NULL, &user, sizeof(user));
+    /* Publish the authenticated marker only after both records are durable. */
+    if (!r)
+        r = fs_write_at(fs_child(root, ".ciel-data"), 10, "2", 1);
+    if (!r)
+        r = storage_sync(volume);
+    volume->writable = false;
+    if (r)
+        return r;
+    volume->private_profile = true;
+    return account_load(root, first_session);
 }
 
 fs_result_t account_load(fs_node_t *volume, int (*login)(fs_node_t *))
