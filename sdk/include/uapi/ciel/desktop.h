@@ -102,6 +102,9 @@ typedef struct {
 #define CIEL_KEY_F2 0x10cu
 #define CIEL_KEY_F5 0x10fu
 #define CIEL_KEY_F10 0x114u
+#define CIEL_KEY_SHIFT 0x117u
+#define CIEL_KEY_CTRL 0x118u
+#define CIEL_KEY_ALT 0x119u
 #define CIEL_MOD_CTRL 0x02u
 #define CIEL_MOD_SHIFT 0x01u
 

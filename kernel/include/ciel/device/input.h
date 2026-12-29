@@ -35,6 +35,9 @@ enum {
     KEY_F10,
     KEY_F11,
     KEY_F12,
+    KEY_SHIFT,
+    KEY_CTRL,
+    KEY_ALT,
 };
 
 #define KMOD_SHIFT 0x01

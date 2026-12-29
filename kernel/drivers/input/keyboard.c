@@ -96,6 +96,18 @@ static void push_event(uint16_t code, char ch)
         super_combo = true;
 }
 
+/* A press is delivered. The desktop reports key-up when this scan's
+ * generation is no longer the held one. */
+static void modifier(uint8_t bit, uint16_t key, bool released)
+{
+    if (released)
+        mods &= (uint8_t)~bit;
+    else {
+        mods |= bit;
+        push_event(key, 0);
+    }
+}
+
 static uint16_t extended_key(uint8_t code)
 {
     switch (code) {
@@ -150,16 +162,10 @@ static void decode(uint8_t scancode, bool usb)
         extended = false;
         switch (code) {
         case 0x1D: /* right control */
-            if (released)
-                mods &= (uint8_t)~KMOD_CTRL;
-            else
-                mods |= KMOD_CTRL;
+            modifier(KMOD_CTRL, KEY_CTRL, released);
             return;
         case 0x38: /* right alt */
-            if (released)
-                mods &= (uint8_t)~KMOD_ALT;
-            else
-                mods |= KMOD_ALT;
+            modifier(KMOD_ALT, KEY_ALT, released);
             return;
         case 0x5B: /* left/right Windows key */
         case 0x5C:
@@ -189,22 +195,13 @@ static void decode(uint8_t scancode, bool usb)
     switch (code) {
     case 0x2A: /* left shift  */
     case 0x36: /* right shift */
-        if (released)
-            mods &= (uint8_t)~KMOD_SHIFT;
-        else
-            mods |= KMOD_SHIFT;
+        modifier(KMOD_SHIFT, KEY_SHIFT, released);
         return;
     case 0x1D: /* left control */
-        if (released)
-            mods &= (uint8_t)~KMOD_CTRL;
-        else
-            mods |= KMOD_CTRL;
+        modifier(KMOD_CTRL, KEY_CTRL, released);
         return;
     case 0x38: /* left alt */
-        if (released)
-            mods &= (uint8_t)~KMOD_ALT;
-        else
-            mods |= KMOD_ALT;
+        modifier(KMOD_ALT, KEY_ALT, released);
         return;
     case 0x3A: /* caps lock */
         if (!released)
@@ -287,6 +284,18 @@ void keyboard_hid_key(uint8_t usage, uint8_t modifiers, bool released)
             super_combo = false;
         else if (!super_combo)
             push_event(KEY_SUPER, 0);
+    }
+    static const struct { uint8_t bit; uint16_t key, scan; } edges[] = {
+        {KMOD_SHIFT, KEY_SHIFT, 400}, {KMOD_CTRL, KEY_CTRL, 401}, {KMOD_ALT, KEY_ALT, 402}
+    };
+    for (unsigned i = 0; i < ARRAY_SIZE(edges); i++) {
+        if (!((previous ^ usb_mods) & edges[i].bit))
+            continue;
+        current_scan = edges[i].scan;
+        if ((generations[current_scan] & 1) == !(usb_mods & edges[i].bit))
+            generations[current_scan]++;
+        if (usb_mods & edges[i].bit)
+            push_event(edges[i].key, 0);
     }
     if (usage < ARRAY_SIZE(codes) && codes[usage]) {
         bool pending = extended;
