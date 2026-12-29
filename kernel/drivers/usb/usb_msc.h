@@ -14,7 +14,7 @@ typedef struct {
     bool (*reset)(void *context);
     uint8_t  lun;
     uint32_t block_size;
-    uint32_t block_count;
+    uint64_t block_count;
     uint32_t tag;
     kmutex_t lock;
 } usb_msc_transport_t;

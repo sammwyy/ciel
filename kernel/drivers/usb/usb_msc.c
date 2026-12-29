@@ -1,5 +1,5 @@
 /*
- * USB Mass Storage Bulk-Only Transport and SCSI READ10/WRITE10.
+ * USB Mass Storage Bulk-Only Transport and SCSI READ/WRITE(10,16).
  *
  * USB host controllers are transport providers. This layer deliberately knows
  * nothing about UHCI, EHCI, XHCI, addresses, endpoints, or enumeration; it
@@ -25,6 +25,9 @@
 #define SCSI_READ10          0x28
 #define SCSI_WRITE10         0x2A
 #define SCSI_SYNC_CACHE      0x35
+#define SCSI_READ16          0x88
+#define SCSI_WRITE16         0x8A
+#define SCSI_CAPACITY16      0x9E
 
 typedef struct PACKED {
     uint32_t signature;
@@ -47,7 +50,7 @@ typedef struct PACKED {
  * load; a single glitch used to surface as a hard failure (e.g. a decoder
  * giving up on a file mid-read). Retry the whole command a few times,
  * resetting the device between attempts, before reporting failure. */
-static bool transfer(usb_msc_transport_t *msc, uint8_t command, uint32_t lba,
+static bool transfer(usb_msc_transport_t *msc, uint8_t command, uint64_t lba,
                      void *data, uint32_t length, bool write)
 {
     bool locked = thread_current() != NULL;
@@ -62,14 +65,18 @@ static bool transfer(usb_msc_transport_t *msc, uint8_t command, uint32_t lba,
         cbw.transfer_length = length;
         cbw.flags = write ? 0 : 0x80;
         cbw.lun = msc->lun;
-        cbw.command_length = command == SCSI_TEST_UNIT_READY ? 6 : 10;
+        bool wide = command == SCSI_CAPACITY16 || command == SCSI_READ16 || command == SCSI_WRITE16;
+        cbw.command_length = wide ? 16 : command == SCSI_TEST_UNIT_READY ? 6 : 10;
         cbw.command[0] = command;
-        cbw.command[2] = (uint8_t)(lba >> 24);
-        cbw.command[3] = (uint8_t)(lba >> 16);
-        cbw.command[4] = (uint8_t)(lba >> 8);
-        cbw.command[5] = (uint8_t)lba;
-        cbw.command[7] = (uint8_t)(length / msc->block_size >> 8);
-        cbw.command[8] = (uint8_t)(length / msc->block_size);
+        if (command == SCSI_CAPACITY16) {
+            cbw.command[1] = 0x10;
+            cbw.command[13] = length;
+        } else if (length && command != SCSI_READ_CAPACITY) {
+            unsigned bytes = wide ? 8 : 4;
+            for (unsigned i = 0; i < bytes; i++)
+                cbw.command[1 + bytes - i] = lba >> (8 * i);
+            cbw.command[wide ? 13 : 8] = length / msc->block_size;
+        }
 
         bool ok = msc->bulk_out(msc->context, &cbw, MSC_CBW_LENGTH);
         if (ok && length && data) {
@@ -108,7 +115,7 @@ static bool msc_read(block_device_t *device, uint64_t lba, void *buffer,
     if (!msc || !buffer || lba + sectors > device->sector_count ||
         lba + sectors < lba || sectors > MSC_MAX_TRANSFER)
         return false;
-    return transfer(msc, SCSI_READ10, (uint32_t)lba, buffer,
+    return transfer(msc, lba + sectors > (1ULL << 32) ? SCSI_READ16 : SCSI_READ10, lba, buffer,
                     sectors * device->sector_size, false);
 }
 
@@ -119,7 +126,7 @@ static bool msc_write(block_device_t *device, uint64_t lba, const void *buffer,
     if (!msc || !buffer || lba + sectors > device->sector_count ||
         lba + sectors < lba || sectors > MSC_MAX_TRANSFER)
         return false;
-    return transfer(msc, SCSI_WRITE10, (uint32_t)lba, (void *)buffer,
+    return transfer(msc, lba + sectors > (1ULL << 32) ? SCSI_WRITE16 : SCSI_WRITE10, lba, (void *)buffer,
                     sectors * device->sector_size, true);
 }
 
@@ -159,14 +166,19 @@ bool usb_msc_probe(block_device_t *device, usb_msc_transport_t *transport,
     if (!transfer(transport, SCSI_TEST_UNIT_READY, 0, NULL, 0, false))
         return false;
 
-    uint8_t capacity[8];
-    if (!transfer(transport, SCSI_READ_CAPACITY, 0, capacity, sizeof(capacity),
-                  false))
+    uint8_t capacity[32];
+    if (!transfer(transport, SCSI_READ_CAPACITY, 0, capacity, 8, false))
         return false;
-    uint32_t last_lba = be32(capacity);
+    uint64_t last_lba = be32(capacity);
     uint32_t block_size = be32(capacity + 4);
-    if (last_lba == UINT32_MAX)
-        return false;
+    if (last_lba == UINT32_MAX) {
+        if (!transfer(transport, SCSI_CAPACITY16, 0, capacity, sizeof(capacity), false))
+            return false;
+        last_lba = (uint64_t)be32(capacity) << 32 | be32(capacity + 4);
+        block_size = be32(capacity + 8);
+        if (!block_size || last_lba >= ~(uint64_t)0 / block_size)
+            return false;
+    }
     transport->block_size = block_size;
     transport->block_count = last_lba + 1;
     return usb_msc_init(device, transport, name);
