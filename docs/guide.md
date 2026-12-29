@@ -8,7 +8,7 @@ Booting the [standard ISO](../README.md#build-and-run) directly uses a RAM
 home. On Fedora, install the build and emulation tools with:
 
 ```sh
-sudo dnf install make gcc libgcc.i686 binutils nasm python3 xorriso \
+sudo dnf install make gcc libgcc.i686 clang binutils nasm python3 xorriso \
     qemu-system-x86 qemu-img dosfstools mtools e2fsprogs
 ```
 
@@ -26,6 +26,8 @@ PipeWire backend, use `make run AUDIODEV=driver=none,id=ciel-audio`.
 | `make run PROFILE=test` | Add Kernel self-test to the menu and install diagnostic programs in `/tests` |
 | `make run PROFILE=minimal` | Include only the BMP and WAV decoders |
 
+The standard ISO also boots via [x64 UEFI](live.md#uefi-boot). Disable
+Secure Boot and select the UEFI CD or USB entry for graphical startup.
 The BIOS menu accepts **Up**, **Down** and **Enter**. **Esc** stops
 automatic startup. Leave a nonzero `BOOT_TIMEOUT` to have time to press
 it. **F2** through **F7** select [firmware display modes](live.md#display-selection).
@@ -753,7 +755,7 @@ renamed or removed until its last process exits.
 ### Install and update Ciel
 
 Boot a trusted Ciel Live CD or raw Live USB. The destination must be a
-**different disk**. This is a whole-disk BIOS installation, not a
+**different disk**. This is a whole-disk installation, not a
 dual-boot partition editor. Back up the target and disconnect any disks
 you cannot afford to erase. Installer does a quick format, not a secure wipe.
 
@@ -762,9 +764,10 @@ you cannot afford to erase. Installer does a quick format, not a secure wipe.
    administrator grant. The source, protected profiles and mounted disks
    are not install targets.
 2. Open **System > Ciel Installer**, approve the trusted prompt with
-   Ctrl+Enter, then choose the disk with the arrows. Click the table
-   and filesystem options or use **T** and **F** to cycle through them.
-   Both MBR and GPT work with BIOS. UEFI is not supported yet. Installer
+   Ctrl+Enter, then choose the disk with the arrows. Select firmware
+   (**B**), partition table (**T**) and filesystem (**F**).
+   BIOS is the default and supports MBR or GPT. Select **UEFI** for
+   64-bit UEFI firmware with Secure Boot off; this selects GPT. Installer
    sizes Boot from the loader and kernel; Ciel, apps and personal files
    share the remaining partition.
 3. Review the partition sizes. **All existing partitions will be lost.**
@@ -802,8 +805,9 @@ The same workflows are available in the text console: `diskman list`,
 `installer DEVICE` or `updater DEVICE`. They require the same
 administrator approval and typing the target name again. The source is
 the running Live image, not an ISO file selected inside a running installation.
-`installer DEVICE` prompts for the table and filesystem. You can also
-specify them directly, e.g. `installer ata0 gpt ext4 bios`. Updater reads
+`installer DEVICE` prompts for firmware, table (when applicable) and
+filesystem. You can also specify them directly, e.g. `installer ata0 gpt ext4 uefi`
+or `installer ata0 mbr exfat bios`. Updater reads
 the existing settings and does not change the table or filesystem.
 
 | System + data | When available |
@@ -813,14 +817,16 @@ the existing settings and does not change the table or filesystem.
 | FAT16 | Up to 2047 MiB. |
 | FAT32 | From 33 MiB to just below 2 TiB. |
 | exFAT | Removable storage with large files and 64-bit sector addresses. |
+| NTFS | Ciel-managed NTFS 3.1 only, 64 MiB to 8 TiB. See restrictions below. |
 
-The system files must also fit. FAT and exFAT have no Unix permissions,
+The system files must also fit. FAT, exFAT and Ciel NTFS have no Unix permissions,
 hard links or symlinks. FAT16/32 files must be smaller than 4 GiB. Ciel still
 requires login, but another OS can read the account files. Prefer EXT
-for private homes. NTFS is currently limited to data volumes.
+for private homes. Do not use Windows or another OS to modify an installed
+NTFS root. Changes to its managed layout can prevent Ciel from mounting it.
 
-Supported targets have writable 512-byte sectors and flush support. The
-BIOS must support extended disk reads and the kernel must detect the
+Supported targets have writable 512-byte sectors and flush support. A
+legacy BIOS must support extended disk reads. The kernel must detect the
 controller at boot. USB or SD support depends on both, not just the
 connector. For example, the tested SeaBIOS cannot read the boot sector
 of a 4 TiB USB disk, even though the kernel can access it from a CD.
@@ -1023,8 +1029,10 @@ writers and keep backups. They are not general-purpose repair tools.
   are read-only. Indexed directories and general Linux journal recovery
   are not supported. Recover incompatible dirty volumes on Linux.
 - **NTFS:** Diskman's 3.1 format uses 512-byte sectors, 1 KiB file records
-  and 4 KiB indexes. It reserves 192 user records across the volume, one
-  index block per directory and one contiguous allocation per file. A
+  and 4 KiB indexes. New volumes provide 4032 records for system and user
+  objects combined, up to 12 index blocks per subdirectory, one fixed root
+  index block and one contiguous allocation per file. Earlier Ciel data
+  volumes keep their original 192 records and single-leaf directories. A
   directory or file can run out of space before the disk is full. Do not
   delete the root's `$Ciel` recovery stream. Foreign NTFS volumes and
   layouts modified by other systems may be readable but cannot be safely

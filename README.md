@@ -10,7 +10,8 @@ boots to a text console with 4 MiB of RAM or a graphical desktop with
 
 ## Build and run
 
-On Linux, install GNU Make, GCC with 32-bit `libgcc`, Binutils, NASM,
+On Linux, install GNU Make, GCC with 32-bit `libgcc`, Clang, Binutils
+with `i386pep` linker support, NASM,
 Python 3.11 or newer, `xorriso` and QEMU for x86. See the
 [Fedora package list](docs/guide.md#boot).
 
@@ -44,8 +45,10 @@ bulk memory operations at boot. Neither extension nor a 3D GPU is required.
 See the [hardware and acceleration matrix](docs/hardware.md) for CPU
 requirements, driver support and how to check which paths are active.
 
-The Live ISO boots via BIOS El Torito or as a raw 512-byte-sector BIOS
-disk image. UEFI is not supported. [Device support](docs/live.md#pc-device-coverage) lists the emulated
+The Live ISO boots from CD or a raw USB image with BIOS or
+[x64 UEFI](docs/live.md#uefi-boot) (GOP, Secure Boot off). The UEFI loader
+starts the desktop directly; the menu is specific to BIOS.
+[Device support](docs/live.md#pc-device-coverage) lists the emulated
 hardware tested so far.
 
 ### Memory profiles
@@ -92,7 +95,8 @@ can exceed guest RAM. It is discarded when QEMU exits. Boot the standard
 ISO directly or use `make run DATA=ram` for a RAM-only home.
 To boot without the CD, [Ciel Installer and Updater](docs/guide.md#install-and-update-ciel)
 create and maintain a small Boot partition and one partition for both
-Ciel and your files (EXT2, EXT4, FAT16 or FAT32). **Installation erases
+Ciel and your files (EXT2, EXT4, FAT16/32, exFAT or Ciel-managed NTFS).
+**Installation erases
 the target disk.** Choose your keyboard and create your administrator
 on the first boot from that disk. No Live account is installed.
 
@@ -106,7 +110,7 @@ the volume is not encrypted.
 
 ## Development
 
-Ciel has its own BIOS loader, kernel and ELF32 runtime. Applications run
+Ciel has its own BIOS and UEFI loaders, kernel and ELF32 runtime. Applications run
 in separate address spaces. The compositor and window manager run in the
 kernel. See the [source map](ARCHITECTURE.md#3-repository-layout) and
 [application guide](docs/programs.md) for the code layout and build rules.
@@ -126,9 +130,10 @@ sdk/i686-ciel-gcc main.c -o main.elf -pthread -lm
 make test          # Host tests
 make check         # Host tests and QEMU integration tests
 make storage-test  # Disposable disk images and USB devices
+make uefi-test     # x64 OVMF: CD, USB, installation and update
 ```
 
-Run the [QEMU suites](docs/guide.md#testing) one at a time. Both use port `4455`. The account
+Run the [QEMU suites](docs/guide.md#testing) one at a time. They share port `4455`. The account
 tests need `e2fsprogs`, the local HTTPS test needs `openssl`, and storage
 tests also need `dosfstools`, `mtools`, `exfatprogs` and `genisoimage`.
 Install the `ntfs-3g` tools for the NTFS interoperability tests and

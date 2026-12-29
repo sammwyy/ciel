@@ -193,7 +193,7 @@ driver fallbacks and the environments tested.
 - [x] Implement BIOS disk boot for raw Live media and installations with
       minimal Boot, one EXT or FAT system and home volume, MBR/GPT and
       first-boot keyboard and administrator setup in graphical and text sessions.
-- [ ] Add an alternative firmware loader for UEFI PCs. Keep both loaders
+- [x] Add an alternative firmware loader for x64 UEFI PCs. Keep both loaders
       behind the same `boot_info_t` and report GOP framebuffer geometry.
 - [ ] Harden the BIOS loader for real hardware: E820 failure handling,
       verify ACPI RSDP before use, A20 activation fallback, EDD/ATAPI
@@ -258,7 +258,7 @@ driver fallbacks and the environments tested.
       instead of host `gcc -m32`; scripts go in
       `toolchain/`. `CC`/`LD` are hard-coded to `gcc`/`ld` in both Makefiles.
 - [x] Use Ciel's own BIOS El Torito loader and a versionable `boot_info_t`
-      handoff. An independent UEFI boot path remains future work.
+      handoff. The x64 UEFI loader uses the same handoff.
 
 ### Scheduler independent of the desktop
 
@@ -416,7 +416,7 @@ types) so a 64-bit port stays possible.
 
 #### P2 - Next priorities
 
-- [ ] UEFI GOP: pass the firmware framebuffer to the console and desktop
+- [x] UEFI GOP: pass the firmware framebuffer to the console and desktop
       through the same `boot_info_t` used by the BIOS loader.
 - [ ] VirtIO Net: add a virtual NIC using the existing Ethernet backend.
 - [ ] NVMe: expose PCIe SSD namespaces as block devices with read, write
@@ -557,7 +557,8 @@ types) so a 64-bit port stays possible.
 - [x] Mount, write and format single-FAT exFAT with 512-byte sectors.
 - [x] Mount clean NTFS 3.x volumes read-only and read ordinary data streams.
 - [x] Format and write bounded NTFS data volumes with Ciel redo recovery.
-- [ ] Handle Windows NTFS logs, general allocation runs and index splits.
+- [x] Support exFAT and managed NTFS installations with multi-leaf NTFS subdirectories.
+- [ ] Handle Windows NTFS logs, general allocation runs and deeper index trees.
 - [x] Read plain ISO 9660 and Joliet data discs on IDE and AHCI.
 - [x] Read physical-partition UDF DVDs without an ISO 9660 bridge.
 - [ ] Read UDF virtual, sparable and metadata partition maps.

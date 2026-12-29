@@ -29,7 +29,7 @@ reserved or freed. Recovery documents are embedded independently.
 
 `build/rootfs/` is incremental staging, **not** a recursive packaging
 source. `build/live.list` and `build/test.list` enumerate files. The image
-builder adds the boot file, boot catalog and `/system/live.id`. Tests,
+builder adds the boot images, boot catalog and `/system/live.id`. Tests,
 fixture libraries and the self-test menu are absent from production.
 `xorriso -J` and the kernel's read-only ISO9660 driver use the Joliet
 supplementary descriptor (`%/E`) rather than legacy uppercase aliases.
@@ -464,6 +464,32 @@ replace the seed trees before catalog discovery. `/users`, `/config`,
 profile supplies the first three and merges global apps with factory
 bundles. Neither the app loader nor `dlopen` needs a device name.
 
+### UEFI boot
+
+The release and test ISOs include a second El Torito entry, a small FAT12
+EFI System Partition (ESP) also visible as type `EF` on raw USB media.
+The [loader](../boot/uefi/loader.c) at `\EFI\BOOT\BOOTX64.EFI` reads
+`\CIEL.BIN` from its own filesystem. Its first sector contains the kernel
+size, entry, end, command line and driver digest. The remaining bytes are
+the same kernel and AP trampoline as the BIOS payload. The loader obtains
+the current GOP framebuffer, ACPI 2.0 table and final memory map, exits
+boot services and enters the i386 kernel with the v7 handoff. There is no
+firmware dependency after this transition. The BIOS menu is not used.
+
+Require x64 firmware, Secure Boot disabled, a linear RGB/BGR 32-bit GOP
+framebuffer below 4 GiB and the low memory used by the i386 entry point.
+The firmware must accept the small FAT12 ESP and the removable-media
+fallback path; Installer does not modify NVRAM. Firmware requiring a FAT32
+ESP on fixed disks is not covered. PCI controller registers must also be
+below 4 GiB. In particular, QEMU's xHCI can require
+`-fw_cfg name=opt/ovmf/X-PciMmio64Mb,string=0` under OVMF.
+
+`make uefi-test` uses `qemu-system-x86_64`, 128 MiB RAM and Fedora's
+`/usr/share/edk2/ovmf/OVMF.stateless.fd` (`edk2-ovmf`). Set `OVMF` to
+another combined non-Secure-Boot firmware image if necessary. It tests
+CD and USB startup, then installation, first login, a Live update and a
+second boot without the CD. The small BIOS test machines do not run OVMF.
+
 ### BIOS disk layout
 
 `build_image.py` places [a BIOS MBR](../boot/bios/mbr.asm) in the unused
@@ -476,16 +502,19 @@ translates optical reads to BIOS disk sectors without changing the kernel
 handoff. The ISO9660 driver uses byte offsets on either medium.
 
 An installed `CIELHD01` disk has exactly two partitions. Boot starts at
-sector 64 and contains only the El Torito stage, kernel and AP trampoline.
+sector 64 and contains only the selected boot payload. For BIOS this is
+the El Torito stage, kernel and AP trampoline. For UEFI, it is the GPT ESP
+with the installed root and profile selectors in the `CIEL.BIN` header.
 The root starts at the next MiB boundary. It contains `/system`,
 `/apps`, the optional test tree and the profile directories. Ciel seals
 the factory trees before enabling writes to the same mount at login.
-Installer supports EXT2, journaled EXT4, FAT16, FAT32 and exFAT. The MBR records
-the format at offset 436. EXT uses the filesystem UUID; installed FAT
+Installer supports EXT2, journaled EXT4, FAT16, FAT32, exFAT and managed
+NTFS. The MBR records the format at offset 436 and UEFI flag at 444.
+EXT uses the filesystem UUID; NTFS uses its zero-extended 64-bit serial.
+Installed FAT
 volumes store `CIELFAT1` and a 16-byte UUID in the unused boot code
 area at offset 96 (128 on exFAT, covered by the VBR checksum).
-GPT is optional below 2 TiB and required above the
-MBR sector limit. Both layouts use the BIOS loader.
+GPT is required for UEFI or disks exceeding the MBR sector limit.
 
 Updater verifies the Live payload CRC before modifying the installed disk.
 It marks the offline root with `.ciel-updating`, synchronizes only the

@@ -28,7 +28,7 @@ exit without blocking the boot processor.
 | Property            | Today                                                        |
 |---------------------|--------------------------------------------------------------|
 | CPU target          | i386 ABI (`-m32 -march=i586`), protected mode                |
-| Boot                | Ciel El Torito loader, BIOS only, VGA text or VBE handoff    |
+| Boot                | BIOS VGA/VBE or x64 UEFI GOP, shared i386 handoff |
 | Privilege           | Kernel/desktop ring 0; shell, utilities and apps ring 3     |
 | Paging              | Supervisor identity map (PSE); 4 KiB user pages per process  |
 | Memory isolation    | Ring-3 programs cannot access the kernel or each other       |
@@ -44,6 +44,7 @@ exit without blocking the boot processor.
 ### 1.2 Boot flow
 
 ```
+Ciel x64 UEFI loader (boot/uefi, GOP, ACPI and EFI memory map) or
 Ciel BIOS loader (boot/bios/loader.asm, El Torito or boot/bios/mbr.asm)
   -> E820, RSDP, BIOS drive, root selector, driver digest, display modes, PnP nodes and optional APM -> boot_info_t v7
   -> load kernel at 1 MiB, enter 32-bit protected mode
@@ -296,7 +297,7 @@ can still stall this loop.
   progress; it keeps queued data in kernel memory across ARP waits, never
   retaining a user pointer. Last close detaches the file before the worker
   reclaims an endpoint. Loopback works without a driver or a DHCP lease.
-- [Live boot](docs/live.md) does not import an archive. Only BIOS loader
+- [Live boot](docs/live.md) does not import an archive. Only loader
   code, the kernel and AP trampoline enter RAM before storage discovery.
   The ustar reader remains independently testable, not part of Live startup.
 - `kernel/fs/vfs.c` seals `/system`, `/apps`, `/volumes` and the test tree.
@@ -645,7 +646,7 @@ Installer and Updater share that exclusive prompt but not Diskman's raw
 disk authority. `kernel/fs/install.c` checks the Live ISO, extracts its
 managed directories into the chosen root and writes a minimal
 [Boot partition](docs/live.md#bios-disk-layout). Only Installer can use
-the EXT and FAT formatters, bounded to the new root. Updater changes the factory
+the root formatters, bounded to the new root. Updater changes the factory
 files and boot code of an offline installation without reformatting.
 
 `kernel/fs/mount_rules.c` stores up to 16 records in `.ciel-mounts` at
@@ -716,7 +717,9 @@ stop. There is no automatic repair or formatting.
 
 exFAT uses FatFs R0.16 on a partition-scoped block adapter, separate from
 the original FAT driver. It uses one filesystem window per mount, UTF-8
-names and 64-bit sizes. The kernel validates boot checksums and geometry
+names, 64-bit sizes and 64-bit LBAs. It resolves projected system and
+user paths back to their physical volume paths. Staged saves exchange
+names with rollback on errors, not a journal. The kernel validates boot checksums and geometry
 and maintains the volume dirty flag. The formatter builds only a filesystem
 inside the approved partition; the kernel does not link the formatter.
 Ten logical drives, one FAT, a contiguous bitmap and 512-byte sectors are
@@ -735,7 +738,7 @@ is supported, not wrapped logs, revokes, checksummed tags or external journals.
 Clean Linux layouts with 64bit descriptors, flex_bg or metadata_csum are
 read-only. Block numbers must fit in 32 bits. CRC32C covers the superblock,
 group descriptors and inodes, not directory or extent blocks. Standalone
-installations use one EXT2, journaled EXT4, FAT16 or FAT32 mount for
+installations use one EXT2, journaled EXT4, FAT16/32, exFAT or managed NTFS mount for
 the sealed system and writable profile.
 
 The NTFS driver validates multi-sector fixups, reads MFT
@@ -749,8 +752,12 @@ bootstrap code or host volume) and generates the VBR, serial, geometry,
 allocation map, label, mirrors and logs at format time. Regenerate the
 committed tables with `python3 tools/ntfs_seed.py > apps/diskman/ntfs_seed.h`.
 The managed writer checks the fixed layout, record shapes, allocations and
-log state before enabling writes. It can allocate records 64 through 255,
-one contiguous data run per file and one `$I30` leaf per directory.
+log state before enabling writes. `CIEL-NTFS-2` allocates records 64
+through 4095, one contiguous run per file and up to 12 `$I30` blocks per
+subdirectory. Structural edits repack sorted keys and separators in the
+redo transaction; ordinary writes update the existing key. The volume
+root keeps its original fixed index. V1 volumes retain 256 total records
+and single leaves. Foreign layouts are never upgraded automatically.
 The root's named `$Ciel` stream stores up to sixteen 4 KiB redo pages and
 a checksummed commit sector. Ciel flushes the pages before publishing the
 commit, marks both volume records dirty during checkpoint, and clears the
@@ -961,6 +968,7 @@ filesystem have different layouts.
 boot/
   common/             boot information shared with the kernel
   bios/               El Torito loader and image builder
+  uefi/               x64 EFI application, FAT12 ESP and i386 transition
 kernel/
   arch/x86/           entry, linker script, CPU, paging, interrupts and SMP
   core/               boot services, logging, locks and timers
