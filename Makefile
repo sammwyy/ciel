@@ -251,7 +251,11 @@ LIVE_FILES += $(STAGE)/apps/brush.app/assets/icon.bmp $(STAGE)/apps/brush.app/as
 $(STAGE)/apps/surftable.app/assets/%: apps/surftable/%
 	@mkdir -p $(@D)
 	cp $< $@
-LIVE_FILES += $(addprefix $(STAGE)/apps/surftable.app/assets/,home.html help.html portal.css surftable.png badge.png reader.bin OFL.txt)
+LIVE_FILES += $(addprefix $(STAGE)/apps/surftable.app/assets/,home.html help.html portal.css surftable.png badge.png)
+$(STAGE)/system/fonts/%: apps/surftable/%
+	@mkdir -p $(@D)
+	cp $< $@
+LIVE_FILES += $(STAGE)/system/fonts/reader.bin $(STAGE)/system/fonts/OFL.txt
 ifneq ($(PROFILE),minimal)
 $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	@mkdir -p $(@D)

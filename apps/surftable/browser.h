@@ -1,5 +1,7 @@
 #pragma once
 #include "fetch.h"
+#include <ciel/reader.h>
+#include <ciel/string.h>
 #include <ciel/widgets.h>
 #include <css.h>
 #include <html.h>
@@ -58,10 +60,12 @@ typedef struct {
     bool bold, italic, underline, mono, banner;
 } box_t;
 
-void reader_open(void);
-/* Return the advance in 1/64 pixels of the prefix that fits a pixel limit. */
-int reader_fit(const char *s, unsigned bytes, int size, bool bold, bool mono, int limit, unsigned *used);
-void reader_draw(ciel_canvas_t *c, const box_t *b, int y, uint32_t color);
+static inline void reader_draw(ciel_canvas_t *c, const box_t *b, int y, uint32_t color)
+{
+    reader_run_t run = {b->text, strlen(b->text), b->x, b->w, b->size, b->fraction,
+                        b->bold, b->italic, b->mono, 0};
+    reader_paint(c, &run, y, color);
+}
 
 typedef struct {
     resource_t source;

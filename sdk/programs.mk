@@ -138,7 +138,7 @@ $(STAGE)/apps/brush.app/assets/%: apps/brush/%
 	@mkdir -p $(@D)
 	cp $< $@
 $(USER_OBJ)/apps/surftable/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
-$(STAGE)/apps/surftable.app/surftable.elf: $(addprefix $(USER_OBJ)/apps/surftable/,main.o document.o resource.o forms.o reader.o pictures.o player.o) \
+$(STAGE)/apps/surftable.app/surftable.elf: $(addprefix $(USER_OBJ)/apps/surftable/,main.o document.o resource.o forms.o pictures.o player.o) \
     $(UI_LIBS) $(USER_LIB)/libhtml.a $(USER_LIB)/libcss.a $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1
 $(STAGE)/apps/surftable.app/fetch.elf: $(USER_OBJ)/apps/surftable/fetch.o $(HTTP_LINK)
 $(USER_OBJ)/apps/archiver/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections

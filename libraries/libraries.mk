@@ -88,7 +88,8 @@ $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libu
                      $(USER_OBJ)/libraries/libui/widgets.o $(USER_OBJ)/libraries/libui/menu.o \
                      $(USER_OBJ)/libraries/libui/controls.o $(USER_OBJ)/libraries/libui/display.o \
                      $(USER_OBJ)/libraries/libui/views.o $(USER_OBJ)/libraries/libui/choices.o
-$(USER_LIB)/libgfx.a: $(USER_OBJ)/libraries/libgfx/canvas.o \
+$(USER_OBJ)/libraries/libgfx/reader.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_LIB)/libgfx.a: $(USER_OBJ)/libraries/libgfx/canvas.o $(USER_OBJ)/libraries/libgfx/reader.o \
                       $(USER_OBJ)/libraries/libgfx/icons.o
 $(USER_LIB)/libfont.a: $(USER_OBJ)/libraries/libfont/font.o \
                        $(USER_OBJ)/libraries/libfont/truetype.o \

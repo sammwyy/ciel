@@ -1,4 +1,5 @@
-#include "browser.h"
+#include <ciel/api.h>
+#include <ciel/reader.h>
 #include <ciel/string.h>
 #include <ciel/text.h>
 #include <sys/mman.h>
@@ -11,10 +12,9 @@ static unsigned length;
 
 void reader_open(void)
 {
-    char path[CIEL_PATH_MAX];
-    if (ciel_path(CIEL_APP_BUNDLE, "assets/reader.bin", path, sizeof(path)))
+    if (index_table)
         return;
-    int fd = ciel_open(path);
+    int fd = ciel_open("/system/fonts/reader.bin");
     if (fd < 0)
         return;
     uint64_t bytes;
@@ -115,12 +115,15 @@ static uint32_t blend(uint32_t fg, uint32_t bg, unsigned a)
     return result;
 }
 
-void reader_draw(ciel_canvas_t *c, const box_t *b, int y, uint32_t color)
+void reader_paint(ciel_canvas_t *c, const reader_run_t *b, int y, uint32_t color)
 {
+    if (b->size <= 0 || b->size > 256 || b->w <= 0 || y > c->ty + c->height ||
+        y + b->size + 1 <= c->ty)
+        return;
     int x = b->x, pen = 32 + b->fraction;
     if (b->size <= 14)
         y++;
-    unsigned n = strlen(b->text);
+    unsigned n = b->bytes;
     ciel_cluster_t cluster = {0};
     for (unsigned i = 0; i < n && x < b->x + b->w && x < c->tx + c->width;) {
         uint32_t ch;
@@ -130,6 +133,8 @@ void reader_draw(ciel_canvas_t *c, const box_t *b, int y, uint32_t color)
         glyph_t g = lookup(ch, b->size, b->bold, b->mono);
         const uint8_t *fallback = g.alpha ? NULL : font_glyph(c->font, ch);
         int width = g.alpha ? (g.w * b->size + g.h / 2) / g.h : (g.advance + 32) / 64;
+        if (b->scale)
+            width = (width * b->scale + 32) / 64;
         if (x + width + 6 > c->tx)
             for (int row = 0; row < b->size; row++) {
                 int py = y + row - c->ty;
@@ -150,7 +155,7 @@ void reader_draw(ciel_canvas_t *c, const box_t *b, int y, uint32_t color)
                     }
                 }
             }
-        pen += g.advance;
+        pen += b->scale ? g.advance * (int)b->scale / 64 : g.advance;
         x = b->x + pen / 64;
     }
 }
