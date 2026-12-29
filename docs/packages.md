@@ -8,7 +8,7 @@ through [the normal catalog](programs.md#manifest).
 ## Repository settings
 
 The image ships one repository, `ciel`. Its [factory configuration](../rootfs/system/registry/pkg.conf)
-pins an Ed25519 public key for `http://repo.ciel.sammwy.com`. Each additional
+pins an Ed25519 public key for `http://ciel-repo.sammwy.com`. Each additional
 repository has its own URL and public key. Get the 64 hex digits of
 `PUBLIC_KEY` from a trusted copy of the builder's configuration. A key read
 from the same unauthenticated HTTP server cannot authenticate that server.
@@ -85,7 +85,7 @@ The development listener binds to 127.0.0.1 port 8765. QEMU user networking
 reaches it at http://10.0.2.2:8765. Run the printed `pkg repo add` and
 `pkg update myrepo` commands in Ciel, or copy `myrepo/data/repos/myrepo.conf`
 into the profile's repository directory and run `pkg update myrepo`.
-Serve only `myrepo/build/` when moving to repo.ciel.sammwy.com. Keep the
+Serve only `myrepo/build/` when moving to ciel-repo.sammwy.com. Keep the
 signing key and sources under `data/` private. Each published index must
 match the architecture and the key configured for that repository.
 
