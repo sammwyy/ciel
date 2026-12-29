@@ -49,7 +49,8 @@ $(error unknown ARCH '$(ARCH)' - no kernel/arch/$(ARCH) directory)
 endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
-ARCH_DRIVERS := $(filter-out net/e1000.c,$(ARCH_DRIVERS))
+NET_DRIVERS := e1000 pcnet realtek
+ARCH_DRIVERS := $(filter-out $(addprefix net/,$(addsuffix .c,$(NET_DRIVERS))),$(ARCH_DRIVERS))
 endif
 
 # --- toolchain --------------------------------------------------------
@@ -189,12 +190,13 @@ WIFI_SRC := $(addprefix kernel/drivers/net/rtl8821ce/,pci.c radio.c station.c se
     symcipher/aes_ct.c symcipher/aes_ct_enc.c symcipher/aes_ct_dec.c symcipher/aes_ct_ctrcbc.c \
     symcipher/aes_ct_cbcdec.c aead/ccm.c)
 ifeq ($(E1000),module)
-NIC_MODULE := $(STAGE)/system/drivers/network/e1000.ko
+DRIVERS := $(STAGE)/system/drivers
+NET_MODULES := $(addprefix $(DRIVERS)/network/,$(addsuffix .ko,$(NET_DRIVERS)))
 DRIVER_INDEX := $(STAGE)/system/registry/drivers.idx
-$(NIC_MODULE): kernel/drivers/net/e1000.c Makefile
+$(DRIVERS)/network/%.ko: kernel/drivers/net/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -MMD -MP -c $< -o $@
--include $(NIC_MODULE:.ko=.d)
+-include $(NET_MODULES:.ko=.d)
 WIFI_MODULE := $(STAGE)/system/drivers/network/rtl8821ce.ko
 WIFI_FW := $(STAGE)/system/firmware/rtw8821c_fw.bin
 WIFI_LICENSES := $(addprefix $(STAGE)/system/docs/rtl8821ce/,firmware.txt rtw88.txt)
@@ -236,9 +238,12 @@ $(BATTERY_MODULE): $(BATTERY_OBJ) kernel/drivers/power/module.ld
 $(BATTERY_LICENSE): third_party/uacpi/LICENSE
 	@mkdir -p $(@D)
 	cp $< $@
-$(DRIVER_INDEX): $(NIC_MODULE) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
+$(DRIVER_INDEX): $(NET_MODULES) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
 	@mkdir -p $(@D)
-	python3 tools/drivers.py $@ 8086:100e,8086:100f=$< 10ec:c821=$(WIFI_MODULE) acpi:battery=$(BATTERY_MODULE)
+	python3 tools/drivers.py $@ 8086:100e,8086:100f=$(DRIVERS)/network/e1000.ko \
+	    1022:2000=$(DRIVERS)/network/pcnet.ko \
+	    10ec:8139,10ec:8168,10ec:8169=$(DRIVERS)/network/realtek.ko \
+	    10ec:c821=$(WIFI_MODULE) acpi:battery=$(BATTERY_MODULE)
 endif
 
 $(BUILD)/generated/runtime.h: Makefile libraries/libraries.mk sdk/programs.mk
@@ -282,7 +287,7 @@ $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	cp $< $@
 $(TEST_MEMBERS): $(STAGE)/apps/media_player.app/assets/cover.jpg
 endif
-LIVE_FILES += $(NIC_MODULE) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(BATTERY_MODULE) $(BATTERY_LICENSE) $(DRIVER_INDEX)
+LIVE_FILES += $(NET_MODULES) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(BATTERY_MODULE) $(BATTERY_LICENSE) $(DRIVER_INDEX)
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES) $(SAMPLES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@

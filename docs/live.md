@@ -399,8 +399,9 @@ Rebuild the kernel and system volume together when changing this format.
 | Up to 4096 matches | `<HH` | PCI vendor and device, or a reserved firmware pair |
 | Up to 1024 dependencies | `<H` | Index of an earlier module |
 
-Offsets count entries from zero within each array. The generator sorts
-module names, visits dependencies first and rejects cycles. The loader
+Offsets count entries from zero within each array. The generator prioritizes
+e1000 and RTL8821CE ahead of the fallback adapters, sorts remaining names,
+visits dependencies first and rejects cycles. The loader
 validates the entire directory before probing. It initializes a module at
 most once, frees the index and retains successful modules for the boot
 lifetime. There is no user load syscall, arbitrary search path, hot unload

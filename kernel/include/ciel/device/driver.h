@@ -3,6 +3,7 @@
 #define CIEL_DRIVER_H
 
 #include <ciel/kernel.h>
+#include <ciel/core/module.h>
 #include <ciel/device/pci.h>
 #include <ciel/types.h>
 
@@ -67,6 +68,27 @@ typedef struct {
     INITCALL(stage, register_##drv)
 
 #define REGISTER_DRIVER(drv) REGISTER_DRIVER_AT(INIT_DRIVERS, drv)
+
+/* Modules register after enumeration. Retain their code only if a probe
+ * actually claimed hardware; no callbacks may survive a failed init. */
+#ifdef CIEL_MODULE
+#define DEVICE_MODULE(drv, stage)                                          \
+    static bool module_start(void)                                         \
+    {                                                                      \
+        if (!driver_register(&(drv)))                                      \
+            return false;                                                  \
+        for (size_t i = 0; i < device_count(); i++)                        \
+            if (device_at(i)->driver == &(drv))                            \
+                return true;                                               \
+        return false;                                                      \
+    }                                                                      \
+    static void module_rollback(void) { driver_unregister(&(drv)); }        \
+    const module_entry_t ciel_module = {                                   \
+        MODULE_ABI, MODULE_BUILD, module_start, module_rollback             \
+    }
+#else
+#define DEVICE_MODULE(drv, stage) REGISTER_DRIVER_AT(stage, drv)
+#endif
 
 void driver_model_init(void);
 void driver_init_phase(init_phase_t phase);

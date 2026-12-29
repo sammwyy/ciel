@@ -74,6 +74,7 @@ static const struct { const char *name; uintptr_t address; } exports[] = {
     EXPORT(acpi_battery_rsdp), EXPORT(battery_attach), EXPORT(memmove),
     EXPORT(timer_monotonic_us), EXPORT(timer_sleep), EXPORT(pci_config_read8),
     EXPORT(driver_register), EXPORT(driver_unregister), EXPORT(ethernet_attach),
+    EXPORT(device_at), EXPORT(device_count), EXPORT(pci_io_bar), EXPORT(wifi_present),
     EXPORT(pci_bar), EXPORT(pci_config_read32), EXPORT(pci_enable_memory),
     EXPORT(pci_enable_bus_master), EXPORT(dma_alloc), EXPORT(dma_zero),
     EXPORT(dma_free), EXPORT(kcalloc), EXPORT(kfree), EXPORT(klog),

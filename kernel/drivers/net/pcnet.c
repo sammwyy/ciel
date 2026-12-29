@@ -169,4 +169,4 @@ fail:
 static kernel_driver_t pcnet_driver = {
     .name = "pcnet", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
 };
-REGISTER_DRIVER_AT(INIT_FALLBACK, pcnet_driver);
+DEVICE_MODULE(pcnet_driver, INIT_FALLBACK);

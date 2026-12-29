@@ -57,7 +57,10 @@ def index(specs):
         visiting.remove(name)
         numbers[name] = len(numbers)
 
-    for name in sorted(entries):
+    # Preserve the single-interface policy when moving fallback drivers
+    # off the kernel's INIT_FALLBACK list.
+    priority = {"network/e1000.ko": 0, "network/rtl8821ce.ko": 1}
+    for name in sorted(entries, key=lambda name: (priority.get(name, 2), name)):
         visit(name)
 
     records, matches, dependencies = bytearray(), bytearray(), bytearray()
