@@ -4,6 +4,7 @@
 #include <ciel/fs/disk.h>
 #include <ciel/device/input.h>
 #include <ciel/device/battery.h>
+#include <ciel/device/aml.h>
 #include <ciel/audio/audio.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/memory_policy.h>
@@ -144,13 +145,21 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_POWER_GET:
         frame->eax = preferences_power();
         return;
+    case CIEL_IOCTL_PANEL_GET:
+        frame->eax = copy_to_user(frame->edx, panel_status(), sizeof(ciel_panel_t)) ?
+                     0 : CIEL_ERR_INVALID;
+        return;
+    case CIEL_IOCTL_BRIGHTNESS:
     case CIEL_IOCTL_IDLE_PREVIEW:
     case CIEL_IOCTL_IDLE_SET:
     case CIEL_IOCTL_POWER_SET: {
         const char *id = process_app_id(process_current_pid());
         if (!id || strcmp(id, "org.ciel.control_panel"))
             break;
-        if (frame->ecx == CIEL_IOCTL_IDLE_PREVIEW) {
+        if (frame->ecx == CIEL_IOCTL_BRIGHTNESS) {
+            if (!panel_request(frame->edx))
+                break;
+        } else if (frame->ecx == CIEL_IOCTL_IDLE_PREVIEW) {
             if (frame->edx > CIEL_SCREEN_OFF)
                 break;
             desktop_idle_preview(frame->edx);

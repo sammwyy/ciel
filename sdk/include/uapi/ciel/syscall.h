@@ -170,6 +170,8 @@
 #define CIEL_IOCTL_IDLE_GET 0x5004u /* ciel_idle_t * */
 #define CIEL_IOCTL_IDLE_SET 0x5005u /* ciel_idle_t *, Settings only */
 #define CIEL_IOCTL_IDLE_PREVIEW 0x5006u /* saver or CIEL_SCREEN_OFF */
+#define CIEL_IOCTL_PANEL_GET 0x5007u /* ciel_panel_t *, cached */
+#define CIEL_IOCTL_BRIGHTNESS 0x5008u /* one-based level, Settings only */
 #define CIEL_IOCTL_POWER_GET 0x5002u
 #define CIEL_IOCTL_POWER_SET 0x5003u /* plan index, Settings only */
 #define CIEL_IOCTL_BATTERY_GET 0x5001u /* ciel_battery_t *, cached */

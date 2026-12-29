@@ -109,9 +109,13 @@ ALPS protocol or four-byte guest was validated.
 
 ## Laptop power
 
-The default image loads `power/battery.ko` on a firmware match. The
-[uACPI interpreter](../third_party/uacpi/README.md) stays off machines
-without battery IDs. The module polls these interfaces every five seconds.
+The default image loads one `power/acpi.ko` with the
+[uACPI interpreter](../third_party/uacpi/README.md) and EC services when a
+checksum-valid DSDT or SSDT suggests a battery, lid, thermal zone or panel.
+These byte matches only request a probe. The namespace and method results
+determine which consumers work. An initialization error resets uACPI;
+successful consumers share boot-lifetime node references. Only the BSP
+evaluates AML. `power/battery.ko` polls these interfaces every five seconds.
 
 * [Control-method batteries](https://uefi.org/specs/ACPI/6.6/10_Power_Source_and_Power_Meter_Devices.html)
   use PNP0C0A, _STA, _BST and _BIX or _BIF. Up to four packs with the same
@@ -138,6 +142,24 @@ Unsaved application edits can be lost.
 `python3 tests/qemu/battery_test.py build/ciel.iso` injects an SSDT and
 exercises AML, charging, invalid capacity, AC recovery and shutdown.
 Physical EC, SBS and laptop power-off behavior need hardware testing.
+
+`acpi-lid.ko` polls one PNP0C0D `_LID` once per second. `acpi-video.ko`
+requires one [internal flat panel](https://uefi.org/specs/ACPI/6.6/Apx_B_Video_Extensions.html)
+identified by `_ADR` and its parent's `_DOD`. It sorts up to 32 `_BCL`
+levels, skipping defaults, duplicates and zero, and requires `_BQC` to
+match. **Power** shows a level index, not a percentage. Use `-` and `+`
+to request a level. Only Settings can queue `_BCM`; `_BQC` supplies the
+next reading. A confirmed open-to-closed transition dims just the panel;
+reopening or losing lid status requests the previous level. No global
+blanking, display switching, system suspend or vendor Fn events.
+
+`acpi-thermal.ko` samples `_TMP` on up to four
+[thermal zones](https://uefi.org/specs/ACPI/6.6/11_Thermal_Management.html)
+every five seconds. `CIEL_IOCTL_PANEL_GET` returns a cached `ciel_panel_t`:
+temperatures in tenths of kelvin, zero for failed or out-of-range samples
+(outside 2000-5000), and independent lid and brightness validity. Power
+shows the hottest valid sample. The firmware retains cooling policy. QEMU
+tests inject SSDTs, not real EC, lid switches, backlights or thermistors.
 
 Choose a plan in **Settings > Display > Power**, via `settings power`, or
 by clicking the battery in the tray. Power saver caps desktop and client

@@ -242,24 +242,28 @@ $(WIFI_FW): third_party/rtl8821ce/rtw8821c_fw.bin
 $(WIFI_LICENSES): $(STAGE)/system/docs/rtl8821ce/%: third_party/rtl8821ce/%
 	@mkdir -p $(@D)
 	cp $< $@
-BATTERY_MODULE := $(STAGE)/system/drivers/power/battery.ko
+POWER := $(DRIVERS)/power
+POWER_MODULES := $(addprefix $(POWER)/,acpi.ko battery.ko acpi-lid.ko acpi-video.ko acpi-thermal.ko)
 BATTERY_LICENSE := $(STAGE)/system/docs/uacpi.txt
-BATTERY_SRC := $(sort $(wildcard kernel/drivers/power/*.c third_party/uacpi/source/*.c))
+BATTERY_SRC := $(sort $(addprefix kernel/drivers/power/,acpi.c ec.c host.c) $(wildcard third_party/uacpi/source/*.c))
 BATTERY_OBJ := $(patsubst %.c,$(BUILD)/battery/%.o,$(BATTERY_SRC))
 $(BUILD)/battery/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -g0 -Os -Ithird_party/uacpi/include -DUACPI_REDUCED_HARDWARE \
 	    -DUACPI_DEFAULT_LOOP_TIMEOUT_SECONDS=1 -DUACPI_DEFAULT_MAX_CALL_STACK_DEPTH=32 \
 	    -DUACPI_DEFAULT_LOG_LEVEL=UACPI_LOG_ERROR -MMD -MP -c $< -o $@
--include $(BATTERY_OBJ:.o=.d)
-$(BATTERY_MODULE): $(BATTERY_OBJ) kernel/drivers/power/module.ld
+POWER_CLIENTS := $(filter-out $(POWER)/acpi.ko,$(POWER_MODULES))
+-include $(BATTERY_OBJ:.o=.d) $(patsubst $(POWER)/%.ko,$(BUILD)/battery/kernel/drivers/power/%.d,$(POWER_CLIENTS))
+$(POWER)/acpi.ko: $(BATTERY_OBJ)
+$(POWER_CLIENTS): $(POWER)/%.ko: $(BUILD)/battery/kernel/drivers/power/%.o
+$(POWER_MODULES): kernel/drivers/power/module.ld
 	@mkdir -p $(@D)
 	$(LD) -m elf_i386 -r -x --gc-sections -u ciel_module -T kernel/drivers/power/module.ld \
-	    -o $@ $(BATTERY_OBJ) $(LIBGCC)
+	    -o $@ $(filter %.o,$^) $(LIBGCC)
 $(BATTERY_LICENSE): third_party/uacpi/LICENSE
 	@mkdir -p $(@D)
 	cp $< $@
-$(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
+$(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES) $(WIFI_MODULE) $(POWER_MODULES) tools/drivers.py
 	@mkdir -p $(@D)
 	python3 tools/drivers.py $@ 8086:100e,8086:100f,8086:100c=$(DRIVERS)/network/e1000.ko \
 	    8086:10d3=$(DRIVERS)/network/e1000e.ko \
@@ -277,7 +281,11 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    1af4:1050=$(DRIVERS)/video/virtio-gpu.ko 15ad:0405=$(DRIVERS)/video/svga.ko \
 	    80ee:beef=$(DRIVERS)/video/vbva.ko \
 	    class:040300,15ad:1977,1002:4383,1002:437b,1022:780d=$(DRIVERS)/audio/hda.ko \
-	    10ec:c821=$(WIFI_MODULE) acpi:battery=$(BATTERY_MODULE)
+	    10ec:c821=$(WIFI_MODULE) acpi:power=$(POWER)/acpi.ko \
+	    acpi:battery=$(POWER)/battery.ko,power/acpi.ko \
+	    acpi:lid=$(POWER)/acpi-lid.ko,power/acpi.ko \
+	    acpi:video=$(POWER)/acpi-video.ko,power/acpi.ko \
+	    acpi:thermal=$(POWER)/acpi-thermal.ko,power/acpi.ko
 endif
 
 $(BUILD)/generated/runtime.h: Makefile libraries/libraries.mk sdk/programs.mk
@@ -321,7 +329,7 @@ $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	cp $< $@
 $(TEST_MEMBERS): $(STAGE)/apps/media_player.app/assets/cover.jpg
 endif
-LIVE_FILES += $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(BATTERY_MODULE) $(BATTERY_LICENSE) $(DRIVER_INDEX)
+LIVE_FILES += $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(POWER_MODULES) $(BATTERY_LICENSE) $(DRIVER_INDEX)
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES) $(SAMPLES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
@@ -491,7 +499,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
 	$(if $(NET_MODULES),python3 tests/qemu/ethernet_test.py $(TEST_ISO))
 	$(if $(NET_MODULES),python3 tests/qemu/usb_ethernet_test.py $(TEST_ISO))
-	$(if $(BATTERY_MODULE),python3 tests/qemu/battery_test.py $(ISO))
+	$(if $(POWER_MODULES),python3 tests/qemu/battery_test.py $(ISO))
 	python3 tests/qemu/network_test.py $(TEST_ISO)
 	$(if $(WIFI_RADIO_TEST),python3 tests/qemu/wifi_test.py $(BUILD))
 	python3 tests/qemu/surftable_test.py $(ISO)

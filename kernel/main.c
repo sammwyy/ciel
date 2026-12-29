@@ -274,7 +274,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     timer_try_lapic();
     tpm_init(acpi_tpm_method(info));
 #ifndef CIEL_NO_MODULES
-    acpi_probe_battery(info);
+    acpi_probe_power(info);
 #endif
 
     driver_init_phase(INIT_INPUT);

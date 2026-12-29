@@ -85,25 +85,32 @@ static bool valid_table(const acpi_sdt_header_t *t, const char *signature)
            checksum_ok(t, t->length);
 }
 
-static uint32_t battery_rsdp;
+static uint32_t power_rsdp;
+static unsigned hints;
 
-uint32_t acpi_battery_rsdp(void)
-{
-    return battery_rsdp;
-}
+uint32_t acpi_power_rsdp(void) { return power_rsdp; }
+unsigned acpi_power_hints(void) { return hints; }
 
 /* Hints for the boot loader only. The module checks decoded device IDs,
  * presence and method results before reporting any charge. */
-static bool battery_hint(const acpi_sdt_header_t *t)
+static bool power_hint(const acpi_sdt_header_t *t)
 {
     const uint8_t *p = (const uint8_t *)(t + 1);
     size_t n = t->length - sizeof(*t);
-    for (size_t i = 0; i + 4 <= n; i++)
+    for (size_t i = 0; i + 4 <= n; i++) {
         if ((p[i] == 0x41 && !memcmp(p + i, "\x41\xd0\x0c\x0a", 4)) ||
             (i + 7 <= n && !memcmp(p + i, "PNP0C0A", 7)) ||
             (i + 8 <= n && !memcmp(p + i, "ACPI0002", 8)))
-            return true;
-    return false;
+            hints |= AML_BATTERY;
+        if (!memcmp(p + i, "\x41\xd0\x0c\x0d", 4) ||
+            (i + 7 <= n && !memcmp(p + i, "PNP0C0D", 7)))
+            hints |= AML_LID;
+        if (p[i] == '_' && !memcmp(p + i, "_BCL", 4))
+            hints |= AML_VIDEO;
+        if (p[i] == '_' && !memcmp(p + i, "_TMP", 4))
+            hints |= AML_THERMAL;
+    }
+    return false; /* visit every SSDT, including those after a battery */
 }
 
 static const acpi_sdt_header_t *lookup(const boot_info_t *info, const char *signature,
@@ -133,7 +140,7 @@ static const acpi_sdt_header_t *lookup(const boot_info_t *info, const char *sign
     return NULL;
 }
 
-void acpi_probe_battery(const boot_info_t *info)
+void acpi_probe_power(const boot_info_t *info)
 {
     const acpi_sdt_header_t *fadt = lookup(info, "FACP", NULL);
     if (!fadt || fadt->length < 44)
@@ -144,9 +151,12 @@ void acpi_probe_battery(const boot_info_t *info)
     if (!addr)
         memcpy(&addr, (const uint8_t *)fadt + 40, 4);
     const acpi_sdt_header_t *dsdt = (const void *)(uintptr_t)addr;
-    if (addr <= UINT32_MAX && valid_table(dsdt, "DSDT") &&
-        (battery_hint(dsdt) || lookup(info, "SSDT", battery_hint)))
-        battery_rsdp = info->rsdp_address;
+    if (addr <= UINT32_MAX && valid_table(dsdt, "DSDT")) {
+        power_hint(dsdt);
+        lookup(info, "SSDT", power_hint);
+        if (hints)
+            power_rsdp = info->rsdp_address;
+    }
 }
 
 unsigned acpi_tpm_method(const boot_info_t *info)

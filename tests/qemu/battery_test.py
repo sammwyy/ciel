@@ -71,6 +71,53 @@ def removable_bay(iso):
     run(iso, aml, "packs=2 flags=9 level=30")
 
 
+def panel(iso, external=False):
+    # First _LID is open, second closed, remaining calls open.
+    lid = device(b"LID0", b"\x0c\x41\xd0\x0c\x0d", b"\x08POLL\x00" +
+                 block(b"\x14", b"_LID\x00\x75POLL\xa4\x92\x93POLL\x0a\x02"))
+    zone = block(b"\x5b\x85", b"TZ00\x08_TMP\x0b\x45\x0c")
+    bad = block(b"\x5b\x85", b"TZ01\x08_TMP\x0c\xff\xff\xff\xff")
+    # Deliberately unordered levels, with zero and a duplicate.
+    lcd = block(b"\x5b\x82", b"LCD0\x08_ADR\x0b\x00\x04\x08_BCL" +
+                package(80, 40, 80, 0, 20, 40, 40) + b"\x08LEVL\x0a\x50" +
+                block(b"\x14", b"_BQC\x00\xa4LEVL") +
+                block(b"\x14", b"_BCM\x01\x70\x68LEVL"))
+    gpu = block(b"\x5b\x82", b"VGA0\x08_DOD" +
+                package(0x80000300 if external else 0x80000400) + lcd)
+    vm = Ciel(iso, mem=8, verbose=False)
+    try:
+        path = Path(vm.tmp) / "panel.aml"
+        path.write_bytes(block(b"\x10", b"\\_SB_" + lid + zone + bad + gpu))
+        vm.start(extra=["-acpitable", f"sig=SSDT,rev=2,data={path}"])
+        vm.select_boot_mode("vbe")
+        assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
+        assert vm.serial().count("loaded power/acpi.ko") == 1
+        assert "loaded power/battery.ko" not in vm.serial()
+        assert "zones=3141,0,0,0" in vm.serial(), vm.serial()
+        if external:
+            assert "loaded power/acpi-video.ko" not in vm.serial()
+            assert vm.wait_for_serial("lid=2 brightness=0/0", 5)
+        else:
+            assert vm.wait_for_serial("lid=2 brightness=1/3", 5)
+            closed = vm.serial().index("lid=2 brightness=1/3")
+            assert vm.wait_for_serial("lid=1 brightness=3/3", 5, closed)
+            vm.key("ctrl", "alt", "t")
+            assert vm.wait_for_serial("[page] shell.elf")
+            vm.line("settings power")
+            assert vm.wait_for_serial("'Power'", 8)
+            start = len(vm.serial())
+            vm.key("minus")
+            assert vm.wait_for_serial("lid=1 brightness=2/3", 5, start)
+    except Exception:
+        print(vm.serial()[-3800:])
+        raise
+    finally:
+        vm.stop()
+        vm.cleanup()
+    print("8 MiB: shared AML, thermal zones, lid and", "external fallback" if external else
+          "panel dim, restore and Settings brightness", "OK")
+
+
 def tray(iso):
     vm = Ciel(iso, mem=8)
     try:
@@ -96,6 +143,8 @@ def tray(iso):
 
 if __name__ == "__main__":
     iso = sys.argv[1]
+    panel(iso)
+    panel(iso, external=True)
     run(iso, table(30, True), "packs=1 flags=3a level=3")
     removable_bay(iso)
     run(iso, table(0xffffffff, False), "packs=1 flags=11 level=0")

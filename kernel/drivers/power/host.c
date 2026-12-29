@@ -10,7 +10,7 @@
 
 uacpi_status uacpi_kernel_get_rsdp(uacpi_phys_addr *addr)
 {
-    *addr = acpi_battery_rsdp();
+    *addr = acpi_power_rsdp();
     return *addr ? UACPI_STATUS_OK : UACPI_STATUS_NOT_FOUND;
 }
 

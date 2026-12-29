@@ -2,6 +2,7 @@
 #include <ciel/string.h>
 
 static ciel_battery_t battery;
+static ciel_panel_t panel;
 static int plan, saved;
 static ciel_idle_t idle, original;
 
@@ -14,6 +15,7 @@ static bool idle_changed(void)
 void power_refresh(void)
 {
     ciel_battery_status(&battery);
+    ciel_ioctl(0, CIEL_IOCTL_PANEL_GET, (uintptr_t)&panel);
     if (!idle_changed() && !ciel_ioctl(0, CIEL_IOCTL_IDLE_GET, (uintptr_t)&original))
         idle = original;
     int current = ciel_ioctl(0, CIEL_IOCTL_POWER_GET, 0);
@@ -97,6 +99,39 @@ void power_paint(ciel_canvas_t *c, int x, int w)
     delay_row(c, x, 240, idle.sleep, true);
     ciel_canvas_button(c, x+314, 240, w-314, 25, "Sleep now", false);
     ciel_canvas_text(c, x, 276, w, "At 5% on battery, Ciel shuts down after 20 s.", t->muted);
+    if (panel.levels) {
+        char level[12] = "?";
+        if (panel.brightness)
+            ciel_u32(level, panel.brightness);
+        ciel_canvas_text(c, x, 302, 104, "Brightness", t->foreground);
+        ciel_canvas_button(c, x+106, 297, 26, 25, "-", false);
+        ciel_canvas_text(c, x+140, 302, 25, level, t->foreground);
+        ciel_canvas_button(c, x+168, 297, 26, 25, "+", false);
+    }
+    if (panel.lid)
+        ciel_canvas_text(c, x+202, 302, 98, panel.lid == CIEL_LID_OPEN ? "Lid open" :
+                         "Lid closed", t->muted);
+    unsigned hottest = 0;
+    for (unsigned i = 0; i < 4; i++)
+        if (panel.temperature[i] > hottest)
+            hottest = panel.temperature[i];
+    if (hottest) {
+        char text[20] = "Max ";
+        int degrees = (int)(hottest + 5) / 10 - 273;
+        if (degrees < 0)
+            text[4] = '-';
+        ciel_u32(text + strlen(text), degrees < 0 ? -degrees : degrees);
+        ciel_strlcpy(text + strlen(text), " C", 3);
+        ciel_canvas_text(c, x+302, 302, w-302, text, t->muted);
+    }
+}
+
+static void brightness(int step)
+{
+    int level = (int)panel.brightness + step;
+    if (panel.brightness && level > 0 && level <= (int)panel.levels &&
+        !ciel_ioctl(0, CIEL_IOCTL_BRIGHTNESS, level))
+        panel.brightness = level;
 }
 
 static void adjust(uint32_t *delay, bool forward)
@@ -114,12 +149,17 @@ void power_event(ciel_gui_event_t e, int w)
     if (e.type == CIEL_GUI_KEY) {
         if (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_RIGHT)
             plan = (plan + (e.code == CIEL_KEY_LEFT ? 2 : 1)) % CIEL_POWER_COUNT;
+        else if (e.ch == '-' || e.ch == '+' || e.ch == '=')
+            brightness(e.ch == '-' ? -1 : 1);
         else if (e.ch == 'c')
             idle.saver = !idle.saver;
         else if (e.ch == 'p' || e.ch == 's')
             ciel_ioctl(0, CIEL_IOCTL_IDLE_PREVIEW, e.ch == 'p' ? idle.saver : CIEL_SCREEN_OFF);
         else if (e.ch == '1' || e.ch == '2')
             adjust(e.ch == '1' ? &idle.start : &idle.sleep, !(e.mods & CIEL_MOD_SHIFT));
+    } else if (y >= 297 && y < 322) {
+        if ((x >= 106 && x < 132) || (x >= 168 && x < 194))
+            brightness(x < 132 ? -1 : 1);
     } else if (y >= 112 && y < 140) {
         int step = (w+6)/3;
         if (x >= 0 && x / step < CIEL_POWER_COUNT && x % step < step-6)

@@ -1,4 +1,4 @@
-/* Early ACPI table discovery. The optional battery module owns AML. */
+/* Early ACPI table discovery. Only the shared ACPI module owns AML. */
 #ifndef CIEL_ACPI_H
 #define CIEL_ACPI_H
 
@@ -18,8 +18,10 @@ typedef struct {
  * checksum-valid MADT was found - the caller should then treat the
  * machine as single-CPU rather than guess. */
 bool acpi_find_madt(const boot_info_t *info, acpi_madt_info_t *out);
-uint32_t acpi_battery_rsdp(void);
-void acpi_probe_battery(const boot_info_t *info);
+enum { AML_BATTERY = 1, AML_LID = 2, AML_VIDEO = 4, AML_THERMAL = 8 };
+uint32_t acpi_power_rsdp(void);
+unsigned acpi_power_hints(void);
+void acpi_probe_power(const boot_info_t *info);
 unsigned acpi_tpm_method(const boot_info_t *info);
 
 #endif /* CIEL_ACPI_H */

@@ -4,6 +4,7 @@
 #include <ciel/audio/audio.h>
 #include <ciel/audio/output.h>
 #include <ciel/device/battery.h>
+#include <ciel/device/aml.h>
 #include <ciel/device/input.h>
 #include <ciel/device/usb.h>
 #include <ciel/mm/dma.h>
@@ -74,7 +75,9 @@ enum {
 
 #define EXPORT(fn) {#fn, (uintptr_t)fn}
 static const struct { const char *name; uintptr_t address; } exports[] = {
-    EXPORT(acpi_battery_rsdp), EXPORT(battery_attach), EXPORT(memmove),
+    EXPORT(acpi_power_rsdp), EXPORT(aml_publish), EXPORT(aml_services),
+    EXPORT(panel_lid_attach), EXPORT(panel_video_attach), EXPORT(panel_thermal_attach),
+    EXPORT(battery_attach), EXPORT(memmove),
     EXPORT(timer_monotonic_us), EXPORT(timer_sleep), EXPORT(pci_config_read8),
     EXPORT(driver_register), EXPORT(driver_unregister), EXPORT(ethernet_attach),
     EXPORT(usb_network_register),
@@ -292,7 +295,7 @@ static bool load_record(const record_t *r)
 
 enum { BATTERY = 1, USB_HOST_PRESENT, PS2_AUX, ISA_SB16, APM_BIOS,
        ACPI_LID, ACPI_VIDEO, ACPI_THERMAL, SYNAPTICS, USB_NETWORK,
-       PCI_CLASS = 0x100, PCI_REV = 0x200 };
+       ACPI_POWER, PCI_CLASS = 0x100, PCI_REV = 0x200 };
 
 static bool valid_matches(const match_t *ids, unsigned count)
 {
@@ -300,7 +303,7 @@ static bool valid_matches(const match_t *ids, unsigned count)
         if (ids[i].vendor != 0xffff)
             continue;
         unsigned tag = ids[i].device;
-        if (tag >= BATTERY && tag <= USB_NETWORK)
+        if (tag >= BATTERY && tag <= ACPI_POWER)
             continue;
         if (++i >= count)
             return false;
@@ -368,8 +371,7 @@ static bool activate(index_t *index, unsigned i)
 static bool matches_hardware(const match_t *ids, unsigned count)
 {
     static const char *const hints[] = {
-        [ISA_SB16] = "isa:sb16", [APM_BIOS] = "apm:bios", [ACPI_LID] = "acpi:lid",
-        [ACPI_VIDEO] = "acpi:video", [ACPI_THERMAL] = "acpi:thermal",
+        [ISA_SB16] = "isa:sb16", [APM_BIOS] = "apm:bios",
         [SYNAPTICS] = "ps2:synaptics"
     };
     for (unsigned i = 0; i < count; i++) {
@@ -380,14 +382,19 @@ static bool matches_hardware(const match_t *ids, unsigned count)
                     return true;
                 continue;
             }
-            if ((tag == BATTERY && acpi_battery_rsdp()) ||
+            unsigned power = acpi_power_hints();
+            if ((tag == BATTERY && (power & AML_BATTERY)) ||
+                (tag == ACPI_LID && (power & AML_LID)) ||
+                (tag == ACPI_VIDEO && (power & AML_VIDEO)) ||
+                (tag == ACPI_THERMAL && (power & AML_THERMAL)) ||
+                (tag == ACPI_POWER && power) ||
                 (tag == USB_HOST_PRESENT && usb_host_present()) ||
                 (tag == PS2_AUX && mouse_ps2_present()))
                 return true;
-            if (tag >= ISA_SB16) {
+            if (tag == ISA_SB16 || tag == APM_BIOS || tag == SYNAPTICS) {
                 device_bus_t bus = tag == ISA_SB16 ? DEVICE_BUS_ISA :
                                    tag == APM_BIOS ? DEVICE_BUS_APM :
-                                   tag == SYNAPTICS ? DEVICE_BUS_PS2 : DEVICE_BUS_ACPI;
+                                   DEVICE_BUS_PS2;
                 for (size_t j = 0; j < device_count(); j++) {
                     const kernel_device_t *d = device_at(j);
                     if (d->bus == bus && d->bus_data && !d->bound && !strcmp(d->name, hints[tag]))

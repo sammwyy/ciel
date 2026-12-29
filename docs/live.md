@@ -402,12 +402,16 @@ to `/system/drivers`. Group models with commas, as in
 matches a battery ID in a checksum-valid DSDT or SSDT.
 Tags 2-9 in that namespace mean `usb:host` (preload on a watched host),
 `ps2:aux`, `isa:sb16`, `apm:bios`, `acpi:lid`, `acpi:video`, `acpi:thermal`
-and `ps2:synaptics`. The last six require a named device on the corresponding bus;
-the alias alone does not probe hardware. `class:CCSSPP` uses two slots
+and `ps2:synaptics`. SB16, APM and Synaptics require named devices on the
+corresponding bus. ACPI tags use hints in checksum-valid firmware tables;
+the interpreter verifies the namespace. `class:CCSSPP` uses two slots
 `(ffff,01PP) (CCSS,0000)` and `vvvv:dddd@rr` uses `(ffff,02rr) (vvvv,dddd)`.
 Both slots count against the limit. Unknown or truncated tags reject the index.
 Tag 10 (`usb:network`) preloads a network class driver after PCI adapters,
 only with a framed USB transport and no existing Ethernet or Wi-Fi driver.
+Tag 11 (`acpi:power`) matches any power hint. `power/acpi.ko` is an
+explicit dependency of the four consumers; a rejected interpreter prevents
+all four from starting without affecting BIOS video or PS/2.
 
 For a known ISA assignment only, `boot/bios/build_image.py --sb16 16`
 or `--sb16 8` declares ports 220h-22fh, IRQ 5 and DMA 1/5. The default
