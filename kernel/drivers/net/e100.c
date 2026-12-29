@@ -164,8 +164,9 @@ static size_t receive(void *data, size_t capacity)
             break;
         }
         unsigned n = r->count & 0x3fff;
-        bool valid = (status & OK) && (r->count & 0x8000) && n >= 14 &&
-                     n <= 1518 && n <= capacity && data;
+        /* Simplified mode never chains payloads. Some controllers report
+         * just the byte count, without RBD EOF, on a completed RFD. */
+        bool valid = (status & OK) && n >= 14 && n <= 1518 && n <= capacity && data;
         if (valid)
             memcpy(data, r->data, n);
         r->count = r->status = 0;
@@ -190,7 +191,7 @@ static bool probe(kernel_device_t *d)
     static const ethernet_backend_t backend = {ready, address, send, receive};
     /* Standard TCB, simplified RX, MII, broadcast, pad short frames, no CRC. */
     static const uint8_t config[] = {
-        22, 8, 0, 0, 0, 0x80, 0x32, 3, 1, 0, 0x2e, 0,
+        22, 8, 0, 0, 0, 0x80, 0x32, 2, 1, 0, 0x2e, 0,
         0x60, 0, 0xf2, 0x48, 0, 0x40, 0xf2, 0x80, 0x3f, 5
     };
     const pci_device_t *p = d->bus_data;
