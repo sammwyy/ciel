@@ -546,6 +546,7 @@ storage-test: $(BUILD)/tests/disk $(TEST_ISO) $(ISO)
 	python3 tests/qemu/preferences_test.py $(BUILD)
 	python3 tests/qemu/desktop_links_test.py $(BUILD)
 	python3 tests/qemu/diskman_test.py $(BUILD)
+	python3 tests/qemu/installer_test.py $(BUILD)
 	python3 tests/qemu/music_library_test.py $(BUILD)
 	python3 tests/qemu/usb_test.py $(TEST_ISO)
 
