@@ -67,6 +67,7 @@ def main():
                                 "system/drivers/network/e100.ko", "system/drivers/network/3c59x.ko",
                                 "system/drivers/network/e1000e.ko", "system/drivers/network/rhine.ko",
                                 "system/drivers/audio/ac97-intel.ko", "system/drivers/audio/hda.ko",
+                                "system/drivers/audio/ac97-via.ko",
                                 "system/drivers/audio/es137x.ko", "system/drivers/audio/sb16.ko",
                                 "system/drivers/video/virtio-gpu.ko", "system/drivers/video/svga.ko",
                                 "system/drivers/video/vbva.ko",

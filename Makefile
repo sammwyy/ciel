@@ -50,7 +50,7 @@ endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
 NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine
-PCM_DRIVERS := ac97-intel es137x hda sb16
+PCM_DRIVERS := ac97-intel ac97-via es137x hda sb16
 VIDEO_DRIVERS := svga vbva virtio_gpu
 ARCH_DRIVERS := $(filter-out $(addprefix video/,$(addsuffix .c,$(VIDEO_DRIVERS))),$(ARCH_DRIVERS))
 ARCH_DRIVERS := $(filter-out $(addprefix audio/,$(addsuffix .c,$(PCM_DRIVERS))),$(ARCH_DRIVERS))
@@ -269,6 +269,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    1022:2000=$(DRIVERS)/network/pcnet.ko \
 	    10ec:8139,10ec:8168,10ec:8169=$(DRIVERS)/network/realtek.ko \
 	    8086:2415,8086:2425,8086:2445,8086:2485,8086:24c5,8086:24d5,8086:266e=$(DRIVERS)/audio/ac97-intel.ko \
+	    1106:3058,1106:3059@30,1106:3059@50,1106:3059@60=$(DRIVERS)/audio/ac97-via.ko \
 	    1274:5000,1274:1371=$(DRIVERS)/audio/es137x.ko \
 	    isa:sb16=$(DRIVERS)/audio/sb16.ko \
 	    ps2:synaptics=$(DRIVERS)/input/synaptics.ko \
@@ -397,6 +398,10 @@ WIFI_TEST := $(BUILD)/tests/wifi
 XL_TEST := $(BUILD)/tests/3com
 RHINE_TEST := $(BUILD)/tests/rhine
 PAD_TEST := $(BUILD)/tests/synaptics
+VIA_TEST := $(BUILD)/tests/ac97-via
+$(VIA_TEST): tests/host/ac97-via.c kernel/drivers/audio/ac97-via.c kernel/drivers/audio/ac97.h $(HOST_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $< -o $@
 $(PAD_TEST): tests/host/synaptics.c kernel/drivers/input/synaptics.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
@@ -432,11 +437,12 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(RHINE_TEST) $(PAD_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(RHINE_TEST)
 	@$(PAD_TEST)
+	@$(VIA_TEST)
 	@$(WIFI_TEST)
 	@$(MIDI_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@for test in $(GAME_TESTS); do $$test || exit 1; done

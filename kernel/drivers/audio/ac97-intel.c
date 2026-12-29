@@ -3,18 +3,13 @@
 #include <arch/io.h>
 #include <arch/platform.h>
 #include <ciel/audio/audio.h>
+#include "ac97.h"
 
 #define AC97_CLASS       0x04
 #define AC97_SUBCLASS    0x01
 #define AC97_VENDOR_ID  0x8086
 #define AC97_BUFFER_COUNT 32u
 #define AC97_BUFFER_FRAMES (QUEUE_FRAMES / AC97_BUFFER_COUNT)
-
-#define AC97_MIXER_RESET 0x00
-#define AC97_MASTER_VOL  0x02
-#define AC97_PCM_VOL     0x18
-#define AC97_EXT_CTRL    0x2a
-#define AC97_PCM_RATE    0x2c
 
 #define AC97_PO_BDBAR    0x10
 #define AC97_PO_CIV      0x14
@@ -259,10 +254,10 @@ static bool probe(kernel_device_t *dev)
     if (!(inl(bus_master_base + 0x30) & 0x100))
         return false;
     ac97_mixer_write(AC97_MIXER_RESET, 0);
-    for (unsigned i = 0; i < 100 && !(ac97_mixer_read(0x26) & 2); i++)
+    for (unsigned i = 0; i < 100 && !(ac97_mixer_read(AC97_POWER) & 2); i++)
         timer_sleep(1);
     uint16_t ext = ac97_mixer_read(AC97_EXT_CTRL);
-    if (!(ac97_mixer_read(0x26) & 2) || ext == 0xffff)
+    if (!(ac97_mixer_read(AC97_POWER) & 2) || ext == 0xffff)
         return false;
     ac97_mixer_write(AC97_EXT_CTRL, ext | 1);
     if (!(ac97_mixer_read(AC97_EXT_CTRL) & 1))

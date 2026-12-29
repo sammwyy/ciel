@@ -2,6 +2,7 @@
 #include <ciel/audio/output.h>
 #include <arch/io.h>
 #include <arch/platform.h>
+#include "ac97.h"
 
 enum {
     CONTROL = 0, STATUS = 4, PAGE = 0x0c, SRC = 0x10, AK4531 = 0x10, CODEC = 0x14,
@@ -24,7 +25,7 @@ static bool wait_for(unsigned port, uint32_t mask, uint32_t value)
     return false;
 }
 
-static bool mixer(unsigned reg, uint16_t value)
+static bool mixer(uint8_t reg, uint16_t value)
 {
     if (!wait_for(CODEC, CODEC_BUSY, 0) || !wait_for(SRC, SRC_BUSY, 0))
         return false;
@@ -67,7 +68,7 @@ static bool setup_1371(void)
         return false;
     timer_sleep(10);
     /* Power up, then unmute master, headphone and PCM output. */
-    return mixer(0x26, 0) && mixer(0x02, 0) && mixer(0x04, 0) && mixer(0x18, 0x0808);
+    return ac97_enable_output(mixer);
 }
 
 static bool setup_1370(void)

@@ -189,6 +189,9 @@ the separate HDA tests capture output to a temporary WAV file.
 - Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
   `hda-duplex`. One analog stereo output; no input, jack switching,
   digital passthrough or vendor-specific codec setup.
+- VIA AC'97: function 5, `1106:3058` (SGD) and `1106:3059` revisions
+  30h/50h/60h (DXS0). The host model checks both 48 kHz stereo DMA
+  layouts, not the analog path. VT8233A lacks DXS0 and is excluded.
 - AudioPCI: ES1370 (`1274:5000`) and ES1371 (`1274:1371`) stereo
   playback. QEMU exposes ES1370, not the ES1371 codec used by Workstation.
 - Networking: PCnet (`1022:2000`), RTL8139 and Intel 82540EM/82545EM
