@@ -5,6 +5,9 @@
 #include <ciel/lib/string.h>
 #include <ciel/device/usb.h>
 #include <ciel/mm/heap.h>
+#include <ciel/net/net.h>
+#include <ciel/net/ethernet.h>
+#include <ciel/net/wifi.h>
 
 static usb_device_t *devices;
 static struct {
@@ -17,6 +20,24 @@ static struct {
 } hosts[12];
 static unsigned host_count;
 static bool scanning;
+static bool framed;
+static const usb_network_t *network;
+static usb_device_t *adapter;
+
+void usb_watch_framed(void) { framed = true; }
+
+bool usb_network_candidate(void)
+{
+    return framed && !ethernet_available() && !wifi_present();
+}
+
+bool usb_network_register(const usb_network_t *driver)
+{
+    if (!usb_network_candidate() || network || !driver || !driver->probe || !driver->remove)
+        return false;
+    network = driver;
+    return true;
+}
 
 bool usb_host_present(void)
 {
@@ -241,6 +262,7 @@ static bool enumerate(usb_device_t *d, unsigned address, usb_hub_t **hub)
         data[0] != 18 || data[1] != 1)
         return false;
     bool is_hub = data[4] == 9;
+    bool communications = data[4] == 2;
     unsigned packet = d->speed == 4 && data[7] == 9 ? 512 : data[7];
     if (packet != 8 && packet != 16 && packet != 32 && packet != 64 && packet != 512)
         return false;
@@ -261,8 +283,16 @@ static bool enumerate(usb_device_t *d, unsigned address, usb_hub_t **hub)
         return false;
     if (is_hub)
         return hub_start(d, hub, data[5]);
-    if (!endpoints(d, data, setup.length))
-        return false;
+    if (!endpoints(d, data, setup.length)) {
+        if (!communications || !d->ops->frame)
+            return false;
+        /* Boot devices can precede the system volume and class module.
+         * Defer configuration until the first BSP poll after discovery. */
+        d->network = true;
+        d->next = devices;
+        devices = d;
+        return true;
+    }
     if ((ops->configure && !ops->configure(d)) ||
         !ops->control(d, (usb_setup_t){0, 9, data[5], 0, 0}, NULL)) {
         klog("[usb ] configuration failed\n");
@@ -350,7 +380,7 @@ static void report(usb_device_t *d, const uint8_t *data, int n)
 bool usb_needs_poll(void)
 {
     for (usb_device_t *d = devices; d; d = d->next)
-        if (!d->offline && d->hid && !d->irq_input)
+        if (!d->offline && (d->network || (d->hid && !d->irq_input)))
             return true;
     return false;
 }
@@ -368,21 +398,44 @@ void usb_poll(void)
         }
         uint8_t data[64] = {0};
         if (d->ops->connected(d)) {
-            if (!d->hid) {
+            if (d->network) {
+                /* Do not give an old transaction the replacement adapter. */
+                if (!adapter && network && net_async_busy()) {
+                    link = &d->next;
+                    continue;
+                }
+                if (!adapter && network && network->probe(d)) {
+                    adapter = d;
+                    net_link_changed();
+                }
+                if (adapter == d && d->ops->poll(d, NULL) >= 0) {
+                    link = &d->next;
+                    continue;
+                }
+            } else if (!d->hid) {
                 link = &d->next;
                 continue;
-            }
-            int n = d->ops->poll(d, data);
-            if (n >= 0) {
-                if (n)
-                    report(d, data, n);
-                link = &d->next;
-                continue;
+            } else {
+                int n = d->ops->poll(d, data);
+                if (n >= 0) {
+                    if (n)
+                        report(d, data, n);
+                    link = &d->next;
+                    continue;
+                }
             }
         }
         *link = d->next;
         d->offline = true;
-        if (d->disk) {
+        if (d->network) {
+            if (adapter == d) {
+                network->remove();
+                adapter = NULL;
+                net_link_changed();
+                klog("[%s] network device removed\n", d->ops->name);
+            }
+            continue;
+        } else if (d->disk) {
             block_remove(d->disk);
             ((usb_msc_transport_t *)d->disk->private_data)->context = NULL;
             d->disk = NULL;

@@ -26,6 +26,12 @@ static struct {
     bool waiting;
 } neighbor;
 
+void net_ipv6_reset_link(void)
+{
+    memset(&neighbor, 0, sizeof(neighbor));
+    memset(&slaac, 0, sizeof(slaac));
+}
+
 bool ip6_equal(ciel_ip6_t a, ciel_ip6_t b)
 {
     return !memcmp(a.bytes, b.bytes, 16);

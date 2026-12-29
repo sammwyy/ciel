@@ -196,6 +196,13 @@ the separate HDA tests capture output to a temporary WAV file.
   pointer capture and warping. Relative mouse speed does not apply. No general report
   descriptor parser, EHCI/xHCI external hubs, UAS or SuperSpeed streams. The first usable
   default interface wins. BOT reset recovery clears both endpoint halts.
+- USB Ethernet: `network/cdc-ether.ko` uses an xHCI root port, one
+  communications-class device and the [CDC ECM 1.2](https://www.usb.org/document-library/class-definitions-communication-devices-12)
+  Union, Ethernet and data descriptors. It selects a 64- or 512-byte
+  bulk pair, requests the alternate interface and sets the packet filter.
+  The two halves of the slot bounce page hold one RX and one TX frame.
+  No RNDIS, notification endpoint, carrier detection or automatic failover
+  between adapters. A reconnect requests a new DHCP lease.
 - Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
   `hda-duplex`. One analog stereo output; no input, jack switching,
   digital passthrough or vendor-specific codec setup.
@@ -399,6 +406,8 @@ and `ps2:synaptics`. The last six require a named device on the corresponding bu
 the alias alone does not probe hardware. `class:CCSSPP` uses two slots
 `(ffff,01PP) (CCSS,0000)` and `vvvv:dddd@rr` uses `(ffff,02rr) (vvvv,dddd)`.
 Both slots count against the limit. Unknown or truncated tags reject the index.
+Tag 10 (`usb:network`) preloads a network class driver after PCI adapters,
+only with a framed USB transport and no existing Ethernet or Wi-Fi driver.
 
 For a known ISA assignment only, `boot/bios/build_image.py --sb16 16`
 or `--sb16 8` declares ports 220h-22fh, IRQ 5 and DMA 1/5. The default

@@ -4,6 +4,14 @@
 
 #include <ciel/types.h>
 
+typedef struct usb_device usb_device_t;
+typedef struct {
+    bool (*probe)(usb_device_t *);
+    void (*remove)(void);
+} usb_network_t;
+
+bool usb_network_register(const usb_network_t *driver);
+bool usb_network_candidate(void);
 void usb_poll(void);
 bool usb_needs_poll(void);
 bool usb_host_present(void);

@@ -36,6 +36,7 @@ typedef struct {
 } net_job_result_t;
 
 bool net_init(void);
+void net_link_changed(void);
 void net_poll(void);
 bool net_available(void);
 const net_config_t *net_config(void);

@@ -239,7 +239,7 @@ static void retire(usb_device_t *d)
 
 static void scan_ports(void *context)
 {
-    static const usb_ops_t ops = {"uhci", connected, control, configure, bulk, poll};
+    static const usb_ops_t ops = {"uhci", connected, control, configure, bulk, poll, NULL};
     uhci_t *h = context;
     for (unsigned i = 0; i < UHCI_PORT_COUNT; i++) {
         uint16_t port = h->io + UHCI_PORTSC + 2 * i;

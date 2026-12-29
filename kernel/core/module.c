@@ -77,6 +77,7 @@ static const struct { const char *name; uintptr_t address; } exports[] = {
     EXPORT(acpi_battery_rsdp), EXPORT(battery_attach), EXPORT(memmove),
     EXPORT(timer_monotonic_us), EXPORT(timer_sleep), EXPORT(pci_config_read8),
     EXPORT(driver_register), EXPORT(driver_unregister), EXPORT(ethernet_attach),
+    EXPORT(usb_network_register),
     EXPORT(device_at), EXPORT(device_count), EXPORT(pci_io_bar), EXPORT(wifi_present),
     EXPORT(audio_available), EXPORT(audio_attach_queue), EXPORT(audio_attach_cyclic),
     EXPORT(pmm_alloc_isa), EXPORT(pmm_free_contig), EXPORT(strcmp),
@@ -290,7 +291,8 @@ static bool load_record(const record_t *r)
 }
 
 enum { BATTERY = 1, USB_HOST_PRESENT, PS2_AUX, ISA_SB16, APM_BIOS,
-       ACPI_LID, ACPI_VIDEO, ACPI_THERMAL, SYNAPTICS, PCI_CLASS = 0x100, PCI_REV = 0x200 };
+       ACPI_LID, ACPI_VIDEO, ACPI_THERMAL, SYNAPTICS, USB_NETWORK,
+       PCI_CLASS = 0x100, PCI_REV = 0x200 };
 
 static bool valid_matches(const match_t *ids, unsigned count)
 {
@@ -298,7 +300,7 @@ static bool valid_matches(const match_t *ids, unsigned count)
         if (ids[i].vendor != 0xffff)
             continue;
         unsigned tag = ids[i].device;
-        if (tag >= BATTERY && tag <= SYNAPTICS)
+        if (tag >= BATTERY && tag <= USB_NETWORK)
             continue;
         if (++i >= count)
             return false;
@@ -373,6 +375,11 @@ static bool matches_hardware(const match_t *ids, unsigned count)
     for (unsigned i = 0; i < count; i++) {
         unsigned tag = ids[i].vendor == 0xffff ? ids[i].device : 0;
         if (tag && tag < PCI_CLASS) {
+            if (tag == USB_NETWORK) {
+                if (usb_network_candidate())
+                    return true;
+                continue;
+            }
             if ((tag == BATTERY && acpi_battery_rsdp()) ||
                 (tag == USB_HOST_PRESENT && usb_host_present()) ||
                 (tag == PS2_AUX && mouse_ps2_present()))

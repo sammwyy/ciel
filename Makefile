@@ -49,7 +49,7 @@ $(error unknown ARCH '$(ARCH)' - no kernel/arch/$(ARCH) directory)
 endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
-NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine
+NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine cdc-ether
 PCM_DRIVERS := ac97-intel ac97-via es137x hda sb16
 VIDEO_DRIVERS := svga vbva virtio_gpu
 ARCH_DRIVERS := $(filter-out $(addprefix video/,$(addsuffix .c,$(VIDEO_DRIVERS))),$(ARCH_DRIVERS))
@@ -266,6 +266,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    8086:1229,8086:1209=$(DRIVERS)/network/e100.ko \
 	    10b7:9000,10b7:9050,10b7:9055=$(DRIVERS)/network/3c59x.ko \
 	    1106:3065@40,1106:3106@95=$(DRIVERS)/network/rhine.ko \
+	    usb:network=$(DRIVERS)/network/cdc-ether.ko \
 	    1022:2000=$(DRIVERS)/network/pcnet.ko \
 	    10ec:8139,10ec:8168,10ec:8169=$(DRIVERS)/network/realtek.ko \
 	    8086:2415,8086:2425,8086:2445,8086:2485,8086:24c5,8086:24d5,8086:266e=$(DRIVERS)/audio/ac97-intel.ko \
@@ -400,6 +401,10 @@ RHINE_TEST := $(BUILD)/tests/rhine
 PAD_TEST := $(BUILD)/tests/synaptics
 VIA_TEST := $(BUILD)/tests/ac97-via
 SATA_TEST := $(BUILD)/tests/sata-pio
+ECM_TEST := $(BUILD)/tests/cdc-ether
+$(ECM_TEST): tests/host/cdc-ether.c kernel/drivers/net/cdc-ether.c kernel/drivers/usb/host.h $(HOST_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $< -o $@
 $(SATA_TEST): tests/host/sata-pio.c kernel/drivers/block/ata.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
@@ -441,13 +446,14 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(RHINE_TEST)
 	@$(PAD_TEST)
 	@$(VIA_TEST)
 	@$(SATA_TEST)
+	@$(ECM_TEST)
 	@$(WIFI_TEST)
 	@$(MIDI_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@for test in $(GAME_TESTS); do $$test || exit 1; done
@@ -484,6 +490,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
 	$(if $(NET_MODULES),python3 tests/qemu/ethernet_test.py $(TEST_ISO))
+	$(if $(NET_MODULES),python3 tests/qemu/usb_ethernet_test.py $(TEST_ISO))
 	$(if $(BATTERY_MODULE),python3 tests/qemu/battery_test.py $(ISO))
 	python3 tests/qemu/network_test.py $(TEST_ISO)
 	$(if $(WIFI_RADIO_TEST),python3 tests/qemu/wifi_test.py $(BUILD))

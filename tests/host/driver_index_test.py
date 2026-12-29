@@ -43,5 +43,6 @@ with tempfile.TemporaryDirectory() as tmp:
     rejects(["8086:1229@08," + specs[0], *specs[1:]])
     assert index([f"acpi:battery={paths[0]}"])[-4:] == bytes.fromhex("ffff0100")
     assert index([f"ps2:synaptics={paths[0]}"])[-4:] == bytes.fromhex("ffff0900")
+    assert index([f"usb:network={paths[0]}"])[-4:] == bytes.fromhex("ffff0a00")
     assert index([f"1000:0001,1000:0001={paths[0]}"]) == index([f"1000:0001={paths[0]}"])
     print("Driver directory limits, deterministic output, dependencies and aliases: OK")

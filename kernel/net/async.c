@@ -9,6 +9,8 @@
 #include <arch/platform.h>
 #include <arch/io.h>
 #include <ciel/net/net.h>
+#include <ciel/net/ethernet.h>
+#include <ciel/core/bus.h>
 #include <ciel/net/wifi.h>
 #include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
@@ -34,6 +36,15 @@ static uint32_t job_head, job_tail, next_id, owner;
 static bool cancelled;
 static kernel_thread_t *worker;
 static bool socket_kick;
+static bool link_changed;
+
+void net_link_changed(void)
+{
+    if (net_async_init()) {
+        link_changed = true;
+        net_worker_wake();
+    }
+}
 
 void net_worker_wake(void)
 {
@@ -53,7 +64,7 @@ bool net_cancelled(void)
 
 bool net_async_busy(void)
 {
-    return owner || net.dhcp_waiting || job_tail != job_head;
+    return link_changed || owner || net.dhcp_waiting || job_tail != job_head;
 }
 
 bool net_pause(void)
@@ -64,7 +75,7 @@ bool net_pause(void)
         arch_idle();
     else
         thread_sleep(1);
-    return !net_cancelled();
+    return !link_changed && !net_cancelled();
 }
 
 void net_async_cancel(uint32_t pid)
@@ -150,15 +161,28 @@ static void process_job(const net_job_t *job)
 static void net_worker(void *arg)
 {
     UNUSED(arg);
-    if (net_available() && !net_config()->configured) {
-        if (net_request_dhcp()) {
-            char address[16];
-            net_format_address(net_config()->address, address, sizeof(address));
-            klog("[net ] %s (DHCP)\n", address);
-        } else
-            klog("[net ] No DHCP lease\n");
-    }
+    bool acquire = net_available() && !net_config()->configured;
     for (;;) {
+        /* Finish any outstanding job before replacing its MAC and lease. */
+        if (link_changed) {
+            link_changed = false;
+            net.config = (net_config_t){0};
+            net.arp_valid = false;
+            net_ipv6_reset_link();
+            acquire = net.initialized = ethernet_available();
+            if (acquire)
+                memcpy(net.mac, ethernet_mac(), sizeof(net.mac));
+            bus_publish(&(bus_event_t){ BUS_NETWORK_CHANGED, 0, 0, 0 });
+        }
+        if (acquire) {
+            acquire = false;
+            if (net_request_dhcp()) {
+                char address[16];
+                net_format_address(net_config()->address, address, sizeof(address));
+                klog("[net ] %s (DHCP)\n", address);
+            } else
+                klog("[net ] No DHCP lease\n");
+        }
         net_stream_reap();
         socket_kick = false;
         unsigned wifi_ms = wifi_service();
@@ -194,7 +218,7 @@ static void net_worker(void *arg)
         /* Both submit and completion run on the BSP. Keep the empty
          * check and handoff indivisible with respect to preemption. */
         saved = irq_save();
-        if (!socket_kick && (result.id || job_tail == job_head)) {
+        if (!link_changed && !socket_kick && (result.id || job_tail == job_head)) {
             if (socket_ms)
                 thread_sleep(socket_ms);
             else

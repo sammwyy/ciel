@@ -30,6 +30,7 @@ typedef struct endpoint {
 } endpoint_t;
 
 void net_worker_wake(void);
+void net_ipv6_reset_link(void);
 unsigned net_sockets_service(void);
 void net_socket_notify(endpoint_t *ep);
 void net_datagram_receive(ciel_endpoint_t src, ciel_endpoint_t dst, const void *data, unsigned n);

@@ -9,7 +9,7 @@ MAX_MODULES = 128
 MAX_MATCHES = 4096
 MAX_DEPENDENCIES = 1024
 HINTS = ("acpi:battery", "usb:host", "ps2:aux", "isa:sb16", "apm:bios",
-         "acpi:lid", "acpi:video", "acpi:thermal", "ps2:synaptics")
+         "acpi:lid", "acpi:video", "acpi:thermal", "ps2:synaptics", "usb:network")
 
 
 def match(pair):
@@ -59,7 +59,7 @@ def index(specs):
 
     # Preserve the single-interface policy when moving fallback drivers
     # off the kernel's INIT_FALLBACK list.
-    priority = {"network/e1000.ko": 0, "network/rtl8821ce.ko": 1}
+    priority = {"network/e1000.ko": 0, "network/rtl8821ce.ko": 1, "network/cdc-ether.ko": 3}
     for name in sorted(entries, key=lambda name: (priority.get(name, 2), name)):
         visit(name)
 

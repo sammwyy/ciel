@@ -3,6 +3,7 @@
 
 #include "usb_msc.h"
 #include <ciel/device/driver.h>
+#include <ciel/device/usb.h>
 
 typedef struct {
     uint8_t type, request;
@@ -14,7 +15,6 @@ typedef struct {
     uint16_t packet;
 } usb_endpoint_t;
 
-typedef struct usb_device usb_device_t;
 typedef struct {
     const char *name;
     bool (*connected)(usb_device_t *);
@@ -23,6 +23,8 @@ typedef struct {
     bool (*bulk)(usb_device_t *, void *, size_t, bool);
     /* Arm or collect one interrupt IN; never wait for the user. */
     int (*poll)(usb_device_t *, uint8_t *);
+    /* Nonblocking framed bulk I/O, with short packets separating frames. */
+    int (*frame)(usb_device_t *, void *, size_t, bool);
 } usb_ops_t;
 
 struct usb_device {
@@ -33,8 +35,10 @@ struct usb_device {
     unsigned port, address, ep0, speed;
     uint8_t interface, hid, keys[8];
     usb_endpoint_t in, out;
-    bool offline, irq_input, lost;
+    bool offline, irq_input, lost, network;
 };
+
+void usb_watch_framed(void);
 
 /* USB 1.x hosts route by address. Reserve additional periodic slots for
  * a single full-speed external hub, without a transaction translator. */

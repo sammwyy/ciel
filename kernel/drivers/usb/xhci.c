@@ -11,7 +11,8 @@ enum {
     NORMAL = 1, SETUP = 2, DATA = 3, STATUS = 4, LINK = 6,
     ENABLE_SLOT = 9, DISABLE_SLOT = 10, ADDRESS = 11, CONFIGURE = 12, EVALUATE = 13,
     RESET_EP = 14, SET_DEQUEUE = 16, STALL = 6,
-    TRANSFER_EVENT = 32, COMMAND_EVENT = 33, SUCCESS = 1, SHORT = 13
+    TRANSFER_EVENT = 32, COMMAND_EVENT = 33, SUCCESS = 1, SHORT = 13,
+    FRAME_SIZE = 2048, ISP = 4
 };
 
 typedef struct { uint32_t low, high, length, control; } trb_t;
@@ -27,7 +28,8 @@ typedef struct {
     unsigned slot;
     dma_buffer_t memory;
     ring_t control, in, out;
-    uintptr_t pending;
+    uintptr_t pending, transmitting;
+    uint64_t deadline;
     int received;
     bool failed;
 } slot_t;
@@ -103,11 +105,19 @@ static void dispatch(xhci_t *h, trb_t t)
     if (kind(&t) != TRANSFER_EVENT || slot > h->count)
         return;
     slot_t *s = h->slots[slot];
-    if (!s || !s->pending || s->pending != t.low)
+    if (!s)
         return;
     unsigned code = t.length >> 24, left = t.length & 0xffffff;
-    s->received = (code == SUCCESS || code == SHORT) && left <= s->usb.in.packet
-                  ? (int)(s->usb.in.packet - left) : -1;
+    if (s->transmitting && t.low == s->transmitting) {
+        s->transmitting = 0;
+        if (code != SUCCESS || left)
+            s->failed = true;
+        return;
+    }
+    if (!s->pending || s->pending != t.low)
+        return;
+    unsigned size = s->usb.network ? FRAME_SIZE : s->usb.in.packet;
+    s->received = (code == SUCCESS || code == SHORT) && left <= size ? (int)(size - left) : -1;
     s->pending = 0;
 }
 
@@ -264,12 +274,51 @@ static bool bulk(usb_device_t *d, void *data, size_t length, bool in)
     return true;
 }
 
+/* Split the slot's bounce page into independent RX and TX halves. Only
+ * the BSP consumes events; the pinned worker never waits on USB or NAKs. */
+static int frame(usb_device_t *d, void *data, size_t length, bool in)
+{
+    slot_t *s = d->host;
+    uintptr_t base = s->memory.phys + 8192;
+    if (!connected(d))
+        return 0;
+    if (in) {
+        if (s->received <= 0)
+            return 0;
+        unsigned n = s->received;
+        s->received = 0;
+        if (n > length)
+            return 0;
+        memcpy(data, (void *)base, n);
+        return n;
+    }
+    if (s->transmitting || !length || length > FRAME_SIZE)
+        return 0;
+    memcpy((void *)(base + FRAME_SIZE), data, length);
+    bool terminate = !(length % d->out.packet);
+    s->transmitting = enqueue(&s->out, base + FRAME_SIZE, 0, length, NORMAL, terminate ? 0 : IOC);
+    if (terminate)
+        s->transmitting = enqueue(&s->out, 0, 0, 0, NORMAL, IOC);
+    s->deadline = timer_ticks() + 2000;
+    ring(s->hc, s->slot, 2 * d->out.number);
+    return length;
+}
+
 static int poll(usb_device_t *d, uint8_t *report)
 {
     slot_t *s = d->host;
     trb_t t;
     for (unsigned i = 0; i < TRBS && event(s->hc, &t); i++)
         dispatch(s->hc, t);
+    if (d->network) {
+        if (s->failed || s->received < 0 || (s->transmitting && timer_ticks() >= s->deadline))
+            return -1;
+        if (!s->pending && !s->received) {
+            s->pending = enqueue(&s->in, s->memory.phys + 8192, 0, FRAME_SIZE, NORMAL, IOC | ISP);
+            ring(s->hc, s->slot, 2 * d->in.number + 1);
+        }
+        return 0;
+    }
     if (s->pending)
         return 0;
     int n = s->received;
@@ -284,13 +333,13 @@ static int poll(usb_device_t *d, uint8_t *report)
 
 static void port_start(xhci_t *h, unsigned port)
 {
-    static const usb_ops_t ops = {"xhci", connected, control, configure, bulk, poll};
+    static const usb_ops_t ops = {"xhci", connected, control, configure, bulk, poll, frame};
     volatile uint32_t *reg = h->op + 256 + 4 * port;
     if (!(*reg & 1)) {
         h->seen[port] = false;
         return;
     }
-    if (h->seen[port])
+    if (h->seen[port] && !(h->seen[port] == 2 && (*reg & (1 << 17))))
         return;
     h->seen[port] = true;
     *reg = (*reg & (1 << 9)) | (1 << 17);
@@ -347,7 +396,9 @@ static void scan_ports(void *context)
             continue;
         h->slots[id] = NULL;
         h->dcbaa[id] = 0;
-        h->seen[s->usb.port] = false;
+        /* A rejected communications device must not be re-enumerated
+         * every scan. Wait for a real connect change. */
+        h->seen[s->usb.port] = s->usb.network ? 2 : 0;
         dma_free(&s->memory);
         kfree(s);
     }
@@ -433,8 +484,10 @@ static bool xhci_start(const pci_device_t *pci)
         return false;
     h->ports = cap[1] >> 24;
     scan_ports(h);
-    if (!h->failed)
+    if (!h->failed) {
         usb_watch(h, scan_ports);
+        usb_watch_framed();
+    }
     return !h->failed;
 }
 

@@ -241,7 +241,7 @@ static void retire(usb_device_t *d)
 
 static void scan_ports(void *context)
 {
-    static const usb_ops_t ops = {"ohci", connected, control, configure, bulk, poll};
+    static const usb_ops_t ops = {"ohci", connected, control, configure, bulk, poll, NULL};
     ohci_t *h = context;
     for (unsigned i = 0; !h->failed && i < h->ports; i++) {
         volatile uint32_t *port = h->regs + PORT + i;
