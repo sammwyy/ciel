@@ -248,6 +248,17 @@ the separate HDA tests capture output to a temporary WAV file.
   see [AX88772 section 6.2](https://dtsheet.com/doc/614002/asix-ax88772)
   for common requests and [ASIX definitions](https://github.com/torvalds/linux/blob/master/drivers/net/usb/asix.h)
   for revision-specific constants. No vendor driver is linked.
+- `network/rtl8152.ko` uses the [RTL8152B high-speed descriptors](https://github.com/raspberrypi/linux/issues/3310)
+  (`0bda:8152`, bcdDevice 2000h, device class zero, configuration 1,
+  vendor interface with bulk IN 81h and OUT 02h). It reads PLA TCR1
+  and accepts only silicon 4c10h before writing any vendor register.
+  It uses the onboard ROM, not a firmware patch or the second ECM
+  configuration. The driver verifies RX aggregation is disabled, uses
+  24-byte RX and 8-byte TX headers, strips the FCS, and polls the 10/100
+  link every 500 ms. No RTL8153, USB 1.x, offloads, VLAN or wake support.
+  Host model only; register references are [FreeBSD ure](https://github.com/freebsd/freebsd-src/blob/releng/14.2/sys/dev/usb/net/if_urereg.h)
+  and [Linux r8152](https://github.com/torvalds/linux/blob/v6.12/drivers/net/usb/r8152.c),
+  not a public vendor programming manual.
 - HDA: QEMU `intel-hda` with `hda-output` and `ich9-intel-hda` with
   `hda-duplex`. A host controller model exercises the AMD/ATI and VMware
   matches with a shared synthetic codec, a digital pin before a speaker
@@ -501,7 +512,7 @@ corresponding bus. ACPI tags use hints in checksum-valid firmware tables;
 the interpreter verifies the namespace. `class:CCSSPP` uses two slots
 `(ffff,01PP) (CCSS,0000)` and `vvvv:dddd@rr` uses `(ffff,02rr) (vvvv,dddd)`.
 Both slots count against the limit. Unknown or truncated tags reject the index.
-Tag 10 (`usb:network`) preloads the ECM and ASIX modules after PCI adapters,
+Tag 10 (`usb:network`) preloads ECM, ASIX and RTL8152 after PCI adapters,
 only with a framed USB transport and no existing Ethernet or Wi-Fi driver.
 Registration selects a device class; vendor requests also require the
 driver's exact descriptor match. Only one adapter can own the link.

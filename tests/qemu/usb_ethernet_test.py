@@ -13,7 +13,7 @@ def check(iso):
                         "-device", "usb-net,bus=host.0,port=1,netdev=lan,id=nic,mac=40:54:00:11:22:33"])
         vm.select_boot_mode("text")
         assert vm.wait_for_serial("text console ready", 15)
-        for driver in ("asix", "cdc-ether"):
+        for driver in ("asix", "cdc-ether", "rtl8152"):
             assert vm.serial().count(f"loaded network/{driver}.ko") == 1
         assert vm.wait_for_serial("10.0.2.15 (DHCP)", 8)
         assert "[ecm ] configuration 1, data 1 alt 1, MAC 40:54:00:11:22:33" in vm.serial()

@@ -317,6 +317,9 @@ static bool enumerate(usb_device_t *d, unsigned address, usb_hub_t **hub)
             d->audio = true;
         else if ((device_class == 2 || device_class == 255) && d->ops->frame)
             d->network = device_class;
+        else if (!device_class && d->ops->frame && setup.length >= 18 &&
+                 data[4] == 1 && data[9] == 9 && data[10] == 4 && data[14] == 255)
+            d->network = 255; /* Class defined by the sole interface. */
         else
             return false;
         /* Boot devices can precede the system volume and class module.

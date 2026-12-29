@@ -49,7 +49,7 @@ $(error unknown ARCH '$(ARCH)' - no kernel/arch/$(ARCH) directory)
 endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
-NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine b44 nforce-net cdc-ether asix
+NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine b44 nforce-net cdc-ether asix rtl8152
 PCM_DRIVERS := ac97-intel ac97-via es137x hda sb16 usb-audio
 VIDEO_DRIVERS := svga vbva virtio_gpu rage128 radeon
 ARCH_DRIVERS := $(filter-out $(addprefix video/,$(addsuffix .c,$(VIDEO_DRIVERS))),$(ARCH_DRIVERS))
@@ -281,6 +281,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    10de:00df@a2,10de:0057@a3=$(DRIVERS)/network/nforce-net.ko \
 	    usb:network=$(DRIVERS)/network/cdc-ether.ko \
 	    usb:network=$(DRIVERS)/network/asix.ko \
+	    usb:network=$(DRIVERS)/network/rtl8152.ko \
 	    1022:2000=$(DRIVERS)/network/pcnet.ko \
 	    10ec:8139,10ec:8168,10ec:8169=$(DRIVERS)/network/realtek.ko \
 	    8086:2415,8086:2425,8086:2445,8086:2485,8086:24c5,8086:24d5,8086:266e=$(DRIVERS)/audio/ac97-intel.ko \
@@ -443,8 +444,7 @@ PAD_TEST := $(BUILD)/tests/synaptics $(BUILD)/tests/alps
 PCM_TESTS := $(addprefix $(BUILD)/tests/,ac97-via es137x hda usb-audio)
 $(BUILD)/tests/usb-audio: kernel/drivers/usb/host.h
 SATA_TEST := $(BUILD)/tests/sata-pio
-ECM_TEST := $(BUILD)/tests/cdc-ether
-ASIX_TEST := $(BUILD)/tests/asix
+USB_NET_TESTS := $(addprefix $(BUILD)/tests/,cdc-ether asix rtl8152)
 APM_TEST := $(BUILD)/tests/apm
 ISA_TEST := $(BUILD)/tests/isa
 $(ISA_TEST): tests/host/isa.c kernel/drivers/bus/isa.c boot/common/include/ciel/boot_info.h $(HOST_HEADERS) Makefile
@@ -453,7 +453,7 @@ $(ISA_TEST): tests/host/isa.c kernel/drivers/bus/isa.c boot/common/include/ciel/
 $(APM_TEST): tests/host/apm.c kernel/drivers/power/apm.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
-$(ASIX_TEST) $(ECM_TEST): $(BUILD)/tests/%: tests/host/%.c kernel/drivers/net/%.c kernel/drivers/usb/host.h $(HOST_HEADERS) Makefile
+$(USB_NET_TESTS): $(BUILD)/tests/%: tests/host/%.c kernel/drivers/net/%.c kernel/drivers/usb/host.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
 $(SATA_TEST): tests/host/sata-pio.c kernel/drivers/block/ata.c $(HOST_HEADERS) Makefile
@@ -498,7 +498,7 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(USB_NET_TESTS) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@for test in $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS); do $$test || exit 1; done
@@ -507,8 +507,7 @@ test: $(HOST_BIN) $(XL_TEST) $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS) $
 	@for test in $(PAD_TEST); do $$test || exit 1; done
 	@for test in $(PCM_TESTS); do $$test || exit 1; done
 	@$(SATA_TEST)
-	@$(ECM_TEST)
-	@$(ASIX_TEST)
+	@for test in $(USB_NET_TESTS); do $$test || exit 1; done
 	@$(APM_TEST)
 	@$(ISA_TEST)
 	@$(WIFI_TEST)
