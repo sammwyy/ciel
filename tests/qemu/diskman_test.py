@@ -183,7 +183,7 @@ def gpt(build):
     with tempfile.TemporaryDirectory() as tmp:
         disk = Path(tmp) / "gpt.img"
         with disk.open("xb") as f:
-            f.truncate(96 << 20)
+            f.truncate(40974 << 20)
         vm = Ciel(str(build / "ciel.iso"), mem=8, verbose=False)
         try:
             vm.start([disk])
@@ -193,7 +193,7 @@ def gpt(build):
             for cmd, confirm in [
                 ("create ata0 12 TEST fat16 quick gpt", "ata0"),
                 ("unmount ata0p1", ""),
-                ("create ata0 82 WORK ext4 quick", "ata0"),
+                ("create ata0 40960 WORK ext4 quick", "ata0"),
                 ("unmount ata0p2", ""),
                 ("delete ata0p1", "ata0p1"),
                 ("create ata0 12 NEW fat16 quick", "ata0"),
@@ -206,7 +206,7 @@ def gpt(build):
                     assert vm.wait_for_serial("confirm:" if cmd.startswith("create") else
                                               "to delete ata0p1:", 5, start), vm.serial()[start:]
                     vm.line(confirm)
-                assert vm.wait_for_serial("Done:", 10, start), (cmd, vm.serial()[start:])
+                assert vm.wait_for_serial("Done:", 60, start), (cmd, vm.serial()[start:])
             vm.line("exit")
             vm.start_jobs("mkdir /volumes/WORK/data", "ring 3 exit status 0")
             vm.start_jobs("cp /apps/diskman.app/main.elf /volumes/WORK/data/test", "ring 3 exit status 0")
@@ -218,7 +218,7 @@ def gpt(build):
             vm.cleanup()
         with disk.open("rb") as f:
             assert f.read(512)[450] == 0xee
-            last = (96 << 11) - 1
+            last = (40974 << 11) - 1
             copies = []
             for block in (1, last):
                 f.seek(block * 512)
@@ -233,20 +233,24 @@ def gpt(build):
                 copies.append(f.read(count * stride))
                 assert zlib.crc32(copies[-1]) == crc
             assert copies[0] == copies[1]
-            for i, (start, end, label) in enumerate(((1, 13, "NEW"), (13, 95, "WORK"))):
+            for i, (start, end, label) in enumerate(((1, 13, "NEW"), (13, 40973, "WORK"))):
                 entry = copies[0][i * 128:(i + 1) * 128]
                 assert struct.unpack_from("<QQ", entry, 32) == (start << 11, (end << 11) - 1)
                 assert entry[56:].decode("utf-16-le").rstrip("\0") == label
             volume = Path(tmp) / "ext4.img"
-            f.seek(13 << 20)
             with volume.open("xb") as part:
-                for _ in range(82):
-                    part.write(f.read(1 << 20))
+                # Keep the offline check sparse: metadata starts each group,
+                # and only group zero contains a journal or user files.
+                part.truncate(40 << 30)
+                for mib in range(0, 40960, 128):
+                    f.seek((13 + mib) << 20)
+                    part.seek(mib << 20)
+                    part.write(f.read(256 << 10 if mib else 6 << 20))
             subprocess.run(["e2fsck", "-fn", volume], check=True)
             features = subprocess.check_output(["dumpe2fs", "-h", volume])
             assert b"extent" in features and b"has_journal" in features
             assert b"extents" in subprocess.check_output(["debugfs", "-R", "cat data/test", volume])
-        print("8 MiB: GPT create, auto-mount, delete, reuse and both CRCs: OK")
+        print("8 MiB: GPT, 40 GiB EXT4, auto-mount, delete, reuse and both CRCs: OK")
 
 
 def portable(build, kind):

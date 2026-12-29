@@ -7,7 +7,7 @@ static disk_t rows[DISK_PAGE];
 static disk_view_t view = {.show_map = true};
 static int first, selected, count;
 static unsigned gap_length;
-static bool more, admin, persistent, closing;
+static bool more, admin, persistent, closing, formatting;
 static unsigned checked, total;
 static const char *message;
 static unsigned form, field;
@@ -197,6 +197,11 @@ static unsigned usable_mib(void)
     return gap_length ?: rows[selected].free_mib;
 }
 
+static bool choose_table(void)
+{
+    return rows[selected].blank && current()->disk_sectors <= UINT32_MAX;
+}
+
 static void paint_form(ciel_canvas_t *c, int x, int y)
 {
     const ciel_gui_theme_t *t = c->theme;
@@ -213,7 +218,7 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
         ciel_u32(capacity, usable_mib());
         ciel_strlcpy(capacity + strlen(capacity), " MiB free", 10);
         ciel_canvas_text(c, x + 16, y + 39, 100, current()->name, t->accent);
-        if (rows[selected].blank) {
+        if (choose_table()) {
             static const char *const tables[] = {"MBR", "GPT"};
             ciel_canvas_radios(c, choice(3), tables, format.gpt);
         } else
@@ -248,7 +253,7 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
                          "Live: kept in RAM until shutdown.", t->muted);
     }
     static const char *const hints[] = {"FAT16: 4 to 2047 MiB", "FAT32: 33 MiB minimum",
-                                        "EXT2: 4 MiB to 16 GiB, supports symlinks",
+                                        "EXT2: 4 MiB to just under 16 TiB, supports symlinks",
                                         "EXT4: 4 MiB journal on volumes of 16 MiB or more",
                                         "exFAT: removable media and files over 4 GiB",
                                         "NTFS: 64 MiB to 16 GiB, limited Ciel data volume"};
@@ -290,9 +295,11 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         int x = w / 2 - 170, y = h / 2 - 52;
         ciel_canvas_fill(c, x, y, 340, 104, t->panel);
         ciel_canvas_frame(c, x, y, 340, 104, t->accent);
-        ciel_canvas_text(c, x + 15, y + 13, 310, "Checking disk before formatting...", t->foreground);
+        ciel_canvas_text(c, x + 15, y + 13, 310, formatting ? "Formatting volume..." :
+                         "Checking disk before formatting...", t->foreground);
         ciel_canvas_progress(c, x + 15, y + 40, 310, 18, checked, total);
-        ciel_canvas_text(c, x + 15, y + 72, 310, "Esc to cancel before writing", t->muted);
+        ciel_canvas_text(c, x + 15, y + 72, 310, formatting ? "Do not disconnect the disk." :
+                         "Esc to cancel before writing", t->muted);
     } else if (confirm_quick) {
         ciel_dialog_t dialog = warning();
         ciel_canvas_dialog(c, dialog);
@@ -314,7 +321,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
                    h / 2 - (form == CREATE ? FORM_H / 2 : 107));
 }
 
-static bool check_progress(unsigned done, unsigned mib)
+static bool check_progress(unsigned done, unsigned count, bool writing)
 {
     ciel_wait_item_t window = {CIEL_WAIT_WINDOW, ui.handle, CIEL_EVENT, 0};
     while (ciel_wait_many(&window, 1, 0) > 0) {
@@ -323,10 +330,11 @@ static bool check_progress(unsigned done, unsigned mib)
             closing = true;
             return false;
         }
-        if (e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_ESCAPE)
+        if (!writing && e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_ESCAPE)
             return false;
     }
-    total = mib;
+    formatting = writing;
+    total = count;
     checked = done;
     ciel_widget_invalidate(&ui, (int)ui.width / 2 - 170, (int)ui.height / 2 - 52, 340, 104);
     return !ciel_widget_flush(&ui);
@@ -335,8 +343,9 @@ static bool check_progress(unsigned done, unsigned mib)
 static unsigned max_volume(void)
 {
     unsigned n = usable_mib();
-    unsigned limit = (is_ext(format.type) || format.type == FORMAT_NTFS) ? MAX_EXT2_MIB :
-                     format.type == FORMAT_FAT16 ? MAX_FAT16_MIB : n;
+    unsigned limit = is_ext(format.type) ? MAX_EXT2_MIB :
+                     format.type == FORMAT_NTFS ? 16384 :
+                     format.type == FORMAT_FAT16 ? MAX_FAT16_MIB : UINT32_MAX / 2048 - 1;
     return n < limit ? n : limit;
 }
 
@@ -376,7 +385,7 @@ static void request(unsigned action)
             if (mib < (format.type == FORMAT_FAT32 ? MIN_FAT32_MIB : format.type == FORMAT_NTFS ? 64 : 4)) {
                 message = format.type == FORMAT_NTFS ? "Need 64-16384 MiB within free space." :
                           format.type == FORMAT_FAT32 ? "Need 33 MiB up to available space." :
-                          is_ext(format.type) ? "Need 4-16384 MiB within free space." :
+                          is_ext(format.type) ? "Need 4-16777215 MiB within free space." :
                           format.type == FORMAT_EXFAT ? "Need at least 4 MiB." :
                           "Need 4-2047 MiB within free space.";
                 return;
@@ -425,8 +434,10 @@ static void activate(unsigned action)
         form = action;
     else if (action == CREATE || action == CIEL_DISK_REMEMBER) {
         form = action;
-        format = (format_t){.type = (gap_length ?: rows[selected].free_mib) > MAX_FAT16_MIB ?
-                                    FORMAT_FAT32 : FORMAT_FAT16, .gpt = rows[selected].gpt};
+        bool large = current()->disk_sectors > UINT32_MAX;
+        format = (format_t){.type = large ? FORMAT_EXT2 :
+                                    (gap_length ?: rows[selected].free_mib) > MAX_FAT16_MIB ?
+                                    FORMAT_FAT32 : FORMAT_FAT16, .gpt = rows[selected].gpt || large};
         ciel_strlcpy(name, form == CREATE ? "DATA" : current()->mount, sizeof(name));
         ciel_u32(size, max_volume());
         focus(0);
@@ -508,10 +519,10 @@ static bool handle(ciel_gui_event_t e)
             form = 0;
             message = NULL;
         } else if (form == CREATE && key && e.code == CIEL_KEY_TAB) {
-            unsigned fields = rows[selected].blank ? 6 : 5;
+            unsigned fields = choose_table() ? 6 : 5;
             focus((field + (e.mods & CIEL_MOD_SHIFT ? fields - 1 : 1)) % fields);
         } else {
-            if (form == CREATE && rows[selected].blank && click && ciel_radio_at(choice(3), e.x, e.y) >= 0)
+            if (form == CREATE && choose_table() && click && ciel_radio_at(choice(3), e.x, e.y) >= 0)
                 focus(5);
             if (click && x >= 116 && x < width - 16 && y >= 53 && y < (form == CREATE ? 125 : 81))
                 focus(y >= 98);
@@ -547,7 +558,7 @@ static bool handle(ciel_gui_event_t e)
                     message = NULL;
                 }
             } else if (ciel_input_event(&edit[field], input(field), field ? size : name,
-                                 field ? 8 : form == CREATE ? 12 : sizeof(name), &e))
+                                 field ? 9 : form == CREATE ? 12 : sizeof(name), &e))
                 message = NULL;
         }
     } else if (key && e.code == CIEL_KEY_F5) {

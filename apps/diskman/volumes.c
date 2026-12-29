@@ -1,4 +1,5 @@
 #include "diskman.h"
+#include <ciel/gpt.h>
 
 /* Only edit our own simple primary tables. Never infer free space from a
  * failed probe, an empty-looking boot sector or a foreign partition table. */
@@ -11,14 +12,6 @@ static uint8_t buf[4096];
 
 static uint16_t get16(const uint8_t *p) { return p[0] | p[1] << 8; }
 static uint32_t get32(const uint8_t *p) { return get16(p) | (uint32_t)get16(p + 2) << 16; }
-static void put16(uint8_t *p, unsigned v) { p[0] = v; p[1] = v >> 8; }
-static void put32(uint8_t *p, uint32_t v) { put16(p, v); put16(p + 2, v >> 16); }
-
-static bool transfer(const ciel_disk_info_t *d, unsigned lba, void *buf, unsigned n, bool write)
-{
-    ciel_disk_io_t io = {.device = d->device, .lba = lba, .sectors = n, .buffer = buf};
-    return !ciel_ioctl(0, write ? CIEL_IOCTL_DISK_WRITE : CIEL_IOCTL_DISK_READ, (uintptr_t)&io);
-}
 
 static uint32_t serial(void)
 {
@@ -45,31 +38,8 @@ static uint32_t checksum(const uint8_t *mbr)
     return sum;
 }
 
-typedef struct {
-    uint8_t type[16], guid[16];
-    uint64_t first, last, flags;
-    uint16_t label[36];
-} gpt_entry_t;
-
-typedef struct {
-    char magic[8];
-    uint32_t version, size, crc, reserved;
-    uint64_t self, backup, first, last;
-    uint8_t guid[16];
-    uint64_t table;
-    uint32_t count, stride, table_crc;
-    uint8_t padding[420];
-} gpt_header_t;
-
-_Static_assert(sizeof(gpt_header_t) == 512 && sizeof(gpt_entry_t) == 128, "GPT on-disk layout");
 static gpt_entry_t *entries;
 static gpt_header_t header;
-static const uint8_t basic_data[16] = {
-    0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7
-};
-static const uint8_t linux_data[16] = {
-    0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84, 0x72, 0x47, 0x8e, 0x79, 0x3d, 0x69, 0xd8, 0x47, 0x7d, 0xe4
-};
 
 static uint32_t crc32(const void *data, unsigned length)
 {
@@ -99,7 +69,7 @@ static void guid(uint8_t *out, uint32_t salt)
     out[8] = (out[8] & 63) | 0x80;
 }
 
-static void position_header(unsigned last, bool backup)
+static void position_header(uint64_t last, bool backup)
 {
     header.self = backup ? last : 1;
     header.backup = backup ? 1 : last;
@@ -112,9 +82,10 @@ static void position_header(unsigned last, bool backup)
  * table or recovery via one header is still readable through the kernel. */
 static bool read_gpt(const ciel_disk_info_t *disk, uint8_t *mbr)
 {
-    unsigned last = disk->disk_sectors - 1;
+    uint64_t last = disk->disk_sectors - 1;
     if (mbr[TABLE + 4] != 0xee || get32(mbr + TABLE + 8) != 1 ||
-        get32(mbr + TABLE + 12) != last || !zeroes(mbr + TABLE + 16, 48) ||
+        get32(mbr + TABLE + 12) != (last > UINT32_MAX ? UINT32_MAX : last) ||
+        !zeroes(mbr + TABLE + 16, 48) ||
         !transfer(disk, 1, &header, 1, false) || memcmp(header.magic, "EFI PART", 8) ||
         header.version != 0x10000 || header.size != 92 || header.reserved ||
         header.first != 34 || header.last != last - 33 || header.count != GPT_ENTRIES ||
@@ -141,7 +112,7 @@ static bool read_gpt(const ciel_disk_info_t *disk, uint8_t *mbr)
 
 static bool write_gpt(const ciel_disk_info_t *disk, uint8_t *mbr)
 {
-    unsigned last = disk->disk_sectors - 1;
+    uint64_t last = disk->disk_sectors - 1;
     header.table_crc = crc32(entries, 16384);
     put32(mbr + 20, header.table_crc);
     /* A valid primary remains available until the backup is durable. */
@@ -164,11 +135,13 @@ typedef struct {
 static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan, unsigned gap)
 {
     if ((disk->flags & CIEL_DISK_PROTECTED) || disk->sector_size != 512 ||
-        disk->disk_sectors < 5 * MIB_SECTORS || disk->disk_sectors > UINT32_MAX ||
+        disk->disk_sectors < 5 * MIB_SECTORS || disk->disk_sectors / MIB_SECTORS > UINT32_MAX ||
         !transfer(disk, 0, mbr, 1, false))
         return false;
     plan->blank = zeroes(mbr, 512);
     plan->gpt = !memcmp(mbr, GPT_MARKER, sizeof(GPT_MARKER));
+    if (!plan->blank && !plan->gpt && disk->disk_sectors > UINT32_MAX)
+        return false;
     if (!plan->blank && ((!plan->gpt && memcmp(mbr, MARKER, sizeof(MARKER))) ||
         get16(mbr + 510) != 0xaa55 || get32(mbr + 16) != checksum(mbr)))
         return false;
@@ -184,7 +157,7 @@ static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan, 
                 plan->slot = i;
             continue;
         }
-        uint32_t at, n;
+        uint64_t at, n;
         if (plan->gpt) {
             gpt_entry_t *e = &entries[i];
             if ((memcmp(e->type, basic_data, 16) && memcmp(e->type, linux_data, 16)) ||
@@ -246,16 +219,14 @@ int disk_list(unsigned index, disk_t *disk, bool authorized)
     return r;
 }
 
-static int check_range(const ciel_disk_info_t *disk, unsigned start, unsigned length,
+static int check_range(const ciel_disk_info_t *disk, uint64_t start, uint64_t length,
                        bool empty, disk_progress_t progress)
 {
-    for (unsigned at = 0; at < length;) {
+    for (uint64_t at = 0; at < length;) {
         if (progress && !(at % (4 * MIB_SECTORS)) &&
-            !progress(at / MIB_SECTORS, length / MIB_SECTORS))
+            !progress(at / MIB_SECTORS, length / MIB_SECTORS, false))
             return DISK_CANCELLED;
-        unsigned n = length - at;
-        if (n > 8)
-            n = 8;
+        unsigned n = length - at > 8 ? 8 : length - at;
         if (!transfer(disk, start + at, buf, n, false))
             return CIEL_ERR_IO;
         if (empty && !zeroes(buf, n * 512))
@@ -265,91 +236,7 @@ static int check_range(const ciel_disk_info_t *disk, unsigned start, unsigned le
     return 0;
 }
 
-static bool format_fat(const ciel_disk_info_t *disk, uint32_t at, unsigned sectors,
-                       uint32_t serial, const char *name, bool fat32)
-{
-    unsigned per = 1;
-    if (fat32) {
-        while (per < 8 && sectors / per > 131072)
-            per *= 2;
-        while (per < 64 && sectors / per > 2097152)
-            per *= 2;
-    } else {
-        while (sectors / per > 65524)
-            per *= 2;
-    }
-    unsigned entries = fat32 ? 128 : 256, reserved = fat32 ? 32 : 1;
-    unsigned fat = (sectors / per + entries + 1) / entries;
-    unsigned root = reserved + 2 * fat, end = root + (fat32 ? per : 32);
-    unsigned clusters = (sectors - (fat32 ? root : end)) / per;
-    if (clusters < 4085 || (clusters >= 65525) != fat32 || clusters >= 0xffffff0)
-        return false;
-    uint8_t boot[512] = {0xeb, 0x3c, 0x90};
-    memcpy(boot + 3, "CIEL    ", 8);
-    put16(boot + 11, 512);
-    boot[13] = per;
-    put16(boot + 14, reserved);
-    boot[16] = 2;
-    if (fat32) {
-        boot[1] = 0x58;
-        put32(boot + 36, fat);
-        put32(boot + 44, 2);
-        put16(boot + 48, 1);
-        put16(boot + 50, 6);
-    } else {
-        put16(boot + 17, 512);
-        put16(boot + 22, fat);
-    }
-    if (sectors < 65536)
-        put16(boot + 19, sectors);
-    else
-        put32(boot + 32, sectors);
-    boot[21] = 0xf8;
-    put16(boot + 24, 63);
-    put16(boot + 26, 255);
-    put32(boot + 28, at);
-    uint8_t *ext = boot + (fat32 ? 64 : 36);
-    ext[0] = 0x80;
-    ext[2] = 0x29;
-    put32(ext + 3, serial);
-    memset(ext + 7, ' ', 11);
-    memcpy(ext + 7, name, strlen(name));
-    memcpy(ext + 18, fat32 ? "FAT32   " : "FAT16   ", 8);
-    put16(boot + 510, 0xaa55);
-    /* Fill both tables, root and FAT32 backups in one pass. Publish the
-     * primary boot sector only after all metadata writes have completed. */
-    for (unsigned i = 1; i < end;) {
-        unsigned n = end - i > 8 ? 8 : end - i;
-        memset(buf, 0, sizeof(buf));
-        for (unsigned j = 0; j < n; j++) {
-            unsigned sector = i + j;
-            uint8_t *p = buf + j * 512;
-            if (sector == reserved || sector == reserved + fat) {
-                put32(p, fat32 ? 0x0ffffff8 : 0xfffffff8);
-                if (fat32) {
-                    put32(p + 4, 0xffffffff);
-                    put32(p + 8, 0x0fffffff);
-                }
-            } else if (sector == root) {
-                memcpy(p, ext + 7, 11);
-                p[11] = 8;
-            } else if (fat32 && (sector == 1 || sector == 7)) {
-                put32(p, 0x41615252);
-                put32(p + 484, 0x61417272);
-                put32(p + 488, clusters - 1);
-                put32(p + 492, 3);
-                put32(p + 508, 0xaa550000);
-            } else if (fat32 && sector == 6)
-                memcpy(p, boot, sizeof(boot));
-        }
-        if (!transfer(disk, at + i, buf, n, true))
-            return false;
-        i += n;
-    }
-    return transfer(disk, at, boot, 1, true);
-}
-
-static int mount_new(const ciel_disk_info_t *disk, unsigned at, unsigned sectors)
+static int mount_new(const ciel_disk_info_t *disk, uint64_t at, uint64_t sectors)
 {
     /* Re-enumerate after publishing the table. Row numbers can change. */
     for (unsigned i = 0; ; i++) {
@@ -378,7 +265,7 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
         return CIEL_ERR_BUSY;
     if (action == CREATE) {
         unsigned size = format.mib;
-        if (format.gpt && !plan.gpt) {
+        if ((format.gpt || disk->disk_sectors > UINT32_MAX) && !plan.gpt) {
             if (!plan.blank)
                 return CIEL_ERR_INVALID;
             plan.gpt = true;
@@ -402,7 +289,9 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
         for (const char *p = name; *p; p++)
             if (!(*p >= 'A' && *p <= 'Z') && !(*p >= '0' && *p <= '9') && *p != '_')
                 return CIEL_ERR_INVALID;
-        uint32_t at = plan.start * MIB_SECTORS, n = size * MIB_SECTORS;
+        uint64_t at = (uint64_t)plan.start * MIB_SECTORS, n = (uint64_t)size * MIB_SECTORS;
+        if (!is_ext(format.type) && at + n > UINT32_MAX)
+            return CIEL_ERR_UNSUPPORTED;
         int r = 0;
         if (!format.quick)
             r = check_range(disk, plan.blank ? 0 : at, plan.blank ? disk->disk_sectors : n,
@@ -428,16 +317,16 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
                 p[4] = 0xee;
                 memset(p + 5, 255, 3);
                 put32(p + 8, 1);
-                put32(p + 12, disk->disk_sectors - 1);
+                put32(p + 12, disk->disk_sectors > UINT32_MAX ? UINT32_MAX : disk->disk_sectors - 1);
             }
         }
         bool ext = is_ext(format.type), fat32 = format.type == FORMAT_FAT32;
         bool exfat = format.type == FORMAT_EXFAT;
         bool ntfs = format.type == FORMAT_NTFS;
-        if (ext ? !format_ext(disk, at, size, name, buf, format.type == FORMAT_EXT4) :
+        if (ext ? !format_ext(disk, at, size, name, buf, format.type == FORMAT_EXT4, progress) :
             ntfs ? !format_ntfs(disk, at, n, serial() ^ at, name, buf) :
             exfat ? !format_exfat(disk, at, n, serial() ^ at, name, buf) :
-                   !format_fat(disk, at, n, serial() ^ at, name, fat32))
+                   !format_fat(disk, at, n, serial() ^ at, name, fat32, buf, NULL))
             return CIEL_ERR_IO;
         if (plan.gpt) {
             gpt_entry_t *e = &entries[plan.slot];
@@ -481,5 +370,5 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
     if (!transfer(disk, 0, mbr, 1, true))
         return CIEL_ERR_IO;
     return action == CREATE && !format.skip_mount ?
-        mount_new(disk, plan.start * MIB_SECTORS, format.mib * MIB_SECTORS) : 0;
+        mount_new(disk, (uint64_t)plan.start * MIB_SECTORS, (uint64_t)format.mib * MIB_SECTORS) : 0;
 }

@@ -107,7 +107,8 @@ $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display
                                          $(USER_OBJ)/apps/control_panel/background.o $(SHARED)/libimage.so.1
 FAT_FORMAT := $(USER_OBJ)/apps/diskman/exfat.o $(USER_OBJ)/third_party/fatfs/ff.o $(USER_OBJ)/third_party/fatfs/ffunicode.o
 $(FAT_FORMAT): private USER_CFLAGS += -DCIEL_FORMATTER -Ithird_party/fatfs -Os -ffunction-sections -fdata-sections
-$(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o ext2.o ntfs.o cli.o view.o) $(FAT_FORMAT)
+ROOT_FORMAT := $(addprefix $(USER_OBJ)/apps/diskman/,ext2.o fat.o)
+$(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o ntfs.o cli.o view.o) $(ROOT_FORMAT) $(FAT_FORMAT)
 $(USER_OBJ)/apps/taskmgr/stats.o: private USER_CFLAGS += -Ilibraries/libc/standard
 $(STAGE)/apps/taskmgr.app/main.elf: $(USER_OBJ)/apps/taskmgr/stats.o $(USER_OBJ)/apps/taskmgr/view.o
 $(STAGE)/apps/explorer.app/main.elf: $(USER_OBJ)/apps/explorer/view.o $(USER_OBJ)/apps/explorer/details.o

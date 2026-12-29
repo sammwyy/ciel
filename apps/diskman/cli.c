@@ -13,8 +13,8 @@ static void help(void)
         "  media ask | ro | ignore\n"
         "  create DEVICE MIB LABEL [fat16|fat32|ext2|ext4|exfat|ntfs] [full|quick] [mbr|gpt] [--no-mount]\n"
         "  Use device names from list. Unmount all partitions before edits.\n"
-        "  FAT16: 4-2047 MiB. FAT32: 33+ MiB. EXT2/4: 4-16384 MiB.\n"
-        "  EXT4: no journal, up to four inline extents per inode.\n"
+        "  FAT16: 4-2047 MiB. FAT32: 33+ MiB. EXT2/4: 4-16777215 MiB.\n"
+        "  Use GPT and EXT2/4 beyond 2 TiB. EXT4 journals at 16 MiB.\n"
         "  Defaults: FAT16, full check, mount read-only under /volumes.\n"
         "  Labels: 1-11 uppercase letters, digits or underscores.\n");
 }
@@ -88,7 +88,7 @@ static int command(int argc, char **argv, bool authorized)
         return CIEL_ERR_ACCESS;
     if (action == CREATE) {
         for (const char *p = argv[2]; *p; p++) {
-            if (*p < '0' || *p > '9' || format.mib > 209715)
+            if (*p < '0' || *p > '9' || format.mib > (UINT32_MAX - (*p - '0')) / 10)
                 return CIEL_ERR_INVALID;
             format.mib = format.mib * 10 + *p - '0';
         }
@@ -105,10 +105,10 @@ static int command(int argc, char **argv, bool authorized)
             format.quick = !strcmp(argv[i], "quick");
             i++;
         }
-        format.gpt = disk.gpt;
+        format.gpt = disk.gpt || d->disk_sectors > UINT32_MAX;
         if (i < argc && (!strcmp(argv[i], "mbr") || !strcmp(argv[i], "gpt"))) {
             format.gpt = !strcmp(argv[i++], "gpt");
-            if (!disk.blank && format.gpt != disk.gpt)
+            if ((!disk.blank && format.gpt != disk.gpt) || (!format.gpt && d->disk_sectors > UINT32_MAX))
                 return CIEL_ERR_INVALID;
         }
         if (i < argc && !strcmp(argv[i], "--no-mount")) {

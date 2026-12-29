@@ -371,7 +371,12 @@ static fs_result_t bitmap(mount_t *m, bool inode, bool dir, bool allocate, uint3
     uint64_t limit = inode ? (uint64_t)e->sb.inodes + 1 : e->sb.blocks;
     if (!allocate && (*number < base || *number >= limit))
         return FS_ERR_CORRUPT;
-    for (unsigned j = allocate ? 0 : (*number - base) / step; j < e->groups; j++) {
+    /* Earlier groups are full until a free resets next_block. Starting
+     * at group zero for each allocation is prohibitive on multi-TiB disks. */
+    unsigned start = allocate ? 0 : (*number - base) / step;
+    if (allocate && !inode && e->next_block >= base && e->next_block < limit)
+        start = (e->next_block - base) / step;
+    for (unsigned j = start; j < e->groups; j++) {
         group_t g;
         TRY(group(m, j, &g));
         uint16_t *count = inode ? &g.free_inodes : &g.free_blocks;
