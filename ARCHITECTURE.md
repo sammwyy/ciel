@@ -54,12 +54,12 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        PMM (low memory + kernel), heap
        async pool, event bus, threads, timers, driver model
        SMP bring-up
-       INIT_INPUT, INIT_LEGACY: PS/2 input and ATA PIO; create RAM root
-       INIT_DRIVERS, INIT_BUS: register built-ins, enumerate PCI, bind devices
-       INIT_HOST, INIT_COMPANION: EHCI/xHCI before UHCI
+       INIT_INPUT, INIT_LEGACY: PS/2 input; create RAM root
+       INIT_DRIVERS, INIT_BUS: register built-ins, enumerate PCI, publish ISA/APM, bind devices
+       INIT_HOST, INIT_COMPANION: legacy ATA fallback, EHCI/xHCI before OHCI/UHCI
        storage_discover(): probe all published disks and mount read-only volumes
-       storage_root(): project system trees, seal, load matching verified PCI and battery modules
-       INIT_FALLBACK: Realtek if no working NIC; network + DHCP
+       storage_root(): project system trees, seal, load matching verified modules
+       INIT_FALLBACK: built-in fallback drivers; network + DHCP
        select memory profile and report disabled features
        if graphical: try firmware framebuffer or ranked DISPI modes
        start_session(): activate profile, authenticate via graphics or TTY, refresh catalog
@@ -140,7 +140,7 @@ for bulk copies and byte fills; neither path changes the i586 build baseline.
 | Syscalls    | `kernel/syscall/`, `sdk/include/uapi/ciel/` | `int 0x80` ABI, user pointer validation |
 | TTY         | `kernel/tty/`                         | console, bounded pipes, PTYs and line discipline |
 | Memory      | `kernel/mm/`                          | first-fit coalescing heap, DMA buffers |
-| Drivers     | `kernel/drivers/<class>/`             | serial, VGA text, PCI, DISPI, SVGA II, PS/2, ATA PIO, AHCI, virtio-blk, e1000, PCnet, Realtek, UHCI/EHCI/xHCI, USB HID and storage, AC'97, Intel HDA, AudioPCI, PC speaker |
+| Drivers     | `kernel/drivers/<class>/`             | PCI, ISA, display, input, storage, USB, Ethernet, Wi-Fi, PCM and power; see the [hardware matrix](docs/hardware-catalog.md) |
 | Filesystem  | `kernel/fs/`                          | namespace, open files, RAMFS, FAT, EXT2, ustar, ranged I/O, block cache and partition readers |
 | Network     | `kernel/net/`                         | Ethernet through TCP, DHCP, DNS, async jobs |
 | Graphics    | `kernel/gfx/`                         | back buffer, dirty-region present, primitives, clipping, 8x16 font |
@@ -400,7 +400,7 @@ can still stall this loop.
   Other clients can open the same raw PCM device with a fixed-width format
   (U8/S16, mono/stereo, 8–48 kHz). Each syscall validates and copies up to
   256 frames; the trusted audio boundary converts them to stereo S16
-  before AC'97, Intel HDA or Ensoniq AudioPCI playback. HDA and AudioPCI
+  before AC'97, HDA, AudioPCI, SB16 or USB Audio playback. HDA and AudioPCI
   use an eight-period cyclic buffer at 48 kHz (44.1 kHz on ES1370).
   A phase accumulator selects samples at the hardware rate; volume is
   applied as periods are filled. Input
@@ -647,21 +647,27 @@ authenticity. Missing, malformed, conflicting or duplicate matches never
 replace other mounts. Policy is limited to names under `/volumes`, not
 arbitrary destinations, execution or automatic write access.
 
-**USB.** `drivers/usb/usb.c` selects a boot HID or SCSI BOT interface on
-each direct device. Up to four BOT transports own independent command tags,
+**USB.** `drivers/usb/usb.c` selects a supported HID or SCSI BOT interface
+or defers network and audio setup to modules. UHCI and OHCI can also enumerate
+one level of full-speed hubs. Up to four BOT transports own independent command tags,
 locks and block identities. `SYNCHRONIZE CACHE` supplies the write barrier.
 A removed slot cannot be reused until its mount references drain. HID interrupt IN data
 feeds the keyboard layout and mouse event queues shared with PS/2.
 The BSP collects completed reports without waiting for input. UHCI uses
-frame-list TDs; EHCI uses high-speed periodic and asynchronous QHs and
+frame-list TDs; OHCI uses an HCCA and endpoint lists; EHCI uses high-speed periodic and asynchronous QHs and
 hands slow ports to companions. xHCI uses per-slot endpoint rings and
 dispatches HID completions even while waiting for a bulk or command event.
 Disconnect takes the endpoint offline. xHCI releases DMA after Disable Slot
-completes. UHCI and EHCI keep periodic schedules for the life of the boot.
+completes. UHCI and EHCI keep their base schedules for the life of the boot.
+UHCI can prepend a removable ring of isochronous OUT descriptors. The
+UAC1 queue accounts for source frames per completed packet; unplugging
+invalidates the PCM owner before the next device can open the queue.
 
 **Ethernet.** The IPv4 stack calls `ethernet_backend_t` through
-`kernel/net/backend.c`. A working e1000 takes precedence. Otherwise,
-PCnet and Realtek probe for the single interface. PCnet uses 32-bit DMA
+`kernel/net/backend.c`. A working e1000 takes precedence. The module
+index orders remaining probes, including USB network preloads after
+PCI adapters. A carrier change or USB removal wakes the network worker
+to discard the old lease and neighbor state. PCnet uses 32-bit DMA
 descriptors, eight RX and four TX buffers, and polled completion. DHCP
 retries within a three-second window per step, including when a virtual
 link is still connecting. The worker remains available for later manual

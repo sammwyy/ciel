@@ -4,6 +4,11 @@ Ciel targets 32-bit Pentium-class PCs with a legacy BIOS, CPUID, x87 and
 PSE. The QEMU tests cover a text console at 4 MiB and a desktop at 8 MiB.
 These are guest RAM budgets, not requirements for the host.
 
+The [x86 hardware catalog](hardware-catalog.md) lists reference boards,
+device IDs and revisions, driver placement, disk and RAM costs, sources,
+test coverage and outstanding hardware. A motherboard inventory is not
+a Ciel boot result. No physical board was tested for this catalog.
+
 **Which layer decides?** QEMU chooses how to execute the guest CPU (KVM or
 TCG) and which devices to expose. Ciel chooses its CPU routines and display
 driver from what the guest can see. KVM does not imply GPU acceleration,
@@ -279,6 +284,10 @@ explains the difference between guest presentations and visible updates.
 | Check | Command |
 |---|---|
 | Pentium without APIC, Pentium III, low RAM and mode switching | `make check` |
+| RAM deltas, PCI revisions, BARs and selected modules | `python3 tests/qemu/hardware_memory.py build/ciel.iso --catalog` |
+| Native SATA task files and PCI Ethernet DMA failure models | `make test` |
+| IDE, AHCI, SDHCI, VirtIO and USB storage, HID and full-speed hubs | `make -j16 storage-test` (disposable media) |
+| UHCI stereo PCM, removal and a replacement speaker | `python3 tests/qemu/usb_audio_test.py build/ciel-test.iso` |
 | ATI `rage128p` and `rv100`, 8 MiB, firmware mode, visible window movement and editor pixels | `python3 tests/qemu/ati_test.py build/ciel.iso build/ciel.elf` (Pillow) |
 | Idle timer interrupts and wakeup, PS/2 vs USB | `python3 tests/qemu/idle_test.py` (TCG) or add `--accel kvm` |
 | Visible drag cadence and actual accelerator | `MEM=8 CPUS=2 python3 tests/qemu/drag_display.py` |

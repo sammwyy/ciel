@@ -495,9 +495,11 @@ normal ISO separately for a volatile Live session.
 ## Privileged modules
 
 The kernel keeps the complete root path, console, interrupts, timers,
-scheduler, MM, VFS, process and ELF machinery built in. The e1000, RTL8821CE
-and battery drivers are modular by default. `make E1000=builtin run` selects
-the integrated e1000 variant and omits the module loader and Wi-Fi firmware.
+scheduler, MM, VFS, process and ELF machinery built in. By default, the
+[driver catalog](hardware-catalog.md#module-matrix) puts NICs, PCM,
+touchpad protocols, optional display engines and power services in modules.
+`make E1000=builtin run` selects a smaller set of integrated drivers
+and omits the module loader and Wi-Fi firmware.
 The network stack currently accepts one active adapter.
 
 `tools/drivers.py` emits `/system/registry/drivers.idx`. Use
@@ -648,6 +650,11 @@ cannot yet suspend and resume arbitrary faults. No swap or page-out of
 dirty state. Without `CIEL_DEMAND_TEXT` the segment path remains usable.
 
 ## Measurements
+
+For the current i586 release see the [hardware catalog](hardware-catalog.md#release-measurements).
+The 4 MiB shell has 1784 KiB free without a NIC or PCM and 1360 KiB with
+e1000 and AC'97. At 8 MiB the corresponding 800x600 desktop readings are
+4060 and 3636 KiB. The measurements below describe earlier releases.
 
 Historical measurements before the file-association changes. Single runs
 on QEMU i386 `pc`, 1 vCPU, 8 MiB, std VGA, IDE CD, e1000,

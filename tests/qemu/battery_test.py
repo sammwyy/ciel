@@ -71,7 +71,7 @@ def removable_bay(iso):
     run(iso, aml, "packs=2 flags=9 level=30")
 
 
-def panel(iso, external=False):
+def panel_table(external=False):
     # First _LID is open, second closed, remaining calls open.
     lid = device(b"LID0", b"\x0c\x41\xd0\x0c\x0d", b"\x08POLL\x00" +
                  block(b"\x14", b"_LID\x00\x75POLL\xa4\x92\x93POLL\x0a\x02"))
@@ -84,10 +84,14 @@ def panel(iso, external=False):
                 block(b"\x14", b"_BCM\x01\x70\x68LEVL"))
     gpu = block(b"\x5b\x82", b"VGA0\x08_DOD" +
                 package(0x80000300 if external else 0x80000400) + lcd)
+    return block(b"\x10", b"\\_SB_" + lid + zone + bad + gpu)
+
+
+def panel(iso, external=False):
     vm = Ciel(iso, mem=8, verbose=False)
     try:
         path = Path(vm.tmp) / "panel.aml"
-        path.write_bytes(block(b"\x10", b"\\_SB_" + lid + zone + bad + gpu))
+        path.write_bytes(panel_table(external))
         vm.start(extra=["-acpitable", f"sig=SSDT,rev=2,data={path}"])
         vm.select_boot_mode("vbe")
         assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()

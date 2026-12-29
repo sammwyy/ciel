@@ -391,8 +391,8 @@ types) so a 64-bit port stays possible.
       in `kmain()`. Keep module registration and late fallback binding.
 - [x] Publish physical disks through `block_device_register()` and perform
       discovery once in the storage layer before selecting the root.
-- [ ] Remove `DRIVER_MAX` = 32 and `DEVICE_MAX` = 64 static limits.
-- [ ] `device_bus_t` only knows PCI; add USB and platform buses.
+- [x] Raise registry limits to 160 drivers and 256 devices; allocate stable slots in chunks.
+- [x] Add ISA, APM, ACPI, PS/2 and PnP buses; select USB class modules through host capabilities.
 - [x] Keep private register maps and transport headers next to their drivers.
 - [x] Graphics: DISPI, EDID and BIOS VBE in XRGB8888 and RGB565.
 - [x] Live mode selection in Settings with DISPI and VMware SVGA II.
@@ -402,7 +402,7 @@ types) so a 64-bit port stays possible.
 - [ ] Parallel tile compression, larger overlapping transfers, resident window textures and shader blending.
 - [x] VirtualBox VBVA damage notifications and primary QXL VGA mode changes.
 - [x] Storage: AHCI SATA disks and ATAPI optical boot, with legacy ATA PIO.
-- [x] USB: boot HID and BOT on UHCI, high-speed EHCI and xHCI root ports.
+- [x] USB: boot HID and BOT on UHCI, OHCI, high-speed EHCI and xHCI root ports.
 - [x] Intel HDA analog playback and RTL8139 DHCP on QEMU.
 - [x] PCnet and Intel 82545EM networking, AudioPCI ES1370/1371 playback.
 - [ ] Validate VMware HD Audio and virtual NIC selection on Workstation.
@@ -422,17 +422,19 @@ types) so a 64-bit port stays possible.
       and flush support.
 - [x] PCI SDHCI: expose SD v2 cards through PIO and poll for card changes.
 - [ ] Validate physical SDHC/SDXC insertion, write protection and removal during I/O.
-- [ ] USB Audio: route PCM playback to USB headsets and speakers.
-- [ ] USB hubs: enumerate downstream devices and handle port changes
-      without disrupting devices on other ports.
+- [x] USB Audio: synchronous UAC1 stereo playback on UHCI.
+- [ ] Support feedback endpoints and other isochronous host schedules.
+- [x] Enumerate and replace downstream devices on full-speed UHCI/OHCI hubs.
+- [ ] Add EHCI split transactions and xHCI hub routing.
 
 #### P3 - Longer-term work
 
 - [ ] Wi-Fi: validate RTL8821CE firmware startup, board calibration, regulatory
       limits, association and DHCP on physical hardware. The first PCIe driver
       and station have simulated tests only.
-- [ ] Intel and AMD graphics: add hardware acceleration while retaining
-      the software framebuffer fallback.
+- [x] Accelerate firmware-mode copies and fills on Rage 128 Pro PF and RV100 QY.
+- [ ] Extend native graphics, network, audio and expansion support beyond
+      the [tested hardware matrix](docs/hardware-catalog.md#missing-paths).
 - [ ] Bluetooth: add a controller transport and protocol stack.
 
 #### Not yet prioritized

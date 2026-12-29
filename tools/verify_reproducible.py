@@ -10,7 +10,9 @@ import time
 
 def build(make, parent, name, headers, prefix, env=None):
     with TemporaryDirectory(dir=parent, prefix=prefix) as tmp:
-        root = parent / Path(tmp).name
+        # xorriso inherits /boot permissions from the staging directory.
+        # Let make create it normally inside the private temporary parent.
+        root = parent / Path(tmp).name / "out"
         outputs = [root / (name + ext) for ext in (".elf", ".iso")]
         # Preserve GNU make's jobserver descriptors for the recursive build.
         subprocess.run([make, "--no-print-directory", f"BUILD={root}",
