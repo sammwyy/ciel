@@ -6,11 +6,13 @@
 
 enum preference {
     PREF_THEME, PREF_BACKGROUND, PREF_KEYBOARD, PREF_MOUSE, PREF_VOLUME, PREF_MUTED,
-    PREF_WIDTH, PREF_HEIGHT, PREF_DEPTH, PREF_SHELL, PREF_MEDIA, PREF_COUNT
+    PREF_WIDTH, PREF_HEIGHT, PREF_DEPTH, PREF_SHELL, PREF_MEDIA, PREF_POWER, PREF_COUNT
 };
 
 void preferences_load(void);
 unsigned preferences_shell(void);
+unsigned preferences_power(void);
+void preferences_set_power(unsigned plan);
 unsigned preferences_media(void);
 void preferences_set_media(unsigned policy);
 void preferences_set_shell(unsigned flags);

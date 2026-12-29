@@ -136,6 +136,17 @@ void sys_ioctl(regs_t *frame)
         preferences_set(PREF_KEYBOARD, frame->edx);
         frame->eax = 0;
         return;
+    case CIEL_IOCTL_POWER_GET:
+        frame->eax = preferences_power();
+        return;
+    case CIEL_IOCTL_POWER_SET: {
+        const char *id = process_app_id(process_current_pid());
+        if (!id || strcmp(id, "org.ciel.control_panel") || frame->edx >= CIEL_POWER_COUNT)
+            break;
+        preferences_set_power(frame->edx);
+        frame->eax = 0;
+        return;
+    }
     case CIEL_IOCTL_BATTERY_GET:
         frame->eax = copy_to_user(frame->edx, battery_status(), sizeof(ciel_battery_t)) ?
                      0 : CIEL_ERR_INVALID;

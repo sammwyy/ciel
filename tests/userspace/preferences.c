@@ -38,6 +38,11 @@ int main(int argc, char **argv)
         return 0;
     }
     int saved = !strcmp(argv[1], "saved");
+    ciel_battery_t battery;
+    if (ciel_battery_status(&battery) || battery.packs || battery.source ||
+        ciel_ioctl(0, CIEL_IOCTL_POWER_GET, 0) != (saved ? CIEL_POWER_SAVER : CIEL_POWER_BALANCED) ||
+        ciel_ioctl(0, CIEL_IOCTL_POWER_SET, CIEL_POWER_PERFORMANCE) >= 0)
+        return 12;
     int partial = !strcmp(argv[1], "partial");
     if (ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0) !=
         (saved ? CIEL_HIDE_RECENT | CIEL_CLOCK_SECONDS | CIEL_HIDE_TRAY_APPS : 0) ||

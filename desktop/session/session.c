@@ -4,6 +4,7 @@
 #include <ciel/desktop.h>
 #include <ciel/desktop_shell.h>
 #include <ciel/device/input.h>
+#include <ciel/device/battery.h>
 #include <ciel/mm/memory.h>
 #include <ciel/preferences.h>
 #include <ciel/user_window.h>
@@ -13,17 +14,21 @@ static uint64_t next_frame, next_tick;
 static unsigned phase;
 static bool pending_paint, pending_move;
 
-/* 16/17/17 ms at 60 Hz. Anchor to the deadline, not the (possibly
- * late) wakeup, and never replay missed frames in a burst after idle. */
+/* Pace both compositing and client frame requests. Never replay missed
+ * frames in a burst after idle. Audio and input keep their own deadlines. */
 static uint64_t advance(uint64_t deadline, uint64_t now)
 {
-    if (now >= deadline + FRAME_MS / 2) {
+    unsigned plan = preferences_power();
+    unsigned hz = plan == CIEL_POWER_SAVER ? 30 :
+                  plan == CIEL_POWER_BALANCED &&
+                  (battery_status()->flags & CIEL_BATTERY_DISCHARGING) ? 45 : 60;
+    if (now >= deadline + 500 / hz) {
         deadline = now;
         phase = 0;
     }
     phase += 1000;
-    deadline += phase / 60;
-    phase %= 60;
+    deadline += phase / hz;
+    phase %= hz;
     return deadline;
 }
 

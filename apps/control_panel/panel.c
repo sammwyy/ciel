@@ -5,7 +5,7 @@
 static const struct {
     const char *key, *title, *icon, *description;
 } sections[SECTION_COUNT] = {
-    [DISPLAY] = {"display", "Display", "monitor", "Change screen resolution and color depth."},
+    [DISPLAY] = {"display", "Display", "monitor", "Change screen mode and power plan."},
     [APPEARANCE] = {"appearance", "Appearance", "palette", "Choose a background and theme."},
     [DEFAULTS] = {"defaults", "Defaults", "defaults", "Choose default apps and file associations."},
     [SOUNDS] = {"sounds", "Sounds", "sounds", "Adjust volume and mute audio output."},
@@ -215,6 +215,8 @@ static bool handle(ciel_gui_event_t e)
 int main(int argc, char **argv)
 {
     if (argc == 2) {
+        if (!strcmp(argv[1], "power"))
+            return settings_dialog(POWER, "Power", "power");
         if (strlen(argv[1]) >= 5 && !memcmp(argv[1], "wifi:", 5))
             return wireless_dialog(argv[1]+5);
         for (int i = 0; i < SECTION_COUNT; i++) {
@@ -224,7 +226,7 @@ int main(int argc, char **argv)
                 return launch(i) < 0;
             return settings_dialog(i, sections[i].title, sections[i].icon);
         }
-        const char usage[] = "settings [display|appearance|defaults|sounds|mouse|keyboard|"
+        const char usage[] = "settings [display|power|appearance|defaults|sounds|mouse|keyboard|"
                              "hardware|drives|network|users|datetime|about|shortcuts|taskbar|notices|privacy]\n";
         ciel_write(2, usage, sizeof(usage) - 1);
         return 2;

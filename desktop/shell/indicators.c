@@ -8,7 +8,7 @@
 #include <ciel/net/wifi.h>
 
 enum action {
-    SETTINGS, SOUND, LAYOUT, NETWORK, DATE, TASKS, DISKS,
+    PLAN, POWER_SETTINGS, SETTINGS, SOUND, LAYOUT, NETWORK, DATE, TASKS, DISKS,
     VOLUME, MUTE, LANGUAGE, MORE, SCAN, LEAVE, JOIN, OPEN, UNMOUNT, PREV, NEXT
 };
 typedef struct { rect_t r; enum action action; unsigned arg; } hit_t;
@@ -32,6 +32,7 @@ rect_t shell_indicator_size(tray_item_t item)
 {
     shell_indicator_reset();
     switch (item) {
+    case TRAY_BATTERY: return rect_make(0, 0, 288, 154);
     case TRAY_VOLUME: return rect_make(0, 0, 222, 105);
     case TRAY_LAYOUT: return rect_make(0, 0, 222, 99);
     case TRAY_MEMORY: return rect_make(0, 0, 242, 125);
@@ -45,7 +46,7 @@ rect_t shell_indicator_size(tray_item_t item)
         unsigned count = 0;
         for (unsigned i = TRAY_APP; i < TRAY_COUNT; i++)
             count += shell_tray_exists(i) && !shell_tray_item_rect(i).w;
-        return rect_make(0, 0, 212, count > 7 ? 131 : 99);
+        return rect_make(0, 0, 212, 99 + 32 * (count ? (count-1)/7 : 0));
     }
     }
 }
@@ -144,6 +145,25 @@ static void language(rect_t r)
         gfx_text(line.x+32, line.y+6, labels[i], ink);
     }
     footer(r, "settings", "Keyboard settings...", LAYOUT);
+}
+
+static void battery(rect_t r)
+{
+    static const char *const plans[] = {"Power saver", "Balanced", "Performance"};
+    char label[40];
+    shell_battery_text(label, sizeof(label));
+    shell_tray_icon(TRAY_BATTERY, rect_make(r.x+11, r.y+9, 16, 16));
+    gfx_text(r.x+36, r.y+9, label, COLOR_TEXT);
+    divider(r, r.y+31);
+    for (unsigned i = 0; i < CIEL_POWER_COUNT; i++) {
+        rect_t line = rect_make(r.x+5, r.y+36+i*26, r.w-10, 26);
+        color_t ink = row(line, PLAN, i);
+        gfx_rect(line.x+10, line.y+7, 11, 11, ink);
+        if (i == preferences_power())
+            gfx_fill_rect(line.x+13, line.y+10, 5, 5, ink);
+        gfx_text(line.x+31, line.y+5, plans[i], ink);
+    }
+    footer(r, "power", "Power settings...", POWER_SETTINGS);
 }
 
 static void memory(rect_t r)
@@ -359,6 +379,7 @@ void shell_draw_indicator(tray_item_t item, rect_t r)
     gfx_rect(r.x+1, r.y+1, r.w-2, r.h-2, COLOR_PANEL_LIGHT);
     gfx_gradient_v(r.x+2, r.y+2, r.w-4, r.h-4, COLOR_PANEL_LIGHT, COLOR_PANEL);
     switch (item) {
+    case TRAY_BATTERY: battery(r); break;
     case TRAY_VOLUME: sound(r); break;
     case TRAY_MEMORY: memory(r); break;
     case TRAY_NETWORK: network(r); break;
@@ -399,6 +420,8 @@ static void activate(hit_t h)
     } else if (h.action != VOLUME) {
         shell_popup_close();
         switch (h.action) {
+        case PLAN: preferences_set_power(h.arg); break;
+        case POWER_SETTINGS: shell_launch_settings("power"); break;
         case SETTINGS: shell_launch_settings("taskbar"); break;
         case SOUND: shell_launch_settings("sounds"); break;
         case LAYOUT: shell_launch_settings("keyboard"); break;

@@ -1,7 +1,9 @@
 #include "internal.h"
+#include <ciel/device/battery.h>
 
 shell_damage_t shell_damage = { .taskbar = true, .menu = true };
 
+static unsigned battery_warning;
 static uint32_t last_clock_second = 0xFFFFFFFF;
 
 /* Overlays */
@@ -71,6 +73,7 @@ void shell_preferences_changed(void)
 void shell_build_desktop(void)
 {
     previous_flags = preferences_shell();
+    battery_warning = 0;
     last_focused = NULL;
     last_window_count = 0;
     shell_clear_notification();
@@ -82,6 +85,23 @@ void shell_build_desktop(void)
     klog("[desk] desktop starting (%dx%d, %u menu categories, %u icons)\n",
          gfx_width(), gfx_height(), (uint32_t)categories,
          (uint32_t)icons);
+}
+
+static void check_battery(void)
+{
+    const ciel_battery_t *b = battery_status();
+    uint64_t deadline = battery_shutdown_at(), now = timer_ticks();
+    bool low = (b->flags & CIEL_BATTERY_LEVEL) && (b->flags & CIEL_BATTERY_DISCHARGING) &&
+               !(b->flags & CIEL_AC_ONLINE) && b->percent <= 15;
+    unsigned warning = deadline ? 2 : low;
+    if (deadline > now && (warning != battery_warning || !(last_clock_second % 2)))
+        desktop_notify("Battery critical. Plug in now! Shutdown in %u s.",
+                       (unsigned)(deadline - now + 999) / 1000);
+    else if (battery_warning == 2 && !deadline)
+        desktop_notify("Battery shutdown cancelled");
+    else if (low && !battery_warning)
+        desktop_notify("Low battery (%u%%). Connect a charger.", b->percent);
+    battery_warning = warning;
 }
 
 bool shell_poll_desktop(bool *moved)
@@ -136,6 +156,7 @@ bool shell_poll_desktop(bool *moved)
     uint32_t second = (uint32_t)(timer_ticks() / 1000);
     if (second != last_clock_second) {
         last_clock_second = second;
+        check_battery();
         shell_damage.taskbar = true;
         if (shell_popup_current() == POPUP_TRAY)
             shell_damage.popup = true;

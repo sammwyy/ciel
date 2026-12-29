@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/audio/audio.h>
+#include <ciel/device/battery.h>
 #include <ciel/mm/memory.h>
 #include <ciel/net/net.h>
 #include <ciel/net/wifi.h>
@@ -51,13 +52,15 @@ int shell_tray_register(window_t *win, const ciel_tray_item_t *item)
 
 bool shell_tray_exists(tray_item_t item)
 {
+    if (item == TRAY_BATTERY)
+        return battery_status()->packs != 0;
     return item < TRAY_COUNT && (!application(item) || apps[item-TRAY_APP].owner);
 }
 
 const char *shell_tray_label(tray_item_t item)
 {
     static const char *const names[TRAY_COUNT] = {
-        [TRAY_MORE]="More icons", [TRAY_DRIVES]="Removable drives",
+        [TRAY_BATTERY]="Battery", [TRAY_MORE]="More icons", [TRAY_DRIVES]="Removable drives",
         [TRAY_LAYOUT]="Keyboard layout", [TRAY_NETWORK]="Network",
         [TRAY_VOLUME]="Volume", [TRAY_MEMORY]="Memory", [TRAY_CLOCK]="Clock"
     };
@@ -71,6 +74,10 @@ unsigned shell_tray_mask(tray_item_t item)
 {
     if (application(item))
         return CIEL_HIDE_TRAY_APPS;
+    if (item == TRAY_BATTERY)
+        return CIEL_HIDE_BATTERY;
+    if (item == TRAY_CLOCK)
+        return CIEL_HIDE_CLOCK;
     return item == TRAY_MORE ? 0 : CIEL_HIDE_DRIVES << (item-TRAY_DRIVES);
 }
 
@@ -188,6 +195,23 @@ void shell_tray_icon(tray_item_t item, rect_t r)
             }
         } else
             widget_icon(x, y, 16, network_online() ? ICON_NETWORK : ICON_NETWORK_OFF);
+    } else if (item == TRAY_BATTERY) {
+        const ciel_battery_t *b = battery_status();
+        gfx_rect(x, y+3, 14, 11, COLOR_TEXT_DARK);
+        gfx_fill_rect(x+14, y+6, 2, 5, COLOR_TEXT_DARK);
+        if (b->flags & CIEL_BATTERY_LEVEL) {
+            color_t c = b->percent <= 15 ? COLOR_DANGER : COLOR_OK;
+            gfx_fill_rect(x+2, y+5, MAX(1u, (b->percent+5)/10), 7, c);
+        } else
+            gfx_char(x+3, y, '?', COLOR_TEXT_DARK);
+        if (b->flags & CIEL_BATTERY_CHARGING) {
+            for (int j = 0; j < 7; j++) {
+                gfx_hline(x+8-j/2, y+1+j, 3, COLOR_TEXT_DARK);
+                gfx_hline(x+7-j/2, y+8+j, 3, COLOR_TEXT_DARK);
+            }
+            gfx_hline(x+5, y+7, 6, COLOR_TEXT_DARK);
+        } else if (b->flags & CIEL_AC_ONLINE)
+            gfx_fill_rect(x+5, y+7, 4, 3, COLOR_TEXT_DARK);
     } else if (item == TRAY_CLOCK && r.w < 50)
         widget_icon(x, y, 16, ICON_CLOCK);
     else if (item == TRAY_CLOCK) {
@@ -208,6 +232,19 @@ void shell_tray_icon(tray_item_t item, rect_t r)
         gfx_fill_rect(gx + 1, gy + 1, CLAMP(fill, 1, gauge_w - 2), gauge_h - 2, level);
         gfx_rect(gx, gy, gauge_w, gauge_h, COLOR_BORDER);
     }
+}
+
+void shell_battery_text(char *buf, size_t size)
+{
+    const ciel_battery_t *b = battery_status();
+    const char *state = !b->packs ? "No battery" :
+                        b->flags & CIEL_BATTERY_CHARGING ? "Charging" :
+                        b->flags & CIEL_BATTERY_DISCHARGING ? "On battery" :
+                        b->flags & CIEL_AC_ONLINE ? "Plugged in, not charging" : "Not charging";
+    if (b->flags & CIEL_BATTERY_LEVEL)
+        ksnprintf(buf, size, "%u%% - %s", b->percent, state);
+    else
+        ksnprintf(buf, size, "%s", state);
 }
 
 void shell_draw_tray(void)

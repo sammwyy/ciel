@@ -8,6 +8,12 @@
 static void (*sample)(ciel_battery_t *);
 static void (*poweroff)(void);
 static ciel_battery_t current;
+static uint64_t shutdown_at;
+
+uint64_t battery_shutdown_at(void)
+{
+    return shutdown_at;
+}
 
 void battery_attach(void (*read)(ciel_battery_t *), void (*shutdown)(void))
 {
@@ -28,7 +34,7 @@ const ciel_battery_t *battery_status(void)
 
 void battery_poll(uint64_t now)
 {
-    static uint64_t next, shutdown_at;
+    static uint64_t next;
     if (!sample || now < next)
         return;
     next = now + 5000;

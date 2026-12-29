@@ -5,6 +5,7 @@ import struct
 import sys
 
 from qemu_test import Ciel
+from tray_test import TABLET, click
 
 
 def block(op, body):
@@ -56,9 +57,33 @@ def run(iso, aml, expected, shutdown=False):
         vm.cleanup()
 
 
+def tray(iso):
+    vm = Ciel(iso, mem=8)
+    try:
+        path = Path(vm.tmp) / "battery.aml"
+        path.write_bytes(table(660, True))
+        vm.start(extra=TABLET + ["-acpitable", f"sig=SSDT,rev=2,data={path}"])
+        assert vm.wait_for_serial("desktop starting (800x600"), vm.serial()
+        click(vm, 718, 585)
+        vm.key("down")
+        vm.key("ret")
+        assert vm.wait_for_serial("[power] plan=0", 5), vm.serial()
+        click(vm, 718, 585)
+        vm.key("up")
+        vm.key("ret")
+        assert vm.wait_for_serial("'Power'", 5), vm.serial()
+        vm.key("right")
+        vm.key("ret")
+        assert vm.wait_for_serial("[power] plan=1", 5), vm.serial()
+    finally:
+        vm.stop()
+        vm.cleanup()
+
+
 if __name__ == "__main__":
     iso = sys.argv[1]
     run(iso, table(30, True), "packs=1 flags=3a level=3")
     run(iso, table(0xffffffff, False), "packs=1 flags=11 level=0")
     run(iso, table(40, False, True), "[batt] shutdown cancelled")
     run(iso, table(50, False), "[batt] critical shutdown", shutdown=True)
+    tray(iso)

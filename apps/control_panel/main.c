@@ -4,6 +4,7 @@
 #include "background.h"
 #include "display.h"
 #include "panel.h"
+#include "power.h"
 
 static ciel_widget_view_t ui;
 static enum section current;
@@ -13,7 +14,7 @@ static const struct { const char *label; unsigned bit; } indicators[] = {
     {"Network", CIEL_HIDE_NETWORK}, {"Volume", CIEL_HIDE_VOLUME},
     {"Keyboard layout", CIEL_HIDE_LAYOUT}, {"Memory", CIEL_HIDE_MEMORY},
     {"Removable drives", CIEL_HIDE_DRIVES}, {"Clock", CIEL_HIDE_CLOCK},
-    {"Application icons", CIEL_HIDE_TRAY_APPS}
+    {"Application icons", CIEL_HIDE_TRAY_APPS}, {"Battery", CIEL_HIDE_BATTERY}
 };
 static const struct {
     const char *title, *labels[2], *detail;
@@ -454,7 +455,7 @@ static bool changed(void)
         return strcmp(tip, saved_tip) != 0;
     if (current == SOUNDS)
         return audio.volume != original_audio.volume || audio.muted != original_audio.muted;
-    return value != saved || (screen() && (display_changed() || palette != saved_palette ||
+    return value != saved || (screen() && (display_changed() || power_changed() || palette != saved_palette ||
                                            background_changed(value)));
 }
 
@@ -477,6 +478,10 @@ static bool apply(void)
     }
     if (screen() && !display_apply())
         return false;
+    if (screen() && !power_apply()) {
+        status("Could not apply power settings");
+        return false;
+    }
     if (screen() && palette != saved_palette) {
         if (ciel_ioctl(0, CIEL_IOCTL_THEME_SET, palette) < 0) {
             status("Could not apply theme");
@@ -523,17 +528,17 @@ static void read_user(unsigned index)
     more_users = ciel_account(index + 1, &account) == 1;
 }
 
-static const int tab_edges[] = {9, 115, 221, 327};
+static const int tab_edges[] = {9, 115, 221, 327, 433};
 
 static int tab_count(void)
 {
-    return current == NETWORK || screen() ? 3 : current == USERS && *tip_path ? 2 : 1;
+    return screen() ? 4 : current == NETWORK ? 3 : current == USERS && *tip_path ? 2 : 1;
 }
 
 static void draw_tabs(ciel_canvas_t *c, int w, int h)
 {
     static const char *const network_tabs[] = {"Status", "IP settings", "Diagnostics"};
-    static const char *const screen_tabs[] = {"Screen", "Background", "Theme"};
+    static const char *const screen_tabs[] = {"Screen", "Background", "Theme", "Power"};
     const ciel_gui_theme_t *t = c->theme;
     ciel_canvas_fill(c, 0, 0, w, h, t->panel);
     ciel_canvas_frame(c, 6, 34, w - 12, h - 77, t->border);
@@ -639,7 +644,9 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     const ciel_gui_theme_t *t = c->theme;
     draw_tabs(c, w, h);
     if (screen()) {
-        if (page == 2)
+        if (page == 3)
+            power_paint(c, x, w - 44);
+        else if (page == 2)
             preview_palette(c, w, h);
         else if (page == 1)
             background_paint(c, w, h, value);
@@ -656,7 +663,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         for (unsigned i = 0; i < sizeof(indicators)/sizeof(*indicators); i++)
             ciel_canvas_checkbox(c, x + (i%2)*col, 150 + 28*(i/2), col,
                                  indicators[i].label, !(value & indicators[i].bit), false);
-        ciel_canvas_text(c, x, 270, w - 44, "3-9: toggle icons   ^: show hidden icons", t->muted);
+        ciel_canvas_text(c, x, 270, w - 44, "3-9, 0: toggle icons   ^: show hidden icons", t->muted);
     } else if (current >= SHORTCUTS) {
         int i = current - SHORTCUTS;
         ciel_canvas_icon(c, symbol, x, 52, 32);
@@ -767,7 +774,9 @@ static void click(ciel_gui_event_t e)
             network_click(e, 22);
         if (page == 2 && y >= 124 && y < 156 && x < 150)
             start_network(CIEL_IOCTL_NET_DNS);
-    } else if (screen() && page == 2 && y >= h - 150 && y < h - 84) {
+    } else if (screen() && page == 3)
+        power_event(e, w);
+    else if (screen() && page == 2 && y >= h - 150 && y < h - 84) {
         int step = (w + 8) / CIEL_THEME_COUNT;
         if (x % step < step - 8 && x / step < CIEL_THEME_COUNT)
             palette = x / step;
@@ -806,7 +815,9 @@ static bool handle(ciel_gui_event_t e)
     }
     if (screen() && e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_TAB && (e.mods & CIEL_MOD_CTRL)) {
         display_collapse();
-        page = (page + ((e.mods & CIEL_MOD_SHIFT) ? 2 : 1)) % 3;
+        page = (page + ((e.mods & CIEL_MOD_SHIFT) ? 3 : 1)) % 4;
+        if (page == 3)
+            power_refresh();
         return true;
     }
     if (e.type == CIEL_GUI_HANDLERS_CHANGED && current == DEFAULTS) {
@@ -836,6 +847,8 @@ static bool handle(ciel_gui_event_t e)
         int tab = ciel_tab_at(tab_edges, tab_count(), x);
         if (y >= 8 && y < 35 && tab >= 0) {
             page = tab;
+            if (screen() && page == 3)
+                power_refresh();
             active_field = -1;
             display_collapse();
             status("");
@@ -873,6 +886,10 @@ static bool handle(ciel_gui_event_t e)
             value ^= shell_bit(e.ch - '1');
         else if (current == TASKBAR && e.ch >= '3' && e.ch <= '9')
             value ^= indicators[e.ch - '3'].bit;
+        else if (current == TASKBAR && e.ch == '0')
+            value ^= CIEL_HIDE_BATTERY;
+        else if (screen() && page == 3)
+            power_event(e, ui.width - 44);
         else if (screen() && page == 2 && (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_RIGHT))
             palette = (palette + (e.code == CIEL_KEY_RIGHT ? 1 : CIEL_THEME_COUNT - 1)) % CIEL_THEME_COUNT;
         else if (current == USERS && *tip_path) {
@@ -894,7 +911,7 @@ static bool handle(ciel_gui_event_t e)
 
 int settings_dialog(enum section section, const char *title, const char *icon)
 {
-    current = section;
+    current = section == POWER ? DISPLAY : section;
     heading = title;
     symbol = icon;
     persistent = ciel_ioctl(0, CIEL_IOCTL_PROFILE_PERSISTENT, 0);
@@ -906,7 +923,8 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     } else if (screen()) {
         w = 456;
         h = ciel_widget_roomy() ? 438 : 394;
-        page = current == APPEARANCE;
+        page = section == POWER ? 3 : current == APPEARANCE;
+        power_refresh();
         value = ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0);
         background_load();
         saved_palette = ciel_ioctl(0, CIEL_IOCTL_THEME_GET, 0);
@@ -946,10 +964,19 @@ int settings_dialog(enum section section, const char *title, const char *icon)
         ciel_sysinfo(&system_info);
         ciel_gui_timer(ui.handle, 1000);
     }
+    if (screen())
+        ciel_gui_timer(ui.handle, 2000);
     ui.on_paint = paint;
     ciel_gui_event_t e;
     bool sliding = false;
     while (ciel_widget_pump(&ui, &e) == 1) {
+        if (screen() && e.type == CIEL_GUI_TIMER) {
+            if (page == 3) {
+                power_refresh();
+                ui.dirty = true;
+            }
+            continue;
+        }
         if (e.type == CIEL_GUI_MOUSE && current == SOUNDS) {
             if (e.code & CIEL_GUI_MOUSE_LEFT)
                 sliding = e.y >= 115 && e.y < 131 && e.x >= 22 && e.x < (int)ui.width - 22;

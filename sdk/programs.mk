@@ -103,7 +103,7 @@ ARCADE_FILES += $(BOARD_ICONS)
 $(USER_OBJ)/apps/control_panel/wireless.o: private USER_CFLAGS += -Ithird_party/bearssl/inc
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
                                          $(USER_OBJ)/apps/control_panel/wireless.o $(SHARED)/libcrypto.so.1 \
-                                         $(USER_OBJ)/apps/control_panel/panel.o \
+                                         $(USER_OBJ)/apps/control_panel/panel.o $(USER_OBJ)/apps/control_panel/power.o \
                                          $(USER_OBJ)/apps/control_panel/background.o $(SHARED)/libimage.so.1
 FAT_FORMAT := $(USER_OBJ)/apps/diskman/exfat.o $(USER_OBJ)/third_party/fatfs/ff.o $(USER_OBJ)/third_party/fatfs/ffunicode.o
 $(FAT_FORMAT): private USER_CFLAGS += -DCIEL_FORMATTER -Ithird_party/fatfs -Os -ffunction-sections -fdata-sections

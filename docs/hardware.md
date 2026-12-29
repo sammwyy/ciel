@@ -113,6 +113,13 @@ Unsaved application edits can be lost.
 exercises AML, charging, invalid capacity, AC recovery and shutdown.
 Physical EC, SBS and laptop power-off behavior need hardware testing.
 
+Choose a plan in **Settings > Display > Power**, via `settings power`, or
+by clicking the battery in the tray. Power saver caps desktop and client
+frames at 30 fps, Balanced uses 45 fps on discharge and 60 otherwise, and
+Performance allows 60 fps. These are software limits. CPU voltage and
+frequency stay under firmware control. A low battery warning appears at
+15%. Settings > Taskbar can move the battery into the hidden icons.
+
 ## QEMU launcher
 
 These settings apply to [the launcher](../tools/run.sh), not a direct

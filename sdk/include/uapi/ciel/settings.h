@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+enum { CIEL_POWER_SAVER, CIEL_POWER_BALANCED, CIEL_POWER_PERFORMANCE, CIEL_POWER_COUNT };
+
 enum { CIEL_MEDIA_ASK, CIEL_MEDIA_READONLY, CIEL_MEDIA_IGNORE };
 
 enum {
@@ -14,7 +16,8 @@ enum {
     CIEL_HIDE_NETWORK = 1u << 10, CIEL_HIDE_VOLUME = 1u << 11,
     CIEL_HIDE_MEMORY = 1u << 12, CIEL_HIDE_CLOCK = 1u << 13,
     CIEL_HIDE_TRAY_APPS = 1u << 14,
-    CIEL_TRAY_MASK = 0x7f00, CIEL_SHELL_MASK = 0x7fff
+    CIEL_HIDE_BATTERY = 1u << 15,
+    CIEL_TRAY_MASK = 0xff00, CIEL_SHELL_MASK = 0xffff
 };
 
 /* IPv4 addresses use network-order bit significance, as in net_config_t. */

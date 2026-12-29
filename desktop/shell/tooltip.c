@@ -84,6 +84,9 @@ static bool tooltip_build(int target)
         return true;
     }
     switch (target - HOVER_TRAY) {
+    case TRAY_BATTERY:
+        shell_battery_text(tooltip_text, sizeof(tooltip_text));
+        return true;
     case TRAY_NETWORK:
         if (!net_available()) {
             strlcpy(tooltip_text, wifi_present() ? "Wi-Fi: not connected" : "No network adapter",

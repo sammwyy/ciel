@@ -159,9 +159,11 @@ void shell_open_tray_menu(int x, int y)
     shell_popup_close();
     popup_count = 0;
     static const tray_item_t items[] = {
-        TRAY_NETWORK, TRAY_VOLUME, TRAY_LAYOUT, TRAY_MEMORY, TRAY_DRIVES, TRAY_CLOCK, TRAY_APP
+        TRAY_NETWORK, TRAY_VOLUME, TRAY_LAYOUT, TRAY_MEMORY, TRAY_DRIVES, TRAY_CLOCK, TRAY_APP, TRAY_BATTERY
     };
     for (unsigned i = 0; i < ARRAY_SIZE(items); i++) {
+        if (items[i] == TRAY_BATTERY && !shell_tray_exists(items[i]))
+            continue;
         popup_add(items[i] == TRAY_APP ? "Application icons" : shell_tray_label(items[i]),
                   NULL, ACT_INDICATOR, NULL);
         popup_items[popup_count-1].indicator = items[i];

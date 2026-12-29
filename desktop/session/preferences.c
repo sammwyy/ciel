@@ -27,6 +27,7 @@ static const struct {
     [PREF_HEIGHT] = {"height", 480, 4096},
     [PREF_DEPTH] = {"depth", 16, 32},
     [PREF_SHELL] = {"shell", 0, CIEL_SHELL_MASK},
+    [PREF_POWER] = {"power", 0, CIEL_POWER_COUNT - 1},
     [PREF_MEDIA] = {"media", CIEL_MEDIA_ASK, CIEL_MEDIA_IGNORE},
 };
 
@@ -42,6 +43,18 @@ static unsigned initial_mouse, initial_volume;
 static bool initial_mute;
 static unsigned shell_flags;
 static unsigned media_policy;
+static unsigned power_plan = CIEL_POWER_BALANCED;
+
+unsigned preferences_power(void) { return power_plan; }
+
+void preferences_set_power(unsigned plan)
+{
+    if (plan == power_plan || plan >= CIEL_POWER_COUNT)
+        return;
+    power_plan = plan;
+    preferences_set(PREF_POWER, plan);
+    klog("[power] plan=%u\n", plan);
+}
 
 unsigned preferences_media(void) { return media_policy; }
 
@@ -230,6 +243,7 @@ void preferences_load(void)
     if (r)
         klog("[prefs] using defaults: %s\n", fs_strerror(r));
     shell_flags = p.value[PREF_SHELL];
+    power_plan = p.present & (1u << PREF_POWER) ? p.value[PREF_POWER] : CIEL_POWER_BALANCED;
     media_policy = p.value[PREF_MEDIA];
     desktop_colors = &desktop_palettes[p.value[PREF_THEME]];
     if (!desktop_set_wallpaper(p.value[PREF_BACKGROUND]))

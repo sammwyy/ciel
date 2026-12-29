@@ -24,6 +24,7 @@ typedef enum {
     TRAY_NETWORK,
     TRAY_VOLUME,
     TRAY_MEMORY,
+    TRAY_BATTERY,
     TRAY_CLOCK,
     TRAY_COUNT,
 } tray_item_t;
@@ -71,6 +72,7 @@ void shell_tray_reset_apps(void);
 const char *shell_tray_command(tray_item_t item);
 void shell_open_indicator_menu(tray_item_t item, int x, int y);
 bool shell_tray_exists(tray_item_t item);
+void shell_battery_text(char *buf, size_t size);
 void shell_tray_icon(tray_item_t item, rect_t r);
 void shell_tray_activate(tray_item_t item, rect_t anchor, unsigned button);
 tray_item_t shell_tray_active(void);
