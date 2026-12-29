@@ -6,8 +6,8 @@
 #include <ciel/device/pci.h>
 #include <ciel/types.h>
 
-#define DRIVER_MAX 32
-#define DEVICE_MAX 64
+#define DRIVER_MAX 160
+#define DEVICE_MAX 256
 #define DEVICE_NAME_SIZE 32
 
 typedef enum {

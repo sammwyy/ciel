@@ -389,6 +389,7 @@ test: $(HOST_BIN) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BA
 	@$(MIDI_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@for test in $(GAME_TESTS); do $$test || exit 1; done
 	@$(TABLE_TEST)
+	@python3 tests/host/driver_index_test.py
 	@python3 tests/host/deflate_test.py
 	@python3 tests/host/archive_test.py
 	@python3 tests/host/reader_test.py

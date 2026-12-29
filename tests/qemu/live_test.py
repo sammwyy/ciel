@@ -50,6 +50,28 @@ def main():
         wifi = tree / "system/drivers/network/rtl8821ce.ko"
         index = tree / "system/registry/drivers.idx"
         original = index.read_bytes()
+
+        # The NIC and its alias both come after the old fixed limits.
+        aliases = [f"1234:{i:04x}" for i in range(256)] + ["8086:100e"]
+        subprocess.run(["python3", "tools/drivers.py", index,
+                        f"{','.join(aliases)}={tree / module}"], check=True)
+        subprocess.run(command, check=True)
+        extra = []
+        for bus in range(3):
+            extra += ["-device", f"pci-bridge,id=b{bus},chassis_nr={bus+1}"]
+            extra += ["-device", f"pci-testdev,bus=b{bus}"] * 22
+        extra += ["-netdev", "user,id=late,restrict=on", "-device", "e1000,bus=b2,netdev=late"]
+        log = boot(bad, extra, dhcp=True)
+        assert "registry full" not in log and log.count("registered e1000") == 1, log
+        assert "e1000 bound to pci:03:" in log, log
+
+        # Even a digest-matched index must be structurally valid. A short
+        # hardware table must prevent any module from initializing.
+        index.write_bytes(index.read_bytes()[:-1])
+        subprocess.run(command, check=True)
+        log = boot(bad)
+        assert "[mod ] rejected driver index" in log and "registered e1000" not in log, log
+
         subprocess.run(["python3", "tools/drivers.py", index, f"8086:100e={wifi}"], check=True)
         subprocess.run(command, check=True)
         log = boot(bad)

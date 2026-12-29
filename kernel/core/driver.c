@@ -4,13 +4,25 @@
 #include <ciel/kernel.h>
 #include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
+#include <ciel/mm/heap.h>
+
+/* Drivers retain both pointers. Grow in small, non-moving chunks so a
+ * seven-device PC never has to reserve a full registry. */
+enum { DEVICE_CHUNK = 16 };
+typedef struct {
+    kernel_device_t device;
+    pci_device_t pci;
+} slot_t;
 
 static kernel_driver_t *drivers[DRIVER_MAX];
-static kernel_device_t devices[DEVICE_MAX];
-static pci_device_t pci_records[DEVICE_MAX];
+static slot_t *chunks[DEVICE_MAX / DEVICE_CHUNK];
 static size_t device_total;
-static size_t pci_total;
 static bool enumerated;
+
+static slot_t *slot_at(size_t index)
+{
+    return &chunks[index / DEVICE_CHUNK][index % DEVICE_CHUNK];
+}
 
 void driver_init_phase(init_phase_t phase)
 {
@@ -25,10 +37,7 @@ static size_t bind_devices(kernel_driver_t *only);
 void driver_model_init(void)
 {
     memset(drivers, 0, sizeof(drivers));
-    memset(devices, 0, sizeof(devices));
-    memset(pci_records, 0, sizeof(pci_records));
     device_total = 0;
-    pci_total = 0;
     enumerated = false;
 }
 
@@ -54,8 +63,8 @@ bool driver_unregister(kernel_driver_t *driver)
 {
     if (!driver || !driver->registered)
         return false;
-    for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
-        kernel_device_t *device = &devices[i];
+    for (size_t i = 0; i < device_total; i++) {
+        kernel_device_t *device = device_at(i);
         if (device->bound && device->driver == driver) {
             if (driver->remove)
                 driver->remove(device);
@@ -84,13 +93,27 @@ size_t device_count(void)
     return device_total;
 }
 
-kernel_device_t *device_register(const char *name, device_bus_t bus,
-                                 void *bus_data)
+static slot_t *new_slot(void)
 {
-    if (device_total >= ARRAY_SIZE(devices) || !bus_data)
+    if (device_total >= DEVICE_MAX)
         return NULL;
-    kernel_device_t *device = &devices[device_total++];
-    memset(device, 0, sizeof(*device));
+    size_t chunk = device_total / DEVICE_CHUNK;
+    if (!chunks[chunk]) {
+        chunks[chunk] = kmalloc(DEVICE_CHUNK * sizeof(slot_t));
+        if (!chunks[chunk])
+            return NULL;
+    }
+    slot_t *slot = slot_at(device_total++);
+    memset(slot, 0, sizeof(*slot));
+    return slot;
+}
+
+kernel_device_t *device_register(const char *name, device_bus_t bus, void *bus_data)
+{
+    slot_t *slot = bus_data ? new_slot() : NULL;
+    if (!slot)
+        return NULL;
+    kernel_device_t *device = &slot->device;
     ksnprintf(device->name, sizeof(device->name), "%s", name ? name :
               "device");
     device->bus = bus;
@@ -111,7 +134,7 @@ void device_unregister(kernel_device_t *device)
 
 kernel_device_t *device_at(size_t index)
 {
-    return index < device_total ? &devices[index] : NULL;
+    return index < device_total ? &slot_at(index)->device : NULL;
 }
 
 size_t driver_bind_all(void)
@@ -124,7 +147,7 @@ static size_t bind_devices(kernel_driver_t *only)
 {
     size_t bound = 0;
     for (size_t d = 0; d < device_total; d++) {
-        kernel_device_t *device = &devices[d];
+        kernel_device_t *device = device_at(d);
         if (device->bound)
             continue;
         for (size_t i = 0; i < ARRAY_SIZE(drivers); i++) {
@@ -146,12 +169,13 @@ static size_t bind_devices(kernel_driver_t *only)
 
 kernel_device_t *driver_model_add_pci(const pci_device_t *pci)
 {
-    if (!pci || pci_total >= ARRAY_SIZE(pci_records))
+    slot_t *slot = pci ? new_slot() : NULL;
+    if (!slot)
         return NULL;
-    pci_records[pci_total] = *pci;
-    pci_device_t *record = &pci_records[pci_total++];
-    char name[DEVICE_NAME_SIZE];
-    ksnprintf(name, sizeof(name), "pci:%02x:%02x.%u", record->bus,
-              record->slot, record->func);
-    return device_register(name, DEVICE_BUS_PCI, record);
+    slot->pci = *pci;
+    slot->device.bus = DEVICE_BUS_PCI;
+    slot->device.bus_data = &slot->pci;
+    ksnprintf(slot->device.name, sizeof(slot->device.name), "pci:%02x:%02x.%u",
+              pci->bus, pci->slot, pci->func);
+    return &slot->device;
 }

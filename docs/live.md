@@ -367,17 +367,29 @@ and battery drivers are modular by default. `make E1000=builtin run` selects
 the integrated e1000 variant and omits the module loader and Wi-Fi firmware.
 The network stack currently accepts one active adapter.
 
-`tools/drivers.py` emits `/system/registry/drivers.idx`. Up to 16 sorted
-records use little-endian `<HHI64s32s`: PCI vendor, device, dependency
-bitmap by record number, relative path under `/system/drivers`, raw
-SHA-256. The input syntax is `vendor:device=staged-path[,dependency.ko...]`.
-Multiple IDs for one module go before `=`, as in `8086:100e,8086:100f`.
-Each ID consumes one record; the module is initialized only once.
-The reserved pair ffff:0001 (`acpi:battery`) matches a battery ID in a
-checksum-valid DSDT or SSDT. Other records match enumerated PCI functions.
-The loader detects cycles and retains
-successful modules for the boot lifetime. There is no user load syscall,
-arbitrary search path, hot unload or unsigned fallback.
+`tools/drivers.py` emits `/system/registry/drivers.idx`. Use
+`vendor:device=staged-path[,dependency.ko...]` with dependencies relative
+to `/system/drivers`. Group models with commas, as in
+`8086:100e,8086:100f`. The reserved pair ffff:0001 (`acpi:battery`)
+matches a battery ID in a checksum-valid DSDT or SSDT.
+
+The little-endian CDI2 format separates module identity from hardware IDs.
+Rebuild the kernel and system volume together when changing this format.
+
+| Part | Layout | Contents |
+|---|---|---|
+| Header | `<4sHHHH` | CDI2, module count, match count, dependency count, zero |
+| Up to 128 modules | `<64s32sHHHH` | Relative path, SHA-256, first match and count, first dependency and count |
+| Up to 4096 matches | `<HH` | PCI vendor and device, or a reserved firmware pair |
+| Up to 1024 dependencies | `<H` | Index of an earlier module |
+
+Offsets count entries from zero within each array. The generator sorts
+module names, visits dependencies first and rejects cycles. The loader
+validates the entire directory before probing. It initializes a module at
+most once, frees the index and retains successful modules for the boot
+lifetime. There is no user load syscall, arbitrary search path, hot unload
+or unsigned fallback. The device registry grows in groups of 16 to 256
+devices and accepts 160 registered drivers, including built-ins.
 
 The payload carries the index digest. Before relocation the loader hashes
 the exact buffered object against the verified index. This protects against
