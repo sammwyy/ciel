@@ -1,12 +1,11 @@
-/* NTFS data profile: preallocated MFT records, a single index leaf
- * per directory and one contiguous run per nonempty file. Refuse foreign
- * attributes, hard links, split indexes and external allocation changes. */
+/* Managed NTFS: one contiguous run per stream. Large directories use an
+ * internal INDX block followed by sorted leaves in the same allocation. */
 #include "ntfs.h"
 #include <ciel/fs/fat.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/heap.h>
 
-enum { PAGE = 4096, RECORD = 1024, FIRST = 64,
+enum { PAGE = 4096, RECORD = 1024, FIRST = 64, MAX_INDEX = 12,
        FN = 176, ROOT = 5, ROOT_INDEX = 2053, DIR = 0x10000000 };
 #define TRY(call) do { fs_result_t err_ = (call); if (err_) return err_; } while (0)
 
@@ -111,7 +110,7 @@ static void pack(uint8_t *r, item_t *item, uint16_t seq)
         put16(a + 76, 3);
         run(a + 88, item, 3);
         resident(a + 176, 0xb0, 8, 4);
-        a[208] = 1;
+        set64(a + 208, (1ULL << item->count) - 1);
         a += 216;
     } else if (item->count) {
         run(a, item, 2);
@@ -149,7 +148,7 @@ static fs_result_t read_item(mount_t *m, uint64_t ref, item_t *item)
     item->size = a[8] ? get64(a + 48) : 0;
     item->count = a[8] ? get32(a + pos + 1) : 0;
     item->start = a[8] ? get32(a + pos + 5) : 0;
-    if ((item->dir && item->size != PAGE) ||
+    if ((item->dir && (!item->size || item->size % PAGE || item->count > MAX_INDEX)) ||
         item->size > v->clusters * PAGE || item->count != (item->size + PAGE - 1) / PAGE ||
         (item->count && (item->start < v->first_data || (uint64_t)item->start + item->count > v->clusters)))
         return FS_ERR_CORRUPT;
@@ -185,35 +184,27 @@ static fs_result_t store_item(mount_t *m, item_t *item, bool erase)
     return FS_OK;
 }
 
-static fs_result_t index_lcn(mount_t *m, uint64_t ref, unsigned *lcn)
+static bool valid_index(uint8_t *p, unsigned vcn, unsigned children)
 {
-    *lcn = ROOT_INDEX;
-    if (ref == parent_id(ROOT))
-        return FS_OK;
-    item_t item;
-    TRY(read_item(m, ref, &item));
-    if (!item.dir)
-        return FS_ERR_NOTDIR;
-    *lcn = item.start;
-    return FS_OK;
-}
-
-static bool valid_index(uint8_t *p)
-{
-    if (!ntfs_fixup(p, PAGE, "INDX") || get16(p + 4) != 40 || get64(p + 16) ||
-        get32(p + 24) != 40 || get32(p + 32) != PAGE - 24 || p[36] ||
-        get32(p + 28) < 56 || get32(p + 28) > PAGE - 24)
+    unsigned tail = children ? 24 : 16, child = 1;
+    if (!ntfs_fixup(p, PAGE, "INDX") || get16(p + 4) != 40 || get64(p + 16) != vcn ||
+        get32(p + 24) != 40 || get32(p + 32) != PAGE - 24 || p[36] != !!children ||
+        get32(p + 28) < 40 + tail || get32(p + 28) > PAGE - 24)
         return false;
     unsigned end = get32(p + 28) + 24, pos = 64;
-    while (end - pos > 16) {
+    while (end - pos > tail) {
         const uint8_t *e = p + pos;
         unsigned len = get16(e + 8);
-        if (len < 88 || len > end - pos - 16 || get16(e + 12) ||
-            !e[80] || get16(e + 10) != 66 + e[80]*2 || len != align8(82 + e[80]*2))
+        if (len < 88 || len > end - pos - tail || get16(e + 12) != !!children ||
+            !e[80] || (vcn && e[80] >= FS_NAME_MAX) || get16(e + 10) != 66 + e[80]*2 ||
+            len != align8(82 + e[80]*2) + tail - 16 ||
+            (children && get64(e + len - 8) != child++))
             return false;
         pos += len;
     }
-    return end - pos == 16 && get16(p + pos + 8) == 16 && get16(p + pos + 12) == 2;
+    return end - pos == tail && get16(p + pos + 8) == tail &&
+           get16(p + pos + 12) == 2 + !!children &&
+           (!children || (child == children && get64(p + pos + 16) == child));
 }
 
 static fs_result_t compare(mount_t *m, const uint8_t *a, const uint8_t *b, int *order)
@@ -237,17 +228,12 @@ static fs_result_t compare(mount_t *m, const uint8_t *a, const uint8_t *b, int *
 
 enum { INSERT, UPDATE, ERASE };
 
-static fs_result_t edit_index(mount_t *m, item_t *item, unsigned op)
+static fs_result_t edit_keys(mount_t *m, item_t *item, unsigned op, uint8_t *p,
+                             unsigned *bytes, unsigned capacity)
 {
-    unsigned lcn;
-    TRY(index_lcn(m, item->parent, &lcn));
-    uint8_t *p;
-    TRY(ntfs_page(m, lcn, &p));
-    if (!valid_index(p))
-        return FS_ERR_CORRUPT;
-    unsigned end = 24 + get32(p + 28), pos = 64;
+    unsigned end = *bytes, pos = 0;
     unsigned keylen = 66 + 2*item->key[64], len = align8(keylen + 16);
-    while (pos < end - 16) {
+    while (pos < end) {
         if (op != INSERT) {
             if (get64(p + pos) == item->ref)
                 break;
@@ -263,7 +249,7 @@ static fs_result_t edit_index(mount_t *m, item_t *item, unsigned op)
     }
     uint8_t *e = p + pos;
     if (op == INSERT) {
-        if (len > PAGE - end)
+        if (len > capacity - end)
             return FS_ERR_NOSPACE;
         memmove(e + len, e, end - pos);
         memset(e, 0, len);
@@ -271,7 +257,7 @@ static fs_result_t edit_index(mount_t *m, item_t *item, unsigned op)
         put16(e + 8, len);
         put16(e + 10, keylen);
         end += len;
-    } else if (pos == end - 16 || get16(e + 10) != keylen ||
+    } else if (pos == end || get16(e + 10) != keylen ||
                memcmp(e + 16 + 64, item->key + 64, keylen - 64))
         return FS_ERR_CORRUPT;
     if (op == ERASE) {
@@ -280,8 +266,7 @@ static fs_result_t edit_index(mount_t *m, item_t *item, unsigned op)
         memset(p + end, 0, len);
     } else
         memcpy(e + 16, item->key, keylen);
-    put32(p + 28, end - 24);
-    protect(p, PAGE, 40, get16(p + 40));
+    *bytes = end;
     return FS_OK;
 }
 
@@ -321,6 +306,171 @@ static fs_result_t available(mount_t *m, unsigned start, unsigned need, unsigned
         }
     }
     return FS_ERR_NOSPACE;
+}
+
+static void start_index(uint8_t *p, unsigned vcn)
+{
+    memset(p, 0, PAGE);
+    memcpy(p, "INDX", 4);
+    set64(p + 16, vcn);
+    put32(p + 24, 40);
+    put32(p + 32, PAGE - 24);
+}
+
+static void end_index(uint8_t *p, unsigned pos, unsigned child, unsigned seq)
+{
+    unsigned len = child ? 24 : 16;
+    p[36] = !!child;
+    put32(p + 28, pos + len - 24);
+    memset(p + pos, 0, PAGE - pos);
+    put16(p + pos + 8, len);
+    put16(p + pos + 12, child ? 3 : 2);
+    if (child)
+        set64(p + pos + 16, child);
+    protect(p, PAGE, 40, seq);
+}
+
+/* Structural edits only. Keep the original allocation until all keys
+ * have been read. The redo transaction publishes the new tree, bitmap
+ * and directory record together. Parent separators are real file keys. */
+static fs_result_t rebuild(mount_t *m, item_t *dir, item_t *item, unsigned op,
+                           uint8_t *top, uint8_t *keys)
+{
+    ntfs_t *v = m->data;
+    unsigned used = 0, sep = 64;
+    if (dir->count == 1) {
+        used = get32(top + 28) - 56;
+        memcpy(keys, top + 64, used);
+    }
+    for (unsigned i = 1; i < dir->count; i++) {
+        if (!ntfs_bytes(m, (uint64_t)(dir->start + i) * PAGE, v->index, PAGE) ||
+            !valid_index(v->index, i, 0))
+            return FS_ERR_CORRUPT;
+        unsigned n = get32(v->index + 28) - 56;
+        memcpy(keys + used, v->index + 64, n);
+        used += n;
+        if (i + 1 < dir->count) {
+            unsigned len = get16(top + sep + 8) - 8;
+            memcpy(keys + used, top + sep, len);
+            put16(keys + used + 8, len);
+            put16(keys + used + 12, 0);
+            used += len;
+            sep += len + 8;
+        }
+    }
+    TRY(edit_keys(m, item, op, keys, &used, dir->count * PAGE + 256));
+    unsigned pivot[MAX_INDEX], leaves = 1, start = 0;
+    for (unsigned pos = 0; pos < used; ) {
+        unsigned n = get16(keys + pos + 8);
+        if (pos + n - start > PAGE - 80) {
+            if (++leaves >= MAX_INDEX)
+                return FS_ERR_NOSPACE;
+            /* Leave room on both sides, including the last leaf. */
+            unsigned cut = start;
+            while (cut - start < (PAGE - 80) * 3 / 4)
+                cut += get16(keys + cut + 8);
+            pivot[leaves - 2] = cut;
+            start = cut + get16(keys + cut + 8);
+        }
+        pos += n;
+    }
+    unsigned count = leaves == 1 ? 1 : leaves + 1;
+    if (count != dir->count) {
+        TRY(claim(m, dir->start, dir->count, false));
+        TRY(available(m, v->first_data, count, &dir->start));
+        TRY(claim(m, dir->start, count, true));
+        dir->count = count;
+        dir->size = count * PAGE;
+        TRY(store_item(m, dir, false));
+    }
+    uint8_t *branch;
+    TRY(ntfs_page(m, dir->start, &branch));
+    start_index(branch, 0);
+    if (count == 1) {
+        memcpy(branch + 64, keys, used);
+        end_index(branch, 64 + used, 0, 0);
+        return FS_OK;
+    }
+    sep = 64;
+    start = 0;
+    for (unsigned i = 0; i < leaves; i++) {
+        uint8_t *leaf;
+        TRY(ntfs_page(m, dir->start + i + 1, &leaf));
+        start_index(leaf, i + 1);
+        unsigned cut = i + 1 < leaves ? pivot[i] : used;
+        memcpy(leaf + 64, keys + start, cut - start);
+        end_index(leaf, 64 + cut - start, 0, 0);
+        if (cut == used)
+            break;
+        unsigned n = get16(keys + cut + 8);
+        if (sep + n + 8 + 24 > PAGE)
+            return FS_ERR_NOSPACE;
+        memcpy(branch + sep, keys + cut, n);
+        put16(branch + sep + 8, n + 8);
+        put16(branch + sep + 12, 1);
+        set64(branch + sep + n, i + 1);
+        sep += n + 8;
+        start = cut + n;
+    }
+    end_index(branch, sep, leaves, 0);
+    return FS_OK;
+}
+
+static fs_result_t edit_index(mount_t *m, item_t *item, unsigned op)
+{
+    ntfs_t *v = m->data;
+    item_t dir = {.start = ROOT_INDEX, .count = 1};
+    if (item->parent != parent_id(ROOT)) {
+        TRY(read_item(m, item->parent, &dir));
+        if (!dir.dir)
+            return FS_ERR_NOTDIR;
+    }
+    uint8_t *top;
+    TRY(ntfs_page(m, dir.start, &top));
+    if (!valid_index(top, 0, dir.count - 1))
+        return FS_ERR_CORRUPT;
+    if (dir.count == 1) {
+        unsigned bytes = get32(top + 28) - 56;
+        fs_result_t r = edit_keys(m, item, op, top + 64, &bytes, PAGE - 80);
+        if (!r)
+            end_index(top, bytes + 64, 0, get16(top + 40));
+        if (r != FS_ERR_NOSPACE || !dir.dir || v->records == 256)
+            return r;
+    } else if (op == UPDATE) {
+        /* File growth changes the key's size, never its sort position. */
+        for (unsigned i = 0; i < dir.count; i++) {
+            uint8_t *p = top;
+            if (i) {
+                p = v->index;
+                if (!ntfs_bytes(m, (uint64_t)(dir.start + i) * PAGE, p, PAGE) || !valid_index(p, i, 0))
+                    return FS_ERR_CORRUPT;
+            }
+            unsigned end = 24 + get32(p + 28) - (i ? 16 : 24);
+            for (unsigned pos = 64; pos < end; pos += get16(p + pos + 8)) {
+                if (get64(p + pos) != item->ref)
+                    continue;
+                unsigned len = 66 + item->key[64] * 2;
+                if (get16(p + pos + 10) != len || memcmp(p + pos + 80, item->key + 64, len - 64))
+                    return FS_ERR_CORRUPT;
+                memcpy(p + pos + 16, item->key, len);
+                protect(p, PAGE, 40, get16(p + 40));
+                if (i) {
+                    uint8_t *page;
+                    TRY(ntfs_page(m, dir.start + i, &page));
+                    memcpy(page, p, PAGE);
+                    protect(top, PAGE, 40, get16(top + 40));
+                }
+                return FS_OK;
+            }
+        }
+        return FS_ERR_CORRUPT;
+    }
+    uint8_t *keys = kmalloc(dir.count * PAGE + 256);
+    if (!keys)
+        return FS_ERR_NOMEM;
+    fs_result_t r = rebuild(m, &dir, item, op, top, keys);
+    kfree(keys);
+    return r;
 }
 
 static fs_result_t set_name(item_t *item, fs_node_t *dir, const char *name)
@@ -364,14 +514,8 @@ static fs_result_t create(fs_node_t *dir, fs_node_t *n)
         TRY(available(m, v->first_data, 1, &item.start));
         TRY(claim(m, item.start, 1, true));
         TRY(ntfs_page(m, item.start, &page));
-        memset(page, 0, PAGE);
-        memcpy(page, "INDX", 4);
-        put32(page + 24, 40);
-        put32(page + 28, 56);
-        put32(page + 32, PAGE - 24);
-        put16(page + 72, 16);
-        put16(page + 76, 2);
-        protect(page, PAGE, 40, 0);
+        start_index(page, 0);
+        end_index(page, 64, 0, 0);
     }
     TRY(store_item(m, &item, false));
     TRY(edit_index(m, &item, INSERT));
@@ -391,7 +535,8 @@ static fs_result_t unlink_item(fs_node_t *n)
     TRY(read_item(m, n->vnode.id, &item));
     if (item.dir) {
         ntfs_t *v = m->data;
-        if (!ntfs_bytes(m, (uint64_t)item.start * PAGE, v->index, PAGE) || !valid_index(v->index))
+        if (!ntfs_bytes(m, (uint64_t)item.start * PAGE, v->index, PAGE) ||
+            !valid_index(v->index, 0, item.count - 1))
             return FS_ERR_CORRUPT;
         if (get32(v->index + 28) != 56)
             return FS_ERR_NOTEMPTY;
