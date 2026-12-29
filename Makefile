@@ -375,7 +375,7 @@ data-iso root-iso installed-iso: $(KERNEL) $(MEMBERS)
 	    $(if $(filter data-iso installed-iso,$@),--data-uuid "$(DATA_UUID)",--root "$(ROOT)")
 $(ISO): $(KERNEL) $(MEMBERS)
 $(TEST_ISO): $(TEST_KERNEL) $(TEST_MEMBERS)
-$(ISO) $(TEST_ISO): boot/bios/loader.asm boot/bios/build_image.py Makefile $(BUILD)/boot.options
+$(ISO) $(TEST_ISO): boot/bios/loader.asm boot/bios/mbr.asm boot/bios/build_image.py Makefile $(BUILD)/boot.options
 	python3 boot/bios/build_image.py $(filter %.elf %.list,$^) boot/bios/loader.asm $(@:.iso=-boot.img) --iso $@ $(BOOT_OPTIONS)
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 

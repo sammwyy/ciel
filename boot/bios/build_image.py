@@ -4,8 +4,10 @@
 import argparse
 import hashlib
 import pathlib
+import struct
 import subprocess
 import uuid
+import zlib
 
 SECTOR = 2048
 LOADER_SECTORS = 2
@@ -19,6 +21,33 @@ def symbols(kernel):
 
 def sector_pad(data):
     return data + bytes((-len(data)) % SECTOR)
+
+
+def hybrid(iso, image, identity):
+    mbr = image.with_suffix(".mbr")
+    subprocess.run(["nasm", "-f", "bin", pathlib.Path(__file__).with_name("mbr.asm"),
+                    "-o", mbr], check=True)
+    sector = bytearray(mbr.read_bytes())
+    assert len(sector) == 512
+    with open(iso, "r+b") as stream:
+        stream.seek(17 * SECTOR)
+        record = stream.read(SECTOR)
+        assert record[:7] == b"\0CD001\1"
+        catalog, = struct.unpack_from("<I", record, 71)
+        stream.seek(catalog * SECTOR + 40)
+        loader, = struct.unpack("<I", stream.read(4))
+        stream.seek(loader * SECTOR + 12)
+        assert struct.unpack("<I", stream.read(4))[0] == loader
+        stream.seek(512)
+        crc = 0
+        while chunk := stream.read(65536):
+            crc = zlib.crc32(chunk, crc)
+        sector[352:384] = identity.encode("ascii")
+        struct.pack_into("<I", sector, 392, loader * 4)
+        struct.pack_into("<I", sector, 428, crc)
+        struct.pack_into("<I", sector, 432, zlib.crc32(sector))
+        stream.seek(0)
+        stream.write(sector)
 
 
 def main():
@@ -105,6 +134,8 @@ def main():
                     "-no-emul-boot", "-boot-load-size", str(LOADER_SECTORS * 4), "-boot-info-table",
                     "-graft-points", *[f"/{name}={path}" for name, path in sorted(files.items())]],
                    check=True)
+    if args.root == "live":
+        hybrid(args.iso, args.image, marker.read_text())
 
 
 if __name__ == "__main__":

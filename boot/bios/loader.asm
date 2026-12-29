@@ -41,6 +41,8 @@ boot_image_lba:
     dd 0                        ; patched by xorriso -boot-info-table
     dd 0                        ; boot image byte size
     dd 0                        ; boot image checksum
+disk_lba: dd 0                  ; nonzero only on entry from mbr.asm
+profile: times 32 db 0
     times 64-($-$$) db 0
 
 entry:
@@ -210,6 +212,15 @@ range_available:
     ret
 
 read_disk:
+    cmp dword [disk_lba], 0
+    je .optical
+    mov eax, [dap + 8]
+    sub eax, [boot_image_lba]
+    shl eax, 2
+    add eax, [disk_lba]
+    mov [dap + 8], eax
+    shl word [dap + 2], 2
+.optical:
     mov cx, 3
 .retry:
     mov ah, 0x42
@@ -305,6 +316,28 @@ choose_mode:
     jne .copy_command
     mov si, text_command
 .copy_command:
+    cmp byte [profile], 0
+    je .copy_string
+    ; Preserve the menu prefix and Live build ID, not any data selector
+    ; that belonged to the source CD.
+    mov cx, desktop_command - text_command
+    cmp si, text_command
+    jne .installed
+    rep movsb
+.installed:
+    mov si, disk_command
+    mov cx, disk_id - disk_command
+    rep movsb
+    mov si, desktop_command + 10
+    mov cx, 32
+    rep movsb
+    mov si, data_command
+    mov cx, data_end - data_command
+    rep movsb
+    mov si, profile
+    mov cx, 32
+    rep movsb
+    ret
 .copy_string:
     lodsb
     stosb
@@ -1018,6 +1051,10 @@ MODE_WIDTH equ $ - modes
 selftest_command: db 'selftest '
 %endif
 error_message: db 13, 10, 'Ciel: BIOS disk or memory error.', 13, 10, 0
+disk_command: db 'root=disk:'
+disk_id:
+data_command: db ' ciel.data='
+data_end:
 text_command: db 'ciel.mode=text '
 desktop_command: db ROOT_CMD, 0
 index_hash: db INDEX_HASH

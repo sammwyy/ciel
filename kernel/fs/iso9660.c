@@ -26,12 +26,13 @@ static fs_result_t record(mount_t *m, const uint8_t *r, fs_node_t *node)
 
 static fs_result_t mount_iso(mount_t *m)
 {
-    if (m->device->sector_size != 2048)
+    if (m->device->sector_size != 2048 && !m->device->ciel_iso)
         return FS_ERR_FORMAT;
+    uint64_t blocks = m->device->sector_count / (2048 / m->device->sector_size);
     if (m->writable)
         return FS_ERR_ROFS;
     uint8_t primary[190] = {0};
-    for (unsigned i = 16; i < 80 && i < m->device->sector_count; i++) {
+    for (unsigned i = 16; i < 80 && i < blocks; i++) {
         uint8_t d[190];
         if (!block_bytes(m->device, i * 2048, d, sizeof(d)))
             return FS_ERR_IO;
@@ -49,7 +50,7 @@ static fs_result_t mount_iso(mount_t *m)
                    (d[90] != '@' && d[90] != 'C' && d[90] != 'E'))
             continue;
         if (memcmp(d + 128, "\0\x08\x08\0", 4) ||
-            !both32(d + 80, &m->serial) || m->serial > m->device->sector_count ||
+            !both32(d + 80, &m->serial) || m->serial > blocks ||
             !(d[181] & 2))
             return FS_ERR_CORRUPT;
         if (d[0] == 1)
@@ -131,8 +132,13 @@ static int transfer_iso(fs_node_t *node, fs_cursor_t *cursor, uint64_t off,
     /* A page-in already provides a contiguous destination. Avoid bouncing
      * complete sectors through a single streaming cache slot. */
     size_t whole = hint && !(pos % 2048) && len >= 4096 ? len / 2048 : 0;
-    if (whole && !block_read(dev, pos / 2048, buf, whole))
-        return -FS_ERR_IO;
+    unsigned ratio = 2048 / dev->sector_size;
+    for (size_t i = 0; i < whole; ) {
+        size_t n = whole - i > 16 ? 16 : whole - i;
+        if (!block_read(dev, (pos / 2048 + i) * ratio, (uint8_t *)buf + i * 2048, n * ratio))
+            return -FS_ERR_IO;
+        i += n;
+    }
     size_t done = whole * 2048;
     if (done < len && !block_stream_bytes(dev, pos + done, (uint8_t *)buf + done,
                                           len - done, hint))

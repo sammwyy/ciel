@@ -28,6 +28,7 @@ struct block_device {
     unsigned refs;
     bool removed, busy, write_error;
     bool protected_disk, partitioned;
+    bool ciel_iso, ciel_installed;
     bool media_pending;
     uint32_t registration;
     bool (*flush)(block_device_t *);
