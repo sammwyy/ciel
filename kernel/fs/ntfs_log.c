@@ -70,9 +70,9 @@ bool ntfs_bytes(mount_t *m, uint64_t pos, void *out, size_t len)
 
 static bool allowed(ntfs_t *v, uint32_t lcn)
 {
-    return lcn == 2 || (lcn >= 20 && lcn < 68) || lcn == 2053 ||
-           (lcn >= 2153 && lcn - 2153 < (v->clusters + 32767) / 32768) ||
-           (lcn >= 8704 && lcn < v->clusters);
+    return lcn == 2 || (lcn >= 20 && lcn < MFT + v->records / 4) || lcn == 2053 ||
+           (lcn >= v->bitmap && lcn - v->bitmap < (v->clusters + 32767) / 32768) ||
+           (lcn >= v->first_data && lcn < v->clusters);
 }
 
 fs_result_t ntfs_page(mount_t *m, uint32_t lcn, uint8_t **buf)
@@ -185,10 +185,18 @@ static bool layout(mount_t *m, const uint8_t *boot)
 {
     ntfs_t *v = m->data;
     uint8_t *r = v->record, *p = v->index;
-    if (v->cluster != PAGE || v->clusters < 16383 || v->clusters >= 4194304 ||
-        v->clusters * 8 + 8 != m->device->sector_count || get32(boot + 48) != MFT ||
+    bool legacy = boot[106] == '1';
+    if (v->cluster != PAGE || v->clusters < 16383 || v->clusters > INT32_MAX ||
+        (legacy && v->clusters >= 4194304))
+        return false;
+    unsigned pages = (v->clusters + 32767) / 32768;
+    v->records = legacy ? 256 : 4096;
+    v->bitmap = pages <= MIRROR - 2153 ? 2153 : 8704;
+    v->first_data = v->bitmap == 8704 ? 8704 + pages : 8704;
+    if (v->clusters * 8 + 8 != m->device->sector_count || get32(boot + 48) != MFT ||
         get32(boot + 56) != MIRROR || get32(boot + 52) || get32(boot + 60) ||
-        get32(v->mft + 304) != 256 * 1024 || get32(v->mft + 320) != 0x44011 ||
+        get32(v->mft + 304) != v->records * 1024 || get32(v->mft + 376) != v->records / 8 ||
+        get32(v->mft + 320) != (legacy ? 0x44011 : 0x04040012) ||
         get32(v->mft + 392) != 0x020111 || get16(r + 16) != 5 || get32(r + 24) != 600 ||
         get32(r + 296) != 0x80 || get32(r + 300) != 88 || get32(r + 336) != 17*PAGE ||
         memcmp(r + 360, "$\0C\0i\0e\0l\0", 10) ||
@@ -196,8 +204,10 @@ static bool layout(mount_t *m, const uint8_t *boot)
         get32(r + 584) != 1)
         return false;
     if (!block_bytes(m->device, MFT*PAGE + 6*1024, r, 1024) ||
-        !ntfs_fixup(r, 1024, "FILE") || r[320] != 0x21 || get16(r + 322) != 2153 ||
-        r[321] != (v->clusters + 32767) / 32768 || r[324])
+        !ntfs_fixup(r, 1024, "FILE") ||
+        (legacy ? (r[320] != 0x21 || get16(r + 322) != 2153 || r[321] != pages || r[324]) :
+         (r[320] != 0x23 || (get32(r + 321) & 0xffffff) != pages ||
+          get16(r + 324) != v->bitmap || r[326])))
         return false;
     if (!block_bytes(m->device, MFT*PAGE + 3*1024, r, 1024) ||
         !ntfs_fixup(r, 1024, "FILE") || get32(r + 408) != 0x70 || get16(r + 428) != 24 ||

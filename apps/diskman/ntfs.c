@@ -10,7 +10,7 @@ static void word(uint8_t *p, uint16_t n) { memcpy(p, &n, 2); }
 static void value(uint8_t *p, uint32_t n) { memcpy(p, &n, 4); }
 static void quad(uint8_t *p, uint64_t n) { memcpy(p, &n, 8); }
 
-static bool write_at(const ciel_disk_info_t *d, unsigned at, unsigned n, uint8_t *p)
+static bool write_at(const ciel_disk_info_t *d, uint64_t at, unsigned n, uint8_t *p)
 {
     ciel_disk_io_t io = {.device = d->device, .lba = at, .sectors = n, .buffer = p};
     return !ciel_ioctl(0, CIEL_IOCTL_DISK_WRITE, (uintptr_t)&io);
@@ -51,13 +51,16 @@ static void empty_record(uint8_t *p, unsigned index)
     word(p + 1022, 1);
 }
 
-bool format_ntfs(const ciel_disk_info_t *d, unsigned at, unsigned count, uint32_t serial,
+bool format_ntfs(const ciel_disk_info_t *d, uint64_t at, uint64_t count, uint32_t serial,
                  const char *label, uint8_t p[4096])
 {
-    if (count < 64 * 2048 || count > 16384 * 2048 || count % 8 || strlen(label) > 11)
+    if (count < 64 * 2048 || count > (uint64_t)MAX_NTFS_MIB * 2048 || count % 8 ||
+        at >= d->disk_sectors || count > d->disk_sectors - at || strlen(label) > 11)
         return false;
+    enum { RECORDS = 4096, MFT_PAGES = RECORDS / 4 };
     unsigned clusters = (count - 1) / 8, bytes = (clusters + 63) / 64 * 8;
     unsigned pages = (bytes + 4095) / 4096;
+    unsigned bitmap = pages <= 8191 - 2153 ? 2153 : 8704;
     memset(p, 0, 4096);
     if (!write_at(d, at + 8, 8, p))
         return false;
@@ -67,14 +70,28 @@ bool format_ntfs(const ciel_disk_info_t *d, unsigned at, unsigned count, uint32_
     value(p, 0x0700ffff); /* system records 0..15 and 24..26 */
     if (!write_at(d, at + 16, 8, p))
         return false;
-    for (unsigned lcn = 4; lcn < 68; lcn++) {
-        template_block(lcn, p);
+    for (unsigned lcn = 4; lcn < 4 + MFT_PAGES; lcn++) {
+        if (lcn < 11)
+            template_block(lcn, p);
         for (unsigned i = 0; i < 4; i++) {
             unsigned index = (lcn - 4)*4 + i;
             uint8_t *r = p + i*1024;
             if (index >= 27)
                 empty_record(r, index);
-            if (index == 3) {
+            if (!index) {
+                /* Expand $MFT and its bitmap in the gap before $Ciel.
+                 * Mirror the updated record and the root's $MFT key. */
+                value(r + 216, RECORDS * 1024);
+                value(r + 224, RECORDS * 1024);
+                quad(r + 280, MFT_PAGES - 1);
+                for (unsigned off = 296; off <= 312; off += 8)
+                    quad(r + off, RECORDS * 1024);
+                r[320] = 0x12;
+                word(r + 321, MFT_PAGES);
+                r[323] = 4;
+                quad(r + 376, RECORDS / 8);
+                quad(r + 384, RECORDS / 8);
+            } else if (index == 3) {
                 value(r + 376, strlen(label) * 2);
                 memset(r + 384, 0, 24);
                 for (unsigned j = 0; label[j]; j++)
@@ -87,9 +104,9 @@ bool format_ntfs(const ciel_disk_info_t *d, unsigned at, unsigned count, uint32_
                 quad(a + 40, pages * 4096);
                 quad(a + 48, bytes);
                 quad(a + 56, bytes);
-                a[64] = 0x21;
-                a[65] = pages;
-                word(a + 66, 2153);
+                a[64] = 0x23;
+                value(a + 65, pages);
+                word(a + 68, bitmap);
             } else if (index == 8) {
                 uint8_t *a = r + 288;
                 quad(a + 24, clusters - 1);
@@ -107,6 +124,8 @@ bool format_ntfs(const ciel_disk_info_t *d, unsigned at, unsigned count, uint32_
         if (lcn == 2053) {
             value(p + 272 + 56, pages * 4096);
             value(p + 272 + 64, bytes);
+            value(p + 664 + 56, RECORDS * 1024);
+            value(p + 664 + 64, RECORDS * 1024);
         }
         if (!write_at(d, at + lcn * 8, 8, p))
             return false;
@@ -115,12 +134,12 @@ bool format_ntfs(const ciel_disk_info_t *d, unsigned at, unsigned count, uint32_
         memset(p, 0, 4096);
         for (unsigned j = 0; j < 32768; j++) {
             unsigned n = i * 32768 + j;
-            if (n < 3 || (n >= 4 && n < 68) || (n >= 2000 && n < 2017) ||
-                (n >= 2051 && n < 2153 + pages && n != 2055) ||
+            if (n < 3 || (n >= 4 && n < 4 + MFT_PAGES) || (n >= 2000 && n < 2017) ||
+                (n >= 2051 && n < 2153 && n != 2055) || (n >= bitmap && n < bitmap + pages) ||
                 (n >= 8191 && n < 8704) || n >= clusters)
                 p[j / 8] |= 1 << (j % 8);
         }
-        if (!write_at(d, at + (2153 + i)*8, 8, p))
+        if (!write_at(d, at + (bitmap + i)*8, 8, p))
             return false;
     }
     memset(p, 255, 4096); /* Empty Windows $LogFile. */
@@ -144,7 +163,7 @@ bool format_ntfs(const ciel_disk_info_t *d, unsigned at, unsigned count, uint32_
     if (getrandom(p + 72, 8, GRND_NONBLOCK) != 8)
         quad(p + 72, ((uint64_t)at << 32) | serial);
     memcpy(p + 84, "\xcd\x18", 2);
-    memcpy(p + 96, "CIEL-NTFS-1", 11);
+    memcpy(p + 96, "CIEL-NTFS-2", 11);
     word(p + 510, 0xaa55);
     return write_at(d, at + count - 1, 1, p) && write_at(d, at, 8, p);
 }

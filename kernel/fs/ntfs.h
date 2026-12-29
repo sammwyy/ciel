@@ -5,7 +5,7 @@
 
 typedef struct ntfs_log ntfs_log_t;
 typedef struct {
-    unsigned cluster;
+    unsigned cluster, records, bitmap, first_data;
     uint64_t clusters;
     uint8_t mft[1024], record[1024], index[4096];
     ntfs_log_t *log;

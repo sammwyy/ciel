@@ -187,7 +187,8 @@ static fs_result_t mount_ntfs(mount_t *m)
     memcpy(m->uuid, b + 72, 8);
     m->root->vnode.id = 5;
     m->root->readonly = true;
-    if (info.length == 12 && !(flags & ~1u) && !memcmp(b + 96, "CIEL-NTFS-1", 11))
+    if (info.length == 12 && !(flags & ~1u) && !memcmp(b + 96, "CIEL-NTFS-", 10) &&
+        (b[106] == '1' || b[106] == '2'))
         return ntfs_managed(m, b, flags & 1);
     if (flags & 1)
         return FS_ERR_UNSUPPORTED;

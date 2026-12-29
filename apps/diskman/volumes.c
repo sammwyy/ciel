@@ -282,7 +282,8 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
         if (disk->start || size < 4 || size > plan.length || format.type >= FORMAT_COUNT ||
             (format.type == FORMAT_FAT32 && size < MIN_FAT32_MIB) ||
             (format.type == FORMAT_FAT16 && size > MAX_FAT16_MIB) ||
-            (format.type == FORMAT_NTFS && (size < 64 || size > 16384)) ||
+            (format.type == FORMAT_EXFAT && size >= (1u << 27)) ||
+            (format.type == FORMAT_NTFS && (size < 64 || size > MAX_NTFS_MIB)) ||
             (is_ext(format.type) && size > MAX_EXT2_MIB) ||
             !name || !*name || strlen(name) > 11)
             return CIEL_ERR_INVALID;
@@ -290,7 +291,7 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
             if (!(*p >= 'A' && *p <= 'Z') && !(*p >= '0' && *p <= '9') && *p != '_')
                 return CIEL_ERR_INVALID;
         uint64_t at = (uint64_t)plan.start * MIB_SECTORS, n = (uint64_t)size * MIB_SECTORS;
-        if (!is_ext(format.type) && format.type != FORMAT_EXFAT && at + n > UINT32_MAX)
+        if ((format.type == FORMAT_FAT16 || format.type == FORMAT_FAT32) && at + n > UINT32_MAX)
             return CIEL_ERR_UNSUPPORTED;
         int r = 0;
         if (!format.quick)

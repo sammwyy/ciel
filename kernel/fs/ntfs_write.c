@@ -1,4 +1,4 @@
-/* NTFS data profile: 256 preallocated MFT records, a single index leaf
+/* NTFS data profile: preallocated MFT records, a single index leaf
  * per directory and one contiguous run per nonempty file. Refuse foreign
  * attributes, hard links, split indexes and external allocation changes. */
 #include "ntfs.h"
@@ -6,8 +6,8 @@
 #include <ciel/lib/string.h>
 #include <ciel/mm/heap.h>
 
-enum { PAGE = 4096, RECORD = 1024, FIRST = 64, LIMIT = 256, DATA = 8704,
-       MAP = 2153, FN = 176, ROOT = 5, ROOT_INDEX = 2053, DIR = 0x10000000 };
+enum { PAGE = 4096, RECORD = 1024, FIRST = 64,
+       FN = 176, ROOT = 5, ROOT_INDEX = 2053, DIR = 0x10000000 };
 #define TRY(call) do { fs_result_t err_ = (call); if (err_) return err_; } while (0)
 
 typedef struct {
@@ -130,7 +130,7 @@ static fs_result_t read_item(mount_t *m, uint64_t ref, item_t *item)
     ntfs_t *v = m->data;
     uint64_t id = ref & 0xffffffffffffULL;
     uint8_t *r = v->record;
-    if (id < FIRST || id >= LIMIT)
+    if (id < FIRST || id >= v->records)
         return FS_ERR_UNSUPPORTED;
     if (!ntfs_bytes(m, 4*PAGE + id*RECORD, r, RECORD))
         return FS_ERR_IO;
@@ -151,7 +151,7 @@ static fs_result_t read_item(mount_t *m, uint64_t ref, item_t *item)
     item->start = a[8] ? get32(a + pos + 5) : 0;
     if ((item->dir && item->size != PAGE) ||
         item->size > v->clusters * PAGE || item->count != (item->size + PAGE - 1) / PAGE ||
-        (item->count && (item->start < DATA || (uint64_t)item->start + item->count > v->clusters)))
+        (item->count && (item->start < v->first_data || (uint64_t)item->start + item->count > v->clusters)))
         return FS_ERR_CORRUPT;
     /* Fail closed if a foreign writer added attributes or changed the
      * mapping, security ID, record shape, or the number of links. */
@@ -287,9 +287,10 @@ static fs_result_t edit_index(mount_t *m, item_t *item, unsigned op)
 
 static fs_result_t claim(mount_t *m, unsigned start, unsigned count, bool allocate)
 {
+    ntfs_t *v = m->data;
     while (count) {
         uint8_t *p;
-        TRY(ntfs_page(m, MAP + start / 32768, &p));
+        TRY(ntfs_page(m, v->bitmap + start / 32768, &p));
         unsigned off = start % 32768, n = count > 32768 - off ? 32768 - off : count;
         for (unsigned i = off; i < off + n; i++) {
             if (bit(p, i) == allocate)
@@ -308,10 +309,10 @@ static fs_result_t available(mount_t *m, unsigned start, unsigned need, unsigned
     unsigned free = 0;
     for (unsigned i = start; i < v->clusters; i++) {
         if (i == start || !(i % 32768))
-            if (!ntfs_bytes(m, (MAP + i / 32768)*PAGE, v->index, PAGE))
+            if (!ntfs_bytes(m, (v->bitmap + i / 32768)*PAGE, v->index, PAGE))
                 return FS_ERR_IO;
         if (bit(v->index, i % 32768)) {
-            if (start != DATA)
+            if (start != v->first_data)
                 return FS_ERR_NOSPACE;
             free = 0;
         } else if (++free == need) {
@@ -338,14 +339,15 @@ static fs_result_t set_name(item_t *item, fs_node_t *dir, const char *name)
 static fs_result_t create(fs_node_t *dir, fs_node_t *n)
 {
     mount_t *m = dir->vnode.mount;
+    ntfs_t *v = m->data;
     item_t item = {.dir = n->type == FS_DIR};
     TRY(set_name(&item, dir, n->name));
     uint8_t *bits;
     TRY(ntfs_page(m, 2, &bits));
     unsigned id = FIRST;
-    while (id < LIMIT && bit(bits, id))
+    while (id < v->records && bit(bits, id))
         id++;
-    if (id == LIMIT)
+    if (id == v->records)
         return FS_ERR_NOSPACE;
     uint8_t *page;
     TRY(ntfs_page(m, 4 + id / 4, &page));
@@ -359,7 +361,7 @@ static fs_result_t create(fs_node_t *dir, fs_node_t *n)
     if (item.dir) {
         item.size = PAGE;
         item.count = 1;
-        TRY(available(m, DATA, 1, &item.start));
+        TRY(available(m, v->first_data, 1, &item.start));
         TRY(claim(m, item.start, 1, true));
         TRY(ntfs_page(m, item.start, &page));
         memset(page, 0, PAGE);
@@ -430,17 +432,17 @@ static fs_result_t change(fs_node_t *n, uint64_t size, uint64_t off, const uint8
     TRY(read_item(m, n->vnode.id, &item));
     if (item.dir || item.size != n->size)
         return FS_ERR_CORRUPT;
-    if (size > (v->clusters - DATA) * PAGE)
+    if (size > (v->clusters - v->first_data) * PAGE)
         return FS_ERR_NOSPACE;
     unsigned count = (size + PAGE - 1) / PAGE;
     if (count > item.count) {
         unsigned start;
-        fs_result_t r = available(m, item.count ? item.start + item.count : DATA,
+        fs_result_t r = available(m, item.count ? item.start + item.count : v->first_data,
                                   count - item.count, &start);
         if (r == FS_ERR_NOSPACE && item.count) {
             /* Copy only to free clusters. The old extent remains live
              * until both bitmaps and the new runlist commit together. */
-            TRY(available(m, DATA, count, &start));
+            TRY(available(m, v->first_data, count, &start));
             TRY(claim(m, start, count, true));
             TRY(claim(m, item.start, item.count, false));
             for (unsigned i = 0; i < item.count; i++)
@@ -548,11 +550,11 @@ typedef struct { uint32_t first, end; } range_t;
 static fs_result_t validate(mount_t *m, range_t *ranges)
 {
     ntfs_t *v = m->data;
-    uint8_t bits[32];
+    uint8_t bits[512];
     unsigned count = 0;
-    if (!ntfs_bytes(m, 2 * PAGE, bits, sizeof(bits)) || get64(bits) != 0x0700ffff)
+    if (!ntfs_bytes(m, 2 * PAGE, bits, v->records / 8) || get64(bits) != 0x0700ffff)
         return FS_ERR_CORRUPT;
-    for (unsigned i = FIRST; i < LIMIT; i++) {
+    for (unsigned i = FIRST; i < v->records; i++) {
         if (!bit(bits, i))
             continue;
         item_t item;
@@ -573,17 +575,24 @@ static fs_result_t validate(mount_t *m, range_t *ranges)
     unsigned pages = (v->clusters + 32767) / 32768;
     for (unsigned i = 0; i < v->clusters; i++) {
         if (!(i % 32768))
-            if (!ntfs_bytes(m, (MAP + i / 32768)*PAGE, v->index, PAGE))
+            if (!ntfs_bytes(m, (v->bitmap + i / 32768)*PAGE, v->index, PAGE))
                 return FS_ERR_IO;
-        if (i < DATA) {
-            bool reserved = i < 3 || (i >= 4 && i < 68) || (i >= 2000 && i < 2017) ||
-                            (i >= 2051 && i < MAP + pages && i != 2055) || i >= 8191;
+        if (i < v->first_data) {
+            bool reserved = i < 3 || (i >= 4 && i < 4 + v->records / 4) || (i >= 2000 && i < 2017) ||
+                            (i >= 2051 && i < 2153 && i != 2055) || i >= 8191 ||
+                            (i >= v->bitmap && i < v->bitmap + pages);
             if (bit(v->index, i % 32768) != reserved)
                 return FS_ERR_CORRUPT;
             continue;
         }
         if (current < count && i == ranges[current].end)
             current++;
+        if (current == count && !(i % 8) && i + 8 <= v->clusters) {
+            if (v->index[(i % 32768) / 8])
+                return FS_ERR_CORRUPT;
+            i += 7;
+            continue;
+        }
         if (bit(v->index, i % 32768) != (current < count && i >= ranges[current].first))
             return FS_ERR_CORRUPT;
     }
@@ -592,7 +601,8 @@ static fs_result_t validate(mount_t *m, range_t *ranges)
 
 fs_result_t ntfs_validate(mount_t *m)
 {
-    range_t *ranges = kmalloc((LIMIT - FIRST) * sizeof(*ranges));
+    ntfs_t *v = m->data;
+    range_t *ranges = kmalloc((v->records - FIRST) * sizeof(*ranges));
     if (!ranges)
         return FS_ERR_NOMEM;
     fs_result_t r = validate(m, ranges);

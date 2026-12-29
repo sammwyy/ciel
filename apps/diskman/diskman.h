@@ -9,6 +9,8 @@
 enum { CREATE = CIEL_DISK_FORGET + 1, DELETE_VOLUME, DISK_CANCELLED = -1000, MOUNT_FAILED = -1001 };
 /* Keep FAT16 below 65525 clusters with at most 32 KiB per cluster. */
 enum { MAX_FAT16_MIB = 2047, MIN_FAT32_MIB = 33, MAX_EXT2_MIB = UINT32_MAX / 256 };
+/* The managed NTFS writer encodes positive LCN deltas in four bytes. */
+enum { MAX_NTFS_MIB = 1u << 23 };
 enum { FORMAT_FAT16, FORMAT_FAT32, FORMAT_EXT2, FORMAT_EXT4, FORMAT_EXFAT, FORMAT_NTFS, FORMAT_COUNT };
 static inline bool is_ext(unsigned type) { return type == FORMAT_EXT2 || type == FORMAT_EXT4; }
 typedef struct {
@@ -37,7 +39,7 @@ bool format_fat(const ciel_disk_info_t *disk, uint32_t at, unsigned sectors,
                 uint32_t serial, const char *name, bool fat32, uint8_t buf[4096], const uint8_t *uuid);
 bool format_exfat(const ciel_disk_info_t *disk, uint64_t at, uint64_t count, uint32_t serial,
                   const char *label, uint8_t block[4096], const uint8_t *uuid);
-bool format_ntfs(const ciel_disk_info_t *disk, unsigned at, unsigned count, uint32_t serial,
+bool format_ntfs(const ciel_disk_info_t *disk, uint64_t at, uint64_t count, uint32_t serial,
                  const char *label, uint8_t block[4096]);
 typedef bool (*disk_progress_t)(unsigned done, unsigned total, bool formatting);
 bool format_ext(const ciel_disk_info_t *disk, uint64_t at, unsigned mib,

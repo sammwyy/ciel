@@ -256,7 +256,7 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
                                         "EXT2: 4 MiB to just under 16 TiB, supports symlinks",
                                         "EXT4: 4 MiB journal on volumes of 16 MiB or more",
                                         "exFAT: removable media and files over 4 GiB",
-                                        "NTFS: 64 MiB to 16 GiB, limited Ciel data volume"};
+                                        "NTFS: 64 MiB to 8 TiB, Ciel-managed volume"};
     ciel_canvas_text(c, x + 16, y + height - 74, width - 32, message ? message : create ?
                      hints[format.type] : "Use letters, digits, - or _",
                      message ? t->danger : t->muted);
@@ -344,7 +344,8 @@ static unsigned max_volume(void)
 {
     unsigned n = usable_mib();
     unsigned limit = is_ext(format.type) ? MAX_EXT2_MIB :
-                     format.type == FORMAT_NTFS ? 16384 :
+                     format.type == FORMAT_EXFAT ? (1u << 27) - 1 :
+                     format.type == FORMAT_NTFS ? MAX_NTFS_MIB :
                      format.type == FORMAT_FAT16 ? MAX_FAT16_MIB : UINT32_MAX / 2048 - 1;
     return n < limit ? n : limit;
 }
@@ -383,7 +384,7 @@ static void request(unsigned action)
                 return;
             }
             if (mib < (format.type == FORMAT_FAT32 ? MIN_FAT32_MIB : format.type == FORMAT_NTFS ? 64 : 4)) {
-                message = format.type == FORMAT_NTFS ? "Need 64-16384 MiB within free space." :
+                message = format.type == FORMAT_NTFS ? "Need 64 MiB to 8 TiB within free space." :
                           format.type == FORMAT_FAT32 ? "Need 33 MiB up to available space." :
                           is_ext(format.type) ? "Need 4-16777215 MiB within free space." :
                           format.type == FORMAT_EXFAT ? "Need at least 4 MiB." :
