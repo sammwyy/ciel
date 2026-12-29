@@ -1,0 +1,4 @@
+{
+    global: zstd_compress; zstd_decompress;
+    local: *;
+};

@@ -133,7 +133,7 @@ $(USER_OBJ)/apps/image_viewer/%.o: private USER_CFLAGS += -Ilibraries/libc/stand
 $(STAGE)/apps/image_viewer.app/main.elf: $(USER_OBJ)/apps/image_viewer/picture.o $(SHARED)/libimage.so.1
 $(USER_OBJ)/apps/document_viewer/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(STAGE)/apps/document_viewer.app/main.elf: $(USER_OBJ)/apps/document_viewer/document.o \
-    $(addprefix $(USER_LIB)/,libpdf.a liboffice.a libxml.a libzip.a libjpeg.a libpng.a) $(CODEC_LIBS) \
+    $(addprefix $(USER_LIB)/,libpdf.a liboffice.a libxml.a libzip.a libjpeg.a libpng.a) $(CODEC_LINK) \
     $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
 $(STAGE)/apps/document_viewer.app/assets/%: apps/document_viewer/%
 	@mkdir -p $(@D)
@@ -150,7 +150,7 @@ $(STAGE)/apps/surftable.app/surftable.elf: $(addprefix $(USER_OBJ)/apps/surftabl
 $(STAGE)/apps/surftable.app/fetch.elf: $(USER_OBJ)/apps/surftable/fetch.o $(HTTP_LINK)
 $(USER_OBJ)/apps/archiver/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
 $(STAGE)/apps/archiver.app/main.elf: $(USER_OBJ)/apps/archiver/archive_ops.o $(USER_OBJ)/apps/archiver/view.o \
-                                     $(USER_LIB)/libzip.a $(USER_LIB)/libtar.a $(CODEC_LIBS) \
+                                     $(USER_LIB)/libzip.a $(USER_LIB)/libtar.a $(CODEC_LINK) \
                                      $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
 $(STAGE)/apps/editor.app/main.elf: $(USER_OBJ)/apps/editor/draft.o $(USER_LIB)/libtext.a
 $(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libaudio.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libmedia.so.1 \
@@ -160,7 +160,7 @@ $(PKG_OBJECTS) $(USER_OBJ)/apps/library/main.o: private USER_CFLAGS += -Os -Ilib
 $(USER_LIB)/libpkg.a: $(PKG_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcsD $@ $^
-$(STAGE)/apps/library.app/main.elf: $(USER_LIB)/libpkg.a $(USER_LIB)/libtar.a $(CODEC_LIBS) $(HTTP_LINK) \
+$(STAGE)/apps/library.app/main.elf: $(USER_LIB)/libpkg.a $(USER_LIB)/libtar.a $(HTTP_LINK) \
     $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
 $(APP_ELFS): HASH_STYLE := sysv
 

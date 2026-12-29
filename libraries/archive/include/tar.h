@@ -10,6 +10,7 @@ enum {
     TAR_ERR_NOT_TAR = -2
 };
 int tar_read(int fd, unsigned max_entries, uint32_t max_payload, archive_sink_t sink);
+int tar_read_gzip(int fd, unsigned max_entries, uint32_t max_payload, archive_sink_t sink);
 int tar_write(int fd, int compression, archive_source_t source);
 
 /* Legacy boolean compression API. */

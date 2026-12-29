@@ -77,8 +77,8 @@ $(USER_OBJ)/libraries/libdeflate/deflate.o $(USER_OBJ)/pic/libraries/libdeflate/
 $(USER_OBJ)/libraries/archive/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libdeflate.a: $(USER_OBJ)/libraries/libdeflate/deflate.o
 $(USER_OBJ)/libraries/archive/%.o: private USER_CFLAGS += -I$(BEAR)/inc
-$(USER_LIB)/libzip.a: $(addprefix $(USER_OBJ)/libraries/archive/,zip.o zip_write.o zip_codec.o reader.o)
-$(USER_LIB)/libtar.a: $(USER_OBJ)/libraries/archive/tar.o $(USER_OBJ)/libraries/archive/tar_write.o $(USER_OBJ)/libraries/archive/reader.o
+$(USER_LIB)/libzip.a: $(addprefix $(USER_OBJ)/libraries/archive/,zip.o zip_write.o zip_codec.o reader.o codecs.o)
+$(USER_LIB)/libtar.a: $(addprefix $(USER_OBJ)/libraries/archive/,tar.o tar_write.o reader.o codecs.o)
 $(SHARED)/libdeflate.so.1: $(USER_OBJ)/pic/libraries/libdeflate/deflate.o $(SHARED)/libc.so.1
 $(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o
 $(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
@@ -160,10 +160,17 @@ AUDIO_CODECS := wav
 PUBLIC := c ciel math media image audio bmp crypto deflate
 ifneq ($(PROFILE),minimal)
 AUDIO_CODECS += vorbis mp3 flac
-PUBLIC += cielstb webp tls http
+PUBLIC += cielstb webp tls http bzip2 lzma zstd
+CODEC_LINK := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(CODECS)))
+else
+CODEC_LINK := $(CODEC_LIBS)
 endif
 PUBLIC += $(AUDIO_CODECS)
 MEDIA_LIBS := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(PUBLIC)))
+$(SHARED)/libbzip2.so.1: $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(BZ_ALL)) $(SHARED)/libc.so.1 libraries/libbzip2/exports.map $(LIBGCC)
+$(SHARED)/liblzma.so.1: $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(XZ_ALL)) $(SHARED)/libc.so.1 libraries/liblzma/exports.map $(LIBGCC)
+$(SHARED)/libzstd.so.1: $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(ZS_ALL)) $(SHARED)/libc.so.1 libraries/libzstd/exports.map $(LIBGCC)
+$(SHARED)/libbzip2.so.1 $(SHARED)/liblzma.so.1 $(SHARED)/libzstd.so.1: private USER_LDFLAGS += --gc-sections --exclude-libs ALL
 PIC := $(USER_OBJ)/pic/libraries
 $(SHARED)/libhttp.so.1: $(PIC)/libhttp/client.o $(SHARED)/libtls.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libhttp.so.1 $(SHARED)/libimage.so.1: $(SHARED)/libdeflate.so.1

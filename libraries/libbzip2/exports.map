@@ -1,0 +1,4 @@
+{
+    global: bzip2_compress; bzip2_decompress;
+    local: *;
+};

@@ -1,0 +1,4 @@
+{
+    global: lzma_compress; lzma_decompress; xz_compress; xz_decompress;
+    local: *;
+};

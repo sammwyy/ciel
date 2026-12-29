@@ -91,20 +91,40 @@ static int tar_data(void *ctx, const void *data, unsigned bytes)
     return 0;
 }
 
+static int tar_finish(const reader_t *r, int rc)
+{
+    if (r->tar.not_tar || (!rc && !r->tar.headers && (r->tar.zeros < 2 || r->tar.used)))
+        return TAR_ERR_NOT_TAR;
+    if (rc)
+        return -1;
+    return r->tar.zeros >= 2 && !r->tar.used ? 0 : -1;
+}
+
+static uint32_t tar_bound(unsigned max_entries, uint32_t max_payload)
+{
+    /* Include record padding in the inflation bound, not the payload quota. */
+    uint64_t bound = max_payload + (uint64_t)max_entries * 1024 + 10240;
+    return bound > UINT32_MAX ? UINT32_MAX : (uint32_t)bound;
+}
+
 int tar_read(int fd, unsigned max_entries, uint32_t max_payload, archive_sink_t sink)
 {
     reader_t r = {.fd = fd, .sink = sink, .entries = max_entries, .budget = max_payload};
     if (archive_start(&r))
         return -1;
-    /* Include record padding in the inflation bound, not the payload quota. */
-    uint64_t bound = max_payload + (uint64_t)max_entries * 1024 + 10240;
     int rc = archive_decompress((codec_stream_t){&r, archive_pull, tar_data}, archive_detect(fd),
-                                bound > UINT32_MAX ? UINT32_MAX : (unsigned)bound);
-    if (r.tar.not_tar || (!rc && !r.tar.headers && (r.tar.zeros < 2 || r.tar.used)))
-        return TAR_ERR_NOT_TAR;
-    if (rc)
+                                tar_bound(max_entries, max_payload));
+    return tar_finish(&r, rc);
+}
+
+int tar_read_gzip(int fd, unsigned max_entries, uint32_t max_payload, archive_sink_t sink)
+{
+    reader_t r = {.fd = fd, .sink = sink, .entries = max_entries, .budget = max_payload};
+    if (archive_start(&r))
         return -1;
-    return r.tar.zeros >= 2 && !r.tar.used ? 0 : -1;
+    int rc = deflate_decode((codec_stream_t){&r, archive_pull, tar_data}, DEFLATE_GZIP,
+                            tar_bound(max_entries, max_payload));
+    return tar_finish(&r, rc);
 }
 
 int ciel_tar_read(int fd, unsigned entries, uint32_t limit, archive_sink_t sink)

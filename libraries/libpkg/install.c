@@ -176,7 +176,7 @@ static int unpack(const paths_t *t, const package_t *p, int fd, int record)
     else if (ciel_mkdir(t->stage))
         return -1;
     archive_sink_t sink = {&u, entry, block};
-    int rc = tar_read(fd, 1024, LIMIT, sink);
+    int rc = tar_read_gzip(fd, 1024, LIMIT, sink);
     if (finish_file(&u) || rc || !u.entries || (u.entries == 1 && strcmp(p->type, "meta")))
         return -1;
     return 0;

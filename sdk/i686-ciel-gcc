@@ -22,7 +22,7 @@ for arg; do
         -E|-S|-c) compile_only=1 ;;
         -static) static=1 ;;
         -lpdf|-loffice) ;;
-        -lui|-lgfx|-lfont|-ltext|-lciel|-lc|-ldl|-lzip|-ltar|-lbzip2|-llzma|-lzstd|-lpng|-ljpeg|-lini|-ljson|-lxml|-lhtml|-lcss|-lunicode) ;;
+        -lui|-lgfx|-lfont|-ltext|-lciel|-lc|-ldl|-lzip|-ltar|-lpng|-ljpeg|-lini|-ljson|-lxml|-lhtml|-lcss|-lunicode) ;;
         -l*|*.so|*.so.*) script=$lib/x86.ld ;;
     esac
     args+=("$arg")
@@ -33,4 +33,4 @@ if [[ $static == 1 ]]; then script=$lib/static-x86.ld; fi
 exec gcc "${flags[@]}" "${includes[@]}" -nostdlib -no-pie \
     -Wl,-T,"$script",--build-id=none,--no-dynamic-linker,--hash-style=sysv,-z,now,--exclude-libs,ALL \
     -L"$lib" -Wl,-rpath-link,"$lib" "$lib/crt0.o" \
-    -Wl,--start-group "$@" -lciel -lbzip2 -llzma -lzstd "$lib/libdeflate.a" "$lib/libcrypto.a" -lc -lgcc -Wl,--end-group
+    -Wl,--start-group "$@" -lciel "$lib/libbzip2.a" "$lib/liblzma.a" "$lib/libzstd.a" "$lib/libdeflate.a" "$lib/libcrypto.a" -lc -lgcc -Wl,--end-group

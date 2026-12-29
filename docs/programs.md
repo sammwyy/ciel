@@ -977,9 +977,9 @@ reserved for formats shared across multiple processes or discovered dynamically.
 | `libini` | `<ini.h>` | `-lini` | Static | Incremental INI/manifest parser (`INI_STRICT`) and writer |
 | `libzip` | `<zip.h>` | `-lzip` | Static | STORE, DEFLATE, BZip2, LZMA, Zstd, WinZip AES-256 and legacy ZipCrypto input |
 | `libtar` | `<tar.h>` | `-ltar` | Static | Streaming ustar, plain or wrapped in gzip, bzip2, XZ or Zstd |
-| `libbzip2` | `<bzip2.h>` | `-lbzip2` | Static | BZh1 to BZh9, small-memory decoder |
-| `liblzma` | `<lzma.h>` | `-llzma` | Static | LZMA-Alone and XZ with LZMA2, CRC32 and CRC64 |
-| `libzstd` | `<zstd.h>` | `-lzstd` | Static | RFC 8878 frames, including skippable frames and checksums |
+| `libbzip2` | `<bzip2.h>` | `-lbzip2` | Static / Shared | BZh1 to BZh9, small-memory decoder (`libbzip2.so.1`) |
+| `liblzma` | `<lzma.h>` | `-llzma` | Static / Shared | LZMA-Alone and XZ with LZMA2, CRC32 and CRC64 (`liblzma.so.1`) |
+| `libzstd` | `<zstd.h>` | `-lzstd` | Static / Shared | RFC 8878 frames, including skippable frames and checksums (`libzstd.so.1`) |
 | `libdeflate` | `<deflate.h>` | `-ldeflate` | Static / Shared | Ciel DEFLATE, zlib and gzip filters (`libdeflate.so.1`) |
 | `libpng` | `<png.h>` | `-lpng` | Static | Streaming 8-bit PNG row decoder over `libdeflate` (embedded in `libimage.so.1`) |
 | `libjpeg` | `<jpeg.h>` | `-ljpeg` | Static | Streaming JPEG MCU-tile decoder over `tjpgd` (embedded in `libimage.so.1`) |

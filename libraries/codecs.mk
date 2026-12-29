@@ -15,17 +15,22 @@ ZS_FLAGS := -DDYNAMIC_BMI2=0 -DZSTD_DISABLE_ASM -DZSTD_LEGACY_SUPPORT=0 -DZSTD_T
     -DZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR
 CODEC_FLAGS := -Os -DNDEBUG -ffunction-sections -fdata-sections
 CODEC_SRC := $(foreach c,$(CODECS),libraries/lib$(c)/$(c).c)
+BZ_ALL := $(BZ_SRC) libraries/libbzip2/bzip2.c
+XZ_ALL := $(XZ_SRC) libraries/liblzma/lzma.c
+ZS_ALL := $(ZS_SRC) libraries/libzstd/zstd.c
 CODEC_OBJ := $(patsubst %.c,$(USER_OBJ)/%.o,$(BZ_SRC) $(XZ_SRC) $(ZS_SRC) $(CODEC_SRC))
-$(CODEC_OBJ): private USER_CFLAGS += $(CODEC_FLAGS) $(CODEC_LIBC)
-$(USER_OBJ)/third_party/bzip2/%.o $(USER_OBJ)/libraries/libbzip2/bzip2.o: private USER_CFLAGS += $(BZ_FLAGS)
-$(USER_OBJ)/third_party/xz/%.o: private USER_CFLAGS := $(XZ_FLAGS) $(USER_CFLAGS)
-$(USER_OBJ)/third_party/zstd/%.o: private USER_CFLAGS += $(ZS_FLAGS)
+CODEC_PIC := $(CODEC_OBJ:$(USER_OBJ)/%=$(USER_OBJ)/pic/%)
+$(CODEC_OBJ) $(CODEC_PIC): private USER_CFLAGS += $(CODEC_FLAGS) $(CODEC_LIBC)
+$(USER_OBJ)/third_party/bzip2/%.o $(USER_OBJ)/libraries/libbzip2/bzip2.o \
+$(USER_OBJ)/pic/third_party/bzip2/%.o $(USER_OBJ)/pic/libraries/libbzip2/bzip2.o: private USER_CFLAGS += $(BZ_FLAGS)
+$(USER_OBJ)/third_party/xz/%.o $(USER_OBJ)/pic/third_party/xz/%.o: private USER_CFLAGS := $(XZ_FLAGS) $(USER_CFLAGS)
+$(USER_OBJ)/third_party/zstd/%.o $(USER_OBJ)/pic/third_party/zstd/%.o: private USER_CFLAGS += $(ZS_FLAGS)
 
 # Keep provider APIs private and discard unreachable code even for SDK clients
 # that link without --gc-sections.
-$(USER_OBJ)/bzip2.o: $(patsubst %.c,$(USER_OBJ)/%.o,$(BZ_SRC) libraries/libbzip2/bzip2.c)
-$(USER_OBJ)/lzma.o: $(patsubst %.c,$(USER_OBJ)/%.o,$(XZ_SRC) libraries/liblzma/lzma.c)
-$(USER_OBJ)/zstd.o: $(patsubst %.c,$(USER_OBJ)/%.o,$(ZS_SRC) libraries/libzstd/zstd.c)
+$(USER_OBJ)/bzip2.o: $(patsubst %.c,$(USER_OBJ)/%.o,$(BZ_ALL))
+$(USER_OBJ)/lzma.o: $(patsubst %.c,$(USER_OBJ)/%.o,$(XZ_ALL))
+$(USER_OBJ)/zstd.o: $(patsubst %.c,$(USER_OBJ)/%.o,$(ZS_ALL))
 $(USER_OBJ)/lzma.o: private EXTRA_API := xz_compress xz_decompress
 $(addprefix $(USER_OBJ)/,$(addsuffix .o,$(CODECS))): $(USER_OBJ)/%.o:
 	$(LD) $(USER_LDFLAGS) -r --gc-sections $(addprefix -u,$*_compress $*_decompress $(EXTRA_API)) -o $@.tmp $^
