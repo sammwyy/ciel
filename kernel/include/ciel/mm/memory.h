@@ -10,6 +10,8 @@
 void  pmm_init(const boot_info_t *info);
 void *pmm_alloc_frame(void);
 void *pmm_alloc_contig(size_t frames);
+/* Below 16 MiB and wholly within one 64 KiB DMA window. */
+void *pmm_alloc_isa(size_t frames);
 /* Grow an owned run only if all adjacent frames are free. */
 bool  pmm_extend_contig(void *base, size_t current, size_t additional);
 void  pmm_free_frame(void *frame);

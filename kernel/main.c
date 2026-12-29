@@ -115,6 +115,11 @@ static void boot_adapter(const char *label, unsigned class_code)
     for (size_t i = 0; i < device_count(); i++) {
         const kernel_device_t *dev = device_at(i);
         const pci_device_t *pci = dev->bus_data;
+        if (class_code == 4 && dev->bus == DEVICE_BUS_ISA && dev->bound &&
+            !strcmp(dev->name, "isa:sb16")) {
+            boot_step(label, "%s (ISA)", dev->driver->name);
+            return;
+        }
         if (dev->bus != DEVICE_BUS_PCI || !pci || pci->class_code != class_code ||
             (class_code == 4 && pci->subclass != 1 && pci->subclass != 3) ||
             (class_code == 2 && pci->subclass != 0))

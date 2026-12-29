@@ -1,6 +1,8 @@
 """Exercise alternative PC audio and network hardware, not the default devices."""
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import time
 import wave
 
@@ -26,7 +28,9 @@ def check(iso, controller, codec, nic="rtl8139"):
             time.sleep(.3)  # First DHCP discover went out before the link came up.
             vm.cmd("set_link", name="nic", up=True)
         assert vm.wait_for_serial("text console ready", 15)
-        driver = "intel-hda" if controller else "ac97-audio" if codec == "AC97" else "audiopci"
+        driver = "intel-hda" if controller else {
+            "AC97": "ac97-audio", "ES1370": "audiopci", "sb16": "sb16"
+        }[codec]
         assert driver + " bound" in vm.serial()
         assert ("PCnet" if nic == "pcnet" else "RTL8139") in vm.serial()
         assert vm.wait_for_serial("(DHCP)", 5), vm.serial()
@@ -59,3 +63,12 @@ if __name__ == "__main__":
     check(sys.argv[1], "intel-hda", "hda-output")
     check(sys.argv[1], "ich9-intel-hda", "hda-duplex")
     check(sys.argv[1], None, "ES1370", "pcnet")
+    build = Path(sys.argv[1]).parent
+    if "system/drivers/audio/sb16.ko" in (build / "test.list").read_text().splitlines():
+        with tempfile.TemporaryDirectory() as tmp:
+            iso = Path(tmp) / "isa.iso"
+            for width in ("8", "16"):
+                subprocess.run(["python3", "boot/bios/build_image.py", build / "ciel-test.elf",
+                                build / "test.list", "boot/bios/loader.asm", Path(tmp) / "isa.img",
+                                "--iso", iso, "--sb16", width], check=True)
+                check(str(iso), None, "sb16")

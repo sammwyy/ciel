@@ -67,7 +67,7 @@ def main():
                                 "system/drivers/network/e100.ko",
                                 "system/drivers/network/e1000e.ko",
                                 "system/drivers/audio/ac97-intel.ko", "system/drivers/audio/hda.ko",
-                                "system/drivers/audio/es137x.ko",
+                                "system/drivers/audio/es137x.ko", "system/drivers/audio/sb16.ko",
                                 "system/drivers/power/battery.ko")
                 elf_type = 1  # ET_REL
             elif path.parent.name == "lib":

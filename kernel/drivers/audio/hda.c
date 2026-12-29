@@ -167,8 +167,9 @@ static unsigned position(void)
     return (REG32(stream + 4) / PAGE_SIZE) % PERIODS;
 }
 
-static bool hda_init(const pci_device_t *pci, cyclic_output_t *output)
+static bool hda_init(kernel_device_t *dev, cyclic_output_t *output)
 {
+    const pci_device_t *pci = dev->bus_data;
     base = pci_mmio(pci, 0, 16384);
     if (!base || memory.virt || !pci_enable_bus_master(pci) || !(REG16(0) & 0xf000))
         return false;
@@ -252,7 +253,7 @@ static bool hda_match(const kernel_device_t *dev)
 
 static bool probe(kernel_device_t *dev)
 {
-    return audio_attach_cyclic(dev->bus_data, hda_init);
+    return audio_attach_cyclic(dev, hda_init);
 }
 
 static kernel_driver_t driver = {

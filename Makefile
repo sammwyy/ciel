@@ -50,7 +50,7 @@ endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
 NET_DRIVERS := e1000 e100 pcnet realtek
-PCM_DRIVERS := ac97-intel es137x hda
+PCM_DRIVERS := ac97-intel es137x hda sb16
 ARCH_DRIVERS := $(filter-out $(addprefix audio/,$(addsuffix .c,$(PCM_DRIVERS))),$(ARCH_DRIVERS))
 ARCH_DRIVERS := $(filter-out $(addprefix net/,$(addsuffix .c,$(NET_DRIVERS))),$(ARCH_DRIVERS))
 endif
@@ -257,6 +257,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(WIFI_MODULE) $(BATTERY_MODULE) 
 	    10ec:8139,10ec:8168,10ec:8169=$(DRIVERS)/network/realtek.ko \
 	    8086:2415,8086:2425,8086:2445,8086:2485,8086:24c5,8086:24d5,8086:266e=$(DRIVERS)/audio/ac97-intel.ko \
 	    1274:5000,1274:1371=$(DRIVERS)/audio/es137x.ko \
+	    isa:sb16=$(DRIVERS)/audio/sb16.ko \
 	    class:040300,15ad:1977,1002:4383,1002:437b,1022:780d=$(DRIVERS)/audio/hda.ko \
 	    10ec:c821=$(WIFI_MODULE) acpi:battery=$(BATTERY_MODULE)
 endif

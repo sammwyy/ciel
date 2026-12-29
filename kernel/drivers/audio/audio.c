@@ -30,11 +30,11 @@ static bool muted;
  * or sleep while holding this lock. */
 static spinlock_t audio_lock = SPINLOCK_INIT;
 
-bool audio_attach_cyclic(const pci_device_t *pci, cyclic_init_t init)
+bool audio_attach_cyclic(kernel_device_t *device, cyclic_init_t init)
 {
     if (available || !dma_alloc(&samples, QUEUE_FRAMES * 4))
         return false;
-    if (!init(pci, &cyclic)) {
+    if (!init(device, &cyclic)) {
         dma_free(&samples);
         cyclic = (cyclic_output_t){0};
         return false;
@@ -162,6 +162,8 @@ static void cyclic_poll(void)
             submitted_frames -= used[completed];
             used[completed] = 0;
             memset(cyclic.pcm + completed * PERIOD * 2, 0, PAGE_SIZE);
+            if (cyclic.commit)
+                cyclic.commit(completed);
             completed = (completed + 1) % PERIODS;
         }
         if (!submitted_frames) {
@@ -192,6 +194,8 @@ static void cyclic_poll(void)
                 }
             }
         }
+        if (cyclic.commit)
+            cyclic.commit(next);
         next = (next + 1) % PERIODS;
     }
     if (!dma_running && submitted_frames) {

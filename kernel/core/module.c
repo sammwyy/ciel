@@ -78,6 +78,7 @@ static const struct { const char *name; uintptr_t address; } exports[] = {
     EXPORT(driver_register), EXPORT(driver_unregister), EXPORT(ethernet_attach),
     EXPORT(device_at), EXPORT(device_count), EXPORT(pci_io_bar), EXPORT(wifi_present),
     EXPORT(audio_available), EXPORT(audio_attach_queue), EXPORT(audio_attach_cyclic),
+    EXPORT(pmm_alloc_isa), EXPORT(pmm_free_contig), EXPORT(strcmp),
     EXPORT(pci_bar), EXPORT(pci_config_read32), EXPORT(pci_enable_memory),
     EXPORT(pci_enable_bus_master), EXPORT(dma_alloc), EXPORT(dma_zero),
     EXPORT(dma_free), EXPORT(kcalloc), EXPORT(kfree), EXPORT(klog),

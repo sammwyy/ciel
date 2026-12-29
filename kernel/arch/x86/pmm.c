@@ -139,7 +139,7 @@ void *pmm_alloc_frame(void)
     return pmm_alloc_contig(1);
 }
 
-void *pmm_alloc_contig(size_t frames)
+static void *allocate(size_t frames, size_t limit, size_t boundary)
 {
     if (frames == 0)
         return NULL;
@@ -151,8 +151,8 @@ void *pmm_alloc_contig(size_t frames)
     void  *result = NULL;
 
     for (size_t pass = 0; pass < 2 && !result; pass++) {
-        size_t begin = pass == 0 ? search_hint : 0;
-        size_t end   = pass == 0 ? MAX_FRAMES : search_hint;
+        size_t begin = pass == 0 ? MIN(search_hint, limit) : 0;
+        size_t end   = pass == 0 ? limit : MIN(search_hint, limit);
         run          = 0;
         for (size_t i = begin; i < end; i++) {
             /* Skip fully used words quickly. */
@@ -165,6 +165,8 @@ void *pmm_alloc_contig(size_t frames)
                 run = 0;
                 continue;
             }
+            if (boundary && !(i & (boundary - 1)))
+                run = 0;
             if (run == 0)
                 start = i;
             if (++run == frames) {
@@ -179,6 +181,16 @@ void *pmm_alloc_contig(size_t frames)
 
     spin_unlock_irqrestore(&pmm_lock, saved);
     return result; /* NULL: out of physical memory */
+}
+
+void *pmm_alloc_contig(size_t frames)
+{
+    return allocate(frames, MAX_FRAMES, 0);
+}
+
+void *pmm_alloc_isa(size_t frames)
+{
+    return allocate(frames, 0x1000000 / PAGE_SIZE, 0x10000 / PAGE_SIZE);
 }
 
 bool pmm_extend_contig(void *base, size_t current, size_t additional)

@@ -107,8 +107,9 @@ static unsigned position(void)
     return ((inl(io + SIZE) >> 16) / PERIOD) % PERIODS;
 }
 
-static bool es137x_init(const pci_device_t *pci, cyclic_output_t *output)
+static bool es137x_init(kernel_device_t *dev, cyclic_output_t *output)
 {
+    const pci_device_t *pci = dev->bus_data;
     io = pci_io_bar(pci, 0, 64);
     if (!io || !pci_enable_bus_master(pci))
         return false;
@@ -155,7 +156,7 @@ static bool es137x_match(const kernel_device_t *dev)
 
 static bool probe(kernel_device_t *dev)
 {
-    return audio_attach_cyclic(dev->bus_data, es137x_init);
+    return audio_attach_cyclic(dev, es137x_init);
 }
 
 static kernel_driver_t driver = {

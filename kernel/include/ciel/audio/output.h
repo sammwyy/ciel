@@ -14,6 +14,7 @@ typedef struct {
     bool (*prepare)(void);
     void (*run)(bool enable);
     unsigned (*position)(void); /* current DMA period */
+    void (*commit)(unsigned period); /* optional conversion from S16 */
 } cyclic_output_t;
 
 typedef struct {
@@ -24,8 +25,8 @@ typedef struct {
     unsigned (*poll)(uint64_t played, unsigned pending, bool draining);
 } queued_output_t;
 
-typedef bool (*cyclic_init_t)(const pci_device_t *, cyclic_output_t *);
-bool audio_attach_cyclic(const pci_device_t *pci, cyclic_init_t init);
+typedef bool (*cyclic_init_t)(kernel_device_t *, cyclic_output_t *);
+bool audio_attach_cyclic(kernel_device_t *device, cyclic_init_t init);
 bool audio_attach_queue(const queued_output_t *ops, const dma_buffer_t *buffer);
 
 #endif
