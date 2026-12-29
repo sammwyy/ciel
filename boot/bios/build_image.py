@@ -31,6 +31,8 @@ def main():
     parser.add_argument("--installed", action="store_true", help="require an authenticated profile")
     parser.add_argument("--root", default="live")
     parser.add_argument("--boot", choices=("fast", "normal", "verbose"), default="normal")
+    parser.add_argument("--sb16", choices=("8", "16"),
+                        help="declare an assigned SB16 at 220h, IRQ 5, DMA 1/5")
     parser.add_argument("--timeout", type=int, choices=range(31), default=3)
     parser.add_argument("--iso", required=True)
     parser.add_argument("--tree", type=pathlib.Path)
@@ -68,6 +70,8 @@ def main():
     if args.data_uuid:
         cmd += (" ciel.auth=" if args.installed else " ciel.data=") + args.data_uuid.hex
     cmd += " ciel.boot=" + args.boot
+    if args.sb16:
+        cmd += " sb16=" + args.sb16
     assert len(cmd) + len("ciel.mode=text ") < 128
     trampoline = sector_pad(ap_binary.read_bytes())
     assert len(trampoline) == SECTOR

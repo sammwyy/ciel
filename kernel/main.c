@@ -21,6 +21,7 @@
 #include <ciel/tty/console.h>
 #include <ciel/desktop.h>
 #include <ciel/device/driver.h>
+#include <ciel/device/isa.h>
 #include <ciel/fs/vfs.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/heap.h>
@@ -300,6 +301,9 @@ void kmain(uint32_t magic, uint32_t info_addr)
     /* Devices */
     driver_init_phase(INIT_DRIVERS);
     driver_init_phase(INIT_BUS);
+#ifndef CIEL_NO_MODULES
+    isa_publish(boot_cmdline);
+#endif
     driver_bind_all();
     driver_init_phase(INIT_HOST);
     driver_init_phase(INIT_COMPANION);

@@ -14,6 +14,7 @@ ARCH_DRIVERS := \
     block/sdhci.c \
     block/virtio_blk.c \
     bus/pci.c \
+    bus/isa.c \
     char/serial.c \
     char/tpm2.c \
     char/tpm_session.c \

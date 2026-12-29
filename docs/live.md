@@ -383,6 +383,12 @@ the alias alone does not probe hardware. `class:CCSSPP` uses two slots
 `(ffff,01PP) (CCSS,0000)` and `vvvv:dddd@rr` uses `(ffff,02rr) (vvvv,dddd)`.
 Both slots count against the limit. Unknown or truncated tags reject the index.
 
+For a known ISA assignment only, `boot/bios/build_image.py --sb16 16`
+or `--sb16 8` declares ports 220h-22fh, IRQ 5 and DMA 1/5. The default
+image does not scan ISA ports. This checks other published ISA resources,
+PCI interrupt lines and I/O BAR starts, not PCI BAR extents or hidden
+legacy decoders. It does not perform ISA PnP isolation or program jumpers.
+
 The little-endian CDI2 format separates module identity from hardware IDs.
 Rebuild the kernel and system volume together when changing this format.
 
