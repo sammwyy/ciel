@@ -251,7 +251,19 @@ These settings apply to [the launcher](../tools/run.sh), not a direct
 | VBoxVGA / VBoxSVGA | DISPI plus VBVA dirty rectangles when HGSMI accepts the ring | VirtualBox 7.2.8; CPU still writes pixels. Falls back to DISPI. |
 | VMSVGA | SVGA II framebuffer write tracking | VirtualBox 7.2.8; not the QEMU FIFO path |
 | `VGA=qxl` | Primary QXL VGA aperture with DISPI mode changes | QEMU with SPICE; no native QXL drawing commands or secondary adapters |
-| Intel GMA 950, Intel HD, AMD Radeon | BIOS VBE only if the firmware provides a compatible mode | No native drivers or physical GPU validation |
+| ATI Rage 128 Pro PF `1002:5046`, Radeon RV100 QY `1002:5159` | `rage128.ko` and `radeon.ko` add local fills and overlapping copies to a linear 32-bit VBE mode | Revision 00 only; no mode setting, hardware cursor or 3D. Not a claim about other R100/R200 boards |
+| Intel GMA 950, Intel HD, other AMD Radeon | BIOS VBE only if the firmware provides a compatible mode | No native drivers or physical GPU validation |
+
+ATI acceleration requires BAR0 to match the validated firmware framebuffer,
+a separate 16 KiB register window at BAR2, zero scanout offset, matching
+CRTC dimensions and a 64-byte-aligned stride. The probe restores its test
+pixels before handing control back. The two modules use different pitch
+units, FIFO status and cache flush registers. They poll without interrupts
+or system DMA. A timeout disables further blits and requests a full repaint
+from the RAM copy; it does not attempt a GPU or clock reset. See the
+[Rage 128 register reference](https://bitsavers.org/components/ati/Rage_128/Rage_128_Reg_Ref_Guide.pdf),
+[Radeon register definitions](https://github.com/torvalds/linux/blob/v6.12/include/video/radeon.h)
+and [QEMU 9.2.4 blitter](https://github.com/qemu/qemu/blob/v9.2.4/hw/display/ati_2d.c).
 
 See [display selection and recovery](live.md#display-selection) and
 [PC device coverage](live.md#pc-device-coverage) for storage, USB, audio,
@@ -267,6 +279,7 @@ explains the difference between guest presentations and visible updates.
 | Check | Command |
 |---|---|
 | Pentium without APIC, Pentium III, low RAM and mode switching | `make check` |
+| ATI `rage128p` and `rv100`, 8 MiB, firmware mode, visible window movement and editor pixels | `python3 tests/qemu/ati_test.py build/ciel.iso build/ciel.elf` (Pillow) |
 | Idle timer interrupts and wakeup, PS/2 vs USB | `python3 tests/qemu/idle_test.py` (TCG) or add `--accel kvm` |
 | Visible drag cadence and actual accelerator | `MEM=8 CPUS=2 python3 tests/qemu/drag_display.py` |
 | VirGL moves, scaled Settings pixels, upload volume and solid editor pixels | `MEM=16 VGA=virgl python3 tests/qemu/drag_display.py` |

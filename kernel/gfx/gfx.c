@@ -87,6 +87,11 @@ const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info)
     return d;
 }
 
+const boot_framebuffer_t *gfx_firmware_mode(void)
+{
+    return firmware ? gfx_boot_display(firmware) : NULL;
+}
+
 bool gfx_init(int width, int height, const boot_framebuffer_t *display)
 {
     uintptr_t address = 0;
@@ -95,7 +100,7 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     if (display) {
         if (width != (int)display->width || height != (int)display->height)
             return false;
-    } else if (!native) {
+    } else if (!native || !adapter->set_mode) {
         return false;
     }
 
@@ -146,7 +151,7 @@ static bool usable(ciel_display_mode_t m)
 {
     /* Without a linear fallback a failed scanout switch cannot be rolled
      * back by restoring VGA registers. Keep the negotiated boot mode. */
-    if (!adapter || !fb.phys || m.width < 640 || m.height < 480 || m.width > 4096 ||
+    if (!adapter || !adapter->supports || !fb.phys || m.width < 640 || m.height < 480 || m.width > 4096 ||
         m.height > 4096 || m.hz || (m.bpp != 16 && m.bpp != 32))
         return false;
     if (firmware->preferred_width && firmware->preferred_height &&

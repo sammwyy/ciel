@@ -83,6 +83,7 @@ void gfx_register_display(const display_driver_t *driver);
 extern ciel_scanout_stats_t scanout_stats;
 void gfx_scanout_stats(ciel_scanout_stats_t *out);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
+const boot_framebuffer_t *gfx_firmware_mode(void);
 bool             gfx_init(int width, int height, const boot_framebuffer_t *display);
 bool             gfx_modes(ciel_display_modes_t *list);
 bool             gfx_resize(ciel_display_mode_t mode);

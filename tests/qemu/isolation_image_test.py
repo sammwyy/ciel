@@ -72,6 +72,7 @@ def main():
                                 "system/drivers/audio/ac97-via.ko",
                                 "system/drivers/audio/es137x.ko", "system/drivers/audio/sb16.ko",
                                 "system/drivers/video/virtio-gpu.ko", "system/drivers/video/svga.ko",
+                                "system/drivers/video/rage128.ko", "system/drivers/video/radeon.ko",
                                 "system/drivers/video/vbva.ko",
                                 "system/drivers/input/synaptics.ko", "system/drivers/input/alps.ko",
                                 "system/drivers/power/apm.ko", "system/drivers/power/acpi.ko",

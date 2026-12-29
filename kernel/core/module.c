@@ -85,6 +85,7 @@ static const struct { const char *name; uintptr_t address; } exports[] = {
     EXPORT(audio_available), EXPORT(audio_attach_queue), EXPORT(audio_attach_cyclic),
     EXPORT(pmm_alloc_isa), EXPORT(pmm_free_contig), EXPORT(strcmp),
     EXPORT(dispi_attach), EXPORT(gfx_register_display), EXPORT(gfx_width), EXPORT(gfx_height),
+    EXPORT(gfx_firmware_mode), EXPORT(gfx_mark_all_dirty),
     EXPORT(rect_intersect), EXPORT(rect_empty), EXPORT(rect_subtract), EXPORT(pci_find_class),
     EXPORT(irq_listen), EXPORT(pmm_free_bytes), EXPORT(panic),
     {"scanout_stats", (uintptr_t)&scanout_stats},

@@ -51,7 +51,7 @@ include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
 NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine b44 cdc-ether asix
 PCM_DRIVERS := ac97-intel ac97-via es137x hda sb16
-VIDEO_DRIVERS := svga vbva virtio_gpu
+VIDEO_DRIVERS := svga vbva virtio_gpu rage128 radeon
 ARCH_DRIVERS := $(filter-out $(addprefix video/,$(addsuffix .c,$(VIDEO_DRIVERS))),$(ARCH_DRIVERS))
 ARCH_DRIVERS := $(filter-out $(addprefix audio/,$(addsuffix .c,$(PCM_DRIVERS))),$(ARCH_DRIVERS))
 ARCH_DRIVERS := $(filter-out $(addprefix net/,$(addsuffix .c,$(NET_DRIVERS))),$(ARCH_DRIVERS))
@@ -207,6 +207,8 @@ MODULE_FLAGS := -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE 
 $(DRIVERS)/video/virtio-gpu.ko: kernel/drivers/video/virtio_gpu.c
 $(DRIVERS)/video/svga.ko: kernel/drivers/video/svga.c
 $(DRIVERS)/video/vbva.ko: kernel/drivers/video/vbva.c
+$(DRIVERS)/video/rage128.ko $(DRIVERS)/video/radeon.ko: kernel/drivers/video/ati.c
+$(DRIVERS)/video/radeon.ko: private CFLAGS += -DCIEL_RADEON
 $(DRIVERS)/input/synaptics.ko: kernel/drivers/input/synaptics.c
 $(DRIVERS)/input/alps.ko: kernel/drivers/input/alps.c
 $(VIDEO_MODULES) $(INPUT_MODULES): Makefile
@@ -288,6 +290,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    ps2:alps=$(DRIVERS)/input/alps.ko \
 	    1af4:1050=$(DRIVERS)/video/virtio-gpu.ko 15ad:0405=$(DRIVERS)/video/svga.ko \
 	    80ee:beef=$(DRIVERS)/video/vbva.ko \
+	    1002:5046@00=$(DRIVERS)/video/rage128.ko 1002:5159@00=$(DRIVERS)/video/radeon.ko \
 	    class:040300,15ad:1977,1002:4383,1002:437b,1022:780d=$(DRIVERS)/audio/hda.ko \
 	    10ec:c821=$(WIFI_MODULE) apm:bios=$(POWER)/apm.ko acpi:power=$(POWER)/acpi.ko \
 	    acpi:battery=$(POWER)/battery.ko,power/acpi.ko \
@@ -419,6 +422,11 @@ $(BUILD)/tests/e1000e: private HOST_CFLAGS += -DCIEL_E1000E
 $(E1000_TESTS): tests/host/e1000.c kernel/drivers/net/e1000.c kernel/drivers/net/e1000.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
+ATI_TESTS := $(BUILD)/tests/rage128 $(BUILD)/tests/radeon
+$(BUILD)/tests/radeon: private HOST_CFLAGS += -DCIEL_RADEON
+$(ATI_TESTS): tests/host/ati.c kernel/drivers/video/ati.c $(HOST_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $< -o $@
 $(B44_TEST): tests/host/b44.c kernel/drivers/net/b44.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
@@ -481,11 +489,12 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(B44_TEST)
 	@for test in $(E1000_TESTS); do $$test || exit 1; done
+	@for test in $(ATI_TESTS); do $$test || exit 1; done
 	@$(RHINE_TEST)
 	@for test in $(PAD_TEST); do $$test || exit 1; done
 	@for test in $(PCM_TESTS); do $$test || exit 1; done
@@ -528,6 +537,7 @@ storage-test: $(BUILD)/tests/disk $(TEST_ISO) $(ISO)
 check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO) --test-kernel $(TEST_KERNEL)
+	$(if $(VIDEO_MODULES),python3 tests/qemu/ati_test.py $(ISO) $(KERNEL))
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
 	$(if $(NET_MODULES),python3 tests/qemu/ethernet_test.py $(TEST_ISO))
 	$(if $(NET_MODULES),python3 tests/qemu/usb_ethernet_test.py $(TEST_ISO))

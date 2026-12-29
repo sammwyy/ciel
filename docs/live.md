@@ -133,8 +133,10 @@ can be faster. If QEMU cannot initialize GL, use `make run VGA=virtio`.
 `make run VGA=qxl` uses the primary QXL adapter's VGA aperture, including
 DISPI runtime modes when available. This works with a SPICE display
 backend but does not submit QXL drawing orders or support secondary QXL
-devices. Intel GMA 950, Intel HD and AMD Radeon currently rely on a
-compatible BIOS VBE framebuffer; Ciel does not program their native engines.
+devices. Intel GMA 950, Intel HD and AMD Radeon rely on a compatible
+BIOS VBE framebuffer. Two [ATI modules](hardware.md#display-support)
+can accelerate copies and fills at the original firmware geometry:
+Rage 128 Pro PF and Radeon RV100 QY revision 00. Other models use CPU uploads.
 
 Workstation can track framebuffer writes directly. QEMU's SVGA II model
 uses FIFO commands and only accepts 32-bit runtime modes. Ciel takes
