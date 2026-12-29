@@ -376,9 +376,9 @@ The network stack currently accepts one active adapter.
 to `/system/drivers`. Group models with commas, as in
 `8086:100e,8086:100f`. The reserved pair ffff:0001 (`acpi:battery`)
 matches a battery ID in a checksum-valid DSDT or SSDT.
-Tags 2-8 in that namespace mean `usb:host` (preload on a watched host),
-`ps2:aux`, `isa:sb16`, `apm:bios`, `acpi:lid`, `acpi:video`, `acpi:thermal`.
-The last five require a named device published on the corresponding bus;
+Tags 2-9 in that namespace mean `usb:host` (preload on a watched host),
+`ps2:aux`, `isa:sb16`, `apm:bios`, `acpi:lid`, `acpi:video`, `acpi:thermal`
+and `ps2:synaptics`. The last six require a named device on the corresponding bus;
 the alias alone does not probe hardware. `class:CCSSPP` uses two slots
 `(ffff,01PP) (CCSS,0000)` and `vvvv:dddd@rr` uses `(ffff,02rr) (vvvv,dddd)`.
 Both slots count against the limit. Unknown or truncated tags reject the index.

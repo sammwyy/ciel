@@ -17,6 +17,7 @@ typedef enum {
     DEVICE_BUS_ISA,
     DEVICE_BUS_APM,
     DEVICE_BUS_ACPI,
+    DEVICE_BUS_PS2,
 } device_bus_t;
 
 typedef struct kernel_device kernel_device_t;

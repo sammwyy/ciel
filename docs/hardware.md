@@ -83,6 +83,23 @@ Implementation: [CPU detection](../kernel/arch/x86/cpu.c),
 [framebuffer mapping](../kernel/arch/x86/paging.c),
 [SMP](../kernel/arch/x86/smp.c) and [idle deadlines](../kernel/sched/loop.c).
 
+## Laptop input
+
+The built-in i8042 driver starts in relative mode. On non-wheel devices
+it checks the Synaptics identify response (query 00, signature 47h,
+major version at least 4). Only that signature requests `input/synaptics.ko`.
+The module requires the new absolute format and extended capabilities,
+sets mode C1h and reads it back before installing its IRQ12 decoder.
+Failure restores defaults and enables relative reports. No driver replaces
+the keyboard IRQ or the USB pointer path.
+
+The [Synaptics PS/2 guide](https://www.manuallib.com/download/named/01/synaptics-511-000275-01-rev-b-user-manual.pdf)
+describes queries, W packets and pass-through in chapters 3-5. The host
+model checks taps, two-finger scrolling and three-byte guest packets with
+middle-button scrolling. Cursor speed is shared with relative mice.
+Right-edge scrolling uses a fixed X threshold. No physical pad, direct
+TrackPoint protocol, ALPS version or four-byte guest was validated.
+
 ## Laptop power
 
 The default image loads `power/battery.ko` on a firmware match. The

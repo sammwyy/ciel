@@ -290,7 +290,7 @@ static bool load_record(const record_t *r)
 }
 
 enum { BATTERY = 1, USB_HOST_PRESENT, PS2_AUX, ISA_SB16, APM_BIOS,
-       ACPI_LID, ACPI_VIDEO, ACPI_THERMAL, PCI_CLASS = 0x100, PCI_REV = 0x200 };
+       ACPI_LID, ACPI_VIDEO, ACPI_THERMAL, SYNAPTICS, PCI_CLASS = 0x100, PCI_REV = 0x200 };
 
 static bool valid_matches(const match_t *ids, unsigned count)
 {
@@ -298,7 +298,7 @@ static bool valid_matches(const match_t *ids, unsigned count)
         if (ids[i].vendor != 0xffff)
             continue;
         unsigned tag = ids[i].device;
-        if (tag >= BATTERY && tag <= ACPI_THERMAL)
+        if (tag >= BATTERY && tag <= SYNAPTICS)
             continue;
         if (++i >= count)
             return false;
@@ -367,7 +367,8 @@ static bool matches_hardware(const match_t *ids, unsigned count)
 {
     static const char *const hints[] = {
         [ISA_SB16] = "isa:sb16", [APM_BIOS] = "apm:bios", [ACPI_LID] = "acpi:lid",
-        [ACPI_VIDEO] = "acpi:video", [ACPI_THERMAL] = "acpi:thermal"
+        [ACPI_VIDEO] = "acpi:video", [ACPI_THERMAL] = "acpi:thermal",
+        [SYNAPTICS] = "ps2:synaptics"
     };
     for (unsigned i = 0; i < count; i++) {
         unsigned tag = ids[i].vendor == 0xffff ? ids[i].device : 0;
@@ -378,7 +379,8 @@ static bool matches_hardware(const match_t *ids, unsigned count)
                 return true;
             if (tag >= ISA_SB16) {
                 device_bus_t bus = tag == ISA_SB16 ? DEVICE_BUS_ISA :
-                                   tag == APM_BIOS ? DEVICE_BUS_APM : DEVICE_BUS_ACPI;
+                                   tag == APM_BIOS ? DEVICE_BUS_APM :
+                                   tag == SYNAPTICS ? DEVICE_BUS_PS2 : DEVICE_BUS_ACPI;
                 for (size_t j = 0; j < device_count(); j++) {
                     const kernel_device_t *d = device_at(j);
                     if (d->bus == bus && d->bus_data && !d->bound && !strcmp(d->name, hints[tag]))

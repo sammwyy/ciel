@@ -74,6 +74,14 @@ uint8_t keyboard_mods(void);
 
 bool mouse_present(void);
 bool mouse_ps2_present(void);
+/* The i8042 driver owns command serialization and the relative fallback.
+ * Only retain the IRQ decoder after the extension has been verified. */
+typedef struct {
+    bool (*command)(uint8_t byte);
+    int (*read)(void);
+    bool (*install)(bool (*configure)(void), void (*decode)(uint8_t));
+    void (*report)(int dx, int dy, int wheel, uint8_t buttons);
+} ps2_aux_t;
 void mouse_hid_report(int dx, int dy, int wheel, uint8_t buttons);
 void mouse_tablet_report(unsigned x, unsigned y, int wheel, uint8_t buttons);
 bool mouse_poll(mouse_event_t *out);

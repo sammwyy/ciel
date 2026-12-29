@@ -70,6 +70,7 @@ def main():
                                 "system/drivers/audio/es137x.ko", "system/drivers/audio/sb16.ko",
                                 "system/drivers/video/virtio-gpu.ko", "system/drivers/video/svga.ko",
                                 "system/drivers/video/vbva.ko",
+                                "system/drivers/input/synaptics.ko",
                                 "system/drivers/power/battery.ko")
                 elf_type = 1  # ET_REL
             elif path.parent.name == "lib":

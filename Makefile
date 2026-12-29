@@ -198,12 +198,14 @@ DRIVERS := $(STAGE)/system/drivers
 NET_MODULES := $(addprefix $(DRIVERS)/network/,$(addsuffix .ko,$(NET_DRIVERS) e1000e))
 PCM_MODULES := $(addprefix $(DRIVERS)/audio/,$(addsuffix .ko,$(PCM_DRIVERS)))
 VIDEO_MODULES := $(addprefix $(DRIVERS)/video/,$(addsuffix .ko,$(subst _,-,$(VIDEO_DRIVERS))))
+INPUT_MODULES := $(DRIVERS)/input/synaptics.ko
 DRIVER_INDEX := $(STAGE)/system/registry/drivers.idx
 MODULE_FLAGS := -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -MMD -MP
 $(DRIVERS)/video/virtio-gpu.ko: kernel/drivers/video/virtio_gpu.c
 $(DRIVERS)/video/svga.ko: kernel/drivers/video/svga.c
 $(DRIVERS)/video/vbva.ko: kernel/drivers/video/vbva.c
-$(VIDEO_MODULES): Makefile
+$(DRIVERS)/input/synaptics.ko: kernel/drivers/input/synaptics.c
+$(VIDEO_MODULES) $(INPUT_MODULES): Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(MODULE_FLAGS) -c $(filter %.c,$^) -o $@
 $(DRIVERS)/audio/%.ko: kernel/drivers/audio/%.c Makefile
@@ -215,7 +217,7 @@ $(DRIVERS)/network/%.ko: kernel/drivers/net/%.c Makefile
 $(DRIVERS)/network/e1000e.ko: kernel/drivers/net/e1000.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(MODULE_FLAGS) -DCIEL_82574 -c $< -o $@
--include $(NET_MODULES:.ko=.d) $(PCM_MODULES:.ko=.d) $(VIDEO_MODULES:.ko=.d)
+-include $(NET_MODULES:.ko=.d) $(PCM_MODULES:.ko=.d) $(VIDEO_MODULES:.ko=.d) $(INPUT_MODULES:.ko=.d)
 WIFI_MODULE := $(STAGE)/system/drivers/network/rtl8821ce.ko
 WIFI_FW := $(STAGE)/system/firmware/rtw8821c_fw.bin
 WIFI_LICENSES := $(addprefix $(STAGE)/system/docs/rtl8821ce/,firmware.txt rtw88.txt)
@@ -257,7 +259,7 @@ $(BATTERY_MODULE): $(BATTERY_OBJ) kernel/drivers/power/module.ld
 $(BATTERY_LICENSE): third_party/uacpi/LICENSE
 	@mkdir -p $(@D)
 	cp $< $@
-$(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
+$(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
 	@mkdir -p $(@D)
 	python3 tools/drivers.py $@ 8086:100e,8086:100f,8086:100c=$(DRIVERS)/network/e1000.ko \
 	    8086:10d3=$(DRIVERS)/network/e1000e.ko \
@@ -269,6 +271,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(WIFI_MODULE) $
 	    8086:2415,8086:2425,8086:2445,8086:2485,8086:24c5,8086:24d5,8086:266e=$(DRIVERS)/audio/ac97-intel.ko \
 	    1274:5000,1274:1371=$(DRIVERS)/audio/es137x.ko \
 	    isa:sb16=$(DRIVERS)/audio/sb16.ko \
+	    ps2:synaptics=$(DRIVERS)/input/synaptics.ko \
 	    1af4:1050=$(DRIVERS)/video/virtio-gpu.ko 15ad:0405=$(DRIVERS)/video/svga.ko \
 	    80ee:beef=$(DRIVERS)/video/vbva.ko \
 	    class:040300,15ad:1977,1002:4383,1002:437b,1022:780d=$(DRIVERS)/audio/hda.ko \
@@ -316,7 +319,7 @@ $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	cp $< $@
 $(TEST_MEMBERS): $(STAGE)/apps/media_player.app/assets/cover.jpg
 endif
-LIVE_FILES += $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(BATTERY_MODULE) $(BATTERY_LICENSE) $(DRIVER_INDEX)
+LIVE_FILES += $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(BATTERY_MODULE) $(BATTERY_LICENSE) $(DRIVER_INDEX)
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES) $(SAMPLES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
@@ -393,6 +396,10 @@ $(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h libraries/l
 WIFI_TEST := $(BUILD)/tests/wifi
 XL_TEST := $(BUILD)/tests/3com
 RHINE_TEST := $(BUILD)/tests/rhine
+PAD_TEST := $(BUILD)/tests/synaptics
+$(PAD_TEST): tests/host/synaptics.c kernel/drivers/input/synaptics.c $(HOST_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $< -o $@
 $(RHINE_TEST): tests/host/rhine.c kernel/drivers/net/rhine.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
@@ -425,10 +432,11 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(RHINE_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(RHINE_TEST) $(PAD_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(RHINE_TEST)
+	@$(PAD_TEST)
 	@$(WIFI_TEST)
 	@$(MIDI_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@for test in $(GAME_TESTS); do $$test || exit 1; done

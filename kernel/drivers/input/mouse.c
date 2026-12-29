@@ -33,6 +33,8 @@ static int     bound_w = 1024, bound_h = 768;
 static uint8_t buttons;
 static uint8_t ps2_buttons, usb_buttons;
 static bool    present, auxiliary;
+static void (*extension)(uint8_t);
+static bool synaptics;
 
 static bool wait_write(void)
 {
@@ -50,21 +52,30 @@ static bool wait_read(void)
     return false;
 }
 
-static void ctrl_command(uint8_t cmd)
+static bool ctrl_command(uint8_t cmd)
 {
-    wait_write();
+    if (!wait_write())
+        return false;
     outb(PS2_CMD, cmd);
+    return true;
+}
+
+static int aux_read(void)
+{
+    for (unsigned i = 0; i < 100000; i++) {
+        unsigned status = inb(PS2_STATUS);
+        if (status & 1)
+            return (status & 0xe0) == 0x20 ? inb(PS2_DATA) : -1;
+    }
+    return -1;
 }
 
 static bool mouse_command(uint8_t cmd)
 {
-    ctrl_command(0xD4); /* next byte goes to the auxiliary device */
-    if (!wait_write())
+    if (!ctrl_command(0xD4) || !wait_write())
         return false;
     outb(PS2_DATA, cmd);
-    if (!wait_read())
-        return false;
-    return inb(PS2_DATA) == 0xFA; /* ACK */
+    return aux_read() == 0xFA;
 }
 
 static bool mouse_set_rate(uint8_t rate)
@@ -74,15 +85,7 @@ static bool mouse_set_rate(uint8_t rate)
 
 static int mouse_get_id(void)
 {
-    ctrl_command(0xD4);
-    if (!wait_write())
-        return -1;
-    outb(PS2_DATA, 0xF2);
-    if (!wait_read() || inb(PS2_DATA) != 0xFA)
-        return -1;
-    if (!wait_read())
-        return -1;
-    return inb(PS2_DATA);
+    return mouse_command(0xF2) ? aux_read() : -1;
 }
 
 static void push_event(const mouse_event_t *ev)
@@ -105,6 +108,10 @@ static void mouse_isr(regs_t *regs)
         return; /* not mouse data */
 
     uint8_t byte = inb(PS2_DATA);
+    if (extension) {
+        extension(byte);
+        return;
+    }
 
     /* Bit 3 of the first byte is always set; use it to resynchronise. */
     if (packet_index == 0 && !(byte & 0x08))
@@ -200,25 +207,59 @@ void mouse_tablet_report(unsigned x, unsigned y, int wheel, uint8_t state)
     irq_restore(saved);
 }
 
+#ifndef CIEL_NO_MODULES
+static bool identify_pad(void)
+{
+    /* Synaptics query 00 is a standard resolution/status sequence on
+     * ordinary mice. The distinguishing byte cannot be a resolution. */
+    for (unsigned i = 0; i < 4; i++)
+        if (!mouse_command(0xe8) || !mouse_command(0))
+            return false;
+    if (!mouse_command(0xe9))
+        return false;
+    int minor = aux_read(), signature = aux_read(), version = aux_read();
+    return minor >= 0 && signature == 0x47 && version >= 0 && (version & 15) >= 4;
+}
+#endif
+
+static bool install(bool (*configure)(void), void (*decode)(uint8_t))
+{
+    bool saved = irq_save();
+    if (extension || !configure || !decode || !synaptics || (inb(PS2_STATUS) & 1)) {
+        irq_restore(saved);
+        return false;
+    }
+    packet_index = 0;
+    bool ok = mouse_command(0xf5) && configure() && mouse_command(0xf4);
+    if (ok)
+        extension = decode;
+    else if (!mouse_command(0xf6) || !mouse_command(0xf4))
+        klog("[mous] failed to restore relative reporting\n");
+    irq_restore(saved);
+    return ok;
+}
+
+static void aux_report(int dx, int dy, int wheel, uint8_t state)
+{
+    ps2_buttons = state & 7;
+    motion(dx, dy, wheel);
+}
+
 static bool mouse_setup(void)
 {
     /* Drain anything stale before talking to the controller. */
     for (int i = 0; i < 32 && (inb(PS2_STATUS) & 0x01); i++)
         (void)inb(PS2_DATA);
 
-    ctrl_command(0xA8); /* enable the auxiliary device */
-
     /* Turn on IRQ12 in the controller configuration byte. */
-    ctrl_command(0x20);
-    if (!wait_read()) {
+    if (!ctrl_command(0xA8) || !ctrl_command(0x20) || !wait_read()) {
         klog("[mous] controller did not return its configuration byte\n");
         return false;
     }
     uint8_t config = inb(PS2_DATA);
     config |= 0x02;           /* auxiliary interrupt enable */
     config &= (uint8_t)~0x20; /* auxiliary clock enable     */
-    ctrl_command(0x60);
-    if (!wait_write()) {
+    if (!ctrl_command(0x60) || !wait_write()) {
         klog("[mous] controller would not accept a new configuration\n");
         return false;
     }
@@ -238,6 +279,12 @@ static bool mouse_setup(void)
         has_wheel   = true;
         packet_size = 4;
         klog("[mous] wheel extension enabled\n");
+    } else {
+#ifndef CIEL_NO_MODULES
+        synaptics = identify_pad();
+#endif
+        if (!mouse_command(0xf6))
+            return false;
     }
 
     /* The wheel handshake leaves a real PS/2 mouse at just 80 Hz. */
@@ -274,6 +321,10 @@ static void mouse_init(void)
         return;
 
     auxiliary = present = true;
+    if (synaptics) {
+        static ps2_aux_t aux = {mouse_command, aux_read, install, aux_report};
+        device_register("ps2:synaptics", DEVICE_BUS_PS2, &aux);
+    }
     irq_install(12, mouse_isr);
 }
 INITCALL(INIT_LEGACY, mouse_init);
