@@ -1,2 +1,2 @@
 #pragma once
-#define CIEL_VERSION "1.1.1"
+#define CIEL_VERSION "1.2.0"
