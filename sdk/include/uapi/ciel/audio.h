@@ -14,7 +14,8 @@ typedef struct {
 #define CIEL_AUDIO_PAUSE  1u
 #define CIEL_AUDIO_RESUME 2u
 #define CIEL_AUDIO_DRAIN  3u
-#define CIEL_AUDIO_QUEUED 4u
-#define CIEL_AUDIO_CLOSE  5u
+#define CIEL_AUDIO_QUEUED    4u
+#define CIEL_AUDIO_CLOSE     5u
+#define CIEL_AUDIO_AVAILABLE 6u
 
 #endif

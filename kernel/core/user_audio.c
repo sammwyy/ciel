@@ -70,6 +70,8 @@ int user_audio_wait_ready(uint32_t pid, int handle, uint32_t maximum)
 
 int user_audio_control(uint32_t pid, int handle, uint32_t command)
 {
+    if (command == CIEL_AUDIO_AVAILABLE)
+        return audio_available() ? 1 : 0;
     if (!pid || pid != owner_pid || handle != 1)
         return -1;
     switch (command) {

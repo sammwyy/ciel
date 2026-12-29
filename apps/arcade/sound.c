@@ -1,7 +1,9 @@
 #include "arcade.h"
 #include <midi.h>
+#include <stdlib.h>
 
 static midi_bank_t bank;
+static uint8_t *bank_data;
 static midi_player_t player;
 static uint8_t song[4096];
 static int song_size, audio = -1, pending, tail;
@@ -78,20 +80,35 @@ void sound_start(bool restart)
         sound_stop();
         player.bank = NULL;
     }
-    if (audio >= 0 || muted || (!music && !effects) || !song_size)
+    if (audio >= 0 || muted || (!music && !effects) || !song_size ||
+        ciel_audio_control(0, CIEL_AUDIO_AVAILABLE) <= 0)
         return;
+    if (!bank.count) {
+        int fd = ciel_open("/system/sounds/sky.sf2");
+        uint64_t size = 0;
+        if (fd < 0 || ciel_file_size(fd, &size) || !size || size > 4*1024*1024) {
+            if (fd >= 0)
+                ciel_close(fd);
+            return;
+        }
+        uint8_t *data = malloc((size_t)size);
+        unsigned used = 0;
+        while (data && used < (unsigned)size) {
+            int n = ciel_read(fd, data+used, (unsigned)size-used);
+            if (n <= 0)
+                break;
+            used += n;
+        }
+        ciel_close(fd);
+        if (!data || used != (unsigned)size || !midi_bank_open(&bank, data, used)) {
+            free(data);
+            return;
+        }
+        bank_data = data;
+    }
     audio = ciel_audio_open(MIDI_RATE);
     if (audio < 0)
         return;
-    if (!bank.count) {
-        enum { CAP = 80*1024 };
-        void *data = ciel_resize_arena(CAP);
-        if (!data || !midi_bank_open(&bank, data, load("/system/sounds/sky.sf2", data, CAP))) {
-            ciel_resize_arena(0);
-            sound_stop();
-            return;
-        }
-    }
     if (!player.bank && !midi_open(&player, &bank, song, song_size, true)) {
         song_size = 0;
         sound_stop();

@@ -1,5 +1,6 @@
 #include "table.h"
 #include <midi.h>
+#include <stdlib.h>
 
 /* Short phrases in 256-frame blocks. No looping track or idle audio owner. */
 typedef struct {
@@ -38,22 +39,26 @@ static int hiss, previous;
 
 static bool load_bank(void)
 {
-    enum { CAP = 80*1024 };
     int fd = ciel_open("/system/sounds/sky.sf2");
     if (fd < 0)
         return false;
-    uint8_t *data = ciel_resize_arena(CAP);
-    int used = 0;
-    while (data && used < CAP) {
-        int n = ciel_read(fd, data+used, CAP-used);
+    uint64_t size = 0;
+    if (ciel_file_size(fd, &size) || !size || size > 4*1024*1024) {
+        ciel_close(fd);
+        return false;
+    }
+    uint8_t *data = malloc((size_t)size);
+    unsigned used = 0;
+    while (data && used < (unsigned)size) {
+        int n = ciel_read(fd, data+used, (unsigned)size-used);
         if (n <= 0)
             break;
         used += n;
     }
     ciel_close(fd);
-    if (data && midi_bank_open(&bank, data, used))
+    if (data && used == (unsigned)size && midi_bank_open(&bank, data, used))
         return true;
-    ciel_resize_arena(0);
+    free(data);
     return false;
 }
 
@@ -75,7 +80,7 @@ void play_effect(enum effect effect)
             quiet();
             return;
         }
-        player = (midi_player_t){.bank = &bank, .ended = true};
+        midi_live(&player, &bank);
     }
     phrase = &score[effect];
     block = note = 0;

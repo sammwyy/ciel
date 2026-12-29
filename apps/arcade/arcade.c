@@ -125,12 +125,13 @@ static void play(bool restart)
         game_reset();
     }
     state = !fresh && state == PLAYING ? PAUSED : PLAYING;
-    if (state == PLAYING)
+    ui.dirty = true;
+    if (state == PLAYING) {
+        ciel_widget_flush(&ui);
         sound_start(fresh);
-    else
+    } else
         sound_stop();
     ciel_gui_timer(ui.handle, state == PLAYING ? TICK_MS : 0);
-    ui.dirty = true;
 }
 
 static void action(ciel_widget_view_t *v, unsigned id, void *unused)
@@ -187,6 +188,8 @@ static void dialog_event(const ciel_gui_event_t *e)
             if (choice == CIEL_DIALOG_ACCEPT) {
                 state = PLAYING;
                 game.campaign->begin(slider);
+                ui.dirty = true;
+                ciel_widget_flush(&ui);
                 sound_start(true);
                 ciel_gui_timer(ui.handle, TICK_MS);
             }

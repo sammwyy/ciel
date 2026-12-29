@@ -251,15 +251,17 @@ int main(void)
     while (!quit) {
         if (!sound_on)
             quiet();
-        if (pending_effect)
-            effects(false);
         variants[0].checked = sound_on;
         variants[1].checked = animate;
         for (int i = 0; i < 3; i++)
             variants[i+2].checked = i == option;
         actions[2].disabled = !depth;
         ciel_gui_event_t e;
-        if (ciel_widget_flush(&ui) || ciel_widget_read(&ui, &e) != 1 || e.type == CIEL_GUI_CLOSE)
+        if (ciel_widget_flush(&ui))
+            break;
+        if (pending_effect)
+            effects(false);
+        if (ciel_widget_read(&ui, &e) != 1 || e.type == CIEL_GUI_CLOSE)
             break;
         if (e.type == CIEL_GUI_TIMER) {
             effects(true);

@@ -73,7 +73,7 @@ GAMES := snake prism floe
 GAME_ASSETS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets,$(GAMES)))
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
     $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(USER_LIB)/libmidi.a
-$(foreach name,$(GAMES) arcade,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/arcade
+$(foreach name,$(GAMES) arcade,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/arcade -Ilibraries/libc/standard
 SKY_BANK := $(STAGE)/system/sounds/sky.sf2
 $(SKY_BANK): third_party/2mgm/2MGM.sf2
 	@mkdir -p $(@D)
@@ -94,7 +94,7 @@ BOARD_GAMES := minefield boxshift mahjong chess $(CARD_GAMES)
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(BOARD_GAMES))): \
     $(addprefix $(USER_OBJ)/apps/tabletop/,table.o audio.o) $(USER_LIB)/libmidi.a
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(CARD_GAMES))): $(USER_OBJ)/apps/tabletop/cards.o
-$(foreach name,$(BOARD_GAMES) tabletop,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/tabletop
+$(foreach name,$(BOARD_GAMES) tabletop,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/tabletop -Ilibraries/libc/standard
 BOARD_ICONS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets/icon.bmp,$(BOARD_GAMES)))
 $(BOARD_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
 	@mkdir -p $(@D)
