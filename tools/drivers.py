@@ -1,22 +1,30 @@
 """Generate the boot module index. Dependencies are relative .ko names."""
 import hashlib
 from pathlib import Path
+import re
 import struct
 import sys
 
 MAX_MODULES = 128
 MAX_MATCHES = 4096
 MAX_DEPENDENCIES = 1024
+HINTS = ("acpi:battery", "usb:host", "ps2:aux", "isa:sb16", "apm:bios",
+         "acpi:lid", "acpi:video", "acpi:thermal")
 
 
 def match(pair):
-    # PCI vendor 0xffff is reserved for firmware matches.
-    if pair == "acpi:battery":
-        return 0xffff, 1
-    vendor, device = (int(x, 16) for x in pair.split(":"))
-    if not (0 <= vendor < 0xffff and 0 <= device <= 0xffff):
+    if pair in HINTS:
+        return ((0xffff, HINTS.index(pair) + 1),)
+    if re.fullmatch(r"class:[0-9a-fA-F]{6}", pair):
+        return ((0xffff, 0x100 | int(pair[-2:], 16)), (int(pair[6:10], 16), 0))
+    if not re.fullmatch(r"[\da-fA-F]{1,4}:[\da-fA-F]{1,4}(@[\da-fA-F]{2})?", pair):
         raise ValueError(f"invalid PCI ID {pair}")
-    return vendor, device
+    pci, _, rev = pair.partition("@")
+    vendor, device = (int(x, 16) for x in pci.split(":"))
+    if vendor == 0xffff:
+        raise ValueError(f"reserved PCI vendor {pair}")
+    prefix = ((0xffff, 0x200 | int(rev, 16)),) if rev else ()
+    return prefix + ((vendor, device),)
 
 
 def index(specs):
@@ -28,7 +36,8 @@ def index(specs):
         if (name in entries or len(name.encode()) >= 64 or not name.endswith(".ko") or
                 any(part in ("", ".", "..") for part in name.split("/"))):
             raise ValueError(spec)
-        ids = sorted({match(pair) for pair in aliases.split(",")})
+        ids = [slot for alias in sorted({match(pair) for pair in aliases.split(",")})
+               for slot in alias]
         entries[name] = ids, sorted(set(deps)), hashlib.sha256(Path(path).read_bytes()).digest()
     if not 0 < len(entries) <= MAX_MODULES:
         raise ValueError("invalid module count")

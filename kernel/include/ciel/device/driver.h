@@ -13,6 +13,9 @@
 typedef enum {
     DEVICE_BUS_NONE = 0,
     DEVICE_BUS_PCI,
+    DEVICE_BUS_ISA,
+    DEVICE_BUS_APM,
+    DEVICE_BUS_ACPI,
 } device_bus_t;
 
 typedef struct kernel_device kernel_device_t;

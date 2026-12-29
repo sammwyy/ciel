@@ -179,9 +179,15 @@ static void pci_scan(void)
                     continue;
                 if (!driver_model_add_pci(&dev))
                     klog("[pci ] device registry full\n");
-                klog("[pci ] %02x:%02x.%u %04x:%04x class %02x.%02x\n", bus,
+                klog("[pci ] %02x:%02x.%u %04x:%04x class %02x.%02x.%02x rev %02x IRQ %u\n", bus,
                      slot, func, dev.vendor_id, dev.device_id, dev.class_code,
-                     dev.subclass);
+                     dev.subclass, dev.prog_if, dev.revision, dev.irq_line);
+                if (!(dev.header_type & 0x7f))
+                    for (unsigned bar = 0; bar < 6; bar++) {
+                        uint32_t raw = pci_config_read32(bus, slot, func, 0x10 + bar * 4);
+                        if (raw)
+                            klog("[pci ] BAR%u=%08x\n", bar, raw);
+                    }
                 if (func == 0) {
                     uint32_t header =
                         pci_config_read32((uint8_t)bus, (uint8_t)slot, 0, 0x0C);

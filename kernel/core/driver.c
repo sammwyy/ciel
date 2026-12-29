@@ -148,7 +148,7 @@ static size_t bind_devices(kernel_driver_t *only)
     size_t bound = 0;
     for (size_t d = 0; d < device_total; d++) {
         kernel_device_t *device = device_at(d);
-        if (device->bound)
+        if (device->bound || !device->bus_data)
             continue;
         for (size_t i = 0; i < ARRAY_SIZE(drivers); i++) {
             kernel_driver_t *driver = drivers[i];

@@ -6,5 +6,6 @@
 
 void usb_poll(void);
 bool usb_needs_poll(void);
+bool usb_host_present(void);
 
 #endif

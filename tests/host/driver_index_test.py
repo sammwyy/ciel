@@ -36,6 +36,11 @@ with tempfile.TemporaryDirectory() as tmp:
     rejects([f"1234:0000={paths[0]},001.ko", f"1234:0001={paths[1]},000.ko"])
     rejects([f"1234:0000={paths[0]},missing.ko"])
     rejects([f"ffff:0001={paths[0]}"])
+    for alias in ("class:0101", "1234:5678@100", "usb:unknown", "ffff:0001@01"):
+        rejects([f"{alias}={paths[0]}"])
+    assert index([f"class:0c0310={paths[0]}"])[-8:] == bytes.fromhex("ffff1001030c0000")
+    assert index([f"8086:1229@08={paths[0]}"])[-8:] == bytes.fromhex("ffff080286802912")
+    rejects(["8086:1229@08," + specs[0], *specs[1:]])
     assert index([f"acpi:battery={paths[0]}"])[-4:] == bytes.fromhex("ffff0100")
     assert index([f"1000:0001,1000:0001={paths[0]}"]) == index([f"1000:0001={paths[0]}"])
     print("Driver directory limits, deterministic output, dependencies and aliases: OK")

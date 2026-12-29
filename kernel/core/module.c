@@ -2,6 +2,8 @@
 #include <arch/platform.h>
 #include <arch/acpi.h>
 #include <ciel/device/battery.h>
+#include <ciel/device/input.h>
+#include <ciel/device/usb.h>
 #include <ciel/mm/dma.h>
 #include <ciel/device/driver.h>
 #include <ciel/net/ethernet.h>
@@ -32,6 +34,16 @@ typedef struct PACKED {
     uint16_t section;
 } symbol_t;
 typedef struct PACKED { uint32_t offset, info; } reloc_t;
+enum { TEXT, RODATA, DATA, GROUPS };
+typedef struct {
+    uintptr_t base;
+    unsigned size;
+} group_t;
+
+static unsigned group(const section_t *s)
+{
+    return s->flags & WRITE ? DATA : s->flags & EXEC ? TEXT : RODATA;
+}
 
 /* tools/drivers.py stores each module once, followed by compact arrays
  * of hardware matches and dependency indices. All offsets count entries. */
@@ -96,7 +108,7 @@ static bool executable(const section_t *s, unsigned count, const uintptr_t *base
 }
 
 static bool relocate(const uint8_t *bytes, const section_t *s, unsigned count,
-                     unsigned sym, const uintptr_t *base)
+                     unsigned sym, const uintptr_t *base, const group_t *groups)
 {
     if (!sym || s[sym].link >= count || s[sym].stride != sizeof(symbol_t) ||
         s[sym].size % sizeof(symbol_t))
@@ -157,11 +169,10 @@ static bool relocate(const uint8_t *bytes, const section_t *s, unsigned count,
         !executable(s, count, base, (uintptr_t)entry->init) ||
         !executable(s, count, base, (uintptr_t)entry->cleanup))
         return false;
-    for (unsigned i = 1; i < count; i++)
-        if (base[i] && !(s[i].flags & WRITE))
-            for (unsigned p = 0; p < s[i].size; p += PAGE_SIZE)
-                if (!paging_module_permissions(base[i] + p, false))
-                    return false;
+    for (unsigned i = TEXT; i <= RODATA; i++)
+        for (unsigned p = 0; p < groups[i].size; p += PAGE_SIZE)
+            if (!paging_module_permissions(groups[i].base + p, false))
+                return false;
     if (entry->init())
         return true;
     entry->cleanup();
@@ -181,6 +192,7 @@ static bool load(const uint8_t *bytes, size_t length)
     }
     const section_t *s = (const void *)(bytes + h->shoff);
     uintptr_t base[MAX_SECTIONS] = {0};
+    group_t groups[GROUPS] = {0};
     unsigned sym = 0, total = 0;
     for (unsigned i = 1; i < h->shnum; i++) {
         if ((s[i].type != NOBITS && !fits(s[i].offset, s[i].size, length)) ||
@@ -198,30 +210,48 @@ static bool load(const uint8_t *bytes, size_t length)
             continue;
         if ((s[i].type != PROGBITS && s[i].type != NOBITS) ||
             (s[i].flags & (WRITE | EXEC)) == (WRITE | EXEC) ||
-            s[i].size > MAX_OBJECT - total) {
+            s[i].size > MAX_OBJECT) {
             klog("[mod ] invalid allocation for section %u\n", i);
             goto fail;
         }
-        unsigned size = ALIGN_UP(s[i].size, PAGE_SIZE);
-        total += size;
-        void *p = pmm_alloc_contig(size / PAGE_SIZE);
-        if (!p)
+        group_t *g = &groups[group(s + i)];
+        unsigned offset = ALIGN_UP(g->size, MAX(1u, s[i].align));
+        if (offset > MAX_OBJECT - s[i].size)
             goto fail;
-        base[i] = (uintptr_t)p;
-        memset(p, 0, size);
-        if (s[i].type == PROGBITS)
-            memcpy(p, bytes + s[i].offset, s[i].size);
+        base[i] = offset;
+        g->size = offset + s[i].size;
     }
-    if (relocate(bytes, s, h->shnum, sym, base))
+    for (group_t *g = groups; g < groups + GROUPS; g++) {
+        if (!g->size)
+            continue;
+        g->size = ALIGN_UP(g->size, PAGE_SIZE);
+        total += g->size;
+        if (total > MAX_OBJECT)
+            goto fail;
+        g->base = (uintptr_t)pmm_alloc_contig(g->size / PAGE_SIZE);
+        if (!g->base)
+            goto fail;
+        memset((void *)g->base, 0, g->size);
+    }
+    for (unsigned i = 1; i < h->shnum; i++) {
+        if (!(s[i].flags & ALLOC) || !s[i].size || s[i].type == NOTE)
+            continue;
+        base[i] += groups[group(s + i)].base;
+        if (s[i].type == PROGBITS)
+            memcpy((void *)base[i], bytes + s[i].offset, s[i].size);
+    }
+    klog("[mod ] image %u B, text/ro/data %u/%u/%u KiB\n", (unsigned)length,
+         groups[TEXT].size / 1024, groups[RODATA].size / 1024, groups[DATA].size / 1024);
+    if (relocate(bytes, s, h->shnum, sym, base, groups))
         return true; /* boot lifetime; no runtime unload */
     klog("[mod ] relocation or initialization failed\n");
 fail:
-    for (unsigned i = 1; i < h->shnum; i++) {
-        if (!base[i])
+    for (group_t *g = groups; g < groups + GROUPS; g++) {
+        if (!g->base)
             continue;
-        for (unsigned p = 0; p < s[i].size; p += PAGE_SIZE)
-            paging_module_permissions(base[i] + p, true);
-        pmm_free_contig((void *)base[i], ALIGN_UP(s[i].size, PAGE_SIZE) / PAGE_SIZE);
+        for (unsigned p = 0; p < g->size; p += PAGE_SIZE)
+            paging_module_permissions(g->base + p, true);
+        pmm_free_contig((void *)g->base, g->size / PAGE_SIZE);
     }
     return false;
 }
@@ -235,6 +265,7 @@ static bool load_record(const record_t *r)
         return false;
     }
     size_t n = file->size;
+    unsigned before = pmm_free_bytes() / 1024;
     uint8_t *image = kmalloc(n);
     bool ok = image && fs_read_at(file, 0, image, n) &&
               module_digest_matches(image, n, r->hash);
@@ -243,7 +274,38 @@ static bool load_record(const record_t *r)
     else
         klog("[mod ] read or digest failure\n");
     kfree(image);
+    klog("[mod ] %.63s: free %u -> %u KiB, boot peak %u KiB\n", r->path,
+         before, (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
     return ok;
+}
+
+enum { BATTERY = 1, USB_HOST_PRESENT, PS2_AUX, ISA_SB16, APM_BIOS,
+       ACPI_LID, ACPI_VIDEO, ACPI_THERMAL, PCI_CLASS = 0x100, PCI_REV = 0x200 };
+
+static bool valid_matches(const match_t *ids, unsigned count)
+{
+    for (unsigned i = 0; i < count; i++) {
+        if (ids[i].vendor != 0xffff)
+            continue;
+        unsigned tag = ids[i].device;
+        if (tag >= BATTERY && tag <= ACPI_THERMAL)
+            continue;
+        if (++i >= count)
+            return false;
+        switch (tag & 0xff00) {
+        case PCI_CLASS:
+            if (ids[i].device)
+                return false;
+            break;
+        case PCI_REV:
+            if (ids[i].vendor == 0xffff)
+                return false;
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool parse_index(index_t *index, const index_header_t *h, size_t size)
@@ -261,7 +323,8 @@ static bool parse_index(index_t *index, const index_header_t *h, size_t size)
         const record_t *r = index->records + i;
         if (r->path[63] || !fs_relative_path(r->path) || !r->matches ||
             r->first_match != matches || r->first_dep != deps ||
-            matches + r->matches > h->matches || deps + r->dependencies > h->dependencies)
+            matches + r->matches > h->matches || deps + r->dependencies > h->dependencies ||
+            !valid_matches(index->matches + matches, r->matches))
             return false;
         for (unsigned j = 0; j < i; j++)
             if (!strcmp(index->records[j].path, r->path))
@@ -292,17 +355,41 @@ static bool activate(index_t *index, unsigned i)
 
 static bool matches_hardware(const match_t *ids, unsigned count)
 {
+    static const char *const hints[] = {
+        [ISA_SB16] = "isa:sb16", [APM_BIOS] = "apm:bios", [ACPI_LID] = "acpi:lid",
+        [ACPI_VIDEO] = "acpi:video", [ACPI_THERMAL] = "acpi:thermal"
+    };
     for (unsigned i = 0; i < count; i++) {
-        if (ids[i].vendor == 0xffff) {
-            if (ids[i].device == 1 && acpi_battery_rsdp())
+        unsigned tag = ids[i].vendor == 0xffff ? ids[i].device : 0;
+        if (tag && tag < PCI_CLASS) {
+            if ((tag == BATTERY && acpi_battery_rsdp()) ||
+                (tag == USB_HOST_PRESENT && usb_host_present()) ||
+                (tag == PS2_AUX && mouse_ps2_present()))
                 return true;
+            if (tag >= ISA_SB16) {
+                device_bus_t bus = tag == ISA_SB16 ? DEVICE_BUS_ISA :
+                                   tag == APM_BIOS ? DEVICE_BUS_APM : DEVICE_BUS_ACPI;
+                for (size_t j = 0; j < device_count(); j++) {
+                    const kernel_device_t *d = device_at(j);
+                    if (d->bus == bus && d->bus_data && !d->bound && !strcmp(d->name, hints[tag]))
+                        return true;
+                }
+            }
             continue;
         }
+        if (tag)
+            i++;
         for (size_t j = 0; j < device_count(); j++) {
             const kernel_device_t *d = device_at(j);
             const pci_device_t *pci = d->bus_data;
-            if (!d->bound && d->bus == DEVICE_BUS_PCI && pci &&
-                pci->vendor_id == ids[i].vendor && pci->device_id == ids[i].device)
+            if (d->bound || d->bus != DEVICE_BUS_PCI || !pci)
+                continue;
+            if ((tag & 0xff00) == PCI_CLASS) {
+                if ((pci->class_code << 8 | pci->subclass) == ids[i].vendor &&
+                    pci->prog_if == (uint8_t)tag)
+                    return true;
+            } else if ((!tag || pci->revision == (uint8_t)tag) &&
+                       pci->vendor_id == ids[i].vendor && pci->device_id == ids[i].device)
                 return true;
         }
     }

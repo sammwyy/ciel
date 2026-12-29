@@ -372,6 +372,12 @@ The network stack currently accepts one active adapter.
 to `/system/drivers`. Group models with commas, as in
 `8086:100e,8086:100f`. The reserved pair ffff:0001 (`acpi:battery`)
 matches a battery ID in a checksum-valid DSDT or SSDT.
+Tags 2-8 in that namespace mean `usb:host` (preload on a watched host),
+`ps2:aux`, `isa:sb16`, `apm:bios`, `acpi:lid`, `acpi:video`, `acpi:thermal`.
+The last five require a named device published on the corresponding bus;
+the alias alone does not probe hardware. `class:CCSSPP` uses two slots
+`(ffff,01PP) (CCSS,0000)` and `vvvv:dddd@rr` uses `(ffff,02rr) (vvvv,dddd)`.
+Both slots count against the limit. Unknown or truncated tags reject the index.
 
 The little-endian CDI2 format separates module identity from hardware IDs.
 Rebuild the kernel and system volume together when changing this format.
@@ -399,7 +405,12 @@ or authentication of arbitrary user programs. An author who can replace
 the boot image can also replace the trust anchor.
 
 The loader accepts little-endian i386 ET_REL, at most 48 sections, 160 KiB
-file and 128 KiB page-rounded allocation per module. Imports are limited to
+file and 128 KiB page-rounded allocation per module. Text, constants and
+writable sections each share a separate page run, respecting section
+alignment. BSS and padding start zeroed. COM1 reports the three sizes,
+free frames before/after loading and the cumulative boot high-water mark.
+The free-frame delta includes page tables, heap arenas and driver DMA.
+Imports are limited to
 `exports` in `kernel/core/module.c`, relocations to `R_386_32` and
 `R_386_PC32` on bounded allocated sections. `ciel_module` supplies ABI,
 compatible build string and init/rollback callbacks as defined in

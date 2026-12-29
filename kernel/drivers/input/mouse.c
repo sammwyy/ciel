@@ -32,7 +32,7 @@ static int remainder_x, remainder_y;
 static int     bound_w = 1024, bound_h = 768;
 static uint8_t buttons;
 static uint8_t ps2_buttons, usb_buttons;
-static bool    present;
+static bool    present, auxiliary;
 
 static bool wait_write(void)
 {
@@ -273,10 +273,15 @@ static void mouse_init(void)
     if (!ok)
         return;
 
-    present = true;
+    auxiliary = present = true;
     irq_install(12, mouse_isr);
 }
 INITCALL(INIT_LEGACY, mouse_init);
+
+bool mouse_ps2_present(void)
+{
+    return auxiliary;
+}
 
 bool mouse_present(void)
 {

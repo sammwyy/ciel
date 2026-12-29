@@ -17,6 +17,11 @@ static struct {
 static unsigned host_count;
 static bool scanning;
 
+bool usb_host_present(void)
+{
+    return host_count != 0;
+}
+
 void usb_watch(void *host, void (*scan)(void *))
 {
     if (host_count < ARRAY_SIZE(hosts)) {
