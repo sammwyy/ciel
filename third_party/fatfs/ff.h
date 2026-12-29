@@ -220,6 +220,9 @@ typedef struct {
 	BYTE	flag;		/* File status flags */
 	BYTE	err;		/* Abort flag (error code) */
 	FSIZE_t	fptr;		/* File read/write pointer (0 on open) */
+#if FF_FS_EXFAT
+	FSIZE_t	valid;		/* Initialized prefix of an exFAT data stream */
+#endif
 	DWORD	clust;		/* Current cluster of fptr (invalid when fptr is 0) */
 	LBA_t	sect;		/* Sector number appearing in buf[] (0:invalid) */
 #if !FF_FS_READONLY

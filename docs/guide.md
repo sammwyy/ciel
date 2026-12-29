@@ -1021,7 +1021,7 @@ FAT32, exFAT, EXT2, EXT4 and NTFS. Use disposable media for the new
 writers and keep backups. They are not general-purpose repair tools.
 
 - **exFAT:** 512-byte sectors, one FAT and a contiguous allocation bitmap.
-  No TexFAT. Partially initialized files are not opened. Unmount cleanly;
+  No TexFAT. Uninitialized file ranges read as zeroes. Unmount cleanly;
   after interruption use `fsck.exfat` offline before enabling writes.
 - **EXT4:** Diskman's journaled format uses 4 KiB blocks and up to 340
   extents per file. The smaller journal-free format supports four.

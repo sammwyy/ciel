@@ -236,16 +236,14 @@ static fs_result_t next(const fs_node_t *dir, fs_iter_t *it)
     return FS_OK;
 }
 
-static fs_result_t resize_open(FIL *f, uint64_t size)
+static fs_result_t initialize_to(FIL *f, uint64_t size)
 {
-    FRESULT r = f_lseek(f, size < f_size(f) ? size : f_size(f));
+    FRESULT r = f_lseek(f, f->valid);
     if (r)
         return result(r);
-    if (size < f_size(f))
-        return result(f_truncate(f));
     static const uint8_t zeros[512];
-    while (size > f_size(f)) {
-        unsigned n = size - f_size(f) < 512 ? size - f_size(f) : 512, done;
+    while (size > f->valid) {
+        unsigned n = size - f->valid < 512 ? size - f->valid : 512, done;
         r = f_write(f, zeros, n, &done);
         if (r || done != n)
             return r ? result(r) : FS_ERR_NOSPACE;
@@ -264,12 +262,21 @@ static int transfer(fs_node_t *n, fs_cursor_t *cursor, uint64_t off, void *data,
     if (r)
         return -(int)r;
     unsigned done = 0;
-    if (!data || off > f_size(&f))
-        r = resize_open(&f, off);
+    if (!data && off < f_size(&f)) {
+        r = result(f_lseek(&f, off));
+        if (!r)
+            r = result(f_truncate(&f));
+    } else if (write && off > f.valid)
+        r = initialize_to(&f, off);
     else
         r = result(f_lseek(&f, off));
     if (!r && data)
         r = result(write ? f_write(&f, data, len, &done) : f_read(&f, data, len, &done));
+    if (!r && !write && done < len && off + done >= f.valid && off < f_size(&f)) {
+        size_t end = f_size(&f) - off < len ? f_size(&f) - off : len;
+        memset((uint8_t *)data + done, 0, end - done);
+        done = end;
+    }
     if (write)
         n->size = f_size(&f);
     FRESULT close = f_close(&f);

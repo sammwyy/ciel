@@ -210,6 +210,20 @@ int main(int argc, char **argv)
         assert(!fs_resolve(m->root, "sample.txt", &node));
         assert(fs_read_at(node, 0, data, sizeof(data)) && !memcmp(data, "hello", 5));
         assert(!storage_unmount(m));
+    } else if (!strcmp(argv[3], "valid-length")) {
+        mount_t *m;
+        fs_node_t *node;
+        const char *path = "Demo Folder/Long shared name.txt";
+        assert(!storage_probe(&d, true, &m) && m->fs == &exfat_fs);
+        assert(!fs_resolve(m->root, path, &node));
+        char buf[1024];
+        assert(fs_read_at(node, 1021, buf, 7) && !memcmp(buf, "cha\0\0\0\0", 7));
+        assert(!fs_write_at(node, 2040, "new", 3));
+        assert(!storage_unmount(m) && !storage_probe(&d, false, &m));
+        assert(!fs_resolve(m->root, path, &node));
+        assert(fs_read_at(node, 1024, buf, sizeof(buf)));
+        assert(!memcmp(buf, (char[1016]){0}, 1016) && !memcmp(buf + 1016, "new\0\0\0\0\0", 8));
+        assert(!storage_unmount(m));
     } else if (!strcmp(argv[3], "refuse-write")) {
         assert(storage_probe(&d, true, NULL) != FS_OK);
         assert(!fs_child_count(fs_child(fs_root(), "volumes")));

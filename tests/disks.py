@@ -146,6 +146,21 @@ with tempfile.TemporaryDirectory() as tmp:
     run("mkfs.exfat", "-L", "PORTABLE", exfat)
     run(sys.argv[1], exfat, "512", "write")
     run("fsck.exfat", "-n", exfat)
+    # Leave real, nonzero data behind an exFAT stream's initialized prefix.
+    with exfat.open("r+b") as f:
+        start = f.read().index("Long shared nam".encode("utf-16le")) - 66
+        f.seek(start)
+        entry = bytearray(f.read(128))
+        assert entry[0:2] == b"\x85\x03" and entry[32] == 0xc0
+        struct.pack_into("<Q", entry, 40, 1024)
+        checksum = 0
+        for byte in entry[:2] + entry[4:]:
+            checksum = ((checksum >> 1) + (checksum << 15) + byte) & 0xffff
+        struct.pack_into("<H", entry, 2, checksum)
+        f.seek(start)
+        f.write(entry)
+    run(sys.argv[1], exfat, "512", "valid-length")
+    run("fsck.exfat", "-n", exfat)
     with exfat.open("r+b") as f:
         f.seek(11 * 512)
         f.write(b"bad!")

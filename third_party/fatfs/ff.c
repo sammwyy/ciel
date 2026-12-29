@@ -3931,7 +3931,8 @@ FRESULT f_open (
 		if (res == FR_OK) {
 #if FF_FS_EXFAT
 			if (fs->fs_type == FS_EXFAT) {
-				if (ld_64(fs->dirbuf + XDIR_ValidFileSize) != ld_64(fs->dirbuf + XDIR_FileSize)) {
+				fp->valid = ld_64(fs->dirbuf + XDIR_ValidFileSize);
+				if (fp->valid > ld_64(fs->dirbuf + XDIR_FileSize)) {
 					FREE_NAMEBUFF();
 					LEAVE_FF(fs, FR_DENIED);
 				}
@@ -4021,6 +4022,11 @@ FRESULT f_read (
 	if (res != FR_OK || (res = (FRESULT)fp->err) != FR_OK) LEAVE_FF(fs, res);	/* Check validity */
 	if (!(fp->flag & FA_READ)) LEAVE_FF(fs, FR_DENIED); /* Check access mode */
 	remain = fp->obj.objsize - fp->fptr;
+#if FF_FS_EXFAT
+	/* Never read beyond ValidDataLength. Ciel supplies the zero tail. */
+	if (fs->fs_type == FS_EXFAT)
+		remain = fp->fptr < fp->valid ? fp->valid - fp->fptr : 0;
+#endif
 	if (btr > remain) btr = (UINT)remain;		/* Truncate btr by remaining bytes */
 
 	for ( ; btr > 0; btr -= rcnt, *br += rcnt, rbuff += rcnt, fp->fptr += rcnt) {	/* Repeat until btr bytes read */
@@ -4122,6 +4128,9 @@ FRESULT f_write (
 	if (res != FR_OK || (res = (FRESULT)fp->err) != FR_OK) LEAVE_FF(fs, res);	/* Check validity */
 	if (!(fp->flag & FA_WRITE)) LEAVE_FF(fs, FR_DENIED);	/* Check access mode */
 
+#if FF_FS_EXFAT
+	if (fs->fs_type == FS_EXFAT && fp->fptr > fp->valid) LEAVE_FF(fs, FR_DENIED);
+#endif
 	/* Check fptr wrap-around (file size cannot reach 4 GiB at FAT volume) */
 	if ((!FF_FS_EXFAT || fs->fs_type != FS_EXFAT) && (DWORD)(fp->fptr + btw) < (DWORD)fp->fptr) {
 		btw = (UINT)(0xFFFFFFFF - (DWORD)fp->fptr);
@@ -4211,6 +4220,9 @@ FRESULT f_write (
 #endif
 	}
 
+#if FF_FS_EXFAT
+	if (fs->fs_type == FS_EXFAT && fp->fptr > fp->valid) fp->valid = fp->fptr;
+#endif
 	fp->flag |= FA_MODIFIED;				/* Set file change flag */
 
 	LEAVE_FF(fs, FR_OK);
@@ -4258,7 +4270,8 @@ FRESULT f_sync (
 						fs->dirbuf[XDIR_GenFlags] = fp->obj.stat | 1;		/* Update file allocation information */
 						st_32(fs->dirbuf + XDIR_FstClus, fp->obj.sclust);	/* Update start cluster */
 						st_64(fs->dirbuf + XDIR_FileSize, fp->obj.objsize);	/* Update file size */
-						st_64(fs->dirbuf + XDIR_ValidFileSize, fp->obj.objsize);	/* (FatFs does not support Valid File Size feature) */
+						if (fp->valid > fp->obj.objsize) fp->valid = fp->obj.objsize;
+						st_64(fs->dirbuf + XDIR_ValidFileSize, fp->valid);
 						st_32(fs->dirbuf + XDIR_ModTime, GET_FATTIME());	/* Update modified time */
 						fs->dirbuf[XDIR_ModTime10] = 0;
 						fs->dirbuf[XDIR_ModTZ] = 0;

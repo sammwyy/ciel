@@ -723,7 +723,8 @@ names with rollback on errors, not a journal. The kernel validates boot checksum
 and maintains the volume dirty flag. The formatter builds only a filesystem
 inside the approved partition; the kernel does not link the formatter.
 Ten logical drives, one FAT, a contiguous bitmap and 512-byte sectors are
-supported. There is no TexFAT or uninitialized stream support.
+supported. The adapter zero-fills reads past ValidDataLength and initializes
+gaps before extending that prefix. TexFAT is not supported.
 
 EXT4 reads initialized extents through depth five. Diskman's journaled
 profile may promote four inline extents to one external leaf (340 runs),
