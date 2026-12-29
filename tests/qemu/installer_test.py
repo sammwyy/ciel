@@ -168,6 +168,7 @@ def main(build):
             with sd.open("rb") as f:
                 assert not any(f.read(512))
             start = start_manager(vm, "installer sd0")
+            vm.line("bios")
             vm.line("mbr")
             vm.line("ext2")
             vm.line("sd0")
@@ -248,7 +249,7 @@ def choices(build, tmp):
                 vm.key("ret")
             else:
                 if fs == "fat32":
-                    for option in ("mbr ntfs", "gpt ext4 uefi"):
+                    for option in ("mbr ntfs", "mbr ext4 uefi"):
                         start = start_manager(vm, "installer ata0 " + option)
                         assert vm.wait_for_serial("ring 3 exit status 1", 5, start)
                     assert not any(disk.read_bytes())

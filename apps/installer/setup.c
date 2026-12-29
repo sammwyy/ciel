@@ -15,7 +15,8 @@ static ciel_input_edit_t edit;
 static const char *status;
 static const char *const filesystems[] = {"EXT2", "EXT4", "FAT16", "FAT32", "EXFAT", "NTFS"};
 static const char *const tables[] = {"MBR", "GPT"};
-static const char *const firmware[] = {"BIOS"};
+static const char *const firmware[] = {"BIOS", "UEFI"};
+static const ciel_radios_t firmware_row = {{142, 110, 204, 28}, 2, 4};
 static const ciel_radios_t table_row = {{142, 142, 204, 28}, 2, 4};
 static const ciel_radios_t root_row = {{110, 174, 430, 28}, CIEL_ROOT_COUNT, 2};
 
@@ -39,6 +40,8 @@ static const char *problem(void)
     if (error == CIEL_ERR_UNSUPPORTED && target.sectors >> 11 > 16777215)
         return "This disk exceeds the supported EXT volume size.";
     if (error == CIEL_ERR_INVALID && format_data) {
+        if (image.uefi && !image.gpt)
+            return "UEFI requires GPT. Select GPT or switch to BIOS.";
         if (!image.gpt && target.sectors > UINT32_MAX)
             return "MBR cannot address this disk. Select GPT.";
         if (image.filesystem == CIEL_ROOT_EXT4)
@@ -65,9 +68,9 @@ static const char *problem(void)
     return NULL;
 }
 
-static void plan(unsigned gpt, unsigned filesystem)
+static void plan(unsigned gpt, unsigned filesystem, unsigned uefi)
 {
-    image = (ciel_image_t){.device = target.device, .gpt = gpt, .filesystem = filesystem};
+    image = (ciel_image_t){.device = target.device, .gpt = gpt, .filesystem = filesystem, .uefi = uefi};
     error = request(CIEL_IMAGE_PLAN);
 }
 
@@ -94,7 +97,7 @@ static void scan(int index, const char *name)
         count++;
     }
     if (count && !error)
-        plan(target.sectors > UINT32_MAX, CIEL_ROOT_EXT2);
+        plan(target.sectors > UINT32_MAX, CIEL_ROOT_EXT2, 0);
 }
 
 static void progress(const char *text)
@@ -171,8 +174,8 @@ static const char *success(void)
 
 static void layout(char *line, size_t n)
 {
-    snprintf(line, n, "BIOS / %s  |  Boot: %u KiB  |  %s system + data: %u MiB",
-             tables[image.gpt], (image.root_start - image.boot_start) / 2,
+    snprintf(line, n, "%s / %s  |  Boot: %u KiB  |  %s system + data: %u MiB",
+             firmware[image.uefi], tables[image.gpt], (image.root_start - image.boot_start) / 2,
              filesystems[image.filesystem], image.root_mib);
 }
 
@@ -205,24 +208,25 @@ static int choice(const char *arg, const char *prompt, const char *const *names,
 static int console(int argc, char **argv)
 {
     if (argc != 2 && !(format_data && (argc == 4 || argc == 5))) {
-        puts(format_data ? "installer DEVICE [mbr|gpt ext2|ext4|fat16|fat32|exfat|ntfs [bios]]" : "updater DEVICE");
+        puts(format_data ? "installer DEVICE [mbr|gpt ext2|ext4|fat16|fat32|exfat|ntfs [bios|uefi]]" : "updater DEVICE");
         return 1;
     }
     error = authorize();
     if (!error)
         scan(0, argv[1]);
     if (format_data && !problem()) {
-        puts("Boot: BIOS only. UEFI is not yet supported.");
+        puts("UEFI requires GPT, x64 firmware and Secure Boot disabled.");
         puts("NTFS requires Ciel-managed media. Only EXT supports Unix permissions and links.");
-        int table = argc == 2 && target.sectors > UINT32_MAX ? 1 :
+        int uefi = argc == 4 ? 0 : choice(argc == 5 ? argv[4] : NULL, "Firmware (BIOS/UEFI)", firmware, 2, 0);
+        int table = uefi < 0 ? -1 : argc == 2 && (uefi || target.sectors > UINT32_MAX) ? 1 :
                     choice(argc > 2 ? argv[2] : NULL, "Partition table (MBR/GPT)", tables, 2, 0);
         int fs = table < 0 ? -1 : choice(argc > 2 ? argv[3] : NULL, "System + data (EXT2/EXT4/FAT16/FAT32/exFAT/NTFS)",
                                         filesystems, CIEL_ROOT_COUNT, 0);
-        if (fs < 0 || (argc == 5 && choice(argv[4], NULL, firmware, 1, 0) < 0)) {
+        if (fs < 0) {
             puts("Unsupported installation option. No changes made.");
             return 1;
         }
-        plan(table, fs);
+        plan(table, fs, uefi);
     }
     if (problem()) {
         puts(problem());
@@ -288,12 +292,13 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         }
     }
     if (format_data && count && !review) {
-        ciel_canvas_text(c, 20, 116, 120, "Firmware", t->muted);
-        ciel_canvas_radios(c, (ciel_radios_t){{142, 110, 96, 28}, 1, 0}, firmware, 0);
-        ciel_canvas_text(c, 246, 116, w-260, "UEFI not supported yet", t->muted);
+        ciel_canvas_text(c, 20, 116, 120, "Firmware (B)", t->muted);
+        ciel_canvas_radios(c, firmware_row, firmware, image.uefi);
+        if (image.uefi)
+            ciel_canvas_text(c, 350, 116, w-364, "x64, Secure Boot off", t->muted);
         ciel_canvas_text(c, 20, 148, 120, "Table (T)", t->muted);
         ciel_canvas_radios(c, table_row, tables, image.gpt);
-        if (target.sectors > UINT32_MAX)
+        if (image.uefi || target.sectors > UINT32_MAX)
             ciel_canvas_text(c, 350, 148, w-364, "GPT required", t->muted);
         ciel_canvas_text(c, 20, 180, 88, "Format (F)", t->muted);
         ciel_canvas_radios(c, root_row, filesystems, image.filesystem);
@@ -372,16 +377,21 @@ static bool handle(ciel_gui_event_t e)
             ((minus || plus) && e.y >= 76 && e.y < 106))
             scan((selected + (minus || (key && e.code == CIEL_KEY_LEFT) ? count-1 : 1)) % count, NULL);
         else if (format_data) {
+            int boot = click ? ciel_radio_at(firmware_row, e.x, e.y) : -1;
             int table = click ? ciel_radio_at(table_row, e.x, e.y) : -1;
             int fs = click ? ciel_radio_at(root_row, e.x, e.y) : -1;
             if (key && (e.ch == 't' || e.ch == 'T'))
                 table = !image.gpt;
             if (key && (e.ch == 'f' || e.ch == 'F'))
                 fs = (image.filesystem + 1) % CIEL_ROOT_COUNT;
-            if (table >= 0 && target.sectors <= UINT32_MAX)
-                plan(table, image.filesystem);
+            if (key && (e.ch == 'b' || e.ch == 'B'))
+                boot = !image.uefi;
+            if (boot >= 0)
+                plan(boot || image.gpt, image.filesystem, boot);
+            else if (table >= 0 && !image.uefi && target.sectors <= UINT32_MAX)
+                plan(table, image.filesystem, 0);
             else if (fs >= 0)
-                plan(image.gpt, fs);
+                plan(image.gpt, fs, image.uefi);
         }
     }
     return true;

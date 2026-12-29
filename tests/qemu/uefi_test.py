@@ -1,9 +1,14 @@
 """Boot the hybrid CD and a USB stick with x64 OVMF, without a CSM."""
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
+import secrets
+import subprocess
 import sys
+import tempfile
 
+from diskman_test import start_manager
 from qemu_test import Ciel
 
 
@@ -45,12 +50,71 @@ def desktop(vm):
     assert vm.wait_for_serial("shell.elf:", 10)
 
 
+def installed(build, tmp):
+    disk = tmp / "uefi.img"
+    with disk.open("xb") as f:
+        f.truncate(128 << 20)
+    password = secrets.token_hex(8)
+    for update in (False, True):
+        live = build / ("ciel-test.iso" if update else "ciel.iso")
+        with boot(live, disk) as vm:
+            desktop(vm)
+            start = start_manager(vm, "updater ata0" if update else "installer")
+            if not update:
+                vm.key("b")
+                vm.key("f")
+                vm.key("ret")
+            vm.line("ata0")
+            action = "update" if update else "install"
+            assert vm.wait_for_serial(action + " complete on ata0", 120, start)
+            if not update:
+                vm.key("ret")
+            assert vm.wait_for_serial("ring 3 exit status 0", 10, start)
+        table = json.loads(subprocess.check_output(["sfdisk", "--json", disk]))["partitiontable"]
+        esp, root = table["partitions"]
+        assert table["label"] == "gpt" and esp["type"].lower() == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+        assert esp["start"] + esp["size"] == root["start"]
+        image = tmp / "esp.img"
+        with disk.open("rb") as f:
+            f.seek(esp["start"] * 512)
+            image.write_bytes(f.read(esp["size"] * 512))
+        subprocess.run(["fsck.fat", "-n", image], check=True)
+        kernel = subprocess.check_output(["mtype", "-i", image, "::CIEL.BIN"])
+        assert kernel[512:] == live.with_name(live.stem + "-boot.img").read_bytes()[4096:]
+        with boot(disk=disk) as vm:
+            prompt = "[login] password prompt" if update else "[setup] administrator prompt"
+            assert vm.wait_for_serial(prompt, 25)
+            assert "root=disk:" in vm.serial() and "via ata0p2 (ext4," in vm.serial()
+            if update:
+                vm.line(password)
+                assert vm.wait_for_serial("[login] authenticated uid=1000", 60)
+            else:
+                vm.type(f"alex\n{password}\n{password}\n")
+                assert vm.wait_for_serial("[setup] administrator created", 60)
+            desktop(vm)
+            if update:
+                vm.start_jobs("cat documents/proof", "ring 3 exit status 0")
+            else:
+                vm.start_jobs("echo preserved > documents/proof", "ring 3 exit status 0")
+            vm.line("shutdown")
+            assert vm.proc.wait(timeout=20) == 0
+        # A graphical terminal does not mirror stdout to the serial log.
+        volume = tmp / "root.img"
+        with disk.open("rb") as f:
+            f.seek(root["start"] * 512)
+            volume.write_bytes(f.read(root["size"] * 512))
+        assert subprocess.check_output(["debugfs", "-R", "cat /users/alex/documents/proof", volume]) == b"preserved\n"
+        print(f"OVMF x64: GPT + EXT4 {action}, ESP and disk-only boot: OK")
+
+
 def run(build):
     for usb in (False, True):
         with boot(build / "ciel.iso", usb=usb) as vm:
             desktop(vm)
             assert "root=live:" in vm.serial()
         print("OVMF x64: Live", "USB" if usb else "CD", "login and desktop: OK")
+    with tempfile.TemporaryDirectory() as tmp:
+        installed(build, Path(tmp))
 
 
 if __name__ == "__main__":

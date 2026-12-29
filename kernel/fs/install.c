@@ -1,4 +1,4 @@
-/* The BIOS reads the loader, kernel and AP trampoline from Boot. Everything
+/* Firmware reads the loader, kernel and AP trampoline from Boot. Everything
  * else, including the user's home, lives on the same root volume. */
 #include "internal.h"
 #include <ciel/fs/disk.h>
@@ -22,7 +22,7 @@ typedef struct PACKED {
     uint32_t loader;
     char profile[32];
     uint32_t payload_crc, crc, filesystem, signature;
-    uint16_t unused;
+    uint16_t uefi;
     part_t part[4];
     uint16_t end;
 } mbr_t;
@@ -92,6 +92,8 @@ static bool valid_disk(block_device_t *d, mbr_t *m, ciel_image_t *plan)
         return false;
     part_t *p = m->part;
     bool gpt = p[0].type == 0xee;
+    if (m->uefi > 1 || (m->uefi && !gpt))
+        return false;
     if (!gpt && (p[0].type != BOOT || p[0].active != 128 || p[1].type != partition_type(m->filesystem) ||
                  p[1].active || p[2].type || p[3].type))
         return false;
@@ -107,6 +109,7 @@ static bool valid_disk(block_device_t *d, mbr_t *m, ciel_image_t *plan)
     plan->root_start = start;
     plan->root_mib = length / MIB;
     plan->gpt = gpt;
+    plan->uefi = m->uefi;
     plan->filesystem = m->filesystem;
     uint8_t sb[120];
     char uuid[32];
@@ -232,15 +235,28 @@ static fs_result_t plan_copy(copy_t *c, mount_t *source, block_device_t *d, bool
         boot->vnode.id * 4 != m->loader || boot->size < 6144 || boot->size % 2048 ||
         m->loader < 64 || m->loader + boot->size / 512 > source->serial * 4)
         return FS_ERR_CORRUPT;
-    c->boot_lba = m->loader;
+    mbr_t old;
+    if (update && !valid_disk(d, &old, p))
+        return FS_ERR_CORRUPT;
+    if (p->uefi > 1 || (p->uefi && !p->gpt))
+        return FS_ERR_INVAL;
+    if (p->uefi) {
+        /* ESP and kernel are both inside the checksummed Live image.
+         * Only CIEL.BIN's command line changes on an installed disk. */
+        if (fs_resolve(source->root, "boot/ciel-efi.img", &boot) ||
+            boot->type != FS_FILE || boot->size < 17 * 512 || boot->size % 2048 ||
+            boot->vnode.id < 16 || boot->vnode.id + boot->size / 2048 > source->serial ||
+            !fs_read_at(boot, 16 * 512, c->buffer, 512) ||
+            memcmp(c->buffer, "LEIC", 4) || memcmp(c->buffer + 16, "root=live:", 10) ||
+            memcmp(c->buffer + 26, m->id, 32))
+            return FS_ERR_CORRUPT;
+    }
+    c->boot_lba = boot->vnode.id * 4;
     c->boot_sectors = boot->size / 512;
     p->blocks = source->serial;
     p->device = d->registration;
     p->boot_start = BOOT_START;
     if (update) {
-        mbr_t old;
-        if (!valid_disk(d, &old, p))
-            return FS_ERR_CORRUPT;
         c->previous = old.crc;
         memcpy(p->current, old.id, 32);
         memcpy(m->profile, old.profile, 32);
@@ -279,6 +295,13 @@ static fs_result_t plan_copy(copy_t *c, mount_t *source, block_device_t *d, bool
     }
     memcpy(m->magic, "CIELHD01", 8);
     m->filesystem = p->filesystem;
+    m->uefi = p->uefi;
+    if (p->uefi) {
+        /* Do not jump into a FAT boot sector if started in legacy mode. */
+        memset(m->code, 0, sizeof(m->code));
+        m->code[0] = 0xcd;
+        m->code[1] = 0x18;
+    }
     m->loader = BOOT_START;
     c->phase = CIEL_IMAGE_VERIFY;
     c->crc = ~0u;
@@ -322,11 +345,16 @@ static fs_result_t write_gpt(block_device_t *d, copy_t *c, const uint8_t uuid[16
     static const uint8_t bios_boot[16] = {
         0x48, 0x61, 0x68, 0x21, 0x49, 0x64, 0x6f, 0x6e, 0x74, 0x4e, 0x65, 0x65, 0x64, 0x45, 0x46, 0x49
     };
+    static const uint8_t esp[16] = {
+        0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11, 0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b
+    };
+    const uint8_t *boot_type = c->plan.uefi ? esp : bios_boot;
+    const uint8_t *root_type = partition_type(c->plan.filesystem) != ROOT ? basic_data : linux_data;
     const char *names[] = {"Boot", "Ciel"};
     gpt_entry_t entries[4] = {0};
     for (unsigned i = 0; i < 2; i++) {
         gpt_entry_t *e = &entries[i];
-        memcpy(e->type, !i ? bios_boot : partition_type(c->plan.filesystem) != ROOT ? basic_data : linux_data, 16);
+        memcpy(e->type, i ? root_type : boot_type, 16);
         memcpy(e->guid, uuid, 16);
         e->guid[15] ^= i + 1;
         e->first = i ? c->plan.root_start : BOOT_START;
@@ -534,8 +562,17 @@ static fs_result_t commit(copy_t *c, block_device_t *src, block_device_t *d, boo
         return r;
     for (unsigned i = 0; i < c->boot_sectors; i += 8) {
         unsigned n = MIN(8u, c->boot_sectors - i);
-        if (!block_bytes(src, (uint64_t)(c->boot_lba + i) * 512, c->buffer, n*512) ||
-            !block_write(d, BOOT_START + i, c->buffer, n) ||
+        if (!block_bytes(src, (uint64_t)(c->boot_lba + i) * 512, c->buffer, n*512))
+            return FS_ERR_IO;
+        if (c->plan.uefi && i == 16) {
+            char *cmd = (char *)c->buffer + 16;
+            memset(cmd, 0, 128);
+            memcpy(cmd, "root=disk:", 10);
+            memcpy(cmd + 10, c->mbr.id, 32);
+            memcpy(cmd + 42, " ciel.data=", 11);
+            memcpy(cmd + 53, c->mbr.profile, 32);
+        }
+        if (!block_write(d, BOOT_START + i, c->buffer, n) ||
             !block_read(d, BOOT_START + i, c->check, n) ||
             memcmp(c->check, c->buffer, n*512))
             return FS_ERR_IO;
@@ -580,6 +617,7 @@ fs_result_t disk_image(ciel_image_t *image, bool update)
             return FS_ERR_NOMEM;
         job->plan.gpt = image->gpt;
         job->plan.filesystem = image->filesystem;
+        job->plan.uefi = image->uefi;
         r = plan_copy(job, src, d, update);
         if (!r && image->action == CIEL_IMAGE_BEGIN) {
             job->plan.action = CIEL_IMAGE_BEGIN;

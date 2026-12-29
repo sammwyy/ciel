@@ -41,7 +41,7 @@ enum { CIEL_IMAGE_PLAN, CIEL_IMAGE_BEGIN, CIEL_IMAGE_VERIFY, CIEL_IMAGE_COPY, CI
 enum { CIEL_ROOT_EXT2, CIEL_ROOT_EXT4, CIEL_ROOT_FAT16, CIEL_ROOT_FAT32, CIEL_ROOT_EXFAT,
        CIEL_ROOT_NTFS, CIEL_ROOT_COUNT };
 typedef struct {
-    uint32_t action, device, boot_start, root_start, root_mib, done, blocks, gpt, filesystem;
+    uint32_t action, device, boot_start, root_start, root_mib, done, blocks, gpt, filesystem, uefi;
     char source[33], current[33];
 } ciel_image_t;
 
