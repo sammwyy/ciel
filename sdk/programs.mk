@@ -75,11 +75,11 @@ $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
     $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(USER_LIB)/libmidi.a
 $(foreach name,$(GAMES) arcade,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/arcade
 SKY_BANK := $(STAGE)/system/sounds/sky.sf2
-$(SKY_BANK): third_party/fluidr3/sky.sf2
+$(SKY_BANK): third_party/2mgm/2MGM.sf2
 	@mkdir -p $(@D)
 	cp $< $@
-SKY_LICENSE := $(STAGE)/system/docs/fluidr3.txt
-$(SKY_LICENSE): third_party/fluidr3/COPYING
+SKY_LICENSE := $(STAGE)/system/docs/2mgm.txt
+$(SKY_LICENSE): third_party/2mgm/COPYING
 	@mkdir -p $(@D)
 	cp $< $@
 $(addsuffix /theme.mid,$(GAME_ASSETS)): $(STAGE)/apps/%.app/assets/theme.mid: tools/arcade_music.py

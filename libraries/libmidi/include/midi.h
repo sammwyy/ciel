@@ -5,20 +5,30 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MIDI_RATE 22050
-#define MIDI_TRACKS 8
-#define MIDI_VOICES 12
+enum {
+    MIDI_RATE = 22050,
+    MIDI_TRACKS = 24,
+    MIDI_VOICES = 48,
+    MIDI_ZONES = 640
+};
 
 typedef struct {
     const uint8_t *wave;
-    uint16_t attack, decay, sustain, release;
-    uint16_t loop, end;
-    uint8_t program, root;
+    uint32_t loop, loop_end, end, decay, release, sustain_att;
+    uint16_t rate, delay, attack, hold, gain;
+    uint16_t mod_attack, mod_hold, mod_decay, mod_release, mod_sustain;
+    uint16_t filter_q, mod_lfo_delay, mod_lfo_inc;
+    int16_t filter_fc, mod_env_fc, mod_env_pitch;
+    int16_t mod_lfo_pitch, mod_lfo_fc, mod_lfo_vol;
+    uint8_t lo_key, hi_key, lo_vel, hi_vel, root, mode, exclusive, scale_tuning;
+    int8_t coarse, tune, pan;
 } midi_patch_t;
 
 typedef struct {
-    midi_patch_t patches[16];
-    unsigned count;
+    midi_patch_t patches[MIDI_ZONES];
+    uint16_t program_first[128], program_count[128];
+    uint16_t drum_first, drum_count;
+    unsigned count, zone_count;
 } midi_bank_t;
 
 typedef struct {
@@ -29,29 +39,32 @@ typedef struct {
 
 typedef struct {
     const midi_patch_t *patch;
-    uint32_t phase, step, life;
-    int level, target, slope;
-    uint8_t channel, key, velocity, stage;
+    uint32_t pos, frac, step, life, amp, amp_slope, att, att_slope, hold_left;
+    int32_t mod_val, mod_slope;
+    int32_t ic1, ic2, a1, a2, a3;
+    uint16_t delay_left, mod_hold_left, lfo_delay_left, lfo_phase, lfo_gain;
+    uint8_t channel, key, velocity, stage, mod_stage, sustained, filtered;
 } midi_voice_t;
 
 typedef struct {
     const midi_bank_t *bank;
     midi_track_t tracks[MIDI_TRACKS];
     midi_voice_t voices[MIDI_VOICES];
-    uint8_t program[16], volume[16], pan[16];
-    unsigned count, division, tempo, tick;
-    uint64_t wait, fraction;
+    uint8_t program[16], volume[16], expression[16], pan[16], mod[16], sustain[16];
+    uint8_t bend_range[16], rpn_msb[16], rpn_lsb[16];
+    int16_t bend[16];
+    unsigned count, division, tempo, tick, wait, rem, lfo_phase;
     bool loop, ended, error;
 } midi_player_t;
 
-/* Borrow immutable buffers for the lifetime of the bank/player. Sky profile:
- * single-zone mono SF2 presets with continuous loops at 11025 Hz. */
-bool midi_bank_open(midi_bank_t *bank, const void *sf2, size_t bytes);
+/* Both opens borrow their input buffers. Keep them alive for playback. */
+bool midi_bank_open(midi_bank_t *bank, const void *sf2, size_t size);
+bool midi_live(midi_player_t *player, const midi_bank_t *bank);
+void midi_message(midi_player_t *player, uint32_t message);
 bool midi_open(midi_player_t *player, const midi_bank_t *bank,
-               const void *smf, size_t bytes, bool loop);
+               const void *smf, size_t size, bool loop);
 void midi_effect(midi_player_t *player, unsigned program, unsigned key,
-                 unsigned velocity, unsigned milliseconds);
-/* Interleaved stereo S16, MIDI_RATE Hz. Separate gains in percent. */
+                 unsigned velocity, unsigned ms);
 void midi_render(midi_player_t *player, int16_t *out, unsigned frames,
                  unsigned music, unsigned effects);
 
