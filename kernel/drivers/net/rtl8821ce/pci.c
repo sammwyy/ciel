@@ -323,12 +323,24 @@ static bool probe(kernel_device_t *device)
     fs_node_t *file;
     if (active || ethernet_available())
         return false;
-    if (fs_resolve(fs_root(), "/system/firmware/rtw8821c_fw.bin", &file) ||
-        file->size != FW_BYTES)
+    const char *path = "/system/firmware/rtw8821c_fw.bin";
+    if (fs_resolve(fs_root(), path, &file) != FS_OK) {
+        klog("[wifi] RTL8821CE firmware unavailable: %s\n", path);
         return false;
+    }
+    if (file->type != FS_FILE || file->size != FW_BYTES) {
+        klog("[wifi] RTL8821CE expected a %u-byte firmware file: %s\n", FW_BYTES, path);
+        return false;
+    }
     uint8_t *fw = kmalloc(FW_BYTES), map[512];
-    const char *stage = "firmware digest";
-    if (!fw || !fs_read_at(file, 0, fw, FW_BYTES) || !rtl_firmware_valid(fw, FW_BYTES))
+    const char *stage = "firmware allocation";
+    if (!fw)
+        goto fail;
+    stage = "firmware read";
+    if (!fs_read_at(file, 0, fw, FW_BYTES))
+        goto fail;
+    stage = "firmware digest";
+    if (!rtl_firmware_valid(fw, FW_BYTES))
         goto fail;
     stage = "DMA allocation";
     if (!dma_alloc(&desc, sizeof(*rings)) || !dma_alloc(&staging, 4096 + DESC) ||

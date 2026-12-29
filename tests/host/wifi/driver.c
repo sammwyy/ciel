@@ -24,16 +24,29 @@ bool rtl_channel(unsigned channel) { tune = channel; return true; }
 void rtl_peer(const uint8_t *bssid, unsigned aid) { }
 
 /* No actual hardware probe or port access in this executable. */
-void klog(const char *fmt, ...) { abort(); }
+static char diagnostic[128];
+static fs_node_t *firmware;
+void klog(const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(diagnostic, sizeof(diagnostic), fmt, args);
+    va_end(args);
+}
 bool driver_register(kernel_driver_t *d) { abort(); }
 bool driver_unregister(kernel_driver_t *d) { abort(); }
-bool ethernet_available(void) { abort(); }
+bool ethernet_available(void) { return false; }
 bool wifi_attach(const wifi_driver_t *d) { abort(); }
 bool rtl_radio_init(const uint8_t *map) { abort(); }
 void *kmalloc(size_t n) { abort(); }
 void kfree(void *p) { abort(); }
-fs_node_t *fs_root(void) { abort(); }
-fs_result_t fs_resolve(fs_node_t *dir, const char *path, fs_node_t **out) { abort(); }
+fs_node_t *fs_root(void) { return NULL; }
+fs_result_t fs_resolve(fs_node_t *dir, const char *path, fs_node_t **out)
+{
+    assert(!strcmp(path, "/system/firmware/rtw8821c_fw.bin"));
+    *out = firmware;
+    return firmware ? FS_OK : FS_ERR_NOENT;
+}
 bool fs_read_at(const fs_node_t *file, uint64_t off, void *dst, size_t n) { abort(); }
 bool dma_alloc(dma_buffer_t *d, size_t n) { abort(); }
 void dma_free(dma_buffer_t *d) { abort(); }
@@ -44,6 +57,11 @@ void pci_config_write16(uint8_t b, uint8_t s, uint8_t f, uint8_t off, uint16_t v
 
 static void board(void)
 {
+    kernel_device_t device = {0};
+    assert(!probe(&device) && strstr(diagnostic, "firmware unavailable"));
+    firmware = &(fs_node_t){.type = FS_FILE, .size = FW_BYTES - 1};
+    assert(!probe(&device) && strstr(diagnostic, "139472-byte firmware"));
+    firmware = NULL;
     uint8_t map[512], raw[] = {0x0e,0x29,0x81,0x4f,0x38,2,0,0,0,0,2,255};
     assert(rtl_efuse(raw, sizeof(raw), map) && !memcmp(map+0xd0, sta, 6));
     for (unsigned n = 0; n < sizeof(raw)-1; n++)
