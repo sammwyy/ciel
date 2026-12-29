@@ -11,8 +11,7 @@
  */
 
 #include "bochs_dispi.h"
-#include "virtio_gpu.h"
-#include "vbva.h"
+#include <ciel/gfx/dispi.h>
 #include <ciel/device/driver.h>
 #include <ciel/gfx/graphics.h>
 #include <arch/io.h>
@@ -34,6 +33,21 @@ static uint16_t dispi_read(uint16_t index)
 static uint32_t vram_bytes;
 static uintptr_t vbox_base;
 static display_driver_t driver;
+static const display_updates_t *updates;
+
+bool dispi_attach(const pci_device_t *pci, const display_scanout_t *(*probe)(const pci_device_t *),
+                  const display_updates_t *ops)
+{
+    pci_device_t primary;
+    if (driver.scanout || updates || !pci_find_class(3, 0, 0, &primary) ||
+        primary.bus != pci->bus || primary.slot != pci->slot || primary.func != pci->func)
+        return false;
+    if (probe)
+        driver.scanout = probe(pci);
+    else
+        updates = ops;
+    return driver.scanout || updates;
+}
 
 static bool bochs_dispi_probe(uintptr_t *address)
 {
@@ -84,7 +98,6 @@ static bool bochs_dispi_probe(uintptr_t *address)
             vbox_base = lfb;
         dispi_write(VBE_DISPI_INDEX_ID, id);
     }
-    driver.scanout = virtio ? virtio_gpu_probe(&dev) : NULL;
     klog("[dispi] DISPI 0x%04x on %04x:%04x, framebuffer at 0x%08x, %u KiB VRAM\n",
          id, dev.vendor_id, dev.device_id, lfb, vram_bytes / 1024);
     return true;
@@ -98,7 +111,8 @@ static bool supports(uint16_t width, uint16_t height, uint16_t bpp)
 
 static void stop_updates(void)
 {
-    vbva_stop();
+    if (updates)
+        updates->stop();
     driver.name = "DISPI";
     driver.update = NULL;
     driver.stop_updates = NULL;
@@ -106,13 +120,13 @@ static void stop_updates(void)
 
 static void update(const rect_t *areas, size_t count)
 {
-    if (!vbva_update(areas, count))
+    if (!updates->update(areas, count))
         stop_updates();
 }
 
 static bool notify_mode(unsigned w, unsigned h, unsigned pitch, unsigned bpp)
 {
-    if (!vbox_base || !vbva_start(vbox_base, vram_bytes, w, h, pitch, bpp))
+    if (!vbox_base || !updates || !updates->start(vbox_base, vram_bytes, w, h, pitch, bpp))
         return false;
     driver.name = "VirtualBox VBVA";
     driver.update = update;
@@ -130,7 +144,8 @@ static bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp,
 {
     if (!supports(width, height, bpp))
         return false;
-    vbva_stop();
+    if (updates)
+        stop_updates();
     dispi_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_DISABLED);
     dispi_write(VBE_DISPI_INDEX_XRES, width);
     dispi_write(VBE_DISPI_INDEX_YRES, height);
@@ -162,7 +177,8 @@ static bool bochs_dispi_set_mode(uint16_t width, uint16_t height, uint16_t bpp,
 
 static void bochs_dispi_disable(void)
 {
-    vbva_stop();
+    if (updates)
+        stop_updates();
     dispi_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_DISABLED);
 }
 

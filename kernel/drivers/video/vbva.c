@@ -1,7 +1,8 @@
 /* VirtualBox HGSMI/VBVA, one display. The last 64 KiB of VRAM hold
  * adapter information; put a 64 KiB damage ring immediately below it. */
-#include "vbva.h"
 #include <arch/io.h>
+#include <ciel/device/driver.h>
+#include <ciel/gfx/dispi.h>
 
 enum {
     PORT = 0x3d0, CHANNEL = 2, QUERY = 1, VIEW = 3, FLUSH = 5, SCREEN = 6, ENABLE = 7,
@@ -52,7 +53,7 @@ static bool configure(unsigned state)
     return (int32_t)command[6] >= 0;
 }
 
-void vbva_stop(void)
+static void vbva_stop(void)
 {
     if (ring) {
         configure(OFF);
@@ -60,7 +61,7 @@ void vbva_stop(void)
     }
 }
 
-bool vbva_start(uintptr_t base, unsigned bytes, unsigned width, unsigned height,
+static bool vbva_start(uintptr_t base, unsigned bytes, unsigned width, unsigned height,
                 unsigned pitch, unsigned bpp)
 {
     if (bytes < 2 * BLOCK || bytes > 64 * 1024 * 1024 || !pitch ||
@@ -84,7 +85,7 @@ bool vbva_start(uintptr_t base, unsigned bytes, unsigned width, unsigned height,
     return true;
 }
 
-bool vbva_update(const rect_t *areas, size_t count)
+static bool vbva_update(const rect_t *areas, size_t count)
 {
     if (!ring)
         return false;
@@ -111,3 +112,20 @@ bool vbva_update(const rect_t *areas, size_t count)
     send(FLUSH, (uint32_t[]){0}, 1);
     return true;
 }
+
+static bool match(const kernel_device_t *dev)
+{
+    const pci_device_t *p = dev->bus_data;
+    return p->vendor_id == 0x80ee && p->device_id == 0xbeef && p->class_code == 3 && !p->subclass;
+}
+
+static bool bind(kernel_device_t *dev)
+{
+    static const display_updates_t ops = {vbva_start, vbva_stop, vbva_update};
+    return dispi_attach(dev->bus_data, NULL, &ops);
+}
+
+static kernel_driver_t driver = {
+    .name = "vbva", .bus = DEVICE_BUS_PCI, .match = match, .probe = bind
+};
+DEVICE_MODULE(driver, INIT_DRIVERS);

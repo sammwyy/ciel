@@ -214,13 +214,15 @@ static bool match(const kernel_device_t *dev)
 
 static bool bind(kernel_device_t *dev)
 {
+    if (base)
+        return false;
     driver = (display_driver_t){
         .name = "SVGA II",
         .probe = probe, .supports = supports, .set_mode = set_mode,
         .disable = disable, .update = update, .adopt = adopt, .cursor = cursor
     };
     const pci_device_t *pci = dev->bus_data;
-    if (base || !(io = pci_io_bar(pci, 0, 16)))
+    if (!(io = pci_io_bar(pci, 0, 16)))
         return false;
     write_reg(ID, 0x90000002);
     if (read_reg(ID) != 0x90000002)
@@ -258,4 +260,4 @@ static bool bind(kernel_device_t *dev)
 static kernel_driver_t svga_driver = {
     .name = "svga-ii", .bus = DEVICE_BUS_PCI, .match = match, .probe = bind
 };
-REGISTER_DRIVER(svga_driver);
+DEVICE_MODULE(svga_driver, INIT_DRIVERS);

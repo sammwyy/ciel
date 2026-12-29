@@ -3,6 +3,7 @@
 #include "virtio_gpu.h"
 #include <arch/platform.h>
 #include <ciel/device/driver.h>
+#include <ciel/gfx/dispi.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/dma.h>
 
@@ -621,7 +622,7 @@ static bool standalone_match(const kernel_device_t *device)
 {
     const pci_device_t *p = device->bus_data;
     return p->vendor_id == 0x1af4 && p->device_id == 0x1050 &&
-           p->class_code == 3 && p->subclass == 0x80;
+           p->class_code == 3 && (!p->subclass || p->subclass == 0x80);
 }
 
 static bool standalone_bind(kernel_device_t *device)
@@ -630,6 +631,9 @@ static bool standalone_bind(kernel_device_t *device)
         .name = "VirtIO GPU", .probe = standalone_probe, .supports = standalone_mode,
         .set_mode = standalone_set, .disable = stop
     };
+    const pci_device_t *pci = device->bus_data;
+    if (!pci->subclass)
+        return dispi_attach(pci, virtio_gpu_probe, NULL);
     pci_device_t vga;
     if (driver.scanout || pci_find_class(3, 0, 0, &vga))
         return false;
@@ -645,4 +649,4 @@ static kernel_driver_t standalone = {
     .name = "virtio-gpu", .bus = DEVICE_BUS_PCI,
     .match = standalone_match, .probe = standalone_bind
 };
-REGISTER_DRIVER(standalone);
+DEVICE_MODULE(standalone, INIT_DRIVERS);
