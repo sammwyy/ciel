@@ -76,6 +76,24 @@ static void exercise(block_device_t *d)
         file_close(f);
     }
     assert(!fs_remove_node(node, false));
+    if (m->fs == &ntfs_fs) {
+        /* Cross the v1 volume limit, split the directory, rename while
+         * split, and collapse again without losing the original file. */
+        char name[32];
+        for (int i = 209; i >= 0; i--) {
+            snprintf(name, sizeof(name), "item-%03d", i);
+            assert(!fs_create(dir, name, &node));
+        }
+        assert(!fs_move(dir, "item-100", "renamed"));
+        assert(!fs_resolve(dir, "renamed", &node));
+        assert(!fs_write(node, "keep", 4));
+        for (int i = 0; i < 210; i++) {
+            if (i == 100)
+                continue;
+            snprintf(name, sizeof(name), "item-%03d", i);
+            assert(!fs_remove(dir, name, false));
+        }
+    }
     if (m->fs == &ext2_fs || m->fs == &ext4_fs) {
         const char *target = "./././././././././././././././././././././././Long shared name.txt";
         assert(!fs_symlink(dir, "short", "Long shared name.txt"));
@@ -121,6 +139,10 @@ static void exercise(block_device_t *d)
     assert(fs_read_at(node, 1021, data, 7) && !memcmp(data, "changed", 7));
     assert(fs_write(node, "!", 1) == FS_ERR_ROFS);
     assert(!fs_resolve(m->root, "Demo Folder/M\xc3\xbasica \xf0\x9f\x8e\xb5.txt", &node));
+    if (m->fs == &ntfs_fs) {
+        assert(!fs_resolve(m->root, "Demo Folder/renamed", &node));
+        assert(fs_read_at(node, 0, data, 4) && !memcmp(data, "keep", 4));
+    }
     assert(!storage_unmount(m));
 }
 
