@@ -21,6 +21,7 @@ static struct {
 static unsigned host_count;
 static bool scanning;
 static bool framed;
+static const usb_network_t *network_drivers[3];
 static const usb_network_t *network;
 static usb_device_t *adapter;
 
@@ -31,12 +32,20 @@ bool usb_network_candidate(void)
     return framed && !ethernet_available() && !wifi_present();
 }
 
-bool usb_network_register(const usb_network_t *driver)
+bool usb_network_bind(const usb_network_t *driver)
 {
-    if (!usb_network_candidate() || network || !driver || !driver->probe || !driver->remove)
+    if (!usb_network_candidate() || !driver || !driver->probe || !driver->remove ||
+        (driver->device_class != 2 && driver->device_class != 255))
         return false;
-    network = driver;
-    return true;
+    for (unsigned i = 0; i < ARRAY_SIZE(network_drivers); i++) {
+        if (network_drivers[i] == driver)
+            return false;
+        if (!network_drivers[i]) {
+            network_drivers[i] = driver;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool usb_host_present(void)
@@ -262,7 +271,7 @@ static bool enumerate(usb_device_t *d, unsigned address, usb_hub_t **hub)
         data[0] != 18 || data[1] != 1)
         return false;
     bool is_hub = data[4] == 9;
-    bool communications = data[4] == 2;
+    unsigned device_class = data[4];
     unsigned packet = d->speed == 4 && data[7] == 9 ? 512 : data[7];
     if (packet != 8 && packet != 16 && packet != 32 && packet != 64 && packet != 512)
         return false;
@@ -284,11 +293,11 @@ static bool enumerate(usb_device_t *d, unsigned address, usb_hub_t **hub)
     if (is_hub)
         return hub_start(d, hub, data[5]);
     if (!endpoints(d, data, setup.length)) {
-        if (!communications || !d->ops->frame)
+        if ((device_class != 2 && device_class != 255) || !d->ops->frame)
             return false;
         /* Boot devices can precede the system volume and class module.
          * Defer configuration until the first BSP poll after discovery. */
-        d->network = true;
+        d->network = device_class;
         d->next = devices;
         devices = d;
         return true;
@@ -400,17 +409,29 @@ void usb_poll(void)
         if (d->ops->connected(d)) {
             if (d->network) {
                 /* Do not give an old transaction the replacement adapter. */
-                if (!adapter && network && net_async_busy()) {
+                if (!adapter && network_drivers[0] && net_async_busy()) {
                     link = &d->next;
                     continue;
                 }
-                if (!adapter && network && network->probe(d)) {
-                    adapter = d;
-                    net_link_changed();
+                if (!adapter) {
+                    for (unsigned i = 0; i < ARRAY_SIZE(network_drivers); i++) {
+                        const usb_network_t *driver = network_drivers[i];
+                        if (driver && driver->device_class == d->network && driver->probe(d)) {
+                            network = driver;
+                            adapter = d;
+                            net_link_changed();
+                            break;
+                        }
+                    }
                 }
                 if (adapter == d && d->ops->poll(d, NULL) >= 0) {
-                    link = &d->next;
-                    continue;
+                    int change = network->service ? network->service() : 0;
+                    if (change > 0)
+                        net_link_changed();
+                    if (change >= 0) {
+                        link = &d->next;
+                        continue;
+                    }
                 }
             } else if (!d->hid) {
                 link = &d->next;
@@ -431,6 +452,7 @@ void usb_poll(void)
             if (adapter == d) {
                 network->remove();
                 adapter = NULL;
+                network = NULL;
                 net_link_changed();
                 klog("[%s] network device removed\n", d->ops->name);
             }

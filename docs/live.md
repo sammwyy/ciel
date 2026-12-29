@@ -209,6 +209,19 @@ the separate HDA tests capture output to a temporary WAV file.
   The two halves of the slot bounce page hold one RX and one TX frame.
   No RNDIS, notification endpoint, carrier detection or automatic failover
   between adapters. A reconnect requests a new DHCP lease.
+- `network/asix.ko` uses the same xHCI transport, not the ECM protocol.
+  Only [AX88772A](https://static.datasheets.com/doc/14767307-asix-ax88172atf-ds.pdf)
+  high-speed `0b95:7720`, bcdDevice 0001, chip code 10h, PHY 003b:1861
+  at address 10h and the [single-interface endpoint layout](https://gist.github.com/typelogic/909e5f2ed5b800b888851ccd06d50298)
+  match. The BSP polls MII at 500 ms intervals; a negotiated link requests
+  DHCP. The network worker checks complementary lengths and unpacks
+  word-aligned frames from 2 KiB bursts. EP0 uses the spare 1 KiB after
+  the slot rings, never the asynchronous RX/TX page. Host model only:
+  no hardware timing, external PHY, split frames, forced links, other
+  chip codes or USB 1.x. The public A datasheet omits register details;
+  see [AX88772 section 6.2](https://dtsheet.com/doc/614002/asix-ax88772)
+  for common requests and [ASIX definitions](https://github.com/torvalds/linux/blob/master/drivers/net/usb/asix.h)
+  for revision-specific constants. No vendor driver is linked.
 - Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
   `hda-duplex`. One analog stereo output; no input, jack switching,
   digital passthrough or vendor-specific codec setup.
@@ -431,8 +444,10 @@ corresponding bus. ACPI tags use hints in checksum-valid firmware tables;
 the interpreter verifies the namespace. `class:CCSSPP` uses two slots
 `(ffff,01PP) (CCSS,0000)` and `vvvv:dddd@rr` uses `(ffff,02rr) (vvvv,dddd)`.
 Both slots count against the limit. Unknown or truncated tags reject the index.
-Tag 10 (`usb:network`) preloads a network class driver after PCI adapters,
+Tag 10 (`usb:network`) preloads the ECM and ASIX modules after PCI adapters,
 only with a framed USB transport and no existing Ethernet or Wi-Fi driver.
+Registration selects a device class; vendor requests also require the
+driver's exact descriptor match. Only one adapter can own the link.
 Tag 11 (`acpi:power`) matches any power hint. `power/acpi.ko` is an
 explicit dependency of the four consumers; a rejected interpreter prevents
 all four from starting without affecting BIOS video or PS/2.

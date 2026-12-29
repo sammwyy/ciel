@@ -49,7 +49,7 @@ $(error unknown ARCH '$(ARCH)' - no kernel/arch/$(ARCH) directory)
 endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
-NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine b44 cdc-ether
+NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine b44 cdc-ether asix
 PCM_DRIVERS := ac97-intel ac97-via es137x hda sb16
 VIDEO_DRIVERS := svga vbva virtio_gpu
 ARCH_DRIVERS := $(filter-out $(addprefix video/,$(addsuffix .c,$(VIDEO_DRIVERS))),$(ARCH_DRIVERS))
@@ -273,6 +273,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    1106:3065@40,1106:3106@95=$(DRIVERS)/network/rhine.ko \
 	    14e4:170c@02=$(DRIVERS)/network/b44.ko \
 	    usb:network=$(DRIVERS)/network/cdc-ether.ko \
+	    usb:network=$(DRIVERS)/network/asix.ko \
 	    1022:2000=$(DRIVERS)/network/pcnet.ko \
 	    10ec:8139,10ec:8168,10ec:8169=$(DRIVERS)/network/realtek.ko \
 	    8086:2415,8086:2425,8086:2445,8086:2485,8086:24c5,8086:24d5,8086:266e=$(DRIVERS)/audio/ac97-intel.ko \
@@ -420,6 +421,7 @@ PAD_TEST := $(BUILD)/tests/synaptics
 VIA_TEST := $(BUILD)/tests/ac97-via
 SATA_TEST := $(BUILD)/tests/sata-pio
 ECM_TEST := $(BUILD)/tests/cdc-ether
+ASIX_TEST := $(BUILD)/tests/asix
 APM_TEST := $(BUILD)/tests/apm
 ISA_TEST := $(BUILD)/tests/isa
 $(ISA_TEST): tests/host/isa.c kernel/drivers/bus/isa.c boot/common/include/ciel/boot_info.h $(HOST_HEADERS) Makefile
@@ -428,7 +430,7 @@ $(ISA_TEST): tests/host/isa.c kernel/drivers/bus/isa.c boot/common/include/ciel/
 $(APM_TEST): tests/host/apm.c kernel/drivers/power/apm.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
-$(ECM_TEST): tests/host/cdc-ether.c kernel/drivers/net/cdc-ether.c kernel/drivers/usb/host.h $(HOST_HEADERS) Makefile
+$(ASIX_TEST) $(ECM_TEST): $(BUILD)/tests/%: tests/host/%.c kernel/drivers/net/%.c kernel/drivers/usb/host.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
 $(SATA_TEST): tests/host/sata-pio.c kernel/drivers/block/ata.c $(HOST_HEADERS) Makefile
@@ -472,7 +474,7 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000E_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000E_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(B44_TEST)
@@ -482,6 +484,7 @@ test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000E_TEST) $(RHINE_TEST) $(PAD_TEST
 	@$(VIA_TEST)
 	@$(SATA_TEST)
 	@$(ECM_TEST)
+	@$(ASIX_TEST)
 	@$(APM_TEST)
 	@$(ISA_TEST)
 	@$(WIFI_TEST)

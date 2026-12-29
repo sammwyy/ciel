@@ -28,7 +28,7 @@ bool wifi_present(void) { return false; }
 bool ethernet_available(void) { return link != NULL; }
 void ethernet_attach(const ethernet_backend_t *b) { link = b; }
 void klog(const char *fmt, ...) {}
-bool usb_network_register(const usb_network_t *d) { driver = d; return true; }
+bool usb_network_bind(const usb_network_t *d) { driver = d; return true; }
 
 static bool control(usb_device_t *d, usb_setup_t r, void *data)
 {

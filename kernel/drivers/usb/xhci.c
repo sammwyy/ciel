@@ -189,11 +189,13 @@ static bool control(usb_device_t *d, usb_setup_t setup, void *buf)
 {
     slot_t *s = d->host;
     xhci_t *h = s->hc;
-    uintptr_t data = s->memory.phys + 8192;
+    /* Keep EP0 away from a posted network RX and an in-flight TX. The
+     * three transfer rings leave 1 KiB at the end of the second page. */
+    uintptr_t data = s->memory.phys + (d->network ? 7168 : 8192);
     uint32_t words[2];
     memcpy(words, &setup, 8);
     bool in = setup.type & 128;
-    if (!connected(d) || setup.length > 4096)
+    if (!connected(d) || setup.length > (d->network ? 1024 : 4096))
         return false;
     if (!in && setup.length)
         memcpy((void *)data, buf, setup.length);

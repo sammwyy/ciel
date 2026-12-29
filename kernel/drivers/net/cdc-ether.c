@@ -160,8 +160,8 @@ static void disconnect(void)
 
 static bool init(void)
 {
-    static const usb_network_t driver = {probe, disconnect};
-    return !ethernet_available() && !wifi_present() && usb_network_register(&driver);
+    static const usb_network_t driver = {.probe = probe, .remove = disconnect, .device_class = 2};
+    return usb_network_bind(&driver);
 }
 
 static void cleanup(void) {}

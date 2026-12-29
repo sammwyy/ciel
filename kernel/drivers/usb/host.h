@@ -35,7 +35,8 @@ struct usb_device {
     unsigned port, address, ep0, speed;
     uint8_t interface, hid, keys[8];
     usb_endpoint_t in, out;
-    bool offline, irq_input, lost, network;
+    bool offline, irq_input, lost;
+    uint8_t network;
 };
 
 void usb_watch_framed(void);

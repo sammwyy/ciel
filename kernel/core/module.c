@@ -80,7 +80,7 @@ static const struct { const char *name; uintptr_t address; } exports[] = {
     EXPORT(battery_attach), EXPORT(memmove), EXPORT(arch_halt),
     EXPORT(timer_monotonic_us), EXPORT(timer_sleep), EXPORT(pci_config_read8),
     EXPORT(driver_register), EXPORT(driver_unregister), EXPORT(ethernet_attach),
-    EXPORT(usb_network_register),
+    EXPORT(usb_network_bind),
     EXPORT(device_at), EXPORT(device_count), EXPORT(pci_io_bar), EXPORT(wifi_present),
     EXPORT(audio_available), EXPORT(audio_attach_queue), EXPORT(audio_attach_cyclic),
     EXPORT(pmm_alloc_isa), EXPORT(pmm_free_contig), EXPORT(strcmp),
