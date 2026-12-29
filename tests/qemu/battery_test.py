@@ -57,6 +57,20 @@ def run(iso, aml, expected, shutdown=False):
         vm.cleanup()
 
 
+def removable_bay(iso):
+    # Return absent once, then present. Combine 50/100 and 250/900 by
+    # capacity, not by averaging percentages.
+    def pack(name, sta, remaining, capacity):
+        return device(name, b"\x0dPNP0C0A\x00", sta +
+                      b"\x08_BIF" + package(0, capacity, capacity) +
+                      b"\x08_BST" + package(1, 100, remaining, 12000))
+
+    sta = b"\x08PRES\x00" + block(b"\x14", b"_STA\x00\x70PRES\x60\x70\x0a\x1fPRES\xa4\x60")
+    aml = block(b"\x10", b"\\_SB_" + pack(b"BAT0", b"\x08_STA\x0a\x1f", 50, 100) +
+                pack(b"BAT1", sta, 250, 900))
+    run(iso, aml, "packs=2 flags=9 level=30")
+
+
 def tray(iso):
     vm = Ciel(iso, mem=8)
     try:
@@ -83,6 +97,7 @@ def tray(iso):
 if __name__ == "__main__":
     iso = sys.argv[1]
     run(iso, table(30, True), "packs=1 flags=3a level=3")
+    removable_bay(iso)
     run(iso, table(0xffffffff, False), "packs=1 flags=11 level=0")
     run(iso, table(40, False, True), "[batt] shutdown cancelled")
     run(iso, table(50, False), "[batt] critical shutdown", shutdown=True)

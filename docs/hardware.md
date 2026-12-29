@@ -92,6 +92,8 @@ without battery IDs. The module polls these interfaces every five seconds.
 * [Control-method batteries](https://uefi.org/specs/ACPI/6.6/10_Power_Source_and_Power_Meter_Devices.html)
   use PNP0C0A, _STA, _BST and _BIX or _BIF. Up to four packs with the same
   units contribute to the percentage, weighted by last full capacity.
+  The namespace walk retains initially empty PNP0C0A bays; `_STA` is
+  sampled again before reading each pack. This does not rescan new AML tables.
   ACPI0003 supplies the independent adapter state via _PSR.
 * [Embedded controllers](https://uefi.org/specs/ACPI/6.5/12_Embedded_Controller_Interface_Specification.html)
   use the two I/O ports declared by a private PNP0C09. With ACPI0002

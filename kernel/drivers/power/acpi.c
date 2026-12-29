@@ -2,6 +2,7 @@
 #include <arch/io.h>
 #include <ciel/core/module.h>
 #include <uacpi/acpi.h>
+#include <uacpi/namespace.h>
 #include <uacpi/tables.h>
 #include <uacpi/utilities.h>
 #include "ec.h"
@@ -13,6 +14,7 @@ typedef struct {
 } devices_t;
 
 static devices_t batteries, adapters, smart;
+static bool have_sbs;
 
 static uacpi_iteration_decision collect(void *ctx, uacpi_namespace_node *node, uint32_t depth)
 {
@@ -21,6 +23,16 @@ static uacpi_iteration_decision collect(void *ctx, uacpi_namespace_node *node, u
         d->node[d->count++] = node;
     else
         d->overflow = true;
+    return UACPI_ITERATION_DECISION_CONTINUE;
+}
+
+/* uacpi_find_devices filters by the initial _STA. Keep empty bays too:
+ * their first pack may be inserted after the boot-time namespace walk. */
+static uacpi_iteration_decision bay(void *ctx, uacpi_namespace_node *node, uint32_t depth)
+{
+    static const char *const ids[] = {"PNP0C0A", NULL};
+    if (uacpi_device_matches_pnp_id(node, ids))
+        return collect(ctx, node, depth);
     return UACPI_ITERATION_DECISION_CONTINUE;
 }
 
@@ -91,7 +103,7 @@ static void read_battery(ciel_battery_t *b)
 {
     if (batteries.count)
         read_packs(b);
-    else
+    if (!b->packs && have_sbs)
         sbs_read(b);
     bool known = adapters.count && !adapters.overflow;
     for (unsigned i = 0; i < adapters.count; i++) {
@@ -141,10 +153,13 @@ static bool start(void)
         uacpi_namespace_load())
         return false;
     ec_probe();
-    uacpi_find_devices("PNP0C0A", collect, &batteries);
+    if (uacpi_namespace_for_each_child(uacpi_namespace_root(), bay, NULL,
+            UACPI_OBJECT_DEVICE_BIT, UACPI_MAX_DEPTH_ANY, &batteries))
+        return false;
     uacpi_find_devices("ACPI0002", collect, &smart);
     uacpi_find_devices("ACPI0003", collect, &adapters);
-    if (!batteries.count && (!smart.count || !sbs_probe()))
+    have_sbs = smart.count && sbs_probe();
+    if (!batteries.count && !have_sbs)
         return false;
     prepare_poweroff();
     battery_attach(read_battery, poweroff);
