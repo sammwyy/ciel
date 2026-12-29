@@ -37,11 +37,16 @@ def hid(iso, controller):
     vm = Ciel(iso, mem=8, verbose=False)
     try:
         vm.start(extra=["-machine", "i8042=off", "-device", controller + ",id=host",
-                        "-device", "usb-kbd,bus=host.0,port=1",
+                        "-device", "usb-kbd,bus=host.0,port=1,id=original",
                         "-device", "usb-mouse,bus=host.0,port=2"])
         assert vm.wait_for_serial("[mem ] desktop:"), vm.serial()
         vm.cmd("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": 8}}])
         assert vm.wait_for_serial("relative pointer active", 5), vm.serial()
+        vm.cmd("device_del", id="original")
+        assert vm.wait_for_serial("HID device removed", 5), vm.serial()
+        start = len(vm.serial())
+        vm.cmd("device_add", driver="usb-kbd", bus="host.0", port="1", id="replacement")
+        assert vm.wait_for_serial("boot keyboard ready", 5, start), vm.serial()
         vm.key("ctrl", "alt", "t")
         assert vm.wait_for_serial("[page] shell.elf", 5), vm.serial()
         vm.run_program("hello", status=17)

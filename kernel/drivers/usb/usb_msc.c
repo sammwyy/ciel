@@ -80,12 +80,15 @@ static bool transfer(usb_msc_transport_t *msc, uint8_t command, uint32_t lba,
             msc_csw_t csw;
             memset(&csw, 0, sizeof(csw));
             ok = msc->bulk_in(msc->context, &csw, MSC_CSW_LENGTH);
-            if (ok)
-                result = csw.signature == MSC_CSW_SIGNATURE &&
-                         csw.tag == cbw.tag && csw.status == 0 && !csw.residue;
+            if (ok && csw.signature == MSC_CSW_SIGNATURE && csw.tag == cbw.tag &&
+                csw.residue <= length) {
+                if (csw.status == 1)
+                    continue; /* SCSI command failed; transport is synchronized. */
+                result = csw.status == 0 && !csw.residue;
+            }
         }
-        if (!result && msc->reset)
-            msc->reset(msc->context);
+        if (!result && (!msc->reset || !msc->reset(msc->context)))
+            break;
     }
     if (locked)
         kmutex_unlock(&msc->lock);

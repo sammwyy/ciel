@@ -180,8 +180,8 @@ the separate HDA tests capture output to a temporary WAV file.
   (512/4096-byte sectors, 2048-byte read-only), boot keyboards, relative mice and QEMU's six-byte `usb-tablet`
   reports. Local VirtIO and VMware runs use this absolute device to avoid
   pointer capture and warping. Relative mouse speed does not apply. No general report
-  descriptor parser, hubs, UAS or SuperSpeed streams. UHCI and EHCI do not
-  recycle periodic HID endpoints after unplugging.
+  descriptor parser, hubs, UAS or SuperSpeed streams. The first usable
+  default interface wins. BOT reset recovery clears both endpoint halts.
 - Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
   `hda-duplex`. One analog stereo output; no input, jack switching,
   digital passthrough or vendor-specific codec setup.

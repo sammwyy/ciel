@@ -145,17 +145,18 @@ static bool configure(usb_device_t *d)
         return d->in.packet == 512 && d->out.packet == 512;
     ehci_t *h = d->host;
     periodic_t *p = periodic(d);
-    uint32_t *frames = h->mem.virt;
     h->regs[0] &= ~PERIODIC;
     if (!wait_bits(h->regs + 1, PERIODIC_ON, 0))
         return false;
-    p->qh.link = frames[0];
+    /* Fixed chain, one QH per root port. Reuse never links a QH twice. */
+    uint32_t link = p->qh.link;
+    memset(p, 0, sizeof(*p));
+    p->qh.link = link;
     p->qh.endpoint = endpoint(d, &d->in);
     p->qh.caps = (1u << 30) | 1;
     p->qh.overlay.next = p->qh.overlay.alternate = 1;
-    for (unsigned i = 0; i < 1024; i++)
-        frames[i] = (uintptr_t)p | 2;
     __atomic_thread_fence(__ATOMIC_RELEASE);
+    h->regs[0] |= PERIODIC;
     return true;
 }
 
@@ -227,8 +228,15 @@ static bool ehci_start(const pci_device_t *pci)
     }
     h->regs = op;
     dma_zero(&h->mem);
+    uint32_t head = 1;
+    for (unsigned i = 0; i < ports; i++) {
+        periodic_t *p = (periodic_t *)(h->mem.phys + 12288) + i;
+        p->qh.link = head;
+        p->qh.overlay.next = p->qh.overlay.alternate = 1;
+        head = (uintptr_t)p | 2;
+    }
     for (unsigned i = 0; i < 1024; i++)
-        ((uint32_t *)h->mem.virt)[i] = 1;
+        ((uint32_t *)h->mem.virt)[i] = head;
     op[2] = op[4] = 0;
     op[5] = h->mem.phys;
     op[0] = RUN | (8 << 16);
@@ -249,12 +257,20 @@ static void scan_ports(void *context)
     for (unsigned i = 0; i < h->count; i++) {
         volatile uint32_t *port = h->regs + 17 + i;
         usb_device_t *d = &h->ports[i];
+        if (d->offline && d->hid) {
+            h->regs[0] &= ~PERIODIC;
+            if (!wait_bits(h->regs + 1, PERIODIC_ON, 0))
+                continue;
+            periodic(d)->qh.caps = 0;
+            d->hid = 0;
+            h->regs[0] |= PERIODIC;
+        }
         if (!(*port & 1)) {
             h->seen &= ~(1u << i);
             continue;
         }
         if ((*port & (1 << 13)) || ((h->seen & (1u << i)) && !(*port & 2)) ||
-            (d->ops && (!d->offline || d->hid)))
+            (d->ops && !d->offline))
             continue;
         h->seen |= 1u << i;
         *port = (*port & ~4u) | (1 << 8);

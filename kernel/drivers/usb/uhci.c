@@ -138,6 +138,8 @@ static bool control(usb_device_t *d, usb_setup_t s, void *data)
         return false;
     bool in = s.type & 0x80;
     memcpy((void *)base, &s, 8);
+    if (!in && s.length)
+        memcpy((void *)(base + 64), data, s.length);
     td(t, d, USB_PID_SETUP, 0, 0, 8, base, UHCI_LINK_TERM);
     unsigned count = 1;
     for (unsigned i = 0; i < s.length; i += d->ep0) {
@@ -219,12 +221,28 @@ static void scan_ports(void *context)
     for (unsigned i = 0; i < UHCI_PORT_COUNT; i++) {
         uint16_t port = h->io + UHCI_PORTSC + 2 * i;
         usb_device_t *d = &h->devices[i];
+        uhci_td_t *t = chain(h) + UHCI_TD_COUNT + i;
+        if (d->offline && t->buffer) {
+            /* Unlink before reusing the port's TD. Wait out any frame
+             * that may already have fetched it. */
+            schedule(h, UHCI_LINK_TERM);
+            timer_sleep(2);
+            memset(t, 0, sizeof(*t));
+            h->periodic = UHCI_LINK_TERM;
+            for (unsigned j = 0; j < UHCI_PORT_COUNT; j++) {
+                uhci_td_t *other = chain(h) + UHCI_TD_COUNT + j;
+                if (other->buffer) {
+                    other->link = h->periodic;
+                    h->periodic = (uintptr_t)other;
+                }
+            }
+            schedule(h, h->periodic);
+        }
         if (!(inw(port) & UHCI_PORT_CONNECT)) {
             h->seen &= ~(1u << i);
             continue;
         }
-        /* Periodic HID descriptors remain linked in the controller's schedule. */
-        if (((h->seen & (1u << i)) && !(inw(port) & 2)) || (d->ops && (!d->offline || d->hid)))
+        if (((h->seen & (1u << i)) && !(inw(port) & 2)) || (d->ops && !d->offline))
             continue;
         h->seen |= 1u << i;
         outw(port, UHCI_PORT_RESET | 2); /* clear connect-change before addressing */

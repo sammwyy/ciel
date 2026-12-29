@@ -10,6 +10,7 @@ enum {
     TRBS = 64, MAX_SLOTS = 32, CYCLE = 1, IOC = 32, IMMEDIATE = 64, DIR_IN = 1 << 16,
     NORMAL = 1, SETUP = 2, DATA = 3, STATUS = 4, LINK = 6,
     ENABLE_SLOT = 9, DISABLE_SLOT = 10, ADDRESS = 11, CONFIGURE = 12, EVALUATE = 13,
+    RESET_EP = 14, SET_DEQUEUE = 16, STALL = 6,
     TRANSFER_EVENT = 32, COMMAND_EVENT = 33, SUCCESS = 1, SHORT = 13
 };
 
@@ -28,6 +29,7 @@ typedef struct {
     ring_t control, in, out;
     uintptr_t pending;
     int received;
+    bool failed;
 } slot_t;
 
 struct xhci {
@@ -133,7 +135,7 @@ static int wait_event(xhci_t *h, unsigned slot, unsigned target, uintptr_t trb)
             if (code == SUCCESS)
                 return t.control >> 24;
             klog("[xhci] completion %u for slot %u endpoint %u\n", code, slot, target);
-            return -1;
+            return -(int)code - 1;
         }
         dispatch(h, t);
     }
@@ -152,7 +154,8 @@ static int command(xhci_t *h, unsigned type, unsigned slot, uintptr_t input)
 static bool connected(usb_device_t *d)
 {
     slot_t *s = d->host;
-    return !s->hc->failed && (s->hc->op[256 + d->port * 4] & (3 | (1 << 17))) == 3;
+    return !s->failed && !s->hc->failed &&
+           (s->hc->op[256 + d->port * 4] & (3 | (1 << 17))) == 3;
 }
 
 static uint32_t *context(xhci_t *h, unsigned index)
@@ -182,6 +185,8 @@ static bool control(usb_device_t *d, usb_setup_t setup, void *buf)
     bool in = setup.type & 128;
     if (!connected(d) || setup.length > 4096)
         return false;
+    if (!in && setup.length)
+        memcpy((void *)data, buf, setup.length);
     enqueue(&s->control, words[0], words[1], 8, SETUP, IMMEDIATE |
             (setup.length ? (in ? 3u : 2u) << 16 : 0));
     if (setup.length)
@@ -240,8 +245,18 @@ static bool bulk(usb_device_t *d, void *data, size_t length, bool in)
         unsigned n = MIN(length - i, 4096u);
         if (!in)
             memcpy((void *)bounce, (uint8_t *)data + i, n);
-        uintptr_t t = enqueue(in ? &s->in : &s->out, bounce, 0, n, NORMAL, IOC);
-        if (wait_event(s->hc, s->slot, ep, t) < 0)
+        ring_t *r = in ? &s->in : &s->out;
+        uintptr_t t = enqueue(r, bounce, 0, n, NORMAL, IOC);
+        int result = wait_event(s->hc, s->slot, ep, t);
+        if (result == -STALL - 1) {
+            xhci_t *h = s->hc;
+            unsigned flags = s->slot << 24 | ep << 16;
+            uintptr_t dequeue = (uintptr_t)&r->base[r->index] | r->cycle;
+            if (wait_event(h, 0, 0, enqueue(&h->commands, 0, 0, 0, RESET_EP, flags)) < 0 ||
+                wait_event(h, 0, 0, enqueue(&h->commands, dequeue, 0, 0, SET_DEQUEUE, flags)) < 0)
+                s->failed = true;
+        }
+        if (result < 0)
             return false;
         if (in)
             memcpy((uint8_t *)data + i, (void *)bounce, n);

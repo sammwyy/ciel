@@ -45,9 +45,14 @@ static bool bulk_out(void *ctx, void *data, size_t n)
 static bool reset(void *ctx)
 {
     usb_device_t *d = ctx;
+    /* BOT 5.3.4: the class reset alone preserves both halt and toggle. */
+    if (!d->ops->connected(d) ||
+        !d->ops->control(d, (usb_setup_t){0x21, 0xff, 0, d->interface, 0}, NULL) ||
+        !d->ops->control(d, (usb_setup_t){2, 1, 0, 128 | d->in.number, 0}, NULL) ||
+        !d->ops->control(d, (usb_setup_t){2, 1, 0, d->out.number, 0}, NULL))
+        return false;
     d->in.toggle = d->out.toggle = 0;
-    return d->ops->connected(d) &&
-           d->ops->control(d, (usb_setup_t){0x21, 0xff, 0, d->interface, 0}, NULL);
+    return true;
 }
 
 static bool endpoints(usb_device_t *d, uint8_t *config, unsigned total)
@@ -59,9 +64,14 @@ static bool endpoints(usb_device_t *d, uint8_t *config, unsigned total)
             klog("[usb ] malformed descriptor %u/%u length=%u\n", i, total, p[0]);
             return false;
         }
-        if (p[1] == 4 && p[0] >= 9) {
-            if (selected)
-                break;
+        if (p[1] == 4) {
+            if (p[0] < 9)
+                return false;
+            selected = false;
+            if (d->in.number && (d->hid || d->out.number))
+                continue;
+            d->hid = 0;
+            d->in = d->out = (usb_endpoint_t){0};
             if (p[3])
                 continue;
             if (p[5] == 3 && p[6] == 1 && (p[7] == 1 || p[7] == 2))
@@ -77,7 +87,9 @@ static bool endpoints(usb_device_t *d, uint8_t *config, unsigned total)
                 continue;
             selected = true;
             d->interface = p[2];
-        } else if (selected && p[1] == 5 && p[0] >= 7) {
+        } else if (selected && p[1] == 5) {
+            if (p[0] < 7 || (p[2] & 0x70))
+                return false;
             bool in = p[2] & 128;
             if (d->hid ? (!in || (p[3] & 3) != 3) : (p[3] & 3) != 2)
                 continue;
@@ -86,6 +98,8 @@ static bool endpoints(usb_device_t *d, uint8_t *config, unsigned total)
                 (d->hid && (!p[6] || n < (d->hid == 1 ? 8 : d->hid == 3 ? 6 : 3))))
                 return false;
             usb_endpoint_t *ep = in ? &d->in : &d->out;
+            if (ep->number)
+                return false;
             *ep = (usb_endpoint_t){p[2] & 15, 0, p[6], n};
         }
     }
@@ -96,7 +110,8 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
 {
     uint8_t data[512] = {0};
     const usb_ops_t *ops = d->ops;
-    if (!ops->control(d, (usb_setup_t){0x80, 6, 0x100, 0, 8}, data))
+    if (!ops->control(d, (usb_setup_t){0x80, 6, 0x100, 0, 8}, data) ||
+        data[0] != 18 || data[1] != 1)
         return false;
     unsigned packet = d->speed == 4 && data[7] == 9 ? 512 : data[7];
     if (packet != 8 && packet != 16 && packet != 32 && packet != 64 && packet != 512)
@@ -113,7 +128,8 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
         return false;
     setup.length = data[2] | (data[3] << 8);
     if (setup.length < 9 || setup.length > sizeof(data) ||
-        !ops->control(d, setup, data) || !data[5] || !endpoints(d, data, setup.length))
+        !ops->control(d, setup, data) || data[0] != 9 || data[1] != 2 ||
+        (data[2] | data[3] << 8) != setup.length || !data[5] || !endpoints(d, data, setup.length))
         return false;
     if ((ops->configure && !ops->configure(d)) ||
         !ops->control(d, (usb_setup_t){0, 9, data[5], 0, 0}, NULL)) {
@@ -140,7 +156,7 @@ bool usb_enumerate(usb_device_t *d, unsigned address)
             .context = d, .bulk_in = bulk_in, .bulk_out = bulk_out,
             .reset = reset, .block_size = BLOCK_SECTOR_SIZE
         };
-        if (!reset(d) || !usb_msc_probe(disk, transport, name) || !block_device_register(disk)) {
+        if (!usb_msc_probe(disk, transport, name) || !block_device_register(disk)) {
             transport->context = NULL;
             klog("[%s] mass storage probe failed\n", ops->name);
             return false;
