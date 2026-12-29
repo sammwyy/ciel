@@ -283,18 +283,12 @@ static bool ata_write(block_device_t *device, uint64_t lba, const void *buffer,
     return true;
 }
 
-static bool channel(const pci_device_t *p, unsigned secondary)
+static bool scan_channel(unsigned slot, uint16_t io, uint16_t control,
+                         unsigned targets, const char *name, bool mask_irq)
 {
-    unsigned slot = secondary, count = 0;
-    uint16_t io, control;
-    uint32_t cmd = 0, ctl = 0;
-    bool native = p && (p->prog_if & (1u << (2 * secondary)));
-    if (native) {
-        unsigned offset = 0x10 + 8 * secondary;
-        cmd = pci_config_read32(p->bus, p->slot, p->func, offset);
-        ctl = pci_config_read32(p->bus, p->slot, p->func, offset + 4);
-    }
-    if (!ata_ports(p ? p->prog_if : 0, secondary, cmd, ctl, &io, &control))
+    unsigned count = 0;
+    bool monitored = false;
+    if (!targets)
         return false;
     for (unsigned i = 0; i < ARRAY_SIZE(channels); i++) {
         if (!channels[i])
@@ -312,19 +306,26 @@ static bool channel(const pci_device_t *p, unsigned secondary)
     if (!pair)
         return false;
     channels[slot] = pair;
-    if (p)
-        outb(control, 2); /* nIEN, including native PCI INTA# */
     for (unsigned slave = 0; slave < 2; slave++) {
         unsigned i = 2 * slot + slave;
         ata_disk_t *disk = pair + slave;
         disk->index = i;
         disk->position = (ata_position_t){io, control, slave};
+        if (!(targets & (1u << slave)))
+            continue;
+        if (mask_irq) {
+            /* SiI3114 shadows the control port using the device select bit. */
+            outb(io + ATA_REG_DRIVE, 0xa0 | (slave << 4));
+            io_wait();
+            outb(control, 2);
+        }
         block_device_t *device = &disk->device;
         if (!ata_identify(disk)) {
             unsigned io = disk->position.io;
             if (inb(io + 4) != 0x14 || inb(io + 5) != 0xeb)
                 continue;
             block_monitor(&disk->monitor, poll_optical, disk);
+            monitored = true;
             klog("[ata ] optical drive atapi%u\n", (unsigned)i);
             if (optical_probe(disk, device, i) && block_device_register(device))
                 count++;
@@ -343,15 +344,104 @@ static bool channel(const pci_device_t *p, unsigned secondary)
         if (block_device_register(device))
             count++;
     }
-    klog("[ata ] %s PIO %04x/%04x: %u disk(s)\n", native ? "native" : "legacy",
-         io, control, count);
+    klog("[ata ] %s PIO %04x/%04x: %u disk(s)\n", name, io, control, count);
+    if (!count && !monitored) {
+        channels[slot] = NULL;
+        kfree(pair);
+        return false;
+    }
     return true;
+}
+
+static bool channel(const pci_device_t *p, unsigned secondary)
+{
+    uint16_t io, control;
+    uint32_t cmd = 0, ctl = 0;
+    bool native = p && (p->prog_if & (1u << (2 * secondary)));
+    if (native) {
+        unsigned offset = 0x10 + 8 * secondary;
+        cmd = pci_config_read32(p->bus, p->slot, p->func, offset);
+        ctl = pci_config_read32(p->bus, p->slot, p->func, offset + 4);
+    }
+    return ata_ports(p ? p->prog_if : 0, secondary, cmd, ctl, &io, &control) &&
+           scan_channel(secondary, io, control, 3, native ? "native" : "legacy", p != NULL);
+}
+
+static bool vt6421_match(const kernel_device_t *dev)
+{
+    const pci_device_t *p = dev->bus_data;
+    return p->vendor_id == 0x1106 && p->device_id == 0x3249 && p->revision == 0x80 &&
+           !p->func && !(p->header_type & 0x7f) && p->class_code == 1 &&
+           p->subclass == 1 && p->prog_if == 0x8f;
+}
+
+static bool vt6421_probe(kernel_device_t *dev)
+{
+    const pci_device_t *p = dev->bus_data;
+    if (!(p->command & 1))
+        return false;
+    uint32_t scr = pci_config_read32(p->bus, p->slot, p->func, 0x24);
+    if (scr < 128 || scr > 0xffff || (scr & 127) != 1)
+        return false;
+    unsigned enabled = pci_config_read8(p->bus, p->slot, p->func, 0x40);
+    unsigned native = pci_config_read8(p->bus, p->slot, p->func, 0x42);
+    bool found = false;
+    for (unsigned i = 0; i < 2; i++) {
+        /* VT6421A rev 1.0 pp. 12-13: BAR0 and BAR1 each contain a
+         * complete 16-byte channel, not a PCI IDE command/control pair. */
+        uint32_t bar = pci_config_read32(p->bus, p->slot, p->func, 0x10 + 4 * i);
+        if (!(enabled & (2 >> i)) || !(native & (128 >> i)) ||
+            bar < 16 || bar > 0xffff || (bar & 15) != 1 || (bar >> 7) == (scr >> 7))
+            continue;
+        if ((inl(scr - 1 + 64 * i) & 0xfff) != 0x113)
+            continue; /* active Gen1 link, no PHY reset or RAID assembly */
+        uint16_t io = bar - 1;
+        found |= scan_channel(i, io, io + 10, 1, "VT6421A", true);
+    }
+    return found;
+}
+
+static bool sil_match(const kernel_device_t *dev)
+{
+    const pci_device_t *p = dev->bus_data;
+    return p->vendor_id == 0x1095 && !(p->header_type & 0x7f) &&
+           p->class_code == 1 && p->subclass == 0x80 && !p->prog_if &&
+           ((p->device_id == 0x3112 && (p->revision == 1 || p->revision == 2)) ||
+            (p->device_id == 0x3114 && p->revision == 2));
+}
+
+static bool sil_probe(kernel_device_t *dev)
+{
+    const pci_device_t *p = dev->bus_data;
+    bool four = p->device_id == 0x3114;
+    if ((p->command & 3) != 3)
+        return false;
+    volatile uint32_t *regs = pci_mmio(p, 5, four ? 1024 : 512);
+    if (!regs || (four && (regs[0x200 / 4] & 2)))
+        return false; /* do not switch a live four-channel controller */
+    bool found = false;
+    for (unsigned i = 0; i < 2; i++) {
+        uint16_t io, control;
+        unsigned offset = 0x10 + i * 8;
+        uint32_t cmd = pci_config_read32(p->bus, p->slot, p->func, offset);
+        uint32_t ctl = pci_config_read32(p->bus, p->slot, p->func, offset + 4);
+        if (!ata_ports(5, i, cmd, ctl, &io, &control))
+            continue;
+        /* SiI-DS-0103-D: ports 2/3 share 0/1 task files as slaves. */
+        unsigned status = (0x104 + i * 0x80) / 4;
+        unsigned targets = (regs[status] & 0xfff) == 0x113;
+        if (four && (regs[status + 0x200 / 4] & 0xfff) == 0x113)
+            targets |= 2;
+        found |= scan_channel(i, io, control, targets, four ? "SiI3114" : "SiI3112A", true);
+    }
+    return found;
 }
 
 static bool match(const kernel_device_t *dev)
 {
     const pci_device_t *p = dev->bus_data;
-    return p->class_code == 1 && p->subclass == 1 && !(p->header_type & 0x7f);
+    return p->class_code == 1 && p->subclass == 1 && !(p->header_type & 0x7f) &&
+           !(p->vendor_id == 0x1106 && p->device_id == 0x3249);
 }
 
 static bool probe(kernel_device_t *dev)
@@ -376,4 +466,12 @@ static kernel_driver_t ide_driver = {
     .name = "pci-ide", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
 };
 REGISTER_DRIVER(ide_driver);
+static kernel_driver_t vt6421_driver = {
+    .name = "vt6421", .bus = DEVICE_BUS_PCI, .match = vt6421_match, .probe = vt6421_probe
+};
+static kernel_driver_t sil_driver = {
+    .name = "sata-sil", .bus = DEVICE_BUS_PCI, .match = sil_match, .probe = sil_probe
+};
+REGISTER_DRIVER(vt6421_driver);
+REGISTER_DRIVER(sil_driver);
 INITCALL(INIT_HOST, legacy);

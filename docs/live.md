@@ -170,6 +170,12 @@ the separate HDA tests capture output to a temporary WAV file.
   channel, BAR0/1 or BAR2/3 in native I/O mode, legacy addresses otherwise.
   No mode switching, RAID programming or bus-master DMA. Without PCI IDE
   the two ISA channels remain available. LBA28, 512-byte disks and ATAPI.
+- Pre-AHCI SATA: only active Gen1 links set up by firmware. VIA VT6421A
+  (`1106:3249` rev 80h) requires IDE class, native mode and enabled ports.
+  SiI3112A (`1095:3112` rev 01h/02h) and SiI3114 (`1095:3114` rev 02h)
+  require class 018000 and the latter uses serialized master/slave mapping.
+  No RAID class, PHY setup, hotplug, DMA or mode switching. Host models
+  exercise PIO read/write/flush, not physical disks or boot ROMs.
 - AHCI: ICH9 on Q35, SATA disks and 2048-byte ATAPI media. No NCQ, port
   multipliers, SATA disk hot-swap or native SATA bootloader. Data CD/DVD
   insertion is polled on non-system IDE and AHCI optical drives. ISO 9660,
