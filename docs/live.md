@@ -222,14 +222,19 @@ the separate HDA tests capture output to a temporary WAV file.
   see [AX88772 section 6.2](https://dtsheet.com/doc/614002/asix-ax88772)
   for common requests and [ASIX definitions](https://github.com/torvalds/linux/blob/master/drivers/net/usb/asix.h)
   for revision-specific constants. No vendor driver is linked.
-- Intel HDA: `intel-hda` with `hda-output` and `ich9-intel-hda` with
-  `hda-duplex`. One analog stereo output; no input, jack switching,
-  digital passthrough or vendor-specific codec setup.
+- HDA: QEMU `intel-hda` with `hda-output` and `ich9-intel-hda` with
+  `hda-duplex`. A host controller model exercises the AMD/ATI and VMware
+  matches with a shared synthetic codec, a digital pin before a speaker
+  or headphone, a cyclic selector graph and a missing response. It does
+  not model chipset quirks or analog wiring. One analog stereo output;
+  no input, jack switching, digital passthrough or vendor-specific setup.
 - VIA AC'97: function 5, `1106:3058` (SGD) and `1106:3059` revisions
   30h/50h/60h (DXS0). The host model checks both 48 kHz stereo DMA
   layouts, not the analog path. VT8233A lacks DXS0 and is excluded.
 - AudioPCI: ES1370 (`1274:5000`) and ES1371 (`1274:1371`) stereo
-  playback. QEMU exposes ES1370, not the ES1371 codec used by Workstation.
+  playback. QEMU exposes ES1370. A register model checks the separate
+  AK4531 and AC'97 paths, including ES1371 converter RAM, busy timeout,
+  DAC2 wrap and the Workstation exclusion. No ES1371 audio was captured.
 - 3Com: `3c59x.ko` uses the 3C900-TPO link beat, the external 3C905-TX
   MII or the internal 3C905B/C-TX PHY. The [3C905C-TX](https://people.freebsd.org/~wpaul/3Com/3c90xc.pdf)
   path requires `10b7:9200` revision 78h, EEPROM product 9200h, zero failure

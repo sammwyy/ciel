@@ -44,6 +44,9 @@ static uint32_t verb(unsigned node, unsigned op)
     commands[wp] = (codec << 28) | (node << 20) | op;
     __atomic_thread_fence(__ATOMIC_RELEASE);
     REG16(0x48) = wp;
+#ifdef CIEL_HOST
+    hda_fetch_command();
+#endif
     for (unsigned i = 0; i < 200000; i++) {
         if ((REG16(0x58) & 255) == rp)
             continue;

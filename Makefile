@@ -418,7 +418,7 @@ $(B44_TEST): tests/host/b44.c kernel/drivers/net/b44.c $(HOST_HEADERS) Makefile
 	$(CC) $(HOST_CFLAGS) $< -o $@
 RHINE_TEST := $(BUILD)/tests/rhine
 PAD_TEST := $(BUILD)/tests/synaptics
-VIA_TEST := $(BUILD)/tests/ac97-via
+PCM_TESTS := $(addprefix $(BUILD)/tests/,ac97-via es137x hda)
 SATA_TEST := $(BUILD)/tests/sata-pio
 ECM_TEST := $(BUILD)/tests/cdc-ether
 ASIX_TEST := $(BUILD)/tests/asix
@@ -436,7 +436,7 @@ $(ASIX_TEST) $(ECM_TEST): $(BUILD)/tests/%: tests/host/%.c kernel/drivers/net/%.
 $(SATA_TEST): tests/host/sata-pio.c kernel/drivers/block/ata.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
-$(VIA_TEST): tests/host/ac97-via.c kernel/drivers/audio/ac97-via.c kernel/drivers/audio/ac97.h $(HOST_HEADERS) Makefile
+$(PCM_TESTS): $(BUILD)/tests/%: tests/host/%.c kernel/drivers/audio/%.c kernel/drivers/audio/ac97.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
 $(PAD_TEST): tests/host/synaptics.c kernel/drivers/input/synaptics.c kernel/drivers/input/trackpoint.h $(HOST_HEADERS) Makefile
@@ -474,14 +474,14 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000E_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000E_TEST) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(B44_TEST)
 	@$(E1000E_TEST)
 	@$(RHINE_TEST)
 	@$(PAD_TEST)
-	@$(VIA_TEST)
+	@for test in $(PCM_TESTS); do $$test || exit 1; done
 	@$(SATA_TEST)
 	@$(ECM_TEST)
 	@$(ASIX_TEST)
