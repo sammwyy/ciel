@@ -20,7 +20,9 @@
 #define ATA_REG_COMMAND      7
 
 #define ATA_CMD_READ_PIO     0x20
+#define ATA_CMD_READ_EXT     0x24
 #define ATA_CMD_WRITE_PIO    0x30
+#define ATA_CMD_WRITE_EXT    0x34
 #define ATA_CMD_READ_MULTIPLE 0xC4
 #define ATA_CMD_SET_MULTIPLE  0xC6
 #define ATA_CMD_CACHE_FLUSH  0xE7

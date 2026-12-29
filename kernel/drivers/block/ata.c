@@ -2,7 +2,7 @@
  * Polling ATA PIO driver.
  *
  * Keep firmware channel modes. Native and compatibility channels share the
- * same LBA28 disk and packet PIO engines, without bus mastering or IRQs.
+ * same LBA28/LBA48 disk and packet PIO engines, without bus mastering or IRQs.
  */
 
 #include "ata.h"
@@ -23,7 +23,7 @@ typedef struct {
 
 typedef struct {
     ata_position_t position;
-    uint32_t       sectors;
+    uint64_t       sectors;
     unsigned       multiple;
     unsigned       index;
     block_device_t device;
@@ -91,9 +91,15 @@ static bool ata_identify(ata_disk_t *disk)
         return false;
     disk->sectors = ((uint32_t)identify[61] << 16) | identify[60];
     if ((identify[106] & 0xd000) == 0x5000)
-        return false; /* LBA28 PIO here transfers exactly 256 words. */
-    if (disk->sectors > 0x10000000u)
-        disk->sectors = 0x10000000u;
+        return false; /* PIO here transfers exactly 256 words. */
+    if ((identify[83] & 0xc400) == 0x4400) {
+        uint64_t sectors;
+        memcpy(&sectors, identify + 100, sizeof(sectors));
+        if (!sectors || sectors > (1ULL << 48))
+            return false;
+        disk->sectors = sectors;
+    } else if (disk->sectors > 0x10000000u)
+        return false;
     /* One 4 KiB transfer per DRQ when supported. Never assume the BIOS
      * has enabled multiple mode or left it at a particular block size. */
     if ((identify[47] & 0xff) >= 8 && ata_wait(disk, false)) {
@@ -209,8 +215,29 @@ static void poll_optical(void *context)
 
 static bool ata_bounds(const ata_disk_t *disk, uint64_t lba, uint32_t sectors)
 {
-    return lba <= UINT32_MAX && sectors != 0 &&
-           lba + sectors <= disk->sectors && lba + sectors > lba;
+    return sectors && lba < disk->sectors && sectors <= disk->sectors - lba;
+}
+
+/* ATA-6 writes the high task file first. Never truncate a request that
+ * straddles the last LBA28 sector. */
+static bool ata_address(const ata_disk_t *disk, uint64_t lba, unsigned count)
+{
+    uint16_t io = disk->position.io;
+    bool extended = lba + count > 0x10000000u;
+    ata_select(disk, extended ? 0 : lba);
+    if (extended) {
+        outb(io + ATA_REG_FEATURES, 0);
+        outb(io + ATA_REG_SECTOR_COUNT, 0);
+        outb(io + ATA_REG_LBA0, lba >> 24);
+        outb(io + ATA_REG_LBA1, lba >> 32);
+        outb(io + ATA_REG_LBA2, lba >> 40);
+    }
+    outb(io + ATA_REG_FEATURES, 0);
+    outb(io + ATA_REG_SECTOR_COUNT, count);
+    outb(io + ATA_REG_LBA0, lba);
+    outb(io + ATA_REG_LBA1, lba >> 8);
+    outb(io + ATA_REG_LBA2, lba >> 16);
+    return extended;
 }
 
 static bool ata_read(block_device_t *device, uint64_t lba, void *buffer,
@@ -223,16 +250,11 @@ static bool ata_read(block_device_t *device, uint64_t lba, void *buffer,
     uint8_t *out = buffer;
     while (sectors) {
         unsigned batch = sectors > 255 ? 255 : sectors;
-        uint32_t sector = (uint32_t)lba;
-        ata_select(disk, sector);
+        bool extended = ata_address(disk, lba, batch);
         uint16_t io = disk->position.io;
-        outb((uint16_t)(io + ATA_REG_FEATURES), 0);
-        outb((uint16_t)(io + ATA_REG_SECTOR_COUNT), batch);
-        outb((uint16_t)(io + ATA_REG_LBA0), (uint8_t)sector);
-        outb((uint16_t)(io + ATA_REG_LBA1), (uint8_t)(sector >> 8));
-        outb((uint16_t)(io + ATA_REG_LBA2), (uint8_t)(sector >> 16));
-        unsigned group = disk->multiple && batch >= disk->multiple ? disk->multiple : 1;
-        outb(io + ATA_REG_COMMAND, group > 1 ? ATA_CMD_READ_MULTIPLE : ATA_CMD_READ_PIO);
+        unsigned group = !extended && disk->multiple && batch >= disk->multiple ? disk->multiple : 1;
+        outb(io + ATA_REG_COMMAND, extended ? ATA_CMD_READ_EXT :
+             group > 1 ? ATA_CMD_READ_MULTIPLE : ATA_CMD_READ_PIO);
         for (unsigned i = 0; i < batch; i += group) {
             if (!ata_wait(disk, true))
                 return false;
@@ -263,15 +285,9 @@ static bool ata_write(block_device_t *device, uint64_t lba, const void *buffer,
 
     const uint8_t *in = buffer;
     while (sectors--) {
-        uint32_t sector = (uint32_t)lba++;
-        ata_select(disk, sector);
+        bool extended = ata_address(disk, lba++, 1);
         uint16_t io = disk->position.io;
-        outb((uint16_t)(io + ATA_REG_FEATURES), 0);
-        outb((uint16_t)(io + ATA_REG_SECTOR_COUNT), 1);
-        outb((uint16_t)(io + ATA_REG_LBA0), (uint8_t)sector);
-        outb((uint16_t)(io + ATA_REG_LBA1), (uint8_t)(sector >> 8));
-        outb((uint16_t)(io + ATA_REG_LBA2), (uint8_t)(sector >> 16));
-        outb((uint16_t)(io + ATA_REG_COMMAND), ATA_CMD_WRITE_PIO);
+        outb(io + ATA_REG_COMMAND, extended ? ATA_CMD_WRITE_EXT : ATA_CMD_WRITE_PIO);
         if (!ata_wait(disk, true))
             return false;
         for (size_t i = 0; i < BLOCK_SECTOR_SIZE / 2; i++)
@@ -339,8 +355,8 @@ static bool scan_channel(unsigned slot, uint16_t io, uint16_t control,
         device->read = ata_read;
         device->write = ata_write;
         device->flush = ata_flush;
-        klog("[ata ] %s: %u sectors (%u MiB)\n", device->name,
-             disk->sectors, disk->sectors / 2048);
+        klog("[ata ] %s: %llu sectors (%llu MiB)\n", device->name,
+             (unsigned long long)disk->sectors, (unsigned long long)(disk->sectors / 2048));
         if (block_device_register(device))
             count++;
     }
