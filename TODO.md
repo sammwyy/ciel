@@ -190,8 +190,9 @@ driver fallbacks and the environments tested.
 - [x] Replace GRUB/Multiboot2 with a Ciel El Torito BIOS loader. At 4 MiB
       it omits the executable initrd, enters the kernel in protected mode
       and boots the TTY. The previous GRUB2 relocator failed before handoff.
-- [ ] Implement a BIOS disk boot path (raw USB/HDD image). The current boot
-      image uses El Torito CD-ROM BIOS services and is not a USB bootloader.
+- [x] Implement BIOS disk boot for raw Live media and installations with
+      minimal Boot, one EXT or FAT system and home volume, MBR/GPT and
+      first-boot keyboard and administrator setup in graphical and text sessions.
 - [ ] Add an alternative firmware loader for UEFI PCs. Keep both loaders
       behind the same `boot_info_t` and report GOP framebuffer geometry.
 - [ ] Harden the BIOS loader for real hardware: E820 failure handling,
@@ -240,7 +241,7 @@ driver fallbacks and the environments tested.
 - [x] Move the shell, filesystem, storage and test instructions to the
       [user guide](docs/guide.md). Keep the README focused on first boot.
 - [x] Keep `sammy` as a Live seed only. Provision authenticated personal
-      profiles offline and expose runtime identity and paths through libciel.
+      profiles offline or at first boot and expose identity and paths through libciel.
 - [ ] Add session teardown, password rotation and account maintenance on
       the target. Keep credentials out of command arguments and ring 3.
 - [ ] `.gitignore` is missing a trailing newline; `tools/__pycache__` exists

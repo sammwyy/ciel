@@ -131,8 +131,9 @@ exclude the whole bundle.
 ## Disk management permission
 
 `[permissions]` accepts `disk=prompt`. This is a request, not a grant.
-Only the catalog desktop executable of the factory `org.ciel.diskman`
-bundle on the system mount can currently ask. GUI and CLI share that ELF.
+Only the catalog desktop executables of the factory `org.ciel.diskman`,
+`org.ciel.installer` and `org.ciel.updater` bundles on the system mount
+can ask. Each app shares its ELF between GUI and CLI.
 They remain in ring 3. Inspection with `CIEL_IOCTL_DISK_LIST` is public;
 set `index` in `ciel_disk_info_t`, starting at zero, until it returns zero.
 
@@ -150,6 +151,13 @@ bytes through a checked buffer using the registration, not the display
 name. Protected disks reject both. Sector writes require a completely
 unmounted writable disk and a working flush method. The legacy path-only
 unmount operation is denied; shell `umount` delegates to Diskman.
+
+Only Disk Manager has general mount and sector access. Installer and
+Updater use `CIEL_IOCTL_DISK_IMAGE` to plan, begin, verify, copy files
+and commit Boot. Installer's only raw writes format the new system root
+after verification. Updater has no raw access: the kernel validates
+the offline layout and updates the factory trees on a private mount.
+Closing the owner releases that mount; it does not undo writes.
 
 ## Documents and defaults
 

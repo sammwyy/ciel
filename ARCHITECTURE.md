@@ -44,7 +44,7 @@ exit without blocking the boot processor.
 ### 1.2 Boot flow
 
 ```
-Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
+Ciel BIOS loader (boot/bios/loader.asm, El Torito or boot/bios/mbr.asm)
   -> E820, RSDP, BIOS drive, root selector, driver digest, display modes, PnP nodes and optional APM -> boot_info_t v7
   -> load kernel at 1 MiB, enter 32-bit protected mode
   -> kernel/arch/x86/boot.S     _start, 64 KiB boot stack
@@ -296,7 +296,7 @@ can still stall this loop.
   progress; it keeps queued data in kernel memory across ARP waits, never
   retaining a user pointer. Last close detaches the file before the worker
   reclaims an endpoint. Loopback works without a driver or a DHCP lease.
-- [Live boot](docs/live.md) does not import an archive. Only El Torito
+- [Live boot](docs/live.md) does not import an archive. Only BIOS loader
   code, the kernel and AP trampoline enter RAM before storage discovery.
   The ustar reader remains independently testable, not part of Live startup.
 - `kernel/fs/vfs.c` seals `/system`, `/apps`, `/volumes` and the test tree.
@@ -589,7 +589,9 @@ the device flush; EXT2 still brackets updates with its on-disk dirty bit.
 This is not a journal. The kernel reclaims clean buffers below 128 KiB
 free physical memory. The block
 layer accepts 512, 2048 (ATAPI) and 4096 bytes. ATA
-PIO is LBA28 (128 GiB). AHCI issues one non-NCQ command at a time per
+PIO switches from LBA28 to LBA48 for requests beyond 128 GiB on
+capable disks. USB mass storage uses READ CAPACITY(16) and READ/WRITE(16)
+when 32-bit SCSI addressing is insufficient. AHCI issues one non-NCQ command at a time per
 port. Each identified disk uses an 8 KiB DMA allocation for the command
 list, received FIS, command table and a single-sector bounce buffer.
 The ATA path uses LBA48 DMA and FLUSH CACHE EXT; ATAPI uses PACKET with
@@ -628,8 +630,9 @@ FAT32, exFAT, EXT2, EXT4 or NTFS metadata in ring 3, publishing sector zero last
 updates validate both headers and both arrays, write the backup first,
 and reserve a 16 KiB process arena for the 128 entries. A recovered or
 foreign table is not editable. The shared EXT2/EXT4
-formatter uses 4 KiB blocks, 128-byte inodes and at most 128 groups so the
-descriptor table fits in the same 4 KiB workspace as each bitmap. After
+formatter uses 4 KiB blocks and 128-byte inodes. It streams 128 group
+descriptors per page into the primary table and sparse backups (group 1
+and powers of 3, 5 and 7), reusing the same page for bitmaps. After
 publication it matches the new partition by device registration, offset
 and size before requesting a read-only mount. The kernel owns device
 registration, protected-media checks, bounded sector transfers, flushes,
@@ -637,6 +640,13 @@ partition re-scans and VFS operations. A single process-scoped disk grant
 avoids concurrent partition editors. The disk holding the system root or
 a recognized profile is protected as a whole. The grant permits changes
 to **any** eligible external disk, so it is not a sandbox for Diskman itself.
+
+Installer and Updater share that exclusive prompt but not Diskman's raw
+disk authority. `kernel/fs/install.c` checks the Live ISO, extracts its
+managed directories into the chosen root and writes a minimal
+[Boot partition](docs/live.md#bios-disk-layout). Only Installer can use
+the EXT and FAT formatters, bounded to the new root. Updater changes the factory
+files and boot code of an offline installation without reformatting.
 
 `kernel/fs/mount_rules.c` stores up to 16 records in `.ciel-mounts` at
 the unprojected profile root or in a private RAMFS directory. Records are
@@ -724,8 +734,9 @@ commit without writing. Only the classic single-transaction 4 KiB layout
 is supported, not wrapped logs, revokes, checksummed tags or external journals.
 Clean Linux layouts with 64bit descriptors, flex_bg or metadata_csum are
 read-only. Block numbers must fit in 32 bits. CRC32C covers the superblock,
-group descriptors and inodes, not directory or extent blocks. The installed
-disk root and persistent profile still use EXT2.
+group descriptors and inodes, not directory or extent blocks. Standalone
+installations use one EXT2, journaled EXT4, FAT16 or FAT32 mount for
+the sealed system and writable profile.
 
 The NTFS driver validates multi-sector fixups, reads MFT
 records via data runs, and enumerates `$I30` keys in the root and allocated
@@ -767,7 +778,9 @@ stops startup. See [setup](docs/guide.md#storage).
 **Accounts.** The v2 volume root is private to the kernel. `.ciel-accounts`
 contains up to 32 little-endian 92-byte UID/GID, username, display-name
 and flags records. `.ciel-auth` is a separate ordered array of matching
-UIDs, random 16-byte salts and 32-byte verifiers. The format fixes PBKDF2
+UIDs, 16-byte salts and 32-byte verifiers. First-boot setup uses the kernel
+RNG for the salt or, without it, a digest of volume identity, account and
+timing information for uniqueness. The format fixes PBKDF2
 HMAC-SHA256 at 600,000 rounds. The host uses `secrets` and `hashlib`; the
 kernel reuses the module SHA-256 primitive and checks fixed-length results
 without early exit. The boot console does not echo passwords. Failed

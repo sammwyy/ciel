@@ -44,8 +44,8 @@ bulk memory operations at boot. Neither extension nor a 3D GPU is required.
 See the [hardware and acceleration matrix](docs/hardware.md) for CPU
 requirements, driver support and how to check which paths are active.
 
-The ISO uses BIOS El Torito boot. It does not support UEFI or direct USB
-boot. [Device support](docs/live.md#pc-device-coverage) lists the emulated
+The Live ISO boots via BIOS El Torito or as a raw 512-byte-sector BIOS
+disk image. UEFI is not supported. [Device support](docs/live.md#pc-device-coverage) lists the emulated
 hardware tested so far.
 
 ### Memory profiles
@@ -90,6 +90,12 @@ with TLS 1.3 or 1.2 (1.2 only on minimal), using
 `make run` creates a private 128 MiB EXT2 disk so downloads in your home
 can exceed guest RAM. It is discarded when QEMU exits. Boot the standard
 ISO directly or use `make run DATA=ram` for a RAM-only home.
+To boot without the CD, [Ciel Installer and Updater](docs/guide.md#install-and-update-ciel)
+create and maintain a small Boot partition and one partition for both
+Ciel and your files (EXT2, EXT4, FAT16 or FAT32). **Installation erases
+the target disk.** Choose your keyboard and create your administrator
+on the first boot from that disk. No Live account is installed.
+
 To keep files between sessions, [create a persistent
 profile](docs/guide.md#storage) on a separate EXT2 or journaled EXT4 image. The CD still
 boots the system.

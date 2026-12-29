@@ -8,7 +8,7 @@ and attaches the disk via VirtIO. `DATA=disk` requires `mkfs.ext2`.
 This does not modify the release ISO or select an existing disk.
 The temporary home survives a guest reboot but not QEMU exit.
 
-Leave the CD attached. The
+Leave the Live medium attached while using it. On CD the
 BIOS reads only `/boot/ciel-boot.img`: a 4096-byte El Torito stage, the
 sector-padded kernel (without BSS or debugging sections), and one sector
 for the AP trampoline. The loader checks the kernel's entire in-memory
@@ -177,7 +177,7 @@ the separate HDA tests capture output to a temporary WAV file.
 - PCI IDE (class 01.01): use each enabled controller's firmware mode per
   channel, BAR0/1 or BAR2/3 in native I/O mode, legacy addresses otherwise.
   No mode switching, RAID programming or bus-master DMA. Without PCI IDE
-  the two ISA channels remain available. LBA28, 512-byte disks and ATAPI.
+  the two ISA channels remain available. LBA28/LBA48, 512-byte disks and ATAPI.
 - Pre-AHCI SATA: only active links set up by firmware. VIA VT6421A
   (`1106:3249` rev 80h) requires IDE class, native mode and enabled ports.
   SiI3112A (`1095:3112` rev 01h/02h) and SiI3114 (`1095:3114` rev 02h)
@@ -442,6 +442,10 @@ The system volume and the RAM-backed `/` namespace are distinct:
   every member in sorted order, its NUL-terminated name and SHA-256.
   The same bytes in hex form are stored in `/system/live.id`. Labels
   and enumeration order do not decide the match.
+- [Installer](guide.md#install-and-update-ciel) uses `root=disk:<Live ID>`
+  and `ciel.data=<root UUID>`. They select one mount for the system
+  and the profile. Other installations remain
+  reserved, even on a Live boot with the same ID.
 - `make root-iso ROOT=UUID=<ext2-uuid>` builds `build/ciel-root.iso`.
   The firmware still boots the CD; Ciel reads `/system` and `/apps` from
   the unique clean EXT2 volume with that UUID. It is never made writable.
@@ -459,6 +463,46 @@ replace the seed trees before catalog discovery. `/users`, `/config`,
 `/data`, `/tmp`, `/run` and `/shared` start in RAM. A selected data
 profile supplies the first three and merges global apps with factory
 bundles. Neither the app loader nor `dlopen` needs a device name.
+
+### BIOS disk layout
+
+`build_image.py` places [a BIOS MBR](../boot/bios/mbr.asm) in the unused
+ISO system area. Its `CIELISO1` header contains the build ID, the 512-byte
+LBA of the El Torito stage and CRC32 values for sector zero and the
+remaining ISO bytes. A raw Live disk uses that entry directly. The MBR
+relocates to 0600h and reads the 4 KiB stage to 7c00h. It supplies the
+absolute stage LBA and optional profile selector in RAM. The stage then
+translates optical reads to BIOS disk sectors without changing the kernel
+handoff. The ISO9660 driver uses byte offsets on either medium.
+
+An installed `CIELHD01` disk has exactly two partitions. Boot starts at
+sector 64 and contains only the El Torito stage, kernel and AP trampoline.
+The root starts at the next MiB boundary. It contains `/system`,
+`/apps`, the optional test tree and the profile directories. Ciel seals
+the factory trees before enabling writes to the same mount at login.
+Installer supports EXT2, journaled EXT4, FAT16 and FAT32. The MBR records
+the format at offset 436. EXT uses the filesystem UUID; installed FAT
+volumes store `CIELFAT1` and a 16-byte UUID in the unused boot code
+area at offset 96. GPT is optional below 2 TiB and required above the
+MBR sector limit. Both layouts use the BIOS loader.
+
+Updater verifies the Live payload CRC before modifying the installed disk.
+It marks the offline root with `.ciel-updating`, synchronizes only the
+factory trees, flushes them, then writes and verifies Boot and the MBR.
+It removes the marker last. An incomplete update blocks normal startup
+until retried from Live. This is not a journal or a rollback mechanism.
+The CRCs detect accidental damage, not malicious media.
+`tests/qemu/installer_test.py` exercises this path
+on a new temporary image, including CD-free disk and USB boots. Pass
+`build --large` to that script for a sparse 4 TiB target (allow several
+minutes and about 1.4 GiB of temporary filesystem space).
+
+Installer writes `CIEL-DATA-0` (`CIEL-JOUR-0` on EXT4) and empty profile roots. Only a selected
+standalone installation can enter setup. The first user becomes the
+administrator; the kernel writes the home and account records, flushes
+them, then changes the marker to `CIEL-DATA-2` or `CIEL-JOUR-2`.
+The hidden `.ciel-keyboard` stores the initial pre-login keyboard layout.
+Separate CD-selected `--live` development profiles remain unchanged.
 
 If the system cannot mount or the console cannot launch the shell, the VGA
 monitor only supports `mem`, `retry` (retry the shell on the mounted root),

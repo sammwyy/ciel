@@ -750,6 +750,90 @@ renamed or removed until its last process exits.
 
 ## Storage
 
+### Install and update Ciel
+
+Boot a trusted Ciel Live CD or raw Live USB. The destination must be a
+**different disk**. This is a whole-disk BIOS installation, not a
+dual-boot partition editor. Back up the target and disconnect any disks
+you cannot afford to erase. Installer does a quick format, not a secure wipe.
+
+1. Open **System > Disk Manager** to identify the target by device name
+   and size. Unmount its volumes, then close Disk Manager to release its
+   administrator grant. The source, protected profiles and mounted disks
+   are not install targets.
+2. Open **System > Ciel Installer**, approve the trusted prompt with
+   Ctrl+Enter, then choose the disk with the arrows. Click the table
+   and filesystem options or use **T** and **F** to cycle through them.
+   Both MBR and GPT work with BIOS. UEFI is not supported yet. Installer
+   sizes Boot from the loader and kernel; Ciel, apps and personal files
+   share the remaining partition.
+3. Review the partition sizes. **All existing partitions will be lost.**
+   Type the displayed device name and choose Install. Wait for completion,
+   shut down, remove the Live media and boot the new disk.
+4. On the first boot, **Ciel Setup** asks you to create the administrator.
+   Choose English (US) or Spanish (ES) from **Keyboard** (F2), or type
+   `us` or `es` in text mode. This sets the keyboard for the password
+   fields, subsequent logins and the new user's desktop. Changing the
+   layout clears any passwords already typed in the graphical form.
+   Enter a lowercase username (start with a letter; digits, `_` and `-`
+   are also accepted after that) and confirm a password of 15-127 printable
+   ASCII characters. Setup opens your session directly. Future boots use
+   the regular login screen. The text console follows the same flow.
+   No user, password or personal file is copied from the Live session.
+   Complete setup before leaving the machine unattended. Login does not
+   encrypt the volume.
+
+To update, boot the **new** Live medium, open **System > Ciel Updater**
+and confirm the offline installation. Updater checks the ISO before writing,
+updates the factory files in `/system` and `/apps` in place and writes
+the new loader and kernel to Boot. It does not format the disk or store
+an ISO on it. Accounts, home directories (including `~/.apps`), settings,
+shared files and data stay in place. Keep personal files out of the
+factory directories, where obsolete files are removed.
+
+Use trusted media: the integrity checks do not authenticate the publisher
+or prevent downgrades. Back up important files before updating and keep
+the machine powered until completion. There is no rollback copy. If an
+update is interrupted, boot the Live medium and run Updater again. A
+dirty filesystem may require an offline filesystem check first.
+Updater does not repartition older experimental layouts.
+
+The same workflows are available in the text console: `diskman list`,
+`installer DEVICE` or `updater DEVICE`. They require the same
+administrator approval and typing the target name again. The source is
+the running Live image, not an ISO file selected inside a running installation.
+`installer DEVICE` prompts for the table and filesystem. You can also
+specify them directly, e.g. `installer ata0 gpt ext4 bios`. Updater reads
+the existing settings and does not change the table or filesystem.
+
+| System + data | When available |
+| --- | --- |
+| EXT2 | Default. Unix modes and links, no journal. |
+| EXT4 | At least 16 MiB, including a 4 MiB journal. |
+| FAT16 | Up to 2047 MiB. |
+| FAT32 | From 33 MiB to just below 2 TiB. |
+
+The system files must also fit. FAT has no Unix permissions, hard links
+or symlinks and individual files must be smaller than 4 GiB. Ciel still
+requires login, but another OS can read the account files. Prefer EXT
+for private homes. NTFS and exFAT are **data volumes only**: the current
+NTFS writer has fewer records than the system needs, and the exFAT
+driver requires physical paths rather than the projected user home.
+
+Supported targets have writable 512-byte sectors and flush support. The
+BIOS must support extended disk reads and the kernel must detect the
+controller at boot. USB or SD support depends on both, not just the
+connector. For example, the tested SeaBIOS cannot read the boot sector
+of a 4 TiB USB disk, even though the kernel can access it from a CD.
+Boot starts at sector 64. The root starts at the next MiB boundary after
+the boot payload and gets the remaining whole MiB. With the current
+kernel, Boot fits within the first MiB. Installer uses
+GPT at 2 TiB and above instead of truncating the disk to MBR addressing.
+GPT reserves 33 sectors for its backup. An EXT2 or EXT4 root must fit
+the 32-bit block count (up to 16777215 MiB with 4 KiB blocks).
+Larger targets are rejected, not silently shortened. If a future kernel
+outgrows Boot, Updater refuses it without changing the layout.
+
 ### Create an account volume
 
 Ciel boots from the CD and stores account data on a separate disk.
@@ -792,7 +876,8 @@ regular account for daily work. `--disable NAME` reserves a disabled
 account without a usable password. Names start with a lowercase letter
 and contain up to 31 lowercase letters, digits, hyphens or underscores.
 Display names use up to 47 printable ASCII characters. To change users,
-reboot. Account creation and password changes are not available in Ciel.
+reboot. Apart from first-boot setup, account creation and password changes
+are not available in Ciel.
 
 On an installed account, use **Settings > Users > My tip** to edit your
 own password hint. Choose **Apply** to save, or clear the field and apply
@@ -859,7 +944,8 @@ Writes enabled with `rw` apply to **all applications in the current session**,
 not just Diskman. Close open files before switching modes or unmounting.
 All partitions on a disk must be unmounted before editing the table.
 Creation supports new disks or Ciel's own MBR and GPT layouts with
-512-byte sectors and up to 2 TiB minus one sector. MBR allows four primary
+512-byte sectors. Use GPT and EXT2/4 for space beyond the MBR limit
+of 2 TiB minus one sector. MBR allows four primary
 partitions; GPT allows 128. The first MiB is reserved. GPT also reserves
 33 sectors at the end for the backup table and header. Sizes are rounded
 down to whole MiB. **Mount** alone never formats a disk.
@@ -873,8 +959,8 @@ or click the radio buttons. Existing tables cannot be converted in place.
 | --- | --- | --- |
 | `fat16` | 4-2047 MiB | Small removable disks |
 | `fat32` | 33 MiB and up | Larger disks shared with other systems |
-| `ext2` | 4-16384 MiB | Native links and Unix filesystem tools |
-| `ext4` | 4-16384 MiB | 4 MiB internal JBD2 journal from 16 MiB up; smaller volumes have no journal |
+| `ext2` | 4-16777215 MiB | Native links and Unix filesystem tools |
+| `ext4` | 4-16777215 MiB | 4 MiB internal JBD2 journal from 16 MiB up; smaller volumes have no journal |
 | `exfat` | 4 MiB and up | Removable storage, including files larger than 4 GiB |
 | `ntfs` | 64-16384 MiB | Experimental Ciel-managed data volumes; see limits below |
 
