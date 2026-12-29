@@ -365,7 +365,9 @@ $(BUILD)/boot.options: boot-options
 	@mkdir -p $(@D)
 	@printf '%s\n' "$(BOOT)" "$(BOOT_TIMEOUT)" > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
-.PHONY: data-iso root-iso installed-iso storage-test live-memory
+.PHONY: data-iso root-iso installed-iso storage-test uefi-test live-memory
+uefi-test: $(ISO) $(TEST_ISO)
+	python3 tests/qemu/uefi_test.py $(BUILD)
 live-memory: $(TEST_ISO)
 	python3 tests/qemu/live_memory.py $(BUILD)
 data-iso root-iso installed-iso: $(KERNEL) $(MEMBERS)
@@ -375,8 +377,17 @@ data-iso root-iso installed-iso: $(KERNEL) $(MEMBERS)
 	    $(if $(filter data-iso installed-iso,$@),--data-uuid "$(DATA_UUID)",--root "$(ROOT)")
 $(ISO): $(KERNEL) $(MEMBERS)
 $(TEST_ISO): $(TEST_KERNEL) $(TEST_MEMBERS)
-$(ISO) $(TEST_ISO): boot/bios/loader.asm boot/bios/mbr.asm boot/bios/build_image.py Makefile $(BUILD)/boot.options
-	python3 boot/bios/build_image.py $(filter %.elf %.list,$^) boot/bios/loader.asm $(@:.iso=-boot.img) --iso $@ $(BOOT_OPTIONS)
+UEFI_CC ?= clang --target=x86_64-windows-gnu
+$(BUILD)/BOOTX64.EFI: boot/uefi/loader.c boot/uefi/entry.asm boot/common/include/ciel/boot_info.h Makefile
+	@mkdir -p $(@D)
+	$(UEFI_CC) -std=c11 -Os -ffreestanding -fno-stack-protector -mno-red-zone -fshort-wchar \
+	    -Wall -Wextra -Werror -DCIEL_HOST -Ikernel/include -Iboot/common/include -Isdk/include -c $< -o $@.obj
+	nasm -f win64 boot/uefi/entry.asm -o $@.entry
+	ld -mi386pep --subsystem 10 --entry efi_main --image-base 0x400000 --no-insert-timestamp \
+	    -s -o $@ $@.obj $@.entry
+
+$(ISO) $(TEST_ISO): boot/bios/loader.asm boot/bios/mbr.asm boot/bios/build_image.py boot/uefi/esp.py $(BUILD)/BOOTX64.EFI Makefile $(BUILD)/boot.options
+	python3 boot/bios/build_image.py $(filter %.elf %.list,$^) boot/bios/loader.asm $(@:.iso=-boot.img) --iso $@ --efi $(BUILD)/BOOTX64.EFI $(BOOT_OPTIONS)
 	@echo "  image : $@ ($$(stat -c%s $@) bytes)"
 
 iso: $(RUN_ISO)

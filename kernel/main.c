@@ -284,7 +284,10 @@ void kmain(uint32_t magic, uint32_t info_addr)
     if (!fast)
         boot_banner();
     klog("[boot] %s\n", boot_cmdline);
-    boot_note("BIOS drive 0x%02x", info->bios_drive);
+    if (info->bios_drive == UINT32_MAX)
+        boot_note("UEFI x64");
+    else
+        boot_note("BIOS drive 0x%02x", info->bios_drive);
 
     /* Platform */
     arch_early_init();

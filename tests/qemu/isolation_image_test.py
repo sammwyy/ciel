@@ -21,7 +21,7 @@ def main():
                         "/", tmp], check=True, stderr=subprocess.DEVNULL)
         names = {str(p.relative_to(tmp)) for p in Path(tmp).rglob("*") if p.is_file()}
         assert names == set(Path(args.members).read_text().splitlines()) | {
-            "boot/ciel-boot.img", "boot.catalog", "system/live.id"}, names
+            "boot/ciel-boot.img", "boot/ciel-efi.img", "boot.catalog", "system/live.id"}, names
         assert not any(n.startswith("tests/") for n in names)
         assert not names.intersection({"apps/image_viewer.app/assets/demo.bmp",
                                        "apps/document_viewer.app/assets/coast.pdf",

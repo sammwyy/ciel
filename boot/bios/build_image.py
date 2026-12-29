@@ -6,8 +6,12 @@ import hashlib
 import pathlib
 import struct
 import subprocess
+import sys
 import uuid
 import zlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "uefi"))
+from esp import esp_image
 
 SECTOR = 2048
 LOADER_SECTORS = 2
@@ -36,6 +40,12 @@ def hybrid(iso, image, identity):
         catalog, = struct.unpack_from("<I", record, 71)
         stream.seek(catalog * SECTOR + 40)
         loader, = struct.unpack("<I", stream.read(4))
+        stream.seek(catalog * SECTOR + 64)
+        section = stream.read(64)
+        if section[:2] == b"\x91\xef":
+            size, start = struct.unpack_from("<HI", section, 38)
+            struct.pack_into("<B3sB3sII", sector, 446, 0, b"\xfe\xff\xff", 0xef,
+                             b"\xfe\xff\xff", start * 4, size)
         stream.seek(loader * SECTOR + 12)
         assert struct.unpack("<I", stream.read(4))[0] == loader
         stream.seek(512)
@@ -65,6 +75,7 @@ def main():
     parser.add_argument("--timeout", type=int, choices=range(31), default=3)
     parser.add_argument("--iso", required=True)
     parser.add_argument("--tree", type=pathlib.Path)
+    parser.add_argument("--efi", type=pathlib.Path)
     args = parser.parse_args()
     if args.installed and not args.data_uuid:
         parser.error("--installed requires --data-uuid")
@@ -128,11 +139,17 @@ def main():
     assert len(stage) == LOADER_SECTORS * SECTOR
     args.image.write_bytes(stage + payload + trampoline)
     files["boot/ciel-boot.img"] = args.image
+    efi_options = []
+    if args.efi:
+        esp = args.image.with_suffix(".esp")
+        esp.write_bytes(esp_image(args.efi.read_bytes(), payload, trampoline, addresses, cmd, index_hash))
+        files["boot/ciel-efi.img"] = esp
+        efi_options = ["-eltorito-alt-boot", "-e", "boot/ciel-efi.img", "-no-emul-boot"]
     subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-J", "-o", args.iso,
                     "-volid", "CIEL", "--modification-date=2000010100000000",
                     "--set_all_file_dates", "2000010100000000", "-b", "boot/ciel-boot.img",
                     "-no-emul-boot", "-boot-load-size", str(LOADER_SECTORS * 4), "-boot-info-table",
-                    "-graft-points", *[f"/{name}={path}" for name, path in sorted(files.items())]],
+                    *efi_options, "-graft-points", *[f"/{name}={path}" for name, path in sorted(files.items())]],
                    check=True)
     if args.root == "live":
         hybrid(args.iso, args.image, marker.read_text())
