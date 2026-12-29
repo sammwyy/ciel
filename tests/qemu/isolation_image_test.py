@@ -65,7 +65,7 @@ def main():
                 assert name in ("system/drivers/network/e1000.ko", "system/drivers/network/rtl8821ce.ko",
                                 "system/drivers/network/realtek.ko", "system/drivers/network/pcnet.ko",
                                 "system/drivers/network/e100.ko", "system/drivers/network/3c59x.ko",
-                                "system/drivers/network/e1000e.ko",
+                                "system/drivers/network/e1000e.ko", "system/drivers/network/rhine.ko",
                                 "system/drivers/audio/ac97-intel.ko", "system/drivers/audio/hda.ko",
                                 "system/drivers/audio/es137x.ko", "system/drivers/audio/sb16.ko",
                                 "system/drivers/video/virtio-gpu.ko", "system/drivers/video/svga.ko",
