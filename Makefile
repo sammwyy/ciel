@@ -270,7 +270,7 @@ $(BATTERY_LICENSE): third_party/uacpi/LICENSE
 	cp $< $@
 $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES) $(WIFI_MODULE) $(POWER_MODULES) tools/drivers.py
 	@mkdir -p $(@D)
-	python3 tools/drivers.py $@ 8086:100e,8086:100f,8086:100c=$(DRIVERS)/network/e1000.ko \
+	python3 tools/drivers.py $@ 8086:100e,8086:100f,8086:100c,8086:101e@03=$(DRIVERS)/network/e1000.ko \
 	    8086:10d3,8086:109a@00=$(DRIVERS)/network/e1000e.ko \
 	    8086:1229,8086:1209=$(DRIVERS)/network/e100.ko \
 	    10b7:9000,10b7:9050,10b7:9055,10b7:9200@78=$(DRIVERS)/network/3c59x.ko \
@@ -414,8 +414,9 @@ $(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h libraries/l
 WIFI_TEST := $(BUILD)/tests/wifi
 XL_TEST := $(BUILD)/tests/3com
 B44_TEST := $(BUILD)/tests/b44
-E1000E_TEST := $(BUILD)/tests/e1000e
-$(E1000E_TEST): tests/host/e1000e.c kernel/drivers/net/e1000.c kernel/drivers/net/e1000.h $(HOST_HEADERS) Makefile
+E1000_TESTS := $(BUILD)/tests/e1000 $(BUILD)/tests/e1000e
+$(BUILD)/tests/e1000e: private HOST_CFLAGS += -DCIEL_E1000E
+$(E1000_TESTS): tests/host/e1000.c kernel/drivers/net/e1000.c kernel/drivers/net/e1000.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
 $(B44_TEST): tests/host/b44.c kernel/drivers/net/b44.c $(HOST_HEADERS) Makefile
@@ -480,11 +481,11 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000E_TEST) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(B44_TEST)
-	@$(E1000E_TEST)
+	@for test in $(E1000_TESTS); do $$test || exit 1; done
 	@$(RHINE_TEST)
 	@for test in $(PAD_TEST); do $$test || exit 1; done
 	@for test in $(PCM_TESTS); do $$test || exit 1; done

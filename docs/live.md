@@ -254,6 +254,15 @@ the separate HDA tests capture output to a temporary WAV file.
   use a basic descriptor and PHY path. Only the ring logic was host-tested:
   QEMU here has no matching gigabit device. Revisions needing firmware or
   vendor-specific PHY setup may not establish a link.
+- `network/e1000.ko` also handles the [ThinkPad T42 inventory](https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=607471)
+  82540EP `8086:101e` revision 03h, function zero, IBM `1014:0549` only.
+  Requires a 128 KiB BAR0, 64-byte I/O BAR2, no SMBus/ASF management,
+  a valid 64-word EEPROM sum and an auto-negotiating copper PHY `0141:0c2x`.
+  Both resets use the I/O address/data pair to avoid the trailing MMIO
+  write in [Intel erratum 1](https://www.intel.com/content/dam/www/public/us/en/documents/specification-updates/82540ep-gigabit-ethernet-spec-update.pdf).
+  See [8254x SDM](https://www.intel.com/content/dam/doc/manual/pci-pci-x-family-gbe-controllers-software-dev-manual.pdf)
+  sections 5.6.35, 13.2.2 and 13.4.7.1. The EP was host-modeled, not
+  tested on hardware or inferred from the QEMU EM.
 - `network/e1000e.ko` uses PCIe legacy descriptors for 82574L
   (`8086:10d3`, QEMU) and the unmanaged 82573L (`8086:109a` rev 00h,
   host model). The latter needs working NVM and copper auto-negotiation.

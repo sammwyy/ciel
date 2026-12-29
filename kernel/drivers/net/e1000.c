@@ -20,7 +20,7 @@ enum {
 };
 #else
 #define DRIVER_NAME "e1000"
-enum { EERD_SHIFT = 8, EERD_DONE = 16 };
+enum { EERD_SHIFT = 8, EERD_DONE = 16, I82540EP = 0x101e };
 #endif
 
 typedef struct PACKED {
@@ -53,6 +53,9 @@ typedef struct {
     uint16_t rx_next, tx_next;
     uint8_t mac[6];
     bool ready;
+#ifndef CIEL_E1000E
+    uint16_t reset_io;
+#endif
 } e1000_state_t;
 
 static e1000_state_t *adapter;
@@ -98,7 +101,10 @@ static bool e1000_match(const kernel_device_t *device)
            (pci->device_id == I82573L && !pci->revision && !pci->prog_if && !pci->func);
 #else
     return pci->device_id == E1000_DEVICE || pci->device_id == E1000_82545EM ||
-           pci->device_id == 0x100c;
+           pci->device_id == 0x100c ||
+           (pci->device_id == I82540EP && pci->revision == 3 && !pci->prog_if &&
+            !pci->func && !(pci->header_type & 0x7f) &&
+            pci_config_read32(pci->bus, pci->slot, pci->func, 0x2c) == 0x05491014);
 #endif
 }
 
@@ -151,7 +157,40 @@ static bool copper_82573(uint16_t *status)
     reg_write(EXTCNF, reg_read(EXTCNF) & ~MDIO_SW);
     return ok;
 }
+#else
+/* Intel 8254x SDM 5.6.35 and 13.4.7.1: validate the complete base
+ * EEPROM and the integrated copper PHY, without changing PHY pages. */
+static bool copper_82540ep(const uint16_t rom[3])
+{
+    uint16_t sum = rom[0] + rom[1] + rom[2], word;
+    if ((rom[0] & 1) || !(rom[0] | rom[1] | rom[2]))
+        return false;
+    for (unsigned i = 3; i < 64; i++) {
+        if (!eeprom_read(i, &word))
+            return false;
+        sum += word;
+    }
+    return sum == 0xbaba && phy_read(2, &word) && word == 0x0141 &&
+           phy_read(3, &word) && (word & 0xfff0) == 0x0c20 &&
+           phy_read(0, &word) && (word & 0xdc00) == 0x1000;
+}
 #endif
+
+static void reset_controller(void)
+{
+    uint32_t ctrl = reg_read(REG_CTRL) | CTRL_RST;
+#ifndef CIEL_E1000E
+    /* 82540EP specification update, erratum 1: avoid a bridge-generated
+     * trailing MMIO write while the MAC cannot respond. */
+    if (nic.reset_io) {
+        outl(nic.reset_io, REG_CTRL);
+        outl(nic.reset_io + 4, ctrl);
+        timer_sleep(5);
+        return;
+    }
+#endif
+    reg_write(REG_CTRL, ctrl);
+}
 
 static bool prepare_adapter(kernel_device_t *device)
 {
@@ -167,9 +206,20 @@ static bool prepare_adapter(kernel_device_t *device)
     bool mobile = pci->device_id == I82573L;
     if (mobile && !drain_master())
         return false;
+#else
+    if (pci->device_id == I82540EP) {
+        nic.reset_io = pci_io_bar(pci, 2, 64);
+        if (!nic.reset_io || (nic.reset_io & 63) || ((uintptr_t)nic.mmio & 0x1ffff) ||
+            (reg_read(0x5820) & 3))
+            return false; /* leave SMBus/ASF management alone */
+        reg_write(REG_RCTL, 0);
+        reg_write(REG_TCTL, TCTL_PSP);
+        reg_read(REG_STATUS);
+        timer_sleep(10);
+    }
 #endif
     reg_write(REG_IMC, 0xffffffff);
-    reg_write(REG_CTRL, reg_read(REG_CTRL) | CTRL_RST);
+    reset_controller();
     for (volatile uint32_t i = 0; i < 100000; i++)
         if (!(reg_read(REG_CTRL) & CTRL_RST))
             break;
@@ -210,6 +260,13 @@ static bool prepare_adapter(kernel_device_t *device)
 #ifdef CIEL_E1000E
     if (mobile && (!valid || (rom[0] & 1) || !(rom[0] | rom[1] | rom[2])))
         return false;
+#else
+    if (nic.reset_io) {
+        if (!phy || !valid || !copper_82540ep(rom))
+            return false;
+        memcpy(nic.mac, rom, sizeof(rom));
+        reg_write(REG_CTRL, (reg_read(REG_CTRL) & ~0x1800u) | CTRL_SLU);
+    }
 #endif
     if (!(rah & 0x80000000u) || (ral & 1) || !(ral | (rah & 0xffff))) {
         if (!valid || (rom[0] & 1) || !(rom[0] | rom[1] | rom[2]))
@@ -336,7 +393,7 @@ static void e1000_remove(kernel_device_t *device)
     if (!drain_master())
         return; /* quarantine memory still accessible by the device */
 #endif
-    reg_write(REG_CTRL, reg_read(REG_CTRL) | CTRL_RST);
+    reset_controller();
     timer_sleep(5);
     if (!(reg_read(REG_CTRL) & CTRL_RST))
         release_adapter();
@@ -360,8 +417,10 @@ static bool e1000_send(const void *data, size_t length)
         return false;
 #ifdef CIEL_E1000E
     if (nic.pci.device_id == I82573L && !(reg_read(REG_STATUS) & 2))
-        return false;
+#else
+    if (nic.reset_io && !(reg_read(REG_STATUS) & 2))
 #endif
+        return false;
     uint16_t index = nic.tx_next;
     e1000_tx_desc_t *desc = &nic.tx_desc[index];
     if (!(__atomic_load_n(&desc->status, __ATOMIC_ACQUIRE) & TX_STATUS_DD))
