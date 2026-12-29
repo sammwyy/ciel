@@ -64,6 +64,7 @@ def main():
             if name.startswith("system/drivers/"):
                 assert name in ("system/drivers/network/e1000.ko", "system/drivers/network/rtl8821ce.ko",
                                 "system/drivers/network/realtek.ko", "system/drivers/network/pcnet.ko",
+                                "system/drivers/network/e100.ko",
                                 "system/drivers/power/battery.ko")
                 elf_type = 1  # ET_REL
             elif path.parent.name == "lib":

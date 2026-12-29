@@ -49,7 +49,7 @@ $(error unknown ARCH '$(ARCH)' - no kernel/arch/$(ARCH) directory)
 endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
-NET_DRIVERS := e1000 pcnet realtek
+NET_DRIVERS := e1000 e100 pcnet realtek
 ARCH_DRIVERS := $(filter-out $(addprefix net/,$(addsuffix .c,$(NET_DRIVERS))),$(ARCH_DRIVERS))
 endif
 
@@ -241,6 +241,7 @@ $(BATTERY_LICENSE): third_party/uacpi/LICENSE
 $(DRIVER_INDEX): $(NET_MODULES) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
 	@mkdir -p $(@D)
 	python3 tools/drivers.py $@ 8086:100e,8086:100f=$(DRIVERS)/network/e1000.ko \
+	    8086:1229,8086:1209=$(DRIVERS)/network/e100.ko \
 	    1022:2000=$(DRIVERS)/network/pcnet.ko \
 	    10ec:8139,10ec:8168,10ec:8169=$(DRIVERS)/network/realtek.ko \
 	    10ec:c821=$(WIFI_MODULE) acpi:battery=$(BATTERY_MODULE)
@@ -425,6 +426,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
+	$(if $(NET_MODULES),python3 tests/qemu/ethernet_test.py $(TEST_ISO))
 	$(if $(BATTERY_MODULE),python3 tests/qemu/battery_test.py $(ISO))
 	python3 tests/qemu/network_test.py $(TEST_ISO)
 	$(if $(WIFI_RADIO_TEST),python3 tests/qemu/wifi_test.py $(BUILD))
