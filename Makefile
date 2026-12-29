@@ -216,7 +216,7 @@ $(DRIVERS)/network/%.ko: kernel/drivers/net/%.c Makefile
 	$(CC) $(CFLAGS) $(MODULE_FLAGS) -c $< -o $@
 $(DRIVERS)/network/e1000e.ko: kernel/drivers/net/e1000.c Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(MODULE_FLAGS) -DCIEL_82574 -c $< -o $@
+	$(CC) $(CFLAGS) $(MODULE_FLAGS) -DCIEL_E1000E -c $< -o $@
 -include $(NET_MODULES:.ko=.d) $(PCM_MODULES:.ko=.d) $(VIDEO_MODULES:.ko=.d) $(INPUT_MODULES:.ko=.d)
 WIFI_MODULE := $(STAGE)/system/drivers/network/rtl8821ce.ko
 WIFI_FW := $(STAGE)/system/firmware/rtw8821c_fw.bin
@@ -267,7 +267,7 @@ $(BATTERY_LICENSE): third_party/uacpi/LICENSE
 $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES) $(WIFI_MODULE) $(POWER_MODULES) tools/drivers.py
 	@mkdir -p $(@D)
 	python3 tools/drivers.py $@ 8086:100e,8086:100f,8086:100c=$(DRIVERS)/network/e1000.ko \
-	    8086:10d3=$(DRIVERS)/network/e1000e.ko \
+	    8086:10d3,8086:109a@00=$(DRIVERS)/network/e1000e.ko \
 	    8086:1229,8086:1209=$(DRIVERS)/network/e100.ko \
 	    10b7:9000,10b7:9050,10b7:9055,10b7:9200@78=$(DRIVERS)/network/3c59x.ko \
 	    1106:3065@40,1106:3106@95=$(DRIVERS)/network/rhine.ko \
@@ -408,6 +408,10 @@ $(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h libraries/l
 WIFI_TEST := $(BUILD)/tests/wifi
 XL_TEST := $(BUILD)/tests/3com
 B44_TEST := $(BUILD)/tests/b44
+E1000E_TEST := $(BUILD)/tests/e1000e
+$(E1000E_TEST): tests/host/e1000e.c kernel/drivers/net/e1000.c kernel/drivers/net/e1000.h $(HOST_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $< -o $@
 $(B44_TEST): tests/host/b44.c kernel/drivers/net/b44.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
@@ -468,10 +472,11 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000E_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(B44_TEST)
+	@$(E1000E_TEST)
 	@$(RHINE_TEST)
 	@$(PAD_TEST)
 	@$(VIA_TEST)

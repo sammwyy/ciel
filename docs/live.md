@@ -236,6 +236,13 @@ the separate HDA tests capture output to a temporary WAV file.
   use a basic descriptor and PHY path. Only the ring logic was host-tested:
   QEMU here has no matching gigabit device. Revisions needing firmware or
   vendor-specific PHY setup may not establish a link.
+- `network/e1000e.ko` uses PCIe legacy descriptors for 82574L
+  (`8086:10d3`, QEMU) and the unmanaged 82573L (`8086:109a` rev 00h,
+  host model). The latter needs working NVM and copper auto-negotiation.
+  It drains outstanding master requests before reset, requests MDIO
+  ownership and leaves the reserved `CTRL_EXT` driver-load bit alone.
+  See the [Intel PCIe GbE SDM 2.5](https://www.intel.com/content/dam/www/public/us/en/documents/manuals/pcie-gbe-controllers-open-source-manual.pdf),
+  sections 5.6, 6.1.8, 13.3 and 14. No AMT, forced links or dock switching.
 - Experimental [RTL8821CE Wi-Fi](#rtl8821ce-wi-fi) (`10ec:c821`, PCIe).
   The station and frame codec have simulated tests, not a physical link test.
 
@@ -341,7 +348,8 @@ or retry from Settings > Network.
 In Terminal, `ifconfig` shows the assigned address and gateway. Use `ping`
 with that gateway address to test the local link without relying on DNS.
 Run `doremi` to play a scale through the PCM output; `beep` uses the PC
-speaker instead. VMXNET3 and e1000e are not supported.
+speaker instead. VMXNET3 is unsupported. The 82574L path has not been
+verified against VMware's e1000e implementation.
 
 ## Root selection
 
