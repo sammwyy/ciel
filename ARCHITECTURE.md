@@ -58,7 +58,7 @@ Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
        INIT_DRIVERS, INIT_BUS: register built-ins, enumerate PCI, bind devices
        INIT_HOST, INIT_COMPANION: EHCI/xHCI before UHCI
        storage_discover(): probe all published disks and mount read-only volumes
-       storage_root(): project system trees, seal, load matching verified PCI modules
+       storage_root(): project system trees, seal, load matching verified PCI and battery modules
        INIT_FALLBACK: Realtek if no working NIC; network + DHCP
        select memory profile and report disabled features
        if graphical: try firmware framebuffer or ranked DISPI modes

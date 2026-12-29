@@ -83,6 +83,36 @@ Implementation: [CPU detection](../kernel/arch/x86/cpu.c),
 [framebuffer mapping](../kernel/arch/x86/paging.c),
 [SMP](../kernel/arch/x86/smp.c) and [idle deadlines](../kernel/sched/loop.c).
 
+## Laptop power
+
+The default image loads `power/battery.ko` on a firmware match. The
+[uACPI interpreter](../third_party/uacpi/README.md) stays off machines
+without battery IDs. The module polls these interfaces every five seconds.
+
+* [Control-method batteries](https://uefi.org/specs/ACPI/6.6/10_Power_Source_and_Power_Meter_Devices.html)
+  use PNP0C0A, _STA, _BST and _BIX or _BIF. Up to four packs with the same
+  units contribute to the percentage, weighted by last full capacity.
+  ACPI0003 supplies the independent adapter state via _PSR.
+* [Embedded controllers](https://uefi.org/specs/ACPI/6.5/12_Embedded_Controller_Interface_Specification.html)
+  use the two I/O ports declared by a private PNP0C09. With ACPI0002
+  and an ACPI0001 EC-SMB-HC, the fallback reads the default Smart Battery
+  at address 0x0b. No charger programming or battery selector switching.
+* The driver uses polling without SCI, firmware-wide _INI or global lock
+  support. Shared controllers, vendor-specific protocols and methods
+  requiring PCI or system port writes may be unavailable.
+
+`ciel_battery_status(&snapshot)` reads a cached `ciel_battery_t`. Check
+`packs` for presence and `CIEL_BATTERY_LEVEL` before using the percentage.
+An unknown level never counts as zero. After 20 seconds of confirmed
+discharge at 5% or less, or firmware critical state, Ciel syncs storage
+and attempts S5 using the FADT PM1 ports and _S5. A failed sync defers
+shutdown. Power restoration or loss of valid readings cancels it.
+Unsaved application edits can be lost.
+
+`python3 tests/qemu/battery_test.py build/ciel.iso` injects an SSDT and
+exercises AML, charging, invalid capacity, AC recovery and shutdown.
+Physical EC, SBS and laptop power-off behavior need hardware testing.
+
 ## QEMU launcher
 
 These settings apply to [the launcher](../tools/run.sh), not a direct

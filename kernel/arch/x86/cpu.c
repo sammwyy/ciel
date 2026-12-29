@@ -1,6 +1,7 @@
 /* CPUID helpers plus machine reset / power-off. */
 
 #include <arch/platform.h>
+#include <ciel/device/battery.h>
 #include <arch/io.h>
 #include <arch/memory.h>
 #include <ciel/lib/string.h>
@@ -326,6 +327,7 @@ NORETURN void arch_reboot(void)
 
 NORETURN void arch_shutdown(void)
 {
+    battery_poweroff();
     /* ACPI shutdown ports understood by QEMU (and Bochs). */
     outw(0x604, 0x2000);
     outw(0xB004, 0x2000);

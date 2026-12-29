@@ -219,9 +219,26 @@ $(WIFI_FW): third_party/rtl8821ce/rtw8821c_fw.bin
 $(WIFI_LICENSES): $(STAGE)/system/docs/rtl8821ce/%: third_party/rtl8821ce/%
 	@mkdir -p $(@D)
 	cp $< $@
-$(DRIVER_INDEX): $(NIC_MODULE) $(WIFI_MODULE) tools/drivers.py
+BATTERY_MODULE := $(STAGE)/system/drivers/power/battery.ko
+BATTERY_LICENSE := $(STAGE)/system/docs/uacpi.txt
+BATTERY_SRC := $(sort $(wildcard kernel/drivers/power/*.c third_party/uacpi/source/*.c))
+BATTERY_OBJ := $(patsubst %.c,$(BUILD)/battery/%.o,$(BATTERY_SRC))
+$(BUILD)/battery/%.o: %.c Makefile
 	@mkdir -p $(@D)
-	python3 tools/drivers.py $@ 8086:100e,8086:100f=$< 10ec:c821=$(WIFI_MODULE)
+	$(CC) $(CFLAGS) -g0 -Os -Ithird_party/uacpi/include -DUACPI_REDUCED_HARDWARE \
+	    -DUACPI_DEFAULT_LOOP_TIMEOUT_SECONDS=1 -DUACPI_DEFAULT_MAX_CALL_STACK_DEPTH=32 \
+	    -DUACPI_DEFAULT_LOG_LEVEL=UACPI_LOG_ERROR -MMD -MP -c $< -o $@
+-include $(BATTERY_OBJ:.o=.d)
+$(BATTERY_MODULE): $(BATTERY_OBJ) kernel/drivers/power/module.ld
+	@mkdir -p $(@D)
+	$(LD) -m elf_i386 -r -x --gc-sections -u ciel_module -T kernel/drivers/power/module.ld \
+	    -o $@ $(BATTERY_OBJ) $(LIBGCC)
+$(BATTERY_LICENSE): third_party/uacpi/LICENSE
+	@mkdir -p $(@D)
+	cp $< $@
+$(DRIVER_INDEX): $(NIC_MODULE) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
+	@mkdir -p $(@D)
+	python3 tools/drivers.py $@ 8086:100e,8086:100f=$< 10ec:c821=$(WIFI_MODULE) acpi:battery=$(BATTERY_MODULE)
 endif
 
 $(BUILD)/generated/runtime.h: Makefile libraries/libraries.mk sdk/programs.mk
@@ -265,7 +282,7 @@ $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	cp $< $@
 $(TEST_MEMBERS): $(STAGE)/apps/media_player.app/assets/cover.jpg
 endif
-LIVE_FILES += $(NIC_MODULE) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(DRIVER_INDEX)
+LIVE_FILES += $(NIC_MODULE) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(BATTERY_MODULE) $(BATTERY_LICENSE) $(DRIVER_INDEX)
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES) $(SAMPLES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
@@ -402,6 +419,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
+	$(if $(BATTERY_MODULE),python3 tests/qemu/battery_test.py $(ISO))
 	python3 tests/qemu/network_test.py $(TEST_ISO)
 	$(if $(WIFI_RADIO_TEST),python3 tests/qemu/wifi_test.py $(BUILD))
 	python3 tests/qemu/surftable_test.py $(ISO)

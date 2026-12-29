@@ -1,7 +1,4 @@
-/* Minimal ACPI reader: just enough to find the MADT (APIC table) so SMP
- * bring-up knows the local APIC base address and which CPU (APIC) IDs
- * exist. Everything here is read-only; Ciel does not implement AML/the
- * ACPI runtime (power management, device enumeration via ACPI, ...). */
+/* Early ACPI table discovery. The optional battery module owns AML. */
 #ifndef CIEL_ACPI_H
 #define CIEL_ACPI_H
 
@@ -21,6 +18,8 @@ typedef struct {
  * checksum-valid MADT was found - the caller should then treat the
  * machine as single-CPU rather than guess. */
 bool acpi_find_madt(const boot_info_t *info, acpi_madt_info_t *out);
+uint32_t acpi_battery_rsdp(void);
+void acpi_probe_battery(const boot_info_t *info);
 unsigned acpi_tpm_method(const boot_info_t *info);
 
 #endif /* CIEL_ACPI_H */

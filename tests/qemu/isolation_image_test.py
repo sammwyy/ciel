@@ -62,7 +62,8 @@ def main():
                 assert bank[:4] == b"RIFF" and bank[8:12] == b"sfbk"
                 continue
             if name.startswith("system/drivers/"):
-                assert name in ("system/drivers/network/e1000.ko", "system/drivers/network/rtl8821ce.ko")
+                assert name in ("system/drivers/network/e1000.ko", "system/drivers/network/rtl8821ce.ko",
+                                "system/drivers/power/battery.ko")
                 elf_type = 1  # ET_REL
             elif path.parent.name == "lib":
                 assert ".so" in path.name, path

@@ -4,6 +4,7 @@
 
 #include <ciel/desktop.h>
 #include <ciel/audio.h>
+#include <ciel/battery.h>
 #include <ciel/settings.h>
 #include <ciel/session.h>
 #include <ciel/syscall.h>
@@ -116,6 +117,10 @@ int ciel_wall_time(uint64_t *unix_seconds);
 /* A fresh 32-byte device seed, CIEL_AGAIN if pending, or a negative error. */
 int ciel_device_entropy(uint8_t seed[32]);
 int ciel_ioctl(int fd, unsigned request, unsigned value);
+static inline int ciel_battery_status(ciel_battery_t *out)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_BATTERY_GET, (unsigned)(uintptr_t)out);
+}
 int ciel_file_size(int fd, uint64_t *size);
 int ciel_gui_open(const char *title, unsigned width, unsigned height);
 int ciel_gui_present(int handle, const char *cells, unsigned columns,

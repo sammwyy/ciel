@@ -15,6 +15,7 @@
 #include <ciel/sched/thread.h>
 #include <ciel/sched/timer.h>
 #include <ciel/device/usb.h>
+#include <ciel/device/battery.h>
 
 bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
 {
@@ -43,6 +44,7 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     if (pressure)
         block_reclaim();
     ktimer_poll(4);
+    battery_poll(timer_ticks());
     return ui_tick && ui_tick(context);
 }
 

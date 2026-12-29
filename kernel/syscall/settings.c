@@ -2,6 +2,7 @@
 #include <ciel/compositor.h>
 #include <ciel/fs/disk.h>
 #include <ciel/device/input.h>
+#include <ciel/device/battery.h>
 #include <ciel/audio/audio.h>
 #include <ciel/gfx/graphics.h>
 #include <ciel/mm/memory_policy.h>
@@ -134,6 +135,10 @@ void sys_ioctl(regs_t *frame)
         keyboard_set_layout(frame->edx == CIEL_KBD_US ? KEYBOARD_LAYOUT_US : KEYBOARD_LAYOUT_ES);
         preferences_set(PREF_KEYBOARD, frame->edx);
         frame->eax = 0;
+        return;
+    case CIEL_IOCTL_BATTERY_GET:
+        frame->eax = copy_to_user(frame->edx, battery_status(), sizeof(ciel_battery_t)) ?
+                     0 : CIEL_ERR_INVALID;
         return;
     case CIEL_IOCTL_AUDIO_GET: {
         ciel_audio_settings_t settings = {

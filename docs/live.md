@@ -362,8 +362,8 @@ normal ISO separately for a volatile Live session.
 ## Privileged modules
 
 The kernel keeps the complete root path, console, interrupts, timers,
-scheduler, MM, VFS, process and ELF machinery built in. The e1000 and
-RTL8821CE drivers are modular by default. `make E1000=builtin run` selects
+scheduler, MM, VFS, process and ELF machinery built in. The e1000, RTL8821CE
+and battery drivers are modular by default. `make E1000=builtin run` selects
 the integrated e1000 variant and omits the module loader and Wi-Fi firmware.
 The network stack currently accepts one active adapter.
 
@@ -373,7 +373,9 @@ bitmap by record number, relative path under `/system/drivers`, raw
 SHA-256. The input syntax is `vendor:device=staged-path[,dependency.ko...]`.
 Multiple IDs for one module go before `=`, as in `8086:100e,8086:100f`.
 Each ID consumes one record; the module is initialized only once.
-The loader matches enumerated PCI functions, detects cycles and retains
+The reserved pair ffff:0001 (`acpi:battery`) matches a battery ID in a
+checksum-valid DSDT or SSDT. Other records match enumerated PCI functions.
+The loader detects cycles and retains
 successful modules for the boot lifetime. There is no user load syscall,
 arbitrary search path, hot unload or unsigned fallback.
 
@@ -384,7 +386,7 @@ and Live marker are not signatures. There is no secure boot, anti-rollback,
 or authentication of arbitrary user programs. An author who can replace
 the boot image can also replace the trust anchor.
 
-The loader accepts little-endian i386 ET_REL, at most 48 sections, 128 KiB
+The loader accepts little-endian i386 ET_REL, at most 48 sections, 160 KiB
 file and 128 KiB page-rounded allocation per module. Imports are limited to
 `exports` in `kernel/core/module.c`, relocations to `R_386_32` and
 `R_386_PC32` on bounded allocated sections. `ciel_module` supplies ABI,

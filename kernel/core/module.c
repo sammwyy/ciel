@@ -1,5 +1,7 @@
 /* Boot-only ELF32 ET_REL loader. No user syscall or search path reaches it. */
 #include <arch/platform.h>
+#include <arch/acpi.h>
+#include <ciel/device/battery.h>
 #include <ciel/mm/dma.h>
 #include <ciel/device/driver.h>
 #include <ciel/net/ethernet.h>
@@ -11,7 +13,7 @@
 #include <ciel/core/module.h>
 #include <ciel/lib/string.h>
 
-enum { MAX_SECTIONS = 48, MAX_MODULES = 16, MAX_OBJECT = 128 * 1024 };
+enum { MAX_SECTIONS = 48, MAX_MODULES = 16, MAX_OBJECT = 128 * 1024, MAX_FILE = 160 * 1024 };
 enum { PROGBITS = 1, SYMTAB = 2, STRTAB = 3, NOTE = 7, NOBITS = 8, REL = 9 };
 enum { WRITE = 1, ALLOC = 2, EXEC = 4 };
 typedef struct PACKED {
@@ -38,6 +40,8 @@ typedef struct {
 
 #define EXPORT(fn) {#fn, (uintptr_t)fn}
 static const struct { const char *name; uintptr_t address; } exports[] = {
+    EXPORT(acpi_battery_rsdp), EXPORT(battery_attach), EXPORT(memmove),
+    EXPORT(timer_monotonic_us), EXPORT(timer_sleep), EXPORT(pci_config_read8),
     EXPORT(driver_register), EXPORT(driver_unregister), EXPORT(ethernet_attach),
     EXPORT(pci_bar), EXPORT(pci_config_read32), EXPORT(pci_enable_memory),
     EXPORT(pci_enable_bus_master), EXPORT(dma_alloc), EXPORT(dma_zero),
@@ -220,7 +224,7 @@ static bool activate(const record_t *records, unsigned count, unsigned i,
             return false;
     fs_node_t *dir, *file;
     if (fs_resolve(fs_root(), "/system/drivers", &dir) ||
-        fs_resolve(dir, r->path, &file) || !file->size || file->size > MAX_OBJECT) {
+        fs_resolve(dir, r->path, &file) || !file->size || file->size > MAX_FILE) {
         klog("[mod ] missing or oversized file\n");
         return false;
     }
@@ -262,6 +266,13 @@ void module_discover(const uint8_t expected[32])
     uint32_t done = 0;
     for (unsigned i = 0; i < count; i++) {
         const record_t *r = records + i;
+        if (r->vendor == 0xffff) {
+            if (r->device == 1 && acpi_battery_rsdp()) {
+                bool ok = activate(records, count, i, &done, 0);
+                klog("[mod ] %s %.63s\n", ok ? "loaded" : "rejected", r->path);
+            }
+            continue;
+        }
         for (unsigned j = 0; j < device_count(); j++) {
             kernel_device_t *d = device_at(j);
             const pci_device_t *pci = d->bus_data;

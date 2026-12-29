@@ -1,5 +1,4 @@
-/* RSDP -> RSDT/XSDT -> MADT walk. Paging is identity-mapped, so every
- * physical address ACPI hands us is already a valid pointer. */
+/* Early ACPI table discovery using the 32-bit identity mapping. */
 
 #include <arch/acpi.h>
 #include <ciel/kernel.h>
@@ -78,61 +77,81 @@ static const acpi_rsdp_v2_t *find_rsdp(const boot_info_t *info)
     return rsdp;
 }
 
-/* Scans an RSDT (32-bit table pointers) or XSDT (64-bit, truncated - every
- * real address QEMU/real firmware hands out fits in 32 bits here) for a
- * table whose signature matches, validating its checksum before trusting
- * it. */
-static const acpi_sdt_header_t *find_table(const acpi_sdt_header_t *root,
-                                           bool wide, const char *sig)
+static bool valid_table(const acpi_sdt_header_t *t, const char *signature)
 {
-    if (root->length < sizeof(*root) || !checksum_ok(root, root->length))
-        return NULL;
-    size_t stride = wide ? 8 : 4;
-    size_t count  = (root->length - sizeof(*root)) / stride;
-    const uint8_t *entries = (const uint8_t *)(root + 1);
+    return t && (uintptr_t)t <= UINT32_MAX - sizeof(*t) &&
+           !memcmp(t->sig, signature, 4) && t->length >= sizeof(*t) &&
+           t->length <= 16 * 1024 * 1024 && t->length <= UINT32_MAX - (uintptr_t)t &&
+           checksum_ok(t, t->length);
+}
 
+static uint32_t battery_rsdp;
+
+uint32_t acpi_battery_rsdp(void)
+{
+    return battery_rsdp;
+}
+
+/* Hints for the boot loader only. The module checks decoded device IDs,
+ * presence and method results before reporting any charge. */
+static bool battery_hint(const acpi_sdt_header_t *t)
+{
+    const uint8_t *p = (const uint8_t *)(t + 1);
+    size_t n = t->length - sizeof(*t);
+    for (size_t i = 0; i + 4 <= n; i++)
+        if ((p[i] == 0x41 && !memcmp(p + i, "\x41\xd0\x0c\x0a", 4)) ||
+            (i + 7 <= n && !memcmp(p + i, "PNP0C0A", 7)) ||
+            (i + 8 <= n && !memcmp(p + i, "ACPI0002", 8)))
+            return true;
+    return false;
+}
+
+static const acpi_sdt_header_t *lookup(const boot_info_t *info, const char *signature,
+                                       bool (*match)(const acpi_sdt_header_t *))
+{
+    const acpi_rsdp_v2_t *rsdp = find_rsdp(info);
+    if (!rsdp)
+        return NULL;
+    bool wide = rsdp->v1.revision >= 2 && rsdp->xsdt_address &&
+                rsdp->xsdt_address <= UINT32_MAX;
+    const acpi_sdt_header_t *root = (const void *)(uintptr_t)
+        (wide ? rsdp->xsdt_address : rsdp->v1.rsdt_address);
+    if (!valid_table(root, wide ? "XSDT" : "RSDT"))
+        return NULL;
+
+    size_t stride = wide ? 8 : 4;
+    size_t count = (root->length - sizeof(*root)) / stride;
+    const uint8_t *entries = (const uint8_t *)(root + 1);
     for (size_t i = 0; i < count; i++) {
-        uintptr_t addr;
-        if (wide) {
-            uint64_t addr64;
-            memcpy(&addr64, entries + i * 8, 8);
-            addr = (uintptr_t)addr64;
-        } else {
-            uint32_t addr32;
-            memcpy(&addr32, entries + i * 4, 4);
-            addr = (uintptr_t)addr32;
-        }
-        const acpi_sdt_header_t *table = (const acpi_sdt_header_t *)addr;
-        if (memcmp(table->sig, sig, 4) == 0 &&
-            checksum_ok(table, table->length))
+        uint64_t addr = 0;
+        memcpy(&addr, entries + i * stride, stride);
+        const acpi_sdt_header_t *table = (const void *)(uintptr_t)addr;
+        if (addr <= UINT32_MAX && valid_table(table, signature) &&
+            (!match || match(table)))
             return table;
     }
     return NULL;
 }
 
-static const acpi_sdt_header_t *lookup(const boot_info_t *info, const char *signature)
+void acpi_probe_battery(const boot_info_t *info)
 {
-    const acpi_rsdp_v2_t *rsdp = find_rsdp(info);
-    if (!rsdp)
-        return NULL;
-
-    const acpi_sdt_header_t *root;
-    bool wide;
-    if (rsdp->v1.revision >= 2 && rsdp->xsdt_address) {
-        root = (const acpi_sdt_header_t *)(uintptr_t)rsdp->xsdt_address;
-        wide = true;
-    } else {
-        root = (const acpi_sdt_header_t *)(uintptr_t)rsdp->v1.rsdt_address;
-        wide = false;
-    }
-    if (memcmp(root->sig, wide ? "XSDT" : "RSDT", 4) != 0)
-        return NULL;
-    return find_table(root, wide, signature);
+    const acpi_sdt_header_t *fadt = lookup(info, "FACP", NULL);
+    if (!fadt || fadt->length < 44)
+        return;
+    uint64_t addr = 0;
+    if (fadt->length >= 148)
+        memcpy(&addr, (const uint8_t *)fadt + 140, 8); /* X_DSDT */
+    if (!addr)
+        memcpy(&addr, (const uint8_t *)fadt + 40, 4);
+    const acpi_sdt_header_t *dsdt = (const void *)(uintptr_t)addr;
+    if (addr <= UINT32_MAX && valid_table(dsdt, "DSDT") &&
+        (battery_hint(dsdt) || lookup(info, "SSDT", battery_hint)))
+        battery_rsdp = info->rsdp_address;
 }
 
 unsigned acpi_tpm_method(const boot_info_t *info)
 {
-    const acpi_sdt_header_t *table = lookup(info, "TPM2");
+    const acpi_sdt_header_t *table = lookup(info, "TPM2", NULL);
     uint32_t method;
     uint64_t control;
     if (!table || table->length < 52)
@@ -146,7 +165,7 @@ unsigned acpi_tpm_method(const boot_info_t *info)
 bool acpi_find_madt(const boot_info_t *info, acpi_madt_info_t *out)
 {
     memset(out, 0, sizeof(*out));
-    const acpi_madt_t *madt = (const acpi_madt_t *)lookup(info, "APIC");
+    const acpi_madt_t *madt = (const acpi_madt_t *)lookup(info, "APIC", NULL);
     if (!madt)
         return false;
 
