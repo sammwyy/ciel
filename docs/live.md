@@ -280,6 +280,12 @@ the separate HDA tests capture output to a temporary WAV file.
   use a basic descriptor and PHY path. Only the ring logic was host-tested:
   QEMU here has no matching gigabit device. Revisions needing firmware or
   vendor-specific PHY setup may not establish a link.
+- PRO/100, PCnet, Realtek, 3Com, Rhine and BCM4401 undo PCI decoding
+  changes on failed startup. Once a device has seen ring addresses,
+  rollback and driver removal stop the engine and clear PCI bus mastering.
+  Failed readback leaves the pages reserved rather than reusing memory
+  reachable by DMA. These paths do not implement PCI hotplug or live
+  module unloading.
 - `network/e1000.ko` also handles the [ThinkPad T42 inventory](https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=607471)
   82540EP `8086:101e` revision 03h, function zero, IBM `1014:0549` only.
   Requires a 128 KiB BAR0, 64-byte I/O BAR2, no SMBus/ASF management,

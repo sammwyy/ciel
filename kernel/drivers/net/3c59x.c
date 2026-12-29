@@ -1,5 +1,6 @@
 /* 3Com 89-0766-000 and 89-0931-000: 3C900-TPO and 3C905/B/C-TX.
  * A single terminating download descriptor avoids racing a cached DnNextPtr. */
+#include "pci_dma.h"
 #include <arch/io.h>
 #include <arch/platform.h>
 #include <ciel/device/driver.h>
@@ -243,6 +244,20 @@ static bool match(const kernel_device_t *d)
            (!chip || ((chip == 1 || chip == 3) && !(p->revision & 3)));
 }
 
+static void detach(kernel_device_t *d)
+{
+    if (lists)
+        ethernet_attach(NULL);
+    lists = NULL;
+    if (command(0x3000)) /* UpStall */
+        outl(io + UPLOAD, 0);
+    if (command(0x3002)) /* DnStall */
+        outl(io + DOWNLOAD, 0);
+    command(RX_RESET);
+    command(TX_RESET);
+    retire_rings(d->bus_data, &memory);
+}
+
 static bool probe(kernel_device_t *d)
 {
     static const ethernet_backend_t backend = {ready, address, send, receive};
@@ -252,8 +267,8 @@ static bool probe(kernel_device_t *d)
     model = p->device_id;
     internal = model == CYCLONE || model == TORNADO;
     io = pci_io_bar(p, 0, internal ? 128 : 64);
-    if (!io)
-        return false;
+    if (!io || (io & (internal ? 127 : 63)))
+        goto restore;
     unsigned option = model == TPO ? 8 : model == EXTERNAL_MII ? 64 : 2;
     unsigned xcvr = model == TPO ? 0 : model == EXTERNAL_MII ? 6 : 8;
     if (!command(0x7000) || !command(0x7800) || !command(SELECT | 3) ||
@@ -284,9 +299,7 @@ static bool probe(kernel_device_t *d)
     ethernet_attach(&backend);
     return true;
 fail:
-    pci_config_write16(p->bus, p->slot, p->func, 4, p->command & ~4);
-    if (!(pci_config_read16(p->bus, p->slot, p->func, 4) & 4))
-        dma_free(&memory);
+    detach(d);
     return false;
 restore:
     pci_config_write16(p->bus, p->slot, p->func, 4, p->command);
@@ -294,6 +307,6 @@ restore:
 }
 
 static kernel_driver_t driver = {
-    .name = "3c59x", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
+    .name = "3c59x", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe, .remove = detach
 };
 DEVICE_MODULE(driver, INIT_FALLBACK);

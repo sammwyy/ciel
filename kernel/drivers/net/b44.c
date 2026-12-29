@@ -1,5 +1,6 @@
 /* BCM4401-B0, Broadcom 440X-PG02-R sections 3, 5, 6 and 7.
  * PCI client mode, internal PHY, one buffer per frame. */
+#include "pci_dma.h"
 #include <arch/io.h>
 #include <arch/platform.h>
 #include <ciel/device/driver.h>
@@ -259,6 +260,14 @@ static bool match(const kernel_device_t *d)
            p->class_code == 2 && !p->subclass && !p->prog_if;
 }
 
+static void detach(kernel_device_t *d)
+{
+    ethernet_attach(NULL);
+    rings = NULL;
+    stop();
+    retire_rings(d->bus_data, &memory);
+}
+
 static bool probe(kernel_device_t *d)
 {
     static const ethernet_backend_t backend = {ready, address, send, receive};
@@ -290,10 +299,8 @@ static bool probe(kernel_device_t *d)
     rings = memory.virt;
     if (!start_dma()) {
         rings = NULL;
-        bool idle = stop();
-        pci_config_write16(p->bus, p->slot, p->func, 4, p->command & ~4u);
-        if (idle || !(pci_config_read16(p->bus, p->slot, p->func, 4) & 4))
-            dma_free(&memory);
+        stop();
+        retire_rings(p, &memory);
         return false;
     }
     next_poll = 0;
@@ -308,6 +315,6 @@ restore:
 }
 
 static kernel_driver_t driver = {
-    .name = "b44", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
+    .name = "b44", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe, .remove = detach
 };
 DEVICE_MODULE(driver, INIT_FALLBACK);

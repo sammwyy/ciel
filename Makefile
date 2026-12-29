@@ -409,7 +409,7 @@ HOST_HEADERS := $(wildcard third_party/fatfs/*.h kernel/include/ciel/*.h kernel/
                 kernel/arch/$(ARCH)/include/arch/*.h kernel/fs/*.h kernel/proc/elf/*.h \
                 system/shell/include/ciel/*.h tests/host/ciel/*.h tests/host/*.h \
                 sdk/include/uapi/ciel/*.h $(addsuffix /include/ciel/*.h,$(HOST_CODECS))) \
-                kernel/drivers/net/rtl_ring.h kernel/drivers/video/svga_fifo.h kernel/drivers/block/ata.h
+                kernel/drivers/net/rtl_ring.h kernel/drivers/net/pci_dma.h kernel/drivers/video/svga_fifo.h kernel/drivers/block/ata.h
 HOST_GFX := kernel/gfx/rect.c desktop/window_manager/tiles.c libraries/libc/vt.c
 $(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h libraries/libc/include/ciel/vt.h $(ROOTFS_HEADER) $(HOST_HEADERS) Makefile
 	@mkdir -p $(dir $@)
@@ -417,6 +417,12 @@ $(HOST_BIN): $(HOST_SRCS) $(HOST_GFX) desktop/window_manager/tiles.h libraries/l
 
 WIFI_TEST := $(BUILD)/tests/wifi
 XL_TEST := $(BUILD)/tests/3com
+PCI_NET_TESTS := $(addprefix $(BUILD)/tests/,e100 pcnet realtek)
+$(BUILD)/tests/e100: private HOST_CFLAGS += -DTEST_E100
+$(BUILD)/tests/pcnet: private HOST_CFLAGS += -DTEST_PCNET
+$(PCI_NET_TESTS): $(BUILD)/tests/%: tests/host/net-pci.c kernel/drivers/net/%.c $(HOST_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $< -o $@
 B44_TEST := $(BUILD)/tests/b44
 E1000_TESTS := $(BUILD)/tests/e1000 $(BUILD)/tests/e1000e
 $(BUILD)/tests/e1000e: private HOST_CFLAGS += -DCIEL_E1000E
@@ -491,11 +497,11 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000_TESTS) $(PCI_NET_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(B44_TEST)
-	@for test in $(E1000_TESTS); do $$test || exit 1; done
+	@for test in $(E1000_TESTS) $(PCI_NET_TESTS); do $$test || exit 1; done
 	@for test in $(ATI_TESTS); do $$test || exit 1; done
 	@$(RHINE_TEST)
 	@for test in $(PAD_TEST); do $$test || exit 1; done

@@ -1,5 +1,6 @@
 /* VIA VT6102 and VT6105: port I/O, software MII polling and single-buffer
  * descriptors. The VT6105M multi-queue controller is not selected here. */
+#include "pci_dma.h"
 #include <arch/io.h>
 #include <arch/platform.h>
 #include <ciel/device/driver.h>
@@ -139,6 +140,16 @@ static bool match(const kernel_device_t *d)
             (p->device_id == 0x3106 && p->revision == 0x95));
 }
 
+static void detach(kernel_device_t *d)
+{
+    ethernet_attach(NULL);
+    rings = NULL;
+    outb(io + CR0, STOP);
+    outb(io + CR1, RESET);
+    wait_bits(CR1, RESET, 0);
+    retire_rings(d->bus_data, &memory);
+}
+
 static bool probe(kernel_device_t *d)
 {
     static const ethernet_backend_t backend = {ready, address, send, receive};
@@ -146,8 +157,8 @@ static bool probe(kernel_device_t *d)
     if (ethernet_available() || wifi_present() || memory.virt)
         return false;
     io = pci_io_bar(p, 0, 256);
-    if (!io)
-        return false;
+    if (!io || (io & 255))
+        goto fail;
     outw(io + IMR, 0);
     outb(io + CR0, STOP);
     outb(io + CR1, RESET);
@@ -185,6 +196,7 @@ static bool probe(kernel_device_t *d)
     __atomic_thread_fence(__ATOMIC_RELEASE);
     outl(io + RX_BASE, base);
     outl(io + TX_BASE, output);
+    rx = tx = mode = next_poll = 0;
     link_update();
     outb(io + CR0, RUN | RX_POLL);
     rings = r;
@@ -198,6 +210,6 @@ fail:
 }
 
 static kernel_driver_t driver = {
-    .name = "rhine", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
+    .name = "rhine", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe, .remove = detach
 };
 DEVICE_MODULE(driver, INIT_FALLBACK);

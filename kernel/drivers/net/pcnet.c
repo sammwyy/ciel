@@ -1,5 +1,6 @@
 /* AMD PCnet-PCI (including VMware's vlance interface). Word port access
  * and SWSTYLE 2 are independent: the latter selects 32-bit DMA addresses. */
+#include "pci_dma.h"
 #include <arch/io.h>
 #include <arch/platform.h>
 #include <ciel/device/driver.h>
@@ -103,6 +104,16 @@ static bool match(const kernel_device_t *dev)
     return p->vendor_id == 0x1022 && p->device_id == 0x2000 && p->class_code == 2;
 }
 
+static void detach(kernel_device_t *dev)
+{
+    if (rings)
+        ethernet_attach(NULL);
+    rings = NULL;
+    write_csr(0, STOP);
+    status();
+    retire_rings(dev->bus_data, &memory);
+}
+
 static bool probe(kernel_device_t *dev)
 {
     static const ethernet_backend_t backend = {ready, address, send, receive};
@@ -110,37 +121,40 @@ static bool probe(kernel_device_t *dev)
     if (ethernet_available() || wifi_present() || memory.virt)
         return false;
     io = pci_io_bar(pci, 0, 32);
-    if (!io || !pci_enable_bus_master(pci))
-        return false;
+    if (!io || (io & 31))
+        goto restore;
     /* The boot ROM may have left the card in dword mode. */
     (void)inl(io + 0x18);
     (void)inw(io + RESET);
     timer_sleep(1);
     if (status() != STOP)
-        return false;
+        goto restore;
     outw(io + RAP, 20);
     outw(io + BDP, 2);
     if ((inw(io + BDP) & 0xff) != 2)
-        return false;
+        goto restore;
     outw(io + RAP, 2);
     outw(io + BDP, inw(io + BDP) | 2); /* auto-select media */
     if (!dma_alloc(&memory, sizeof(rings_t)))
-        return false;
+        goto restore;
     dma_zero(&memory);
     rings_t *r = memory.virt;
     for (unsigned i = 0; i < 6; i++)
         r->mac[i] = inb(io + i);
-    if ((r->mac[0] & 1) || !memcmp(r->mac, "\0\0\0\0\0", 6))
-        goto fail;
+    if ((r->mac[0] & 1) || !memcmp(r->mac, "\0\0\0\0\0", 6) ||
+        !pci_enable_bus_master(pci)) {
+        dma_free(&memory);
+        goto restore;
+    }
     r->sizes = (TX_BITS << 12) | (RX_BITS << 4);
-    r->rx_base = (uintptr_t)r->rx;
-    r->tx_base = (uintptr_t)r->tx;
+    r->rx_base = memory.phys + __builtin_offsetof(rings_t, rx);
+    r->tx_base = memory.phys + __builtin_offsetof(rings_t, tx);
     for (unsigned i = 0; i < RX_COUNT; i++) {
-        r->rx[i].address = (uintptr_t)r->input[i];
+        r->rx[i].address = memory.phys + (r->input[i] - (uint8_t *)r);
         post(&r->rx[i]);
     }
     for (unsigned i = 0; i < TX_COUNT; i++)
-        r->tx[i].address = (uintptr_t)r->output[i];
+        r->tx[i].address = memory.phys + (r->output[i] - (uint8_t *)r);
     write_csr(1, memory.phys);
     write_csr(2, memory.phys >> 16);
     __atomic_thread_fence(__ATOMIC_RELEASE);
@@ -160,13 +174,14 @@ static bool probe(kernel_device_t *dev)
     return true;
 fail:
     klog("[net ] PCnet initialization failed, CSR0=%04x\n", status());
-    write_csr(0, STOP);
-    if (status() & STOP)
-        dma_free(&memory);
+    detach(dev);
+    return false;
+restore:
+    pci_config_write16(pci->bus, pci->slot, pci->func, 4, pci->command);
     return false;
 }
 
 static kernel_driver_t pcnet_driver = {
-    .name = "pcnet", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
+    .name = "pcnet", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe, .remove = detach
 };
 DEVICE_MODULE(pcnet_driver, INIT_FALLBACK);

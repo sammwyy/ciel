@@ -169,6 +169,8 @@ int main(void)
     ticks += 1000;
     assert(active->send(frame, 64) && read_reg(0x218) == 56 && !read_reg(0x430));
     assert(!probe(&dev) && active);
-    free(memory.virt);
+    driver.remove(&dev);
+    assert(!active && !memory.virt && !rings && !command);
+    assert(!read_reg(0x200) && !read_reg(0x210) && !read_reg(0x42c));
     puts("BCM4401-B0: backplane, PHY, CAM, DMA wrap, bad frames, link recovery and rollback: OK");
 }

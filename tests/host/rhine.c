@@ -59,9 +59,15 @@ uint16_t pci_io_bar(const pci_device_t *p, unsigned bar, size_t n)
     return 0x1000;
 }
 bool pci_enable_bus_master(const pci_device_t *p) { return master; }
+uint16_t pci_config_read16(uint8_t b, uint8_t s, uint8_t f, uint8_t off)
+{
+    assert(off == 4);
+    return master ? 5 : 1;
+}
 void pci_config_write16(uint8_t b, uint8_t s, uint8_t f, uint8_t off, uint16_t v)
 {
     assert(off == 4 && v == 1);
+    master = false;
     restored++;
 }
 bool dma_alloc(dma_buffer_t *m, size_t n)
@@ -114,6 +120,10 @@ int main(void)
     assert(active->receive(frame, sizeof(frame)) == 60 && frame[59] == 0x7b && !frame[60]);
     for (unsigned i = 0; i < 4; i++)
         assert(rings->in[i].status == 0x80000000);
-    free(memory.virt);
+    driver.remove(&dev);
+    assert(!active && !rings && !master && !memory.virt && regs[8] == 4);
+    master = true;
+    assert(probe(&dev) && !rx && !tx && mode == 0x20);
+    driver.remove(&dev);
     puts("Rhine PHY negotiation, DMA ownership, malformed frames and rollback: OK");
 }

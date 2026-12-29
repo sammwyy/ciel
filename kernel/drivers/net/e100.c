@@ -1,5 +1,6 @@
 /* Intel 8255x Software Developer Manual, rev 1.3, chapter 6.
  * Simplified command blocks and RFDs; the BSP polls both units. */
+#include "pci_dma.h"
 #include <arch/io.h>
 #include <arch/platform.h>
 #include <ciel/device/driver.h>
@@ -114,11 +115,16 @@ static bool command(unsigned code, uintptr_t pointer)
     return false;
 }
 
+static uintptr_t physical(frame_t *frame)
+{
+    return memory.phys + ((uint8_t *)frame - (uint8_t *)memory.virt);
+}
+
 static bool action(frame_t *cb, unsigned opcode)
 {
     cb->command = END | opcode;
     cb->status = 0;
-    if (!command(CU_START, (uintptr_t)cb))
+    if (!command(CU_START, physical(cb)))
         return false;
     for (unsigned i = 0; i < 100000; i++) {
         unsigned status = __atomic_load_n(&cb->status, __ATOMIC_ACQUIRE);
@@ -160,7 +166,7 @@ static size_t receive(void *data, size_t capacity)
             /* Restart only after draining all frames up to the old EL. */
             unsigned state = inb(io + SCB) & 0x3c;
             if (state == 8 || !state)
-                command(RU_START, (uintptr_t)r);
+                command(RU_START, physical(r));
             break;
         }
         unsigned n = r->count & 0x3fff;
@@ -186,6 +192,16 @@ static bool match(const kernel_device_t *d)
            (p->device_id == 0x1229 || p->device_id == 0x1209);
 }
 
+static void detach(kernel_device_t *d)
+{
+    if (rings)
+        ethernet_attach(NULL);
+    rings = NULL;
+    outl(io + PORT, 0);
+    timer_sleep(10);
+    retire_rings(d->bus_data, &memory);
+}
+
 static bool probe(kernel_device_t *d)
 {
     static const ethernet_backend_t backend = {ready, address, send, receive};
@@ -198,14 +214,14 @@ static bool probe(kernel_device_t *d)
     if (ethernet_available() || wifi_present() || memory.virt)
         return false;
     io = pci_io_bar(p, 1, 64);
-    if (!io)
-        return false;
+    if (!io || (io & 63))
+        goto restore;
     outl(io + PORT, 0);
     timer_sleep(10);
     outb(io + MASK, 1);
     if (!station_address()) {
         klog("[e100] invalid station EEPROM\n");
-        return false;
+        goto restore;
     }
     for (phy = 1; phy < 32; phy++) {
         unsigned status = phy_status();
@@ -213,17 +229,17 @@ static bool probe(kernel_device_t *d)
             break;
     }
     if (phy == 32 || !dma_alloc(&memory, sizeof(rings_t)))
-        return false;
+        goto restore;
     dma_zero(&memory);
     rings_t *r = memory.virt;
     for (unsigned i = 0; i < RX; i++) {
-        r->rx[i].link = (uintptr_t)&r->rx[(i + 1) % RX];
+        r->rx[i].link = physical(&r->rx[(i + 1) % RX]);
         r->rx[i].buffer = UINT32_MAX;
         r->rx[i].size = BUFFER;
     }
     r->rx[RX - 1].command = END;
     for (unsigned i = 0; i < TX; i++) {
-        r->tx[i].link = (uintptr_t)&r->tx[(i + 1) % TX];
+        r->tx[i].link = physical(&r->tx[(i + 1) % TX]);
         r->tx[i].status = COMPLETE;
     }
     if (!pci_enable_bus_master(p) || !command(CU_BASE, 0) || !command(RU_BASE, 0))
@@ -232,24 +248,24 @@ static bool probe(kernel_device_t *d)
     if (!action(r->tx, CONFIG))
         goto fail;
     memcpy((uint8_t *)r->tx + 8, mac, sizeof(mac));
-    if (!action(r->tx, IA) || !command(RU_START, (uintptr_t)r->rx))
+    if (!action(r->tx, IA) || !command(RU_START, memory.phys))
         goto fail;
     rings = r;
+    rx = tx = next_check = 0;
     check_link();
     ethernet_attach(&backend);
     klog("[e100] %02x:%02x:%02x:%02x:%02x:%02x at %04x\n",
          mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], io);
     return true;
 fail:
-    outl(io + PORT, 0);
-    timer_sleep(10);
-    pci_config_write16(p->bus, p->slot, p->func, 4, p->command & ~4);
-    if (!(pci_config_read16(p->bus, p->slot, p->func, 4) & 4))
-        dma_free(&memory);
+    detach(d);
+    return false;
+restore:
+    pci_config_write16(p->bus, p->slot, p->func, 4, p->command);
     return false;
 }
 
 static kernel_driver_t driver = {
-    .name = "e100", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
+    .name = "e100", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe, .remove = detach
 };
 DEVICE_MODULE(driver, INIT_FALLBACK);

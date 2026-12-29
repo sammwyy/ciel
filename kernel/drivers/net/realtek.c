@@ -1,5 +1,6 @@
 /* Polling Realtek Ethernet. The 8139 byte ring and 816x descriptor engines
  * share the station address and PCI setup, not a DMA layout. */
+#include "pci_dma.h"
 #include "rtl_ring.h"
 #include <arch/platform.h>
 #include <ciel/mm/dma.h>
@@ -93,7 +94,7 @@ static void legacy(void)
     tx_buf = rx_buf + LEGACY_BYTES + RTL_BUFFER;
     R32(RX_BUFFER) = mem.phys;
     for (unsigned i = 0; i < RTL_TX; i++)
-        R32(TX_BASE + 4 * i) = (uintptr_t)(tx_buf + i * RTL_BUFFER);
+        R32(TX_BASE + 4 * i) = mem.phys + LEGACY_BYTES + (i + 1) * RTL_BUFFER;
     R8(CMD) = RX_TX;
     R32(TX_CONFIG) = 0x03000700;
     R32(RX_CONFIG) = 0xe780 | ACCEPT;
@@ -102,13 +103,13 @@ static void legacy(void)
 static void gigabit(void)
 {
     tx_desc = mem.virt;
-    rx_desc = (void *)(mem.phys + 256);
-    tx_buf = (void *)(mem.phys + PAGE_SIZE);
+    rx_desc = (void *)((uint8_t *)mem.virt + 256);
+    tx_buf = (uint8_t *)mem.virt + PAGE_SIZE;
     rx_buf = tx_buf + RTL_TX * RTL_BUFFER;
     for (unsigned i = 0; i < RTL_TX; i++)
-        tx_desc[i].low = (uintptr_t)(tx_buf + i * RTL_BUFFER);
+        tx_desc[i].low = mem.phys + PAGE_SIZE + i * RTL_BUFFER;
     for (unsigned i = 0; i < RTL_RX; i++) {
-        rx_desc[i].low = (uintptr_t)(rx_buf + i * RTL_BUFFER);
+        rx_desc[i].low = mem.phys + PAGE_SIZE + (RTL_TX + i) * RTL_BUFFER;
         rtl_release(&rx_desc[i], RTL_BUFFER | (i == RTL_RX - 1 ? END : 0));
     }
     R8(CONFIG) = 0xc0;
@@ -116,8 +117,8 @@ static void gigabit(void)
     R16(RX_LIMIT) = 1522;
     R8(TX_LIMIT) = 0x3f;
     R32(TX_BASE + 4) = R32(RX_BASE + 4) = 0;
-    R32(TX_BASE) = (uintptr_t)tx_desc;
-    R32(RX_BASE) = (uintptr_t)rx_desc;
+    R32(TX_BASE) = mem.phys;
+    R32(RX_BASE) = mem.phys + 256;
     __atomic_thread_fence(__ATOMIC_RELEASE);
     R8(CMD) = RX_TX;
     R32(TX_CONFIG) = 0x03000700;
@@ -139,23 +140,38 @@ static bool match(const kernel_device_t *dev)
            (p->device_id == 0x8139 || p->device_id == 0x8168 || p->device_id == 0x8169);
 }
 
-static bool probe(kernel_device_t *dev)
+static bool reset_engine(void)
 {
-    static const ethernet_backend_t backend = {ready, address, send, receive};
-    const pci_device_t *p = dev->bus_data;
-    if (ethernet_available() || wifi_present())
-        return false;
-    bool classic = p->device_id == 0x8139;
-    base = pci_mmio(p, p->device_id == 0x8168 ? 2 : 1, 256);
-    if (!base || !pci_enable_bus_master(p))
-        goto fail;
-    if (classic)
-        R8(0x52) = 0;
     R16(IMR) = 0;
     R8(CMD) = RESET;
     for (unsigned i = 0; i < 100 && (R8(CMD) & RESET); i++)
         timer_sleep(1);
-    if (R8(CMD) & RESET)
+    return !(R8(CMD) & RESET);
+}
+
+static void detach(kernel_device_t *dev)
+{
+    ethernet_attach(NULL);
+    reset_engine();
+    base = NULL;
+    tx_desc = rx_desc = NULL;
+    rx_buf = tx_buf = NULL;
+    retire_rings(dev->bus_data, &mem);
+}
+
+static bool probe(kernel_device_t *dev)
+{
+    static const ethernet_backend_t backend = {ready, address, send, receive};
+    const pci_device_t *p = dev->bus_data;
+    if (ethernet_available() || wifi_present() || mem.virt)
+        return false;
+    bool classic = p->device_id == 0x8139;
+    base = pci_mmio(p, p->device_id == 0x8168 ? 2 : 1, 256);
+    if (!base || ((uintptr_t)base & 255))
+        goto fail;
+    if (classic)
+        R8(0x52) = 0;
+    if (!reset_engine())
         goto fail;
     R16(ISR) = 0xffff;
     for (unsigned i = 0; i < 6; i++)
@@ -166,7 +182,12 @@ static bool probe(kernel_device_t *dev)
                                PAGE_SIZE + (RTL_RX + RTL_TX) * RTL_BUFFER;
     if (!dma_alloc(&mem, bytes))
         goto fail;
+    if (!pci_enable_bus_master(p)) {
+        dma_free(&mem);
+        goto fail;
+    }
     dma_zero(&mem);
+    rx = tx = 0;
     if (classic)
         legacy();
     else
@@ -177,10 +198,11 @@ static bool probe(kernel_device_t *dev)
     return true;
 fail:
     base = NULL;
+    pci_config_write16(p->bus, p->slot, p->func, 4, p->command);
     return false;
 }
 
 static kernel_driver_t realtek_driver = {
-    .name = "realtek", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe
+    .name = "realtek", .bus = DEVICE_BUS_PCI, .match = match, .probe = probe, .remove = detach
 };
 DEVICE_MODULE(realtek_driver, INIT_FALLBACK);

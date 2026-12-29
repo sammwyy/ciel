@@ -164,10 +164,8 @@ int main(void)
     assert(active->receive(frame, 64) == 64 && frame[63] == 0x5a);
     assert(resumes == before + 3 && !lists->up[0].status && !lists->up[2].status);
     assert(transceiver == 8 && !free_thresh);
-    bus_master = download = 0;
-    dma_free(&memory);
-    active = NULL;
-    lists = NULL;
+    driver.remove(&dev);
+    assert(!active && !lists && !memory.virt && !bus_master && !download && !upload);
     p.device_id = 0x9200;
     assert(!driver.match(&dev));
     p.revision = 0x78;
@@ -193,10 +191,9 @@ int main(void)
     ticks += 1000;
     assert(active->send(frame, 61));
     for (unsigned i = 0; i < 2; i++) {
-        bus_master = download = free_thresh = 0;
-        dma_free(&memory);
-        active = NULL;
-        lists = NULL;
+        driver.remove(&dev);
+        assert(!active && !memory.virt && !bus_master && !download && !upload);
+        free_thresh = 0;
         p.device_id = i ? 0x9000 : 0x9050;
         p.revision = 0;
         assert(driver.match(&dev) && !probe(&dev));
@@ -212,6 +209,7 @@ int main(void)
         assert(active->send(frame, 61) && lists->down.status == 62);
         assert(lists->down.length == 0x8000003e && !lists->output[61]);
     }
-    free(memory.virt);
+    driver.remove(&dev);
+    assert(!active && !memory.virt && !bus_master);
     puts("3C900/905/905B/905C EEPROM, media, descriptor ownership, errors and rollback: OK");
 }
