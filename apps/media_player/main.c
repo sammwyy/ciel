@@ -465,8 +465,7 @@ int main(int argc, char **argv)
 {
     char path[CIEL_PATH_MAX];
     ciel_dirent_t entry;
-    if (ciel_path(argc > 1 ? CIEL_PATH_CWD : CIEL_APP_BUNDLE,
-                  argc > 1 ? argv[1] : "assets/demo.wav", path, sizeof(path)) < 0)
+    if (argc > 1 && ciel_path(CIEL_PATH_CWD, argv[1], path, sizeof(path)) < 0)
         return 1;
     bool mini = argc > 1 && ciel_stat(path, &entry) == 1 && entry.type == CIEL_DIRENT_FILE;
     bool roomy = ciel_widget_roomy();
@@ -484,18 +483,17 @@ int main(int argc, char **argv)
     open_library(argc == 1);
     bool restored = player.count > 0;
     int first = resume_track(argc == 1);
-    if (first < 0) {
-        first = restored ? 0 : add_selection(path, true, &queue_position);
+    if (argc > 1) {
+        first = add_selection(path, true, &queue_position);
         if (first >= 0)
             start_track(first);
-    }
-    if (argc == 1) {
+        else if (!player.notice)
+            player.notice = "No audio found";
+    } else {
         restore_favorites();
         if (!restored && !ciel_path(CIEL_PATH_MUSIC, NULL, path, sizeof(path)))
             add_path(path, false);
     }
-    if (first < 0 && !player.notice)
-        player.notice = "No audio found";
     send_samples();
     if (mini && first >= 0 && !queue_position)
         scan_folder(player.tracks[first].folder);

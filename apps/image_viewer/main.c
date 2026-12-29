@@ -7,7 +7,7 @@ enum { OPEN = 1, RELOAD, PREVIOUS, NEXT, EDIT, COPY, FIT, ACTUAL, SMALLER, LARGE
 enum { BAR = CIEL_MENU_HEIGHT, TOP = BAR + 32, FOOT = 24, MARGIN = 12 };
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define ITEM(label, id) {label, id, false, false}
-static const ciel_menu_item_t files[] = {
+static ciel_menu_item_t files[] = {
     ITEM("Open...      Ctrl+O", OPEN), ITEM("Reload           F5", RELOAD),
     ITEM("Close           Esc", CLOSE)
 };
@@ -19,7 +19,7 @@ static ciel_menu_item_t views[] = {
     ITEM("Zoom in           +", LARGER), ITEM("Zoom out          -", SMALLER),
     ITEM("Transparency grid", CHECKER)
 };
-static const ciel_menu_item_t navigation[] = {
+static ciel_menu_item_t navigation[] = {
     ITEM("Previous image   Left", PREVIOUS), ITEM("Next image      Right", NEXT)
 };
 static const ciel_menu_t menus[] = {
@@ -31,7 +31,7 @@ static ciel_widget_view_t ui;
 static ciel_file_portal_t picker;
 static picture_t picture;
 static const char *notice;
-static bool sample, closing, dragging, fit = true, checker = true;
+static bool closing, dragging, fit = true, checker = true;
 static int pan_x, pan_y, drag_x, drag_y, zoom;
 static const int levels[] = {1, 2, 5, 10, 25, 50, 75, 100, 125, 150, 200, 300, 400, 600, 800, 1200, 1600};
 static ciel_tool_t tools[] = {
@@ -47,11 +47,10 @@ static char percent[12], dimensions[40];
 static int min(int a, int b) { return a < b ? a : b; }
 static int max(int a, int b) { return a > b ? a : b; }
 
-static void opened(const char *error, bool bundled)
+static void opened(const char *error)
 {
     notice = error;
     if (!error) {
-        sample = bundled;
         pan_x = pan_y = 0;
         fit = true;
     }
@@ -131,16 +130,18 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
     view->dirty = true;
     switch (id) {
     case OPEN:
-        if (ciel_portal_beside(&picker, CIEL_FILE_OPEN, sample ? NULL : picture.path,
+        if (ciel_portal_beside(&picker, CIEL_FILE_OPEN, picture.path,
                                CIEL_PATH_PICTURES, "bmp,png,jpg,jpeg,webp"))
             notice = "Cannot browse folders";
         break;
     case RELOAD:
-        opened(picture_open(&picture, picture.path), sample);
+        if (*picture.path)
+            opened(picture_open(&picture, picture.path));
         break;
     case PREVIOUS:
     case NEXT:
-        opened(picture_step(&picture, id == NEXT), false);
+        if (picture.pixels)
+            opened(picture_step(&picture, id == NEXT));
         break;
     case COPY:
         if (picture.pixels) {
@@ -171,7 +172,8 @@ static void prepare(ciel_widget_view_t *view, void *context)
     (void)context;
     int w = view->width;
     int space = w >= 330 ? w - 190 : w;
-    ciel_toolbar_layout(&toolbar, tools, COUNT(tools), space, space < 288);
+    unsigned count = picture.pixels ? COUNT(tools) : *picture.path ? 2 : 1;
+    ciel_toolbar_layout(&toolbar, tools, count, space, picture.pixels && space < 288);
     for (unsigned i = 0; i < toolbar.count; i++)
         commands[i].y += BAR + 2;
     if (picture.pixels) {
@@ -180,6 +182,8 @@ static void prepare(ciel_widget_view_t *view, void *context)
         snprintf(dimensions, sizeof(dimensions), "%s%u x %u px", picture.preview ? "Preview: " : "",
                  picture.width, picture.height);
     }
+    files[1].disabled = !*picture.path;
+    navigation[0].disabled = navigation[1].disabled = !picture.pixels;
     editing[0].disabled = editing[1].disabled = !picture.pixels;
     for (int i = 0; i < 4; i++)
         views[i].disabled = !picture.pixels;
@@ -218,7 +222,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *context)
         paint_picture(c);
     else {
         ciel_canvas_icon(c, "image", w / 2 - 16, (TOP + bottom) / 2 - 36, 32);
-        ciel_canvas_text(c, w / 2 - 92, (TOP + bottom) / 2 + 8, w, "Open or drop an image", 0xffffff);
+        ciel_canvas_text(c, w / 2 - 84, (TOP + bottom) / 2 + 8, w, "Open or drop an image", 0xffffff);
     }
     if (c->ty < TOP) {
         ciel_canvas_gradient(c, 0, BAR, w, TOP - BAR, t->panel_light, t->panel);
@@ -276,7 +280,7 @@ static void mouse(const ciel_gui_event_t *e)
             {"Fit to window       0", "display", FIT}, {"100%                1", "search", ACTUAL},
             {"Copy file      Ctrl+C", "copy", COPY}, {"Edit in Brush  Ctrl+E", brush_icon, EDIT}
         };
-        ciel_widget_popup(&ui, x, y, items, picture.pixels ? COUNT(items) : 2);
+        ciel_widget_popup(&ui, x, y, items, picture.pixels ? COUNT(items) : *picture.path ? 2 : 1);
     } else if (y >= TOP && y < (int)ui.height - FOOT && picture.pixels) {
         if (e->ch)
             scale((int)e->ch > 0 ? LARGER : SMALLER, x, y);
@@ -303,9 +307,7 @@ static void mouse(const ciel_gui_event_t *e)
 
 int main(int argc, char **argv)
 {
-    sample = argc == 1;
-    if (ciel_path(sample ? CIEL_APP_BUNDLE : CIEL_PATH_CWD, sample ? "assets/demo.bmp" : argv[1],
-                  picture.path, sizeof(picture.path)) < 0)
+    if (argc > 1 && ciel_path(CIEL_PATH_CWD, argv[1], picture.path, sizeof(picture.path)) < 0)
         return 1;
     bool roomy = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "Image Viewer", roomy ? 660 : 554, roomy ? 492 : 416) < 0)
@@ -320,7 +322,8 @@ int main(int argc, char **argv)
     ciel_widget_menus(&ui, menus, COUNT(menus));
     ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
     ciel_gui_drop_target(ui.handle, CIEL_DROP_FILES);
-    opened(picture_open(&picture, picture.path), sample);
+    if (*picture.path)
+        opened(picture_open(&picture, picture.path));
     ciel_gui_event_t event;
     while (!closing && ciel_widget_pump(&ui, &event) == 1 && event.type != CIEL_GUI_CLOSE) {
         if (event.type == CIEL_GUI_BLUR || event.type == CIEL_GUI_RESIZE)
@@ -332,7 +335,7 @@ int main(int argc, char **argv)
             if (choice == CIEL_DIALOG_ACCEPT) {
                 char name[CIEL_PATH_MAX];
                 if (!ciel_portal_result(&picker, 0, name, sizeof(name)))
-                    opened(picture_open(&picture, name), false);
+                    opened(picture_open(&picture, name));
             } else if (choice < 0)
                 notice = "File dialog failed";
         } else if (!ciel_widget_event(&ui, &event)) {
@@ -343,7 +346,7 @@ int main(int argc, char **argv)
             else if (event.type == CIEL_GUI_DROP) {
                 char paths[CIEL_DROP_MAX];
                 if (ciel_gui_drop_read(ui.handle, event.code, paths, sizeof(paths)) > 0)
-                    opened(picture_open(&picture, paths), false);
+                    opened(picture_open(&picture, paths));
             }
         }
     }

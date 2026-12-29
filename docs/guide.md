@@ -430,11 +430,11 @@ document cannot load local files.
 
 ### Document Viewer
 
-Open **Start > Accessories > Document Viewer** or run `docview` for a
-two-page illustrated guide. Open a PDF, DOCX or ODT in Files, drop it on
+Open **Start > Accessories > Document Viewer** or run `docview` to start
+with no document. Open a PDF, DOCX or ODT in Files, drop it on
 the viewer, or run `docview report.pdf`. The viewer never edits the file.
 
-- **Ctrl+O** opens another document. **F5** rereads the file. A failed
+- **Ctrl+O** opens a document. **F5** rereads the file. A failed
   open keeps the last readable page.
 - **Page Up** and **Page Down** change pages. **Home** and **End** jump
   to the first and last pages. Scroll with the wheel or drag the paper.
@@ -486,7 +486,7 @@ Use **0** to fit, **1** for actual size and **G** for a pixel grid at 4x or high
 
 ### Image Viewer
 
-Run `view` for the bundled lighthouse or `view picture.png` for a file.
+Run `view` to start with no image or `view picture.png` to open a file.
 Open a BMP, PNG, JPEG or WebP with **Ctrl+O** or drop it from Files.
 **Left** and **Right** browse pictures in the same folder by name, wrapping
 at either end. **F5** reloads the file. A failed switch keeps the current picture.
@@ -504,9 +504,10 @@ at either end. **F5** reloads the file. A failed switch keeps the current pictur
 **Music Player** plays PCM16 WAV, Ogg Vorbis, MP3 and
 native FLAC (mono or stereo, 8-48 kHz, subject to decoder memory limits).
 
-- `play` resumes the last track on normal exit, including its paused state
-  and frame position when rate and duration still match. An explicit path
-  takes precedence. If the track is gone, the player starts with the sample.
+- `play` opens the library. If the last track is still available after a
+  normal exit, the player resumes it, restoring the paused state and frame
+  position when rate and duration still match. Otherwise it stays idle.
+  An explicit path takes precedence.
   As with favorites, persistence across boots requires a persistent profile.
   `play music` opens a folder. Opening a file in Files or running
   `play music/song.wav` starts in mini mode with its neighboring tracks.

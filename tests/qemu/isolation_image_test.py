@@ -23,6 +23,10 @@ def main():
         assert names == set(Path(args.members).read_text().splitlines()) | {
             "boot/ciel-boot.img", "boot.catalog", "system/live.id"}, names
         assert not any(n.startswith("tests/") for n in names)
+        assert not names.intersection({"apps/image_viewer.app/assets/demo.bmp",
+                                       "apps/document_viewer.app/assets/coast.pdf",
+                                       "apps/media_player.app/assets/demo.wav",
+                                       "apps/media_player.app/assets/cover.jpg"})
         assert {"system/fonts/reader.bin", "system/fonts/OFL.txt"} <= names
         apps = Path(__file__).resolve().parents[2] / "apps"
         expected = {path.parent.name for path in apps.glob("*/manifest")}

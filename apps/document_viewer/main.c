@@ -8,11 +8,11 @@ enum { OPEN = 1, RELOAD, FIND, COPY, FIT, ACTUAL, IN, OUT, BACK, FORWARD, FIRST,
 enum { BAR = CIEL_MENU_HEIGHT, TOP = BAR + 32, FOOT = 24, TRACK = 16, PAD = 12 };
 #define COUNT(a) (sizeof(a) / sizeof(*(a)))
 #define ITEM(label, id) {label, id, false, false}
-static const ciel_menu_item_t files[] = {
+static ciel_menu_item_t files[] = {
     ITEM("Open...       Ctrl+O", OPEN), ITEM("Reload            F5", RELOAD),
     ITEM("Close            Esc", CLOSE)
 };
-static const ciel_menu_item_t edit[] = {
+static ciel_menu_item_t edit[] = {
     ITEM("Find on page    Ctrl+F", FIND), ITEM("Copy page text  Ctrl+C", COPY)
 };
 static ciel_menu_item_t views[] = {
@@ -36,7 +36,7 @@ static ciel_file_portal_t picker;
 static document_t doc;
 static char path[CIEL_PATH_MAX], query[80], counter[32], percent[12], status[96];
 static ciel_input_edit_t search;
-static bool bundled, closing, fit = true, finding;
+static bool closing, fit = true, finding;
 static int scroll, pan, zoom = 100, drag, dx, dy, match = -1;
 static unsigned match_offset;
 static const char *notice;
@@ -48,13 +48,13 @@ static int scaled(int v) { return v * zoom / 100; }
 static int top(void) { return TOP + (finding ? 32 : 0); }
 static ciel_box_t field(void) { return (ciel_box_t){56, TOP + 4, max(32, (int)ui.width - 158), 24}; }
 
-static void load(const char *name, bool sample)
+static void load(const char *name)
 {
+    reader_open();
     notice = document_open(&doc, name);
     if (!notice) {
         if (name != path)
             strlcpy(path, name, sizeof(path));
-        bundled = sample;
         fit = true;
         scroll = pan = 0;
         match = -1;
@@ -129,16 +129,18 @@ static void find(void)
 static void action(ciel_widget_view_t *v, unsigned id, void *ctx)
 {
     (void)ctx;
+    if (!doc.pages && id != OPEN && id != CLOSE && !(id == RELOAD && *path))
+        return;
     notice = NULL;
     v->dirty = true;
     drag = 0;
     switch (id) {
     case OPEN:
-        if (ciel_portal_beside(&picker, CIEL_FILE_OPEN, bundled ? NULL : path,
+        if (ciel_portal_beside(&picker, CIEL_FILE_OPEN, path,
                                CIEL_PATH_DOCUMENTS, "pdf,docx,odt"))
             notice = "Cannot open file dialog";
         break;
-    case RELOAD: load(path, bundled); break;
+    case RELOAD: load(path); break;
     case COPY: copy(); break;
     case FIND:
         finding = true;
@@ -176,17 +178,21 @@ static void prepare(ciel_widget_view_t *v, void *ctx)
     paper = (ciel_box_t){max(PAD, (area - pw) / 2) - pan,
                          top() + max(PAD, (visible - ph) / 2) - scroll, pw, ph};
     bar = (ciel_scrollbar_t){area, top(), TRACK, visible, scroll, visible, ph + 2 * PAD};
-    ciel_toolbar_layout(&toolbar, tools, COUNT(tools), 132, w < 480);
+    unsigned count = doc.pages ? COUNT(tools) : *path ? 2 : 1;
+    ciel_toolbar_layout(&toolbar, tools, count, 132, doc.pages && w < 480);
     for (unsigned i = 0; i < toolbar.count; i++)
         commands[i].y += BAR + 2;
     snprintf(counter, sizeof(counter), "%u / %u", doc.pages ? l->page + 1 : 0, doc.pages);
     snprintf(percent, sizeof(percent), "%d%%", zoom);
     snprintf(status, sizeof(status), "%s%s", doc.pdf ? "PDF" : doc.format == OFFICE_DOCX ? "DOCX" : "ODT",
              l->partial ? " - simplified" : doc.pdf ? "" : " - reading view");
+    files[1].disabled = !*path;
+    edit[0].disabled = edit[1].disabled = !doc.pages;
+    views[0].disabled = views[1].disabled = !doc.pages;
     views[0].checked = fit;
     views[1].checked = !fit && zoom == 100;
-    views[2].disabled = zoom >= 300;
-    views[3].disabled = zoom <= 25;
+    views[2].disabled = !doc.pages || zoom >= 300;
+    views[3].disabled = !doc.pages || zoom <= 25;
     go[0].disabled = go[2].disabled = !l->page;
     go[1].disabled = go[3].disabled = l->page + 1 >= doc.pages;
 }
@@ -238,20 +244,25 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *ctx)
     const ciel_gui_theme_t *t = c->theme;
     int w = v->width, bottom = (int)v->height - FOOT;
     ciel_canvas_fill(c, 0, top(), w, bar.height, ciel_color_midpoint(t->terminal_bg, t->muted));
-    if (doc.pages) paint_page(c);
-    ciel_canvas_scrollbar(c, bar);
+    if (doc.pages) {
+        paint_page(c);
+        ciel_canvas_scrollbar(c, bar);
+    } else {
+        ciel_canvas_icon(c, "text", w / 2 - 16, (TOP + bottom) / 2 - 36, 32);
+        ciel_canvas_text(c, w / 2 - 92, (TOP + bottom) / 2 + 8, w, "Open or drop a document", 0xffffff);
+    }
     if (c->ty < top()) {
         ciel_canvas_gradient(c, 0, BAR, w, top() - BAR, t->panel_light, t->panel);
         ciel_canvas_replay(c, &toolbar);
         int a = nav_x();
-        if (w >= 360) {
+        if (doc.pages && w >= 360) {
             ciel_canvas_button(c, a, BAR + 4, 26, 24, NULL, false);
             ciel_canvas_icon(c, "back", a + 5, BAR + 8, 16);
             ciel_canvas_button(c, a + 130, BAR + 4, 26, 24, NULL, false);
             ciel_canvas_icon(c, "forward", a + 135, BAR + 8, 16);
             ciel_canvas_text(c, a + 78 - (int)strlen(counter) * 4, BAR + 8, 100, counter, t->foreground);
         }
-        if (w >= 480) {
+        if (doc.pages && w >= 480) {
             ciel_canvas_button(c, w - 193, BAR + 4, 26, 24, "-", false);
             ciel_canvas_button(c, w - 167, BAR + 4, 56, 24, percent, !fit && zoom == 100);
             ciel_canvas_button(c, w - 111, BAR + 4, 26, 24, "+", false);
@@ -323,7 +334,7 @@ static void mouse(const ciel_gui_event_t *e)
             if (!notice) scroll = 100000;
         }
     } else if (e->code & CIEL_GUI_MOUSE_LEFT) {
-        if (y >= top() && y < (int)ui.height - FOOT) {
+        if (doc.pages && y >= top() && y < (int)ui.height - FOOT) {
             drag = x >= bar.x ? 1 : 2;
             if (drag == 1) scroll = ciel_scrollbar_position(bar, y);
             dx = x + pan;
@@ -350,7 +361,7 @@ static void event(const ciel_gui_event_t *e)
         if (choice == CIEL_DIALOG_ACCEPT) {
             char name[CIEL_PATH_MAX];
             if (!ciel_portal_result(&picker, 0, name, sizeof(name)))
-                load(name, false);
+                load(name);
         } else if (choice < 0)
             notice = "File dialog failed";
         if (choice != CIEL_DIALOG_WAIT || e->type == CIEL_GUI_RESIZE)
@@ -381,27 +392,25 @@ static void event(const ciel_gui_event_t *e)
     else if (e->type == CIEL_GUI_DROP) {
         char paths[CIEL_DROP_MAX];
         if (ciel_gui_drop_read(ui.handle, e->code, paths, sizeof(paths)) > 0)
-            load(paths, false);
+            load(paths);
     }
 }
 
 int main(int argc, char **argv)
 {
-    bundled = argc == 1;
-    if (ciel_path(bundled ? CIEL_APP_BUNDLE : CIEL_PATH_CWD, bundled ? "assets/coast.pdf" : argv[1],
-                  path, sizeof(path)) < 0)
+    if (argc > 1 && ciel_path(CIEL_PATH_CWD, argv[1], path, sizeof(path)) < 0)
         return 1;
     bool roomy = ciel_widget_roomy();
     if (ciel_widget_open(&ui, "Document Viewer", roomy ? 704 : 582, roomy ? 610 : 482) < 0)
         return 1;
-    reader_open();
     ui.on_prepare = prepare;
     ui.on_paint = paint;
     ui.on_action = action;
     ciel_widget_menus(&ui, menus, COUNT(menus));
     ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
     ciel_gui_drop_target(ui.handle, CIEL_DROP_FILES);
-    load(path, bundled);
+    if (*path)
+        load(path);
     ciel_gui_event_t e;
     while (!closing && ciel_widget_pump(&ui, &e) == 1 && e.type != CIEL_GUI_CLOSE)
         event(&e);

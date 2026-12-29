@@ -236,8 +236,10 @@ DOCS := $(patsubst rootfs/%,$(STAGE)/%,$(wildcard rootfs/system/docs/*.txt))
 $(DOCS): $(STAGE)/%: rootfs/%
 	@mkdir -p $(@D)
 	sed 's|@HOME@|/users/sammy|g' $< > $@
-SAMPLES := $(STAGE)/apps/image_viewer.app/assets/demo.bmp \
+SAMPLES := $(STAGE)/apps/document_viewer.app/assets/coast.pdf \
+           $(STAGE)/apps/image_viewer.app/assets/demo.bmp \
            $(STAGE)/apps/media_player.app/assets/demo.wav
+$(STAGE)/apps/document_viewer.app/assets/coast.pdf: tools/gen_sample_pdf.py
 $(STAGE)/apps/image_viewer.app/assets/demo.bmp: tools/gen_sample_bmp.py
 $(STAGE)/apps/media_player.app/assets/demo.wav: tools/gen_sample_wav.py
 $(SAMPLES):
@@ -245,7 +247,7 @@ $(SAMPLES):
 	python3 $< $@
 
 # Explicit members keep stale build products out of the boot image.
-LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(SAMPLES) $(DOCS) $(REGISTRY)
+LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(DOCS) $(REGISTRY)
 LIVE_FILES += $(ARCADE_FILES)
 LIVE_FILES += $(STAGE)/apps/brush.app/assets/icon.bmp $(STAGE)/apps/brush.app/assets/tools.argb
 $(STAGE)/apps/surftable.app/assets/%: apps/surftable/%
@@ -256,18 +258,15 @@ $(STAGE)/system/fonts/%: apps/surftable/%
 	@mkdir -p $(@D)
 	cp $< $@
 LIVE_FILES += $(STAGE)/system/fonts/reader.bin $(STAGE)/system/fonts/OFL.txt
-LIVE_FILES += $(STAGE)/apps/document_viewer.app/assets/icon.bmp $(STAGE)/apps/document_viewer.app/assets/coast.pdf
-$(STAGE)/apps/document_viewer.app/assets/coast.pdf: tools/gen_sample_pdf.py
-	@mkdir -p $(@D)
-	python3 $< $@
+LIVE_FILES += $(STAGE)/apps/document_viewer.app/assets/icon.bmp
 ifneq ($(PROFILE),minimal)
 $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	@mkdir -p $(@D)
 	cp $< $@
-LIVE_FILES += $(STAGE)/apps/media_player.app/assets/cover.jpg
+$(TEST_MEMBERS): $(STAGE)/apps/media_player.app/assets/cover.jpg
 endif
 LIVE_FILES += $(NIC_MODULE) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(DRIVER_INDEX)
-$(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES)
+$(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES) $(SAMPLES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
 

@@ -205,7 +205,7 @@ def measure(vm, kernel, repeats, app, dragging, full_hd, playback, profile):
             if title in ("Calculator", "Music Player"):
                 vm.key("meta_l", "r")
                 time.sleep(.45)
-                vm.type(title)
+                vm.type("play /apps/media_player.app/assets" if playback else title)
                 time.sleep(.3)
             pos = len(vm.serial())
             if profile:
@@ -222,9 +222,7 @@ def measure(vm, kernel, repeats, app, dragging, full_hd, playback, profile):
                 print(f"Playback: {delta[6]} commits, {delta[7]} ms paint, "
                       f"{delta[8]} tiles sent, {delta[9]} changed, {delta[12]} bytes")
             else:
-                # Exclude overlays and the animated playback position.
-                bottom = 375 if title == "Music Player" else 480
-                opened.append(sample(keys, (40, 44, 510, bottom)))
+                opened.append(sample(keys, (40, 44, 510, 480)))
             if profile:
                 elf, link, fault, pages, io, commands, sectors = changes(load_stats(vm, symbols), initial)
                 print(f"  {title} (M TSC ticks): ELF {elf/1e6:.2f}, link {link/1e6:.2f}, "
@@ -233,7 +231,7 @@ def measure(vm, kernel, repeats, app, dragging, full_hd, playback, profile):
             log = vm.serial()[pos:]
             assert re.search(rf"opened window \d+ '{re.escape(title)}'", log), log
             if title == "Music Player":
-                assert "opened stereo PCM" in log, log
+                assert ("opened stereo PCM" in log) == playback, log
             used, allocated = memory()
             if title == "Settings":
                 selection.append(sample(["right"], (54, 70, 395, 265)))
@@ -252,19 +250,21 @@ def measure(vm, kernel, repeats, app, dragging, full_hd, playback, profile):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--iso", type=Path, default=Path("build/ciel.iso"))
+    parser.add_argument("--iso", type=Path)
     parser.add_argument("--mem", type=int, default=8)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--profile", action="store_true", help="report loader and optical counters")
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument("--drag", action="store_true")
-    scenario.add_argument("--playback", action="store_true", help="sample demo track redraws")
+    scenario.add_argument("--playback", action="store_true", help="sample track redraws on the test ISO")
     scenario.add_argument("--app", choices=APPS, help="measure one application after fresh boot")
     parser.add_argument("--full-hd", action="store_true", help="drag a 1600x900 client at 1920x1080")
     adapter = parser.add_mutually_exclusive_group()
     adapter.add_argument("--svga", action="store_true", help="exercise QEMU's VMware SVGA II FIFO")
     adapter.add_argument("--virtio", action="store_true", help="exercise VirtIO GPU scanout")
     args = parser.parse_args()
+    if not args.iso:
+        args.iso = Path("build/ciel-test.iso" if args.playback else "build/ciel.iso")
     if args.full_hd and (not args.drag or args.mem < 64):
         parser.error("--full-hd requires --drag and --mem 64 or more")
     if (args.svga or args.virtio) and args.full_hd:

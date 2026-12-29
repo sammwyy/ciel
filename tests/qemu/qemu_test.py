@@ -287,13 +287,18 @@ def main():
             vm.line("run /tests/activation.elf")
             assert vm.wait_for_serial("ring 3 exit status 29\n", start=start), vm.serial()[start:]
 
-        start = len(vm.serial())
-        vm.line("play")
-        assert vm.wait_for_serial("opened stereo PCM", start=start), vm.serial()
-        vm.key("alt", "f4")
-        assert vm.wait_for_serial("closed window", start=start), vm.serial()
-        assert "KERNEL PANIC" not in vm.serial()
-        print(f"{args.mem} MiB desktop, console and playback: OK")
+        # With no file, Edit, Find and Play must leave Esc free to close the app.
+        for command, title, keys in (("view", "Image Viewer", ("ctrl", "e")),
+                                     ("docview", "Document Viewer", ("ctrl", "f")),
+                                     ("play", "Music Player", ("spc",))):
+            start = len(vm.serial())
+            vm.start_jobs(command, f"'{title}'")
+            vm.key(*keys)
+            vm.key("esc")
+            assert vm.wait_for_serial("ring 3 exit status 0\n", 5, start), vm.serial()[start:]
+            log = vm.serial()[start:]
+            assert "'Brush'" not in log and "opened stereo PCM" not in log, log
+        print(f"{args.mem} MiB desktop, console and empty viewers and player: OK")
     finally:
         vm.stop()
         vm.cleanup()
@@ -359,8 +364,7 @@ def files_and_music(iso, mem):
         vm.key("alt", "f4")
         assert vm.wait_for_serial("ring 3 exit status 0\n", start=start)
         vm.run_program("documents", status=71, args="files")
-        vm.line("play")
-        assert vm.wait_for_serial("opened stereo PCM")
+        vm.start_jobs("play", "'Music Player'")
         portal(vm, "Open files")
         vm.key("ctrl", "l")
         vm.line("/tests")

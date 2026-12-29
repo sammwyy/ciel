@@ -1,7 +1,7 @@
 # Building Ciel programs
 
 Run Make from the repository root. `make -j16 programs` builds the ring-3
-targets. `make -j16` also builds the kernel, sample media and Live ISO.
+targets. `make -j16` also builds the kernel and Live ISO.
 The BIOS payload contains no initrd. The system tree remains on the medium.
 
 The default build also writes `build/compile_commands.json`. The repository
@@ -21,7 +21,7 @@ headers even when they share names such as `<ciel/desktop.h>`.
 | `sdk/examples/hello.c` | `build/rootfs/tests/hello.elf` | `/tests/hello.elf` (test only) |
 
 `make` and `make run` use `build/ciel.iso`. `make build/ciel-test.iso` adds
-the kernel self-test and `/tests` (probes, SDK examples and fixture libraries).
+the kernel self-test, sample media and `/tests` (probes, SDK examples and fixture libraries).
 Both ISOs use explicit member lists, never a recursive copy of staging.
 
 ## Bundle layout and installation
@@ -36,7 +36,7 @@ For the global image, create `apps/<dir>/main.c` and `apps/<dir>/manifest`.
 in `/apps/<dir>.app`. Start with [About](../apps/about/main.c) for widgets
 or [Terminal](../apps/terminal/main.c) for text cells. For additional files,
 add build rules for their paths under `$(STAGE)/apps/<dir>.app/` and include
-the outputs in `LIVE_FILES`, as for the media samples. Installing globally
+the outputs in `LIVE_FILES`, as for the Surftable assets. Installing globally
 requires building the ISO or provisioning a distinct bundle under `apps/`
 on the offline data image. Ordinary clients cannot write `/apps`.
 
@@ -1986,7 +1986,7 @@ python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --drag
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --drag --svga
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 8 --drag --virtio
 python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 64 --drag --full-hd
-python3 tests/qemu/ui_bench.py --iso build/ciel.iso --mem 32 --playback
+python3 tests/qemu/ui_bench.py --iso build/ciel-test.iso --mem 32 --playback
 python3 tests/qemu/idle_test.py
 python3 tests/qemu/idle_test.py --accel kvm
 ```
@@ -2030,8 +2030,8 @@ python3 tests/qemu/drag_display.py
 VGA=virgl python3 tests/qemu/drag_display.py
 ```
 
-`--playback` samples desktop counters for 2.05 seconds starting 650 ms
-after Music Player opens its demo PCM stream. This skips the first layout
+`--playback` opens the test ISO's sample folder in Music Player and samples
+desktop counters for 2.05 seconds starting 650 ms after PCM starts. This skips the first layout
 and includes the transition to stopped. Compare changed tiles as well as
 submitted tiles; the number of timer callbacks can vary between runs.
 

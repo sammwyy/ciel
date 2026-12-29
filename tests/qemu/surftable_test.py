@@ -4,6 +4,7 @@ from pathlib import Path
 from queue import Queue
 import gzip
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -114,10 +115,13 @@ class Handler(BaseHTTPRequestHandler):
 def run(iso):
     vm = Ciel(iso, mem=8, verbose=False)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    server.image = (Path(iso).parent / "rootfs/apps/image_viewer.app/assets/demo.bmp").read_bytes()
-    assets = Path(iso).parent / "rootfs/apps/media_player.app/assets"
-    server.tone = (assets / "demo.wav").read_bytes()
-    server.clip = movie((assets / "cover.jpg").read_bytes())
+    root = Path(__file__).resolve().parents[2]
+    for ext in ("bmp", "wav"):
+        subprocess.run([sys.executable, root / f"tools/gen_sample_{ext}.py",
+                        Path(vm.tmp) / f"demo.{ext}"], check=True)
+    server.image = (Path(vm.tmp) / "demo.bmp").read_bytes()
+    server.tone = (Path(vm.tmp) / "demo.wav").read_bytes()
+    server.clip = movie((root / "apps/media_player/cover.jpg").read_bytes())
     server.requests = Queue()
     server.posts = Queue()
     server.resume = threading.Event()
