@@ -12,7 +12,10 @@ Leave the CD attached. The
 BIOS reads only `/boot/ciel-boot.img`: a 4096-byte El Torito stage, the
 sector-padded kernel (without BSS or debugging sections), and one sector
 for the AP trampoline. The loader checks the kernel's entire in-memory
-range including BSS. The v6 handoff is 4082 bytes, with a 128-byte command
+range including BSS. It masks interrupts only during each 32 KiB or smaller
+flat-segment copy, not during BIOS disk reads. This prevents a BIOS IRQ
+from reloading the destination segment with a real-mode base.
+The v6 handoff is 4082 bytes, with a 128-byte command
 line, 128 E820 slots, BIOS drive at 3224, driver-index digest at 3228 and
 an optional framebuffer at 3260, and the monitor and candidate sizes at
 3284 and 3288. A count at 3292 precedes up to 128 validated width, height

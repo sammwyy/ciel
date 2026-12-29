@@ -144,34 +144,31 @@ load_sectors:
     mov word [dap + 6], BOUNCE_SEGMENT
     call read_disk
 
-    ; FS retains a flat 4 GiB limit when returning to real mode.
+    ; A BIOS IRQ can reload selector 10h as a real-mode segment and
+    ; move the destination by 100h. Keep interrupts masked until ES is
+    ; ordinary again. Each copy is at most 16 sectors (32 KiB).
     cli
     lgdt [gdt_pointer]
     mov eax, cr0
     or eax, 1
     mov cr0, eax
     mov ax, 0x10
-    mov fs, ax
+    mov es, ax
     mov eax, cr0
     and eax, 0xfffffffe
     mov cr0, eax
-    sti
-
     mov ax, BOUNCE_SEGMENT
     mov ds, ax
-    xor si, si
+    xor esi, esi
     mov edi, [cs:destination]
     movzx ecx, word [cs:read_count]
-    shl ecx, 11
-.copy:
-    mov al, [si]
-    mov [fs:edi], al
-    inc si
-    inc edi
-    dec ecx
-    jnz .copy
+    shl ecx, 9                  ; 512 dwords per optical sector
+    cld
+    a32 rep movsd
     xor ax, ax
     mov ds, ax
+    mov es, ax
+    sti
     mov [destination], edi
     movzx eax, word [read_count]
     add [lba], eax

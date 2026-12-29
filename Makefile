@@ -501,7 +501,7 @@ storage-test: $(BUILD)/tests/disk $(TEST_ISO) $(ISO)
 
 check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS)
-	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO)
+	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO) --test-kernel $(TEST_KERNEL)
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
 	$(if $(NET_MODULES),python3 tests/qemu/ethernet_test.py $(TEST_ISO))
 	$(if $(NET_MODULES),python3 tests/qemu/usb_ethernet_test.py $(TEST_ISO))

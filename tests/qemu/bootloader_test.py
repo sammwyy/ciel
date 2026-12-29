@@ -2,17 +2,41 @@
 """Check BIOS self-test and fallback when RAM or graphics are unavailable."""
 
 import argparse
+from pathlib import Path
 import re
 import subprocess
 
 from qemu_test import Ciel
 
 
+def verify_copy(iso, kernel):
+    # SeaBIOS services USB keyboard reports on timer ticks, including
+    # during the loader's real-mode copies above the first MiB.
+    vm = Ciel(iso, mem=8, verbose=False)
+    try:
+        vm.start(extra=("-device", "qemu-xhci,id=host", "-device", "usb-kbd,bus=host.0"))
+        vm.select_boot_mode("text")
+        assert vm.wait_for_serial("text console ready"), vm.serial()
+        expected = Path(vm.tmp) / "expected.bin"
+        loaded = Path(vm.tmp) / "loaded.bin"
+        subprocess.run(["objcopy", "-O", "binary", "-j", ".text", "-j", ".rodata",
+                        kernel, expected], check=True)
+        vm.cmd("pmemsave", val=0x100000, size=expected.stat().st_size, filename=str(loaded))
+        assert loaded.read_bytes() == expected.read_bytes(), "BIOS kernel copy mismatch"
+    finally:
+        vm.stop()
+        vm.cleanup()
+    print("SeaBIOS USB keyboard: kernel text and constants match the linked image: OK")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--iso", default="build/ciel.iso")
     parser.add_argument("--test-iso", default="build/ciel-test.iso")
+    parser.add_argument("--test-kernel")
     args = parser.parse_args()
+    if args.test_kernel:
+        verify_copy(args.test_iso, args.test_kernel)
 
     vm = Ciel(args.test_iso, mem=16, verbose=False, cpus=2)
     try:
