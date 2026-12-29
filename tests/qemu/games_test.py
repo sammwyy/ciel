@@ -244,15 +244,24 @@ def run(iso, sound):
             shot("options")
             keys("down", "down", "down", "ret", "left", "tab", "right")
             shot("volume")
-            keys("ret", "p")
+            # Closing Volume resumes the stream. A slow guest can still be
+            # processing that key when the pause/resume measurement starts.
+            volume = len(vm.serial())
+            keys("ret")
+            if sound:
+                assert vm.wait_for_serial(opened, 4, volume), (name, vm.serial()[volume:])
+            keys("p")
             shot(command+"-pause")
             start = len(vm.serial())
-            keys("p", "m", "m", "f2")
+            keys("p")
+            if sound:
+                assert vm.wait_for_serial(opened, 4, start), (name, vm.serial()[start:])
+            keys("m", "m", "f2")
             if command == "brickwave":
                 keys("up", "ret")
             time.sleep(.45)
             if sound:
-                assert vm.serial()[start:].count(opened) == 3, vm.serial()[start:]
+                assert vm.serial()[start:].count(opened) == 3, (name, vm.serial()[start:])
             else:
                 assert opened not in vm.serial(), vm.serial()
             vm.key("alt", "f4")

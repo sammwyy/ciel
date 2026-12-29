@@ -138,7 +138,7 @@ HOST_SRCS   := $(sort $(wildcard kernel/fs/*.c) $(FATFS) system/shell/parse.c sy
                       kernel/proc/elf/loader.c kernel/mm/policy.c kernel/core/digest.c kernel/core/entropy.c \
                       $(wildcard $(addsuffix /*.c,$(HOST_CODECS))) \
                       kernel/lib/printf.c kernel/net/dns.c \
-                      $(wildcard tests/host/*.c))
+                      tests/host/dns.c tests/host/shim.c tests/host/test_main.c)
 HOST_BIN    := $(BUILD)/tests/ciel-tests
 # AddressSanitizer catches filesystem/parser memory bugs on the host, but the
 # runtime is not installed everywhere, so probe for it.
