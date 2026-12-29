@@ -222,6 +222,13 @@ the separate HDA tests capture output to a temporary WAV file.
   descriptors with download polling disabled. The original 64-byte port map needs
   a FIFO threshold and an even length in the download header. These paths
   use a host register model, not a QEMU NIC or a physical card.
+- [BCM4401-B0](https://docs.broadcom.com/doc/1211168564625) (`b44.ko`):
+  `14e4:170c` revision 02h, 8 KiB memory BAR0, Ethernet window at
+  18000000h and a populated SPROM. Requires the internal PHY with
+  auto-negotiation enabled and the PCI client DMA aperture at 40000000h.
+  The module polls the descriptor offsets and PHY, with interrupts masked.
+  One frame per buffer, no jumbo frames. Host model only. No BCM4401 AX,
+  I/O-space window, external PHY, or BCM57xx support.
 - Networking: PCnet (`1022:2000`), RTL8139 and Intel 82540EM/82545EM
   (`8086:100e` and `8086:100f`) with QEMU user networking. RTL8168 and RTL8169
   use a basic descriptor and PHY path. Only the ring logic was host-tested:
