@@ -92,6 +92,12 @@ int user_audio_control(uint32_t pid, int handle, uint32_t command)
     }
 }
 
+/* A writer blocked in PCM_WAIT must not resume against a new device. */
+void user_audio_disconnect(void)
+{
+    owner_pid = 0;
+}
+
 void user_audio_release(uint32_t pid)
 {
     if (pid && pid == owner_pid) {

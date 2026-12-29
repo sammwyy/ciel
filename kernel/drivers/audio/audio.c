@@ -1,5 +1,6 @@
 #include <ciel/audio/output.h>
 #include <ciel/audio/audio.h>
+#include <ciel/audio/user_audio.h>
 #include <arch/platform.h>
 #include <ciel/core/bus.h>
 #include <ciel/mm/dma.h>
@@ -50,6 +51,7 @@ bool audio_attach_queue(const queued_output_t *ops, const dma_buffer_t *buffer)
     samples = *buffer;
     queued = ops;
     available = true;
+    bus_publish(&(bus_event_t){ BUS_AUDIO_CHANGED, volume, muted, 0 });
     return true;
 }
 
@@ -92,6 +94,22 @@ static void audio_stream_stop_locked(void)
     dma_running = false;
     queued_frames = 0;
     submitted_frames = 0;
+}
+
+void audio_detach_queue(const queued_output_t *ops)
+{
+    bool saved = spin_lock_irqsave(&audio_lock);
+    if (!ops || queued != ops) {
+        spin_unlock_irqrestore(&audio_lock, saved);
+        return;
+    }
+    audio_stream_stop_locked();
+    user_audio_disconnect();
+    available = false;
+    queued = NULL;
+    samples = (dma_buffer_t){0};
+    spin_unlock_irqrestore(&audio_lock, saved);
+    bus_publish(&(bus_event_t){ BUS_AUDIO_CHANGED, volume, muted, 0 });
 }
 
 bool audio_stream_start(const audio_format_t *format)

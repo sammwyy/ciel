@@ -15,6 +15,15 @@ typedef struct {
     uint16_t packet;
 } usb_endpoint_t;
 
+/* One full-speed OUT packet per millisecond. Only open/close can sleep. */
+typedef struct {
+    bool (*open)(usb_device_t *);
+    void (*close)(usb_device_t *);
+    void (*cancel)(usb_device_t *);
+    int (*submit)(usb_device_t *, const void *); /* accepted, full, or error */
+    int (*reap)(usb_device_t *); /* packets completed, negative on loss */
+} usb_iso_t;
+
 typedef struct {
     const char *name;
     bool (*connected)(usb_device_t *);
@@ -25,6 +34,7 @@ typedef struct {
     int (*poll)(usb_device_t *, uint8_t *);
     /* Nonblocking framed bulk I/O, with short packets separating frames. */
     int (*frame)(usb_device_t *, void *, size_t, bool);
+    const usb_iso_t *iso;
 } usb_ops_t;
 
 struct usb_device {
@@ -35,11 +45,12 @@ struct usb_device {
     unsigned port, address, ep0, speed;
     uint8_t interface, hid, keys[8];
     usb_endpoint_t in, out;
-    bool offline, irq_input, lost;
+    bool offline, irq_input, lost, audio;
     uint8_t network;
 };
 
 void usb_watch_framed(void);
+void usb_watch_iso(void);
 
 /* USB 1.x hosts route by address. Reserve additional periodic slots for
  * a single full-speed external hub, without a transaction translator. */

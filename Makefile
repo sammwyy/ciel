@@ -50,7 +50,7 @@ endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
 NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine b44 cdc-ether asix
-PCM_DRIVERS := ac97-intel ac97-via es137x hda sb16
+PCM_DRIVERS := ac97-intel ac97-via es137x hda sb16 usb-audio
 VIDEO_DRIVERS := svga vbva virtio_gpu rage128 radeon
 ARCH_DRIVERS := $(filter-out $(addprefix video/,$(addsuffix .c,$(VIDEO_DRIVERS))),$(ARCH_DRIVERS))
 ARCH_DRIVERS := $(filter-out $(addprefix audio/,$(addsuffix .c,$(PCM_DRIVERS))),$(ARCH_DRIVERS))
@@ -286,6 +286,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    1106:3058,1106:3059@30,1106:3059@50,1106:3059@60=$(DRIVERS)/audio/ac97-via.ko \
 	    1274:5000,1274:1371=$(DRIVERS)/audio/es137x.ko \
 	    isa:sb16=$(DRIVERS)/audio/sb16.ko \
+	    usb:audio=$(DRIVERS)/audio/usb-audio.ko \
 	    ps2:synaptics=$(DRIVERS)/input/synaptics.ko \
 	    ps2:alps=$(DRIVERS)/input/alps.ko \
 	    1af4:1050=$(DRIVERS)/video/virtio-gpu.ko 15ad:0405=$(DRIVERS)/video/svga.ko \
@@ -432,7 +433,8 @@ $(B44_TEST): tests/host/b44.c kernel/drivers/net/b44.c $(HOST_HEADERS) Makefile
 	$(CC) $(HOST_CFLAGS) $< -o $@
 RHINE_TEST := $(BUILD)/tests/rhine
 PAD_TEST := $(BUILD)/tests/synaptics $(BUILD)/tests/alps
-PCM_TESTS := $(addprefix $(BUILD)/tests/,ac97-via es137x hda)
+PCM_TESTS := $(addprefix $(BUILD)/tests/,ac97-via es137x hda usb-audio)
+$(BUILD)/tests/usb-audio: kernel/drivers/usb/host.h
 SATA_TEST := $(BUILD)/tests/sata-pio
 ECM_TEST := $(BUILD)/tests/cdc-ether
 ASIX_TEST := $(BUILD)/tests/asix
@@ -539,6 +541,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO) --test-kernel $(TEST_KERNEL)
 	$(if $(VIDEO_MODULES),python3 tests/qemu/ati_test.py $(ISO) $(KERNEL))
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
+	$(if $(PCM_MODULES),python3 tests/qemu/usb_audio_test.py $(TEST_ISO))
 	$(if $(NET_MODULES),python3 tests/qemu/ethernet_test.py $(TEST_ISO))
 	$(if $(NET_MODULES),python3 tests/qemu/usb_ethernet_test.py $(TEST_ISO))
 	$(if $(POWER_MODULES),python3 tests/qemu/battery_test.py $(ISO))

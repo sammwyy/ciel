@@ -1,5 +1,6 @@
 #include "host.h"
 #include <arch/platform.h>
+#include <ciel/audio/audio.h>
 #include <ciel/device/input.h>
 #include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
@@ -24,8 +25,26 @@ static bool framed;
 static const usb_network_t *network_drivers[3];
 static const usb_network_t *network;
 static usb_device_t *adapter;
+static bool isochronous;
+static const usb_audio_t *pcm;
+static usb_device_t *speaker;
 
 void usb_watch_framed(void) { framed = true; }
+void usb_watch_iso(void) { isochronous = true; }
+
+bool usb_audio_candidate(void)
+{
+    return isochronous && !audio_available();
+}
+
+bool usb_audio_bind(const usb_audio_t *driver)
+{
+    if (pcm || !usb_audio_candidate() || !driver || !driver->probe ||
+        !driver->healthy || !driver->remove)
+        return false;
+    pcm = driver;
+    return true;
+}
 
 bool usb_network_candidate(void)
 {
@@ -293,11 +312,15 @@ static bool enumerate(usb_device_t *d, unsigned address, usb_hub_t **hub)
     if (is_hub)
         return hub_start(d, hub, data[5]);
     if (!endpoints(d, data, setup.length)) {
-        if ((device_class != 2 && device_class != 255) || !d->ops->frame)
+        if (d->ops->iso && d->speed == 1 && !device_class && setup.length >= 18 &&
+            data[9] == 9 && data[10] == 4 && data[14] == 1 && data[15] == 1)
+            d->audio = true;
+        else if ((device_class == 2 || device_class == 255) && d->ops->frame)
+            d->network = device_class;
+        else
             return false;
         /* Boot devices can precede the system volume and class module.
          * Defer configuration until the first BSP poll after discovery. */
-        d->network = device_class;
         d->next = devices;
         devices = d;
         return true;
@@ -407,7 +430,14 @@ void usb_poll(void)
         }
         uint8_t data[64] = {0};
         if (d->ops->connected(d)) {
-            if (d->network) {
+            if (d->audio) {
+                if (!speaker && pcm && pcm->probe(d))
+                    speaker = d;
+                if (speaker == d && pcm->healthy()) {
+                    link = &d->next;
+                    continue;
+                }
+            } else if (d->network) {
                 /* Do not give an old transaction the replacement adapter. */
                 if (!adapter && network_drivers[0] && net_async_busy()) {
                     link = &d->next;
@@ -448,7 +478,14 @@ void usb_poll(void)
         }
         *link = d->next;
         d->offline = true;
-        if (d->network) {
+        if (d->audio) {
+            if (speaker == d) {
+                pcm->remove();
+                speaker = NULL;
+                klog("[%s] audio device removed\n", d->ops->name);
+            }
+            continue;
+        } else if (d->network) {
             if (adapter == d) {
                 network->remove();
                 adapter = NULL;

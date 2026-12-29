@@ -15,6 +15,13 @@ typedef struct {
 
 bool usb_network_bind(const usb_network_t *driver);
 bool usb_network_candidate(void);
+typedef struct {
+    bool (*probe)(usb_device_t *);
+    bool (*healthy)(void);
+    void (*remove)(void);
+} usb_audio_t;
+bool usb_audio_bind(const usb_audio_t *driver);
+bool usb_audio_candidate(void);
 void usb_poll(void);
 bool usb_needs_poll(void);
 bool usb_host_present(void);

@@ -12,5 +12,6 @@ int user_audio_write_raw(uint32_t pid, int handle, const uint8_t *data,
 int user_audio_wait_ready(uint32_t pid, int handle, uint32_t maximum);
 int user_audio_control(uint32_t pid, int handle, uint32_t command);
 void user_audio_release(uint32_t pid);
+void user_audio_disconnect(void);
 
 #endif

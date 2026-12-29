@@ -216,6 +216,18 @@ the separate HDA tests capture output to a temporary WAV file.
   pointer capture and warping. Relative mouse speed does not apply. No general report
   descriptor parser, EHCI/xHCI external hubs, UAS or SuperSpeed streams. The first usable
   default interface wins. BOT reset recovery clears both endpoint halts.
+- USB audio: UHCI can reserve one 192-byte isochronous OUT transaction
+  per 1 ms frame, before the existing HID or synchronous chain. The
+  `audio/usb-audio.ko` module selects a single UAC1 AudioStreaming
+  alternate with synchronous 48 kHz stereo S16, a linked USB input
+  terminal and speaker output, and an optional feature unit. No clock
+  feedback, multi-channel profiles, device mixer changes or recording.
+  Ciel applies gain and rate conversion in software. It retires PCM only
+  after completed transfers. A missed completion for 100 ms, a short
+  packet or removal stops the queue and invalidates the writer; the new
+  device needs a new open. The BSP unlinks the schedule before returning
+  DMA. See UHCI 1.1 sections 3 and 4, USB 2.0 section 5.6 and the
+  [USB Audio 1.0 class and format descriptors](https://www.usb.org/document-library/audio-devices-rev-10-and-adopters-agreement).
 - USB Ethernet: `network/cdc-ether.ko` uses an xHCI root port, one
   communications-class device and the [CDC ECM 1.2](https://www.usb.org/document-library/class-definitions-communication-devices-12)
   Union, Ethernet and data descriptors. It selects a 64- or 512-byte
@@ -481,6 +493,8 @@ explicit dependency of the four consumers; a rejected interpreter prevents
 all four from starting without affecting BIOS video or PS/2.
 Tag 12 (`ps2:alps`) requires a named PS/2 device with a recognized
 [ALPS v2 signature](hardware.md#laptop-input), not just an auxiliary port.
+Tag 13 (`usb:audio`) preloads UAC1 only on an isochronous host when
+no PCI or ISA PCM driver has attached. DMA is allocated on device bind.
 
 With [PnP BIOS 1.0a](https://www.osdever.net/documents/PNPBIOSSpecification-v1.0a.pdf)
 the loader reads functions 0 and 1 (current, not next-boot resources).

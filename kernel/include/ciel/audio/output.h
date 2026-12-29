@@ -28,5 +28,6 @@ typedef struct {
 typedef bool (*cyclic_init_t)(kernel_device_t *, cyclic_output_t *);
 bool audio_attach_cyclic(kernel_device_t *device, cyclic_init_t init);
 bool audio_attach_queue(const queued_output_t *ops, const dma_buffer_t *buffer);
+void audio_detach_queue(const queued_output_t *ops);
 
 #endif

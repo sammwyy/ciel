@@ -335,7 +335,7 @@ static int poll(usb_device_t *d, uint8_t *report)
 
 static void port_start(xhci_t *h, unsigned port)
 {
-    static const usb_ops_t ops = {"xhci", connected, control, configure, bulk, poll, frame};
+    static const usb_ops_t ops = {"xhci", connected, control, configure, bulk, poll, frame, NULL};
     volatile uint32_t *reg = h->op + 256 + 4 * port;
     if (!(*reg & 1)) {
         h->seen[port] = false;

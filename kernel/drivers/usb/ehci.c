@@ -252,7 +252,7 @@ static bool ehci_start(const pci_device_t *pci)
 
 static void scan_ports(void *context)
 {
-    static const usb_ops_t ops = {"ehci", connected, control, configure, bulk, poll, NULL};
+    static const usb_ops_t ops = {"ehci", connected, control, configure, bulk, poll, NULL, NULL};
     ehci_t *h = context;
     for (unsigned i = 0; i < h->count; i++) {
         volatile uint32_t *port = h->regs + 17 + i;

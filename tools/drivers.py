@@ -10,7 +10,7 @@ MAX_MATCHES = 4096
 MAX_DEPENDENCIES = 1024
 HINTS = ("acpi:battery", "usb:host", "ps2:aux", "isa:sb16", "apm:bios",
          "acpi:lid", "acpi:video", "acpi:thermal", "ps2:synaptics", "usb:network",
-         "acpi:power", "ps2:alps")
+         "acpi:power", "ps2:alps", "usb:audio")
 
 
 def match(pair):

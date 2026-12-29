@@ -69,7 +69,7 @@ def main():
                                 "system/drivers/network/cdc-ether.ko", "system/drivers/network/b44.ko",
                                 "system/drivers/network/asix.ko",
                                 "system/drivers/audio/ac97-intel.ko", "system/drivers/audio/hda.ko",
-                                "system/drivers/audio/ac97-via.ko",
+                                "system/drivers/audio/ac97-via.ko", "system/drivers/audio/usb-audio.ko",
                                 "system/drivers/audio/es137x.ko", "system/drivers/audio/sb16.ko",
                                 "system/drivers/video/virtio-gpu.ko", "system/drivers/video/svga.ko",
                                 "system/drivers/video/rage128.ko", "system/drivers/video/radeon.ko",

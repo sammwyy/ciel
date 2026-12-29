@@ -34,6 +34,7 @@
 #define UHCI_LINK_TERM    0x00000001u
 #define UHCI_TD_ACTIVE    0x00800000u
 #define UHCI_TD_IOC       0x01000000u
+#define UHCI_TD_ISO       0x02000000u
 #define UHCI_TD_ERROR     0x007E0000u
 
 #define USB_PID_OUT       0xE1
@@ -47,12 +48,21 @@ typedef struct PACKED {
     uint32_t buffer;
 } uhci_td_t;
 
+enum { ISO_SLOTS = 32, ISO_MASK = ISO_SLOTS - 1, ISO_PACKET = 192 };
+typedef struct {
+    uhci_td_t td;
+    uint8_t data[240]; /* 256-byte stride: never cross a DMA page */
+} iso_slot_t;
+
 typedef struct {
     uint16_t io;
     dma_buffer_t memory;
     usb_device_t devices[UHCI_PORT_COUNT];
     usb_hub_t *hub;
     uint32_t periodic;
+    dma_buffer_t iso;
+    unsigned first, pending;
+    uint64_t resume, progress;
     unsigned seen;
     irq_listener_t listener;
 } uhci_t;
@@ -89,10 +99,103 @@ static void td(uhci_td_t *t, usb_device_t *d, uint8_t pid, unsigned ep,
 
 static void schedule(uhci_t *h, uint32_t first)
 {
+    /* Isochronous traffic precedes every control, bulk or HID chain.
+     * Change only the links, never overwrite an outstanding packet. */
+    iso_slot_t *slots = h->iso.virt;
+    if (slots) {
+        for (unsigned i = 0; i < ISO_SLOTS; i++)
+            slots[i].td.link = first;
+        return;
+    }
     volatile uint32_t *frames = h->memory.virt;
     __atomic_thread_fence(__ATOMIC_RELEASE);
     for (unsigned i = 0; i < 1024; i++)
         frames[i] = first;
+}
+
+static bool iso_open(usb_device_t *d)
+{
+    uhci_t *h = d->host;
+    if (h->iso.virt || d->speed != 1 || d->out.interval != 1 ||
+        d->out.packet != ISO_PACKET || !d->out.number || d->out.number > 15 ||
+        !dma_alloc(&h->iso, ISO_SLOTS * sizeof(iso_slot_t)))
+        return false;
+    dma_zero(&h->iso);
+    h->pending = h->resume = 0;
+    schedule(h, h->periodic);
+    volatile uint32_t *frames = h->memory.virt;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    for (unsigned i = 0; i < 1024; i++)
+        frames[i] = h->iso.phys + (i & ISO_MASK) * sizeof(iso_slot_t);
+    return true;
+}
+
+static void iso_cancel(usb_device_t *d)
+{
+    uhci_t *h = d->host;
+    iso_slot_t *slots = h->iso.virt;
+    for (unsigned i = 0; i < ISO_SLOTS; i++)
+        slots[i].td.status = 0;
+    h->pending = 0;
+    h->resume = timer_ticks() + 3; /* let prefetched TDs retire before reuse */
+}
+
+static void iso_close(usb_device_t *d)
+{
+    uhci_t *h = d->host;
+    iso_cancel(d);
+    dma_buffer_t old = h->iso;
+    h->iso = (dma_buffer_t){0};
+    schedule(h, h->periodic);
+    timer_sleep(3);
+    dma_free(&old);
+}
+
+static int iso_submit(usb_device_t *d, const void *data)
+{
+    uhci_t *h = d->host;
+    if (timer_ticks() < h->resume)
+        return 0;
+    unsigned now = inw(h->io + UHCI_FRAME) & ISO_MASK;
+    if (!h->pending) {
+        h->first = (now + 3) & ISO_MASK;
+        h->progress = timer_ticks();
+    }
+    unsigned i = (h->first + h->pending) & ISO_MASK;
+    unsigned lead = (i - now) & ISO_MASK;
+    if (lead < 2 || lead > ISO_SLOTS - 3 || h->pending >= ISO_SLOTS - 3)
+        return 0;
+    iso_slot_t *slot = (iso_slot_t *)h->iso.virt + i;
+    memcpy(slot->data, data, ISO_PACKET);
+    slot->td.token = USB_PID_OUT | d->address << 8 | d->out.number << 15 |
+                     (ISO_PACKET - 1) << 21;
+    slot->td.buffer = h->iso.phys + i * sizeof(*slot) + sizeof(uhci_td_t);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    slot->td.status = UHCI_TD_ACTIVE | UHCI_TD_ISO;
+    h->pending++;
+    return 1;
+}
+
+static int iso_reap(usb_device_t *d)
+{
+    uhci_t *h = d->host;
+    iso_slot_t *slots = h->iso.virt;
+    int n = 0;
+    while (h->pending) {
+        unsigned status = slots[h->first].td.status;
+        if (status & UHCI_TD_ACTIVE) {
+            if (timer_ticks() - h->progress > 100)
+                return -1;
+            break;
+        }
+        if ((status & UHCI_TD_ERROR) || (status & 2047) != ISO_PACKET - 1)
+            return -1;
+        h->first = (h->first + 1) & ISO_MASK;
+        h->pending--;
+        h->progress = timer_ticks();
+        n++;
+    }
+    return n;
 }
 
 static bool connected(usb_device_t *d)
@@ -239,7 +342,8 @@ static void retire(usb_device_t *d)
 
 static void scan_ports(void *context)
 {
-    static const usb_ops_t ops = {"uhci", connected, control, configure, bulk, poll, NULL};
+    static const usb_iso_t iso = {iso_open, iso_close, iso_cancel, iso_submit, iso_reap};
+    static const usb_ops_t ops = {"uhci", connected, control, configure, bulk, poll, NULL, &iso};
     uhci_t *h = context;
     for (unsigned i = 0; i < UHCI_PORT_COUNT; i++) {
         uint16_t port = h->io + UHCI_PORTSC + 2 * i;
@@ -305,6 +409,7 @@ static bool uhci_start(const pci_device_t *pci)
     outw(io + UHCI_CMD, UHCI_CMD_RUN | UHCI_CMD_CONFIG | UHCI_CMD_MAXP);
     scan_ports(h);
     usb_watch(h, scan_ports);
+    usb_watch_iso();
     unsigned hid = 0;
     for (unsigned i = 0; i < UHCI_PORT_COUNT; i++)
         if (h->devices[i].hid && !h->devices[i].offline)
