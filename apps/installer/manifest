@@ -1,0 +1,16 @@
+[app]
+id=org.ciel.installer
+name=Ciel Installer
+version=1.0.0
+summary=Install the Live system and a persistent home on a disk
+
+[desktop]
+exec=main.elf
+icon=system:disk
+category=System
+
+[permissions]
+disk=prompt
+
+[commands]
+installer=main.elf

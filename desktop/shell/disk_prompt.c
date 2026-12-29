@@ -10,6 +10,7 @@
 /* This is only the consent UI. It never receives a disk operation or a
  * sector buffer. The process service owns the grant. */
 static unsigned requester;
+static char question[64], application[64];
 static int decision;
 static uint64_t opened;
 static unsigned media_id;
@@ -74,12 +75,16 @@ int shell_disk_prompt(unsigned pid)
     if (!focused(pid) || wm_pointer_captured())
         return CIEL_ERR_ACCESS;
     requester = pid;
+    const char *id = process_app_id(pid);
+    const char *name = !strcmp(id, "org.ciel.installer") ? "Installer" :
+                       !strcmp(id, "org.ciel.updater") ? "Updater" : "Disk Manager";
+    ksnprintf(question, sizeof(question), "Allow %s to manage disks?", name);
+    ksnprintf(application, sizeof(application), "System application  /  %s", id);
     opened = timer_ticks();
     decision = CIEL_AGAIN;
     if (console_active()) {
-        console_write("\n[Ciel] Allow Disk Manager to manage disks until it exits?\n"
-                      "Includes mounting, formatting and deleting partitions.\n"
-                      "Ctrl+Enter: allow   Esc: view only\n");
+        console_printf("\n[Ciel] %s\nIncludes formatting or replacing the system.\n"
+                       "Ctrl+Enter: allow   Esc: view only\n", question);
     } else {
         shell_tooltip_hide();
         wm_invalidate_all();
@@ -196,11 +201,11 @@ void shell_draw_disk_prompt(void)
     widget_text_centered(rect_make(r.x, r.y, r.w, 28), media_id ? "Ciel  /  New media" :
                          "Ciel  /  Administrator approval", COLOR_ACCENT_TEXT);
     widget_icon_name(r.x + 16, r.y + 40, 40, media_id ? "drive" : "lock");
-    gfx_text(r.x + 68, r.y + 41, media_id ? media_title : "Allow Disk Manager to manage disks?", COLOR_TEXT);
+    gfx_text(r.x + 68, r.y + 41, media_id ? media_title : question, COLOR_TEXT);
     gfx_text(r.x + 68, r.y + 64, media_id ? "New storage connected" :
-             "System application  /  org.ciel.diskman", COLOR_TEXT_DIM);
+             application, COLOR_TEXT_DIM);
     gfx_text(r.x + 18, r.y + 94, media_id ? "Supported volumes will appear in /volumes." :
-             "Includes mounting, formatting and deleting partitions.", COLOR_TEXT);
+             "Includes formatting or replacing the system.", COLOR_TEXT);
     gfx_text(r.x + 18, r.y + 116, media_id ? "Change this behavior in Disk Manager > Media." :
              "Permission ends when this instance exits.", COLOR_TEXT);
     gfx_hline(r.x + 14, r.y + 143, r.w - 28, COLOR_BORDER);

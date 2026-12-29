@@ -109,6 +109,9 @@ FAT_FORMAT := $(USER_OBJ)/apps/diskman/exfat.o $(USER_OBJ)/third_party/fatfs/ff.
 $(FAT_FORMAT): private USER_CFLAGS += -DCIEL_FORMATTER -Ithird_party/fatfs -Os -ffunction-sections -fdata-sections
 ROOT_FORMAT := $(addprefix $(USER_OBJ)/apps/diskman/,ext2.o fat.o)
 $(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o ntfs.o cli.o view.o) $(ROOT_FORMAT) $(FAT_FORMAT)
+$(USER_OBJ)/apps/installer/setup.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard
+$(STAGE)/apps/installer.app/main.elf: $(USER_OBJ)/apps/installer/setup.o $(ROOT_FORMAT)
+$(STAGE)/apps/updater.app/main.elf: $(USER_OBJ)/apps/installer/setup.o
 $(USER_OBJ)/apps/taskmgr/stats.o: private USER_CFLAGS += -Ilibraries/libc/standard
 $(STAGE)/apps/taskmgr.app/main.elf: $(USER_OBJ)/apps/taskmgr/stats.o $(USER_OBJ)/apps/taskmgr/view.o
 $(STAGE)/apps/explorer.app/main.elf: $(USER_OBJ)/apps/explorer/view.o $(USER_OBJ)/apps/explorer/details.o

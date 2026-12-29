@@ -1,0 +1,16 @@
+[app]
+id=org.ciel.updater
+name=Ciel Updater
+version=1.0.0
+summary=Replace the installed system from this Live image
+
+[desktop]
+exec=main.elf
+icon=system:drive
+category=System
+
+[permissions]
+disk=prompt
+
+[commands]
+updater=main.elf
