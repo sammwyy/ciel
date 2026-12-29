@@ -406,7 +406,7 @@ $(SATA_TEST): tests/host/sata-pio.c kernel/drivers/block/ata.c $(HOST_HEADERS) M
 $(VIA_TEST): tests/host/ac97-via.c kernel/drivers/audio/ac97-via.c kernel/drivers/audio/ac97.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
-$(PAD_TEST): tests/host/synaptics.c kernel/drivers/input/synaptics.c $(HOST_HEADERS) Makefile
+$(PAD_TEST): tests/host/synaptics.c kernel/drivers/input/synaptics.c kernel/drivers/input/trackpoint.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
 $(RHINE_TEST): tests/host/rhine.c kernel/drivers/net/rhine.c $(HOST_HEADERS) Makefile

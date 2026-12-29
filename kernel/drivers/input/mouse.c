@@ -11,6 +11,7 @@
 #include <ciel/device/input.h>
 #include <arch/io.h>
 #include <ciel/kernel.h>
+#include "trackpoint.h"
 
 #define PS2_DATA   0x60
 #define PS2_STATUS 0x64
@@ -35,6 +36,7 @@ static uint8_t ps2_buttons, usb_buttons;
 static bool    present, auxiliary;
 static void (*extension)(uint8_t);
 static bool synaptics;
+static bool trackpoint;
 
 static bool wait_write(void)
 {
@@ -138,7 +140,12 @@ static void mouse_isr(regs_t *regs)
     int wheel = has_wheel ? (int)(int8_t)packet[3] : 0;
 
     ps2_buttons = flags & 7;
-    motion(dx, -dy, wheel);
+    dy = -dy;
+    if (trackpoint) {
+        static int remainder;
+        wheel = trackpoint_scroll(&remainder, &dx, &dy, ps2_buttons);
+    }
+    motion(dx, dy, wheel);
 }
 
 void mouse_hid_report(int dx, int dy, int wheel, uint8_t state)
@@ -207,20 +214,26 @@ void mouse_tablet_report(unsigned x, unsigned y, int wheel, uint8_t state)
     irq_restore(saved);
 }
 
-#ifndef CIEL_NO_MODULES
-static bool identify_pad(void)
+static void identify_pointer(void)
 {
     /* Synaptics query 00 is a standard resolution/status sequence on
      * ordinary mice. The distinguishing byte cannot be a resolution. */
     for (unsigned i = 0; i < 4; i++)
         if (!mouse_command(0xe8) || !mouse_command(0))
-            return false;
+            return;
     if (!mouse_command(0xe9))
-        return false;
+        return;
     int minor = aux_read(), signature = aux_read(), version = aux_read();
-    return minor >= 0 && signature == 0x47 && version >= 0 && (version & 15) >= 4;
-}
+    if (minor < 0 || version < 0)
+        return;
+#ifndef CIEL_NO_MODULES
+    synaptics = signature == 0x47 && (version & 15) >= 4;
 #endif
+    if (!signature && trackpoint_identify(mouse_command, aux_read)) {
+        trackpoint = true;
+        klog("[mous] IBM TrackPoint middle-button scrolling\n");
+    }
+}
 
 static bool install(bool (*configure)(void), void (*decode)(uint8_t))
 {
@@ -280,9 +293,7 @@ static bool mouse_setup(void)
         packet_size = 4;
         klog("[mous] wheel extension enabled\n");
     } else {
-#ifndef CIEL_NO_MODULES
-        synaptics = identify_pad();
-#endif
+        identify_pointer();
         if (!mouse_command(0xf6))
             return false;
     }

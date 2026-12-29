@@ -97,8 +97,15 @@ The [Synaptics PS/2 guide](https://www.manuallib.com/download/named/01/synaptics
 describes queries, W packets and pass-through in chapters 3-5. The host
 model checks taps, two-finger scrolling and three-byte guest packets with
 middle-button scrolling. Cursor speed is shared with relative mice.
-Right-edge scrolling uses a fixed X threshold. No physical pad, direct
-TrackPoint protocol, ALPS version or four-byte guest was validated.
+Right-edge scrolling uses a fixed X threshold. For direct three-byte
+devices with a standard resolution reply, the integrated driver checks
+the [IBM TrackPoint 4.0](https://cscott.net/Trackpoint%20Specification.pdf)
+secondary ID (E1h, 01h followed by 01h-0Ch). It uses the same scroll
+accumulator and Settings pointer speed without changing the controller's
+force curve or disabling its external mouse. The controller merges reports,
+so the middle-button gesture also applies to that mouse. Identification
+and scrolling were host-tested, not tested on a physical ThinkPad. No
+ALPS protocol or four-byte guest was validated.
 
 ## Laptop power
 

@@ -50,6 +50,15 @@ static void feed(const uint8_t packet[6])
 
 int main(void)
 {
+    assert(!trackpoint_identify(command, read_byte) && written[0] == 0xe1);
+    response[0] = 1;
+    response[1] = 12;
+    offset = 0;
+    assert(trackpoint_identify(command, read_byte));
+    response[1] = -1;
+    offset = 0;
+    assert(!trackpoint_identify(command, read_byte));
+    response[0] = response[1] = 0;
     ps2_aux_t port = {command, read_byte, install, report};
     kernel_device_t device = {.name = "ps2:synaptics", .bus_data = &port};
     assert(driver.match(&device));
@@ -84,5 +93,11 @@ int main(void)
     assert(buttons == 3);
     feed((uint8_t[]){0x84, 0x0c, 0, 0xc4, 8, 12});
     assert(!dx && !dy && wheel == 1);
+    feed((uint8_t[]){0x84, 0x2c, 0, 0xc4, 8, 249});
+    assert(!dx && !dy && !wheel);
+    feed((uint8_t[]){0x84, 0x2c, 0, 0xc4, 8, 251});
+    assert(!dx && !dy && wheel == -1);
+    feed((uint8_t[]){0x84, 8, 0, 0xc4, 9, 8});
+    assert(dx == 9 && dy == -8 && !wheel && !buttons);
     puts("Synaptics query, resynchronization, tap, scrolling and guest packets: OK");
 }

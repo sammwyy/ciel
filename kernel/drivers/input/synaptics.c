@@ -4,6 +4,7 @@
 #include <ciel/device/driver.h>
 #include <ciel/device/input.h>
 #include <ciel/lib/string.h>
+#include "trackpoint.h"
 
 static const ps2_aux_t *aux;
 static uint8_t capabilities, guest;
@@ -49,15 +50,9 @@ static void passthrough(uint8_t flags, uint8_t x, uint8_t y, unsigned buttons)
         return;
     guest = flags & 7;
     int dx = x - ((flags & 16) ? 256 : 0);
-    int dy = y - ((flags & 32) ? 256 : 0);
-    if (guest & MOUSE_MIDDLE) {
-        scroll += dy;
-        aux->report(0, 0, scroll / 12, buttons | guest);
-        scroll %= 12;
-    } else {
-        scroll = 0;
-        aux->report(dx, -dy, 0, buttons | guest);
-    }
+    int dy = ((flags & 32) ? 256 : 0) - y;
+    int wheel = trackpoint_scroll(&scroll, &dx, &dy, guest);
+    aux->report(dx, dy, wheel, buttons | guest);
 }
 
 static void contact(int x, int y, unsigned pressure, unsigned buttons, bool two)
