@@ -27,6 +27,9 @@ static const struct {
     [PREF_HEIGHT] = {"height", 480, 4096},
     [PREF_DEPTH] = {"depth", 16, 32},
     [PREF_SHELL] = {"shell", 0, CIEL_SHELL_MASK},
+    [PREF_SAVER] = {"saver", 0, CIEL_SAVER_LOGO},
+    [PREF_SAVER_START] = {"saver_start", 0, CIEL_IDLE_NEVER},
+    [PREF_SCREEN_SLEEP] = {"screen_sleep", 0, CIEL_IDLE_NEVER},
     [PREF_POWER] = {"power", 0, CIEL_POWER_COUNT - 1},
     [PREF_MEDIA] = {"media", CIEL_MEDIA_ASK, CIEL_MEDIA_IGNORE},
 };
@@ -43,6 +46,7 @@ static unsigned initial_mouse, initial_volume;
 static bool initial_mute;
 static unsigned shell_flags;
 static unsigned media_policy;
+static ciel_idle_t idle;
 static unsigned power_plan = CIEL_POWER_BALANCED;
 
 unsigned preferences_power(void) { return power_plan; }
@@ -201,6 +205,17 @@ void preferences_set(enum preference key, unsigned value)
     flush();
 }
 
+const ciel_idle_t *preferences_idle(void) { return &idle; }
+
+void preferences_set_idle(const ciel_idle_t *settings)
+{
+    idle = *settings;
+    put(&pending, PREF_SAVER, idle.saver);
+    put(&pending, PREF_SAVER_START, idle.start);
+    put(&pending, PREF_SCREEN_SLEEP, idle.sleep);
+    flush();
+}
+
 void preferences_save_display(void)
 {
     const fb_info_t *fb = gfx_info();
@@ -243,6 +258,7 @@ void preferences_load(void)
     if (r)
         klog("[prefs] using defaults: %s\n", fs_strerror(r));
     shell_flags = p.value[PREF_SHELL];
+    idle = (ciel_idle_t){p.value[PREF_SAVER], p.value[PREF_SAVER_START], p.value[PREF_SCREEN_SLEEP]};
     power_plan = p.present & (1u << PREF_POWER) ? p.value[PREF_POWER] : CIEL_POWER_BALANCED;
     media_policy = p.value[PREF_MEDIA];
     desktop_colors = &desktop_palettes[p.value[PREF_THEME]];

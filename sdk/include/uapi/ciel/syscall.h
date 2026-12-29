@@ -167,6 +167,9 @@
 #define CIEL_IOCTL_KBD_SET_LAYOUT 0x4B02u
 #define CIEL_IOCTL_MOUSE_SPEED_GET 0x4D01u
 #define CIEL_IOCTL_MOUSE_SPEED_SET 0x4D02u
+#define CIEL_IOCTL_IDLE_GET 0x5004u /* ciel_idle_t * */
+#define CIEL_IOCTL_IDLE_SET 0x5005u /* ciel_idle_t *, Settings only */
+#define CIEL_IOCTL_IDLE_PREVIEW 0x5006u /* saver or CIEL_SCREEN_OFF */
 #define CIEL_IOCTL_POWER_GET 0x5002u
 #define CIEL_IOCTL_POWER_SET 0x5003u /* plan index, Settings only */
 #define CIEL_IOCTL_BATTERY_GET 0x5001u /* ciel_battery_t *, cached */

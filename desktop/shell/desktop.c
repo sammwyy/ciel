@@ -123,6 +123,8 @@ bool shell_poll_desktop(bool *moved)
     /* Keyboard */
     key_event_t key;
     while (keyboard_poll(&key)) {
+        if (desktop_idle_input())
+            continue;
         if (shell_handle_global_key(&key))
             dirty = true;
         else if (wm_handle_key(&key))
@@ -133,6 +135,8 @@ bool shell_poll_desktop(bool *moved)
     mouse_event_t mouse;
     *moved = false;
     while (mouse_poll(&mouse)) {
+        if (desktop_idle_input())
+            continue;
         shell_handle_mouse_event(&mouse);
         *moved = true;
     }

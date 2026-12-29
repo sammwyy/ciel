@@ -71,6 +71,11 @@ static bool cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
 {
     if (!online || !cursor_capable || w > 32 || h > 32)
         return false;
+    if (!pixel) {
+        write_reg(CURSOR_ON, 0);
+        cursor_x = cursor_y = -1;
+        return true;
+    }
     if (cursor_defined && x == cursor_x && y == cursor_y)
         return true;
     /* The frontend can replace the initial sprite when the USB tablet

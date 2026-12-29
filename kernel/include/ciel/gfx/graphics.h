@@ -46,6 +46,7 @@ extern const uint8_t font8x16[256][16];
 
 /* Mode setting */
 typedef uint32_t (*cursor_pixel_fn)(unsigned x, unsigned y);
+/* A NULL pixel callback hides an existing hardware cursor. */
 typedef bool (*display_cursor_fn)(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h);
 
 /* Optional DMA presentation over a working linear framebuffer fallback.
@@ -60,6 +61,7 @@ typedef struct {
     bool (*snapshot)(rect_t src);
     bool (*scale)(rect_t dst, rect_t src, rect_t keep);
     display_cursor_fn cursor;
+    bool (*blank)(const fb_info_t *fb, bool off);
     void (*stop)(void);
 } display_scanout_t;
 
@@ -94,6 +96,8 @@ uint32_t gfx_present(void);
 void gfx_poll(void);
 bool gfx_uploading(void);
 void gfx_stop_scanout(void);
+void gfx_display_sleep(bool off);
+void gfx_hide_cursor(void);
 bool gfx_cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h);
 void gfx_enable_wc(void);
 bool gfx_uses_wc(void);

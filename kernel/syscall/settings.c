@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <ciel/compositor.h>
+#include <ciel/desktop.h>
 #include <ciel/fs/disk.h>
 #include <ciel/device/input.h>
 #include <ciel/device/battery.h>
@@ -136,14 +137,34 @@ void sys_ioctl(regs_t *frame)
         preferences_set(PREF_KEYBOARD, frame->edx);
         frame->eax = 0;
         return;
+    case CIEL_IOCTL_IDLE_GET:
+        frame->eax = copy_to_user(frame->edx, preferences_idle(), sizeof(ciel_idle_t)) ?
+                     0 : CIEL_ERR_INVALID;
+        return;
     case CIEL_IOCTL_POWER_GET:
         frame->eax = preferences_power();
         return;
+    case CIEL_IOCTL_IDLE_PREVIEW:
+    case CIEL_IOCTL_IDLE_SET:
     case CIEL_IOCTL_POWER_SET: {
         const char *id = process_app_id(process_current_pid());
-        if (!id || strcmp(id, "org.ciel.control_panel") || frame->edx >= CIEL_POWER_COUNT)
+        if (!id || strcmp(id, "org.ciel.control_panel"))
             break;
-        preferences_set_power(frame->edx);
+        if (frame->ecx == CIEL_IOCTL_IDLE_PREVIEW) {
+            if (frame->edx > CIEL_SCREEN_OFF)
+                break;
+            desktop_idle_preview(frame->edx);
+        } else if (frame->ecx == CIEL_IOCTL_IDLE_SET) {
+            ciel_idle_t idle;
+            if (!copy_from_user(&idle, frame->edx, sizeof(idle)) || idle.saver > CIEL_SAVER_LOGO ||
+                idle.start > CIEL_IDLE_NEVER || idle.sleep > CIEL_IDLE_NEVER)
+                break;
+            preferences_set_idle(&idle);
+        } else {
+            if (frame->edx >= CIEL_POWER_COUNT)
+                break;
+            preferences_set_power(frame->edx);
+        }
         frame->eax = 0;
         return;
     }
@@ -290,6 +311,7 @@ void sys_ioctl(regs_t *frame)
         if (frame->ecx == CIEL_IOCTL_DISPLAY_APPLY &&
             !copy_from_user(&mode, frame->edx, sizeof(mode)))
             break;
+        desktop_idle_input(); /* Discard animation coordinates before resizing. */
         if (!gfx_resize(mode))
             break;
         mouse_set_bounds(gfx_width(), gfx_height());

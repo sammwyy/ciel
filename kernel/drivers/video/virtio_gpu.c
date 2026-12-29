@@ -421,6 +421,14 @@ static bool virgl_init(rect_t full)
     return submit(&control, &attach, sizeof(attach));
 }
 
+static bool blank(const fb_info_t *fb, bool off)
+{
+    rect_t r = off ? (rect_t){0} : rect_make(0, 0, fb->width, fb->height);
+    struct { header_t header; rect_t r; uint32_t output, id; } set =
+        { {.type = SET_SCANOUT}, r, 0, off ? 0 : SCREEN };
+    return finish_upload(true) && submit(&control, &set, sizeof(set));
+}
+
 static bool start(const fb_info_t *fb)
 {
     if (!reset() || !dma_alloc(&rings, 2 * sizeof(ring_t)))
@@ -449,10 +457,8 @@ static bool start(const fb_info_t *fb)
         klog("[vgpu] fenced 2D staging enabled (256 KiB)\n");
     }
     rect_t full = rect_make(0, 0, fb->width, fb->height);
-    struct { header_t header; rect_t r; uint32_t output, id; } set =
-        { {.type = SET_SCANOUT}, full, 0, SCREEN };
     if (!resource(SCREEN, BGRX, full.w, full.h, fb->back, features & VIRGL) ||
-        !submit(&control, &set, sizeof(set)))
+        !blank(fb, false))
         return false;
     klog("[vgpu] 2D scanout %dx%d, shared back buffer\n", full.w, full.h);
     if ((features & VIRGL) && virgl_init(full)) {
@@ -470,6 +476,8 @@ static bool cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
     if (!cursor_ready || w > SIDE || h > SIDE)
         return false;
     bool first = !sprite.virt;
+    if (!pixel && first)
+        return true;
     if (first) {
         if (!finish_upload(true))
             goto failed;
@@ -487,13 +495,14 @@ static bool cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
     struct {
         header_t header;
         uint32_t output, x, y, reserved, id, hot_x, hot_y, padding;
-    } cmd = { {.type = cursor_moved ? MOVE_CURSOR : UPDATE_CURSOR}, 0, x, y, 0, CURSOR, 0, 0, 0 };
+    } cmd = { {.type = pixel && cursor_moved ? MOVE_CURSOR : UPDATE_CURSOR},
+              0, pixel ? x : 0, pixel ? y : 0, 0, pixel ? CURSOR : 0, 0, 0, 0 };
     if (!stage(&pointer, &cmd, sizeof(cmd)) || !kick(&pointer, first))
         goto failed;
     if (first)
         klog("[vgpu] hardware cursor enabled\n");
     /* Reassert the shape once after switching to absolute input. */
-    cursor_moved = !first;
+    cursor_moved = pixel && !first;
     cursor_x = x;
     cursor_y = y;
     gpu_cursor_moves++;
@@ -580,7 +589,7 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
 const display_scanout_t *virtio_gpu_probe(const pci_device_t *pci)
 {
     static irq_listener_t listener = {.ack = gpu_irq};
-    gpu = (display_scanout_t){.present = present, .cursor = cursor, .stop = stop,
+    gpu = (display_scanout_t){.present = present, .cursor = cursor, .blank = blank, .stop = stop,
                               .poll = poll, .uploading = uploading};
     if (!capabilities(pci) || !pci_enable_bus_master(pci))
         return NULL;

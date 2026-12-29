@@ -478,6 +478,18 @@ static void fallback(void)
     gfx_mark_all_dirty();
 }
 
+void gfx_hide_cursor(void)
+{
+    if (scanout_stats.hardware_cursor)
+        gfx_cursor(-1, -1, NULL, 0, 0);
+}
+
+void gfx_display_sleep(bool off)
+{
+    if (scanout && scanout->blank && !scanout->blank(&fb, off))
+        fallback();
+}
+
 bool gfx_uploading(void)
 {
     return scanout && scanout->uploading && scanout->uploading();

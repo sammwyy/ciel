@@ -102,13 +102,8 @@ static void draw_wordmark_bar(int x0, int y0, int w, int h, color_t color,
             blend_px(x, y, color, (uint8_t)opacity);
 }
 
-static void draw_wallpaper_logo(rect_t space)
+void shell_draw_logo(int bx, int by)
 {
-    int bx = space.w - 154;
-    int by = space.h - 92;
-    if (bx < 120 || by < 80)
-        return;
-
     rect_t logo_area = rect_make(bx, by, 146, 62);
     if (rect_empty(rect_intersect(logo_area, gfx_clip_current())))
         return;
@@ -276,7 +271,8 @@ void shell_draw_wallpaper_art(rect_t space)
     wallpaper_job_t job = {gfx_info(), desktop_colors, space, area, stripe};
     parallel_for((area.w + stripe - 1) / stripe, helpers, draw_stripe, &job);
     gfx_mark_dirty(area.x, area.y, area.w, area.h);
-    draw_wallpaper_logo(space);
+    if (space.w >= 274 && space.h >= 172)
+        shell_draw_logo(space.w - 154, space.h - 92);
 }
 
 /* Callers set the clip: the full workspace for a full repaint, or a single

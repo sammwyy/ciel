@@ -15,6 +15,7 @@ void shell_disk_tick(void);
 void shell_media_cancel(void);
 
 void shell_build_desktop(void);
+void shell_draw_logo(int x, int y);
 void shell_preferences_changed(void);
 bool shell_logout_requested(void);
 /* Returns whether the scene needs repainting. Mouse motion alone only

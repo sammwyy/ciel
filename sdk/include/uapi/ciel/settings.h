@@ -5,6 +5,25 @@
 
 enum { CIEL_POWER_SAVER, CIEL_POWER_BALANCED, CIEL_POWER_PERFORMANCE, CIEL_POWER_COUNT };
 
+enum { CIEL_SAVER_PIPES, CIEL_SAVER_LOGO, CIEL_SCREEN_OFF };
+enum { CIEL_IDLE_PLAN = 0, CIEL_IDLE_NEVER = 65535 };
+
+typedef struct {
+    uint32_t saver;
+    uint32_t start, sleep; /* minutes since last input, PLAN or NEVER */
+} ciel_idle_t;
+
+static inline unsigned ciel_idle_minutes(unsigned plan, unsigned minutes, int sleep)
+{
+    if (minutes != CIEL_IDLE_PLAN)
+        return minutes;
+    if (plan == CIEL_POWER_SAVER)
+        return sleep ? 3 : 1;
+    if (plan == CIEL_POWER_PERFORMANCE)
+        return sleep ? 30 : 10;
+    return sleep ? 10 : 5;
+}
+
 enum { CIEL_MEDIA_ASK, CIEL_MEDIA_READONLY, CIEL_MEDIA_IGNORE };
 
 enum {

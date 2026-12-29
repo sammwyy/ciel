@@ -3,10 +3,19 @@
 
 static ciel_battery_t battery;
 static int plan, saved;
+static ciel_idle_t idle, original;
+
+static bool idle_changed(void)
+{
+    return idle.start != original.start || idle.sleep != original.sleep ||
+           idle.saver != original.saver;
+}
 
 void power_refresh(void)
 {
     ciel_battery_status(&battery);
+    if (!idle_changed() && !ciel_ioctl(0, CIEL_IOCTL_IDLE_GET, (uintptr_t)&original))
+        idle = original;
     int current = ciel_ioctl(0, CIEL_IOCTL_POWER_GET, 0);
     if (current >= 0 && current < CIEL_POWER_COUNT) {
         if (plan == saved)
@@ -17,7 +26,7 @@ void power_refresh(void)
 
 bool power_changed(void)
 {
-    return plan != saved;
+    return plan != saved || idle_changed();
 }
 
 bool power_apply(void)
@@ -25,7 +34,28 @@ bool power_apply(void)
     if (plan != saved && ciel_ioctl(0, CIEL_IOCTL_POWER_SET, plan))
         return false;
     saved = plan;
+    if (idle_changed() && ciel_ioctl(0, CIEL_IOCTL_IDLE_SET, (uintptr_t)&idle))
+        return false;
+    original = idle;
     return true;
+}
+
+static void delay_row(ciel_canvas_t *c, int x, int y, unsigned value, bool sleep)
+{
+    char text[24] = "", number[11];
+    if (value == CIEL_IDLE_NEVER)
+        ciel_strlcpy(text, "Never", sizeof(text));
+    else {
+        if (!value)
+            ciel_strlcpy(text, "Plan ", sizeof(text));
+        ciel_u32(number, ciel_idle_minutes(plan, value, sleep));
+        ciel_strlcpy(text + strlen(text), number, sizeof(text) - strlen(text));
+        ciel_strlcpy(text + strlen(text), " min", sizeof(text) - strlen(text));
+    }
+    ciel_canvas_text(c, x, y+5, 134, sleep ? "Display sleep" : "Start saver", c->theme->foreground);
+    ciel_canvas_button(c, x+138, y, 26, 25, "<", false);
+    ciel_canvas_text(c, x+174, y+5, 106, text, c->theme->foreground);
+    ciel_canvas_button(c, x+280, y, 26, 25, ">", false);
 }
 
 void power_paint(ciel_canvas_t *c, int x, int w)
@@ -53,22 +83,60 @@ void power_paint(ciel_canvas_t *c, int x, int w)
         "45 fps on battery, 60 fps on external power",
         "Desktop limit of 60 fps"
     };
-    ciel_canvas_text(c, x, 101, w, "Power plan", t->foreground);
+    ciel_canvas_text(c, x, 92, w, "Power plan", t->foreground);
     int step = (w+6)/3;
     for (int i = 0; i < CIEL_POWER_COUNT; i++)
-        ciel_canvas_button(c, x+i*step, 124, step-6, 28, names[i], i == plan);
-    ciel_canvas_text(c, x, 161, w, details[plan], t->muted);
-    ciel_canvas_text(c, x, 196, w, "At 5% on battery, Ciel shuts down after 20 s.", t->foreground);
+        ciel_canvas_button(c, x+i*step, 112, step-6, 28, names[i], i == plan);
+    ciel_canvas_text(c, x, 145, w, details[plan], t->muted);
+    ciel_canvas_fill(c, x, 168, w, 1, t->border);
+    ciel_canvas_text(c, x, 182, 132, "Screen saver", t->foreground);
+    ciel_canvas_button(c, x+138, 176, 81, 26, "Pipes", idle.saver == CIEL_SAVER_PIPES);
+    ciel_canvas_button(c, x+224, 176, 82, 26, "Ciel", idle.saver == CIEL_SAVER_LOGO);
+    ciel_canvas_button(c, x+314, 176, w-314, 26, "Preview", false);
+    delay_row(c, x, 208, idle.start, false);
+    delay_row(c, x, 240, idle.sleep, true);
+    ciel_canvas_button(c, x+314, 240, w-314, 25, "Sleep now", false);
+    ciel_canvas_text(c, x, 276, w, "At 5% on battery, Ciel shuts down after 20 s.", t->muted);
+}
+
+static void adjust(uint32_t *delay, bool forward)
+{
+    static const unsigned choices[] = {CIEL_IDLE_PLAN, 1, 2, 3, 5, 10, 15, 30, 60, CIEL_IDLE_NEVER};
+    unsigned n = sizeof(choices)/sizeof(*choices), i = 0;
+    while (i < n && choices[i] < *delay)
+        i++;
+    *delay = choices[(i + (forward ? 1 : n-1)) % n];
 }
 
 void power_event(ciel_gui_event_t e, int w)
 {
+    int x = e.x-22, y = e.y;
     if (e.type == CIEL_GUI_KEY) {
         if (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_RIGHT)
             plan = (plan + (e.code == CIEL_KEY_LEFT ? 2 : 1)) % CIEL_POWER_COUNT;
-    } else if (e.y >= 124 && e.y < 152) {
-        int step = (w+6)/3, dx = e.x-22;
-        if (dx >= 0 && dx / step < CIEL_POWER_COUNT && dx % step < step-6)
-            plan = dx / step;
+        else if (e.ch == 'c')
+            idle.saver = !idle.saver;
+        else if (e.ch == 'p' || e.ch == 's')
+            ciel_ioctl(0, CIEL_IOCTL_IDLE_PREVIEW, e.ch == 'p' ? idle.saver : CIEL_SCREEN_OFF);
+        else if (e.ch == '1' || e.ch == '2')
+            adjust(e.ch == '1' ? &idle.start : &idle.sleep, !(e.mods & CIEL_MOD_SHIFT));
+    } else if (y >= 112 && y < 140) {
+        int step = (w+6)/3;
+        if (x >= 0 && x / step < CIEL_POWER_COUNT && x % step < step-6)
+            plan = x / step;
+    } else if (y >= 176 && y < 202) {
+        if (x >= 138 && x < 219)
+            idle.saver = CIEL_SAVER_PIPES;
+        else if (x >= 224 && x < 306)
+            idle.saver = CIEL_SAVER_LOGO;
+        else if (x >= 314)
+            ciel_ioctl(0, CIEL_IOCTL_IDLE_PREVIEW, idle.saver);
+    } else if (y >= 240 && y < 265 && x >= 314)
+        ciel_ioctl(0, CIEL_IOCTL_IDLE_PREVIEW, CIEL_SCREEN_OFF);
+    else if ((x >= 138 && x < 164) || (x >= 280 && x < 306)) {
+        if (y >= 208 && y < 233)
+            adjust(&idle.start, x >= 280);
+        if (y >= 240 && y < 265)
+            adjust(&idle.sleep, x >= 280);
     }
 }

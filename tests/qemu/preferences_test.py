@@ -60,6 +60,10 @@ def configure(vm):
         assert vm.wait_for_serial("ring 3 exit status 0\n", 5, start), vm.serial()[start:]
     vm.start_jobs("settings power", "'Power'")
     vm.key("left")
+    vm.key("c")
+    vm.key("1")
+    vm.key("2")
+    vm.key("2")
     vm.key("ret")
     assert vm.wait_for_serial("[power] plan=0", 5), vm.serial()
     vm.start_jobs("settings appearance", "'Appearance'")

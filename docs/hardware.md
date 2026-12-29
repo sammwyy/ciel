@@ -120,6 +120,27 @@ Performance allows 60 fps. These are software limits. CPU voltage and
 frequency stay under firmware control. A low battery warning appears at
 15%. Settings > Taskbar can move the battery into the hidden icons.
 
+**Start saver** and **Display sleep** both measure minutes since the
+last keyboard or mouse input. Choose Never to disable either timer or
+Plan for the following defaults.
+
+| Plan | Screen saver | Display sleep |
+|---|---:|---:|
+| Power saver | 1 min | 3 min |
+| Balanced | 5 min | 10 min |
+| Performance | 10 min | 30 min |
+
+Sleep takes precedence over animation. VirtIO GPU detaches the scanout.
+Other adapters receive one black frame and stop desktop updates. Panel
+backlight control depends on the hardware. The CPU, storage and network
+remain active. The first input restores the desktop without activating
+a control. A critical battery warning also wakes it.
+
+Use **Preview** or **Sleep now** to try the effects before applying
+settings. On the Power tab use arrows to select a plan, C to switch
+between Pipes and the bouncing Ciel logo, P to preview, S to blank,
+and 1 or 2 to cycle timers. Enter applies the choices.
+
 ## QEMU launcher
 
 These settings apply to [the launcher](../tools/run.sh), not a direct

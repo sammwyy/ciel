@@ -35,6 +35,7 @@ static uint64_t advance(uint64_t deadline, uint64_t now)
 void desktop_start(void)
 {
     preferences_display();
+    desktop_idle_reset();
     frame_stats = (ciel_frame_stats_t){.write_combining = gfx_uses_wc()};
     wm_init();
     desktop_user_window_init();
@@ -48,6 +49,11 @@ void desktop_start(void)
 
 uint64_t desktop_next_wakeup(void)
 {
+    uint64_t idle = desktop_idle_deadline();
+    if (idle) {
+        uint64_t timer = desktop_client_deadline(~(uint64_t)0);
+        return MIN(idle, timer);
+    }
     if (pending_paint || pending_move || wm_pointer_captured())
         return 0;
     return desktop_client_deadline(next_tick);
@@ -69,6 +75,8 @@ bool desktop_step(void *context)
     pending_move |= moved;
     uint64_t now = timer_ticks();
     preferences_poll(now);
+    if (desktop_idle_frame(now))
+        return false;
     if (now < next_frame)
         return false;
     if (pending_move && wm_pointer_captured()) {

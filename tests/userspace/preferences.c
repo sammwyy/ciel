@@ -43,6 +43,13 @@ int main(int argc, char **argv)
         ciel_ioctl(0, CIEL_IOCTL_POWER_GET, 0) != (saved ? CIEL_POWER_SAVER : CIEL_POWER_BALANCED) ||
         ciel_ioctl(0, CIEL_IOCTL_POWER_SET, CIEL_POWER_PERFORMANCE) >= 0)
         return 12;
+    ciel_idle_t idle;
+    if (ciel_ioctl(0, CIEL_IOCTL_IDLE_GET, (uintptr_t)&idle) ||
+        idle.saver != (saved ? CIEL_SAVER_LOGO : CIEL_SAVER_PIPES) ||
+        idle.start != (saved ? 1u : CIEL_IDLE_PLAN) || idle.sleep != (saved ? 2u : CIEL_IDLE_PLAN) ||
+        ciel_ioctl(0, CIEL_IOCTL_IDLE_SET, (uintptr_t)&idle) >= 0 ||
+        ciel_ioctl(0, CIEL_IOCTL_IDLE_PREVIEW, CIEL_SCREEN_OFF) >= 0)
+        return 13;
     int partial = !strcmp(argv[1], "partial");
     if (ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0) !=
         (saved ? CIEL_HIDE_RECENT | CIEL_CLOCK_SECONDS | CIEL_HIDE_TRAY_APPS : 0) ||

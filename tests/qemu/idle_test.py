@@ -59,6 +59,38 @@ def measure(iso, accel, tablet, mem=8):
         vm.cleanup()
 
 
+def effects(iso):
+    symbols = subprocess.check_output(["nm", "-an", Path(iso).with_suffix(".elf")], text=True)
+    vm = Ciel(iso, mem=8, vga="virtio", verbose=False)
+    try:
+        vm.start()
+        assert vm.wait_for_serial("desktop starting"), vm.serial()
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("[page] shell.elf", 5)
+        vm.start_jobs("settings power", "'Power'")
+        for mode in ("pipes", "Ciel", "display off"):
+            start = len(vm.serial())
+            if mode == "Ciel":
+                vm.key("c")
+            vm.key("s" if mode == "display off" else "p")
+            assert vm.wait_for_serial("[idle] " + mode, 4, start), vm.serial()
+            time.sleep(.2)
+            before, = counters_at(vm, symbols, "gpu_frames", 1)
+            time.sleep(.5)
+            after, = counters_at(vm, symbols, "gpu_frames", 1)
+            assert (after == before) == (mode == "display off"), (mode, before, after)
+            vm.key("esc")
+            assert vm.wait_for_serial("[idle] awake", 4, start), vm.serial()
+            assert "closed window" not in vm.serial()[start:]
+        vm.key("esc")
+        assert vm.wait_for_serial("exit main.elf", 5), vm.serial()
+        assert "scanout failed" not in vm.serial()
+        print("Saver animation, suspended scanout and wake input: OK")
+    finally:
+        vm.stop()
+        vm.cleanup()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--iso", default="build/ciel.iso")
@@ -67,3 +99,4 @@ if __name__ == "__main__":
     for usb in (False, True):
         measure(options.iso, options.accel, usb)
     measure(options.iso, options.accel, False, 16)
+    effects(options.iso)
