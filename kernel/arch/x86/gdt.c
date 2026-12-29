@@ -6,6 +6,7 @@
  */
 
 #include <arch/platform.h>
+#include <arch/apm.h>
 #include <ciel/kernel.h>
 #include <ciel/lib/string.h>
 
@@ -30,7 +31,7 @@ typedef struct PACKED {
     uint32_t ldt, trap_iomap;
 } tss_t;
 
-static gdt_entry_t gdt[7];
+static gdt_entry_t gdt[10];
 static gdt_ptr_t   gdt_ptr;
 static tss_t       bsp_tss;
 
@@ -89,6 +90,18 @@ void gdt_set_kernel_stack(uintptr_t top)
 void gdt_set_user_tls(uintptr_t top)
 {
     gdt_set(6, (uint32_t)top, 0x000FFFFF, 0xF2, 0xC0);
+}
+
+/* APM 1.2 requires consecutive CPL0 descriptors, with byte limits. */
+void gdt_apm(const boot_apm_t *bios)
+{
+    if (!bios) {
+        memset(gdt + 7, 0, 3 * sizeof(*gdt));
+        return;
+    }
+    gdt_set(7, bios->code32 << 4, bios->length32 - 1, 0x9a, 0x40);
+    gdt_set(8, bios->code16 << 4, bios->length16 - 1, 0x9a, 0);
+    gdt_set(9, bios->data << 4, bios->data_length - 1, 0x92, 0x40);
 }
 
 /* The flat model is identical for every core, so an SMP application

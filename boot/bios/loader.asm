@@ -15,7 +15,14 @@ org 0x7c00
 %define MODE_COUNT      (BOOT_INFO + 3292)
 %define MODE_LIST       (BOOT_INFO + 3296)
 %define MAX_MODES       128
-%define BOOT_SIZE       (3296 + MAX_MODES * 6)
+%define BOOT_APM        (MODE_LIST + MAX_MODES * 6)
+%if HANDOFF = 6
+%define BOOT_SIZE       (BOOT_APM + 18 - BOOT_INFO)
+%elif HANDOFF = 5
+%define BOOT_SIZE       (BOOT_APM - BOOT_INFO)
+%else
+%error unsupported kernel handoff
+%endif
 %define VBE_CONTROLLER  0x6000
 %define VBE_MODE        0x6200
 %define EDID            0x6300
@@ -53,7 +60,7 @@ entry:
     xor ax, ax
     rep stosw
     mov dword [BOOT_INFO], BOOT_SIZE
-    mov dword [BOOT_VERSION], 5
+    mov dword [BOOT_VERSION], HANDOFF
     mov al, [drive]
     mov [BOOT_INFO + 3224], al
     mov si, index_hash
@@ -108,6 +115,9 @@ entry:
     call read_disk
 
     call choose_display
+%if HAS_APM && HANDOFF = 6
+    call find_apm
+%endif
     cli
     cld
     lgdt [gdt_pointer]
@@ -719,6 +729,68 @@ show_selection:
     cmp si, TEXT_SELECTION
     jbe .row
     ret
+
+%if HAS_APM && HANDOFF = 6
+; Intel/Microsoft APM 1.2 sections 4.6.1 and 4.6.4. Do not take
+; ownership from ACPI, a prior OS connection or a disabled BIOS.
+find_apm:
+    cmp dword [BOOT_RSDP], 0
+    jne .done
+    mov ax, 0x5300
+    xor bx, bx
+    int 0x15
+    jc .done
+    cmp bx, 0x504d
+    jne .done
+    cmp ax, 0x0102
+    jne .done
+    and cx, 0x1a
+    cmp cx, 2
+    jne .done
+    mov ax, 0x5303
+    xor ebx, ebx
+    xor esi, esi
+    int 0x15
+    jc .done
+    mov [BOOT_APM + 2], ax
+    mov [BOOT_APM + 4], cx
+    mov [BOOT_APM + 6], dx
+    mov [BOOT_APM + 8], ebx
+    mov [BOOT_APM + 12], esi
+    mov [BOOT_APM + 16], di
+    ; Reject pointers outside firmware memory while we can still
+    ; disconnect safely with a real-mode call.
+    cmp ax, 0xc000
+    jb .disconnect
+    cmp cx, 0xc000
+    jb .disconnect
+    cmp dx, 0x9000
+    jb .disconnect
+    xor bx, bx
+.segment:
+    movzx eax, word [BOOT_APM + 2 + bx]
+    shl eax, 4
+    movzx ecx, word [BOOT_APM + 12 + bx]
+    test ecx, ecx
+    jz .disconnect
+    add eax, ecx
+    cmp eax, 0x100000
+    ja .disconnect
+    add bx, 2
+    cmp bx, 6
+    jb .segment
+    movzx ecx, si
+    cmp [BOOT_APM + 8], ecx
+    jae .disconnect
+    mov word [BOOT_APM], 0x0102
+.done:
+    ret
+.disconnect:
+    mov ax, 0x5304
+    xor bx, bx
+    int 0x15
+    ret
+%endif
 
 find_rsdp:
     ; ACPI 1.0 RSDP may reside in the EBDA or BIOS ROM area.

@@ -243,7 +243,7 @@ $(WIFI_LICENSES): $(STAGE)/system/docs/rtl8821ce/%: third_party/rtl8821ce/%
 	@mkdir -p $(@D)
 	cp $< $@
 POWER := $(DRIVERS)/power
-POWER_MODULES := $(addprefix $(POWER)/,acpi.ko battery.ko acpi-lid.ko acpi-video.ko acpi-thermal.ko)
+POWER_MODULES := $(addprefix $(POWER)/,acpi.ko battery.ko acpi-lid.ko acpi-video.ko acpi-thermal.ko apm.ko)
 BATTERY_LICENSE := $(STAGE)/system/docs/uacpi.txt
 BATTERY_SRC := $(sort $(addprefix kernel/drivers/power/,acpi.c ec.c host.c) $(wildcard third_party/uacpi/source/*.c))
 BATTERY_OBJ := $(patsubst %.c,$(BUILD)/battery/%.o,$(BATTERY_SRC))
@@ -253,6 +253,7 @@ $(BUILD)/battery/%.o: %.c Makefile
 	    -DUACPI_DEFAULT_LOOP_TIMEOUT_SECONDS=1 -DUACPI_DEFAULT_MAX_CALL_STACK_DEPTH=32 \
 	    -DUACPI_DEFAULT_LOG_LEVEL=UACPI_LOG_ERROR -MMD -MP -c $< -o $@
 POWER_CLIENTS := $(filter-out $(POWER)/acpi.ko,$(POWER_MODULES))
+$(BUILD)/battery/kernel/drivers/power/apm.o: CFLAGS += -DCIEL_MODULE
 -include $(BATTERY_OBJ:.o=.d) $(patsubst $(POWER)/%.ko,$(BUILD)/battery/kernel/drivers/power/%.d,$(POWER_CLIENTS))
 $(POWER)/acpi.ko: $(BATTERY_OBJ)
 $(POWER_CLIENTS): $(POWER)/%.ko: $(BUILD)/battery/kernel/drivers/power/%.o
@@ -281,7 +282,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    1af4:1050=$(DRIVERS)/video/virtio-gpu.ko 15ad:0405=$(DRIVERS)/video/svga.ko \
 	    80ee:beef=$(DRIVERS)/video/vbva.ko \
 	    class:040300,15ad:1977,1002:4383,1002:437b,1022:780d=$(DRIVERS)/audio/hda.ko \
-	    10ec:c821=$(WIFI_MODULE) acpi:power=$(POWER)/acpi.ko \
+	    10ec:c821=$(WIFI_MODULE) apm:bios=$(POWER)/apm.ko acpi:power=$(POWER)/acpi.ko \
 	    acpi:battery=$(POWER)/battery.ko,power/acpi.ko \
 	    acpi:lid=$(POWER)/acpi-lid.ko,power/acpi.ko \
 	    acpi:video=$(POWER)/acpi-video.ko,power/acpi.ko \
@@ -410,6 +411,10 @@ PAD_TEST := $(BUILD)/tests/synaptics
 VIA_TEST := $(BUILD)/tests/ac97-via
 SATA_TEST := $(BUILD)/tests/sata-pio
 ECM_TEST := $(BUILD)/tests/cdc-ether
+APM_TEST := $(BUILD)/tests/apm
+$(APM_TEST): tests/host/apm.c kernel/drivers/power/apm.c $(HOST_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $< -o $@
 $(ECM_TEST): tests/host/cdc-ether.c kernel/drivers/net/cdc-ether.c kernel/drivers/usb/host.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
@@ -454,7 +459,7 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) $(ECM_TEST) $(APM_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
 	@$(RHINE_TEST)
@@ -462,6 +467,7 @@ test: $(HOST_BIN) $(XL_TEST) $(RHINE_TEST) $(PAD_TEST) $(VIA_TEST) $(SATA_TEST) 
 	@$(VIA_TEST)
 	@$(SATA_TEST)
 	@$(ECM_TEST)
+	@$(APM_TEST)
 	@$(WIFI_TEST)
 	@$(MIDI_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@for test in $(GAME_TESTS); do $$test || exit 1; done
@@ -500,6 +506,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	$(if $(NET_MODULES),python3 tests/qemu/ethernet_test.py $(TEST_ISO))
 	$(if $(NET_MODULES),python3 tests/qemu/usb_ethernet_test.py $(TEST_ISO))
 	$(if $(POWER_MODULES),python3 tests/qemu/battery_test.py $(ISO))
+	$(if $(POWER_MODULES),python3 tests/qemu/apm_test.py $(ISO))
 	python3 tests/qemu/network_test.py $(TEST_ISO)
 	$(if $(WIFI_RADIO_TEST),python3 tests/qemu/wifi_test.py $(BUILD))
 	python3 tests/qemu/surftable_test.py $(ISO)

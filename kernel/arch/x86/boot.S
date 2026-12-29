@@ -5,6 +5,11 @@
  * in EBX, with CIEL_BOOT_MAGIC in EAX. Paging is disabled.
  */
 
+#include <ciel/boot_info.h>
+
+.global __boot_info_version
+.set __boot_info_version, CIEL_BOOT_VERSION
+
 /* Boot stack */
 .section .bss, "aw", @nobits
 .align 16

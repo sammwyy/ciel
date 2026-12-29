@@ -45,7 +45,7 @@ exit without blocking the boot processor.
 
 ```
 Ciel BIOS loader (boot/bios/loader.asm, El Torito boot image)
-  -> E820, RSDP, BIOS drive, root selector, driver digest, monitor and display modes -> boot_info_t v5
+  -> E820, RSDP, BIOS drive, root selector, driver digest, display modes and optional APM -> boot_info_t v6
   -> load kernel at 1 MiB, enter 32-bit protected mode
   -> kernel/arch/x86/boot.S     _start, 64 KiB boot stack
   -> kernel/main.c kmain()

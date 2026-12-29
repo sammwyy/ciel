@@ -9,6 +9,7 @@
 
 #include <arch/platform.h>
 #include <arch/acpi.h>
+#include <arch/apm.h>
 #include <ciel/device/tpm.h>
 #include <arch/memory.h>
 #include <ciel/core/accounts.h>
@@ -308,6 +309,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
     driver_init_phase(INIT_BUS);
 #ifndef CIEL_NO_MODULES
     isa_publish(boot_cmdline);
+    apm_publish(info);
 #endif
     driver_bind_all();
     driver_init_phase(INIT_HOST);
@@ -326,6 +328,7 @@ void kmain(uint32_t magic, uint32_t info_addr)
 #ifndef CIEL_NO_MODULES
     if (!root_status)
         module_discover(info->driver_index_hash);
+    apm_finish();
 #endif
     if (root_status)
         storage_hide_profiles();

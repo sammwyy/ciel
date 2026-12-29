@@ -83,6 +83,27 @@ Implementation: [CPU detection](../kernel/arch/x86/cpu.c),
 [framebuffer mapping](../kernel/arch/x86/paging.c),
 [SMP](../kernel/arch/x86/smp.c) and [idle deadlines](../kernel/sched/loop.c).
 
+## Legacy power
+
+Only when the loader finds **no RSDP** and the image includes `power/apm.ko`
+does it try [Intel/Microsoft APM 1.2](https://pcdosretro.gitlab.io/APMV12.pdf)
+sections 4.6.1, 4.6.4 and 4.6.5. A disabled, disengaged, already connected,
+16-bit-only or older interface is left alone. The loader checks the entry
+offset and all three segment ranges (code at C0000h or higher, data at
+90000h or higher, all below 1 MiB) before passing them to the kernel.
+The BSP installs consecutive code32/code16/data GDT entries. No real-mode
+interrupts are used after handoff. An unclaimed connection is disconnected
+and the descriptors cleared after module discovery.
+
+The module negotiates 1.2, reads aggregate power status, drains at most
+eight events per poll and rejects ordinary standby/suspend requests. It
+requests system off with 5307h, BX=1, CX=3; there is no second ACPI
+shutdown attempt. A host model checks failure, unknown status and charge
+flags. QEMU with SeaBIOS and `-machine acpi=off` exercises the protected
+call, online/no-battery status and shutdown request on a 4 MiB Pentium.
+The test does not prove physical power removal. No suspend/resume or
+APM 1.0/1.1 compatibility is claimed.
+
 ## Laptop input
 
 The built-in i8042 driver starts in relative mode. On non-wheel devices

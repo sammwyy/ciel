@@ -1,4 +1,5 @@
 #include <arch/platform.h>
+#include <arch/apm.h>
 #include <arch/io.h>
 #include <ciel/core/async.h>
 #include <ciel/audio/audio.h>
@@ -47,6 +48,9 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     ktimer_poll(4);
     battery_poll(timer_ticks());
     panel_poll(timer_ticks());
+#ifndef CIEL_NO_MODULES
+    apm_poll(timer_ticks());
+#endif
     return ui_tick && ui_tick(context);
 }
 

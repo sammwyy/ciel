@@ -77,7 +77,7 @@ enum {
 static const struct { const char *name; uintptr_t address; } exports[] = {
     EXPORT(acpi_power_rsdp), EXPORT(aml_publish), EXPORT(aml_services),
     EXPORT(panel_lid_attach), EXPORT(panel_video_attach), EXPORT(panel_thermal_attach),
-    EXPORT(battery_attach), EXPORT(memmove),
+    EXPORT(battery_attach), EXPORT(memmove), EXPORT(arch_halt),
     EXPORT(timer_monotonic_us), EXPORT(timer_sleep), EXPORT(pci_config_read8),
     EXPORT(driver_register), EXPORT(driver_unregister), EXPORT(ethernet_attach),
     EXPORT(usb_network_register),

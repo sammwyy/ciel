@@ -12,11 +12,12 @@ Leave the CD attached. The
 BIOS reads only `/boot/ciel-boot.img`: a 4096-byte El Torito stage, the
 sector-padded kernel (without BSS or debugging sections), and one sector
 for the AP trampoline. The loader checks the kernel's entire in-memory
-range including BSS. The v5 handoff is 4064 bytes, with a 128-byte command
+range including BSS. The v6 handoff is 4082 bytes, with a 128-byte command
 line, 128 E820 slots, BIOS drive at 3224, driver-index digest at 3228 and
 an optional framebuffer at 3260, and the monitor and candidate sizes at
 3284 and 3288. A count at 3292 precedes up to 128 validated width, height
-and depth triples at 3296. Rebuild loader and kernel together; the
+and depth triples at 3296. An 18-byte optional APM record follows at
+4064. Rebuild loader and kernel together; the
 kernel requires an exact size and version match.
 The two legacy initrd bounds must be zero. No TAR is imported, borrowed,
 reserved or freed. Recovery documents are embedded independently.
@@ -72,7 +73,7 @@ console draw directly with the existing 8x16 font. The desktop copies dirty
 rows at the reported pitch. RGB565
 conversion happens at presentation: the compositor still uses 4 bytes
 per pixel (3 MiB for 1024x768). Try 640x480 at 8 MiB and 1024x768 at
-16 MiB. No BIOS calls are made in protected mode. This is not a UEFI loader.
+16 MiB. No VBE calls are made in protected mode. This is not a UEFI loader.
 
 ### Changing the active display
 

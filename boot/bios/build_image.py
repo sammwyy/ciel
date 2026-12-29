@@ -82,6 +82,8 @@ def main():
         "LOADER_SECTORS": LOADER_SECTORS,
         "MENU_TICKS": args.timeout * 18,
         "HAS_SELFTEST": int("selftest_run" in addresses),
+        "HANDOFF": addresses.get("__boot_info_version", 5),
+        "HAS_APM": int("system/drivers/power/apm.ko" in files),
         "KERNEL_SECTORS": len(payload) // SECTOR,
         "KERNEL_END": addresses["__kernel_end"],
         "BSS_START": addresses["__bss_start"],
