@@ -969,6 +969,8 @@ reserved for formats shared across multiple processes or discovered dynamically.
 | `libcss` | `<css.h>` | `-lcss` | Static | Bounded stylesheet parsing, selector matching and cascade |
 | `libmidi` | `<midi.h>` | `-lmidi` | Static | MIDI sequencing, Sky instruments and stereo PCM mixing |
 | `libxml` | `<xml.h>` | `-lxml` | Static | Incremental XML 1.0 parser (entities, CDATA, DTD rejected, zero heap) |
+| `libpdf` | `<pdf.h>` | `-lpdf` | Static | PDF object index and per-page text, rectangles and raster image callbacks |
+| `liboffice` | `<office.h>` | `-loffice -lzip -lxml` | Static | DOCX and ODT styled UTF-8 events and embedded picture lookup |
 | `libjson` | `<json.h>` | `-ljson` | Static | Incremental RFC 8259 JSON parser and streaming writer (zero heap) |
 | `libini` | `<ini.h>` | `-lini` | Static | Incremental INI/manifest parser (`INI_STRICT`) and writer |
 | `libzip` | `<zip.h>` | `-lzip` | Static | STORE, DEFLATE, BZip2, LZMA, Zstd, WinZip AES-256 and legacy ZipCrypto input |
@@ -985,6 +987,31 @@ reserved for formats shared across multiple processes or discovered dynamically.
 | `libfont` | `<font.h>` | `-lfont` | Static | PSF2, bounded TrueType rasterizer, fallback bitmap font, metrics and composition |
 | `libmp3` | `<mp3.h>` | `-lmp3` | Shared | Ciel streaming and indexing around scalar minimp3 (`libmp3.so.1`) |
 | `libcrypto` | `<crypto.h>`, `<ciel/crypto.h>` | `-lcrypto` | Static / Shared | BearSSL, Mbed TLS and Monocypher primitives and system entropy |
+
+`pdf_open` borrows an immutable byte range, typically a read-only mapping.
+Keep it alive until `pdf_close`. `pdf_pages` counts pages in page-tree
+order. `pdf_render` accepts a zero-based page number and emits borrowed
+`pdf_item_t` records in top-left point coordinates. Text is length-delimited
+UTF-8, not NUL-terminated. Pictures carry JPEG bytes or packed RGB/gray
+samples. The reader supports plain, ASCII85 and Flate streams, basic
+ToUnicode maps, up to 8192 objects, 32 MiB of input, and 512 KiB of page
+commands. It is not a full PDF interpreter. `PDF_PARTIAL` indicates
+omitted content; discard output on negative results. A nonzero callback
+return cancels rendering. The SDK wrapper supplies `libdeflate`.
+
+`office_read(fd, emit, ctx)` streams `word/document.xml` or `content.xml`
+from a seekable ZIP through `libxml`. A positive result identifies
+`OFFICE_DOCX` or `OFFICE_ODT`; stage output until then. Limits are 2048
+members, 32 MiB total uncompressed and 8 MiB for the main XML part.
+`OFFICE_IMAGE` carries an ID or package path. Use `office_pictures` only
+when needed to resolve these IDs in a second pass. Up to 16 embedded
+members (384 KiB total) are retained for out-of-order relationships;
+external targets are ignored. Neither library requires a GUI.
+
+For proportional text, `<ciel/reader.h>` in `libgfx` shares the system
+reader typeface between Surftable and Document Viewer. Call `reader_open`
+once, measure with `reader_fit` (advance in 1/64 pixels) and draw UTF-8
+runs with `reader_paint`. Missing glyphs fall back to the canvas font.
 
 `html_next` advances a cursor through a NUL-terminated document without
 allocating a DOM. `html_token_t` borrows text and attribute spans. Tags

@@ -256,6 +256,10 @@ $(STAGE)/system/fonts/%: apps/surftable/%
 	@mkdir -p $(@D)
 	cp $< $@
 LIVE_FILES += $(STAGE)/system/fonts/reader.bin $(STAGE)/system/fonts/OFL.txt
+LIVE_FILES += $(STAGE)/apps/document_viewer.app/assets/icon.bmp $(STAGE)/apps/document_viewer.app/assets/coast.pdf
+$(STAGE)/apps/document_viewer.app/assets/coast.pdf: tools/gen_sample_pdf.py
+	@mkdir -p $(@D)
+	python3 $< $@
 ifneq ($(PROFILE),minimal)
 $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	@mkdir -p $(@D)
@@ -371,6 +375,7 @@ test: $(HOST_BIN) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BA
 	@$(TABLE_TEST)
 	@python3 tests/host/deflate_test.py
 	@python3 tests/host/archive_test.py
+	@python3 tests/host/reader_test.py
 	@python3 tests/host/image_codec_test.py
 	@python3 tests/host/brush_test.py
 	@python3 tests/host/font_test.py
@@ -410,6 +415,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/drop_test.py $(TEST_ISO)
 	python3 tests/qemu/tray_test.py $(TEST_ISO)
 	python3 tests/qemu/brush_test.py $(TEST_ISO)
+	python3 tests/qemu/reader_test.py $(TEST_ISO)
 	python3 tests/qemu/games_test.py $(ISO)
 	python3 tests/qemu/editor_recovery_test.py $(TEST_ISO)
 	python3 tests/qemu/session_test.py $(BUILD)

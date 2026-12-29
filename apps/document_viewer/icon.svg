@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="paper" x2=".4" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#c4ddff"/></linearGradient>
+    <linearGradient id="ribbon" x2=".8" y2=".2"><stop stop-color="#8b071c"/><stop offset=".6" stop-color="#ff4935"/><stop offset="1" stop-color="#b50d23"/></linearGradient>
+  </defs>
+  <g stroke-linejoin="round">
+    <path fill="#234a91" stroke="#112b5c" stroke-width="2" d="M2 10Q12 7 24 13Q34 6 46 10V44Q33 40 24 46Q14 40 2 44Z"/>
+    <path fill="url(#paper)" stroke="#496289" stroke-width="1.6" d="M4 6Q15 5 24 11Q34 5 44 6V40Q33 38 24 44Q15 38 4 40Z"/>
+    <path fill="url(#paper)" stroke="#7284a7" d="M7 3Q16 2 24 9Q31 2 41 3V37Q31 36 24 42Q15 36 7 37Z"/>
+    <path stroke="#90a0b6" stroke-width="2" d="M24 9V42"/>
+    <path fill="#2272bf" d="M10 9L21 12V19L10 16Z"/>
+    <path fill="none" stroke="#4c6387" stroke-width="1.7" d="M10 21L21 24M10 26L21 29M10 31L19 33M27 24L38 21M27 29L38 26M27 34L38 31"/>
+    <path fill="url(#ribbon)" stroke="#9b1528" d="M29 5Q33 2 37 2V20L33 17L29 22Z"/>
+  </g>
+</svg>

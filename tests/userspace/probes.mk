@@ -23,6 +23,11 @@ $(TAGGED): apps/media_player/cover.jpg tests/media/tagged.py
 	python3 tests/media/tagged.py $(filter %.mp3 %.flac %.ogg %.wav,$^) apps/media_player/cover.jpg $@
 MEDIA_FIXTURES += $(TAGGED)
 MEDIA_FIXTURES += $(TEST_STAGE)/rows.png
+OFFICE_FIXTURES := $(addprefix $(TEST_LIB)/,notes.docx notes.odt)
+MEDIA_FIXTURES += $(OFFICE_FIXTURES)
+$(OFFICE_FIXTURES): tests/media/office.py tests/media/dot.png
+	@mkdir -p $(@D)
+	python3 $< $@
 $(TEST_STAGE)/rows.png: tests/media/rows.py
 	@mkdir -p $(@D)
 	python3 $< $@

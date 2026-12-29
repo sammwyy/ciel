@@ -428,6 +428,29 @@ and applies only to this page. Indexed GIFs
 support a single non-interlaced, full-size first frame. A network
 document cannot load local files.
 
+### Document Viewer
+
+Open **Start > Accessories > Document Viewer** or run `docview` for a
+two-page illustrated guide. Open a PDF, DOCX or ODT in Files, drop it on
+the viewer, or run `docview report.pdf`. The viewer never edits the file.
+
+- **Ctrl+O** opens another document. **F5** rereads the file. A failed
+  open keeps the last readable page.
+- **Page Up** and **Page Down** change pages. **Home** and **End** jump
+  to the first and last pages. Scroll with the wheel or drag the paper.
+- **0** fits the width, **1** restores 100%, and **+** and **-** zoom.
+- **Ctrl+F** searches text runs on this page. Press **Enter** for the
+  next match and **Esc** to dismiss the search. **Ctrl+C** copies the
+  page text if it fits the system clipboard.
+
+PDF preserves page positions with substitute fonts. Complex paths,
+forms, rotated text, some image encodings and font mappings may be
+missing or approximate. Encrypted PDFs are not supported. DOCX and ODT
+use a reading layout with headings, emphasis, lists, explicit page
+breaks and small embedded PNG/JPEG pictures. Pagination can differ from
+Word or Writer. Tables become tab-separated text. No macros, scripts or
+external resources run. Legacy binary `.doc` files need conversion first.
+
 ### Brush
 
 Open **Start > Accessories > Brush**, run `brush [picture]` or choose

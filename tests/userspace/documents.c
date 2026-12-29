@@ -98,6 +98,15 @@ static int dated_listing(void)
 /* Exercise both sides of the editor's editable size boundary. */
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "copied")) {
+        unsigned kind;
+        char text[CIEL_CLIPBOARD_MAX + 1];
+        int n = ciel_clipboard_get(text, sizeof(text) - 1, &kind);
+        if (n <= 0 || kind != CIEL_CLIPBOARD_TEXT || text[n - 1] == 0)
+            return 1;
+        text[n] = 0;
+        return strstr(text, argv[2]) ? 0 : 2;
+    }
     if (argc > 1 && (!strcmp(argv[1], "draft") || !strcmp(argv[1], "recovered"))) {
         char original[164], copy[165], path[CIEL_PATH_MAX];
         memset(original, 'a', 160);

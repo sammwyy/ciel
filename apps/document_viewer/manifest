@@ -1,0 +1,22 @@
+[app]
+id=org.ciel.document_viewer
+name=Document Viewer
+version=1.0.0
+summary=Read PDF, Word and OpenDocument files
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Accessories
+roles=document_viewer
+
+[files]
+extensions=pdf,docx,odt
+mime=application/pdf,application/vnd.oasis.opendocument.text
+
+[commands]
+docview=main.elf
+
+[requires]
+system=1.0
+architecture=x86

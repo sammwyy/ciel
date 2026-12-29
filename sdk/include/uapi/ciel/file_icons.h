@@ -9,6 +9,7 @@ static const struct {
     {".log", "text", "Log file"}, {".ini", "settings", "INI config"},
     {".conf", "settings", "Config"}, {".c", "text", "C source"},
     {".h", "text", "C header"}, {".pdf", "file", "PDF document"},
+    {".docx", "text", "Word document"}, {".odt", "text", "OpenDocument text"},
     {".bmp", "image_file", "BMP image"}, {".png", "image_file", "PNG image"},
     {".jpg", "image_file", "JPEG image"}, {".jpeg", "image_file", "JPEG image"},
     {".webp", "image_file", "WebP image"}, {".wav", "audio_file", "WAV audio"},
