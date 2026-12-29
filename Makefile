@@ -49,7 +49,7 @@ $(error unknown ARCH '$(ARCH)' - no kernel/arch/$(ARCH) directory)
 endif
 include kernel/arch/$(ARCH)/drivers.mk
 ifeq ($(E1000),module)
-NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine b44 cdc-ether asix
+NET_DRIVERS := e1000 e100 pcnet realtek 3c59x rhine b44 nforce-net cdc-ether asix
 PCM_DRIVERS := ac97-intel ac97-via es137x hda sb16 usb-audio
 VIDEO_DRIVERS := svga vbva virtio_gpu rage128 radeon
 ARCH_DRIVERS := $(filter-out $(addprefix video/,$(addsuffix .c,$(VIDEO_DRIVERS))),$(ARCH_DRIVERS))
@@ -278,6 +278,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    10b7:9000,10b7:9050,10b7:9055,10b7:9200@78=$(DRIVERS)/network/3c59x.ko \
 	    1106:3065@40,1106:3106@95=$(DRIVERS)/network/rhine.ko \
 	    14e4:170c@02=$(DRIVERS)/network/b44.ko \
+	    10de:00df@a2,10de:0057@a3=$(DRIVERS)/network/nforce-net.ko \
 	    usb:network=$(DRIVERS)/network/cdc-ether.ko \
 	    usb:network=$(DRIVERS)/network/asix.ko \
 	    1022:2000=$(DRIVERS)/network/pcnet.ko \
@@ -423,7 +424,7 @@ $(BUILD)/tests/pcnet: private HOST_CFLAGS += -DTEST_PCNET
 $(PCI_NET_TESTS): $(BUILD)/tests/%: tests/host/net-pci.c kernel/drivers/net/%.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
-B44_TEST := $(BUILD)/tests/b44
+MMIO_NET_TESTS := $(BUILD)/tests/b44 $(BUILD)/tests/nforce-net
 E1000_TESTS := $(BUILD)/tests/e1000 $(BUILD)/tests/e1000e
 $(BUILD)/tests/e1000e: private HOST_CFLAGS += -DCIEL_E1000E
 $(E1000_TESTS): tests/host/e1000.c kernel/drivers/net/e1000.c kernel/drivers/net/e1000.h $(HOST_HEADERS) Makefile
@@ -434,7 +435,7 @@ $(BUILD)/tests/radeon: private HOST_CFLAGS += -DCIEL_RADEON
 $(ATI_TESTS): tests/host/ati.c kernel/drivers/video/ati.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
-$(B44_TEST): tests/host/b44.c kernel/drivers/net/b44.c $(HOST_HEADERS) Makefile
+$(MMIO_NET_TESTS): $(BUILD)/tests/%: tests/host/%.c kernel/drivers/net/%.c $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
 RHINE_TEST := $(BUILD)/tests/rhine
@@ -497,11 +498,10 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(B44_TEST) $(E1000_TESTS) $(PCI_NET_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+test: $(HOST_BIN) $(XL_TEST) $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(ECM_TEST) $(ASIX_TEST) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@$(HOST_BIN)
 	@$(XL_TEST)
-	@$(B44_TEST)
-	@for test in $(E1000_TESTS) $(PCI_NET_TESTS); do $$test || exit 1; done
+	@for test in $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS); do $$test || exit 1; done
 	@for test in $(ATI_TESTS); do $$test || exit 1; done
 	@$(RHINE_TEST)
 	@for test in $(PAD_TEST); do $$test || exit 1; done

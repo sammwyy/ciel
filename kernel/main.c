@@ -30,6 +30,7 @@
 #include <ciel/mm/memory_policy.h>
 #include <ciel/core/module.h>
 #include <ciel/mm/memory.h>
+#include <ciel/net/ethernet.h>
 #include <ciel/net/net.h>
 #include <ciel/net/wifi.h>
 #include <ciel/preferences.h>
@@ -132,7 +133,10 @@ static void boot_adapter(const char *label, unsigned class_code)
         if (!first)
             first = pci;
     }
-    if (first)
+    /* A firmware bridge-class function can supply the active NIC. */
+    if (class_code == 2 && ethernet_available())
+        boot_step(label, "Active");
+    else if (first)
         boot_step(label, "No active driver (%04x:%04x)", first->vendor_id, first->device_id);
     else
         boot_step(label, "Not detected");

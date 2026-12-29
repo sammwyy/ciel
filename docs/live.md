@@ -275,6 +275,17 @@ the separate HDA tests capture output to a temporary WAV file.
   The module polls the descriptor offsets and PHY, with interrupts masked.
   One frame per buffer, no jumbo frames. Host model only. No BCM4401 AX,
   I/O-space window, external PHY, or BCM57xx support.
+- `network/nforce-net.ko`: the CK8S `10de:00df` rev a2h and CK804
+  `10de:0057` rev a3h in the nForce inventories above report class
+  `068000`, not Ethernet class `020000`. The driver requires an idle
+  engine, 4 KiB BAR0, a valid station address (including the reversed
+  BIOS layout) and a responding, already auto-negotiating copper PHY.
+  It polls for full-duplex 10/100/1000 links. The two host models
+  exercise 8- and 16-byte descriptors, 32-bit DMA, link changes,
+  stalled TX, errors and removal. No physical validation, PHY tuning,
+  offloads, jumbo frames or interrupt routing. No public NVIDIA register
+  manual was found; the interface references are [FreeBSD nfe](https://github.com/freebsd/freebsd-src/tree/releng/14.2/sys/dev/nfe)
+  and [Linux forcedeth](https://github.com/torvalds/linux/blob/v6.12/drivers/net/ethernet/nvidia/forcedeth.c).
 - Networking: PCnet (`1022:2000`), RTL8139 and Intel 82540EM/82545EM
   (`8086:100e` and `8086:100f`) with QEMU user networking. RTL8168 and RTL8169
   use a basic descriptor and PHY path. Only the ring logic was host-tested:
