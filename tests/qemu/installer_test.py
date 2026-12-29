@@ -191,6 +191,40 @@ def main(build):
             assert f.read(8) == b"EFI PART"
         print("8 MiB: 3 TiB USB, GPT backup beyond 2 TiB: OK")
         choices(build, Path(tmp))
+        portable_root(build, Path(tmp), "exfat")
+
+
+def portable_root(build, tmp, fs):
+    disk = tmp / (fs + ".img")
+    with disk.open("xb") as f:
+        f.truncate(128 << 20)
+    with boot(disk, build / "ciel.iso") as vm:
+        start = start_manager(vm, f"installer ata0 gpt {fs}")
+        vm.line("ata0")
+        assert vm.wait_for_serial("install complete on ata0", 150, start)
+    password = secrets.token_hex(8)
+    with boot(disk, desktop=True, setup=password) as vm:
+        vm.start_jobs("echo keepme > documents/proof", "ring 3 exit status 0")
+        vm.start_jobs("settings keyboard", "'Keyboard'")
+        start = len(vm.serial())
+        vm.key("2")
+        vm.key("ret")
+        assert vm.wait_for_serial("ring 3 exit status 0", 10, start)
+        assert "save failed" not in vm.serial()
+    with boot(disk, build / "ciel-test.iso") as vm:
+        start = start_manager(vm, "updater ata0")
+        vm.line("ata0")
+        assert vm.wait_for_serial("update complete on ata0", 150, start)
+    with boot(disk, password=password) as vm:
+        # The restored Spanish layout maps Shift+7 to slash.
+        assert f"via ata0p2 ({fs}," in vm.serial()
+        start = len(vm.serial())
+        vm.line("cat documents&proof")
+        assert vm.wait_for_serial("keepme", 10, start)
+    root = tmp / "root.img"
+    root.write_bytes(disk.read_bytes()[1 << 20:127 << 20])
+    subprocess.run(["fsck.exfat", "-n", root], check=True)
+    print(f"8 MiB: GPT + {fs}, projected home, staged settings, update and reboot: OK")
 
 
 def choices(build, tmp):

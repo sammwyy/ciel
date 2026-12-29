@@ -174,10 +174,11 @@ fs_result_t account_create(mount_t *volume, const account_setup_t *form,
     account_derive(form->password, record.salt, record.hash);
 
     volume->writable = true;
+    bool unix_modes = volume->fs == &ext2_fs || volume->fs == &ext4_fs;
     fs_result_t r = fs_mkdir(users, user.username, &home);
     if (!r)
         r = fs_seed_home(home);
-    if (!r && volume->fs != &fat_fs)
+    if (!r && unix_modes)
         r = ext2_make_private(home);
     /* Sign-in runs before the user's preferences can be loaded. */
     if (!r)
@@ -188,7 +189,7 @@ fs_result_t account_create(mount_t *volume, const account_setup_t *form,
     fs_node_t *auth;
     if (!r)
         r = fs_create(root, ".ciel-auth", &auth);
-    if (!r && volume->fs != &fat_fs)
+    if (!r && unix_modes)
         r = ext2_make_private(auth);
     if (!r)
         r = fs_write_at(auth, 0, &record, sizeof(record));

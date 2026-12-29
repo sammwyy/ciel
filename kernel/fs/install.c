@@ -64,16 +64,20 @@ static bool collect_partition(block_device_t *v, void *arg)
 
 static bool fat_root(unsigned fs)
 {
-    return fs == CIEL_ROOT_FAT16 || fs == CIEL_ROOT_FAT32;
+    return fs == CIEL_ROOT_FAT16 || fs == CIEL_ROOT_FAT32 || fs == CIEL_ROOT_EXFAT;
 }
 
 static unsigned partition_type(unsigned fs)
 {
+    if (fs == CIEL_ROOT_EXFAT)
+        return 0x07;
     return fs == CIEL_ROOT_FAT16 ? 0x0e : fs == CIEL_ROOT_FAT32 ? 0x0c : ROOT;
 }
 
 static bool root_matches(const mount_t *v, unsigned fs)
 {
+    if (fs == CIEL_ROOT_EXFAT)
+        return v->fs == &exfat_fs;
     if (fat_root(fs))
         return v->fs == &fat_fs && ((fat_t *)v->data)->width == (fs == CIEL_ROOT_FAT16 ? 2 : 4);
     return fs == CIEL_ROOT_EXT4 ? v->fs == &ext4_fs && v->journaled : v->fs == &ext2_fs;
@@ -105,7 +109,8 @@ static bool valid_disk(block_device_t *d, mbr_t *m, ciel_image_t *plan)
     uint8_t sb[120];
     char uuid[32];
     bool fat = fat_root(plan->filesystem);
-    if (!block_bytes(d, start * 512 + (fat ? 0 : 1024), sb, sizeof(sb)) ||
+    unsigned offset = plan->filesystem == CIEL_ROOT_EXFAT ? 32 : fat ? 0 : 1024;
+    if (!block_bytes(d, start * 512 + offset, sb, sizeof(sb)) ||
         (fat ? memcmp(sb + 96, "CIELFAT1", 8) != 0 : get16(sb + 56) != 0xef53))
         return false;
     uuid_text(uuid, sb + 104);

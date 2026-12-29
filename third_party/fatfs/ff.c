@@ -6193,7 +6193,9 @@ FRESULT f_mkfs (
 		fsty = FS_FAT16;
 	} while (0);
 
-	extern DWORD ciel_format_serial, ciel_format_offset;
+	extern DWORD ciel_format_serial;
+	extern LBA_t ciel_format_offset;
+	extern const BYTE *ciel_format_uuid;
 	vsn = ciel_format_serial;
 
 #if FF_FS_EXFAT
@@ -6333,6 +6335,10 @@ FRESULT f_mkfs (
 			buf[BPB_NumFATsEx] = 1;					/* Number of FATs */
 			buf[BPB_DrvNumEx] = 0x80;				/* Drive number (for int13) */
 			st_16(buf + BS_BootCodeEx, 0xFEEB);	/* Boot code (x86) */
+			if (ciel_format_uuid) {
+				memcpy(buf + 128, "CIELFAT1", 8);
+				memcpy(buf + 136, ciel_format_uuid, 16);
+			}
 			st_16(buf + BS_55AA, 0xAA55);			/* Signature (placed here regardless of sector size) */
 			for (i = sum = 0; i < ss; i++) {		/* VBR checksum */
 				if (i != BPB_VolFlagEx && i != BPB_VolFlagEx + 1 && i != BPB_PercInUseEx) sum = xsum32(buf[i], sum);

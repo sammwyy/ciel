@@ -480,10 +480,11 @@ sector 64 and contains only the El Torito stage, kernel and AP trampoline.
 The root starts at the next MiB boundary. It contains `/system`,
 `/apps`, the optional test tree and the profile directories. Ciel seals
 the factory trees before enabling writes to the same mount at login.
-Installer supports EXT2, journaled EXT4, FAT16 and FAT32. The MBR records
+Installer supports EXT2, journaled EXT4, FAT16, FAT32 and exFAT. The MBR records
 the format at offset 436. EXT uses the filesystem UUID; installed FAT
 volumes store `CIELFAT1` and a 16-byte UUID in the unused boot code
-area at offset 96. GPT is optional below 2 TiB and required above the
+area at offset 96 (128 on exFAT, covered by the VBR checksum).
+GPT is optional below 2 TiB and required above the
 MBR sector limit. Both layouts use the BIOS loader.
 
 Updater verifies the Live payload CRC before modifying the installed disk.

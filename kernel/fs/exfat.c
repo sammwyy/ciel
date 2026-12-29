@@ -1,6 +1,7 @@
 /* FatFs only sees the VFS partition, never the physical disk or a user path.
  * All calls, including the logical drive registry, run on the BSP. */
 #include <ciel/fs/fat.h>
+#include <ciel/lib/printf.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/heap.h>
 #include <ff.h>
@@ -103,9 +104,12 @@ static fs_result_t mount_volume(mount_t *m)
         return FS_ERR_IO;
     if (memcmp(p + 3, "EXFAT   ", 8))
         return FS_ERR_FORMAT;
-    if (p[108] != 9 || p[109] > 15 || p[110] != 1 || get32(p + 76))
+    if (p[108] != 9 || p[109] > 15 || p[110] != 1)
         return FS_ERR_UNSUPPORTED;
-    uint32_t count = get32(p + 92), heap = get32(p + 88), len = get32(p + 72);
+    if (!memcmp(p + 128, "CIELFAT1", 8))
+        memcpy(m->uuid, p + 136, sizeof(m->uuid));
+    uint64_t len = get32(p + 72) | (uint64_t)get32(p + 76) << 32;
+    uint32_t count = get32(p + 92), heap = get32(p + 88);
     uint32_t fat = get32(p + 80), size = get32(p + 84), root = get32(p + 96);
     if (fat < 24 || fat >= heap || size > heap - fat || (uint64_t)size * 128 < count + 2ULL ||
         len > m->device->sector_count || heap >= len || count > ((len - heap) >> p[109]) ||
@@ -172,8 +176,24 @@ static char *path(const fs_node_t *n, char *buf, const char *leaf)
         p -= len;
         memcpy(p, part, len);
         *--p = '/';
-        if (!leaf)
-            n = n->parent;
+        if (!leaf) {
+            /* The visible /system, /apps and /users/<name> are projected
+             * out of the private root. Their physical paths are unchanged. */
+            if (n->mountpoint && n->parent && n->parent->vnode.mount != m) {
+                if (n->parent != fs_root()) {
+                    if (n->parent->parent != fs_root() || strcmp(n->parent->name, "users") ||
+                        p - buf < 8)
+                        return NULL;
+                    p -= 6;
+                    memcpy(p, "/users", 6);
+                }
+                n = m->root;
+            } else {
+                n = n->parent;
+                if (!n || n->vnode.mount != m)
+                    return NULL;
+            }
+        }
         leaf = NULL;
     }
     p -= 2;
@@ -294,8 +314,47 @@ static fs_result_t rename_entry(fs_node_t *n, fs_node_t *dir, const char *name)
     return a && b ? result(f_rename(a, b)) : FS_ERR_INVAL;
 }
 
+/* FatFs refuses replacement by rename. Keep both streams named until
+ * the swap completes, and restore the original names on failure. */
+static fs_result_t swap_files(fs_node_t *dst, fs_node_t *stage)
+{
+    char a[FS_PATH_MAX], b[FS_PATH_MAX], tmp[FS_PATH_MAX], leaf[32];
+    char *old = path(dst, a, NULL), *fresh = path(stage, b, NULL);
+    if (!old || !fresh)
+        return FS_ERR_INVAL;
+    for (unsigned i = 0; i < 32; i++) {
+        ksnprintf(leaf, sizeof(leaf), ".swap-%08x", fs_generation() + i);
+        char *backup = path(dst->parent, tmp, leaf);
+        if (!backup)
+            return FS_ERR_NAMETOOLONG;
+        FRESULT r = f_rename(old, backup);
+        if (r == FR_EXIST)
+            continue;
+        if (r)
+            return result(r);
+        r = f_rename(fresh, old);
+        if (!r) {
+            r = f_rename(backup, fresh);
+            if (!r) {
+                uint64_t size = dst->size;
+                dst->size = stage->size;
+                stage->size = size;
+                return FS_OK;
+            }
+            if (f_rename(old, fresh))
+                goto failed;
+        }
+        if (!f_rename(backup, old))
+            return result(r);
+failed:
+        dst->vnode.mount->failed = true;
+        return FS_ERR_IO;
+    }
+    return FS_ERR_EXIST;
+}
+
 const filesystem_t exfat_fs = {
     .name = "exfat", .mount = mount_volume, .unmount = unmount_volume, .sync = sync_volume,
     .next = next, .transfer = transfer, .create = create, .remove = remove_entry,
-    .rename = rename_entry, .truncate = resize, .fold_case = true
+    .rename = rename_entry, .truncate = resize, .swap_contents = swap_files, .fold_case = true
 };

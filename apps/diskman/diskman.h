@@ -35,8 +35,8 @@ static inline bool transfer(const ciel_disk_info_t *d, uint64_t lba, void *buf, 
 void volume_uuid(uint8_t *id, const ciel_disk_info_t *disk, uint64_t at, unsigned blocks);
 bool format_fat(const ciel_disk_info_t *disk, uint32_t at, unsigned sectors,
                 uint32_t serial, const char *name, bool fat32, uint8_t buf[4096], const uint8_t *uuid);
-bool format_exfat(const ciel_disk_info_t *disk, unsigned at, unsigned count, uint32_t serial,
-                  const char *label, uint8_t block[4096]);
+bool format_exfat(const ciel_disk_info_t *disk, uint64_t at, uint64_t count, uint32_t serial,
+                  const char *label, uint8_t block[4096], const uint8_t *uuid);
 bool format_ntfs(const ciel_disk_info_t *disk, unsigned at, unsigned count, uint32_t serial,
                  const char *label, uint8_t block[4096]);
 typedef bool (*disk_progress_t)(unsigned done, unsigned total, bool formatting);

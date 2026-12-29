@@ -275,7 +275,7 @@ fs_result_t storage_probe(block_device_t *device, bool writable, mount_t **out)
         goto fail;
 
     if (v->fs == &ext2_fs || v->fs == &ext4_fs ||
-        (v->fs == &fat_fs && memcmp(v->uuid, (uint8_t[16]){0}, 16))) {
+        ((v->fs == &fat_fs || v->fs == &exfat_fs) && memcmp(v->uuid, (uint8_t[16]){0}, 16))) {
         fs_node_t *node;
         fs_result_t status = fs_lookup(mount, ".ciel-auth", &node);
         if (status == FS_ERR_NOENT)

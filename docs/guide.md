@@ -812,13 +812,12 @@ the existing settings and does not change the table or filesystem.
 | EXT4 | At least 16 MiB, including a 4 MiB journal. |
 | FAT16 | Up to 2047 MiB. |
 | FAT32 | From 33 MiB to just below 2 TiB. |
+| exFAT | Removable storage with large files and 64-bit sector addresses. |
 
-The system files must also fit. FAT has no Unix permissions, hard links
-or symlinks and individual files must be smaller than 4 GiB. Ciel still
+The system files must also fit. FAT and exFAT have no Unix permissions,
+hard links or symlinks. FAT16/32 files must be smaller than 4 GiB. Ciel still
 requires login, but another OS can read the account files. Prefer EXT
-for private homes. NTFS and exFAT are **data volumes only**: the current
-NTFS writer has fewer records than the system needs, and the exFAT
-driver requires physical paths rather than the projected user home.
+for private homes. NTFS is currently limited to data volumes.
 
 Supported targets have writable 512-byte sectors and flush support. The
 BIOS must support extended disk reads and the kernel must detect the

@@ -38,7 +38,7 @@ typedef struct {
 
 /* Boot geometry uses 512-byte sectors. Progress uses 2048-byte ISO blocks. */
 enum { CIEL_IMAGE_PLAN, CIEL_IMAGE_BEGIN, CIEL_IMAGE_VERIFY, CIEL_IMAGE_COPY, CIEL_IMAGE_COMMIT };
-enum { CIEL_ROOT_EXT2, CIEL_ROOT_EXT4, CIEL_ROOT_FAT16, CIEL_ROOT_FAT32, CIEL_ROOT_COUNT };
+enum { CIEL_ROOT_EXT2, CIEL_ROOT_EXT4, CIEL_ROOT_FAT16, CIEL_ROOT_FAT32, CIEL_ROOT_EXFAT, CIEL_ROOT_COUNT };
 typedef struct {
     uint32_t action, device, boot_start, root_start, root_mib, done, blocks, gpt, filesystem;
     char source[33], current[33];

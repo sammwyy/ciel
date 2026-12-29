@@ -13,7 +13,7 @@ static bool graphical, review, running, finished;
 static char confirmation[sizeof(target.name)];
 static ciel_input_edit_t edit;
 static const char *status;
-static const char *const filesystems[] = {"EXT2", "EXT4", "FAT16", "FAT32"};
+static const char *const filesystems[] = {"EXT2", "EXT4", "FAT16", "FAT32", "EXFAT"};
 static const char *const tables[] = {"MBR", "GPT"};
 static const char *const firmware[] = {"BIOS"};
 static const ciel_radios_t table_row = {{142, 142, 204, 28}, 2, 4};
@@ -203,7 +203,7 @@ static int choice(const char *arg, const char *prompt, const char *const *names,
 static int console(int argc, char **argv)
 {
     if (argc != 2 && !(format_data && (argc == 4 || argc == 5))) {
-        puts(format_data ? "installer DEVICE [mbr|gpt ext2|ext4|fat16|fat32 [bios]]" : "updater DEVICE");
+        puts(format_data ? "installer DEVICE [mbr|gpt ext2|ext4|fat16|fat32|exfat [bios]]" : "updater DEVICE");
         return 1;
     }
     error = authorize();
@@ -211,10 +211,10 @@ static int console(int argc, char **argv)
         scan(0, argv[1]);
     if (format_data && !problem()) {
         puts("Boot: BIOS only. UEFI is not yet supported.");
-        puts("NTFS and exFAT are data volumes only. FAT has no Unix permissions or links.");
+        puts("NTFS is data only. FAT and exFAT have no Unix permissions or links.");
         int table = argc == 2 && target.sectors > UINT32_MAX ? 1 :
                     choice(argc > 2 ? argv[2] : NULL, "Partition table (MBR/GPT)", tables, 2, 0);
-        int fs = table < 0 ? -1 : choice(argc > 2 ? argv[3] : NULL, "System + data (EXT2/EXT4/FAT16/FAT32)",
+        int fs = table < 0 ? -1 : choice(argc > 2 ? argv[3] : NULL, "System + data (EXT2/EXT4/FAT16/FAT32/exFAT)",
                                         filesystems, CIEL_ROOT_COUNT, 0);
         if (fs < 0 || (argc == 5 && choice(argv[4], NULL, firmware, 1, 0) < 0)) {
             puts("Unsupported installation option. No changes made.");
@@ -295,7 +295,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             ciel_canvas_text(c, 350, 148, w-364, "GPT required", t->muted);
         ciel_canvas_text(c, 20, 180, 120, "Format (F)", t->muted);
         ciel_canvas_radios(c, root_row, filesystems, image.filesystem);
-        ciel_canvas_text(c, 20, 207, w-40, "NTFS and exFAT: data volumes only", t->muted);
+        ciel_canvas_text(c, 20, 207, w-40, "NTFS: data volumes only", t->muted);
         if (!problem())
             layout(line, sizeof(line));
         ciel_canvas_text(c, 20, 231, w-40, problem() ?: line, problem() ? t->danger : t->foreground);

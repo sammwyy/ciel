@@ -290,7 +290,7 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
             if (!(*p >= 'A' && *p <= 'Z') && !(*p >= '0' && *p <= '9') && *p != '_')
                 return CIEL_ERR_INVALID;
         uint64_t at = (uint64_t)plan.start * MIB_SECTORS, n = (uint64_t)size * MIB_SECTORS;
-        if (!is_ext(format.type) && at + n > UINT32_MAX)
+        if (!is_ext(format.type) && format.type != FORMAT_EXFAT && at + n > UINT32_MAX)
             return CIEL_ERR_UNSUPPORTED;
         int r = 0;
         if (!format.quick)
@@ -325,7 +325,7 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
         bool ntfs = format.type == FORMAT_NTFS;
         if (ext ? !format_ext(disk, at, size, name, buf, format.type == FORMAT_EXT4, progress) :
             ntfs ? !format_ntfs(disk, at, n, serial() ^ at, name, buf) :
-            exfat ? !format_exfat(disk, at, n, serial() ^ at, name, buf) :
+            exfat ? !format_exfat(disk, at, n, serial() ^ at, name, buf, NULL) :
                    !format_fat(disk, at, n, serial() ^ at, name, fat32, buf, NULL))
             return CIEL_ERR_IO;
         if (plan.gpt) {

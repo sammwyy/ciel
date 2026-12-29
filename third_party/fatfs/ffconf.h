@@ -25,7 +25,8 @@
 #define FF_MULTI_PARTITION 0
 #define FF_MIN_SS 512
 #define FF_MAX_SS 512
-#define FF_LBA64 0
+#define FF_LBA64 1
+#define FF_MIN_GPT 0x100000000ULL
 #define FF_USE_TRIM 0
 #define FF_FS_TINY 1
 #define FF_FS_EXFAT 1
