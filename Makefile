@@ -191,11 +191,14 @@ WIFI_SRC := $(addprefix kernel/drivers/net/rtl8821ce/,pci.c radio.c station.c se
     symcipher/aes_ct_cbcdec.c aead/ccm.c)
 ifeq ($(E1000),module)
 DRIVERS := $(STAGE)/system/drivers
-NET_MODULES := $(addprefix $(DRIVERS)/network/,$(addsuffix .ko,$(NET_DRIVERS)))
+NET_MODULES := $(addprefix $(DRIVERS)/network/,$(addsuffix .ko,$(NET_DRIVERS) e1000e))
 DRIVER_INDEX := $(STAGE)/system/registry/drivers.idx
 $(DRIVERS)/network/%.ko: kernel/drivers/net/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -MMD -MP -c $< -o $@
+$(DRIVERS)/network/e1000e.ko: kernel/drivers/net/e1000.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -g0 -Os -fno-function-sections -fno-data-sections -DCIEL_MODULE -DCIEL_82574 -MMD -MP -c $< -o $@
 -include $(NET_MODULES:.ko=.d)
 WIFI_MODULE := $(STAGE)/system/drivers/network/rtl8821ce.ko
 WIFI_FW := $(STAGE)/system/firmware/rtw8821c_fw.bin
@@ -240,7 +243,8 @@ $(BATTERY_LICENSE): third_party/uacpi/LICENSE
 	cp $< $@
 $(DRIVER_INDEX): $(NET_MODULES) $(WIFI_MODULE) $(BATTERY_MODULE) tools/drivers.py
 	@mkdir -p $(@D)
-	python3 tools/drivers.py $@ 8086:100e,8086:100f=$(DRIVERS)/network/e1000.ko \
+	python3 tools/drivers.py $@ 8086:100e,8086:100f,8086:100c=$(DRIVERS)/network/e1000.ko \
+	    8086:10d3=$(DRIVERS)/network/e1000e.ko \
 	    8086:1229,8086:1209=$(DRIVERS)/network/e100.ko \
 	    1022:2000=$(DRIVERS)/network/pcnet.ko \
 	    10ec:8139,10ec:8168,10ec:8169=$(DRIVERS)/network/realtek.ko \

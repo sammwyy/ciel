@@ -1,4 +1,4 @@
-/* Polling Intel PRO/1000 driver for QEMU's 82540EM device. */
+/* Legacy descriptor mode shared by 8254x and the separate 82574 module. */
 
 #include <arch/platform.h>
 #include <ciel/mm/dma.h>
@@ -10,6 +10,14 @@
 #include <ciel/core/module.h>
 #include <ciel/device/pci.h>
 #include <ciel/lib/string.h>
+
+#ifdef CIEL_82574
+#define DRIVER_NAME "e1000e"
+enum { EERD_SHIFT = 2, EERD_DONE = 2 };
+#else
+#define DRIVER_NAME "e1000"
+enum { EERD_SHIFT = 8, EERD_DONE = 16 };
+#endif
 
 typedef struct PACKED {
     uint64_t addr;
@@ -34,8 +42,8 @@ typedef struct {
     pci_device_t pci;
     volatile uint8_t *mmio;
     dma_buffer_t rx_desc_dma, tx_desc_dma;
-    dma_buffer_t rx_buffers[RX_COUNT];
-    dma_buffer_t tx_buffers[TX_COUNT];
+    dma_buffer_t rx_buffers[RX_COUNT / 2];
+    dma_buffer_t tx_buffers[TX_COUNT / 2];
     e1000_rx_desc_t *rx_desc;
     e1000_tx_desc_t *tx_desc;
     uint16_t rx_next, tx_next;
@@ -56,15 +64,17 @@ static inline void reg_write(uint32_t reg, uint32_t value)
     *(volatile uint32_t *)(nic.mmio + reg) = value;
 }
 
-static uint16_t eeprom_read(uint8_t address)
+static bool eeprom_read(uint8_t address, uint16_t *word)
 {
-    reg_write(REG_EERD, 1u | ((uint32_t)address << 8));
+    reg_write(REG_EERD, 1u | ((uint32_t)address << EERD_SHIFT));
     for (volatile uint32_t i = 0; i < 100000; i++) {
         uint32_t value = reg_read(REG_EERD);
-        if (value & (1u << 4))
-            return (uint16_t)(value >> 16);
+        if (value & EERD_DONE) {
+            *word = value >> 16;
+            return true;
+        }
     }
-    return 0;
+    return false;
 }
 
 static bool e1000_match(const kernel_device_t *device)
@@ -72,15 +82,27 @@ static bool e1000_match(const kernel_device_t *device)
     if (!device || device->bus != DEVICE_BUS_PCI)
         return false;
     const pci_device_t *pci = (const pci_device_t *)device->bus_data;
-    return pci && pci->vendor_id == E1000_VENDOR &&
-           (pci->device_id == E1000_DEVICE || pci->device_id == E1000_82545EM);
+    if (!pci || pci->vendor_id != E1000_VENDOR || pci->class_code != 2 || pci->subclass)
+        return false;
+#ifdef CIEL_82574
+    return pci->device_id == 0x10d3;
+#else
+    return pci->device_id == E1000_DEVICE || pci->device_id == E1000_82545EM ||
+           pci->device_id == 0x100c;
+#endif
 }
 
-static void e1000_irq(regs_t *regs)
+static bool phy_read(unsigned reg, uint16_t *word)
 {
-    UNUSED(regs);
-    if (adapter && nic.ready)
-        (void)reg_read(0x00C0); /* ICR: acknowledge pending causes. */
+    reg_write(0x20, (2u << 26) | (1u << 21) | (reg << 16));
+    for (unsigned i = 0; i < 10000; i++) {
+        unsigned mdi = reg_read(0x20);
+        if (mdi & (1 << 28)) {
+            *word = mdi;
+            return !(mdi & (1 << 30));
+        }
+    }
+    return false;
 }
 
 static bool prepare_adapter(kernel_device_t *device)
@@ -88,22 +110,24 @@ static bool prepare_adapter(kernel_device_t *device)
     const pci_device_t *pci = (const pci_device_t *)device->bus_data;
     memset(&nic, 0, sizeof(nic));
     nic.pci = *pci;
-    uint32_t bar = pci_bar(pci, 0);
-    if (!bar || (pci_config_read32(pci->bus, pci->slot, pci->func, 0x10) & 1)) {
-        klog("[e1000] no MMIO BAR0 (0x%08x)\n", bar);
-        return false;
-    }
-    if (!pci_enable_memory(pci) || !pci_enable_bus_master(pci)) {
+    nic.mmio = pci_mmio(pci, 0, 128 * 1024);
+    if (!nic.mmio || !pci_enable_bus_master(pci)) {
         klog("[e1000] PCI command setup failed\n");
         return false;
     }
-    nic.mmio = (volatile uint8_t *)(uintptr_t)bar;
-
+    reg_write(REG_IMC, 0xffffffff);
     reg_write(REG_CTRL, reg_read(REG_CTRL) | CTRL_RST);
     for (volatile uint32_t i = 0; i < 100000; i++)
         if (!(reg_read(REG_CTRL) & CTRL_RST))
             break;
+    if (reg_read(REG_CTRL) & CTRL_RST)
+        return false;
+    timer_sleep(5);
     reg_write(REG_IMC, 0xFFFFFFFFu);
+#ifdef CIEL_82574
+    reg_write(0x5008, reg_read(0x5008) & ~(1u << 15)); /* RFCTL.EXSTEN */
+    reg_write(0x18, reg_read(0x18) | (1u << 28)); /* CTRL_EXT.DRV_LOAD */
+#endif
     reg_write(REG_CTRL, reg_read(REG_CTRL) | CTRL_SLU);
 
     uint32_t ral = reg_read(REG_RAL);
@@ -114,18 +138,16 @@ static bool prepare_adapter(kernel_device_t *device)
     nic.mac[3] = (uint8_t)(ral >> 24);
     nic.mac[4] = (uint8_t)rah;
     nic.mac[5] = (uint8_t)(rah >> 8);
-    if ((rah & 0x80000000u) == 0 || (ral == 0 && rah == 0)) {
-        for (int i = 0; i < 3; i++) {
-            uint16_t word = eeprom_read((uint8_t)i);
-            nic.mac[i * 2] = (uint8_t)word;
-            nic.mac[i * 2 + 1] = (uint8_t)(word >> 8);
-        }
-        if ((nic.mac[0] | nic.mac[1] | nic.mac[2] | nic.mac[3] |
-             nic.mac[4] | nic.mac[5]) == 0) {
-            klog("[e1000] no MAC in registers or EEPROM\n");
+    uint16_t rom[3], status;
+    bool valid = eeprom_read(0, rom) && eeprom_read(1, rom + 1) && eeprom_read(2, rom + 2);
+    if (!(rah & 0x80000000u) || (ral & 1) || !(ral | (rah & 0xffff))) {
+        if (!valid || (rom[0] & 1) || !(rom[0] | rom[1] | rom[2]))
             return false;
-        }
+        memcpy(nic.mac, rom, sizeof(rom));
     }
+    bool phy = phy_read(1, &status) && status && status != 0xffff;
+    klog("[%s] EEPROM %s, PHY %04x\n", DRIVER_NAME, valid ? "read" : "unavailable",
+         phy ? status : 0);
 
     /* Reset clears the receive address table; restore the EEPROM MAC. */
     reg_write(REG_RAL, (uint32_t)nic.mac[0] |
@@ -152,19 +174,19 @@ static bool prepare_adapter(kernel_device_t *device)
     dma_zero(&nic.tx_desc_dma);
 
     for (int i = 0; i < RX_COUNT; i++) {
-        if (!dma_alloc(&nic.rx_buffers[i], BUFFER_SIZE)) {
+        if (!(i & 1) && !dma_alloc(&nic.rx_buffers[i / 2], PAGE_SIZE)) {
             klog("[e1000] RX buffer DMA allocation failed at %u\n", i);
             return false;
         }
-        nic.rx_desc[i].addr = nic.rx_buffers[i].phys;
+        nic.rx_desc[i].addr = nic.rx_buffers[i / 2].phys + (i & 1) * BUFFER_SIZE;
         nic.rx_desc[i].status = 0;
     }
     for (int i = 0; i < TX_COUNT; i++) {
-        if (!dma_alloc(&nic.tx_buffers[i], BUFFER_SIZE)) {
+        if (!(i & 1) && !dma_alloc(&nic.tx_buffers[i / 2], PAGE_SIZE)) {
             klog("[e1000] TX buffer DMA allocation failed at %u\n", i);
             return false;
         }
-        nic.tx_desc[i].addr = nic.tx_buffers[i].phys;
+        nic.tx_desc[i].addr = nic.tx_buffers[i / 2].phys + (i & 1) * BUFFER_SIZE;
         nic.tx_desc[i].status = TX_STATUS_DD;
     }
 
@@ -186,9 +208,7 @@ static bool prepare_adapter(kernel_device_t *device)
     nic.rx_next = 0;
     nic.tx_next = 0;
     nic.ready = true;
-    if (pci->irq_line < 16)
-        irq_install(pci->irq_line, e1000_irq);
-    klog("[e1000] %02x:%02x:%02x:%02x:%02x:%02x ready\n",
+    klog("[%s] %02x:%02x:%02x:%02x:%02x:%02x ready\n", DRIVER_NAME,
          nic.mac[0], nic.mac[1], nic.mac[2], nic.mac[3], nic.mac[4], nic.mac[5]);
     return true;
 }
@@ -197,13 +217,13 @@ static bool e1000_probe(kernel_device_t *device)
 {
     /* The network stack owns one interface. Never reset an already bound
      * adapter on seeing another matching PCI function. */
-    if (adapter || !(adapter = kcalloc(1, sizeof(*adapter))))
+    if (adapter || ethernet_available() || !(adapter = kcalloc(1, sizeof(*adapter))))
         return false;
     if (prepare_adapter(device))
         return true;
-    for (unsigned i = 0; i < RX_COUNT; i++)
+    for (unsigned i = 0; i < ARRAY_SIZE(nic.rx_buffers); i++)
         dma_free(&nic.rx_buffers[i]);
-    for (unsigned i = 0; i < TX_COUNT; i++)
+    for (unsigned i = 0; i < ARRAY_SIZE(nic.tx_buffers); i++)
         dma_free(&nic.tx_buffers[i]);
     dma_free(&nic.rx_desc_dma);
     dma_free(&nic.tx_desc_dma);
@@ -219,7 +239,7 @@ static void e1000_remove(kernel_device_t *device)
 }
 
 static kernel_driver_t e1000_driver = {
-    .name = "e1000",
+    .name = DRIVER_NAME,
     .bus = DEVICE_BUS_PCI,
     .match = e1000_match,
     .probe = e1000_probe,
@@ -236,10 +256,12 @@ static bool e1000_send(const void *data, size_t length)
         return false;
     uint16_t index = nic.tx_next;
     e1000_tx_desc_t *desc = &nic.tx_desc[index];
-    memcpy(nic.tx_buffers[index].virt, data, length);
+    if (!(__atomic_load_n(&desc->status, __ATOMIC_ACQUIRE) & TX_STATUS_DD))
+        return false;
+    memcpy((uint8_t *)nic.tx_buffers[index / 2].virt + (index & 1) * BUFFER_SIZE, data, length);
     desc->length = (uint16_t)length;
     desc->command = TX_CMD_EOP | TX_CMD_IFCS | TX_CMD_RS;
-    desc->status = 0;
+    __atomic_store_n(&desc->status, 0, __ATOMIC_RELEASE);
     nic.tx_next = (uint16_t)((index + 1) % TX_COUNT);
     reg_write(REG_TDT, nic.tx_next);
     /* Some QEMU e1000 revisions kick the queue on a TCTL write as well. */
@@ -252,12 +274,15 @@ static size_t e1000_receive(void *data, size_t capacity)
     if (!e1000_available() || !data || capacity == 0)
         return 0;
     e1000_rx_desc_t *desc = &nic.rx_desc[nic.rx_next];
-    uint8_t status = *(volatile uint8_t *)&desc->status;
+    uint8_t status = __atomic_load_n(&desc->status, __ATOMIC_ACQUIRE);
     if (!(status & 1))
         return 0;
-    size_t length = MIN((size_t)desc->length, capacity);
-    memcpy(data, nic.rx_buffers[nic.rx_next].virt, length);
-    desc->status = 0;
+    size_t length = desc->length;
+    if (!(status & 2) || (desc->errors & 0x97) || length > BUFFER_SIZE || length > capacity)
+        length = 0;
+    unsigned index = nic.rx_next;
+    memcpy(data, (uint8_t *)nic.rx_buffers[index / 2].virt + (index & 1) * BUFFER_SIZE, length);
+    __atomic_store_n(&desc->status, 0, __ATOMIC_RELEASE);
     uint16_t old = nic.rx_next;
     nic.rx_next = (uint16_t)((old + 1) % RX_COUNT);
     reg_write(REG_RDT, old);

@@ -32,5 +32,6 @@ def check(iso, model, driver):
 
 
 if __name__ == "__main__":
-    for model in sys.argv[2:] or ["i82557b", "i82558a", "i82559c", "i82559er"]:
-        check(sys.argv[1], model, "e100")
+    for model in sys.argv[2:] or ["i82557b", "i82558a", "i82559c", "i82559er",
+                                 "e1000-82544gc", "e1000e"]:
+        check(sys.argv[1], model, model.split("-")[0] if model.startswith("e1000") else "e100")
