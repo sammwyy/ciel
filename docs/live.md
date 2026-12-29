@@ -173,7 +173,7 @@ the separate HDA tests capture output to a temporary WAV file.
   still requires the BIOS to read the initial optical image.
 - PCI SDHCI: single-block PIO, 3.3 V, one data line, SD v2 cards.
   No MMC, SDIO, UHS or DMA. QEMU `sdhci-pci` and `sd-card` exercise FAT I/O.
-- USB: `piix3-usb-uhci`, `usb-ehci` and `qemu-xhci`. Attach directly
+- USB: `piix3-usb-uhci`, `pci-ohci`, `usb-ehci` and `qemu-xhci`. Attach directly
   at boot or during use; QEMU can insert a hub if ports are left implicit.
   EHCI handles high-speed devices, not full/low-speed devices without
   a supported companion. One interface per device, up to four BOT disks

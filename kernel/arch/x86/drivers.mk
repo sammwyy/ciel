@@ -24,6 +24,7 @@ ARCH_DRIVERS := \
     net/pcnet.c \
     net/realtek.c \
     usb/uhci.c \
+    usb/ohci.c \
     usb/ehci.c \
     usb/xhci.c \
     usb/usb.c \

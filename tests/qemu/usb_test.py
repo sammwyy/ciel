@@ -91,7 +91,7 @@ def hotplug(iso, controller, disk):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         image = fat_image(Path(tmp), 16)
-        for model in sys.argv[2:] or ["piix3-usb-uhci", "usb-ehci", "qemu-xhci"]:
+        for model in sys.argv[2:] or ["piix3-usb-uhci", "pci-ohci", "usb-ehci", "qemu-xhci"]:
             check(sys.argv[1], model, image)
             hid(sys.argv[1], model)
             work = Path(tmp) / model
