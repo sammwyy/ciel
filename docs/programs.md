@@ -26,6 +26,8 @@ Both ISOs use explicit member lists, never a recursive copy of staging.
 
 ## Bundle layout and installation
 
+See [Ciel packages](packages.md) for Library, pkg and external ports.
+
 A `.app` is a real directory. A simple application needs only `manifest`
 and `main.elf`. Additional executables can go in `bin/`, private libraries
 in `lib/`, original resources in `assets/` and translations in `locales/`.

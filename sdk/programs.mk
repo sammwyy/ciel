@@ -155,6 +155,13 @@ $(STAGE)/apps/archiver.app/main.elf: $(USER_OBJ)/apps/archiver/archive_ops.o $(U
 $(STAGE)/apps/editor.app/main.elf: $(USER_OBJ)/apps/editor/draft.o $(USER_LIB)/libtext.a
 $(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libaudio.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libmedia.so.1 \
     $(addprefix $(USER_OBJ)/apps/media_player/,library.o playback.o view.o)
+PKG_OBJECTS := $(addprefix $(USER_OBJ)/libraries/libpkg/,config.o registry.o install.o)
+$(PKG_OBJECTS) $(USER_OBJ)/apps/library/main.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard -Ilibraries/libpkg -DCIEL_TARGET='"$(ARCH)"'
+$(USER_LIB)/libpkg.a: $(PKG_OBJECTS)
+	@mkdir -p $(@D)
+	$(AR) rcsD $@ $^
+$(STAGE)/apps/library.app/main.elf: $(USER_LIB)/libpkg.a $(USER_LIB)/libtar.a $(CODEC_LIBS) $(HTTP_LINK) \
+    $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
 $(APP_ELFS): HASH_STYLE := sysv
 
 # The loader resolves imports from DSOs, never from the executable. Avoid

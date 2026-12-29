@@ -1,0 +1,18 @@
+[app]
+id=org.ciel.library
+name=Library
+version=1.0.0
+summary=Browse and install Ciel packages
+
+[desktop]
+exec=main.elf
+icon=system:menu_folder
+category=System
+
+[commands]
+pkg=main.elf
+library=main.elf
+
+[requires]
+system=1.2.0
+architecture=x86

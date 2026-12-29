@@ -771,7 +771,7 @@ Depends on Phase 2 (processes, IPC, shared memory, VT handoff).
 - [x] Run upstream TinyXML-2 xmltest from a temporary C++ image.
 - [x] Exercise the stock Duktape engine in an isolated JavaScript probe.
 - [x] Exercise QuickJS in a private image with Ciel UTC local time.
-- [ ] Package format and install location for third-party apps.
+- [x] [Package format and personal installation](docs/packages.md) for third-party apps.
 - [ ] Users, groups and permission checks.
 - [ ] Move DNS and DHCP transactions to a userspace service.
 - [x] Preserve UTF-8 tags and navigate by cluster in the editor, libui inputs and Terminal output.

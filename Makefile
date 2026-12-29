@@ -327,6 +327,14 @@ $(SAMPLES):
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(DOCS) $(REGISTRY)
 LIVE_FILES += $(ARCADE_FILES)
+
+# Local repositories require an explicit override when building an image.
+PKG_CONFIG ?= rootfs/system/registry/pkg.conf
+.PHONY: pkg-config
+$(STAGE)/system/registry/pkg.conf: pkg-config $(PKG_CONFIG)
+	@mkdir -p $(@D)
+	@cmp -s "$(PKG_CONFIG)" "$@" || cp "$(PKG_CONFIG)" "$@"
+LIVE_FILES += $(STAGE)/system/registry/pkg.conf
 LIVE_FILES += $(STAGE)/apps/brush.app/assets/icon.bmp $(STAGE)/apps/brush.app/assets/tools.argb
 $(STAGE)/apps/surftable.app/assets/%: apps/surftable/%
 	@mkdir -p $(@D)

@@ -1,6 +1,6 @@
 # Using Ciel
 
-[Boot](#boot) | [Desktop](#desktop) | [Shell](#shell) | [Filesystem](#filesystem) | [Storage](#storage) | [Testing](#testing)
+[Boot](#boot) | [Desktop](#desktop) | [Library and packages](packages.md) | [Shell](#shell) | [Filesystem](#filesystem) | [Storage](#storage) | [Testing](#testing)
 
 ## Boot
 
