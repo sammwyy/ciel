@@ -176,10 +176,22 @@ the separate HDA tests capture output to a temporary WAV file.
   channel, BAR0/1 or BAR2/3 in native I/O mode, legacy addresses otherwise.
   No mode switching, RAID programming or bus-master DMA. Without PCI IDE
   the two ISA channels remain available. LBA28, 512-byte disks and ATAPI.
-- Pre-AHCI SATA: only active Gen1 links set up by firmware. VIA VT6421A
+- Pre-AHCI SATA: only active links set up by firmware. VIA VT6421A
   (`1106:3249` rev 80h) requires IDE class, native mode and enabled ports.
   SiI3112A (`1095:3112` rev 01h/02h) and SiI3114 (`1095:3114` rev 02h)
   require class 018000 and the latter uses serialized master/slave mapping.
+  Both families require Gen1. `sata-nv` requires native IDE `010185` with
+  six disjoint assigned windows and stopped bus-master engines. The
+  [nForce3](https://lists.openwall.net/linux-kernel/2009/03/03/512)
+  `10de:00e3/00ee` rev a2h uses a 128-byte I/O BAR5 and Gen1;
+  [CK804](https://www.mail-archive.com/ubuntu-bugs@lists.ubuntu.com/msg2187150.html)
+  `10de:0054/0055` rev a3h uses an enabled 4 KiB memory BAR5, Gen1 or
+  Gen2 and no ADMA or posted write buffers. These IDs do not fall through
+  to generic IDE on an unknown revision or a failed probe. The driver
+  reads SStatus at offsets 0 and 40h and selects only master on each port.
+  No public NVIDIA programming manual was available; cross-checked with
+  [sata_nv](https://github.com/torvalds/linux/blob/v6.12/drivers/ata/sata_nv.c)
+  and [FreeBSD ATA](https://github.com/freebsd/freebsd-src/blob/main/sys/dev/ata/chipsets/ata-nvidia.c).
   No RAID class, PHY setup, hotplug, DMA or mode switching. Host models
   exercise PIO read/write/flush, not physical disks or boot ROMs.
 - AHCI: ICH9 on Q35, SATA disks and 2048-byte ATAPI media. No NCQ, port

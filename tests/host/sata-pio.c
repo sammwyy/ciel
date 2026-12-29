@@ -6,7 +6,8 @@
 #include <ciel/types.h>
 
 #define CIEL_IO_H
-static uint32_t bars[6], mmio[256], links[2];
+static uint32_t bars[6], mmio[1024], links[2], cfg20;
+static uint8_t bm[16];
 static unsigned enabled, native, io_base, control_port, slave, selected;
 static unsigned writes, word, flushes, allocated;
 static bool failed, timeout, reject;
@@ -20,6 +21,8 @@ static uint32_t inl(uint16_t port)
 }
 static uint8_t inb(uint16_t port)
 {
+    if (port == 0xc800 || port == 0xc802 || port == 0xc808 || port == 0xc80a)
+        return bm[port - 0xc800];
     assert(port >= io_base && port <= io_base + 7);
     return port == io_base + 7 ? (failed ? 1 : timeout ? 128 : 0x48) : task[port - io_base];
 }
@@ -90,6 +93,8 @@ void block_monitor(block_monitor_t *m, void (*fn)(void *), void *arg) { abort();
 void block_remove(block_device_t *dev) { abort(); }
 uint32_t pci_config_read32(uint8_t b, uint8_t s, uint8_t f, uint8_t off)
 {
+    if (off == 0x50)
+        return cfg20;
     assert(off >= 0x10 && off <= 0x24 && !(off & 3));
     return bars[(off - 0x10) / 4];
 }
@@ -100,7 +105,7 @@ uint8_t pci_config_read8(uint8_t b, uint8_t s, uint8_t f, uint8_t off)
 }
 volatile void *pci_mmio(const pci_device_t *p, unsigned bar, size_t n)
 {
-    assert(bar == 5 && n == (p->device_id == 0x3114 ? 1024 : 512));
+    assert(bar == 5 && n == (p->vendor_id == 0x10de ? 4096 : p->device_id == 0x3114 ? 1024 : 512));
     return mmio;
 }
 
@@ -127,6 +132,63 @@ static void release(unsigned slot)
     assert(!allocated);
     disks[0] = disks[1] = NULL;
     writes = selected = 0;
+}
+
+static void nforce(bool ck804)
+{
+    pci_device_t p = {.vendor_id = 0x10de, .device_id = ck804 ? 0x0054 : 0x00e3,
+                      .class_code = 1, .subclass = 4, .prog_if = 0x85, .command = 1};
+    kernel_device_t d = {.bus_data = &p};
+    p.revision = ck804 ? 0xa3 : 0xa2;
+    assert(!nv_match(&d) && !match(&d));
+    p.subclass = 1;
+    p.revision++;
+    assert(!nv_match(&d) && !match(&d));
+    p.revision--;
+    assert(nv_match(&d) && !match(&d));
+    bars[0] = 0x9e1;
+    bars[1] = 0xbe1;
+    bars[2] = 0x961;
+    bars[3] = 0x9e5; /* control window aliases primary task file */
+    bars[4] = 0xc801;
+    bars[5] = ck804 ? 0xfe02c000 : 0xd001;
+    assert(!nv_probe(&d) && !writes);
+    bars[3] = 0xb61;
+    if (ck804) {
+        assert(!nv_probe(&d));
+        p.command = 3;
+        assert(!nv_probe(&d)); /* BAR5 disabled */
+        cfg20 = 0x10004;
+        assert(!nv_probe(&d) && !writes);
+        cfg20 = 4;
+    }
+    mmio[0] = links[0] = 0x213; /* partial power */
+    mmio[16] = links[1] = 0x123;
+    if (!ck804)
+        assert(!nv_probe(&d) && !writes);
+    links[1] = 0x113;
+    bm[8] = 1;
+    assert(!nv_probe(&d) && !writes);
+    bm[8] = 0;
+    bm[10] = 1;
+    assert(!nv_probe(&d) && !writes);
+    bm[10] = 0;
+    io_base = 0x960;
+    control_port = 0xb62;
+    reject = true;
+    assert(!nv_probe(&d) && !allocated && !channels[1]);
+    reject = false;
+    assert(nv_probe(&d) && selected == 1);
+    exercise(0);
+    release(1);
+    p.device_id = ck804 ? 0x0055 : 0x00ee;
+    mmio[0] = links[0] = 0x113;
+    mmio[16] = links[1] = 0;
+    io_base = 0x9e0;
+    control_port = 0xbe2;
+    assert(nv_match(&d) && nv_probe(&d) && selected == 1);
+    exercise(0);
+    release(0);
 }
 
 int main(void)
@@ -172,6 +234,8 @@ int main(void)
     assert(sil_match(&d) && sil_probe(&d) && selected == 1);
     exercise(0);
     release(0);
-    assert(flushes == 4);
-    puts("VT6421A and SiI3112A/3114: native PIO, selection, rollback, errors and flush: OK");
+    nforce(false);
+    nforce(true);
+    assert(flushes == 8);
+    puts("VT6421A, SiI3112A/3114, nForce3 and CK804: PIO, selection, rollback, errors and flush: OK");
 }

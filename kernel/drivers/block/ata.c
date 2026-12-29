@@ -437,11 +437,77 @@ static bool sil_probe(kernel_device_t *dev)
     return found;
 }
 
+static bool ck804_sata(const pci_device_t *p)
+{
+    return p->device_id == 0x0054 || p->device_id == 0x0055;
+}
+
+static bool nv_sata(const pci_device_t *p)
+{
+    return p->vendor_id == 0x10de &&
+           (p->device_id == 0x00e3 || p->device_id == 0x00ee || ck804_sata(p));
+}
+
+static bool nv_match(const kernel_device_t *dev)
+{
+    const pci_device_t *p = dev->bus_data;
+    return nv_sata(p) && !p->func && !(p->header_type & 0x7f) &&
+           p->class_code == 1 && p->subclass == 1 && p->prog_if == 0x85 &&
+           p->revision == (ck804_sata(p) ? 0xa3 : 0xa2);
+}
+
+static bool nv_probe(kernel_device_t *dev)
+{
+    const pci_device_t *p = dev->bus_data;
+    bool ck804 = ck804_sata(p);
+    volatile uint32_t *scr = NULL;
+    pci_ide = true;
+    if (!(p->command & 1))
+        return false;
+
+    /* Validate all decoders before any task-file access. BAR5 is port
+     * space on nForce3, but a 4 KiB memory window on CK804. */
+    static const uint8_t widths[] = {8, 4, 8, 4, 16, 128};
+    uint16_t ports[6] = {0};
+    for (unsigned i = 0; i < (ck804 ? 5u : 6u); i++) {
+        uint32_t raw = pci_config_read32(p->bus, p->slot, p->func, 0x10 + i * 4);
+        if (raw < 0x400 || raw > 0xffff || (raw & (widths[i] - 1)) != 1)
+            return false;
+        ports[i] = raw - 1;
+        for (unsigned j = 0; j < i; j++)
+            if (ports[i] < ports[j] + widths[j] && ports[j] < ports[i] + widths[i])
+                return false;
+    }
+    if (ck804) {
+        /* CFG_20: require SATA space already enabled, both ADMA and
+         * posted write buffers off. Never switch a running controller. */
+        uint32_t cfg = pci_config_read32(p->bus, p->slot, p->func, 0x50);
+        if (!(p->command & 2) || (cfg & 0x35004) != 4 ||
+            (pci_config_read32(p->bus, p->slot, p->func, 0x24) & 0xfff))
+            return false;
+        scr = pci_mmio(p, 5, 4096);
+        if (!scr)
+            return false;
+    }
+    bool found = false;
+    for (unsigned i = 0; i < 2; i++) {
+        uint16_t bm = ports[4] + i * 8;
+        if ((inb(bm) | inb(bm + 2)) & 1)
+            continue; /* firmware still owns the bus-master engine */
+        unsigned link = (scr ? scr[i * 16] : inl(ports[5] + i * 64)) & 0xfff;
+        if (link != 0x113 && !(ck804 && link == 0x123))
+            continue;
+        found |= scan_channel(i, ports[2 * i], ports[2 * i + 1] + 2,
+                              1, ck804 ? "CK804" : "nForce3", true);
+    }
+    return found;
+}
+
 static bool match(const kernel_device_t *dev)
 {
     const pci_device_t *p = dev->bus_data;
     return p->class_code == 1 && p->subclass == 1 && !(p->header_type & 0x7f) &&
-           !(p->vendor_id == 0x1106 && p->device_id == 0x3249);
+           !(p->vendor_id == 0x1106 && p->device_id == 0x3249) && !nv_sata(p);
 }
 
 static bool probe(kernel_device_t *dev)
@@ -472,6 +538,10 @@ static kernel_driver_t vt6421_driver = {
 static kernel_driver_t sil_driver = {
     .name = "sata-sil", .bus = DEVICE_BUS_PCI, .match = sil_match, .probe = sil_probe
 };
+static kernel_driver_t nv_driver = {
+    .name = "sata-nv", .bus = DEVICE_BUS_PCI, .match = nv_match, .probe = nv_probe
+};
 REGISTER_DRIVER(vt6421_driver);
 REGISTER_DRIVER(sil_driver);
+REGISTER_DRIVER(nv_driver);
 INITCALL(INIT_HOST, legacy);
