@@ -262,7 +262,7 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
                          rows[selected].blank ? "Checks the entire disk before writing." :
                          "Checks the entire selected region.", t->muted);
     } else if (remove) {
-        ciel_canvas_text(c, x + 16, y + 94, 332, "Erases all partitions, accounts and files.", t->danger);
+        ciel_canvas_text(c, x + 16, y + 94, 332, "Erases all partitions and user files.", t->danger);
         ciel_canvas_text(c, x + 16, y + 115, 332, "Use Updater to keep your files.", t->foreground);
     } else {
         ciel_canvas_text(c, x + 16, y + 94, 332, "All users. Read-only at startup.", t->foreground);

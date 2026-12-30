@@ -24,7 +24,7 @@ static const char *title(const disk_t *disk)
 {
     const ciel_disk_info_t *d = &disk->info;
     if (*d->mount) return d->mount;
-    if (d->flags & CIEL_DISK_INSTALLED) return "Ciel installation";
+    if (d->flags & CIEL_DISK_INSTALLED) return "Installed Ciel";
     if (d->flags & CIEL_DISK_PROTECTED) return "System disk";
     if (disk->blank) return "Uninitialized";
     if (d->start) return d->name;
