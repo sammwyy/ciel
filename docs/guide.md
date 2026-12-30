@@ -770,7 +770,10 @@ you cannot afford to erase. Installer does a quick format, not a secure wipe.
 
 1. Identify the target by device name and size. Disk Manager can stay
    open. Mounted volumes are allowed; close files on the target first.
-   The live medium and protected profiles are not install targets.
+   The live medium, the running system and separate protected profiles are
+   not install targets. **Ciel installed** marks a previous installation
+   on a separate disk. Choose **Reinstall** only to erase that installation,
+   including every account and file. To keep them, use **Updater** instead.
 2. Open **System > Ciel Installer**, approve the trusted prompt with
    Ctrl+Enter, then choose the disk with the arrows. Select firmware
    (**B**), partition table (**T**) and filesystem (**F**).

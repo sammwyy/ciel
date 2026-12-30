@@ -133,6 +133,41 @@ def mounted_target(build, tmp):
     print("8 MiB: mounted target, bad ISO, cancellation, open file, unmount and install: OK")
 
 
+def reinstall(build, tmp):
+    """A previous system is private, but replaceable from a separate Live CD."""
+    disk = tmp / "reinstall.img"
+    with disk.open("xb") as f:
+        f.truncate(2 << 30)
+    with boot(disk, build / "ciel.iso") as vm:
+        pos = start_manager(vm, "installer ata0 mbr ext2")
+        vm.line("ata0")
+        assert vm.wait_for_serial("install complete on ata0", 150, pos)
+    password = secrets.token_hex(8)
+    with boot(disk, desktop=True, setup=password) as vm:
+        assert "via ata0p2" in vm.serial()
+        pos = start_manager(vm, "installer ata0 mbr ext2")
+        assert vm.wait_for_serial("ring 3 exit status 1", 5, pos)
+    with boot(disk, tmp / "damaged.iso") as vm:
+        pos = start_manager(vm, "installer ata0 mbr ext2")
+        vm.line("ata0")
+        assert vm.wait_for_serial("checksum", 60, pos)
+    with boot(disk, password=password) as vm:
+        assert "persistent profile active" in vm.serial()
+    with boot(disk, build / "ciel-test.iso") as vm:
+        pos = start_manager(vm, "installer atapi2 mbr ext2")
+        assert vm.wait_for_serial("ring 3 exit status 1", 5, pos)
+        pos = start_manager(vm, "installer ata0 mbr ext2")
+        vm.line("ata1")
+        assert vm.wait_for_serial("ring 3 exit status 1", 5, pos)
+        assert "Erases Ciel" in vm.serial()[pos:]
+        pos = start_manager(vm, "installer ata0 mbr ext2")
+        vm.line("ata0")
+        assert vm.wait_for_serial("install complete on ata0", 150, pos)
+    with boot(disk, desktop=True, setup=secrets.token_hex(8)) as vm:
+        assert "via ata0p2" in vm.serial()
+    print("8 MiB: 2 GiB reinstall, active root, optical media and bad ISO protection: OK")
+
+
 def main(build):
     with tempfile.TemporaryDirectory() as tmp:
         disk = Path(tmp) / "target.img"
@@ -184,6 +219,7 @@ def main(build):
         assert disk.read_bytes() == before
         del damaged
         mounted_target(build, Path(tmp))
+        reinstall(build, Path(tmp))
 
         with boot(disk, newer) as vm:
             start = start_manager(vm, "updater ata0")

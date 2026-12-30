@@ -14,6 +14,7 @@ void disk_identity(mount_t *m, ciel_disk_info_t *info);
 fs_result_t disk_rule(mount_t *m, const char *name);
 void disk_restore_one(mount_t *m);
 bool install_detect(block_device_t *disk);
+bool install_offline(const block_device_t *disk);
 fs_result_t fs_seed_home(fs_node_t *home);
 fs_result_t ext2_make_private(fs_node_t *node);
 fs_result_t install_mount(const char *id, const char *profile, mount_t **system);

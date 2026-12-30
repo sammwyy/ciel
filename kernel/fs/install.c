@@ -149,6 +149,20 @@ bool install_detect(block_device_t *disk)
     return true;
 }
 
+/* An installation stays private even when it is not the running system.
+ * Only a separate Live system may replace it, never a mounted root. */
+bool install_offline(const block_device_t *disk)
+{
+    if (!disk->ciel_installed || !disk->protected_disk || disk->refs || disk->parent ||
+        disk->ciel_iso || disk->removed || disk->media_pending || disk->write_error ||
+        disk->sector_size != 512 || disk->read_only || !disk->write || !disk->flush)
+        return false;
+    fs_node_t *system = fs_child(fs_root(), "system");
+    mount_t *src = system ? system->vnode.mount : NULL;
+    return src && src->fs == &iso9660_fs && !src->device->parent &&
+           src->device != disk && storage_online(src);
+}
+
 static block_device_t root_view(block_device_t *d, const ciel_image_t *p)
 {
     block_device_t v = {.parent = d, .start_lba = p->root_start,
@@ -333,14 +347,17 @@ static fs_result_t verify_step(copy_t *c, block_device_t *src, block_device_t *d
         if (~c->crc != c->mbr.payload_crc)
             return FS_ERR_CORRUPT;
         if (!p->current[0]) {
-            fs_result_t r = storage_unmount_disk(d);
-            if (r)
-                return r;
+            if (!install_offline(d)) {
+                fs_result_t r = storage_unmount_disk(d);
+                if (r)
+                    return r;
+            }
             memset(c->buffer, 0, 1024);
             if (!block_write(d, 0, c->buffer, 2) ||
                 !block_write(d, d->sector_count - 1, c->buffer, 1) || !block_flush(d))
                 return FS_ERR_IO;
-            d->partitioned = false;
+            d->partitioned = d->ciel_installed = d->protected_disk = false;
+            block_changed();
         }
         c->phase = CIEL_IMAGE_COPY;
     }
@@ -617,7 +634,9 @@ static fs_result_t image_step(disk_operation_t *op, ciel_image_t *image, bool up
     if (d->operation && d->operation != op)
         return FS_ERR_BUSY;
     if (d == src->device || d->sector_size != 512 || d->read_only || d->write_error ||
-        !d->write || !d->flush || d->protected_disk != update || d->ciel_installed != update)
+        !d->write || !d->flush || d->ciel_iso ||
+        (update ? !d->protected_disk || !d->ciel_installed :
+         (d->protected_disk || d->ciel_installed) && !install_offline(d)))
         return FS_ERR_ACCESS;
     copy_t *job = op->image;
     bool active = job && job->plan.device == image->device && job->target;

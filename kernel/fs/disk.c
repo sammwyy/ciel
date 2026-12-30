@@ -80,7 +80,9 @@ static int lookup(ciel_disk_info_t *info, scan_t *scan, block_device_t **device,
             info->flags |= CIEL_DISK_LOCKED;
         if (disk->protected_disk) {
             info->flags |= CIEL_DISK_PROTECTED;
-            if (disk->ciel_installed && (!disk->refs || locked))
+            if (install_offline(disk))
+                info->flags |= CIEL_DISK_INSTALLED | CIEL_DISK_INSTALLABLE;
+            else if (locked && disk->ciel_installed)
                 info->flags |= CIEL_DISK_INSTALLED;
             return 1;
         }

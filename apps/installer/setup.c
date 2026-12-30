@@ -186,6 +186,8 @@ static int apply(void)
 
 static const char *warning(void)
 {
+    if (format_data && (target.flags & CIEL_DISK_INSTALLED))
+        return "Erases Ciel, accounts and files. Use Updater to keep them.";
     return format_data ? "Unmounts volumes and erases all partitions and files." :
                          "Updates Ciel in place. Keeps your accounts and files.";
 }
@@ -307,6 +309,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     }
     if (count) {
         const char *state = target.flags & CIEL_DISK_LOCKED ? "  In use" :
+                            format_data && (target.flags & CIEL_DISK_INSTALLED) ? "  Ciel installed" :
                             format_data && !(target.flags & CIEL_DISK_IDLE) ? "  Mounted" : "";
         snprintf(line, sizeof(line), "%s  /  %u MiB    (%d of %d)%s", target.name,
                  (unsigned)(target.sectors >> 11), selected+1, count, state);
@@ -362,7 +365,8 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     ciel_canvas_button(c, w-244, h-46, 106, 30, review ? "Back" : "Cancel", false);
     if (!problem() && (!review || !strcmp(confirmation, target.name)))
         ciel_canvas_button(c, w-128, h-46, 108, 30, !review ? "Review" :
-                           format_data ? "Install" : "Update", true);
+                           !format_data ? "Update" : target.flags & CIEL_DISK_INSTALLED ?
+                           "Reinstall" : "Install", true);
 }
 
 static bool handle(ciel_gui_event_t e)
