@@ -60,34 +60,28 @@ fs_result_t storage_root(const char *cmd, bool tests)
     }
     if (!nonzero || (key[32] && key[32] != ' '))
         return FS_ERR_INVAL;
-    mount_t *chosen = NULL, *installed_root = NULL;
+    mount_t *chosen = NULL;
     if (installed) {
         const char *profile = strstr(key + 32, " ciel.data=");
         if (!profile || strlen(profile + 11) != 32)
             return FS_ERR_INVAL;
-        fs_result_t status = install_mount(key, profile + 11, &installed_root);
+        fs_result_t status = install_mount(key, profile + 11, &chosen);
         if (status)
             return status;
-        fs_node_t *pending;
-        if (fs_lookup(installed_root->root, ".ciel-updating", &pending) != FS_ERR_NOENT)
-            return FS_ERR_CORRUPT;
     }
     fs_iter_t it = {0};
     fs_node_t *volumes = fs_child(fs_root(), "volumes");
-    for (fs_node_t *d; (d = fs_next(volumes, &it)); ) {
+    for (fs_node_t *d; !installed && (d = fs_next(volumes, &it)); ) {
         mount_t *m = d->vnode.mount;
-        if (!m || (installed ? m != installed_root : m->private_profile))
+        if (!m || m->private_profile)
             continue;
-        if (live || installed) {
+        if (live) {
             char marker[32];
             fs_node_t *id;
-            if ((live && m->fs != &iso9660_fs) || fs_resolve(d, "system/live.id", &id) ||
+            if (m->fs != &iso9660_fs || fs_resolve(d, "system/live.id", &id) ||
                 id->size != sizeof(marker) || !fs_read_at(id, 0, marker, sizeof(marker)) ||
-                memcmp(marker, key, sizeof(marker))) {
-                if (installed)
-                    return FS_ERR_CORRUPT;
+                memcmp(marker, key, sizeof(marker)))
                 continue;
-            }
         } else if (m->fs != &ext2_fs || memcmp(m->uuid, uuid, 16))
             continue;
         if (chosen)

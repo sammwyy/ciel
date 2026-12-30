@@ -85,9 +85,9 @@ static bool root_matches(const mount_t *v, unsigned fs)
     return fs == CIEL_ROOT_EXT4 ? v->fs == &ext4_fs && v->journaled : v->fs == &ext2_fs;
 }
 
-static bool valid_disk(block_device_t *d, mbr_t *m, ciel_image_t *plan)
+static bool valid_layout(block_device_t *d, mbr_t *m, ciel_image_t *plan)
 {
-    if (!block_read(d, 0, m, 1) || m->end != 0xaa55 || checksum(m) != m->crc ||
+    if (m->end != 0xaa55 || checksum(m) != m->crc ||
         memcmp(m->magic, "CIELHD01", 8) || m->loader != BOOT_START || m->filesystem >= CIEL_ROOT_COUNT)
         return false;
     part_t *p = m->part;
@@ -177,23 +177,44 @@ fs_result_t install_mount(const char *id, const char *profile, mount_t **system)
 {
     block_device_t root = {0};
     unsigned fs = 0;
+    fs_result_t missing = FS_ERR_NOENT;
     for (block_device_t *d = block_device_first(); d; d = d->next_disk) {
         mbr_t m;
         ciel_image_t plan;
-        if (!d->ciel_installed || !valid_disk(d, &m, &plan) ||
-            memcmp(m.id, id, 32) || memcmp(m.profile, profile, 32))
+        if (!d->ciel_installed)
             continue;
+        if (!block_read(d, 0, &m, 1)) {
+            missing = FS_ERR_IO;
+            continue;
+        }
+        if (memcmp(m.id, id, 32) || memcmp(m.profile, profile, 32))
+            continue;
+        if (!valid_layout(d, &m, &plan)) {
+            klog("[root] %s: invalid installed header, partition layout or volume ID\n", d->name);
+            return FS_ERR_CORRUPT;
+        }
         if (root.parent)
             return FS_ERR_EXIST;
         root = root_view(d, &plan);
         fs = plan.filesystem;
     }
     if (!root.parent)
-        return FS_ERR_NOENT;
+        return missing;
     fs_result_t r = storage_probe(&root, false, system);
-    if (!r && !root_matches(*system, fs)) {
+    if (r)
+        return r;
+    fs_node_t *file;
+    char marker[32];
+    if (!root_matches(*system, fs))
+        r = FS_ERR_FORMAT;
+    else if ((*system)->needs_recovery ||
+             fs_lookup((*system)->root, ".ciel-updating", &file) != FS_ERR_NOENT ||
+             fs_resolve((*system)->root, "system/live.id", &file) || file->size != sizeof(marker) ||
+             !fs_read_at(file, 0, marker, sizeof(marker)) || memcmp(marker, id, sizeof(marker)))
+        r = FS_ERR_CORRUPT;
+    if (r) {
         fs_detach((*system)->root);
-        return FS_ERR_FORMAT;
+        *system = NULL;
     }
     return r;
 }
@@ -212,6 +233,15 @@ typedef struct image_copy {
     uint8_t buffer[4096], check[4096];
 } copy_t;
 
+static void close_target(copy_t *job)
+{
+    for (unsigned i = 0; i <= job->depth; i++)
+        if (job->path[i].dest)
+            fs_drop(job->path[i].dest);
+    fs_detach(job->target->root);
+    job->target = NULL;
+}
+
 void disk_finish(disk_operation_t *op)
 {
     if (!op->device)
@@ -219,10 +249,7 @@ void disk_finish(disk_operation_t *op)
     copy_t *job = op->image;
     if (job && job->target) {
         storage_sync(job->target);
-        for (unsigned i = 0; i <= job->depth; i++)
-            if (job->path[i].dest)
-                fs_drop(job->path[i].dest);
-        fs_detach(job->target->root);
+        close_target(job);
     }
     kfree(job);
     /* A hot-unplugged slot may already refer to a different disk. */
@@ -259,7 +286,7 @@ static fs_result_t plan_copy(copy_t *c, mount_t *source, block_device_t *d, bool
         m->loader < 64 || m->loader + boot->size / 512 > source->serial * 4)
         return FS_ERR_CORRUPT;
     mbr_t old;
-    if (update && !valid_disk(d, &old, p))
+    if (update && (!block_read(d, 0, &old, 1) || !valid_layout(d, &old, p)))
         return FS_ERR_CORRUPT;
     if (p->uefi > 1 || (p->uefi && !p->gpt))
         return FS_ERR_INVAL;
@@ -419,7 +446,7 @@ static fs_result_t open_root(block_device_t *d, copy_t *c, bool update)
     if (update) {
         mbr_t old;
         ciel_image_t plan;
-        if (!valid_disk(d, &old, &plan) || old.crc != c->previous ||
+        if (!block_read(d, 0, &old, 1) || !valid_layout(d, &old, &plan) || old.crc != c->previous ||
             plan.root_start != c->plan.root_start || plan.root_mib != c->plan.root_mib)
             return FS_ERR_CORRUPT;
     }
@@ -618,7 +645,22 @@ static fs_result_t commit(copy_t *c, block_device_t *src, block_device_t *d, boo
             return r;
     }
     block_changed();
-    klog("[disk] %s complete on %s (Boot + %s)\n", update ? "update" : "install", d->name, v->fs->name);
+    /* Do not report a bootable disk based on the formatter's in-memory
+     * mount. Reopen from sector zero using the same checks as boot. */
+    close_target(c);
+    r = install_mount(c->mbr.id, c->mbr.profile, &v);
+    if (r)
+        return r;
+    vfs_node_unlink(v->root);
+    fs_node_t *dirs[3];
+    r = vfs_check_system(v, dirs, false);
+    if (!r && v->device->parent != d)
+        r = FS_ERR_CORRUPT;
+    const char *name = v->fs->name;
+    fs_detach(v->root);
+    if (r)
+        return r;
+    klog("[disk] %s complete on %s (Boot + %s)\n", update ? "update" : "install", d->name, name);
     return FS_OK;
 }
 

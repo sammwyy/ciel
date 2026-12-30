@@ -18,6 +18,7 @@ bool install_offline(const block_device_t *disk);
 fs_result_t fs_seed_home(fs_node_t *home);
 fs_result_t ext2_make_private(fs_node_t *node);
 fs_result_t install_mount(const char *id, const char *profile, mount_t **system);
+fs_result_t vfs_check_system(mount_t *m, fs_node_t *dirs[3], bool tests);
 
 uint32_t vfs_touch_generation(void);
 fs_node_t *vfs_node_alloc(const char *name, fs_type_t type);

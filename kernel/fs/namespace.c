@@ -104,15 +104,16 @@ bool fs_mount_publish(fs_node_t *mount, const char *name)
     return true;
 }
 
-fs_result_t fs_system_root(mount_t *m, bool tests)
+static const char *const system_names[] = {"system", "apps", "tests"};
+
+fs_result_t vfs_check_system(mount_t *m, fs_node_t *dirs[3], bool tests)
 {
-    const char *names[] = { "system", "apps", "tests" };
-    fs_node_t *dirs[3], *check;
+    fs_node_t *check;
     unsigned count = tests ? 3 : 2;
-    if (system_root || m->writable || m->refs)
+    if (m->writable || m->refs)
         return FS_ERR_BUSY;
     for (unsigned i = 0; i < count; i++) {
-        dirs[i] = fs_child(m->root, names[i]);
+        dirs[i] = fs_child(m->root, system_names[i]);
         if (!dirs[i] || dirs[i]->type != FS_DIR)
             return FS_ERR_INVAL;
     }
@@ -121,11 +122,22 @@ fs_result_t fs_system_root(mount_t *m, bool tests)
         fs_resolve(dirs[0], "lib", &check) || check->type != FS_DIR ||
         fs_resolve(dirs[1], "terminal.app/manifest", &check) || check->type != FS_FILE)
         return FS_ERR_INVAL;
+    return FS_OK;
+}
+
+fs_result_t fs_system_root(mount_t *m, bool tests)
+{
+    if (system_root)
+        return FS_ERR_BUSY;
+    fs_node_t *dirs[3];
+    fs_result_t r = vfs_check_system(m, dirs, tests);
+    if (r)
+        return r;
     system_root = m->root;
     vfs_node_unlink(system_root);
     m->refs++;
-    for (unsigned i = 0; i < count; i++) {
-        fs_node_t *old = fs_child(fs_root(), names[i]);
+    for (unsigned i = 0; i < (tests ? 3u : 2u); i++) {
+        fs_node_t *old = fs_child(fs_root(), system_names[i]);
         if (old)
             fs_detach(old);
         vfs_node_unlink(dirs[i]);

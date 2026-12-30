@@ -413,9 +413,19 @@ void kmain(uint32_t magic, uint32_t info_addr)
         boot_warn("Not enough memory to expand the disk cache.");
 
     const char *warning = NULL;
-    if (root_status)
-        warning = root_status == FS_ERR_EXIST ? "Ambiguous system root. Disconnect duplicate media." :
-                                               "System root unavailable. Check the boot media.";
+    if (root_status == FS_ERR_EXIST)
+        warning = "Ambiguous system root. Disconnect duplicate media.";
+    else if (root_status && strstr(boot_cmdline, "root=disk:")) {
+        if (root_status == FS_ERR_NOENT)
+            warning = "Installed root not found. Check the disk and controller.";
+        else if (root_status == FS_ERR_IO)
+            warning = "Cannot read installed disk. Check the drive and retry.";
+        else if (root_status == FS_ERR_CORRUPT)
+            warning = "Installed root damaged or update incomplete. Check from Live.";
+        else
+            warning = "Installed root unavailable. Check the system files from Live.";
+    } else if (root_status)
+        warning = "System root unavailable. Check the boot media.";
     else if (pmm_free_bytes() < 4 * 1024 * 1024)
         warning = "Insufficient memory for the desktop. Using the text console.";
     else if (!policy->cache_windows)

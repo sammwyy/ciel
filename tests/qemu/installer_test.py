@@ -13,7 +13,8 @@ from qemu_test import Ciel
 
 
 @contextmanager
-def boot(disk, iso=None, *, usb=False, desktop=False, sd=None, setup=None, password=None, spanish=False):
+def boot(disk, iso=None, *, usb=False, desktop=False, sd=None, setup=None, password=None,
+         spanish=False, attached_cd=None):
     vm = Ciel(str(iso), mem=8, verbose=False)
     try:
         stick = ["-device", "qemu-xhci,id=host", "-drive",
@@ -26,6 +27,8 @@ def boot(disk, iso=None, *, usb=False, desktop=False, sd=None, setup=None, passw
                 vm.start([disk])
         else:
             drive = ["-drive", f"file={disk},format=raw,if=ide"]
+            if attached_cd:
+                drive += ["-cdrom", str(attached_cd), "-boot", "c"]
             if usb:
                 drive = [*stick[:-1], stick[-1] + ",bootindex=1"]
             if sd:
@@ -143,8 +146,9 @@ def reinstall(build, tmp):
         vm.line("ata0")
         assert vm.wait_for_serial("install complete on ata0", 150, pos)
     password = secrets.token_hex(8)
-    with boot(disk, desktop=True, setup=password) as vm:
+    with boot(disk, desktop=True, setup=password, attached_cd=build / "ciel.iso") as vm:
         assert "via ata0p2" in vm.serial()
+        assert "firmware framebuffer 640x480" in vm.serial() and "atapi2" in vm.serial()
         pos = start_manager(vm, "installer ata0 mbr ext2")
         assert vm.wait_for_serial("ring 3 exit status 1", 5, pos)
     with boot(disk, tmp / "damaged.iso") as vm:
@@ -165,6 +169,14 @@ def reinstall(build, tmp):
         assert vm.wait_for_serial("install complete on ata0", 150, pos)
     with boot(disk, desktop=True, setup=secrets.token_hex(8)) as vm:
         assert "via ata0p2" in vm.serial()
+    # Keep the boot loader and the Live CD intact, but mismatch the UUID
+    # on the installed root. The kernel must not fall back to the CD.
+    with disk.open("r+b") as f:
+        f.seek((1 << 20) + 1024 + 104)
+        f.write(bytes(16))
+    with boot(disk, attached_cd=build / "ciel-test.iso") as vm:
+        assert "Installed root damaged" in vm.serial()
+        assert "[setup]" not in vm.serial() and "[login]" not in vm.serial()
     print("8 MiB: 2 GiB reinstall, active root, optical media and bad ISO protection: OK")
 
 

@@ -41,6 +41,8 @@ static const char *problem(void)
         return "Another operation is using this disk. Waiting for it to finish.";
     if (error == CIEL_ERR_BUSY)
         return "Disk in use. Close open files or wait, then try again.";
+    if (error && image.action == CIEL_IMAGE_COMMIT)
+        return "Boot or root verification failed. Keep the Live media.";
     if (error == CIEL_ERR_UNSUPPORTED && target.sectors >> 11 > 16777215)
         return "This disk exceeds the supported EXT volume size.";
     if (error == CIEL_ERR_INVALID && format_data) {
@@ -169,7 +171,7 @@ static int run_operation(void)
     }
     if (!r) {
         completed = total;
-        progress("Installing the bootloader and kernel...");
+        progress("Installing Boot and checking the system on disk...");
         r = request(CIEL_IMAGE_COMMIT);
     }
     return r;
