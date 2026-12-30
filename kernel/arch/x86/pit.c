@@ -126,6 +126,15 @@ static unsigned remaining(void)
     return low | ((unsigned)inb(PIT_CHANNEL0) << 8);
 }
 
+unsigned timer_phase_us(void)
+{
+    bool saved = irq_save();
+    unsigned period = local_period ? local_period : PIT_BASE_HZ / tick_hz;
+    unsigned left = remaining();
+    irq_restore(saved);
+    return (period - MIN(left, period)) * 1000 / period;
+}
+
 uint64_t timer_monotonic_us(void)
 {
     static uint64_t last;

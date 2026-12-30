@@ -43,18 +43,32 @@ static uint8_t ata_status(const ata_disk_t *disk)
 
 static bool ata_wait(const ata_disk_t *disk, bool data_request)
 {
-    for (uint32_t i = 0; i < ATA_TIMEOUT; i++) {
+    /* A host flush can outlast a million port reads. Count hardware
+     * timer reloads even with IRQs masked, keeping a stuck-clock bound. */
+    unsigned previous = 0, ticks = 0;
+    for (uint32_t i = 0; i < 64 * ATA_TIMEOUT; i++) {
         uint8_t status = ata_status(disk);
+        if (status == 0xff)
+            return false;
+        if ((i & 127) == 127) {
+            unsigned phase = timer_phase_us();
+            if (phase < previous && ++ticks >= 3000)
+                break;
+            previous = phase;
+        }
         if (status & ATA_STATUS_BSY)
             continue;
         if (status & ATA_STATUS_ERR)
             return false;
         if (status & ATA_STATUS_DF)
             return false;
-        if (!(status & ATA_STATUS_BSY) &&
-            (!data_request || (status & ATA_STATUS_DRQ)))
+        if (!data_request || (status & ATA_STATUS_DRQ))
             return true;
+        if (i >= ATA_TIMEOUT)
+            break;
     }
+    klog("[ata ] ata%u timed out waiting for %s, status=%02x\n",
+         disk->index, data_request ? "data" : "completion", ata_status(disk));
     return false;
 }
 

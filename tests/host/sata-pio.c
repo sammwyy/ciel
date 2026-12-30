@@ -11,9 +11,15 @@ static uint8_t bm[16];
 static unsigned enabled, native, io_base, control_port, slave, selected;
 static unsigned writes, word, flushes, allocated;
 static bool failed, timeout, reject;
+static unsigned busy_reads;
 static uint16_t sectors[2][256];
 static uint8_t task[8];
 static void io_wait(void) {}
+unsigned timer_phase_us(void)
+{
+    static unsigned sample;
+    return (++sample * 10) % 1000;
+}
 static uint32_t inl(uint16_t port)
 {
     assert(port == 0xd000 || port == 0xd040);
@@ -24,6 +30,10 @@ static uint8_t inb(uint16_t port)
     if (port == 0xc800 || port == 0xc802 || port == 0xc808 || port == 0xc80a)
         return bm[port - 0xc800];
     assert(port >= io_base && port <= io_base + 7);
+    if (port == io_base + 7 && busy_reads) {
+        busy_reads--;
+        return 128;
+    }
     return port == io_base + 7 ? (failed ? 1 : timeout ? 128 : 0x48) : task[port - io_base];
 }
 static void outb(uint16_t port, uint8_t byte)
@@ -115,7 +125,9 @@ static void exercise(unsigned target)
     uint16_t src[256], dst[256];
     memset(src, 0xa5 + target, sizeof(src));
     assert(d && d->sector_count == 8 && !d->write(d, 8, src, 1));
-    assert(d->write(d, 7, src, 1) && d->flush(d) && slave == target);
+    assert(d->write(d, 7, src, 1));
+    busy_reads = 1100000;
+    assert(d->flush(d) && !busy_reads && slave == target);
     failed = true;
     assert(!d->read(d, 7, dst, 1));
     failed = false;
