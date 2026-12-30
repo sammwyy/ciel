@@ -78,6 +78,8 @@ static void format(char text[32], ciel_display_mode_t m, int field)
         ciel_u32(text, m.width);
         ciel_strlcpy(text + strlen(text), " x ", 4);
         ciel_u32(text + strlen(text), m.height);
+        if (m.width * 9 == m.height * 16)
+            ciel_strlcpy(text + strlen(text), " (16:9)", 9);
     } else if (field == DEPTH) {
         ciel_strlcpy(text, m.bpp == 16 ? "High Color (16 bit)" : "True Color (32 bit)", 32);
     } else if (!m.hz) {

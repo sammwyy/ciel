@@ -379,16 +379,16 @@ choose_display:
     jc .firmware
     cmp ecx, 0x11111234        ; Bochs / QEMU standard VGA
     je .native
+    cmp ecx, 0xbeef80ee        ; VirtualBox VGA
+    je .windowed
     cmp ecx, 0x10501af4        ; VirtIO VGA has a DISPI fallback at BAR0
-    jne .not_virtio
-    ; Without DDC use the default VirtIO display geometry, not the
-    ; largest VBE canvas that happens to fit the VGA compatibility BAR.
+    jne .not_dispi
+.windowed:
+    ; Start windowed, not at the largest size that fits virtual VRAM.
     mov dword [max_width], 1280
     mov dword [max_height], 800
     jmp .native
-.not_virtio:
-    cmp ecx, 0xbeef80ee        ; VirtualBox VGA
-    je .native
+.not_dispi:
     cmp cx, 0x15ad
     jne .firmware
     mov byte [vmware], 1
@@ -647,6 +647,16 @@ setup_vbe:
     jmp .budget
 .automatic:
     movzx eax, word [VBE_MODE + 18]
+    ; SVGA maxima describe a virtual canvas, not the host window.
+    cmp byte [vmware], 0
+    je .bounds
+    cmp dword [PREFERRED], 0
+    jne .bounds
+    cmp eax, 1280
+    ja .skip
+    cmp edx, 800
+    ja .skip
+.bounds:
     cmp eax, [max_width]
     ja .skip
     cmp edx, [max_height]

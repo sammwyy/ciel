@@ -78,6 +78,7 @@ typedef struct {
     bool (*adopt)(const boot_framebuffer_t *mode);
     const display_scanout_t *scanout;
     display_cursor_fn cursor;
+    bool virtual_modes;
 } display_driver_t;
 void gfx_register_display(const display_driver_t *driver);
 extern ciel_scanout_stats_t scanout_stats;

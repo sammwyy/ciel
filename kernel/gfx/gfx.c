@@ -154,7 +154,7 @@ static bool usable(ciel_display_mode_t m)
     if (!adapter || !adapter->supports || !fb.phys || m.width < 640 || m.height < 480 || m.width > 4096 ||
         m.height > 4096 || m.hz || (m.bpp != 16 && m.bpp != 32))
         return false;
-    if (firmware->preferred_width && firmware->preferred_height &&
+    if (!adapter->virtual_modes && firmware->preferred_width && firmware->preferred_height &&
         (m.width > firmware->preferred_width || m.height > firmware->preferred_height))
         return false;
     size_t bytes = (size_t)m.width * m.height * 4;
@@ -180,6 +180,17 @@ bool gfx_modes(ciel_display_modes_t *list)
     memset(list, 0, sizeof(*list));
     list->current = (ciel_display_mode_t){fb.width, fb.height, fb.bpp, 0};
     list->modes[list->count++] = list->current;
+    /* Virtual scanouts are programmable even when GOP has no VBE list. */
+    if (adapter && adapter->virtual_modes) {
+        static const uint16_t sizes[][2] = {
+            {640, 480}, {800, 600}, {960, 540}, {1024, 576}, {1024, 768},
+            {1152, 648}, {1280, 720}, {1280, 800}, {1360, 768}, {1366, 768},
+            {1440, 810}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}
+        };
+        for (unsigned i = 0; i < ARRAY_SIZE(sizes); i++)
+            for (unsigned depth = 32; depth; depth -= 16)
+                offer(list, (ciel_display_mode_t){sizes[i][0], sizes[i][1], depth, 0});
+    }
     if (firmware->preferred_width)
         offer(list, (ciel_display_mode_t){firmware->preferred_width,
               firmware->preferred_height, 32, 0});

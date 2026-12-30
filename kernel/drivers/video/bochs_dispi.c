@@ -90,6 +90,7 @@ static bool bochs_dispi_probe(uintptr_t *address)
     }
 
     *address = lfb;
+    driver.virtual_modes = true;
     if (qxl)
         driver.name = "QXL VGA";
     if (dev.vendor_id == 0x80ee) {
@@ -105,7 +106,7 @@ static bool bochs_dispi_probe(uintptr_t *address)
 
 static bool supports(uint16_t width, uint16_t height, uint16_t bpp)
 {
-    return !(width & 7) && (bpp == 16 || bpp == 32) &&
+    return (!(width & 7) || (vbox_base && bpp == 32)) && (bpp == 16 || bpp == 32) &&
            (uint32_t)width * height <= vram_bytes / (bpp / 8);
 }
 

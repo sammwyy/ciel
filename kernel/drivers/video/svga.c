@@ -217,7 +217,7 @@ static bool bind(kernel_device_t *dev)
     if (base)
         return false;
     driver = (display_driver_t){
-        .name = "SVGA II",
+        .name = "SVGA II", .virtual_modes = true,
         .probe = probe, .supports = supports, .set_mode = set_mode,
         .disable = disable, .update = update, .adopt = adopt, .cursor = cursor
     };
