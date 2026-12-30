@@ -163,7 +163,9 @@ PKG_OBJECTS := $(addprefix $(USER_OBJ)/libraries/libpkg/,config.o registry.o ins
 $(PKG_OBJECTS) $(USER_OBJ)/apps/library/main.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard -Ilibraries/libpkg -DCIEL_TARGET='"$(ARCH)"'
 $(USER_LIB)/libpkg.a: $(PKG_OBJECTS)
 	@mkdir -p $(@D)
-	$(AR) rcsD $@ $^
+	# Replacing members in place preserves stale link order after list changes.
+	$(AR) rcsD $@.tmp $^
+	mv $@.tmp $@
 $(STAGE)/apps/library.app/main.elf: $(USER_LIB)/libpkg.a $(USER_LIB)/libtar.a $(HTTP_LINK) \
     $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
 $(APP_ELFS): HASH_STYLE := sysv
