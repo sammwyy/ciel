@@ -54,7 +54,7 @@ def installed(build, tmp):
     disk = tmp / "uefi.img"
     with disk.open("xb") as f:
         f.truncate(128 << 20)
-    password = secrets.token_hex(8)
+    password = secrets.token_hex(2)
     for update in (False, True):
         live = build / ("ciel-test.iso" if update else "ciel.iso")
         with boot(live, disk) as vm:
@@ -89,6 +89,8 @@ def installed(build, tmp):
                 vm.line(password)
                 assert vm.wait_for_serial("[login] authenticated uid=1000", 60)
             else:
+                vm.type("alex\nabc\nabc\n")
+                assert vm.wait_for_serial("[setup] invalid input", 5)
                 vm.type(f"alex\n{password}\n{password}\n")
                 assert vm.wait_for_serial("[setup] administrator created", 60)
             desktop(vm)

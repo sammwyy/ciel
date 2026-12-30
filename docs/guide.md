@@ -779,7 +779,7 @@ you cannot afford to erase. Installer does a quick format, not a secure wipe.
    fields, subsequent logins and the new user's desktop. Changing the
    layout clears any passwords already typed in the graphical form.
    Enter a lowercase username (start with a letter; digits, `_` and `-`
-   are also accepted after that) and confirm a password of 15-127 printable
+   are also accepted after that) and confirm a password of 4-127 printable
    ASCII characters. Setup opens your session directly. Future boots use
    the regular login screen. The text console follows the same flow.
    No user, password or personal file is copied from the Live session.
@@ -848,7 +848,7 @@ Use a new filename outside `build/` so `make clean` cannot erase your data.
 The [creation tool](../tools/create_data.py) refuses existing paths.
 
 Create the disk once. The tool prompts for each password and prints the
-filesystem UUID. Enter 15 to 127 printable ASCII characters, or leave
+filesystem UUID. Enter 4 to 127 printable ASCII characters, or leave
 both password prompts empty to allow anyone to log in to that account
 with an empty field. This never bypasses another account's password.
 

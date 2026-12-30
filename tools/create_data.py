@@ -45,8 +45,8 @@ def provision(root, users, ask, disabled, tips):
             verifier = secrets.token_bytes(32)
         else:
             password = ask(name)
-            if password and not re.fullmatch("[ -~]{15,127}", password):
-                raise ValueError("use 15 to 127 printable ASCII characters or leave empty")
+            if password and not re.fullmatch("[ -~]{4,127}", password):
+                raise ValueError("use 4 to 127 printable ASCII characters or leave empty")
             if name in tips and (not password or password in tips[name]):
                 raise ValueError("a public tip requires a password and must not contain it")
             verifier = hashlib.pbkdf2_hmac("sha256", password.encode("ascii"), salt, 600_000)

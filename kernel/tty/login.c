@@ -43,7 +43,7 @@ void tty_setup(account_setup_t *form)
 {
     console_clear();
     console_write("\n    Ciel Setup / Create the first administrator\n"
-                  "    Password: 15 to 127 characters.\n");
+                  "    Password: 4 to 127 characters.\n");
     klog("[setup] keyboard prompt\n");
     for (;;) {
         char layout[4];

@@ -194,7 +194,7 @@ static void draw(login_t *s)
     }
     if (s->setup) {
         gfx_text(x + 24, y + 204, "User name: a-z, then a-z, 0-9, hyphen or underscore.", COLOR_TEXT_DIM);
-        gfx_text(x + 24, y + 226, s->notice ?: "Password: 15 to 127 characters.",
+        gfx_text(x + 24, y + 226, s->notice ?: "Password: 4 to 127 characters.",
                  s->notice && !s->submit ? 0x932e20 : COLOR_ACCENT_DARK);
         gfx_text(x + 164, y + h - 37, "F2: Keyboard layout", COLOR_TEXT_DIM);
     } else if (s->denied) {

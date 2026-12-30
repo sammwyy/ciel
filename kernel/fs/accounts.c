@@ -146,8 +146,8 @@ const char *account_setup_error(const account_setup_t *form)
 {
     if (!valid_name(form->name))
         return "Start with a-z. Use only a-z, 0-9, - or _.";
-    if (strlen(form->password) < 15)
-        return "Use 15 to 127 characters for the password.";
+    if (strlen(form->password) < 4)
+        return "Use 4 to 127 characters for the password.";
     if (strcmp(form->password, form->confirm))
         return "The passwords do not match.";
     return NULL;

@@ -45,7 +45,7 @@ def boot(disk, iso=None, *, usb=False, desktop=False, sd=None, setup=None, passw
                 if spanish:
                     for key in ("f2", "down", "ret"):
                         vm.key(key)
-                vm.type("alex\nshort\nshort\n")
+                vm.type("alex\nabc\nabc\n")
                 assert vm.wait_for_serial("[setup] invalid input", 5)
             vm.type(f"alex\n{setup}\n{setup}\n")
             assert vm.wait_for_serial("[setup] administrator created", 60)
