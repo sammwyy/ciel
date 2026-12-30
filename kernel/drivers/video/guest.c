@@ -3,6 +3,7 @@
 #include <arch/io.h>
 #include <ciel/device/driver.h>
 #include <ciel/gfx/graphics.h>
+#include "vmware.h"
 
 enum { GUEST_INFO = 50, GET_DISPLAY = 54, GUEST_CAPS = 55, DISPLAY_CHANGE = 4, GRAPHICS = 4 };
 static uint16_t vmmdev;
@@ -40,6 +41,7 @@ static bool vbox_hint(unsigned *width, unsigned *height)
 
 display_hint_fn guest_display_init(void)
 {
+    bool svga = false;
     /* VMSVGA uses the VMware PCI ID too. Prefer the VirtualBox guest
      * device regardless of which adapter drives the screen. */
     for (size_t i = 0; i < device_count(); i++) {
@@ -47,6 +49,8 @@ display_hint_fn guest_display_init(void)
         if (dev->bus != DEVICE_BUS_PCI)
             continue;
         const pci_device_t *pci = dev->bus_data;
+        if (pci->vendor_id == 0x15ad && pci->device_id == 0x0405)
+            svga = true;
         if (pci->vendor_id != 0x80ee || pci->device_id != 0xcafe)
             continue;
         vmmdev = pci_io_bar(pci, 0, 4);
@@ -62,5 +66,5 @@ display_hint_fn guest_display_init(void)
         klog("[gfx ] VirtualBox window hints enabled\n");
         return vbox_hint;
     }
-    return NULL;
+    return svga ? vmware_display_init() : NULL;
 }

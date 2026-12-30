@@ -517,8 +517,13 @@ $(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(a
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(USB_NET_TESTS) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
+$(BUILD)/tests/vmware-display: tests/host/vmware-display.c kernel/drivers/video/vmware.c kernel/drivers/video/vmware.h $(HOST_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $< -o $@
+
+test: $(HOST_BIN) $(XL_TEST) $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(USB_NET_TESTS) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES)) $(BUILD)/tests/vmware-display
 	@$(HOST_BIN)
+	@$(BUILD)/tests/vmware-display
 	@$(XL_TEST)
 	@for test in $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS); do $$test || exit 1; done
 	@for test in $(ATI_TESTS); do $$test || exit 1; done
