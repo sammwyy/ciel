@@ -190,7 +190,7 @@ bool gfx_modes(ciel_display_modes_t *list)
     /* Virtual scanouts are programmable even when GOP has no VBE list. */
     if (adapter && adapter->virtual_modes) {
         static const uint16_t sizes[][2] = {
-            {640, 480}, {800, 600}, {960, 540}, {1024, 576}, {1024, 768},
+            {640, 480}, {800, 600}, {896, 504}, {960, 540}, {1024, 576}, {1024, 768},
             {1152, 648}, {1280, 720}, {1280, 800}, {1360, 768}, {1366, 768},
             {1440, 810}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}
         };
@@ -220,7 +220,9 @@ static bool switch_mode(ciel_display_mode_t mode)
     size_t pages = ALIGN_UP(bytes, PAGE_SIZE) / PAGE_SIZE;
     uint32_t *back = fb.back;
     if (pages > back_pages && !pmm_extend_contig(back, back_pages, pages - back_pages)) {
-        if (pmm_free_bytes() < bytes + 2 * 1024 * 1024)
+        /* usable() reserves 2 MiB after the switch. The old buffer is
+         * released immediately after validation, not held by the desktop. */
+        if (pmm_free_bytes() < pages * PAGE_SIZE + 512 * 1024)
             return false;
         back = pmm_alloc_contig(pages);
         if (!back)

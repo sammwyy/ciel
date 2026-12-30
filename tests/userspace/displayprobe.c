@@ -44,5 +44,16 @@ int main(void)
     unsigned released = (original.width * original.height - 640 * 480) / 256;
     if (ciel_sysinfo(&after) || after.memory_free_kib + 64 < before.memory_free_kib + released)
         return 7;
-    return apply(original) || !current(original) ? 5 : 0;
+    if (apply(original) || !current(original))
+        return 5;
+    /* Driver-provided 16:9 modes must work even without a matching VBE ID. */
+    for (unsigned i = 0; i < modes.count; i++) {
+        ciel_display_mode_t wide = modes.modes[i];
+        if (wide.width != 960 || wide.height != 540 || wide.bpp != 32)
+            continue;
+        if (apply(wide) || !current(wide))
+            return 8;
+        return apply(original) || !current(original) ? 9 : 0;
+    }
+    return 10;
 }

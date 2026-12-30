@@ -51,6 +51,8 @@ def smoke(adapter, root, iso, memory=8):
             manage("controlvm", name, "screenshotpng", str(shot))
             assert struct.unpack_from(">II", shot.read_bytes(), 16) == (width, height), shot
         serial = log.read_text(errors="replace")
+        initial = "800x600" if memory == 8 else "1024x768"
+        assert f"{initial}x32 back buffer" in serial, log
         if adapter != "vmsvga":
             assert "damage ring enabled" in serial and "returning to DISPI" not in serial, log
         for line in serial.splitlines():

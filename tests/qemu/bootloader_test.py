@@ -119,7 +119,7 @@ def main():
                 match = re.search(r"\[gfx \] (\d+)x(\d+)x32 back buffer", vm.serial())
                 assert match, vm.serial()
                 w, h = map(int, match.groups())
-                assert w > 1024 and abs(w * 9 - h * 16) <= h // 2, (w, h)
+                assert 1024 < w <= 1280 and h <= 800 and abs(w * 9 - h * 16) <= h // 2, (w, h)
             assert ("firmware framebuffer" in vm.serial()) == (vga != "std")
             if vga == "vmware":
                 vm.key("ctrl", "alt", "t")
