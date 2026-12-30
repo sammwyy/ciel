@@ -5,7 +5,8 @@
 
 enum {
     CIEL_DISK_MOUNT = 1, CIEL_DISK_UNMOUNT, CIEL_DISK_WRITE, CIEL_DISK_READONLY,
-    CIEL_DISK_REMEMBER, CIEL_DISK_FORGET
+    CIEL_DISK_REMEMBER, CIEL_DISK_FORGET,
+    CIEL_DISK_REMOVE_INSTALL /* offline Ciel only; name must match the whole disk */
 };
 
 enum {

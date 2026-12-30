@@ -67,6 +67,7 @@ const char *disk_state(const disk_t *disk)
 {
     const ciel_disk_info_t *d = &disk->info;
     if (d->flags & CIEL_DISK_LOCKED) return "In use";
+    if (d->flags & CIEL_DISK_INSTALLED) return "Offline Ciel";
     if (d->flags & CIEL_DISK_PROTECTED) return "System / reserved";
     if (d->flags & CIEL_DISK_RECOVERY) return "Needs repair";
     if (d->flags & CIEL_DISK_WRITABLE) return "Read / write";
@@ -81,6 +82,7 @@ static ciel_menu_item_t disk_menu[] = {
     {.label = "Select parent disk", .action = PARENT},
     {.label = "New volume...", .action = CREATE},
     {.label = "Properties...", .action = PROPERTIES},
+    {.label = "Remove Ciel...", .action = CIEL_DISK_REMOVE_INSTALL},
     {.label = "Close", .action = CLOSE}
 };
 static ciel_menu_item_t volume_menu[] = {
@@ -114,8 +116,13 @@ static void collect_actions(void)
 {
     ciel_disk_info_t *d = current();
     available = 0;
-    if (!d || (d->flags & (CIEL_DISK_PROTECTED | CIEL_DISK_LOCKED)))
+    if (!d || (d->flags & CIEL_DISK_LOCKED))
         return;
+    if (d->flags & CIEL_DISK_PROTECTED) {
+        if (admin && (d->flags & CIEL_DISK_INSTALLED) && (d->flags & CIEL_DISK_INSTALLABLE))
+            actions[available++] = CIEL_DISK_REMOVE_INSTALL;
+        return;
+    }
     if (*d->mount)
         actions[available++] = OPEN;
     if (!admin)
@@ -146,6 +153,7 @@ static void options(void)
     disk_menu[0].disabled = !selected || !rows[selected].info.start;
     disk_menu[1].disabled = !available || actions[0] != CREATE;
     disk_menu[2].disabled = !count;
+    disk_menu[3].disabled = !available || actions[0] != CIEL_DISK_REMOVE_INSTALL;
     for (unsigned i = 0; i < menus[1].count; i++) {
         volume_menu[i].disabled = true;
         for (unsigned j = 0; j < available; j++)
@@ -163,6 +171,8 @@ static void context_menu(int x, int y)
     unsigned n = 0;
     if (!disk_menu[1].disabled)
         items[n++] = (ciel_popup_item_t){disk_menu[1].label, "new", CREATE};
+    if (!disk_menu[3].disabled)
+        items[n++] = (ciel_popup_item_t){disk_menu[3].label, "delete", CIEL_DISK_REMOVE_INSTALL};
     for (unsigned i = 0; i < menus[1].count; i++)
         if (!volume_menu[i].disabled)
             items[n++] = (ciel_popup_item_t){volume_menu[i].label, icons[i], volume_menu[i].action};
@@ -207,12 +217,15 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
 {
     const ciel_gui_theme_t *t = c->theme;
     bool create = form == CREATE;
+    bool remove = form == CIEL_DISK_REMOVE_INSTALL;
     int height = create ? FORM_H : 214, width = create ? FORM_W : 364;
     ciel_canvas_fill(c, x, y, width, height, t->panel);
     ciel_canvas_frame(c, x, y, width, height, t->accent);
     ciel_canvas_gradient(c, x + 1, y + 1, width - 2, 31, t->accent, t->selection);
-    ciel_canvas_text(c, x + 12, y + 8, 334, create ? "New volume" : "Remember mount name", t->accent_text);
-    ciel_canvas_text(c, x + 16, y + (create ? 69 : 59), 94, create ? "Label" : "/volumes/", t->foreground);
+    ciel_canvas_text(c, x + 12, y + 8, 334, create ? "New volume" :
+                     remove ? "Remove Ciel from disk?" : "Remember mount name", t->accent_text);
+    ciel_canvas_text(c, x + 16, y + (create ? 69 : 59), 94, create ? "Label" :
+                     remove ? current()->name : "/volumes/", t->foreground);
     ciel_canvas_input(c, input(0), name, &edit[0], !field);
     if (create) {
         char capacity[28], mount[48] = "Mount at /volumes/";
@@ -248,6 +261,9 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
                          "Metadata only. Skips full disk check." :
                          rows[selected].blank ? "Checks the entire disk before writing." :
                          "Checks the entire selected region.", t->muted);
+    } else if (remove) {
+        ciel_canvas_text(c, x + 16, y + 94, 332, "Erases all partitions, accounts and files.", t->danger);
+        ciel_canvas_text(c, x + 16, y + 115, 332, "Use Updater to keep your files.", t->foreground);
     } else {
         ciel_canvas_text(c, x + 16, y + 94, 332, "All users. Read-only at startup.", t->foreground);
         ciel_canvas_text(c, x + 16, y + 115, 332, persistent ? "Saved on the system disk." :
@@ -259,10 +275,12 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
                                         "exFAT: removable media and files over 4 GiB",
                                         "NTFS: 64 MiB to 8 TiB, Ciel-managed volume"};
     ciel_canvas_text(c, x + 16, y + height - 74, width - 32, message ? message : create ?
-                     hints[format.type] : "Use letters, digits, - or _",
+                     hints[format.type] : remove ? "Type the device name to confirm." : "Use letters, digits, - or _",
                      message ? t->danger : t->muted);
     ciel_canvas_button(c, x + width - 232, y + height - 43, 98, 29, "Cancel", false);
-    ciel_canvas_button(c, x + width - 124, y + height - 43, 108, 29, create ? "Create" : "Save", true);
+    if (!remove || !strcmp(name, current()->name))
+        ciel_canvas_button(c, x + width - 124, y + height - 43, 108, 29,
+                           create ? "Create" : remove ? "Erase disk" : "Save", true);
 }
 
 static ciel_dialog_t deletion(void)
@@ -287,6 +305,8 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     const char *hint = message;
     if (d && (d->flags & CIEL_DISK_LOCKED))
         hint = "Another disk operation is in progress. Wait for it to finish.";
+    if (!hint && d && (d->flags & CIEL_DISK_INSTALLED))
+        hint = "Use Installer to reinstall or Updater to keep your files.";
     if (!hint && count && rows[selected].blank)
         hint = "Right-click > New volume... Choose format and size.";
     if (!hint && admin && gap_length && !available)
@@ -356,7 +376,12 @@ static unsigned max_volume(void)
 static void request(unsigned action)
 {
     unsigned mib = 0;
-    if (form && form != DELETE_VOLUME) {
+    if (form == CIEL_DISK_REMOVE_INSTALL) {
+        if (strcmp(name, current()->name)) {
+            message = "Device name does not match.";
+            return;
+        }
+    } else if (form && form != DELETE_VOLUME) {
         if (!*name) {
             message = "Enter a name.";
             return;
@@ -410,7 +435,8 @@ static void request(unsigned action)
     format.mib = mib;
     int r = disk_operate(&rows[selected], action, name, format, check_progress);
     total = 0;
-    message = !r ? (action == CREATE ? (format.skip_mount ? "Volume created." : "Created and mounted read-only.") :
+    message = !r ? (action == CIEL_DISK_REMOVE_INSTALL ? "Ciel removed. Choose New volume and Quick format." :
+                    action == CREATE ? (format.skip_mount ? "Volume created." : "Created and mounted read-only.") :
                     "Operation completed.") :
               r == MOUNT_FAILED ? "Volume created but not mounted. Try Mount." :
               r == DISK_CANCELLED ? "Cancelled. No changes made." :
@@ -437,6 +463,11 @@ static void activate(unsigned action)
             message = "Cannot open the volume.";
     } else if (action == DELETE_VOLUME)
         form = action;
+    else if (action == CIEL_DISK_REMOVE_INSTALL) {
+        form = action;
+        name[0] = 0;
+        focus(0);
+    }
     else if (action == CREATE || action == CIEL_DISK_REMEMBER) {
         form = action;
         bool large = current()->disk_sectors > UINT32_MAX;

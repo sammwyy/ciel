@@ -12,6 +12,7 @@ static const struct { const char *label; unsigned color; } kinds[] = {
 static int role(const disk_t *disk)
 {
     unsigned f = disk->info.flags;
+    if (f & CIEL_DISK_INSTALLED) return OFFLINE;
     if (f & CIEL_DISK_PROTECTED) return SYSTEM;
     if (f & CIEL_DISK_RECOVERY) return REPAIR;
     if (f & CIEL_DISK_WRITABLE) return RW;
@@ -23,6 +24,7 @@ static const char *title(const disk_t *disk)
 {
     const ciel_disk_info_t *d = &disk->info;
     if (*d->mount) return d->mount;
+    if (d->flags & CIEL_DISK_INSTALLED) return "Ciel installation";
     if (d->flags & CIEL_DISK_PROTECTED) return "System disk";
     if (disk->blank) return "Uninitialized";
     if (d->start) return d->name;
@@ -157,7 +159,8 @@ static void paint_track(ciel_canvas_t *c, const segment_t *s, const disk_t *row,
         ciel_canvas_text(c, x + 29, y + 8, w - 33, d->name, t->foreground);
         capacity(text, (d->disk_sectors * d->sector_size) >> 20);
         ciel_canvas_text(c, x + 9, y + 28, w - 14, text, t->foreground);
-        ciel_canvas_text(c, x + 9, y + 47, w - 14, d->flags & CIEL_DISK_PROTECTED ?
+        ciel_canvas_text(c, x + 9, y + 47, w - 14, d->flags & CIEL_DISK_INSTALLED ? "Offline" :
+                         d->flags & CIEL_DISK_PROTECTED ?
                          "Protected" : row->gpt ? "Basic GPT" : row->managed ? "Basic MBR" : "Online", t->muted);
         return;
     }
@@ -206,10 +209,12 @@ void disk_paint(const disk_view_t *v, ciel_canvas_t *c, const disk_t *rows, int 
         char text[20];
         capacity(text, size_mib(d));
         const char *cells[] = {title(row), d->name, *d->filesystem ? d->filesystem : "-", text,
-            d->flags & CIEL_DISK_LOCKED ? "In use" : d->flags & CIEL_DISK_PROTECTED ? "Reserved" : disk_state(row),
+            d->flags & CIEL_DISK_LOCKED ? "In use" : d->flags & CIEL_DISK_INSTALLED ? "Offline" :
+            d->flags & CIEL_DISK_PROTECTED ? "Reserved" : disk_state(row),
             d->flags & CIEL_DISK_SAVED ? "Yes" : "-"};
         int indent = d->start ? 16 : 0;
-        ciel_canvas_icon(c, d->flags & CIEL_DISK_PROTECTED ? "lock" : "drive", col[0] + indent, y + 3, 16);
+        ciel_canvas_icon(c, (d->flags & CIEL_DISK_PROTECTED) && !(d->flags & CIEL_DISK_INSTALLED) ?
+                         "lock" : "drive", col[0] + indent, y + 3, 16);
         for (int j = 0; j < 6; j++) {
             int x = col[j] + (!j ? indent + 22 : 0);
             ciel_canvas_text(c, x, y + 3, col[j + 1] - x - 7, cells[j],

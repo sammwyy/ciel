@@ -799,6 +799,13 @@ you cannot afford to erase. Installer does a quick format, not a secure wipe.
    Complete setup before leaving the machine unattended. Login does not
    encrypt the volume.
 
+To reuse a previous installation as an ordinary data disk, boot Live,
+select **Offline Ciel** in Disk Manager and choose **Disk > Remove Ciel**.
+Confirm the device name. This removes **all partitions and accounts**,
+not just the bootloader. It is not a secure wipe. Choose **New volume**
+and **Quick** to format the freed space; the full empty-disk check will
+detect remaining file data. Reinstalling directly does not require this step.
+
 To update, boot the **new** Live medium, open **System > Ciel Updater**
 and confirm the offline installation. Updater checks the ISO before writing,
 updates the factory files in `/system` and `/apps` in place and writes

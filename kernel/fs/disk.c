@@ -2,6 +2,7 @@
 #include <ciel/fs/disk.h>
 #include <ciel/fs/fat.h>
 #include <ciel/fs/partition.h>
+#include <ciel/mm/heap.h>
 
 typedef struct {
     unsigned skip;
@@ -122,6 +123,36 @@ int disk_list(ciel_disk_info_t *info, const disk_operation_t *op)
     return lookup(info, &scan, &view, op);
 }
 
+/* Match Disk Manager's quick-format guards: clear the boot area, first
+ * filesystem header and backup partition table, not the entire payload. */
+static fs_result_t remove_install(block_device_t *disk, const char *name)
+{
+    if (!install_offline(disk) || disk->sector_count < 5 * 2048 || strcmp(name, disk->name))
+        return FS_ERR_ACCESS;
+    uint8_t *zero = kcalloc(1, 4096);
+    if (!zero)
+        return FS_ERR_NOMEM;
+    disk_operation_t op = {0};
+    fs_result_t r = disk_lock(&op, disk);
+    if (!r) {
+        bool ok = block_flush(disk);
+        for (unsigned i = 0; ok && i < 64; i += 8)
+            ok = block_write(disk, disk->sector_count - 64 + i, zero, 8);
+        for (unsigned i = 2048; ok; i -= 8) {
+            ok = block_write(disk, i, zero, 8);
+            if (!i)
+                break;
+        }
+        if (ok && block_flush(disk))
+            disk->partitioned = disk->protected_disk = disk->ciel_installed = false;
+        else
+            r = FS_ERR_IO;
+        disk_finish(&op);
+    }
+    kfree(zero);
+    return r;
+}
+
 fs_result_t disk_apply(const ciel_disk_request_t *request, const disk_operation_t *op)
 {
     block_device_t *target = disk_device(request->target.device);
@@ -133,12 +164,14 @@ fs_result_t disk_apply(const ciel_disk_request_t *request, const disk_operation_
     if (!lookup(&now, &scan, &view, op) || memcmp(&now, &request->target, sizeof(now)))
         return FS_ERR_REMOVED;
     block_device_t *disk = view->parent ?: view;
+    if (request->name[sizeof(request->name) - 1])
+        return FS_ERR_INVAL;
+    if (request->action == CIEL_DISK_REMOVE_INSTALL && view == disk)
+        return remove_install(disk, request->name);
     if (disk->protected_disk || disk->removed || disk->write_error)
         return FS_ERR_ACCESS;
     if (disk->busy)
         return FS_ERR_BUSY;
-    if (request->name[sizeof(request->name) - 1])
-        return FS_ERR_INVAL;
     mount_t *m = mounted(disk, now.start);
     if (request->action == CIEL_DISK_MOUNT) {
         if (m || (now.flags & CIEL_DISK_PARTITIONED))

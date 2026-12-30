@@ -10,6 +10,7 @@ static void help(void)
     out("diskman list | shell | COMMAND DEVICE [ARGS]\n"
         "  mount | unmount | rw | ro | forget | delete\n"
         "  remember DEVICE NAME\n"
+        "  remove-ciel DEVICE   Erase an offline installation and all partitions\n"
         "  media ask | ro | ignore\n"
         "  create DEVICE MIB LABEL [fat16|fat32|ext2|ext4|exfat|ntfs] [full|quick] [mbr|gpt] [--no-mount]\n"
         "  Use device names from list. Unmount all partitions before edits.\n"
@@ -47,7 +48,7 @@ static int command(int argc, char **argv, bool authorized)
         return CIEL_ERR_INVALID;
     }
     static const char *const names[] = {
-        "list", "mount", "unmount", "rw", "ro", "remember", "forget", "create", "delete"
+        "list", "mount", "unmount", "rw", "ro", "remember", "forget", "remove-ciel", "create", "delete"
     };
     unsigned action = 0;
     while (action < sizeof(names) / sizeof(*names) && strcmp(argv[0], names[action]))
@@ -84,7 +85,15 @@ static int command(int argc, char **argv, bool authorized)
     }
     format_t format = {0};
     const char *name = NULL;
-    if (d->flags & CIEL_DISK_PROTECTED)
+    if (action == CIEL_DISK_REMOVE_INSTALL) {
+        if (!(d->flags & CIEL_DISK_INSTALLED) || !(d->flags & CIEL_DISK_INSTALLABLE))
+            return CIEL_ERR_ACCESS;
+        char confirm[32];
+        out("Erase Ciel, all partitions and personal files. Type "); out(d->name); out(" to confirm: ");
+        if (line(confirm, sizeof(confirm)) <= 0 || strcmp(confirm, d->name))
+            return CIEL_ERR_ACCESS;
+        name = d->name;
+    } else if (d->flags & CIEL_DISK_PROTECTED)
         return CIEL_ERR_ACCESS;
     if (action == CREATE) {
         for (const char *p = argv[2]; *p; p++) {

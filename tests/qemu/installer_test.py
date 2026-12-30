@@ -151,6 +151,8 @@ def reinstall(build, tmp):
         assert "firmware framebuffer 640x480" in vm.serial() and "atapi2" in vm.serial()
         pos = start_manager(vm, "installer ata0 mbr ext2")
         assert vm.wait_for_serial("ring 3 exit status 1", 5, pos)
+        pos = start_manager(vm, "diskman remove-ciel ata0")
+        assert vm.wait_for_serial("ring 3 exit status 1", 5, pos)
     with boot(disk, tmp / "damaged.iso") as vm:
         pos = start_manager(vm, "installer ata0 mbr ext2")
         vm.line("ata0")
@@ -177,7 +179,21 @@ def reinstall(build, tmp):
     with boot(disk, attached_cd=build / "ciel-test.iso") as vm:
         assert "Installed root damaged" in vm.serial()
         assert "[setup]" not in vm.serial() and "[login]" not in vm.serial()
-    print("8 MiB: 2 GiB reinstall, active root, optical media and bad ISO protection: OK")
+    with boot(disk, build / "ciel.iso") as vm:
+        pos = start_manager(vm, "diskman remove-ciel ata0")
+        vm.line("atapi2")
+        assert vm.wait_for_serial("ring 3 exit status 1", 5, pos)
+        with disk.open("rb") as f:
+            assert f.read(392)[384:] == b"CIELHD01"
+        pos = start_manager(vm, "diskman remove-ciel ata0")
+        vm.line("ata0")
+        assert vm.wait_for_serial("ring 3 exit status 0", 20, pos)
+        pos = start_manager(vm, "diskman create ata0 64 REUSED ext2 quick")
+        vm.line("ata0")
+        assert vm.wait_for_serial("ring 3 exit status 0", 15, pos)
+    with boot(disk, build / "ciel.iso") as vm:
+        assert "at /volumes/REUSED" in vm.serial()
+    print("8 MiB: 2 GiB reinstall, protected active media, bad UUID and disk reuse: OK")
 
 
 def main(build):

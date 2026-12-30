@@ -6,7 +6,7 @@
 #include <ciel/string.h>
 #include <stdbool.h>
 
-enum { CREATE = CIEL_DISK_FORGET + 1, DELETE_VOLUME, DISK_CANCELLED = -1000, MOUNT_FAILED = -1001 };
+enum { CREATE = CIEL_DISK_REMOVE_INSTALL + 1, DELETE_VOLUME, DISK_CANCELLED = -1000, MOUNT_FAILED = -1001 };
 /* Keep FAT16 below 65525 clusters with at most 32 KiB per cluster. */
 enum { MAX_FAT16_MIB = 2047, MIN_FAT32_MIB = 33, MAX_EXT2_MIB = UINT32_MAX / 256 };
 /* The managed NTFS writer encodes positive LCN deltas in four bytes. */
