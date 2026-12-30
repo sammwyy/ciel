@@ -24,6 +24,10 @@ static const boot_info_t *firmware;
 static size_t back_pages;
 static const display_driver_t *adapter;
 static const display_scanout_t *scanout;
+static display_hint_fn window_hint;
+static bool fit_window;
+static ciel_display_mode_t requested;
+static uint64_t next_hint;
 ciel_scanout_stats_t scanout_stats;
 
 void gfx_scanout_stats(ciel_scanout_stats_t *out)
@@ -144,6 +148,9 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     }
     klog("[gfx ] %dx%dx%d back buffer %p -> lfb 0x%08x\n", width, height,
          fb.bpp, fb.back, (uint32_t)fb.phys);
+    if (adapter && adapter->virtual_modes && fb.phys)
+        window_hint = guest_display_init();
+    fit_window = window_hint != NULL;
     return true;
 }
 
@@ -200,17 +207,11 @@ bool gfx_modes(ciel_display_modes_t *list)
     return true;
 }
 
-bool gfx_resize(ciel_display_mode_t mode)
+static bool switch_mode(ciel_display_mode_t mode)
 {
-    ciel_display_modes_t list;
-    if (!gfx_modes(&list))
-        return false;
-    unsigned i = 0;
-    while (i < list.count && memcmp(&mode, &list.modes[i], sizeof(mode)))
-        i++;
-    if (!i)
+    if (mode.width == fb.width && mode.height == fb.height && mode.bpp == fb.bpp)
         return true;
-    if (i == list.count)
+    if (!usable(mode))
         return false;
     int width = mode.width, height = mode.height;
     size_t bytes = (size_t)width * height * 4;
@@ -262,6 +263,48 @@ bool gfx_resize(ciel_display_mode_t mode)
     bus_publish(&(bus_event_t){ BUS_DISPLAY_CHANGED, (uint32_t)width,
                                 (uint32_t)height, 0 });
     return true;
+}
+
+bool gfx_resize(ciel_display_mode_t mode)
+{
+    ciel_display_modes_t list;
+    if (!gfx_modes(&list))
+        return false;
+    for (unsigned i = 0; i < list.count; i++)
+        if (!memcmp(&mode, &list.modes[i], sizeof(mode)))
+            return switch_mode(mode);
+    return false;
+}
+
+unsigned gfx_fit_status(void)
+{
+    return !window_hint ? CIEL_FIT_UNAVAILABLE : fit_window ? CIEL_FIT_AUTO : CIEL_FIT_FIXED;
+}
+
+bool gfx_set_fit(bool enabled)
+{
+    if (enabled && !window_hint)
+        return false;
+    fit_window = enabled;
+    next_hint = 0;
+    return true;
+}
+
+bool gfx_poll_window(uint64_t now)
+{
+    if (!window_hint || now < next_hint)
+        return false;
+    bool refresh = !next_hint;
+    next_hint = now + 125;
+    unsigned w, h;
+    if (window_hint(&w, &h) && w >= 640 && h >= 480 && w <= 4096 && h <= 4096) {
+        refresh |= requested.width != w || requested.height != h;
+        requested = (ciel_display_mode_t){w, h, 32, 0};
+    }
+    if (!fit_window || !refresh || !requested.width ||
+        (requested.width == fb.width && requested.height == fb.height))
+        return false;
+    return switch_mode(requested);
 }
 
 const fb_info_t *gfx_info(void)

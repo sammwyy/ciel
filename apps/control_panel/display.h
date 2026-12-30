@@ -4,6 +4,7 @@
 #include <ciel/widgets.h>
 
 void display_load(void);
+bool display_refresh(void);
 bool display_changed(void);
 bool display_apply(void);
 void display_collapse(void);

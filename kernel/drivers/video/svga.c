@@ -18,7 +18,7 @@ enum {
 static uint16_t io;
 static uintptr_t base;
 static unsigned max_width, max_height, memory;
-static volatile uint32_t *fifo;
+static volatile uint32_t *fifo, *mode_fifo;
 static bool online, retry_full;
 static bool cursor_capable, cursor_defined, cursor_moved;
 static int cursor_x, cursor_y;
@@ -60,7 +60,7 @@ static void disable(void)
         write_reg(CURSOR_ON, 0);
         cursor_defined = cursor_moved = false;
     }
-    if (fifo && online)
+    if ((fifo || mode_fifo) && online)
         write_reg(CONFIG_DONE, 0);
     write_reg(ENABLE, 0);
     online = false;
@@ -144,6 +144,15 @@ static bool set_mode(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pi
         write_reg(CONFIG_DONE, 1);
     } else {
         write_reg(TRACES, 1);
+        /* VMSVGA applies register changes on the FIFO thread. Kick an
+         * empty queue, leaving the extended register area untouched. */
+        if (mode_fifo) {
+            mode_fifo[FIFO_MIN] = mode_fifo[FIFO_NEXT] = mode_fifo[FIFO_STOP] = PAGE_SIZE;
+            mode_fifo[FIFO_MAX] = FIFO_SIZE;
+            __atomic_thread_fence(__ATOMIC_RELEASE);
+            write_reg(CONFIG_DONE, 1);
+            write_reg(SYNC, 1);
+        }
     }
     online = true;
     if (accel_caps)
@@ -244,6 +253,17 @@ static bool bind(kernel_device_t *dev)
             return false;
         accel_caps = caps & (CAP_COPY | CAP_FILL);
         cursor_capable = (caps & CAP_CURSOR) && (caps & CAP_BYPASS_2);
+    } else if (read_reg(FIFO_BYTES) >= FIFO_SIZE) {
+        for (size_t i = 0; i < device_count(); i++) {
+            kernel_device_t *device = device_at(i);
+            const pci_device_t *p = device->bus_data;
+            if (device->bus == DEVICE_BUS_PCI && p->vendor_id == 0x80ee && p->device_id == 0xcafe) {
+                mode_fifo = pci_mmio(pci, 2, FIFO_SIZE);
+                if (!mode_fifo)
+                    return false;
+                break;
+            }
+        }
     }
     base = (uintptr_t)pci_mmio(pci, 1, memory);
     if (!base)

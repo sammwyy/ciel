@@ -32,6 +32,7 @@ ARCH_DRIVERS := \
     usb/usb.c \
     usb/usb_msc.c \
     video/bochs_dispi.c \
+    video/guest.c \
     video/svga.c \
     video/vbva.c \
     video/virtio_gpu.c \

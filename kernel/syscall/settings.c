@@ -359,6 +359,9 @@ void sys_ioctl(regs_t *frame)
         frame->eax = memory_policy()->cache_windows && gfx_width() >= 760 &&
                      pmm_free_bytes() >= 4 * 1024 * 1024;
         return;
+    case CIEL_IOCTL_DISPLAY_FIT:
+        frame->eax = gfx_fit_status();
+        return;
     case CIEL_IOCTL_DISPLAY_LIST: {
         ciel_display_modes_t modes;
         if (!gfx_modes(&modes) || !copy_to_user(frame->edx, &modes, sizeof(modes)))
@@ -373,8 +376,14 @@ void sys_ioctl(regs_t *frame)
             !copy_from_user(&mode, frame->edx, sizeof(mode)))
             break;
         desktop_idle_input(); /* Discard animation coordinates before resizing. */
-        if (!gfx_resize(mode))
+        if (!mode.width && !mode.height && !mode.bpp && !mode.hz) {
+            if (!gfx_set_fit(true))
+                break;
+            gfx_poll_window(timer_ticks());
+        } else if (!gfx_resize(mode))
             break;
+        else
+            gfx_set_fit(false);
         mouse_set_bounds(gfx_width(), gfx_height());
         wm_display_changed();
         preferences_save_display();

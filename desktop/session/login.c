@@ -402,6 +402,17 @@ static void setup_input(login_t *s, key_event_t key)
         activate(s);
 }
 
+static void fit_login(login_t *s)
+{
+    if (!gfx_poll_window(timer_ticks()))
+        return;
+    s->x = (gfx_width() - WIDTH) / 2;
+    s->y = (gfx_height() - height(s)) / 2 - (s->setup ? 0 : 8);
+    s->background = s->dirty = true;
+    mouse_set_bounds(gfx_width(), gfx_height());
+    shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
+}
+
 void desktop_setup(account_setup_t *form)
 {
     login_t s = {.setup = form, .x = (gfx_width() - WIDTH) / 2, .focus = USER,
@@ -413,6 +424,7 @@ void desktop_setup(account_setup_t *form)
     klog("[setup] administrator prompt (graphics)\n");
     for (;;) {
         kernel_loop_step(NULL, NULL);
+        fit_login(&s);
         key_event_t key;
         mouse_event_t mouse;
         bool moved = false;
@@ -476,6 +488,7 @@ int desktop_login(fs_node_t *auth)
     klog("[login] %spassword prompt (graphics)\n", auth ? "" : "demo ");
     for (;;) {
         kernel_loop_step(NULL, NULL);
+        fit_login(&s);
         bool moved = false;
         key_event_t key;
         mouse_event_t mouse;

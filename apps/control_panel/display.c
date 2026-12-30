@@ -5,7 +5,7 @@ enum { SIZE, DEPTH, RATE, APPLY, ROW = 22, FIELD = 25, LABEL = 110 };
 static const char *const labels[] = { "Resolution", "Colors", "Refresh rate" };
 static ciel_display_modes_t list;
 static ciel_display_mode_t pending;
-static int focus;
+static int focus, fit;
 static ciel_combo_t combo;
 static const char *notice;
 
@@ -34,16 +34,36 @@ void display_load(void)
         }
         list.modes[j] = m;
     }
-    pending = list.current;
+    fit = ciel_ioctl(0, CIEL_IOCTL_DISPLAY_FIT, 0);
+    pending = fit == CIEL_FIT_AUTO ? (ciel_display_mode_t){0} : list.current;
     focus = SIZE;
     combo.expanded = false;
     notice = NULL;
+}
+
+bool display_refresh(void)
+{
+    if (combo.expanded || display_changed())
+        return false;
+    ciel_system_info_t info;
+    if (ciel_sysinfo(&info) || (info.screen_width == list.current.width &&
+                               info.screen_height == list.current.height))
+        return false;
+    int field = focus;
+    display_load();
+    focus = field;
+    return true;
 }
 
 /* Only list values compatible with the fields selected above this one. */
 static int options(int field, int row, ciel_display_mode_t *out)
 {
     int count = 0;
+    if (field == SIZE && fit > CIEL_FIT_UNAVAILABLE) {
+        if (out && !row)
+            *out = (ciel_display_mode_t){0};
+        count++;
+    }
     for (unsigned i = 0; i < list.count; i++) {
         ciel_display_mode_t m = list.modes[i];
         if (!same(m, pending, field) ||
@@ -61,9 +81,10 @@ static void select_row(void)
     ciel_display_mode_t choice = pending;
     options(focus, combo.highlight, &choice);
     /* Keep the previous depth if the new resolution offers it. */
-    if (focus == SIZE)
+    if (focus == SIZE && choice.width)
         for (unsigned i = 0; i < list.count; i++)
-            if (same(list.modes[i], choice, 1) && list.modes[i].bpp == pending.bpp) {
+            if (same(list.modes[i], choice, 1) &&
+                list.modes[i].bpp == (pending.width ? pending.bpp : list.current.bpp)) {
                 choice = list.modes[i];
                 break;
             }
@@ -74,7 +95,9 @@ static void select_row(void)
 
 static void format(char text[32], ciel_display_mode_t m, int field)
 {
-    if (field == SIZE) {
+    if (!m.width) {
+        ciel_strlcpy(text, field == SIZE ? "Automatic (fit VM window)" : "Automatic", 32);
+    } else if (field == SIZE) {
         ciel_u32(text, m.width);
         ciel_strlcpy(text + strlen(text), " x ", 4);
         ciel_u32(text + strlen(text), m.height);
@@ -152,7 +175,10 @@ void display_paint(ciel_canvas_t *c, int x, int width, int height)
 
 void display_collapse(void) { combo.expanded = false; }
 
-bool display_changed(void) { return !same(pending, list.current, 3); }
+bool display_changed(void)
+{
+    return fit == CIEL_FIT_AUTO ? pending.width != 0 : !same(pending, list.current, 3);
+}
 
 bool display_apply(void)
 {

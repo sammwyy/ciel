@@ -77,6 +77,11 @@ bool desktop_step(void *context)
     preferences_poll(now);
     if (desktop_idle_frame(now))
         return false;
+    if (!wm_pointer_captured() && gfx_poll_window(now)) {
+        mouse_set_bounds(gfx_width(), gfx_height());
+        wm_display_changed();
+        pending_paint = true;
+    }
     if (now < next_frame)
         return false;
     if (pending_move && wm_pointer_captured()) {

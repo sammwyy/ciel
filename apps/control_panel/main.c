@@ -965,12 +965,14 @@ int settings_dialog(enum section section, const char *title, const char *icon)
         ciel_gui_timer(ui.handle, 1000);
     }
     if (screen())
-        ciel_gui_timer(ui.handle, 2000);
+        ciel_gui_timer(ui.handle, 1000);
     ui.on_paint = paint;
     ciel_gui_event_t e;
     bool sliding = false;
     while (ciel_widget_pump(&ui, &e) == 1) {
         if (screen() && e.type == CIEL_GUI_TIMER) {
+            if (display_refresh())
+                ui.dirty = true;
             if (page == 3) {
                 power_refresh();
                 ui.dirty = true;

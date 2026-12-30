@@ -169,6 +169,8 @@ static fs_result_t profile(preferences_t *p, bool save)
     for (unsigned i = 0; i < PREF_COUNT; i++) {
         if (pending.present & (1u << i))
             put(p, i, pending.value[i]);
+        if (i >= PREF_WIDTH && i <= PREF_DEPTH && !p->value[i])
+            continue;
         if (!(p->present & (1u << i)))
             continue;
         int n = ksnprintf(text + used, sizeof(text) - used, "%s=%u\n", keys[i].name, p->value[i]);
@@ -219,9 +221,10 @@ void preferences_set_idle(const ciel_idle_t *settings)
 void preferences_save_display(void)
 {
     const fb_info_t *fb = gfx_info();
-    put(&pending, PREF_WIDTH, fb->width);
-    put(&pending, PREF_HEIGHT, fb->height);
-    put(&pending, PREF_DEPTH, fb->bpp);
+    bool automatic = gfx_fit_status() == CIEL_FIT_AUTO;
+    put(&pending, PREF_WIDTH, automatic ? 0 : fb->width);
+    put(&pending, PREF_HEIGHT, automatic ? 0 : fb->height);
+    put(&pending, PREF_DEPTH, automatic ? 0 : fb->bpp);
     flush();
 }
 
@@ -280,8 +283,12 @@ void preferences_display(void)
     const fb_info_t *fb = gfx_info();
     if (!boot_mode.width)
         boot_mode = (ciel_display_mode_t){fb->width, fb->height, fb->bpp, 0};
-    if (preferred.width && !gfx_resize(preferred))
-        klog("[prefs] saved display mode unavailable\n");
+    if (preferred.width) {
+        if (gfx_resize(preferred))
+            gfx_set_fit(false);
+        else
+            klog("[prefs] saved display mode unavailable\n");
+    }
 }
 
 void preferences_logout(void)
@@ -295,6 +302,8 @@ void preferences_logout(void)
     mouse_set_speed(initial_mouse);
     audio_set_volume(initial_volume);
     audio_set_muted(initial_mute);
-    if (!gfx_resize(boot_mode))
+    if (gfx_set_fit(true))
+        gfx_poll_window(timer_ticks());
+    else if (!gfx_resize(boot_mode))
         klog("[prefs] could not restore boot display mode\n");
 }

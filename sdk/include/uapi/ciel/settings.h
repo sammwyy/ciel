@@ -50,6 +50,7 @@ typedef struct {
 } ciel_audio_settings_t;
 
 #define CIEL_DISPLAY_MODES 128u
+enum { CIEL_FIT_UNAVAILABLE, CIEL_FIT_FIXED, CIEL_FIT_AUTO };
 
 typedef struct {
     uint16_t width, height, bpp, hz; /* hz == 0: timing controlled by the adapter */
