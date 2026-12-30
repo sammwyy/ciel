@@ -29,14 +29,36 @@ static mount_t *mounted(block_device_t *disk, uint64_t start)
     return NULL;
 }
 
-static int lookup(ciel_disk_info_t *info, scan_t *scan, block_device_t **device)
+block_device_t *disk_device(uint32_t registration)
+{
+    for (block_device_t *d = block_device_first(); d; d = d->next_disk)
+        if (d->registration == registration)
+            return d;
+    return NULL;
+}
+
+fs_result_t disk_lock(disk_operation_t *op, block_device_t *disk)
+{
+    if (!disk || disk->removed)
+        return FS_ERR_REMOVED;
+    if (op->device || disk->operation || disk->busy || disk->media_pending)
+        return FS_ERR_BUSY;
+    op->device = disk->registration;
+    disk->operation = op;
+    block_changed();
+    return FS_OK;
+}
+
+static int lookup(ciel_disk_info_t *info, scan_t *scan, block_device_t **device,
+                  const disk_operation_t *op)
 {
     scan->skip = info->index;
     for (block_device_t *disk = block_device_first(); disk; disk = disk->next_disk) {
+        bool locked = disk->operation && disk->operation != op;
         block_device_t *view = disk;
         if (scan->skip) {
             scan->skip--;
-            if (!disk->partitioned || disk->protected_disk)
+            if (locked || !disk->partitioned || disk->protected_disk)
                 continue;
             fs_result_t r = partition_scan(disk, select_view, scan);
             if (r || !scan->view.parent)
@@ -53,15 +75,18 @@ static int lookup(ciel_disk_info_t *info, scan_t *scan, block_device_t **device)
         info->sectors = view->sector_count;
         info->disk_sectors = disk->sector_count;
         strlcpy(info->name, view->name, sizeof(info->name));
+        /* Never walk a partition table another operation is publishing. */
+        if (locked)
+            info->flags |= CIEL_DISK_LOCKED;
         if (disk->protected_disk) {
-            info->flags = CIEL_DISK_PROTECTED;
-            if (disk->ciel_installed && !disk->refs)
+            info->flags |= CIEL_DISK_PROTECTED;
+            if (disk->ciel_installed && (!disk->refs || locked))
                 info->flags |= CIEL_DISK_INSTALLED;
             return 1;
         }
         if (disk->partitioned && view == disk)
             info->flags |= CIEL_DISK_PARTITIONED;
-        if (!disk->refs && !disk->read_only && disk->write && disk->flush && !disk->write_error)
+        if (!locked && !disk->refs && !disk->read_only && disk->write && disk->flush && !disk->write_error)
             info->flags |= CIEL_DISK_IDLE;
         mount_t *m = mounted(disk, info->start);
         if (m) {
@@ -84,19 +109,22 @@ static int lookup(ciel_disk_info_t *info, scan_t *scan, block_device_t **device)
     return 0;
 }
 
-int disk_list(ciel_disk_info_t *info)
+int disk_list(ciel_disk_info_t *info, const disk_operation_t *op)
 {
     scan_t scan = {0};
     block_device_t *view;
-    return lookup(info, &scan, &view);
+    return lookup(info, &scan, &view, op);
 }
 
-fs_result_t disk_apply(const ciel_disk_request_t *request)
+fs_result_t disk_apply(const ciel_disk_request_t *request, const disk_operation_t *op)
 {
+    block_device_t *target = disk_device(request->target.device);
+    if (target && target->operation && target->operation != op)
+        return FS_ERR_BUSY;
     scan_t scan = {0};
     block_device_t *view;
     ciel_disk_info_t now = {.index = request->target.index};
-    if (!lookup(&now, &scan, &view) || memcmp(&now, &request->target, sizeof(now)))
+    if (!lookup(&now, &scan, &view, op) || memcmp(&now, &request->target, sizeof(now)))
         return FS_ERR_REMOVED;
     block_device_t *disk = view->parent ?: view;
     if (disk->protected_disk || disk->removed || disk->write_error)
@@ -159,7 +187,7 @@ unsigned disk_arrival(block_device_t *disk, bool mount)
 {
     disk->media_pending = false;
     block_changed();
-    if (disk->removed || disk->refs || disk->busy || disk->protected_disk)
+    if (disk->removed || disk->refs || disk->busy || disk->operation || disk->protected_disk)
         return 0;
     if (!mount) {
         if (install_detect(disk))

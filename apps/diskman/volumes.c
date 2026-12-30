@@ -134,7 +134,7 @@ typedef struct {
 
 static bool inspect(const ciel_disk_info_t *disk, uint8_t *mbr, layout_t *plan, unsigned gap)
 {
-    if ((disk->flags & CIEL_DISK_PROTECTED) || disk->sector_size != 512 ||
+    if ((disk->flags & (CIEL_DISK_PROTECTED | CIEL_DISK_LOCKED)) || disk->sector_size != 512 ||
         disk->disk_sectors < 5 * MIB_SECTORS || disk->disk_sectors / MIB_SECTORS > UINT32_MAX ||
         !transfer(disk, 0, mbr, 1, false))
         return false;
@@ -248,16 +248,10 @@ static int mount_new(const ciel_disk_info_t *disk, uint64_t at, uint64_t sectors
     }
 }
 
-int disk_operate(const disk_t *target, unsigned action, const char *name, format_t format,
-                 disk_progress_t progress)
+static int edit_table(const disk_t *target, unsigned action, const char *name, format_t format,
+                      disk_progress_t progress)
 {
     const ciel_disk_info_t *disk = &target->info;
-    if (action != CREATE && action != DELETE_VOLUME) {
-        ciel_disk_request_t req = {.target = *disk, .action = action};
-        if (name && ciel_strlcpy(req.name, name, sizeof(req.name)) >= sizeof(req.name))
-            return CIEL_ERR_NAME_TOO_LONG;
-        return ciel_ioctl(0, CIEL_IOCTL_DISK_APPLY, (uintptr_t)&req);
-    }
     uint8_t mbr[512];
     layout_t plan = {0};
     if (!(disk->flags & CIEL_DISK_IDLE) || !inspect(disk, mbr, &plan, target->gap_start) ||
@@ -372,4 +366,21 @@ int disk_operate(const disk_t *target, unsigned action, const char *name, format
         return CIEL_ERR_IO;
     return action == CREATE && !format.skip_mount ?
         mount_new(disk, (uint64_t)plan.start * MIB_SECTORS, (uint64_t)format.mib * MIB_SECTORS) : 0;
+}
+
+int disk_operate(const disk_t *target, unsigned action, const char *name, format_t format,
+                 disk_progress_t progress)
+{
+    if (action != CREATE && action != DELETE_VOLUME) {
+        ciel_disk_request_t req = {.target = target->info, .action = action};
+        if (name && ciel_strlcpy(req.name, name, sizeof(req.name)) >= sizeof(req.name))
+            return CIEL_ERR_NAME_TOO_LONG;
+        return ciel_ioctl(0, CIEL_IOCTL_DISK_APPLY, (uintptr_t)&req);
+    }
+    int r = ciel_ioctl(0, CIEL_IOCTL_DISK_LOCK, target->info.device);
+    if (r)
+        return r;
+    r = edit_table(target, action, name, format, progress);
+    ciel_ioctl(0, CIEL_IOCTL_DISK_UNLOCK, 0);
+    return r;
 }

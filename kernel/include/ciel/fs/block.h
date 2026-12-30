@@ -31,6 +31,7 @@ struct block_device {
     bool ciel_iso, ciel_installed;
     bool media_pending;
     uint32_t registration;
+    struct disk_operation *operation;
     bool (*flush)(block_device_t *);
     uint8_t guid[16];
     char partition_name[64];

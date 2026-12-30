@@ -760,8 +760,8 @@ dual-boot partition editor. Back up the target and disconnect any disks
 you cannot afford to erase. Installer does a quick format, not a secure wipe.
 
 1. Open **System > Disk Manager** to identify the target by device name
-   and size. Unmount its volumes, then close Disk Manager to release its
-   administrator grant. The source, protected profiles and mounted disks
+   and size. Unmount its volumes. Disk Manager can stay open.
+   The source, protected profiles and mounted disks
    are not install targets.
 2. Open **System > Ciel Installer**, approve the trusted prompt with
    Ctrl+Enter, then choose the disk with the arrows. Select firmware
@@ -928,7 +928,9 @@ invoke the available actions in context menu order, excluding Properties.
 Only members of `admins` can approve disk access. The system asks once per
 instance, not once per command. **Ctrl+Enter** grants disk management until
 exit; **Esc**, plain **Enter** or a timeout leave the app in view-only mode.
-This is not a password challenge. The public Live account is an administrator;
+Approval does not lock a disk. Disk Manager, Installer and Updater can stay
+open together. While an operation edits a disk, other tools can still work
+on different disks. This is not a password challenge. The public Live account is an administrator;
 do not rely on a public demo session to protect attached data.
 
 In the text console, use `diskman list` for inspection without a prompt or

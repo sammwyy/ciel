@@ -139,8 +139,8 @@ set `index` in `ciel_disk_info_t`, starting at zero, until it returns zero.
 
 An eligible administrator process polls `CIEL_IOCTL_DISK_ACCESS` while it
 returns `CIEL_AGAIN`. Approval is captured by the desktop or physical text
-console, not read from standard input. Only one process can own access.
-Closing or killing it clears ownership; the grant is neither passed to
+console, not read from standard input. Each approval belongs to one
+process and does not reserve a disk. The grant is neither passed to
 children nor recorded on disk. A normal app cannot issue disk operations
 by presenting a PID or copying a manifest.
 
@@ -149,12 +149,18 @@ by presenting a PID or copying a manifest.
 `CIEL_IOCTL_DISK_READ` and `CIEL_IOCTL_DISK_WRITE` transfer up to 4096
 bytes through a checked buffer using the registration, not the display
 name. Protected disks reject both. Sector writes require a completely
-unmounted writable disk and a working flush method. The legacy path-only
+unmounted writable disk and a working flush method. Disk Manager brackets
+multi-call edits with `CIEL_IOCTL_DISK_LOCK` (device registration) and
+`CIEL_IOCTL_DISK_UNLOCK`. Other processes see `CIEL_DISK_LOCKED` on the
+physical disk instead of a partially written partition table. Lock and
+mount changes advance `CIEL_IOCTL_DISK_GENERATION`. The legacy path-only
 unmount operation is denied; shell `umount` delegates to Diskman.
 
 Only Disk Manager has general mount and sector access. Installer and
 Updater use `CIEL_IOCTL_DISK_IMAGE` to plan, begin, verify, copy files
-and commit Boot. Installer's only raw writes format the new system root
+and commit Boot. Planning does not lock the disk. Beginning an operation
+reserves its target until commit, failure, explicit unlock or exit.
+Installer's only raw writes format the new system root
 after verification. Updater has no raw access: the kernel validates
 the offline layout and updates the factory trees on a private mount.
 Closing the owner releases that mount; it does not undo writes.

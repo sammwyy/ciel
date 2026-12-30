@@ -28,13 +28,14 @@ static int disk_io(uintptr_t address, bool write)
         return CIEL_ERR_ACCESS;
     if (!copy_from_user(&io, address, sizeof(io)))
         return CIEL_ERR_INVALID;
-    if (!disk_manager() && (!write || !disk_image_format_range(&io)))
+    disk_operation_t *op = process_disk_operation();
+    if (!disk_manager() && (!write || !disk_image_format_range(op, &io)))
         return CIEL_ERR_ACCESS;
-    block_device_t *d = block_device_first();
-    while (d && d->registration != io.device)
-        d = d->next_disk;
+    block_device_t *d = disk_device(io.device);
     if (!d)
         return CIEL_ERR_DEVICE_REMOVED;
+    if (d->operation != op && (write || d->operation))
+        return CIEL_ERR_BUSY;
     if (!io.sectors || io.sectors > 4096 / d->sector_size)
         return CIEL_ERR_INVALID;
     unsigned size = io.sectors * d->sector_size;
@@ -87,7 +88,7 @@ void sys_ioctl(regs_t *frame)
         ciel_disk_info_t info;
         if (!copy_from_user(&info, frame->edx, sizeof(info)))
             break;
-        int status = disk_list(&info);
+        int status = disk_list(&info, process_disk_operation());
         if (status == 1 && !copy_to_user(frame->edx, &info, sizeof(info)))
             break;
         frame->eax = status;
@@ -95,6 +96,28 @@ void sys_ioctl(regs_t *frame)
     }
     case CIEL_IOCTL_DISK_ACCESS:
         frame->eax = process_disk_access(true);
+        return;
+    case CIEL_IOCTL_DISK_LOCK: {
+        if (!disk_manager()) {
+            frame->eax = CIEL_ERR_ACCESS;
+            return;
+        }
+        block_device_t *d = disk_device(frame->edx);
+        if (d && (d->protected_disk || d->read_only || d->write_error || !d->write || !d->flush))
+            frame->eax = CIEL_ERR_ACCESS;
+        else if (d && d->refs)
+            frame->eax = CIEL_ERR_BUSY;
+        else
+            frame->eax = fs_public_error(disk_lock(process_disk_operation(), d));
+        return;
+    }
+    case CIEL_IOCTL_DISK_UNLOCK:
+        if (process_disk_access(false)) {
+            frame->eax = CIEL_ERR_ACCESS;
+            return;
+        }
+        disk_finish(process_disk_operation());
+        frame->eax = 0;
         return;
     case CIEL_IOCTL_DISK_IMAGE: {
         ciel_image_t image;
@@ -107,8 +130,13 @@ void sys_ioctl(regs_t *frame)
         if (!copy_from_user(&image, frame->edx, sizeof(image)) ||
             !process_user_buffer(frame->edx, sizeof(image), true))
             break;
-        int r = fs_public_error(disk_image(&image, !strcmp(id, "org.ciel.updater")));
-        frame->eax = r ? r : copy_to_user(frame->edx, &image, sizeof(image)) ? 0 : CIEL_ERR_INVALID;
+        disk_operation_t *op = process_disk_operation();
+        int r = fs_public_error(disk_image(op, &image, !strcmp(id, "org.ciel.updater")));
+        if (!r && !copy_to_user(frame->edx, &image, sizeof(image))) {
+            disk_finish(op);
+            r = CIEL_ERR_INVALID;
+        }
+        frame->eax = r;
         return;
     }
     case CIEL_IOCTL_DISK_READ:
@@ -123,7 +151,9 @@ void sys_ioctl(regs_t *frame)
         }
         if (!copy_from_user(&request, frame->edx, sizeof(request)))
             break;
-        frame->eax = fs_public_error(disk_apply(&request));
+        frame->eax = fs_public_error(disk_apply(&request, process_disk_operation()));
+        if (!frame->eax)
+            block_changed();
         return;
     }
     case CIEL_IOCTL_TRAY: {

@@ -206,7 +206,7 @@ void disk_paint(const disk_view_t *v, ciel_canvas_t *c, const disk_t *rows, int 
         char text[20];
         capacity(text, size_mib(d));
         const char *cells[] = {title(row), d->name, *d->filesystem ? d->filesystem : "-", text,
-            d->flags & CIEL_DISK_PROTECTED ? "Reserved" : disk_state(row),
+            d->flags & CIEL_DISK_LOCKED ? "In use" : d->flags & CIEL_DISK_PROTECTED ? "Reserved" : disk_state(row),
             d->flags & CIEL_DISK_SAVED ? "Yes" : "-"};
         int indent = d->start ? 16 : 0;
         ciel_canvas_icon(c, d->flags & CIEL_DISK_PROTECTED ? "lock" : "drive", col[0] + indent, y + 3, 16);

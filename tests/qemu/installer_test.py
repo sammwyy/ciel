@@ -95,6 +95,11 @@ def main(build):
             f.truncate(64 << 20)
         live, newer = build / "ciel.iso", build / "ciel-test.iso"
         with boot(disk, live, desktop=True) as vm:
+            # Approval in an idle window must not reserve any disk.
+            start_manager(vm, "diskman")
+            at = len(vm.serial())
+            vm.key("ctrl", "alt", "t")
+            assert vm.wait_for_serial("shell.elf:", 8, at)
             start = start_manager(vm, "installer")
             vm.key("ret")
             vm.line("ata0")

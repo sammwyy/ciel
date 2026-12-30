@@ -637,12 +637,14 @@ and powers of 3, 5 and 7), reusing the same page for bitmaps. After
 publication it matches the new partition by device registration, offset
 and size before requesting a read-only mount. The kernel owns device
 registration, protected-media checks, bounded sector transfers, flushes,
-partition re-scans and VFS operations. A single process-scoped disk grant
-avoids concurrent partition editors. The disk holding the system root or
+partition re-scans and VFS operations. Consent belongs to the process;
+only multi-call operations reserve a physical disk. The BSP serializes
+single-call mount changes. Exiting releases any reservation and private
+copy state. The disk holding the system root or
 a recognized profile is protected as a whole. The grant permits changes
 to **any** eligible external disk, so it is not a sandbox for Diskman itself.
 
-Installer and Updater share that exclusive prompt but not Diskman's raw
+Installer and Updater use the same consent dialog but not Diskman's raw
 disk authority. `kernel/fs/install.c` checks the Live ISO, extracts its
 managed directories into the chosen root and writes a minimal
 [Boot partition](docs/live.md#bios-disk-layout). Only Installer can use

@@ -18,6 +18,8 @@ int main(int argc, char **argv)
             return 2;
         if (ciel_ioctl(0, CIEL_IOCTL_DISK_APPLY, (uintptr_t)&request) != CIEL_ERR_ACCESS ||
             ciel_ioctl(0, CIEL_IOCTL_DISK_ACCESS, 0) != CIEL_ERR_ACCESS ||
+            ciel_ioctl(0, CIEL_IOCTL_DISK_LOCK, d->device) != CIEL_ERR_ACCESS ||
+            ciel_ioctl(0, CIEL_IOCTL_DISK_UNLOCK, 0) != CIEL_ERR_ACCESS ||
             ciel_ioctl(0, CIEL_IOCTL_DISK_WRITE, 0) != CIEL_ERR_ACCESS ||
             ciel_ioctl(0, CIEL_IOCTL_DISK_READ, 0) != CIEL_ERR_ACCESS)
             return 3;

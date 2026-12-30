@@ -57,6 +57,7 @@ int process_job(unsigned op, unsigned id);
 int process_environment(char *block, unsigned length, bool set);
 bool process_session_authorized(void);
 int process_disk_access(bool request);
+struct disk_operation *process_disk_operation(void);
 bool process_foreground_terminal(unsigned pid, unsigned *terminal);
 void process_console_key(unsigned pid, char c);
 int process_network(regs_t *frame, unsigned kind, const char *host, const char *path,

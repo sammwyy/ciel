@@ -66,6 +66,7 @@ static void move(int delta)
 const char *disk_state(const disk_t *disk)
 {
     const ciel_disk_info_t *d = &disk->info;
+    if (d->flags & CIEL_DISK_LOCKED) return "In use";
     if (d->flags & CIEL_DISK_PROTECTED) return "System / reserved";
     if (d->flags & CIEL_DISK_RECOVERY) return "Needs repair";
     if (d->flags & CIEL_DISK_WRITABLE) return "Read / write";
@@ -113,7 +114,7 @@ static void collect_actions(void)
 {
     ciel_disk_info_t *d = current();
     available = 0;
-    if (!d || (d->flags & CIEL_DISK_PROTECTED))
+    if (!d || (d->flags & (CIEL_DISK_PROTECTED | CIEL_DISK_LOCKED)))
         return;
     if (*d->mount)
         actions[available++] = OPEN;
@@ -284,6 +285,8 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         disk_layout(&view, w, h, rows, count, selected, more);
     ciel_disk_info_t *d = current();
     const char *hint = message;
+    if (d && (d->flags & CIEL_DISK_LOCKED))
+        hint = "Another disk operation is in progress. Wait for it to finish.";
     if (!hint && count && rows[selected].blank)
         hint = "Right-click > New volume... Choose format and size.";
     if (!hint && admin && gap_length && !available)
@@ -411,6 +414,7 @@ static void request(unsigned action)
                     "Operation completed.") :
               r == MOUNT_FAILED ? "Volume created but not mounted. Try Mount." :
               r == DISK_CANCELLED ? "Cancelled. No changes made." :
+              r == CIEL_ERR_BUSY ? "Disk in use. Close open files or wait for the other operation." :
               r == CIEL_ERR_NOT_EMPTY ? "Disk contains data. No changes made." :
               r == CIEL_ERR_FORMAT ? "No supported filesystem found to mount." : ciel_strerror(r);
     refresh();

@@ -165,6 +165,8 @@
 #define CIEL_IOCTL_DISK_READ 0x4606u /* ciel_disk_io_t * */
 #define CIEL_IOCTL_DISK_WRITE 0x4607u /* ciel_disk_io_t * */
 #define CIEL_IOCTL_DISK_IMAGE 0x4608u /* ciel_image_t * */
+#define CIEL_IOCTL_DISK_LOCK 0x4609u /* Disk Manager: device registration */
+#define CIEL_IOCTL_DISK_UNLOCK 0x460Au /* end caller's operation, including cancellation */
 #define CIEL_IOCTL_KBD_SET_LAYOUT 0x4B02u
 #define CIEL_IOCTL_MOUSE_SPEED_GET 0x4D01u
 #define CIEL_IOCTL_MOUSE_SPEED_SET 0x4D02u

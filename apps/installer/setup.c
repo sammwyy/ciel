@@ -126,7 +126,7 @@ static bool show_progress(unsigned done, unsigned count, bool formatting)
     return !ciel_widget_flush(&ui);
 }
 
-static int apply(void)
+static int run_operation(void)
 {
     running = true;
     total = image.blocks;
@@ -158,6 +158,15 @@ static int apply(void)
         progress("Installing the bootloader and kernel...");
         r = request(CIEL_IMAGE_COMMIT);
     }
+    return r;
+}
+
+static int apply(void)
+{
+    int r = run_operation();
+    /* Formatting and cancellation may stop before the kernel commit. */
+    if (r)
+        ciel_ioctl(0, CIEL_IOCTL_DISK_UNLOCK, 0);
     return r;
 }
 

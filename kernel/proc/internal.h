@@ -2,6 +2,7 @@
 #define CIEL_PROCESS_INTERNAL_H
 
 #include <ciel/fs/catalog.h>
+#include <ciel/fs/disk.h>
 #include <ciel/tty/channel.h>
 #include <ciel/proc/dynlink.h>
 #include <ciel/proc/elf.h>
@@ -73,7 +74,8 @@ typedef struct {
     uint32_t cpu_ticks;
     char executable[FS_NAME_MAX], app_id[FS_NAME_MAX];
     fs_node_t *bundle;
-    bool graphical_entry, activation_notified, disk_prompt;
+    bool graphical_entry, activation_notified, disk_prompt, disk_authorized;
+    disk_operation_t disk;
     char *activation, *instance_key;
     char *cwd;
 } process_t;

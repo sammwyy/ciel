@@ -96,24 +96,25 @@ bool process_session_authorized(void)
     return proc_current->control && proc_current->authorized;
 }
 
-/* Only one writer can plan multi-call partition updates. This is a process
- * reference, not an inheritable descriptor or a reusable application ID. */
-static process_t *disk_owner;
+disk_operation_t *process_disk_operation(void)
+{
+    return &proc_current->disk;
+}
 
 int process_disk_access(bool request)
 {
     process_t *p = proc_current;
     if (!p->disk_prompt || p->user->gid != CIEL_GROUP_ADMINS)
         return CIEL_ERR_ACCESS;
-    if (disk_owner == p)
+    if (p->disk_authorized)
         return 0;
     if (!request)
         return CIEL_ERR_ACCESS;
-    if (disk_owner)
-        return CIEL_ERR_BUSY;
     int status = shell_disk_prompt(p->pid);
     if (!status)
-        disk_owner = p;
+        p->disk_authorized = true;
+    else if (status == CIEL_ERR_BUSY)
+        return CIEL_AGAIN;
     else if (status != CIEL_AGAIN)
         p->disk_prompt = false;
     return status;
@@ -122,10 +123,7 @@ int process_disk_access(bool request)
 void proc_disk_release(process_t *p)
 {
     shell_disk_release(p->pid);
-    if (disk_owner == p) {
-        disk_image_cancel();
-        disk_owner = NULL;
-    }
+    disk_finish(&p->disk);
 }
 
 bool process_foreground_terminal(unsigned pid, unsigned *terminal)

@@ -185,7 +185,7 @@ fs_result_t install_mount(const char *id, const char *profile, mount_t **system)
 }
 
 /* The private target mount pins its device until commit or owner exit. */
-typedef struct {
+typedef struct image_copy {
     ciel_image_t plan;
     mbr_t mbr;
     uint32_t crc, previous, boot_lba, boot_sectors;
@@ -197,10 +197,12 @@ typedef struct {
     } path[16];
     uint8_t buffer[4096], check[4096];
 } copy_t;
-static copy_t *job;
 
-void disk_image_cancel(void)
+void disk_finish(disk_operation_t *op)
 {
+    if (!op->device)
+        return;
+    copy_t *job = op->image;
     if (job && job->target) {
         storage_sync(job->target);
         for (unsigned i = 0; i <= job->depth; i++)
@@ -209,11 +211,18 @@ void disk_image_cancel(void)
         fs_detach(job->target->root);
     }
     kfree(job);
-    job = NULL;
+    /* A hot-unplugged slot may already refer to a different disk. */
+    block_device_t *disk = disk_device(op->device);
+    if (disk && disk->operation == op) {
+        disk->operation = NULL;
+        block_changed();
+    }
+    *op = (disk_operation_t){0};
 }
 
-bool disk_image_format_range(const ciel_disk_io_t *io)
+bool disk_image_format_range(const disk_operation_t *op, const ciel_disk_io_t *io)
 {
+    const copy_t *job = op->image;
     if (!job || job->plan.device != io->device || job->plan.current[0] ||
         job->phase != CIEL_IMAGE_COPY || job->target)
         return false;
@@ -592,26 +601,26 @@ static fs_result_t commit(copy_t *c, block_device_t *src, block_device_t *d, boo
     return FS_OK;
 }
 
-fs_result_t disk_image(ciel_image_t *image, bool update)
+static fs_result_t image_step(disk_operation_t *op, ciel_image_t *image, bool update)
 {
     fs_node_t *system = fs_child(fs_root(), "system");
     mount_t *src = system ? system->vnode.mount : NULL;
     if (!src || src->fs != &iso9660_fs || src->device->parent || !storage_online(src))
         return FS_ERR_UNSUPPORTED;
-    block_device_t *d = block_device_first();
-    while (d && d->registration != image->device)
-        d = d->next_disk;
+    block_device_t *d = disk_device(image->device);
     if (!d || d->removed)
         return FS_ERR_REMOVED;
+    if (d->operation && d->operation != op)
+        return FS_ERR_BUSY;
     if (d == src->device || d->sector_size != 512 || d->read_only || d->write_error ||
         !d->write || !d->flush || d->protected_disk != update || d->ciel_installed != update)
         return FS_ERR_ACCESS;
+    copy_t *job = op->image;
     bool active = job && job->plan.device == image->device && job->target;
     if (d->refs != (unsigned)active || d->busy || d->media_pending)
         return FS_ERR_BUSY;
     fs_result_t r;
     if (image->action == CIEL_IMAGE_PLAN || image->action == CIEL_IMAGE_BEGIN) {
-        disk_image_cancel();
         job = kcalloc(1, sizeof(*job));
         if (!job)
             return FS_ERR_NOMEM;
@@ -623,8 +632,14 @@ fs_result_t disk_image(ciel_image_t *image, bool update)
             job->plan.action = CIEL_IMAGE_BEGIN;
             if (memcmp(&job->plan, image, sizeof(*image)))
                 r = FS_ERR_REMOVED;
+            else if (!(r = disk_lock(op, d)))
+                op->image = job;
         }
-    } else if (!job || job->plan.device != image->device || job->phase != image->action)
+        *image = job->plan;
+        if (!op->image)
+            kfree(job);
+        return r;
+    } else if (!job || d->operation != op || job->plan.device != image->device || job->phase != image->action)
         return FS_ERR_INVAL;
     else if (image->action == CIEL_IMAGE_VERIFY)
         r = verify_step(job, src->device, d);
@@ -634,9 +649,17 @@ fs_result_t disk_image(ciel_image_t *image, bool update)
         r = commit(job, src->device, d, update);
     else
         r = FS_ERR_INVAL;
-    unsigned action = image->action;
     *image = job->plan;
-    if (r || action == CIEL_IMAGE_PLAN || action == CIEL_IMAGE_COMMIT)
-        disk_image_cancel();
+    return r;
+}
+
+fs_result_t disk_image(disk_operation_t *op, ciel_image_t *image, bool update)
+{
+    unsigned action = image->action;
+    if (op->device && (action == CIEL_IMAGE_PLAN || action == CIEL_IMAGE_BEGIN))
+        return FS_ERR_BUSY;
+    fs_result_t r = image_step(op, image, update);
+    if (r || action == CIEL_IMAGE_COMMIT)
+        disk_finish(op);
     return r;
 }

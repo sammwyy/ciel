@@ -183,6 +183,7 @@ void block_remove(block_device_t *d)
     if (*link)
         *link = d->next_disk;
     d->removed = true;
+    d->operation = NULL;
     block_changed();
     if (!d->busy)
         block_invalidate(d);
