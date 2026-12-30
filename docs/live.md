@@ -47,7 +47,9 @@ Enter and the menu timeout use the same selection. The loader reads the
 first preferred timing from a checksum-valid EDID base block via VBE/DDC.
 It ranks the BIOS modes that fit the monitor, preferring the same aspect
 ratio (within 1/32), then more pixels, then 32-bit color at equal size.
-Without monitor data the BIOS list determines the available sizes.
+Without monitor data the automatic BIOS choice on VirtualBox and SVGA II
+uses a window-sized fallback up to 1280x800, not the largest VRAM canvas.
+This is not a limit on the desktop resolution.
 Bochs/QEMU and VirtualBox VGA use DISPI to try the exact preferred size
 and then the ranked size. Other adapters use the firmware framebuffer.
 
@@ -78,15 +80,17 @@ console draw directly with the existing 8x16 font. The desktop copies dirty
 rows at the reported pitch. RGB565
 conversion happens at presentation: the compositor still uses 4 bytes
 per pixel (3 MiB for 1024x768). Try 640x480 at 8 MiB and 1024x768 at
-16 MiB. No VBE calls are made in protected mode. This is not a UEFI loader.
+16 MiB. No VBE calls are made in protected mode. UEFI starts in the GOP mode.
 
 ### Changing the active display
 
 Settings uses `CIEL_IOCTL_DISPLAY_LIST` to read the current mode and the
 profiles that the active driver can set. A firmware-only display exposes
 just the active mode. DISPI and VMware SVGA II can change the mode after
-boot. The kernel filters the mode list by monitor bounds when known,
-driver limits and available buffer space. `CIEL_IOCTL_DISPLAY_APPLY`
+boot. Programmable virtual displays add common sizes such as 960x540,
+1280x720 and 1920x1080 independently of the firmware list. The kernel
+filters modes by physical monitor bounds where applicable, driver limits
+and available buffer space. `CIEL_IOCTL_DISPLAY_APPLY`
 rechecks the full tuple, including depth and timing, before programming
 the device. The old buffer stays allocated until the driver confirms
 the change. A rejected mode triggers a restore attempt. Smaller modes
@@ -390,14 +394,23 @@ on Linux reached the 800x600x32 desktop and opened Task Manager with
   report `16384 KiB VRAM`. A 32-bit data port read returns the byte
   count; the Bochs size register instead counts monitors on these devices.
 - VMSVGA (`15ad:0405`) uses SVGA II with framebuffer write tracking
-  (`traces`), not the legacy rectangle FIFO tested with QEMU `-vga vmware`.
+  (`traces`). An empty FIFO sync makes the host apply new geometry; pixel
+  updates do not use the legacy rectangle FIFO tested with QEMU `-vga vmware`.
+
+Ciel registers graphics support on VMMDev (`80ee:cafe`) and polls for
+primary display size requests during login, setup and desktop use. Enable
+**View > Auto-resize Guest Display**. No separate Guest Additions image
+is required. A requested size need not match a listed mode. The adapter,
+VRAM and contiguous back-buffer checks still apply. Changes are deferred
+during pointer capture and screen sleep.
 
 To repeat the check, boot the default entry, sign in to the Live session
 and press Ctrl+Shift+Esc. Check both the window and the mode in the COM1 log.
 Alternatively, run `python3 tests/vbox_display.py` on a VirtualBox host.
 Set `VBOXMANAGE` to the executable path if needed. It creates isolated
 diskless VMs in a new directory under `build/`, expects VBVA on both
-DISPI controllers, and leaves screenshots and serial logs there.
+DISPI controllers, and checks the dimensions of host screenshots after
+size requests including 753x509 at 8 MiB and 1173x731 at 32 MiB.
 
 ### VMware Workstation
 
@@ -411,8 +424,11 @@ reported VMware VRAM. Use F3 to recover if necessary.
 If DDC is absent, Ciel queries VMware's `GETSCREENSIZE`. Some versions
 return no host size, even with automatic detection enabled. Ciel then
 prefers 16:9 modes and 32-bit color over the largest virtual canvas.
-This is a fallback, not detection of which physical screen contains the
-VM window. Moving or resizing the window does not change the guest mode.
+For live resizing, enable **Autofit Guest**. Ciel checks the VMware
+interface and registers the single-screen `Resolution_Set` capability
+on the toolbox channel. The automatic option is available only when
+registration succeeds. The GuestRPC protocol has host model tests;
+QEMU's SVGA II device tests the video path, not Workstation integration.
 
 The VMware ES1371 is deliberately left unbound: starting DAC2 has been
 followed by a stalled VM and an incomplete device reset. The alternative

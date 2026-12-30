@@ -1336,6 +1336,12 @@ display, input, wallpaper and theme changes are recorded per user. Master
 volume and mute changes are grouped for 500 ms; `ciel_sync()` also flushes
 pending changes. Use the preview API for temporary colors.
 
+`CIEL_IOCTL_DISPLAY_FIT` returns `CIEL_FIT_UNAVAILABLE`, `CIEL_FIT_FIXED`
+or `CIEL_FIT_AUTO`. Pass an all-zero `ciel_display_mode_t` to
+`CIEL_IOCTL_DISPLAY_APPLY` to resume following host window requests.
+Applying a listed mode selects a fixed resolution instead. Automatic
+changes update the current geometry without writing sizes to the profile.
+
 For resizable panes keep a zero-initialized `ciel_split_t` per divider.
 Pass mouse, blur, key and resize events to `ciel_split_event` before pane
 input. Use `ciel_split_extent` for both layout and hit tests, and draw

@@ -142,6 +142,15 @@ means the adapter controls the timing. If your saved mode is unavailable
 on the current adapter or there is not enough memory, Ciel keeps the boot
 mode without overwriting your preference.
 
+On a supported virtual machine, choose **Automatic (fit VM window)** in
+**Resolution** to follow the host window. This is the default when the
+guest can receive size requests and you have not saved a fixed mode.
+Enable **View > Auto-resize Guest Display** in VirtualBox or **Autofit
+Guest** in VMware. A fixed resolution stops following the host until you
+choose Automatic again. Look for **(16:9)** next to widescreen modes.
+The list depends on the adapter, available RAM and VRAM. Ciel will not
+shrink below 640x480.
+
 | Key | Action |
 |-----|--------|
 | `Win` (tap), `Ctrl+Esc` or `F12` | open / close the start menu |
