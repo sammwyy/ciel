@@ -86,8 +86,12 @@ static int lookup(ciel_disk_info_t *info, scan_t *scan, block_device_t **device,
         }
         if (disk->partitioned && view == disk)
             info->flags |= CIEL_DISK_PARTITIONED;
-        if (!locked && !disk->refs && !disk->read_only && disk->write && disk->flush && !disk->write_error)
-            info->flags |= CIEL_DISK_IDLE;
+        if (!disk->read_only && disk->write && disk->flush && !disk->write_error && !disk->media_pending) {
+            if (!locked && !disk->refs)
+                info->flags |= CIEL_DISK_IDLE;
+            if (view == disk && disk->sector_size == 512)
+                info->flags |= CIEL_DISK_INSTALLABLE;
+        }
         mount_t *m = mounted(disk, info->start);
         if (m) {
             strlcpy(info->mount, m->root->name, sizeof(info->mount));

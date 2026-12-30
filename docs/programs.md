@@ -160,8 +160,10 @@ Only Disk Manager has general mount and sector access. Installer and
 Updater use `CIEL_IOCTL_DISK_IMAGE` to plan, begin, verify, copy files
 and commit Boot. Planning does not lock the disk. Beginning an operation
 reserves its target until commit, failure, explicit unlock or exit.
-Installer's only raw writes format the new system root
-after verification. Updater has no raw access: the kernel validates
+`CIEL_DISK_INSTALLABLE` includes mounted targets. Only after verifying
+the live image does the kernel check all volumes for active references,
+sync them and detach them before the first destructive write. Installer's
+only raw writes format the new system root. Updater has no raw access: the kernel validates
 the offline layout and updates the factory trees on a private mount.
 Closing the owner releases that mount; it does not undo writes.
 

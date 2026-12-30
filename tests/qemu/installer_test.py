@@ -88,6 +88,51 @@ def read_file(volume, path):
     return subprocess.check_output(["debugfs", "-R", "cat " + path, volume])
 
 
+def mounted_target(build, tmp):
+    disk = tmp / "mounted.img"
+    mbr = bytearray(512)
+    mbr[510:] = b"\x55\xaa"
+    with disk.open("xb") as f:
+        for i, label in enumerate(("LEFT", "RIGHT")):
+            part = tmp / (label + ".fat")
+            subprocess.run(["mkfs.fat", "-C", "-F16", "-n", label, part, "32768"], check=True)
+            subprocess.run(["mcopy", "-i", part, "-", "::KEEP.TXT"], input=label.encode(), check=True)
+            start = 2048 + i * 65536
+            struct.pack_into("<4xB3xII", mbr, 446 + 16*i, 6, start, 65536)
+            f.seek(start * 512)
+            f.write(part.read_bytes())
+        f.seek(0)
+        f.write(mbr)
+
+    def attempt(vm, confirmation, status):
+        start = start_manager(vm, "installer ata0 mbr ext2")
+        vm.line(confirmation)
+        assert vm.wait_for_serial(f"ring 3 exit status {status}", 60, start)
+        return vm.serial()[start:]
+
+    def intact(vm):
+        for label in ("LEFT", "RIGHT"):
+            vm.start_jobs(f"cat /volumes/{label}/KEEP.TXT", "ring 3 exit status 0")
+
+    before = disk.read_bytes()
+    with boot(disk, tmp / "damaged.iso") as vm:
+        assert "checksum" in attempt(vm, "ata0", 1)
+        intact(vm)
+    assert disk.read_bytes() == before
+    with boot(disk, build / "ciel-test.iso") as vm:
+        attempt(vm, "ata1", 1)
+        intact(vm)
+        pid, = vm.start_jobs("run /tests/spin.elf < /volumes/RIGHT/KEEP.TXT &", "spinner started")
+        assert "Disk in use" in attempt(vm, "ata0", 1)
+        intact(vm)
+        assert disk.read_bytes() == before
+        vm.kill_job(pid)
+        assert "install complete on ata0" in attempt(vm, "ata0", 0)
+    with boot(disk, setup=secrets.token_hex(8)) as vm:
+        assert "via ata0p2 (ext2," in vm.serial()
+    print("8 MiB: mounted target, bad ISO, cancellation, open file, unmount and install: OK")
+
+
 def main(build):
     with tempfile.TemporaryDirectory() as tmp:
         disk = Path(tmp) / "target.img"
@@ -138,6 +183,7 @@ def main(build):
             assert vm.wait_for_serial("ring 3 exit status 1", 45, start)
         assert disk.read_bytes() == before
         del damaged
+        mounted_target(build, Path(tmp))
 
         with boot(disk, newer) as vm:
             start = start_manager(vm, "updater ata0")

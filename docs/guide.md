@@ -759,10 +759,9 @@ Boot a trusted Ciel Live CD or raw Live USB. The destination must be a
 dual-boot partition editor. Back up the target and disconnect any disks
 you cannot afford to erase. Installer does a quick format, not a secure wipe.
 
-1. Open **System > Disk Manager** to identify the target by device name
-   and size. Unmount its volumes. Disk Manager can stay open.
-   The source, protected profiles and mounted disks
-   are not install targets.
+1. Identify the target by device name and size. Disk Manager can stay
+   open. Mounted volumes are allowed; close files on the target first.
+   The live medium and protected profiles are not install targets.
 2. Open **System > Ciel Installer**, approve the trusted prompt with
    Ctrl+Enter, then choose the disk with the arrows. Select firmware
    (**B**), partition table (**T**) and filesystem (**F**).
@@ -771,8 +770,10 @@ you cannot afford to erase. Installer does a quick format, not a secure wipe.
    sizes Boot from the loader and kernel; Ciel, apps and personal files
    share the remaining partition.
 3. Review the partition sizes. **All existing partitions will be lost.**
-   Type the displayed device name and choose Install. Wait for completion,
-   shut down, remove the Live media and boot the new disk.
+   Type the displayed device name and choose Install. After checking the
+   ISO, Installer syncs and unmounts the target's volumes. If a file is
+   open, close it and retry; Installer will not force an unmount. Wait
+   for completion, shut down, remove the Live media and boot the new disk.
 4. On the first boot, **Ciel Setup** asks you to create the administrator.
    Choose English (US) or Spanish (ES) from **Keyboard** (F2), or type
    `us` or `es` in text mode. This sets the keyboard for the password

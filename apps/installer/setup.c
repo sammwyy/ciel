@@ -8,7 +8,7 @@ static ciel_disk_info_t target;
 static ciel_image_t image;
 static format_data_t format_data;
 static unsigned completed, total;
-static int error, selected, count;
+static int error, selected, count, generation;
 static bool graphical, review, running, finished;
 static char confirmation[sizeof(target.name)];
 static ciel_input_edit_t edit;
@@ -37,6 +37,10 @@ static int authorize(void)
 
 static const char *problem(void)
 {
+    if (target.flags & CIEL_DISK_LOCKED)
+        return "Another operation is using this disk. Waiting for it to finish.";
+    if (error == CIEL_ERR_BUSY)
+        return "Disk in use. Close open files or wait, then try again.";
     if (error == CIEL_ERR_UNSUPPORTED && target.sectors >> 11 > 16777215)
         return "This disk exceeds the supported EXT volume size.";
     if (error == CIEL_ERR_INVALID && format_data) {
@@ -63,7 +67,7 @@ static const char *problem(void)
     if (error)
         return ciel_strerror(error);
     if (!count)
-        return format_data ? "No idle disk. Unmount its volumes in Disk Manager." :
+        return format_data ? "No writable target disk found. Connect a separate drive." :
                              "No offline Ciel installation found.";
     return NULL;
 }
@@ -71,11 +75,15 @@ static const char *problem(void)
 static void plan(unsigned gpt, unsigned filesystem, unsigned uefi)
 {
     image = (ciel_image_t){.device = target.device, .gpt = gpt, .filesystem = filesystem, .uefi = uefi};
-    error = request(CIEL_IMAGE_PLAN);
+    error = target.flags & CIEL_DISK_LOCKED ? CIEL_ERR_BUSY : request(CIEL_IMAGE_PLAN);
 }
 
+/* A refresh preserves options by registration, never by a reused drive name. */
 static void scan(int index, const char *name)
 {
+    ciel_image_t previous = image;
+    unsigned keep = index < 0 ? target.device : 0;
+    generation = ciel_ioctl(0, CIEL_IOCTL_DISK_GENERATION, 0);
     count = error = 0;
     target = (ciel_disk_info_t){0};
     image = (ciel_image_t){0};
@@ -87,17 +95,23 @@ static void scan(int index, const char *name)
             break;
         }
         if (d.start || d.sector_size != 512 ||
-            !(d.flags & (format_data ? CIEL_DISK_IDLE : CIEL_DISK_INSTALLED)) ||
+            !(d.flags & (format_data ? CIEL_DISK_INSTALLABLE : CIEL_DISK_INSTALLED)) ||
             (name && strcmp(name, d.name)))
             continue;
-        if (!count || index == count) {
+        if (!count || index == count || d.device == keep) {
             target = d;
             selected = count;
         }
         count++;
     }
-    if (count && !error)
-        plan(target.sectors > UINT32_MAX, CIEL_ROOT_EXT2, 0);
+    if (count && !error) {
+        if (target.device == keep)
+            plan(previous.gpt, previous.filesystem, previous.uefi);
+        else
+            plan(target.sectors > UINT32_MAX, CIEL_ROOT_EXT2, 0);
+    }
+    if (review && (error || !count || memcmp(&previous, &image, sizeof(image))))
+        review = false;
 }
 
 static void progress(const char *text)
@@ -172,7 +186,7 @@ static int apply(void)
 
 static const char *warning(void)
 {
-    return format_data ? "All partitions and files on this disk will be lost." :
+    return format_data ? "Unmounts volumes and erases all partitions and files." :
                          "Updates Ciel in place. Keeps your accounts and files.";
 }
 
@@ -287,13 +301,15 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             ciel_canvas_progress(c, 20, 204, w-40, 20, completed, total);
         else {
             ciel_canvas_text(c, 20, 182, w-40, error ? problem() : success(), t->foreground);
-            ciel_canvas_button(c, w-128, h-46, 108, 30, "Close", true);
+            ciel_canvas_button(c, w-128, h-46, 108, 30, error == CIEL_ERR_BUSY ? "Retry" : "Close", true);
         }
         return;
     }
     if (count) {
-        snprintf(line, sizeof(line), "%s  /  %u MiB    (%d of %d)", target.name,
-                 (unsigned)(target.sectors >> 11), selected+1, count);
+        const char *state = target.flags & CIEL_DISK_LOCKED ? "  In use" :
+                            format_data && !(target.flags & CIEL_DISK_IDLE) ? "  Mounted" : "";
+        snprintf(line, sizeof(line), "%s  /  %u MiB    (%d of %d)%s", target.name,
+                 (unsigned)(target.sectors >> 11), selected+1, count, state);
         ciel_canvas_text(c, 20, 84, w-148, line, t->foreground);
         if (!review && count > 1) {
             ciel_canvas_button(c, w-116, 76, 44, 30, "<", false);
@@ -357,6 +373,11 @@ static bool handle(ciel_gui_event_t e)
     bool footer = click && e.y >= h-46 && e.y < h-16;
     bool accept = (key && e.code == CIEL_KEY_ENTER) || (footer && e.x >= w-128 && e.x < w-20);
     bool back = (key && e.code == CIEL_KEY_ESCAPE) || (footer && e.x >= w-244 && e.x < w-138);
+    if (finished && accept && error == CIEL_ERR_BUSY) {
+        finished = false;
+        scan(-1, NULL);
+        return true;
+    }
     if (e.type == CIEL_GUI_CLOSE || (back && !review) || (finished && accept))
         return false;
     if (finished)
@@ -378,7 +399,7 @@ static bool handle(ciel_gui_event_t e)
     } else if (review)
         ciel_input_event(&edit, field(), confirmation, sizeof(confirmation), &e);
     else if ((key && e.code == CIEL_KEY_F5) || (footer && e.x >= 20 && e.x < 130))
-        scan(0, NULL);
+        scan(-1, NULL);
     else if (count) {
         bool minus = click && e.x >= w-116 && e.x < w-72;
         bool plus = click && e.x >= w-64 && e.x < w-20;
@@ -416,14 +437,21 @@ int setup_main(int argc, char **argv, format_data_t format)
     ui.dirty = true;
     ciel_widget_flush(&ui);
     error = authorize();
-    if (!error)
+    if (!error) {
         scan(0, NULL);
-    else
+        ciel_gui_timer(ui.handle, 500);
+    } else
         finished = true;
     ui.dirty = true;
     ciel_gui_event_t e;
-    while (ciel_widget_pump(&ui, &e) == 1 && handle(e))
+    while (ciel_widget_pump(&ui, &e) == 1 && handle(e)) {
+        if (e.type == CIEL_GUI_TIMER) {
+            if (finished || generation == ciel_ioctl(0, CIEL_IOCTL_DISK_GENERATION, 0))
+                continue;
+            scan(-1, NULL);
+        }
         ui.dirty = true;
+    }
     ciel_widget_close(&ui);
     return finished && error ? 1 : 0;
 }

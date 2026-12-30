@@ -72,6 +72,7 @@ fs_result_t storage_root(const char *command, bool tests);
 fs_result_t fs_system_root(mount_t *mount, bool tests);
 fs_result_t storage_probe(block_device_t *dev, bool writable, mount_t **out);
 fs_result_t storage_unmount(mount_t *mount);
+fs_result_t storage_unmount_disk(block_device_t *disk);
 fs_result_t storage_sync(mount_t *mount);
 bool storage_online(const mount_t *mount);
 fs_result_t storage_activate(const char *command_line, int (*login)(fs_node_t *),

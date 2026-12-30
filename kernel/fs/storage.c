@@ -245,6 +245,45 @@ fs_result_t storage_unmount(mount_t *m)
     return FS_OK;
 }
 
+/* A confirmed whole-disk install may detach public volumes, never a private
+ * mount or a live file. Check and flush all siblings before detaching any. */
+fs_result_t storage_unmount_disk(block_device_t *disk)
+{
+    if (disk->protected_disk || disk->parent)
+        return FS_ERR_ACCESS;
+    if (disk->busy || disk->media_pending)
+        return FS_ERR_BUSY;
+    if (disk->removed)
+        return FS_ERR_REMOVED;
+    if (!disk->refs)
+        return FS_OK;
+    fs_node_t *dir = fs_child(fs_root(), "volumes");
+    unsigned found = 0;
+    for (fs_node_t *n = dir->children; n; n = n->next) {
+        mount_t *m = n->vnode.mount;
+        if (!m || (m->device->parent ?: m->device) != disk)
+            continue;
+        if (m->private_profile)
+            return FS_ERR_ACCESS;
+        if (m->refs)
+            return FS_ERR_BUSY;
+        fs_result_t r = storage_sync(m);
+        if (r)
+            return r;
+        found++;
+    }
+    if (found != disk->refs)
+        return FS_ERR_BUSY;
+    for (fs_node_t *n = dir->children, *next; n; n = next) {
+        next = n->next;
+        mount_t *m = n->vnode.mount;
+        if (m && (m->device->parent ?: m->device) == disk)
+            fs_detach(n);
+    }
+    block_changed();
+    return disk->refs ? FS_ERR_BUSY : FS_OK;
+}
+
 fs_result_t storage_probe(block_device_t *device, bool writable, mount_t **out)
 {
     if (!device || (device->sector_size != 512 && device->sector_size != 2048 &&

@@ -11,7 +11,8 @@ enum {
 enum {
     CIEL_DISK_PROTECTED = 1, CIEL_DISK_PARTITIONED = 2, CIEL_DISK_WRITABLE = 4,
     CIEL_DISK_CAN_WRITE = 8, CIEL_DISK_IDLE = 16, CIEL_DISK_SAVED = 32,
-    CIEL_DISK_INSTALLED = 64, CIEL_DISK_RECOVERY = 128, CIEL_DISK_LOCKED = 256
+    CIEL_DISK_INSTALLED = 64, CIEL_DISK_RECOVERY = 128, CIEL_DISK_LOCKED = 256,
+    CIEL_DISK_INSTALLABLE = 512 /* whole disk; mounted volumes are checked after confirmation */
 };
 
 /* LIST: set index, returns 1 for a row, 0 at end. Do not use device names

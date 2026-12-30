@@ -333,10 +333,14 @@ static fs_result_t verify_step(copy_t *c, block_device_t *src, block_device_t *d
         if (~c->crc != c->mbr.payload_crc)
             return FS_ERR_CORRUPT;
         if (!p->current[0]) {
+            fs_result_t r = storage_unmount_disk(d);
+            if (r)
+                return r;
             memset(c->buffer, 0, 1024);
             if (!block_write(d, 0, c->buffer, 2) ||
                 !block_write(d, d->sector_count - 1, c->buffer, 1) || !block_flush(d))
                 return FS_ERR_IO;
+            d->partitioned = false;
         }
         c->phase = CIEL_IMAGE_COPY;
     }
@@ -617,7 +621,9 @@ static fs_result_t image_step(disk_operation_t *op, ciel_image_t *image, bool up
         return FS_ERR_ACCESS;
     copy_t *job = op->image;
     bool active = job && job->plan.device == image->device && job->target;
-    if (d->refs != (unsigned)active || d->busy || d->media_pending)
+    bool preparing = !update && (image->action == CIEL_IMAGE_PLAN ||
+                                 image->action == CIEL_IMAGE_BEGIN || image->action == CIEL_IMAGE_VERIFY);
+    if ((!preparing && d->refs != (unsigned)active) || d->busy || d->media_pending)
         return FS_ERR_BUSY;
     fs_result_t r;
     if (image->action == CIEL_IMAGE_PLAN || image->action == CIEL_IMAGE_BEGIN) {
