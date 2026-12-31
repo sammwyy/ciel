@@ -352,6 +352,11 @@ $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 $(TEST_MEMBERS): $(STAGE)/apps/media_player.app/assets/cover.jpg
 endif
 LIVE_FILES += $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES) $(WIFI_MODULE) $(WIFI_FW) $(WIFI_LICENSES) $(POWER_MODULES) $(BATTERY_LICENSE) $(DRIVER_INDEX)
+PE32_FIXTURES := $(addprefix $(TEST_STAGE)/,hello.exe crt.exe fixed.exe missing.exe dialog.exe exports.exe sample.dll)
+$(PE32_FIXTURES): tools/gen_sample_pe32.py
+	@mkdir -p $(@D)
+	python3 $< $@
+$(TEST_MEMBERS): $(PE32_FIXTURES)
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES) $(SAMPLES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
@@ -497,6 +502,14 @@ $(WIFI_TEST): tests/host/wifi/driver.c kernel/core/digest.c $(filter-out %/pci.c
 	$(CC) $(HOST_CFLAGS) -Ithird_party/bearssl/inc -Ithird_party/bearssl/src \
 	    -Ikernel/drivers/net/rtl8821ce -ffunction-sections -fdata-sections -Wl,--gc-sections \
 	    $(filter-out %/pci.c %/radio.c,$(filter %.c,$^)) -o $@
+
+$(BUILD)/tests/pe32: tests/host/pe32.c libraries/libpe32/pe32.c libraries/libpe32/include/pe32.h
+	@mkdir -p $(@D)
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 $(HOST_SAN) -Ilibraries/libpe32/include $(filter %.c,$^) -o $@
+.PHONY: pe32-test
+pe32-test: $(BUILD)/tests/pe32 $(addprefix $(TEST_STAGE)/,hello.exe fixed.exe sample.dll)
+	@$^
+test: pe32-test
 
 MIDI_TEST := $(BUILD)/tests/midi
 $(MIDI_TEST): tests/host/arcade/music.c libraries/libmidi/midi.c libraries/libmidi/bank.c libraries/libmidi/internal.h libraries/libmidi/include/midi.h
