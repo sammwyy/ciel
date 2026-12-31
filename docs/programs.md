@@ -314,6 +314,22 @@ directory search or per-app PATH entries. Use `which NAME` for the shell's
 answer; `run NAME` bypasses built-ins. A standalone executable needs no
 manifest. `cd` changes the working directory inherited by child processes.
 
+For explicit paths the shell checks the exact file against installed
+user-space runners before trying the `.elf` fallback. An ELF signature
+always bypasses runners. A match inserts the runner command before the
+original argument vector and preserves redirections, pipelines and jobs.
+Bare command lookup and the kernel's ELF-only spawn ABI are unchanged.
+Files offers **Run program** for recognized files. `ciel_open_file` tries
+runner recognition only when there is no matching document handler.
+
+An `apps/<command>/runner` file installs a rule under
+`/system/registry/runners/<command>`. The four lines specify `app=ID`,
+`enabled=0` or `enabled=1`, `extensions=` and `magic=`. The app ID comes
+only from the installed rule; the last three fields can be saved per
+profile with `ciel_runner_save`. See [runner.h](../libraries/libciel/include/ciel/runner.h).
+Recognition does not grant permission. The runner checks its own setting
+even when invoked directly.
+
 The catalog and multicall dispatchers expand [the same command table](../system/commands.def).
 `which ls` returns `/system/bin/corebox.elf`. Pass `{"ls", "/"}` to
 `ciel_spawn("ls", 2, argv)` or `{"corebox", "ls", "/"}` to `ciel_spawn("corebox", 3, argv)`.
@@ -1499,16 +1515,30 @@ Only test executables directly under `/tests` use `/tests/lib`.
 ### Native PE32 programs
 
 The optional `org.ciel.winrun` bundle registers both `winrun` and the `exe`
-file association. Open an executable in Files or use the terminal:
+file association. **Execution is off by default.** Run `winrun` without
+arguments or follow **Open WinRun settings** in the disabled dialog. Check
+the enable box and save with Ctrl+S. This never retries the blocked file;
+open it again to run it. The panel lists installed DLL bridges without
+loading them. On a text console use `winrun --enable` or `winrun --disable`.
+
+The profile override is `runner-winrun.conf` in `CIEL_PATH_USER_CONFIG`.
+Invalid overrides disable execution. In a disposable Live session changes
+last until the profile is discarded. The panel accepts comma-separated
+extensions (default `exe`, case insensitive) and hex prefixes of 1-16 bytes
+(default `4D5A`, the MZ signature). Either match is sufficient to select
+WinRun; empty fields disable that form of recognition. This does not change
+the bundle's `.exe` document association or relax PE validation.
 
 ```sh
 winrun --info program.exe
 winrun --trace program.exe arg1 "two words"
 winrun program.exe
+./program.exe
+./program
 ```
 
 `--info` reads the headers and imports without loading dependencies or
-running code. `--trace` reports module and symbol resolution. Execution is
+running code, even while disabled. `--trace` reports module and symbol resolution. Execution is
 native ring 3, **not a sandbox**: use trusted programs and DLLs. They run
 with the same file and process access as a Ciel application. The entry point's
 return value or `ExitProcess` supplies the process status.
