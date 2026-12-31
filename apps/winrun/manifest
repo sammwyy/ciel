@@ -1,0 +1,16 @@
+[app]
+id=org.ciel.winrun
+name=Windows Programs
+version=1.0.0
+summary=Run relocatable i386 PE32 programs
+
+[desktop]
+exec=main.elf
+icon=system:terminal
+category=System
+
+[commands]
+winrun=main.elf
+
+[files]
+extensions=exe
