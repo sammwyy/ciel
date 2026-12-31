@@ -50,6 +50,11 @@ uintptr_t process_map(unsigned length, unsigned flags)
     return user_space_reserve(&proc_current->space, length, flags);
 }
 
+int process_mprotect(uintptr_t base, unsigned length, unsigned prot)
+{
+    return user_space_protect(&proc_current->space, base, length, prot) ? 0 : CIEL_ERR_INVALID;
+}
+
 int process_mapping_limit(unsigned kib)
 {
     user_space_t *space = &proc_current->space;

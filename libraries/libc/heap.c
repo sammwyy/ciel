@@ -61,6 +61,11 @@ int msync(void *base, size_t length, int flags)
     return __result(invoke(CIEL_SYS_MSYNC, (uintptr_t)base, length, flags));
 }
 
+int mprotect(void *base, size_t length, int prot)
+{
+    return __result(invoke(CIEL_SYS_MPROTECT, (uintptr_t)base, length, prot));
+}
+
 int munmap(void *base, size_t length)
 {
     if (!invoke(CIEL_SYS_UNMAP, (uintptr_t)base, length, 0))

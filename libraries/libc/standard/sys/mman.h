@@ -19,6 +19,7 @@
 
 void *mmap(void *hint, size_t length, int prot, int flags, int fd, off_t offset);
 int munmap(void *base, size_t length);
+int mprotect(void *base, size_t length, int prot);
 int msync(void *base, size_t length, int flags);
 int shm_open(const char *name, int flags, mode_t mode);
 int shm_unlink(const char *name);

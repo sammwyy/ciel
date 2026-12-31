@@ -18,7 +18,7 @@ static int mapped_file(void)
     int ro = open("/tmp/cache", O_RDONLY);
     char *a = mmap(NULL, 3 * PAGE, RW, MAP_SHARED, fd, 0);
     char *b = mmap(NULL, PAGE, PROT_READ, MAP_SHARED, ro, PAGE);
-    if (a == MAP_FAILED || b == MAP_FAILED || *b ||
+    if (a == MAP_FAILED || b == MAP_FAILED || *b || mprotect(b, PAGE, RW) != -1 ||
         mmap(NULL, PAGE, RW, MAP_SHARED, ro, 0) != MAP_FAILED || errno != EACCES)
         return 32;
     memcpy(a + PAGE - 2, "abcde", 5);
@@ -99,6 +99,15 @@ static int pressure(void)
 int main(int argc, char **argv)
 {
     const char *name = "/channel";
+    char *anon = mmap(NULL, 2 * PAGE, RW, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (anon == MAP_FAILED)
+        return 71;
+    *anon = 'a';
+    if (mprotect(anon, PAGE, PROT_NONE) || ciel_write(1, anon, 1) >= 0 ||
+        mprotect(anon, PAGE, PROT_READ) || *anon != 'a' ||
+        mprotect(anon + 1, PAGE, RW) != -1 || mprotect(anon, PAGE, RW) ||
+        munmap(anon, 2 * PAGE))
+        return 72;
     ciel_budget_t budget;
     if (argc > 1 && !strcmp(argv[1], "exhaust")) {
         if (ciel_memory_budget(0, 0, &budget) || budget.graphics_limit_kib != 64 ||

@@ -41,6 +41,7 @@ bool user_space_init(user_space_t *space);
 bool user_space_map(user_space_t *space, uintptr_t address);
 uintptr_t user_space_reserve(user_space_t *space, size_t bytes, unsigned flags);
 bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes);
+bool user_space_protect(user_space_t *space, uintptr_t base, size_t bytes, unsigned prot);
 bool user_space_touch(user_space_t *space, uintptr_t address, bool write);
 bool user_space_back(user_space_t *space, uintptr_t base, size_t bytes, bool write);
 bool user_space_waiting(user_space_t *space, uintptr_t address, bool write);

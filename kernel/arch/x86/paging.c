@@ -352,6 +352,33 @@ bool user_space_touch(user_space_t *space, uintptr_t address, bool write)
     return true;
 }
 
+bool user_space_protect(user_space_t *space, uintptr_t base, size_t bytes, unsigned prot)
+{
+    if (!bytes || base < USER_MAP_BASE || base >= USER_MAP_END ||
+        (base & (PAGE_SIZE - 1)) || bytes > USER_MAP_END - base ||
+        (prot != CIEL_PROT_NONE && prot != CIEL_PROT_READ &&
+         prot != (CIEL_PROT_READ | CIEL_PROT_WRITE)))
+        return false;
+    /* Validate the entire range first. Never upgrade file, COW or shared
+     * frames. Nonpresent PTE_SHARED tokens are compressed private data. */
+    for (uintptr_t p = base; p < base + bytes; p += PAGE_SIZE) {
+        uint32_t *table = private_table(space, p);
+        uint32_t entry = table ? table[(p >> 12) & 1023] : 0;
+        if (!entry || (entry & PTE_BACKED) ||
+            (entry & (PDE_PRESENT | PTE_SHARED)) == (PDE_PRESENT | PTE_SHARED))
+            return false;
+    }
+    unsigned access = prot ? PDE_USER | (prot & CIEL_PROT_WRITE ? PDE_WRITABLE : 0) : 0;
+    for (uintptr_t p = base; p < base + bytes; p += PAGE_SIZE) {
+        uint32_t *pte = &private_table(space, p)[(p >> 12) & 1023];
+        *pte = (*pte & ~(PDE_USER | PDE_WRITABLE)) | access;
+        if (!*pte)
+            *pte = PTE_GUARD;
+        __asm__ volatile("invlpg (%0)" : : "r"(p) : "memory");
+    }
+    return true;
+}
+
 bool user_space_release(user_space_t *space, uintptr_t base, size_t bytes)
 {
     if (!bytes || base < USER_MAP_BASE || base >= USER_MAP_END ||

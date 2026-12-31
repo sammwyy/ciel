@@ -146,6 +146,10 @@
 #define CIEL_SYS_MEMORY_BUDGET 134u /* total KiB, graphics KiB, optional ciel_budget_t */
 #define CIEL_SYS_GUI_DRAG 135u /* window, operation, ciel_drag_request_t */
 #define CIEL_SYS_SET_FS_BASE 136u /* calling thread; zero restores flat addressing */
+#define CIEL_SYS_MPROTECT 137u /* anonymous base, bytes, CIEL_PROT_* */
+#define CIEL_PROT_NONE 0u
+#define CIEL_PROT_READ 1u
+#define CIEL_PROT_WRITE 2u
 #define CIEL_MAP_PRIVATE_WRITE 1u
 #define CIEL_MAP_POPULATE 2u
 #define CIEL_MAP_STACK_GUARD 4u

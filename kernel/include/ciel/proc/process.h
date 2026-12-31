@@ -81,6 +81,7 @@ void process_prefetch_text(void);
 bool process_fpu_fault(void);
 bool process_data_fault(uintptr_t address, uintptr_t sp, bool write);
 uintptr_t process_map(unsigned length, unsigned flags);
+int process_mprotect(uintptr_t base, unsigned length, unsigned prot);
 int process_mapping_limit(unsigned kib);
 int process_memory_budget(unsigned total, unsigned graphics, ciel_budget_t *out);
 size_t process_graphics_room(unsigned pid);

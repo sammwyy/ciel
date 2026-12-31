@@ -51,6 +51,11 @@ void sys_map(regs_t *frame)
     frame->eax = process_map(frame->ebx, frame->ecx);
 }
 
+void sys_mprotect(regs_t *frame)
+{
+    frame->eax = process_mprotect(frame->ebx, frame->ecx, frame->edx);
+}
+
 void sys_file_map(regs_t *frame)
 {
     ciel_view_t view;
