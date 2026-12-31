@@ -81,7 +81,7 @@ def main():
                                 "system/drivers/power/acpi-lid.ko", "system/drivers/power/acpi-video.ko",
                                 "system/drivers/power/acpi-thermal.ko")
                 elf_type = 1  # ET_REL
-            elif path.parent.name == "lib":
+            elif path.parent.name == "lib" or path.parent == Path("system/lib/win"):
                 assert ".so" in path.name, path
                 elf_type = 3  # ET_DYN
             else:

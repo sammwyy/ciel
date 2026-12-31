@@ -55,7 +55,7 @@ EXAMPLES := hello pcm_demo
 UTIL_ELFS := $(addprefix $(STAGE)/system/bin/,$(addsuffix .elf,$(COREUTILS)))
 EXAMPLE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(EXAMPLES)))
 PROGRAMS := $(UTIL_ELFS) $(EXAMPLE_ELFS) $(PROBE_ELFS) $(APP_ELFS)
-SHARED_LIBS := $(MEDIA_LIBS) $(PROBE_LIBS)
+SHARED_LIBS := $(MEDIA_LIBS) $(WIN_LIBS) $(PROBE_LIBS)
 
 $(MANIFESTS): $(STAGE)/apps/%.app/manifest: apps/%/manifest sdk/programs.mk
 	@mkdir -p $(@D)

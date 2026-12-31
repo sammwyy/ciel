@@ -326,7 +326,7 @@ $(SAMPLES):
 
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(DOCS) $(REGISTRY)
-LIVE_FILES += $(ARCADE_FILES)
+LIVE_FILES += $(ARCADE_FILES) $(WIN_LIBS)
 
 # Local repositories require an explicit override when building an image.
 PKG_CONFIG ?= rootfs/system/registry/pkg.conf
