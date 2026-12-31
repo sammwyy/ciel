@@ -298,6 +298,19 @@ void *pe32_export(const pe32_image_t *im, const char *symbol, uint16_t ordinal)
     return im->base + rva;
 }
 
+bool pe32_section_at(const pe32_image_t *im, uint32_t rva, pe32_range_t *range, uint32_t *flags)
+{
+    for (unsigned i = 0; i < im->count; i++) {
+        const section_t *s = &im->sections[i];
+        if (rva - s->rva < s->size) {
+            *range = (pe32_range_t){s->rva, s->size};
+            *flags = s->flags;
+            return true;
+        }
+    }
+    return false;
+}
+
 pe32_error_t pe32_protect(pe32_image_t *im)
 {
     if (mprotect(im->base, im->size, PROT_NONE) || mprotect(im->base, im->headers, PROT_READ))

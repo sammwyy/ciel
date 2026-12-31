@@ -251,6 +251,26 @@ static char *command_line(int argc, char **argv)
     return line;
 }
 
+static unsigned query(const void *p, ciel_win_memory_t *out)
+{
+    const pe32_image_t *im = &exe;
+    for (module_t *m = modules; (uintptr_t)p - (uintptr_t)im->base >= im->size; m = m->next) {
+        if (!m)
+            return 0;
+        im = &m->image;
+    }
+    unsigned rva = (uintptr_t)p - (uintptr_t)im->base, flags = 0;
+    pe32_range_t range = {0, im->headers};
+    if (rva >= im->headers && !pe32_section_at(im, rva, &range, &flags))
+        return 0;
+    unsigned prot = flags & 0x80000000 ? 4 : 2;
+    if (flags & 0x20000000)
+        prot <<= 4;
+    *out = (ciel_win_memory_t){im->base + range.rva, im->base, prot,
+                              (range.size + 4095) & ~4095u, 0x1000, prot, 0x1000000};
+    return sizeof(*out);
+}
+
 static int execute(void)
 {
     uint8_t *stack = mmap(NULL, STACK + PAGE, PROT_READ | PROT_WRITE,
@@ -302,7 +322,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: winrun [--trace] [--info] program.exe [args...]\n");
         return 2;
     }
-    env = (ciel_win_env_t){argc - arg, argv + arg, NULL, module, symbol};
+    env = (ciel_win_env_t){argc - arg, argv + arg, NULL, module, symbol, query};
     int fd = open(argv[arg], O_RDONLY);
     if (fd < 0) {
         perror(argv[arg]);

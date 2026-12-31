@@ -33,5 +33,6 @@ pe32_error_t pe32_relocate(pe32_image_t *image, uint32_t address);
 pe32_error_t pe32_imports(pe32_image_t *image, pe32_resolver_t resolve, void *ctx, bool bind);
 void *pe32_export(const pe32_image_t *image, const char *symbol, uint16_t ordinal);
 pe32_error_t pe32_protect(pe32_image_t *image);
+bool pe32_section_at(const pe32_image_t *image, uint32_t rva, pe32_range_t *range, uint32_t *flags);
 void pe32_unmap(pe32_image_t *image);
 const char *pe32_error(pe32_error_t error);

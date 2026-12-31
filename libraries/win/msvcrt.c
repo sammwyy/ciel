@@ -1,10 +1,16 @@
+#include <errno.h>
+#include <locale.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "bridge.h"
+#include "wide.h"
 
 static const ciel_win_env_t *env;
 static int fmode, commode;
 static char *command, *empty_env[] = {NULL};
+static char **initial_env = empty_env;
+static int mb_max = 4;
 
 int ciel_win_init(const ciel_win_env_t *runtime)
 {
@@ -67,6 +73,38 @@ static size_t crt_fwrite(const void *p, size_t size, size_t count, void *file)
 }
 
 static int crt_fclose(void *file) { return fclose(stream(file)); }
+static int crt_fputc(int c, void *file) { return fputc(c, stream(file)); }
+static int crt_fputs(const char *text, void *file) { return fputs(text, stream(file)); }
+static int crt_fflush(void *file) { return fflush(stream(file)); }
+static int crt_fgetc(void *file) { return fgetc(stream(file)); }
+static int crt_fseek(void *file, long off, int origin) { return fseek(stream(file), off, origin); }
+static long crt_ftell(void *file) { return ftell(stream(file)); }
+static int crt_vfprintf(void *file, const char *fmt, va_list args)
+{
+    return vfprintf(stream(file), fmt, args);
+}
+
+static initializer_t cleanup[32];
+static unsigned count;
+static initializer_t on_exit(initializer_t fn)
+{
+    if (!fn || count == sizeof(cleanup) / sizeof(cleanup[0]))
+        return NULL;
+    cleanup[count++] = fn;
+    return fn;
+}
+static void cexit(void)
+{
+    while (count)
+        cleanup[--count]();
+    fflush(NULL);
+}
+static void crt_exit(int status) { cexit(); exit(status); }
+static void fatal(int code) { fprintf(stderr, "CRT error %d\n", code); _exit(255); }
+static void math_handler(void *fn) { (void)fn; }
+/* No parallel Win32 threads are exposed. */
+static void crt_lock(int slot) { (void)slot; }
+static int *crt_errno(void) { return &errno; }
 
 void *ciel_win_resolve(const char *symbol, uint16_t ordinal)
 {
@@ -79,7 +117,17 @@ void *ciel_win_resolve(const char *symbol, uint16_t ordinal)
     EXPORT(memcpy); EXPORT(memmove); EXPORT(memset); EXPORT(strlen);
     EXPORT(strcmp); EXPORT(strncmp); EXPORT(strcpy); EXPORT(strncpy);
     EXPORT(fopen); EXPORT_AS("fread", crt_fread); EXPORT_AS("fwrite", crt_fwrite);
-    EXPORT_AS("fclose", crt_fclose); EXPORT(exit); EXPORT(_exit);
+    EXPORT_AS("fclose", crt_fclose); EXPORT_AS("exit", crt_exit); EXPORT(_exit);
+    EXPORT_AS("fputc", crt_fputc); EXPORT_AS("fputs", crt_fputs); EXPORT_AS("fflush", crt_fflush);
+    EXPORT_AS("fgetc", crt_fgetc); EXPORT_AS("fseek", crt_fseek); EXPORT_AS("ftell", crt_ftell);
+    EXPORT_AS("vfprintf", crt_vfprintf); EXPORT_AS("wcslen", wide_length);
+    EXPORT_AS("__initenv", &initial_env); EXPORT_AS("__mb_cur_max", &mb_max);
+    EXPORT_AS("_errno", crt_errno); EXPORT_AS("_cexit", cexit); EXPORT_AS("_onexit", on_exit);
+    EXPORT_AS("_amsg_exit", fatal); EXPORT_AS("__setusermatherr", math_handler);
+    EXPORT_AS("_lock", crt_lock); EXPORT_AS("_unlock", crt_lock);
+    EXPORT(localeconv); EXPORT(setlocale); EXPORT(signal); EXPORT(abort); EXPORT(atoi);
+    EXPORT(strchr); EXPORT(strrchr); EXPORT(strstr); EXPORT(strerror); EXPORT(memcmp);
+    EXPORT(strcat); EXPORT(strtol); EXPORT(strtoul); EXPORT(getenv); EXPORT(putchar);
     EXPORT(__getmainargs); EXPORT(__set_app_type); EXPORT(_initterm);
     EXPORT(__p__fmode); EXPORT(__p__commode); EXPORT_AS("_acmdln", &command);
     EXPORT(__iob_func); EXPORT_AS("_iob", iob);

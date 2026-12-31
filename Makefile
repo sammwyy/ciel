@@ -394,6 +394,7 @@ $(PE32_FIXTURES): tools/gen_sample_pe32.py
 	python3 $< $@
 ifeq ($(WINRUN),1)
 $(TEST_MEMBERS): $(PE32_FIXTURES)
+include tests/win32/samples.mk
 endif
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES) $(SAMPLES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)

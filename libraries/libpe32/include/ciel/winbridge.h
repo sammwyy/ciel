@@ -4,6 +4,11 @@
 
 #define CIEL_WINAPI __attribute__((stdcall))
 
+typedef struct {
+    void *base, *allocation;
+    unsigned initial, size, state, protect, type;
+} ciel_win_memory_t;
+
 /* Bridge entry points and runtime callbacks use the Ciel C ABI. Only the
  * actual DLL functions use their original stdcall or cdecl convention. */
 typedef struct {
@@ -12,6 +17,7 @@ typedef struct {
     char *command_line;
     void *(*module)(const char *name, int load);
     void *(*symbol)(void *module, const char *name, uint16_t ordinal);
+    unsigned (*query)(const void *address, ciel_win_memory_t *out);
 } ciel_win_env_t;
 
 /* init is optional; return zero on success. The environment lives until exit.

@@ -1,3 +1,4 @@
+#include <ciel/api.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sched.h>
@@ -7,6 +8,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "bridge.h"
+#include "wide.h"
 
 static const ciel_win_env_t *env;
 
@@ -20,6 +22,22 @@ static void WINAPI ExitProcess(unsigned status) { exit(status); }
 static char *WINAPI GetCommandLineA(void) { return env->command_line; }
 static void *WINAPI GetModuleHandleA(const char *name) { return env->module(name, 0); }
 static void *WINAPI LoadLibraryA(const char *name) { return env->module(name, 1); }
+static void *WINAPI GetModuleHandleW(const wide_t *name)
+{
+    char text[CIEL_NAME_MAX];
+    if (!name)
+        return GetModuleHandleA(NULL);
+    return narrow(name, text, sizeof(text)) ? GetModuleHandleA(text) : NULL;
+}
+
+static void *WINAPI LoadLibraryW(const wide_t *name)
+{
+    char text[CIEL_NAME_MAX];
+    return narrow(name, text, sizeof(text)) ? LoadLibraryA(text) : NULL;
+}
+
+/* Module references are pinned until process exit. */
+static int WINAPI FreeLibrary(void *handle) { return handle != NULL; }
 static void *WINAPI GetProcAddress(void *module, const char *name)
 {
     uintptr_t id = (uintptr_t)name;
@@ -47,6 +65,69 @@ static void file_error(void)
     case EINVAL: SetLastError(87); break;
     default: SetLastError(5); break;
     }
+}
+
+static int WINAPI MultiByteToWideChar(unsigned cp, unsigned flags, const char *in, int n,
+                                      wide_t *out, int capacity)
+{
+    (void)flags;
+    if ((cp && cp != 65001) || !in || n < -1 || !n || capacity < 0) {
+        SetLastError(87);
+        return 0;
+    }
+    int result = from_utf8(in, n == -1 ? strlen(in) + 1 : (unsigned)n, out, capacity);
+    if (!result)
+        SetLastError(capacity ? 122 : 1113);
+    return result;
+}
+
+static int WINAPI WideCharToMultiByte(unsigned cp, unsigned flags, const wide_t *in, int n,
+                                      char *out, int capacity, const char *fallback, int *used)
+{
+    (void)flags; (void)fallback;
+    if ((cp && cp != 65001) || !in || n < -1 || !n || capacity < 0) {
+        SetLastError(87);
+        return 0;
+    }
+    if (used)
+        *used = 0;
+    int result = to_utf8(in, n == -1 ? wide_length(in) + 1 : (unsigned)n, out, capacity);
+    if (!result)
+        SetLastError(capacity ? 122 : 1113);
+    return result;
+}
+
+static unsigned WINAPI GetACP(void) { return 65001; }
+static int WINAPI IsDBCSLeadByteEx(unsigned cp, unsigned char ch)
+{
+    return cp == 932 && ((ch >= 0x81 && ch <= 0x9f) || (ch >= 0xe0 && ch <= 0xfc));
+}
+
+static wide_t *WINAPI GetCommandLineW(void)
+{
+    static wide_t *line;
+    if (!line) {
+        unsigned n = strlen(env->command_line) + 1;
+        line = calloc(n, sizeof(*line));
+        if (line)
+            from_utf8(env->command_line, n, line, n);
+    }
+    return line;
+}
+
+static int path_name(const char *path, char *out)
+{
+    if (!path)
+        return 0;
+    if ((path[0] == 'C' || path[0] == 'c') && path[1] == ':' &&
+        (path[2] == '\\' || path[2] == '/'))
+        path += 2;
+    if (!*path || strlen(path) >= CIEL_PATH_MAX)
+        return 0;
+    for (; *path; path++, out++)
+        *out = *path == '\\' ? '/' : *path;
+    *out = 0;
+    return 1;
 }
 
 /* Offset descriptors so that NULL is never a valid handle. */
@@ -100,12 +181,70 @@ static unsigned WINAPI CreateFileA(const char *path, unsigned access, unsigned s
     case 5: mode |= O_TRUNC; break;
     default: SetLastError(87); return ~0u;
     }
-    int fd = open(path, mode, 0666);
+    char native[CIEL_PATH_MAX];
+    if (!path_name(path, native)) {
+        SetLastError(123);
+        return ~0u;
+    }
+    int fd = open(native, mode, 0666);
     if (fd < 0) {
         file_error();
         return ~0u;
     }
     return fd + 1;
+}
+
+static unsigned WINAPI CreateFileW(const wide_t *path, unsigned access, unsigned share,
+                                   void *security, unsigned disposition, unsigned flags, void *model)
+{
+    char name[CIEL_PATH_MAX];
+    return narrow(path, name, sizeof(name)) ?
+        CreateFileA(name, access, share, security, disposition, flags, model) : ~0u;
+}
+
+static unsigned WINAPI GetFileAttributesA(const char *path)
+{
+    char name[CIEL_PATH_MAX];
+    struct stat st;
+    if (!path_name(path, name) || stat(name, &st)) {
+        file_error();
+        return ~0u;
+    }
+    return S_ISDIR(st.st_mode) ? 16 : 128;
+}
+
+static unsigned WINAPI GetFileAttributesW(const wide_t *path)
+{
+    char name[CIEL_PATH_MAX];
+    return narrow(path, name, sizeof(name)) ? GetFileAttributesA(name) : ~0u;
+}
+
+static int WINAPI DeleteFileA(const char *path)
+{
+    char name[CIEL_PATH_MAX];
+    if (path_name(path, name) && !unlink(name))
+        return 1;
+    file_error();
+    return 0;
+}
+
+static int WINAPI DeleteFileW(const wide_t *path)
+{
+    char name[CIEL_PATH_MAX];
+    return narrow(path, name, sizeof(name)) && DeleteFileA(name);
+}
+
+static int WINAPI FlushFileBuffers(unsigned handle) { return !fsync(handle - 1); }
+
+static unsigned WINAPI GetModuleFileNameA(void *handle, char *out, unsigned size)
+{
+    if ((handle && handle != GetModuleHandleA(NULL)) || !out || !size)
+        return 0;
+    char path[CIEL_PATH_MAX];
+    if (ciel_path(CIEL_PATH_CWD, env->argv[0], path, sizeof(path)))
+        return 0;
+    unsigned len = strlcpy(out, path, size);
+    return len < size ? len : size;
 }
 
 static int WINAPI CloseHandle(unsigned h)
@@ -180,7 +319,7 @@ static int WINAPI HeapFree(void *handle, unsigned flags, void *ptr)
 typedef struct region {
     struct region *next;
     void *base;
-    unsigned size;
+    unsigned size, protection;
 } region_t;
 
 static region_t *regions;
@@ -214,6 +353,7 @@ static void *WINAPI VirtualAlloc(void *address, unsigned size, unsigned type, un
                        MAP_PRIVATE | MAP_ANON, -1, 0);
         if (r->base != MAP_FAILED) {
             r->size = size;
+            r->protection = protect;
             r->next = regions;
             regions = r;
             return r->base;
@@ -255,6 +395,85 @@ static void WINAPI Sleep(unsigned ms)
 
 static unsigned WINAPI GetVersion(void) { return 0x0a280105; }
 static unsigned WINAPI GetCurrentProcessId(void) { return getpid(); }
+static unsigned WINAPI GetCurrentThreadId(void) { return getpid(); }
+static unsigned WINAPI GetCurrentProcess(void) { return ~0u; }
+
+/* The runtime currently exposes just its main thread. Critical sections
+ * still track recursion for code in the MinGW startup and termination paths. */
+typedef struct { void *debug; int count, recursion; unsigned owner, semaphore, spin; } critical_t;
+static void WINAPI InitializeCriticalSection(critical_t *cs) { *cs = (critical_t){.count = -1}; }
+static void WINAPI EnterCriticalSection(critical_t *cs)
+{
+    cs->count++;
+    cs->recursion++;
+    cs->owner = GetCurrentThreadId();
+}
+static void WINAPI LeaveCriticalSection(critical_t *cs)
+{
+    if (cs->recursion && !--cs->recursion)
+        cs->owner = 0;
+    cs->count = cs->recursion - 1;
+}
+static void WINAPI DeleteCriticalSection(critical_t *cs) { *cs = (critical_t){0}; }
+static void *WINAPI SetUnhandledExceptionFilter(void *next)
+{
+    static void *filter;
+    void *old = filter;
+    filter = next;
+    return old;
+}
+
+static void WINAPI GetSystemTimeAsFileTime(uint64_t *ticks)
+{
+    struct timespec ts = {0};
+    clock_gettime(CLOCK_REALTIME, &ts);
+    *ticks = (ts.tv_sec + 11644473600ULL) * 10000000 + ts.tv_nsec / 100;
+}
+
+static int WINAPI QueryPerformanceCounter(uint64_t *counter)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts))
+        return 0;
+    *counter = ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
+    return 1;
+}
+static int WINAPI QueryPerformanceFrequency(uint64_t *freq) { *freq = 1000000; return 1; }
+
+static unsigned WINAPI VirtualQuery(const void *p, ciel_win_memory_t *out, unsigned bytes)
+{
+    if (!out || bytes < sizeof(*out))
+        return 0;
+    for (region_t *r = regions; r; r = r->next)
+        if ((uintptr_t)p - (uintptr_t)r->base < r->size) {
+            *out = (ciel_win_memory_t){r->base, r->base, r->protection, r->size, 0x1000, r->protection, 0x20000};
+            return sizeof(*out);
+        }
+    return env->query ? env->query(p, out) : 0;
+}
+
+static int WINAPI VirtualProtect(void *base, unsigned size, unsigned flags, unsigned *old)
+{
+    ciel_win_memory_t m;
+    if (!old || !size || !VirtualQuery(base, &m, sizeof(m)) ||
+        size > m.size - ((uintptr_t)base - (uintptr_t)m.base))
+        return 0;
+    int prot;
+    switch (flags) {
+    case 1: prot = PROT_NONE; break;
+    case 2: case 0x10: case 0x20: prot = PROT_READ; break;
+    case 4: case 0x40: prot = PROT_READ | PROT_WRITE; break;
+    default: return 0;
+    }
+    unsigned off = (uintptr_t)base & 4095;
+    if (mprotect((char *)base - off, size + off, prot))
+        return 0;
+    *old = m.protect;
+    for (region_t *r = regions; r; r = r->next)
+        if (r->base == m.base)
+            r->protection = flags;
+    return 1;
+}
 
 static unsigned used[2];
 
@@ -322,5 +541,15 @@ void *ciel_win_resolve(const char *symbol, uint16_t ordinal)
     EXPORT(GetTickCount); EXPORT(Sleep); EXPORT(GetVersion); EXPORT(GetCurrentProcessId);
     EXPORT(TlsAlloc); EXPORT(TlsGetValue); EXPORT(TlsSetValue); EXPORT(TlsFree);
     EXPORT(LoadLibraryA); EXPORT(GetProcAddress);
+    EXPORT(GetModuleHandleW); EXPORT(GetModuleFileNameA); EXPORT(LoadLibraryW); EXPORT(FreeLibrary);
+    EXPORT(GetACP); EXPORT(IsDBCSLeadByteEx); EXPORT(GetCommandLineW);
+    EXPORT(MultiByteToWideChar); EXPORT(WideCharToMultiByte);
+    EXPORT(CreateFileW); EXPORT(GetFileAttributesA); EXPORT(GetFileAttributesW);
+    EXPORT(DeleteFileA); EXPORT(DeleteFileW); EXPORT(FlushFileBuffers);
+    EXPORT(GetCurrentThreadId); EXPORT(GetCurrentProcess); EXPORT(GetSystemTimeAsFileTime);
+    EXPORT(QueryPerformanceCounter); EXPORT(QueryPerformanceFrequency);
+    EXPORT(InitializeCriticalSection); EXPORT(EnterCriticalSection);
+    EXPORT(LeaveCriticalSection); EXPORT(DeleteCriticalSection);
+    EXPORT(SetUnhandledExceptionFilter); EXPORT(VirtualQuery); EXPORT(VirtualProtect);
     return NULL;
 }
