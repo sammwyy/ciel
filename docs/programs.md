@@ -880,8 +880,15 @@ python3 tests/qemu/compression_test.py build/zram/ciel-test.iso
 ```
 
 `MAP_POPULATE` requests eager page-in instead. `PROT_NONE` reserves an
-anonymous private guard. Fixed addresses and executable mapping requests
-are unsupported. The Pentium has no NX bit.
+anonymous private guard. `mprotect` accepts a page-aligned anonymous base,
+a nonzero byte length and `PROT_NONE`, `PROT_READ` or `PROT_READ | PROT_WRITE`.
+The last page rounds up. Holes and file or shared views reject the whole
+request without changing permissions. Fixed addresses and explicit executable
+mapping requests are unsupported. The Pentium has no NX bit.
+
+`ciel_set_fs_base(pointer)` sets the calling i386 thread's FS base to a user
+address. Pass `NULL` to restore flat addressing. New threads start flat;
+GS remains dedicated to the Ciel thread control block.
 
 For named shared pages use `shm_open("/name", O_CREAT | O_RDWR, 0600)`,
 `ftruncate`, then `mmap` with `MAP_SHARED`. These objects use the 64 MiB
@@ -1479,13 +1486,59 @@ Shared libraries are declared in [libraries/libraries.mk](../libraries/libraries
 Declare the required shared object as a prerequisite of its executable
 in `sdk/programs.mk`, as Image Viewer does for `libimage.so.1`. The
 linker records the library's SONAME. `DT_NEEDED` and `ciel_dlopen` accept
-library basenames, not paths. Runtime stems generated from `PUBLIC` plus
+`libname.so[.N]` or one directory component followed by such a basename.
+The directory and name allow ASCII letters, digits, hyphens and underscores;
+the SONAME remains the basename. Runtime stems generated from `PUBLIC` plus
 `libdl`, `libui`, `libgfx` and `libfont` resolve only from `/system/lib`, including
-their versioned forms. Other dependencies search
+their versioned forms, and are rejected under subdirectories. Other dependencies search
 the owning bundle's `lib/` first, then `~/.lib/` for personal catalog apps
 only, then `/system/lib`. The working directory is never searched. Two bundles
 can supply different files with the same SONAME.
 Only test executables directly under `/tests` use `/tests/lib`.
+
+### Native PE32 programs
+
+The optional `org.ciel.winrun` bundle registers both `winrun` and the `exe`
+file association. Open an executable in Files or use the terminal:
+
+```sh
+winrun --info program.exe
+winrun --trace program.exe arg1 "two words"
+winrun program.exe
+```
+
+`--info` reads the headers and imports without loading dependencies or
+running code. `--trace` reports module and symbol resolution. Execution is
+native ring 3, **not a sandbox**: use trusted programs and DLLs. They run
+with the same file and process access as a Ciel application. The entry point's
+return value or `ExitProcess` supplies the process status.
+
+`libpe32.a` maps an i386 PE32 image, applies `ABSOLUTE`/`HIGHLOW` base
+relocations, resolves imports and protects headers and sections. It requires
+page-sized or larger section alignment, and a relocation directory when the
+mapping differs from the preferred address. A 256 KiB demand-paged stack
+has a guard page. FS points to a minimal TEB with a PEB and 64 TLS slots.
+
+To supply `Example.dll`, build an i386 Ciel DSO with SONAME `libexample.so.1`
+and install it under `system/lib/win/` in the image. The loader folds case,
+strips `.dll` and tries `win/libexample.so.1`, then `win/libexample.so`.
+Normal library search rules apply: the factory bundle does **not** search
+`~/.lib/win`. Export `ciel_win_resolve` and optionally `ciel_win_init` as
+declared in [winbridge.h](../libraries/libpe32/include/ciel/winbridge.h).
+Use `CIEL_WINAPI` for stdcall exports, plain C for cdecl, and return `NULL`
+for unknown symbols. Missing imports fail before the executable starts.
+
+Without a bridge, `winrun` searches beside the executable for a PE32 DLL,
+binds its dependencies, calls its process-attach entry point if present and
+resolves direct exports by name or ordinal. Forwarders, dependency cycles,
+static PE TLS callbacks, SEH, PE32+ and full Windows runtime startup are not
+implemented. The initial bridges cover basic console, file, heap and CRT
+calls. `MessageBoxA` shows an OK dialog or prints to the text console.
+Other window APIs only handle a single class and window.
+
+`make pe32-test` checks the loader on the host. Build the test ISO and run
+`python3 tests/qemu/pe32_test.py --iso build/ciel-test.iso --mem 8` to exercise
+the generated programs under `/tests`. The normal ISO contains no PE fixtures.
 
 ### SDK wrapper
 
