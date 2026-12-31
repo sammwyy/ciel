@@ -2,7 +2,14 @@
 MINGW ?= i686-w64-mingw32
 WIN_CC := $(MINGW)-gcc
 WIN_FLAGS := -Os -march=i586 -s -Wl,--no-insert-timestamp,--dynamicbase
-WIN_TESTS := console msabi
+WIN_TESTS := console msabi drawing controls
+$(TEST_STAGE)/controls.exe: tests/win32/controls.c tests/win32/controls.rc
+	@mkdir -p $(@D)
+	$(MINGW)-windres -O coff tests/win32/controls.rc $(BUILD)/controls.obj
+	$(WIN_CC) $(WIN_FLAGS) $< $(BUILD)/controls.obj -lgdi32 -luser32 -o $@
+$(TEST_STAGE)/drawing.exe: tests/win32/drawing.c
+	@mkdir -p $(@D)
+	$(WIN_CC) $(WIN_FLAGS) $< -lgdi32 -o $@
 $(TEST_STAGE)/console.exe: tests/win32/console.c
 	@mkdir -p $(@D)
 	$(WIN_CC) $(WIN_FLAGS) $< -o $@

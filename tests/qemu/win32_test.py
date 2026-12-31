@@ -19,7 +19,16 @@ def main():
         run(vm, "--enable", 0, "enabled")
         run(vm, "/tests/msabi.exe", 24, "MS ABI: stdcall and cdecl")
         run(vm, '/tests/console.exe "two words"', 23, "MinGW CRT: Ciel, two words")
-        print(f"{args.mem} MiB: MS ABI, MinGW CRT, Unicode and file round trip OK")
+        run(vm, "/tests/drawing.exe", 25, "GDI: drawing and bitmap copy OK")
+        vm.line("desktop")
+        assert vm.wait_for_serial("desktop starting", 10), vm.serial()[-1200:]
+        vm.key("ctrl", "alt", "t")
+        assert vm.wait_for_serial("[wm  ] opened window", 8), vm.serial()[-1200:]
+        start = len(vm.serial())
+        vm.line("winrun /tests/controls.exe")
+        assert vm.wait_for_serial("ring 3 exit status 26", 8, start), vm.serial()[start:]
+        assert "Resource test" in vm.serial()[start:] and "PE dialog" in vm.serial()[start:]
+        print(f"{args.mem} MiB: MS ABI, MinGW CRT, Unicode, GDI, controls and resources OK")
     finally:
         vm.stop()
         vm.cleanup()
