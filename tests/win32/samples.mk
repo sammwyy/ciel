@@ -2,7 +2,10 @@
 MINGW ?= i686-w64-mingw32
 WIN_CC := $(MINGW)-gcc
 WIN_FLAGS := -Os -march=i586 -s -Wl,--no-insert-timestamp,--dynamicbase
-WIN_TESTS := console msabi drawing controls profile devices
+WIN_TESTS := console msabi drawing controls profile devices surfaces
+$(TEST_STAGE)/surfaces.exe: tests/win32/surfaces.c
+	@mkdir -p $(@D)
+	$(WIN_CC) $(WIN_FLAGS) $< -lddraw -o $@
 $(TEST_STAGE)/devices.exe: tests/win32/devices.c
 	@mkdir -p $(@D)
 	$(WIN_CC) $(WIN_FLAGS) $< -lws2_32 -lwinmm -o $@
