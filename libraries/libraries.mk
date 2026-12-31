@@ -121,6 +121,8 @@ $(USER_LIB)/libc.a: $(addprefix $(USER_OBJ)/libraries/libc/,$(LIBC_OBJECTS))
 
 # Recreate each archive so removed members cannot survive an incremental build.
 $(USER_LIB)/libdl.a: $(USER_OBJ)/libraries/libciel/dl.o
+$(USER_LIB)/libpe32.a: $(USER_OBJ)/libraries/libpe32/pe32.o
+$(USER_OBJ)/libraries/libpe32/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 MATH_OBJECTS := $(patsubst %.c,%.o,$(sort $(wildcard third_party/musl/math/*.c))) libraries/libc/math.o
 $(USER_OBJ)/third_party/musl/%.o $(USER_OBJ)/pic/third_party/musl/%.o: private USER_CFLAGS += \
     -nostdinc -isystem $(CC_HEADERS) -Ilibraries/libc/math_port -Ilibraries/libc/standard \
@@ -135,7 +137,7 @@ $(USER_LIB)/libbmp.a: $(USER_OBJ)/libraries/libimage/bmp.o
 $(USER_LIB)/libpng.a: $(USER_OBJ)/libraries/libpng/png.o
 $(USER_LIB)/libjpeg.a: $(USER_OBJ)/libraries/libjpeg/jpeg.o $(USER_OBJ)/third_party/tjpgd/tjpgd.o
 DATA_LIBS := $(addprefix $(USER_LIB)/,libini.a libjson.a libxml.a libhtml.a libcss.a libmidi.a)
-DATA_LIBS += $(USER_LIB)/libpdf.a $(USER_LIB)/liboffice.a
+DATA_LIBS += $(USER_LIB)/libpdf.a $(USER_LIB)/liboffice.a $(USER_LIB)/libpe32.a
 $(USER_OBJ)/libraries/libpdf/%.o $(USER_OBJ)/libraries/liboffice/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libpdf.a: $(addprefix $(USER_OBJ)/libraries/libpdf/,objects.o render.o)
 $(USER_LIB)/liboffice.a: $(addprefix $(USER_OBJ)/libraries/liboffice/,office.o pictures.o)

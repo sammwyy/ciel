@@ -17,7 +17,7 @@ USER_CFLAGS := -m32 -march=i586 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -Ilibraries/libimage/include -Ilibraries/libpng/include -Ilibraries/libjpeg/include \
                -Ilibraries/libaudio/include -Ilibraries/libmidi/include -Ilibraries/media/include \
                -Ilibraries/libtls/include -Ilibraries/libcrypto/include -Ilibraries/libhttp/include \
-               -Ilibraries/libdeflate/include -Ilibraries/archive/include \
+               -Ilibraries/libdeflate/include -Ilibraries/archive/include -Ilibraries/libpe32/include \
                -Ilibraries/libini/include -Ilibraries/libjson/include -Ilibraries/libxml/include \
                -Ilibraries/libhtml/include -Ilibraries/libcss/include -Ilibraries/libpdf/include -Ilibraries/liboffice/include
 USER_LDFLAGS := -m elf_i386 -nostdlib -z noexecstack --build-id=none
@@ -226,7 +226,7 @@ $(BUILD)/sysroot/usr/lib/libcielcxx.a: libraries/libcxx/runtime.cpp sdk/i686-cie
 	CIEL_BUILD=$(abspath $(BUILD)) bash sdk/i686-ciel-clang++ -Os -c $< -o $(BUILD)/cxx-runtime.o
 	ar rcs $@ $(BUILD)/cxx-runtime.o
 SDK_ROOT := $(BUILD)/sysroot
-SDK_HEADERS := sdk/include/uapi libraries/libc/standard \
+SDK_HEADERS := sdk/include/uapi libraries/libc/standard libraries/libpe32/include \
     $(addsuffix /include,$(addprefix libraries/,libc libciel libgfx libfont libui libtext libimage libpng libjpeg libaudio \
         libcrypto libtls libhttp media libdeflate libbzip2 liblzma libzstd archive libini libjson libxml libhtml libcss libmidi libpdf liboffice)) third_party/bearssl/inc
 SDK_INPUTS := $(CRT) $(STATIC_SCRIPT) $(USER_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \
