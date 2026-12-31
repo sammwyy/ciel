@@ -1868,7 +1868,7 @@ Relink old direct clients; the previous `libciel`-prefixed audio SONAMEs
 are not installed. The common `<ciel/decoder.h>` header still works.
 Use the actual SONAME with `ciel_dlopen`. With a borrowed accessor, keep
 the library loaded until `ciel_decoder_close`. Direct dependencies are
-mandatory at launch; only WAV is included in the minimal profile.
+mandatory at launch. The console-only minimal profile omits the media apps and providers.
 
 ```c
 #include <ciel/api.h>

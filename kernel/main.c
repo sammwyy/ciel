@@ -179,9 +179,11 @@ static void boot_warn(const char *message)
 static fs_result_t setup_account(mount_t *volume)
 {
     account_setup_t form = {0};
+#ifndef CIEL_CONSOLE_ONLY
     if (gfx_active())
         desktop_setup(&form);
     else
+#endif
         tty_setup(&form);
     uint8_t salt[16];
     if (kernel_random(salt, sizeof(salt)) != sizeof(salt)) {
@@ -215,7 +217,11 @@ static int session_login(fs_node_t *auth)
         bool es = file && file->size == 2 && fs_read_at(file, 0, layout, 2) && !memcmp(layout, "ES", 2);
         keyboard_set_layout(es ? KEYBOARD_LAYOUT_ES : KEYBOARD_LAYOUT_US);
     }
-    return gfx_active() ? desktop_login(auth) : tty_login(auth);
+#ifndef CIEL_CONSOLE_ONLY
+    if (gfx_active())
+        return desktop_login(auth);
+#endif
+    return tty_login(auth);
 }
 
 /* The display is available to the login prompt, but the desktop and
@@ -246,7 +252,9 @@ static void start_session(bool relogin)
         kernel_loop_run(tty_step, NULL);
         panic("locked recovery exited");
     }
+#ifndef CIEL_CONSOLE_ONLY
     catalog_seed_desktop();
+#endif
     preferences_load();
 }
 
@@ -426,6 +434,14 @@ void kmain(uint32_t magic, uint32_t info_addr)
             warning = "Installed root unavailable. Check the system files from Live.";
     } else if (root_status)
         warning = "System root unavailable. Check the boot media.";
+#ifdef CIEL_CONSOLE_ONLY
+    if (!root_status)
+        start_session(false);
+    tty_start(warning, false);
+    milestone("Text console ready");
+    kernel_loop_run(tty_step, NULL);
+    panic("text session exited");
+#else
     else if (pmm_free_bytes() < 4 * 1024 * 1024)
         warning = "Insufficient memory for the desktop. Using the text console.";
     else if (!policy->cache_windows)
@@ -513,4 +529,5 @@ void kmain(uint32_t magic, uint32_t info_addr)
         klog("[desk] session ended\n");
         start_session(true);
     }
+#endif
 }

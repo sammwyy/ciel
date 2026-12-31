@@ -138,7 +138,10 @@ $(USER_LIB)/libbmp.a: $(USER_OBJ)/libraries/libimage/bmp.o
 $(USER_LIB)/libpng.a: $(USER_OBJ)/libraries/libpng/png.o
 $(USER_LIB)/libjpeg.a: $(USER_OBJ)/libraries/libjpeg/jpeg.o $(USER_OBJ)/third_party/tjpgd/tjpgd.o
 DATA_LIBS := $(addprefix $(USER_LIB)/,libini.a libjson.a libxml.a libhtml.a libcss.a libmidi.a)
-DATA_LIBS += $(USER_LIB)/libpdf.a $(USER_LIB)/liboffice.a $(USER_LIB)/libpe32.a
+DATA_LIBS += $(USER_LIB)/libpdf.a $(USER_LIB)/liboffice.a
+ifeq ($(WINRUN),1)
+DATA_LIBS += $(USER_LIB)/libpe32.a
+endif
 $(USER_OBJ)/libraries/libpdf/%.o $(USER_OBJ)/libraries/liboffice/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libpdf.a: $(addprefix $(USER_OBJ)/libraries/libpdf/,objects.o render.o)
 $(USER_LIB)/liboffice.a: $(addprefix $(USER_OBJ)/libraries/liboffice/,office.o pictures.o)
@@ -175,10 +178,12 @@ $(SHARED)/liblzma.so.1: $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(XZ_ALL)) $(SHARED)/
 $(SHARED)/libzstd.so.1: $(patsubst %.c,$(USER_OBJ)/pic/%.o,$(ZS_ALL)) $(SHARED)/libc.so.1 libraries/libzstd/exports.map $(LIBGCC)
 $(SHARED)/libbzip2.so.1 $(SHARED)/liblzma.so.1 $(SHARED)/libzstd.so.1: private USER_LDFLAGS += --gc-sections --exclude-libs ALL
 PIC := $(USER_OBJ)/pic/libraries
+ifeq ($(WINRUN),1)
 WIN_LIBS := $(addprefix $(SHARED)/win/lib,$(addsuffix .so.1,kernel32 msvcrt user32))
 $(PIC)/win/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -mincoming-stack-boundary=2
 $(WIN_LIBS): $(SHARED)/win/lib%.so.1: $(PIC)/win/%.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(WIN_LIBS): HASH_STYLE := sysv
+endif
 $(SHARED)/libhttp.so.1: $(PIC)/libhttp/client.o $(SHARED)/libtls.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(SHARED)/libhttp.so.1 $(SHARED)/libimage.so.1: $(SHARED)/libdeflate.so.1
 $(PIC)/libhttp/client.o $(USER_OBJ)/libraries/libhttp/client.o: private USER_CFLAGS += -Os

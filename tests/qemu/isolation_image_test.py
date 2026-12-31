@@ -14,6 +14,8 @@ def main():
     parser.add_argument("--kernel", default="build/ciel.elf")
     parser.add_argument("--iso", default="build/ciel.iso")
     parser.add_argument("--members", default="build/live.list")
+    parser.add_argument("--profile", default="full")
+    parser.add_argument("--winrun", type=int, choices=(0, 1), default=1)
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -27,21 +29,34 @@ def main():
                                        "apps/document_viewer.app/assets/coast.pdf",
                                        "apps/media_player.app/assets/demo.wav",
                                        "apps/media_player.app/assets/cover.jpg"})
-        assert {"system/fonts/reader.bin", "system/fonts/OFL.txt"} <= names
+        minimal = args.profile == "minimal"
+        if not minimal:
+            assert {"system/fonts/reader.bin", "system/fonts/OFL.txt"} <= names
         apps = Path(__file__).resolve().parents[2] / "apps"
         expected = {path.parent.name for path in apps.glob("*/manifest")}
-        assert expected, "no app sources"
+        if minimal:
+            expected = {"winrun"}
+        if args.profile == "desktop":
+            expected -= {"surftable", "snake", "floe", "prism", "boxshift", "chess", "minefield",
+                         "mahjong", "freecell", "klondike", "spider"}
+        if not args.winrun:
+            expected.discard("winrun")
+        assert ("system/registry/runners/winrun" in names) == bool(args.winrun)
+        assert any(n.startswith("system/lib/win/") for n in names) == bool(args.winrun)
+        if args.profile in ("desktop", "minimal"):
+            assert "system/sounds/sky.sf2" not in names
         for app in expected:
             manifest = configparser.ConfigParser(interpolation=None)
             manifest.read(apps / app / "manifest")
             entry = manifest["desktop"]["exec"]
             assert {f"apps/{app}.app/{file}" for file in ("manifest", entry)} <= names
-        assert {n for n in names if n.startswith("system/bin/")} == {
-            "system/bin/corebox.elf", "system/bin/netutils.elf", "system/bin/shell.elf",
-            "system/bin/file_dialog.elf"}
-        assert {"system/lib/libimage.so.1", "system/lib/libaudio.so.1",
-                "system/lib/libbmp.so.1", "system/lib/libwav.so.1",
-                "system/registry/libraries.idx"} <= names
+        tools = {"system/bin/corebox.elf", "system/bin/netutils.elf", "system/bin/shell.elf"}
+        if not minimal:
+            tools.add("system/bin/file_dialog.elf")
+            assert {"system/lib/libimage.so.1", "system/lib/libaudio.so.1",
+                    "system/lib/libbmp.so.1", "system/lib/libwav.so.1",
+                    "system/registry/libraries.idx"} <= names
+        assert {n for n in names if n.startswith("system/bin/")} == tools
         for name in names:
             path = Path(name)
             if name.startswith(("boot/", "system/docs/", "system/registry/")) or name in (
@@ -91,11 +106,11 @@ def main():
             assert header[:4] == b"\x7fELF", path
             assert struct.unpack_from("<H", header, 16)[0] == elf_type, path
     symbols = subprocess.check_output(["nm", "-g", args.kernel], text=True)
+    assert (" desktop_start\n" in symbols) == (not minimal)
     for forbidden in ("selftest_run", "ciel_abi_build", "load_native_apps", "apps_register",
                       "image_decode", "audio_decoder_open"):
         assert forbidden not in symbols, forbidden
-    print("boot image contains ring-3 ELF programs, shared objects, media "
-          "and no native ABI: OK")
+    print(f"{args.profile} image, WINRUN={args.winrun}: members and ELF isolation OK")
 
 
 if __name__ == "__main__":

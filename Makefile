@@ -18,11 +18,24 @@ NAME      := ciel
 BUILD     := build
 PROFILE   ?= release
 E1000     ?= module
-ifneq ($(filter $(PROFILE),release debug test minimal),$(PROFILE))
+ifneq ($(words $(PROFILE)),1)
+$(error expected one PROFILE)
+endif
+ifeq ($(filter release debug test minimal desktop full,$(PROFILE)),)
 $(error unknown PROFILE)
+endif
+DESKTOP := $(if $(filter minimal,$(PROFILE)),0,1)
+WINRUN ?= $(DESKTOP)
+ifneq ($(WINRUN),0)
+ifneq ($(WINRUN),1)
+$(error WINRUN must be 0 or 1)
+endif
 endif
 ifneq ($(PROFILE),release)
 BUILD := build/$(PROFILE)
+endif
+ifneq ($(WINRUN),$(DESKTOP))
+BUILD := $(BUILD)/winrun-$(WINRUN)
 endif
 ifeq ($(ZRAM),1)
 BUILD := $(BUILD)/zram
@@ -121,6 +134,13 @@ ifeq ($(E1000),builtin)
 SRCS_C := $(filter-out kernel/core/module.c,$(SRCS_C))
 endif
 SRCS_S := $(sort $(shell find kernel/arch/$(ARCH) -name '*.S')) desktop/icons.S
+ifeq ($(DESKTOP),0)
+CFLAGS += -DCIEL_CONSOLE_ONLY
+SRCS_C := $(filter-out desktop/% kernel/syscall/graphics.c,$(SRCS_C)) desktop/session/preferences.c
+SRCS_S := $(filter-out desktop/icons.S,$(SRCS_S))
+else
+SRCS_C := $(filter-out kernel/tty/headless.c,$(SRCS_C))
+endif
 OBJS   := $(patsubst %.c,$(BUILD)/%.c.o,$(SRCS_C)) \
           $(patsubst %.S,$(BUILD)/%.S.o,$(SRCS_S))
 TEST_OBJS := $(filter-out $(BUILD)/kernel/main.c.o,$(OBJS)) \
@@ -326,8 +346,12 @@ $(SAMPLES):
 
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(DOCS) $(REGISTRY)
-LIVE_FILES += $(ARCADE_FILES) $(WIN_LIBS)
+LIVE_FILES += $(WIN_LIBS)
+ifeq ($(filter desktop minimal,$(PROFILE)),)
+LIVE_FILES += $(ARCADE_FILES)
+endif
 RUNNERS := $(patsubst apps/%/runner,$(STAGE)/system/registry/runners/%,$(wildcard apps/*/runner))
+RUNNERS := $(filter $(patsubst $(STAGE)/apps/%.app/manifest,$(STAGE)/system/registry/runners/%,$(MANIFESTS)),$(RUNNERS))
 $(RUNNERS): $(STAGE)/system/registry/runners/%: apps/%/runner
 	@mkdir -p $(@D)
 	cp $< $@
@@ -350,6 +374,13 @@ $(STAGE)/system/fonts/%: apps/surftable/%
 	cp $< $@
 LIVE_FILES += $(STAGE)/system/fonts/reader.bin $(STAGE)/system/fonts/OFL.txt
 LIVE_FILES += $(STAGE)/apps/document_viewer.app/assets/icon.bmp
+ifeq ($(DESKTOP),0)
+LIVE_FILES := $(filter-out $(STAGE)/apps/% $(STAGE)/system/fonts/% $(MEDIA_LIBS) $(REGISTRY),$(LIVE_FILES)) $(APP_ELFS) $(MANIFESTS)
+LIVE_FILES += $(SHARED)/libc.so.1 $(SHARED)/libciel.so.1
+SAMPLES :=
+else ifeq ($(PROFILE),desktop)
+LIVE_FILES := $(filter-out $(STAGE)/apps/surftable.app/%,$(LIVE_FILES))
+endif
 ifneq ($(PROFILE),minimal)
 $(STAGE)/apps/media_player.app/assets/cover.jpg: apps/media_player/cover.jpg
 	@mkdir -p $(@D)
@@ -361,7 +392,9 @@ PE32_FIXTURES := $(addprefix $(TEST_STAGE)/,hello.exe crt.exe fixed.exe missing.
 $(PE32_FIXTURES): tools/gen_sample_pe32.py
 	@mkdir -p $(@D)
 	python3 $< $@
+ifeq ($(WINRUN),1)
 $(TEST_MEMBERS): $(PE32_FIXTURES)
+endif
 $(TEST_MEMBERS): $(EXAMPLE_ELFS) $(PROBE_ELFS) $(PROBE_LIBS) $(SDK_PROBES) $(MEDIA_FIXTURES) $(SAMPLES)
 $(MEMBERS) $(TEST_MEMBERS): $(LIVE_FILES) Makefile $(USER_RULES) apps $(wildcard apps/*/)
 	printf '%s\n' $(sort $(patsubst $(STAGE)/%,%,$(filter $(STAGE)/%,$^))) > $@
@@ -406,7 +439,7 @@ iso: $(RUN_ISO)
 $(BUILD)/compile_commands.json: tools/compile_commands.py Makefile $(USER_RULES) \
                                kernel/arch/$(ARCH)/drivers.mk $(SRCS_C) $(HOST_SRCS) \
                                | $(RUN_ISO)
-	python3 $< $(MAKE_COMMAND) ARCH=$(ARCH) BUILD=$(BUILD) CC="$(CC)" kernel programs $(HOST_BIN) > $@.tmp
+	python3 $< $(MAKE_COMMAND) ARCH=$(ARCH) PROFILE=$(PROFILE) WINRUN=$(WINRUN) BUILD=$(BUILD) CC="$(CC)" kernel programs $(HOST_BIN) > $@.tmp
 	mv $@.tmp $@
 
 # --- running ----------------------------------------------------------
@@ -584,8 +617,11 @@ storage-test: $(BUILD)/tests/disk $(TEST_ISO) $(ISO)
 	python3 tests/qemu/music_library_test.py $(BUILD)
 	python3 tests/qemu/usb_test.py $(TEST_ISO)
 
-check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
-	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS)
+.PHONY: check-image
+check-image: $(ISO)
+	python3 tests/qemu/isolation_image_test.py --kernel $(KERNEL) --iso $(ISO) --members $(MEMBERS) --profile $(PROFILE) --winrun $(WINRUN)
+
+check: test check-image $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/bootloader_test.py --iso $(ISO) --test-iso $(TEST_ISO) --test-kernel $(TEST_KERNEL)
 	$(if $(VIDEO_MODULES),python3 tests/qemu/ati_test.py $(ISO) $(KERNEL))
 	python3 tests/qemu/pc_test.py $(TEST_ISO)
@@ -615,7 +651,7 @@ check: test $(ISO) $(TEST_ISO) $(WIFI_RADIO_TEST)
 	python3 tests/qemu/process_preemption_test.py --iso $(TEST_ISO) --mem 64 --cpus 2
 	python3 tests/qemu/user_spawn_test.py --iso $(TEST_ISO) --mem 8
 	python3 tests/qemu/dynamic_link_test.py --iso $(TEST_ISO) --mem 8
-	python3 tests/qemu/pe32_test.py --iso $(TEST_ISO) --mem 8
+	$(if $(WIN_LIBS),python3 tests/qemu/pe32_test.py --iso $(TEST_ISO) --mem 8)
 	python3 tests/qemu/artwork_test.py $(TEST_ISO)
 	python3 tests/qemu/dynamic_invalid_test.py --kernel $(TEST_KERNEL) \
 		--members $(TEST_MEMBERS) --loader boot/bios/loader.asm

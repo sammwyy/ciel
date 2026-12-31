@@ -264,9 +264,11 @@ void preferences_load(void)
     idle = (ciel_idle_t){p.value[PREF_SAVER], p.value[PREF_SAVER_START], p.value[PREF_SCREEN_SLEEP]};
     power_plan = p.present & (1u << PREF_POWER) ? p.value[PREF_POWER] : CIEL_POWER_BALANCED;
     media_policy = p.value[PREF_MEDIA];
+#ifndef CIEL_CONSOLE_ONLY
     desktop_colors = &desktop_palettes[p.value[PREF_THEME]];
     if (!desktop_set_wallpaper(p.value[PREF_BACKGROUND]))
         desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT);
+#endif
     if (p.present & (1u << PREF_KEYBOARD))
         keyboard_set_layout(p.value[PREF_KEYBOARD]);
     if (p.present & (1u << PREF_MOUSE))

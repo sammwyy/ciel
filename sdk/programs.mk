@@ -21,6 +21,7 @@ USER_CFLAGS := -m32 -march=i586 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -Ilibraries/libini/include -Ilibraries/libjson/include -Ilibraries/libxml/include \
                -Ilibraries/libhtml/include -Ilibraries/libcss/include -Ilibraries/libpdf/include -Ilibraries/liboffice/include
 USER_LDFLAGS := -m elf_i386 -nostdlib -z noexecstack --build-id=none
+USER_CFLAGS += -DCIEL_WINRUN=$(WINRUN) -DCIEL_DESKTOP=$(DESKTOP)
 ifeq ($(PROFILE),debug)
 USER_CFLAGS += -g -Og
 define save_debug
@@ -51,6 +52,20 @@ MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,$(wildcard 
 MAIN_ELFS := $(patsubst %/manifest,%/main.elf,$(filter-out %/surftable.app/manifest,$(MANIFESTS)))
 APP_ELFS := $(MAIN_ELFS) $(STAGE)/apps/surftable.app/surftable.elf $(STAGE)/apps/surftable.app/fetch.elf
 COREUTILS := corebox netutils shell file_dialog
+GAMES := snake prism floe
+CARD_GAMES := klondike spider freecell
+BOARD_GAMES := minefield boxshift mahjong chess $(CARD_GAMES)
+PROFILE_EXCLUDE := $(if $(filter 0,$(WINRUN)),winrun)
+ifeq ($(PROFILE),desktop)
+PROFILE_EXCLUDE += $(GAMES) $(BOARD_GAMES) surftable
+else ifeq ($(PROFILE),minimal)
+COREUTILS := corebox netutils shell
+MANIFESTS := $(filter $(STAGE)/apps/winrun.app/%,$(MANIFESTS))
+APP_ELFS := $(filter $(STAGE)/apps/winrun.app/%,$(APP_ELFS))
+endif
+OMIT_BUNDLES := $(addprefix $(STAGE)/apps/,$(addsuffix .app/%,$(PROFILE_EXCLUDE)))
+MANIFESTS := $(filter-out $(OMIT_BUNDLES),$(MANIFESTS))
+APP_ELFS := $(filter-out $(OMIT_BUNDLES),$(APP_ELFS))
 EXAMPLES := hello pcm_demo
 UTIL_ELFS := $(addprefix $(STAGE)/system/bin/,$(addsuffix .elf,$(COREUTILS)))
 EXAMPLE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(EXAMPLES)))
@@ -61,13 +76,6 @@ $(MANIFESTS): $(STAGE)/apps/%.app/manifest: apps/%/manifest sdk/programs.mk
 	@mkdir -p $(@D)
 	$(if $(BASE_FORMAT),sed -e 's/^extensions=.*/extensions=$(BASE_FORMAT)/' -e 's|^mime=.*|mime=$(BASE_MIME)|' $< > $@,cp $< $@)
 
-ifeq ($(PROFILE),minimal)
-$(STAGE)/apps/image_viewer.app/manifest: private BASE_FORMAT := bmp
-$(STAGE)/apps/image_viewer.app/manifest: private BASE_MIME := image/bmp
-$(STAGE)/apps/media_player.app/manifest: private BASE_FORMAT := wav
-$(STAGE)/apps/media_player.app/manifest: private BASE_MIME := audio/wav
-endif
-
 $(MAIN_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
 $(USER_OBJ)/apps/winrun/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_OBJ)/apps/winrun/entry.o: apps/winrun/entry.S
@@ -75,7 +83,6 @@ $(USER_OBJ)/apps/winrun/entry.o: apps/winrun/entry.S
 	$(CC) -m32 -c $< -o $@
 $(STAGE)/apps/winrun.app/main.elf: $(USER_OBJ)/apps/winrun/entry.o $(USER_OBJ)/apps/winrun/settings.o \
                                    $(USER_LIB)/libpe32.a $(USER_LIB)/libdl.a
-GAMES := snake prism floe
 GAME_ASSETS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets,$(GAMES)))
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
     $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(USER_LIB)/libmidi.a
@@ -95,8 +102,6 @@ $(addsuffix /icon.bmp,$(GAME_ASSETS)): $(STAGE)/apps/%.app/assets/icon.bmp: apps
 	@mkdir -p $(@D)
 	cp $< $@
 ARCADE_FILES := $(SKY_BANK) $(SKY_LICENSE) $(addsuffix /theme.mid,$(GAME_ASSETS)) $(addsuffix /icon.bmp,$(GAME_ASSETS))
-CARD_GAMES := klondike spider freecell
-BOARD_GAMES := minefield boxshift mahjong chess $(CARD_GAMES)
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(BOARD_GAMES))): \
     $(addprefix $(USER_OBJ)/apps/tabletop/,table.o audio.o) $(USER_LIB)/libmidi.a
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(CARD_GAMES))): $(USER_OBJ)/apps/tabletop/cards.o
@@ -196,7 +201,7 @@ $(SHARED_LIBS): $(USER_RULES)
 	$(save_debug)
 
 .PHONY: programs
-programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) $(ARCADE_FILES) sdk
+programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) $(if $(filter-out minimal desktop,$(PROFILE)),$(ARCADE_FILES)) sdk
 
 .PHONY: sdk
 .PHONY: unicode-sdk
@@ -232,7 +237,7 @@ $(BUILD)/sysroot/usr/lib/libcielcxx.a: libraries/libcxx/runtime.cpp sdk/i686-cie
 	CIEL_BUILD=$(abspath $(BUILD)) bash sdk/i686-ciel-clang++ -Os -c $< -o $(BUILD)/cxx-runtime.o
 	ar rcs $@ $(BUILD)/cxx-runtime.o
 SDK_ROOT := $(BUILD)/sysroot
-SDK_HEADERS := sdk/include/uapi libraries/libc/standard libraries/libpe32/include \
+SDK_HEADERS := sdk/include/uapi libraries/libc/standard $(if $(WIN_LIBS),libraries/libpe32/include) \
     $(addsuffix /include,$(addprefix libraries/,libc libciel libgfx libfont libui libtext libimage libpng libjpeg libaudio \
         libcrypto libtls libhttp media libdeflate libbzip2 liblzma libzstd archive libini libjson libxml libhtml libcss libmidi libpdf liboffice)) third_party/bearssl/inc
 SDK_INPUTS := $(CRT) $(STATIC_SCRIPT) $(USER_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \

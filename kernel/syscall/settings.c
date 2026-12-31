@@ -156,6 +156,7 @@ void sys_ioctl(regs_t *frame)
             block_changed();
         return;
     }
+#ifndef CIEL_CONSOLE_ONLY
     case CIEL_IOCTL_TRAY: {
         ciel_tray_item_t item;
         if (!copy_from_user(&item, frame->edx, sizeof(item)))
@@ -170,6 +171,7 @@ void sys_ioctl(regs_t *frame)
         frame->eax = desktop_user_window_dialog(process_current_pid(), icon);
         return;
     }
+#endif
     case CIEL_IOCTL_MOUSE_SPEED_GET:
         frame->eax = mouse_speed();
         return;
@@ -202,7 +204,9 @@ void sys_ioctl(regs_t *frame)
                      0 : CIEL_ERR_INVALID;
         return;
     case CIEL_IOCTL_BRIGHTNESS:
+#ifndef CIEL_CONSOLE_ONLY
     case CIEL_IOCTL_IDLE_PREVIEW:
+#endif
     case CIEL_IOCTL_IDLE_SET:
     case CIEL_IOCTL_POWER_SET: {
         const char *id = process_app_id(process_current_pid());
@@ -214,7 +218,9 @@ void sys_ioctl(regs_t *frame)
         } else if (frame->ecx == CIEL_IOCTL_IDLE_PREVIEW) {
             if (frame->edx > CIEL_SCREEN_OFF)
                 break;
+#ifndef CIEL_CONSOLE_ONLY
             desktop_idle_preview(frame->edx);
+#endif
         } else if (frame->ecx == CIEL_IOCTL_IDLE_SET) {
             ciel_idle_t idle;
             if (!copy_from_user(&idle, frame->edx, sizeof(idle)) || idle.saver > CIEL_SAVER_LOGO ||
@@ -264,6 +270,7 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_NET_POLL:
         frame->eax = network_settings(frame);
         return;
+#ifndef CIEL_CONSOLE_ONLY
     case CIEL_IOCTL_THEME_GET:
         frame->eax = desktop_theme_id();
         return;
@@ -280,6 +287,7 @@ void sys_ioctl(regs_t *frame)
         frame->eax = 0;
         return;
     }
+#endif
     case CIEL_IOCTL_PROFILE_PERSISTENT: {
         fs_node_t *home;
         if (fs_resolve(fs_root(), known_path(CIEL_PATH_HOME), &home))
@@ -287,6 +295,7 @@ void sys_ioctl(regs_t *frame)
         frame->eax = home->vnode.mount != NULL;
         return;
     }
+#ifndef CIEL_CONSOLE_ONLY
     case CIEL_IOCTL_THEME_SET:
         frame->eax = desktop_set_theme(process_current_pid(), frame->edx);
         if (!frame->eax)
@@ -390,6 +399,7 @@ void sys_ioctl(regs_t *frame)
         frame->eax = 0;
         return;
     }
+#endif
     }
     frame->eax = (uint32_t)-1;
 }

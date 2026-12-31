@@ -119,9 +119,12 @@ fs_result_t vfs_check_system(mount_t *m, fs_node_t *dirs[3], bool tests)
     }
     if (fs_resolve(dirs[0], "bin/corebox.elf", &check) || check->type != FS_FILE ||
         fs_resolve(dirs[0], "bin/shell.elf", &check) || check->type != FS_FILE ||
-        fs_resolve(dirs[0], "lib", &check) || check->type != FS_DIR ||
-        fs_resolve(dirs[1], "terminal.app/manifest", &check) || check->type != FS_FILE)
+        fs_resolve(dirs[0], "lib", &check) || check->type != FS_DIR)
         return FS_ERR_INVAL;
+#ifndef CIEL_CONSOLE_ONLY
+    if (fs_resolve(dirs[1], "terminal.app/manifest", &check) || check->type != FS_FILE)
+        return FS_ERR_INVAL;
+#endif
     return FS_OK;
 }
 

@@ -24,7 +24,10 @@ PipeWire backend, use `make run AUDIODEV=driver=none,id=ciel-audio`.
 | `make run BOOT=fast BOOT_TIMEOUT=0` | Skip the countdown and hide routine startup messages |
 | `make run BOOT=verbose BOOT_TIMEOUT=5` | Allow five seconds to choose a mode and show detailed progress |
 | `make run PROFILE=test` | Add Kernel self-test to the menu and install diagnostic programs in `/tests` |
-| `make run PROFILE=minimal` | Include only the BMP and WAV decoders |
+| `make run PROFILE=minimal` | Boot the text console without a desktop |
+| `make run PROFILE=desktop` | Desktop without games or the browser |
+| `make run PROFILE=full` | Complete desktop, including games and the browser |
+| `make run WINRUN=0` | Omit Windows program support from the image |
 
 The standard ISO also boots via [x64 UEFI](live.md#uefi-boot). Disable
 Secure Boot and select the UEFI CD or USB entry for graphical startup.

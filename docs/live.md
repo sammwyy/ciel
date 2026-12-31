@@ -684,14 +684,22 @@ policy. `make run` passes the chosen ISO to `tools/run.sh`.
 |---|---|---|
 | `make` or `PROFILE=release` | `build` | `ciel.iso` |
 | `make PROFILE=debug` | `build/debug` | `ciel.iso`, `-Og`, external user symbols in `symbols/` |
-| `make PROFILE=minimal` | `build/minimal` | `ciel.iso`, BMP and WAV providers, static TLS 1.2 |
+| `make PROFILE=minimal` | `build/minimal` | Console, shell, corebox and netutils with static TLS 1.2. No compositor or GUI apps. |
+| `make PROFILE=desktop` | `build/desktop` | Desktop and all non-game applications except the browser |
+| `make PROFILE=full` | `build/full` | Same components as release, including games and browser |
 | `make PROFILE=test` | `build/test` | `ciel-test.iso`, fixtures and probes |
 
 `E1000=builtin` adds a `builtin/` subdirectory. `make build/ciel-test.iso`
 still builds the test variant alongside release. Inspect kernel symbols
 in the corresponding `ciel.elf` or `ciel-test.elf`, not the boot image.
 See [programs](programs.md#sdk-wrapper) for static and dynamic SDK usage.
-The minimal profile stages only BMP and WAV in the consumer manifests.
+`WINRUN=0` removes the runner, rule, bridges and PE test binaries. It is
+the default for minimal; the other profiles default to `WINRUN=1`. Explicit
+nondefault choices get a `winrun-0/` or `winrun-1/` subdirectory. For example,
+`make -j16 PROFILE=desktop WINRUN=0 check-image` checks the ISO in
+`build/desktop/winrun-0`. The build switch is independent of the per-user
+execution setting, which starts disabled. Use `check-image` for reduced images;
+the full `check` suite requires the complete desktop and games.
 [Application defaults](programs.md#documents-and-defaults) live on the
 same profile as user settings. They are volatile without persistent data;
 neither choice changes the factory manifests on the CD.

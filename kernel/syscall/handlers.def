@@ -118,6 +118,7 @@ SYSCALL(CLIPBOARD_SET, sys_clipboard_set)
 SYSCALL(CLIPBOARD_GET, sys_clipboard_get)
 
 /* graphics */
+#ifndef CIEL_CONSOLE_ONLY
 SYSCALL(GUI_OPEN, sys_gui_open)
 SYSCALL(GUI_HOVER, sys_gui_hover)
 SYSCALL(GUI_DRAG, sys_gui_drag)
@@ -135,6 +136,7 @@ SYSCALL(ICON, sys_icon)
 SYSCALL(PREVIEW, sys_preview)
 SYSCALL(GUI_THEME, sys_gui_theme)
 SYSCALL(GUI_TIMER, sys_gui_timer)
+#endif
 
 /* audio */
 SYSCALL(AUDIO_OPEN, sys_audio_open)

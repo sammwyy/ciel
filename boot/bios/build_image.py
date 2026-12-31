@@ -7,6 +7,7 @@ import pathlib
 import struct
 import subprocess
 import sys
+import tempfile
 import uuid
 import zlib
 
@@ -145,12 +146,17 @@ def main():
         esp.write_bytes(esp_image(args.efi.read_bytes(), payload, trampoline, addresses, cmd, index_hash))
         files["boot/ciel-efi.img"] = esp
         efi_options = ["-eltorito-alt-boot", "-e", "boot/ciel-efi.img", "-no-emul-boot"]
-    subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-J", "-o", args.iso,
-                    "-volid", "CIEL", "--modification-date=2000010100000000",
-                    "--set_all_file_dates", "2000010100000000", "-b", "boot/ciel-boot.img",
-                    "-no-emul-boot", "-boot-load-size", str(LOADER_SECTORS * 4), "-boot-info-table",
-                    *efi_options, "-graft-points", *[f"/{name}={path}" for name, path in sorted(files.items())]],
-                   check=True)
+    # The protected /apps mount exists even in a console-only image. Never
+    # graft the staging directory, which can contain stale bundles.
+    with tempfile.TemporaryDirectory() as empty:
+        if not any(name.startswith("apps/") for name in files):
+            files["apps"] = empty
+        subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-J", "-o", args.iso,
+                        "-volid", "CIEL", "--modification-date=2000010100000000",
+                        "--set_all_file_dates", "2000010100000000", "-b", "boot/ciel-boot.img",
+                        "-no-emul-boot", "-boot-load-size", str(LOADER_SECTORS * 4), "-boot-info-table",
+                        *efi_options, "-graft-points", *[f"/{name}={path}" for name, path in sorted(files.items())]],
+                       check=True)
     if args.root == "live":
         hybrid(args.iso, args.image, marker.read_text())
 
