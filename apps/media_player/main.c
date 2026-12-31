@@ -476,6 +476,9 @@ int main(int argc, char **argv)
         return 1;
     ui.on_action = action;
     ui.on_paint = paint;
+    /* Let queued commands (notably Save during discovery) run before close
+     * tears down the surface and discards unread input. */
+    ciel_ioctl(0, CIEL_IOCTL_WINDOW_CONFIRM_CLOSE, ui.handle);
     ciel_gui_tray(&(ciel_tray_item_t){
         .handle = ui.handle, .icon = "music", .tooltip = "Music Player", .command = "Play / Pause"
     });
@@ -515,7 +518,8 @@ int main(int argc, char **argv)
             interval = next;
             ticks = 0;
         }
-        if (ciel_widget_read(&ui, &e) != 1 || e.type == CIEL_GUI_CLOSE)
+        if (ciel_widget_read(&ui, &e) != 1 || e.type == CIEL_GUI_CLOSE ||
+            e.type == CIEL_GUI_CLOSE_REQUEST)
             break;
         if (player.picker.pid)
             pick();
