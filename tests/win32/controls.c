@@ -1,12 +1,19 @@
 #include <windows.h>
 #include <string.h>
 
-static int clicked, painted;
+static int clicked, painted, closing;
 
 static LRESULT CALLBACK event(HWND window, UINT id, WPARAM wp, LPARAM lp)
 {
     if (id == WM_COMMAND && wp == 35)
         clicked++;
+    if (id == WM_CLOSE) {
+        /* The native surface must still be live during the close request. */
+        HDC dc = GetDC(window);
+        closing = dc && ReleaseDC(window, dc);
+    }
+    if (id == WM_DESTROY)
+        PostQuitMessage(0);
     if (id == WM_PAINT) {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(window, &ps);
@@ -45,6 +52,11 @@ int main(void)
                                 window, (HMENU)35, app, NULL);
     if (!window || !button || !UpdateWindow(window) || !painted) return 2;
     SendMessageA(button, BM_CLICK, 0, 0);
-    if (!clicked || !DestroyWindow(window) || !DestroyMenu(menu)) return 3;
+    MSG msg;
+    while (GetMessageA(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    if (!clicked || !closing || !DestroyMenu(menu)) return 3;
     return DialogBoxParamA(app, MAKEINTRESOURCEA(8), NULL, dialog, 123) == 67 ? 26 : 4;
 }

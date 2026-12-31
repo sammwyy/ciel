@@ -229,6 +229,7 @@ static unsigned WINAPI CreateWindowExA(unsigned ex, const char *cls, const char 
     window = ciel_gui_open(title && *title ? title : "Window", w < 180 ? 320 : w, h < 120 ? 200 : h);
     if (window < 0)
         return 0;
+    ciel_ioctl(0, CIEL_IOCTL_WINDOW_CONFIRM_CLOSE, window);
     if (!resize()) {
         ciel_gui_close(window);
         window = -1;
@@ -285,7 +286,7 @@ static int WINAPI GetMessageA(msg_t *msg, unsigned hwnd, unsigned low, unsigned 
         if (window < 0 || ciel_gui_event(window, &e) != 1)
             return -1;
         *msg = (msg_t){.hwnd = window + 1};
-        if (e.type == CIEL_GUI_CLOSE)
+        if (e.type == CIEL_GUI_CLOSE || e.type == CIEL_GUI_CLOSE_REQUEST)
             msg->id = 16; /* WM_CLOSE */
         else if (e.type == CIEL_GUI_KEY) {
             msg->id = 0x100;

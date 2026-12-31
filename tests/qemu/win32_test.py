@@ -36,6 +36,8 @@ def main():
         assert vm.wait_for_serial("[page] shell.elf", 8, start), vm.serial()[-1200:]
         start = len(vm.serial())
         vm.line("winrun /tests/controls.exe")
+        assert vm.wait_for_serial("'Resource test'", 8, start), vm.serial()[start:]
+        vm.key("alt", "f4")
         assert vm.wait_for_serial("ring 3 exit status 26", 8, start), vm.serial()[start:]
         assert "Resource test" in vm.serial()[start:] and "PE dialog" in vm.serial()[start:]
         print(f"{args.mem} MiB: MS ABI, MinGW CRT, Unicode, GDI, controls, resources, "
