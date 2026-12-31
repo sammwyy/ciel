@@ -53,6 +53,7 @@ arch_resume_irq:
     popl  %eax
     movw  %ax, %ds
     movw  %ax, %es
+    popl  %eax
     movw  %ax, %fs
     popl  %eax
     movw  %ax, %gs

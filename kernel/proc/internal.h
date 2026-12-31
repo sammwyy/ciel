@@ -55,7 +55,7 @@ typedef struct {
     thread_signals_t main_signals;
     void *kernel_stack;
     void *fpu;
-    uintptr_t entry, user_sp;
+    uintptr_t entry, user_sp, fs_base;
     uint32_t pid;
     uint32_t parent_pid;
     dynlink_state_t *libraries;

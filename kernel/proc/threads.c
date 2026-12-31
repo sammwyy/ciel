@@ -8,7 +8,7 @@ typedef struct {
     regs_t frame;
     void *fpu;
     wait_set_t *set;
-    uintptr_t tls, key;
+    uintptr_t tls, key, fs_base;
     uint64_t deadline;
     enum thread_wait wait;
     thread_signals_t signals;
@@ -92,6 +92,7 @@ void proc_threads_save(process_t *p)
         return;
     context_t *c = &g->slots[g->current];
     c->frame = p->frame;
+    c->fs_base = p->fs_base;
     c->fpu = p->fpu;
     p->fpu = NULL;
     g->saved = true;
@@ -163,6 +164,7 @@ bool proc_threads_pick(process_t *p)
         if (c->wait != THREAD_RUN)
             continue;
         p->frame = c->frame;
+        p->fs_base = c->fs_base;
         p->fpu = c->fpu;
         c->fpu = NULL;
         g->saved = false;
@@ -259,6 +261,7 @@ static int create(process_t *p, regs_t *frame)
     *slot = (context_t){.tls = tls, .frame = *frame};
     slot->signals.mask = proc_thread_signals(p)->mask;
     slot->frame.eip = entry;
+    slot->frame.fs = GDT_USER_FS;
     slot->frame.useresp = sp;
     slot->frame.eflags = 0x202;
     return 0;
@@ -292,6 +295,13 @@ int process_thread_call(regs_t *frame)
 {
     process_t *p = proc_current;
     switch (frame->eax) {
+    case CIEL_SYS_SET_FS_BASE:
+        if (frame->ebx && (frame->ebx < USER_BASE || frame->ebx >= USER_MAP_END))
+            return CIEL_ERR_INVALID;
+        p->fs_base = frame->ebx;
+        gdt_set_user_fs(p->fs_base);
+        frame->fs = GDT_USER_FS;
+        return 0;
     case CIEL_SYS_THREAD_CREATE:
         return create(p, frame);
     case CIEL_SYS_THREAD_JOIN:

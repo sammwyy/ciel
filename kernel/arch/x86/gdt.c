@@ -31,7 +31,7 @@ typedef struct PACKED {
     uint32_t ldt, trap_iomap;
 } tss_t;
 
-static gdt_entry_t gdt[10];
+static gdt_entry_t gdt[11];
 static gdt_ptr_t   gdt_ptr;
 static tss_t       bsp_tss;
 
@@ -63,6 +63,7 @@ void gdt_init(void)
     gdt_set(5, (uint32_t)(uintptr_t)&bsp_tss, sizeof(bsp_tss) - 1,
             0x89, 0);
     gdt_set(6, 0, 0x000FFFFF, 0xF2, 0xC0);
+    gdt_set_user_fs(0);
 
     gdt_ptr.limit = (uint16_t)(sizeof(gdt) - 1);
     gdt_ptr.base  = (uint32_t)(uintptr_t)&gdt;
@@ -90,6 +91,11 @@ void gdt_set_kernel_stack(uintptr_t top)
 void gdt_set_user_tls(uintptr_t top)
 {
     gdt_set(6, (uint32_t)top, 0x000FFFFF, 0xF2, 0xC0);
+}
+
+void gdt_set_user_fs(uintptr_t base)
+{
+    gdt_set(GDT_USER_FS >> 3, base, 0x000FFFFF, 0xF2, 0xC0);
 }
 
 /* APM 1.2 requires consecutive CPL0 descriptors, with byte limits. */

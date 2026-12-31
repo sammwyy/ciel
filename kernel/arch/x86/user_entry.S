@@ -23,6 +23,7 @@ arch_enter_user:
     movw $0x23, %cx
     movw %cx, %ds
     movw %cx, %es
+    movw $0x53, %cx
     movw %cx, %fs
     movw $0x33, %cx
     movw %cx, %gs
@@ -48,6 +49,7 @@ arch_resume_user:
     popl %eax
     movw %ax, %ds
     movw %ax, %es
+    popl %eax
     movw %ax, %fs
     popl %eax
     movw %ax, %gs

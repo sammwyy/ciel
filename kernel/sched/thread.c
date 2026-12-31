@@ -326,6 +326,7 @@ static kernel_thread_t *thread_spawn_internal(const char *name,
         thread->started = false;
         thread->detached = false;
         thread->irq_frame.ds = GDT_KERNEL_DATA;
+        thread->irq_frame.fs = GDT_KERNEL_DATA;
         thread->irq_frame.int_no = 32;
         thread->irq_frame.err_code = 0;
         thread->irq_frame.eip = (uint32_t)(uintptr_t)thread_bootstrap;
@@ -663,6 +664,7 @@ static void prepare_cooperative_frame(kernel_thread_t *thread)
 {
     memset(&thread->irq_frame, 0, sizeof(thread->irq_frame));
     thread->irq_frame.ds = GDT_KERNEL_DATA;
+    thread->irq_frame.fs = GDT_KERNEL_DATA;
     thread->irq_frame.gs = GDT_KERNEL_DATA;
     thread->irq_frame.int_no = 32;
     thread->irq_frame.eip = (uint32_t)(uintptr_t)arch_resume_context;

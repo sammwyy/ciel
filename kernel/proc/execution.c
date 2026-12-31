@@ -132,6 +132,7 @@ void process_schedule(void)
     gdt_set_kernel_stack((uintptr_t)p->kernel_stack +
                          PROCESS_KERNEL_STACK_FRAMES * 4096);
     gdt_set_user_tls(proc_thread_tls(p));
+    gdt_set_user_fs(p->fs_base);
     int status = proc_signal_enter(p);
     if (p->fpu)
         enter_fpu(p);

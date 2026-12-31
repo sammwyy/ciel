@@ -24,8 +24,13 @@ static void *templates(void *arg)
     if (!ie || !gd || !step || !next || !zero || ie == owner_ie || gd == owner_gd ||
         *ie != 5 || *gd != 3 || step() != 6 || next() != 4 || zero() != 1)
         return NULL;
+    if (ciel_set_fs_base(&arg) || ciel_set_fs_base((void *)1) != CIEL_ERR_INVALID)
+        return NULL;
     sched_yield();
-    return *ie == 6 && *gd == 4 && zero() == 2 ? arg : NULL;
+    void *saved;
+    __asm__ volatile("movl %%fs:0, %0" : "=r"(saved) : : "memory");
+    return saved == arg && !ciel_set_fs_base(NULL) &&
+           *ie == 6 && *gd == 4 && zero() == 2 ? arg : NULL;
 }
 static unsigned running;
 static pid_t parent;

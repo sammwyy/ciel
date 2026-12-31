@@ -164,6 +164,11 @@ int ciel_spawn(const char *path, unsigned argc, const char *const argv[])
                    (unsigned)argv);
 }
 
+int ciel_set_fs_base(void *base)
+{
+    return invoke(CIEL_SYS_SET_FS_BASE, (uintptr_t)base, 0, 0);
+}
+
 int ciel_mapping_limit(unsigned kib)
 {
     return invoke(CIEL_SYS_MAPPING_LIMIT, kib, 0, 0);

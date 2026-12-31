@@ -100,6 +100,7 @@ int ciel_http_request(unsigned method, const char *host, const char *path, const
 int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
                    unsigned columns, unsigned rows);
 int ciel_wait(int pid, int *status);
+int ciel_set_fs_base(void *base);
 /* Zero queries; otherwise lower the inherited mapping budget in 4 KiB steps. */
 int ciel_mapping_limit(unsigned kib);
 /* Zero leaves that ceiling unchanged. Both changes succeed or neither does. */
