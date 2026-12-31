@@ -79,11 +79,14 @@ def main():
         start = len(vm.serial())
         vm.line("winrun")
         assert vm.wait_for_serial("'WinRun Settings'", 8, start), vm.serial()[start:]
-        vm.key("tab")
+        vm.key("ctrl", "tab")
         vm.type(",bin")
         vm.key("tab")
         vm.key("ctrl", "a")
         vm.type("abcd")
+        vm.key("ctrl", "tab")
+        vm.key("down")
+        vm.key("ctrl", "tab")
         vm.key("ctrl", "s")
         assert vm.wait_for_serial("ring 3 exit status 0\n", 8, start), vm.serial()[start:]
         start = len(vm.serial())
