@@ -297,12 +297,40 @@ bool load_library(shared_library_t *library, user_space_t *space)
     return true;
 }
 
+static bool runtime_name(const char *name, size_t stem)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(runtime_names); i++)
+        if (strlen(runtime_names[i]) == stem && !strncmp(name, runtime_names[i], stem))
+            return true;
+    return false;
+}
+
+static bool component(const char *start, const char *end)
+{
+    if (start == end)
+        return false;
+    for (; start < end; start++) {
+        char ch = *start;
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '-' || ch == '_'))
+            return false;
+    }
+    return true;
+}
+
 bool valid_library_name(const char *name)
 {
-    size_t length = strlen(name);
+    if (strlen(name) >= FS_NAME_MAX)
+        return false;
+    const char *slash = strchr(name, '/');
+    if (slash) {
+        if (!component(name, slash))
+            return false;
+        name = slash + 1;
+    }
     const char *suffix = strchr(name, '.');
-    if (length < 7 || length >= FS_NAME_MAX || strncmp(name, "lib", 3) ||
-        !suffix || suffix <= name + 3 || strncmp(suffix, ".so", 3))
+    if (strncmp(name, "lib", 3) || !suffix || !component(name + 3, suffix) ||
+        strncmp(suffix, ".so", 3) || (slash && runtime_name(name, suffix - name)))
         return false;
     if (suffix[3]) {
         if (suffix[3] != '.' || suffix[4] < '1' || suffix[4] > '9')
@@ -310,14 +338,6 @@ bool valid_library_name(const char *name)
         for (const char *p = suffix + 5; *p; p++)
             if (*p < '0' || *p > '9')
                 return false;
-    }
-    for (size_t i = 0; name + i < suffix; i++) {
-        char ch = name[i];
-        if (!((ch >= 'a' && ch <= 'z') ||
-              (ch >= 'A' && ch <= 'Z') ||
-              (ch >= '0' && ch <= '9') || ch == '-' ||
-              ch == '_'))
-            return false;
     }
     return true;
 }
@@ -383,18 +403,31 @@ void dynlink_release(dynlink_state_t *state)
     state->mask = 0;
 }
 
+static fs_node_t *library_child(const fs_node_t *root, const char *dir, const char *leaf)
+{
+    if (*dir) {
+        root = fs_child(root, dir);
+        if (!root || root->type != FS_DIR || strcmp(root->name, dir))
+            return NULL;
+    }
+    return fs_child(root, leaf);
+}
+
 int library_slot(const char *name, const dynlink_state_t *state)
 {
     if (!valid_library_name(name))
         return -1;
     if (!libraries && !(libraries = kcalloc(LIB_LIMIT, sizeof(*libraries))))
         return -1;
-    bool reserved = false;
-    size_t stem = strchr(name, '.') - name;
-    for (unsigned i = 0; i < ARRAY_SIZE(runtime_names); i++)
-        if (strlen(runtime_names[i]) == stem && !strncmp(name, runtime_names[i], stem))
-            reserved = true;
-    fs_node_t *file = reserved ? NULL : fs_child(state->private_lib, name);
+    char subdir[FS_NAME_MAX] = "";
+    const char *leaf = strchr(name, '/');
+    if (leaf) {
+        strlcpy(subdir, name, leaf - name + 1);
+        leaf++;
+    } else
+        leaf = name;
+    bool reserved = runtime_name(leaf, strchr(leaf, '.') - leaf);
+    fs_node_t *file = reserved ? NULL : library_child(state->private_lib, subdir, leaf);
     if ((state->required_origin == 1 && file) || (state->required_origin == 2 && !file))
         return -1;
     /* Explicit system/private opens keep their original provenance. */
@@ -403,13 +436,13 @@ int library_slot(const char *name, const dynlink_state_t *state)
         if (fs_resolve(fs_root(), known_path(CIEL_PATH_HOME), &home) == FS_OK) {
             fs_node_t *dir = fs_child(home, ".lib");
             if (dir && dir->type == FS_DIR)
-                file = fs_child(dir, name);
+                file = library_child(dir, subdir, leaf);
         }
     }
     fs_node_t *system;
     if (!file && fs_resolve(fs_root(), "/system/lib", &system) == FS_OK)
-        file = fs_child(system, name);
-    if (!file || file->type != FS_FILE || strcmp(file->name, name) ||
+        file = library_child(system, subdir, leaf);
+    if (!file || file->type != FS_FILE || strcmp(file->name, leaf) ||
         !storage_online(file->vnode.mount)) {
         klog("[ld  ] missing %s\n", name);
         if (state->missing_out)
@@ -419,7 +452,7 @@ int library_slot(const char *name, const dynlink_state_t *state)
     bool full = true;
     for (unsigned i = 0; i < LIB_LIMIT; i++)
         if (fs_same_object(libraries[i].file, file) &&
-            libraries[i].revision == file->revision && !strcmp(libraries[i].file->name, name))
+            libraries[i].revision == file->revision && !strcmp(libraries[i].file->name, leaf))
             return (int)i;
         else if (!libraries[i].file)
             full = false;
