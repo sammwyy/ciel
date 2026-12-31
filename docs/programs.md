@@ -1516,10 +1516,16 @@ Only test executables directly under `/tests` use `/tests/lib`.
 
 The optional `org.ciel.winrun` bundle registers both `winrun` and the `exe`
 file association. **Execution is off by default.** Run `winrun` without
-arguments or follow **Open WinRun settings** in the disabled dialog. Check
-the enable box and save with Ctrl+S. This never retries the blocked file;
-open it again to run it. The panel lists installed DLL bridges without
-loading them. On a text console use `winrun --enable` or `winrun --disable`.
+arguments or follow **Open WinRun settings** in the disabled dialog. In
+**General**, check the enable box and save with Ctrl+S. This never retries
+the blocked file; open it again to run it. On a text console use
+`winrun --enable` or `winrun --disable`.
+
+Use Ctrl+Tab or click a tab to switch pages without losing edits.
+**Recognition** edits the rules; **Reset rules** restores the defaults
+without changing the enable box. **DLLs** lists installed bridges without
+loading them. Select a DLL to see its location or use **Refresh** to rescan.
+Save commits all changes; Cancel or Escape discards them.
 
 The profile override is `runner-winrun.conf` in `CIEL_PATH_USER_CONFIG`.
 Invalid overrides disable execution. In a disposable Live session changes
