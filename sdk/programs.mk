@@ -69,15 +69,15 @@ $(STAGE)/apps/media_player.app/manifest: private BASE_MIME := audio/wav
 endif
 
 $(MAIN_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
-GAMES := snake prism floe
-GAME_ASSETS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets,$(GAMES)))
-$(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
-    $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(USER_LIB)/libmidi.a
 $(USER_OBJ)/apps/winrun/main.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_OBJ)/apps/winrun/entry.o: apps/winrun/entry.S
 	@mkdir -p $(@D)
 	$(CC) -m32 -c $< -o $@
 $(STAGE)/apps/winrun.app/main.elf: $(USER_OBJ)/apps/winrun/entry.o $(USER_LIB)/libpe32.a $(USER_LIB)/libdl.a
+GAMES := snake prism floe
+GAME_ASSETS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets,$(GAMES)))
+$(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
+    $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(USER_LIB)/libmidi.a
 $(foreach name,$(GAMES) arcade,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/arcade -Ilibraries/libc/standard
 SKY_BANK := $(STAGE)/system/sounds/sky.sf2
 $(SKY_BANK): third_party/2mgm/2MGM.sf2
