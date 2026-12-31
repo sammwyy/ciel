@@ -1,3 +1,4 @@
+#include <ciel/runner.h>
 #include <fcntl.h>
 #include "session.h"
 
@@ -201,6 +202,22 @@ restore:
     return result;
 }
 
+static int spawn_command(const sh_command_t *cmd, const ciel_spawn_io_t *io)
+{
+    const char *path = cmd->argv[0];
+    ciel_runner_t runner;
+    /* Only explicit paths opt into file recognition. Never search the
+     * working directory for a bare command or rebuild a shell command line. */
+    if (strchr(path, '/') && ciel_runner_find(path, &runner)) {
+        const char *args[16] = {runner.command};
+        if (cmd->argc >= 16)
+            return CIEL_APP_REFUSED;
+        memcpy(args + 1, cmd->argv, cmd->argc * sizeof(*args));
+        return ciel_spawn_io(runner.command, cmd->argc + 1, args, io);
+    }
+    return ciel_spawn_io(path, cmd->argc, (const char *const *)cmd->argv, io);
+}
+
 static int pipeline(sh_segment_t *segment)
 {
     if (segment->nstages > STAGES || (segment->background && !interactive))
@@ -257,7 +274,7 @@ static int pipeline(sh_segment_t *segment)
             if (local)
                 result = run_builtin(c, io.fd);
             else {
-                pid = ciel_spawn_io(c->argv[0], c->argc, (const char *const *)c->argv, &io);
+                pid = spawn_command(c, &io);
                 if (pid < 0) {
                     char path[CIEL_PATH_MAX];
                     bool unknown =

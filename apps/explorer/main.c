@@ -1,5 +1,6 @@
 #include <ciel/chooser.h>
 #include <ciel/file_menu.h>
+#include <ciel/runner.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
@@ -654,6 +655,15 @@ static void properties(ciel_canvas_t *c, ciel_box_t b)
     }
 }
 
+static bool executable(const char *name)
+{
+    char path[PATH_CAP], resolved[PATH_CAP];
+    ciel_runner_t runner;
+    join_path(name, path);
+    return has_suffix(name, ".elf") || ciel_runner_find(path, &runner) ||
+           (!ciel_command_resolve(path, resolved, sizeof(resolved)) && !strcmp(path, resolved));
+}
+
 static void context_menu(int x, int y, bool item)
 {
     bool file = item && entries[selected].file.type == CIEL_DIRENT_FILE;
@@ -664,7 +674,7 @@ static void context_menu(int x, int y, bool item)
         bool on_desktop = !ciel_path(CIEL_PATH_DESKTOP, NULL, desktop, sizeof(desktop)) &&
                           !strcmp(cwd, desktop);
         ciel_file_command_t commands[CIEL_FILE_MENU_MAX];
-        n = ciel_file_menu(commands, file, has_suffix(entries[selected].file.name, ".elf"),
+        n = ciel_file_menu(commands, file, file && executable(entries[selected].file.name),
                            !!(browser.marked & (browser.marked-1)), on_desktop);
         for (unsigned i = 0; i < n; i++)
             items[i] = (ciel_popup_item_t){commands[i].label, commands[i].icon, commands[i].action};
@@ -1081,9 +1091,11 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
             int r = ciel_handler(CIEL_DOCUMENT, path, CIEL_DEFAULT_HANDLER, &handler);
             ciel_strlcpy(opener, r == 1 ? handler.app.name : "Not set", sizeof(opener));
             mode = MODE_PROPERTIES;
-        } else if (id == ACTION_RUN && has_suffix(path, ".elf")) {
+        } else if (id == ACTION_RUN) {
+            ciel_runner_t runner;
             const char *args[] = {path};
-            int result = ciel_spawn(path, 1, args);
+            int result = ciel_runner_find(path, &runner) ? ciel_app_launch(runner.app, path) :
+                         ciel_spawn(path, 1, args);
             if (result < 0)
                 set_notice(ciel_launch_message(result));
         } else if (id == ACTION_DELETE) {
@@ -1355,7 +1367,7 @@ static int desktop_action(const char *arg)
         else {
             bool file = entries[0].file.type == CIEL_DIRENT_FILE;
             ciel_file_command_t commands[CIEL_FILE_MENU_MAX];
-            unsigned n = ciel_file_menu(commands, file, has_suffix(desktop_name, ".elf"), 0, 1);
+            unsigned n = ciel_file_menu(commands, file, file && executable(desktop_name), 0, 1);
             unsigned i = 0;
             while (i < n && commands[i].action != id)
                 i++;

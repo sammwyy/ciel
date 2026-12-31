@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #define REGISTRY "/system/registry/runners"
 enum { PREFIX = 16, CONFIG = 320 };
@@ -137,7 +138,7 @@ bool ciel_runner_find(const char *path, ciel_runner_t *rule)
     if (fd < 0)
         return false;
     unsigned char bytes[PREFIX];
-    int n = ciel_read(fd, bytes, sizeof(bytes));
+    int n = pread(fd, bytes, sizeof(bytes), 0);
     ciel_close(fd);
     if (n < 0 || (n >= 4 && !memcmp(bytes, "\177ELF", 4)))
         return false;

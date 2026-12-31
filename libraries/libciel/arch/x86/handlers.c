@@ -1,4 +1,5 @@
 #include <ciel/api.h>
+#include <ciel/runner.h>
 #include "invoke.h"
 
 static int handler(unsigned op, ciel_handler_request_t request, ciel_handler_t *out)
@@ -28,7 +29,16 @@ int ciel_open_with(const char *path, const char *id)
 
 int ciel_open_file(const char *path)
 {
-    return ciel_open_with(path, 0);
+    int result = ciel_open_with(path, 0);
+    if (result != CIEL_APP_UNSUPPORTED)
+        return result;
+    /* Keep explicit document associations and chooser decisions first. */
+    char absolute[CIEL_PATH_MAX];
+    ciel_runner_t runner;
+    if (!ciel_path(CIEL_PATH_CWD, path, absolute, sizeof(absolute)) &&
+        ciel_runner_find(absolute, &runner))
+        return ciel_app_launch(runner.app, absolute);
+    return result;
 }
 
 int ciel_launch_default(const char *role, const char *argument)
