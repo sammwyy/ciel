@@ -1,7 +1,7 @@
 """Run cross-compiled i386 Windows programs, including MinGW CRT startup."""
 import argparse
 
-from pe32_test import run
+from pe32_test import command, run
 from qemu_test import Ciel
 
 
@@ -10,6 +10,7 @@ def main():
     parser.add_argument("--iso", default="build/win32-test.iso")
     parser.add_argument("--mem", type=int, default=8)
     parser.add_argument("--port", type=int, default=4455)
+    parser.add_argument("--png", action="store_true")
     args = parser.parse_args()
     vm = Ciel(args.iso, mem=args.mem, qmp_port=args.port, verbose=False)
     try:
@@ -24,6 +25,10 @@ def main():
         run(vm, "/tests/profile.exe read", 28, "HKCU: read and removed")
         run(vm, "/tests/devices.exe", 29, "WinMM: PCM drained")
         run(vm, "/tests/surfaces.exe", 30, "DirectDraw: surface copy OK")
+        if args.png:
+            command(vm, "winrun /tests/repair.exe < /tests/damaged.png > /tmp/fixed.png", 0)
+            run(vm, "/tests/verify.exe", 31, "png-fix-itxt: byte-exact repair")
+            print("External png-fix-itxt.exe: corrected PNG matches byte for byte")
         vm.line("desktop")
         assert vm.wait_for_serial("[mem ] desktop:", 10), vm.serial()[-1200:]
         start = len(vm.serial())

@@ -377,6 +377,9 @@ LIVE_FILES += $(STAGE)/apps/document_viewer.app/assets/icon.bmp
 ifeq ($(DESKTOP),0)
 LIVE_FILES := $(filter-out $(STAGE)/apps/% $(STAGE)/system/fonts/% $(MEDIA_LIBS) $(REGISTRY),$(LIVE_FILES)) $(APP_ELFS) $(MANIFESTS)
 LIVE_FILES += $(SHARED)/libc.so.1 $(SHARED)/libciel.so.1
+ifeq ($(WINRUN),1)
+LIVE_FILES += $(SHARED)/libdeflate.so.1
+endif
 SAMPLES :=
 else ifeq ($(PROFILE),desktop)
 LIVE_FILES := $(filter-out $(STAGE)/apps/surftable.app/%,$(LIVE_FILES))

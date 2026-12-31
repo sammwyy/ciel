@@ -27,14 +27,32 @@ $(TEST_STAGE)/msabi.exe: tests/win32/msabi.c
 	clang -target i686-pc-windows-msvc -fms-compatibility-version=12 -Os -c $< -o $(BUILD)/msabi.obj
 	$(WIN_CC) -nostdlib $(WIN_FLAGS) -Wl,-e,_mainCRTStartup $(BUILD)/msabi.obj -lkernel32 -lmsvcrt -o $@
 
-WIN_TEST_MEMBERS := $(BUILD)/win32-test.list
-$(WIN_TEST_MEMBERS): $(TEST_MEMBERS) $(addprefix $(TEST_STAGE)/,$(addsuffix .exe,$(WIN_TESTS))) tests/win32/samples.mk
-	(cat $<; printf '%s\n' $(addprefix tests/,$(addsuffix .exe,$(WIN_TESTS)))) | LC_ALL=C sort -u > $@
-$(BUILD)/win32-test.iso: $(TEST_KERNEL) $(WIN_TEST_MEMBERS) $(BUILD)/BOOTX64.EFI $(BUILD)/boot.options \
+WIN_EXTRA :=
+ifneq ($(WIN_PNG_FIX),)
+WIN_EXTRA := repair.exe damaged.png
+WIN_TESTS += verify
+$(TEST_STAGE)/verify.exe: tests/win32/verify.c
+	@mkdir -p $(@D)
+	$(WIN_CC) $(WIN_FLAGS) $< -o $@
+.PHONY: win-png-source
+$(TEST_STAGE)/repair.exe: win-png-source
+	@mkdir -p $(@D)
+	cmp -s "$(WIN_PNG_FIX)" $@ || cp "$(WIN_PNG_FIX)" $@
+$(TEST_STAGE)/damaged.png: tests/win32/itxt.py
+	@mkdir -p $(@D)
+	python3 $< $@
+endif
+
+WIN_TEST_FILES := $(addsuffix .exe,$(WIN_TESTS)) $(WIN_EXTRA)
+WIN_TEST_NAME := $(BUILD)/win32-test$(if $(WIN_EXTRA),-png)
+WIN_TEST_MEMBERS := $(WIN_TEST_NAME).list
+$(WIN_TEST_MEMBERS): $(TEST_MEMBERS) $(addprefix $(TEST_STAGE)/,$(WIN_TEST_FILES)) tests/win32/samples.mk
+	(cat $<; printf '%s\n' $(addprefix tests/,$(WIN_TEST_FILES))) | LC_ALL=C sort -u > $@
+$(WIN_TEST_NAME).iso: $(TEST_KERNEL) $(WIN_TEST_MEMBERS) $(BUILD)/BOOTX64.EFI $(BUILD)/boot.options \
                           boot/bios/build_image.py boot/bios/loader.asm boot/bios/mbr.asm boot/uefi/esp.py
 	python3 boot/bios/build_image.py $(TEST_KERNEL) $(WIN_TEST_MEMBERS) boot/bios/loader.asm \
 	    $(@:.iso=-boot.img) --iso $@ --efi $(BUILD)/BOOTX64.EFI $(BOOT_OPTIONS)
 
 .PHONY: win32-check
-win32-check: $(BUILD)/win32-test.iso
-	python3 tests/qemu/win32_test.py --iso $< --mem 8
+win32-check: $(WIN_TEST_NAME).iso
+	python3 tests/qemu/win32_test.py --iso $< --mem 8 $(if $(WIN_EXTRA),--png)

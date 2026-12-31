@@ -127,7 +127,7 @@ void *ciel_win_resolve(const char *symbol, uint16_t ordinal)
     EXPORT_AS("_lock", crt_lock); EXPORT_AS("_unlock", crt_lock);
     EXPORT(localeconv); EXPORT(setlocale); EXPORT(signal); EXPORT(abort); EXPORT(atoi);
     EXPORT(strchr); EXPORT(strrchr); EXPORT(strstr); EXPORT(strerror); EXPORT(memcmp);
-    EXPORT(strcat); EXPORT(strtol); EXPORT(strtoul); EXPORT(getenv); EXPORT(putchar);
+    EXPORT(strcat); EXPORT(strtol); EXPORT(strtoul); EXPORT(getenv); EXPORT(putchar); EXPORT(getchar);
     EXPORT(__getmainargs); EXPORT(__set_app_type); EXPORT(_initterm);
     EXPORT(__p__fmode); EXPORT(__p__commode); EXPORT_AS("_acmdln", &command);
     EXPORT(__iob_func); EXPORT_AS("_iob", iob);
