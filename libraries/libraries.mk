@@ -68,7 +68,8 @@ TLS_LINK := $(SHARED)/libtls.so.1 $(LIBGCC)
 HTTP_LINK := $(SHARED)/libhttp.so.1
 endif
 $(USER_OBJ)/libraries/libciel/transport.o $(USER_OBJ)/pic/libraries/libciel/transport.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
-$(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/transport.o
+$(USER_OBJ)/libraries/libciel/runner.o $(USER_OBJ)/pic/libraries/libciel/runner.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/transport.o $(USER_OBJ)/libraries/libciel/runner.o
 CODEC_LIBC := -Ilibraries/libc/standard
 include libraries/codecs.mk
 USER_CFLAGS += $(CODEC_INCLUDES)
@@ -80,7 +81,7 @@ $(USER_OBJ)/libraries/archive/%.o: private USER_CFLAGS += -I$(BEAR)/inc
 $(USER_LIB)/libzip.a: $(addprefix $(USER_OBJ)/libraries/archive/,zip.o zip_write.o zip_codec.o reader.o codecs.o)
 $(USER_LIB)/libtar.a: $(addprefix $(USER_OBJ)/libraries/archive/,tar.o tar_write.o reader.o codecs.o)
 $(SHARED)/libdeflate.so.1: $(USER_OBJ)/pic/libraries/libdeflate/deflate.o $(SHARED)/libc.so.1
-$(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o
+$(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o $(USER_OBJ)/pic/libraries/libciel/runner.o
 $(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
 $(USER_LIB)/libtext.a: $(USER_OBJ)/libraries/libtext/document.o $(USER_OBJ)/libraries/libtext/pool.o
 $(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libui/chooser.o \

@@ -327,6 +327,11 @@ $(SAMPLES):
 # Explicit members keep stale build products out of the boot image.
 LIVE_FILES := $(UTIL_ELFS) $(APP_ELFS) $(MANIFESTS) $(MEDIA_LIBS) $(DOCS) $(REGISTRY)
 LIVE_FILES += $(ARCADE_FILES) $(WIN_LIBS)
+RUNNERS := $(patsubst apps/%/runner,$(STAGE)/system/registry/runners/%,$(wildcard apps/*/runner))
+$(RUNNERS): $(STAGE)/system/registry/runners/%: apps/%/runner
+	@mkdir -p $(@D)
+	cp $< $@
+LIVE_FILES += $(RUNNERS)
 
 # Local repositories require an explicit override when building an image.
 PKG_CONFIG ?= rootfs/system/registry/pkg.conf

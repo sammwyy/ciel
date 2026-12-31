@@ -1,0 +1,4 @@
+app=org.ciel.winrun
+enabled=0
+extensions=exe
+magic=4D5A
