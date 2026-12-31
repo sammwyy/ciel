@@ -20,6 +20,9 @@ def main():
         run(vm, "/tests/msabi.exe", 24, "MS ABI: stdcall and cdecl")
         run(vm, '/tests/console.exe "two words"', 23, "MinGW CRT: Ciel, two words")
         run(vm, "/tests/drawing.exe", 25, "GDI: drawing and bitmap copy OK")
+        run(vm, "/tests/profile.exe", 27, "HKCU: saved")
+        run(vm, "/tests/profile.exe read", 28, "HKCU: read and removed")
+        run(vm, "/tests/devices.exe", 29, "WinMM: PCM drained")
         vm.line("desktop")
         assert vm.wait_for_serial("desktop starting", 10), vm.serial()[-1200:]
         vm.key("ctrl", "alt", "t")
