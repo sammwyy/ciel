@@ -1552,8 +1552,9 @@ return value or `ExitProcess` supplies the process status.
 `libpe32.a` maps an i386 PE32 image, applies `ABSOLUTE`/`HIGHLOW` base
 relocations, resolves imports and protects headers and sections. It requires
 page-sized or larger section alignment, and a relocation directory when the
-mapping differs from the preferred address. A 256 KiB demand-paged stack
-has a guard page. FS points to a minimal TEB with a PEB and 64 TLS slots.
+mapping differs from the preferred address. The demand-paged stack follows
+`SizeOfStackReserve` (minimum 256 KiB, maximum 8 MiB) with a guard page.
+FS points to a minimal TEB with a PEB and 64 TLS slots.
 
 To supply `Example.dll`, build an i386 Ciel DSO with SONAME `libexample.so.1`
 and install it under `system/lib/win/` in the image. The loader folds case,
@@ -1568,13 +1569,44 @@ Without a bridge, `winrun` searches beside the executable for a PE32 DLL,
 binds its dependencies, calls its process-attach entry point if present and
 resolves direct exports by name or ordinal. Forwarders, dependency cycles,
 static PE TLS callbacks, SEH, PE32+ and full Windows runtime startup are not
-implemented. The initial bridges cover basic console, file, heap and CRT
-calls. `MessageBoxA` shows an OK dialog or prints to the text console.
-Other window APIs only handle a single class and window.
+implemented. Use `WINRUN=0` to omit the whole bundle and its bridges from
+the image. See [build profiles](live.md#profiles).
+
+The bridge DLLs implement subsets, not complete Windows libraries:
+
+| DLL | Current scope |
+|---|---|
+| Kernel32, MSVCRT | Single-threaded MinGW CRT startup, console, heap, TLS slots, clocks, handles, files and selected UTF-16 calls. ACP is UTF-8; `C:\` maps to `/`. DLLs remain resident. |
+| GDI32 | CPU drawing with pens, brushes, a scalable 8x16 bitmap font, compatible memory DCs and `SRCCOPY` bitmaps. No TrueType or printer DC. |
+| User32 | One registered class and one top-level window at a time, static labels, buttons, flat menus, mouse, keyboard and a timer. `MessageBoxA/W` falls back to the console. |
+| Advapi32 | ANSI HKCU keys and values only. `winrun.hive` lives in `CIEL_PATH_USER_CONFIG`, shared across programs in that profile. Limit 16 KiB, 4 KiB per value. No system hive or security descriptors. |
+| Shell32 | Selected profile folders and opening documents with the Ciel handler. No arbitrary shell command line. |
+| WinMM | Synchronous `waveOut` PCM, mono/stereo, unsigned 8-bit or signed 16-bit. No callbacks or mixing API. |
+| WS2_32, WSOCK32 | IPv4 TCP and UDP, hostname lookup and address conversion. No asynchronous socket messages. |
+| DDraw | DirectDraw v1 windowed XRGB8888 primary and offscreen surfaces, lock/unlock, fills and unscaled copies. No exclusive display, palettes, flip chains or 3D. |
+| zlib1 | Only the `crc32` checksum entry point, backed by Ciel's `libdeflate`. |
+
+Numeric resources use the first language in the PE directory. The GUI can
+load string blocks, flat standard menus, 32-bit uncompressed alpha icons
+and standard dialog templates with button and static controls. No named
+resources or DIALOGEX. An import resolving successfully does not guarantee
+its full behavior; for example the exception filter is stored, not dispatched.
 
 `make pe32-test` checks the loader on the host. Build the test ISO and run
 `python3 tests/qemu/pe32_test.py --iso build/ciel-test.iso --mem 8` to exercise
 the generated programs under `/tests`. The normal ISO contains no PE fixtures.
+
+`make -j16 win32-check` separately builds `win32-test.iso` and runs
+cross-compiled samples from `tests/win32` at 8 MiB. This optional target
+requires `i686-w64-mingw32-gcc`, `i686-w64-mingw32-windres` and Clang.
+The C programs use the MinGW startup code. The `msabi` sample uses a Clang
+MSVC-targeted object with a custom entry point and MinGW import libraries;
+it does not exercise Microsoft's CRT or certify legacy MSVC applications.
+
+To test an unmodified, trusted i386 MinGW build of libpng's repair tool,
+pass `WIN_PNG_FIX=/path/to/png-fix-itxt.exe` to `make win32-check`.
+Only `win32-test-png.iso` includes that local binary. A generated PNG
+contains a short iTXt length, and a second program checks every output byte.
 
 ### SDK wrapper
 
