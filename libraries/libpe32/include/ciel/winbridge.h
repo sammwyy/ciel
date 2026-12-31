@@ -18,6 +18,7 @@ typedef struct {
     void *(*module)(const char *name, int load);
     void *(*symbol)(void *module, const char *name, uint16_t ordinal);
     unsigned (*query)(const void *address, ciel_win_memory_t *out);
+    const void *(*resource)(void *module, unsigned type, unsigned id, unsigned *size);
 } ciel_win_env_t;
 
 /* init is optional; return zero on success. The environment lives until exit.

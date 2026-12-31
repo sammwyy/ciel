@@ -60,6 +60,20 @@ int main(int argc, char **argv)
     im.base[0x2300] = 42;
     pe32_unmap(&im);
     assert(!pe32_map(&im, fd));
+    /* Three numeric levels, with the actual data outside the directory. */
+    unsigned bytes;
+    im.resources = (pe32_range_t){0x2100, 88};
+    uint32_t tree[] = {0,0,0,65536, 6,0x80000018, 0,0,0,65536, 3,0x80000030,
+                       0,0,0,65536, 1033,72, 0x1000,4,0,0};
+    memcpy(im.base + im.resources.rva, tree, sizeof(tree));
+    assert(pe32_resource(&im, 6, 3, &bytes) == im.base + 0x1000 && bytes == 4);
+    assert(!pe32_resource(&im, 6, 4, &bytes));
+    im.resources.size--;
+    assert(!pe32_resource(&im, 6, 3, &bytes));
+    im.resources.size++;
+    tree[18] = 0xfffffffe;
+    memcpy(im.base + im.resources.rva, tree, sizeof(tree));
+    assert(!pe32_resource(&im, 6, 3, &bytes));
     im.base[0x3007] = 0xff;
     assert(pe32_relocate(&im, 0x41000000) == PE32_ERR_RELOC);
     memset(im.base + 0x2040, 0x7f, 4);

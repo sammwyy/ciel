@@ -251,6 +251,16 @@ static char *command_line(int argc, char **argv)
     return line;
 }
 
+static const void *resource(void *handle, unsigned type, unsigned id, unsigned *size)
+{
+    if (!handle || handle == exe.base)
+        return pe32_resource(&exe, type, id, size);
+    for (module_t *m = modules; m; m = m->next)
+        if (m->image.base == handle)
+            return pe32_resource(&m->image, type, id, size);
+    return NULL;
+}
+
 static unsigned query(const void *p, ciel_win_memory_t *out)
 {
     const pe32_image_t *im = &exe;
@@ -322,7 +332,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: winrun [--trace] [--info] program.exe [args...]\n");
         return 2;
     }
-    env = (ciel_win_env_t){argc - arg, argv + arg, NULL, module, symbol, query};
+    env = (ciel_win_env_t){argc - arg, argv + arg, NULL, module, symbol, query, resource};
     int fd = open(argv[arg], O_RDONLY);
     if (fd < 0) {
         perror(argv[arg]);

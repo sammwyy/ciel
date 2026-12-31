@@ -146,6 +146,7 @@ static pe32_error_t headers(pe32_image_t *im, int fd, uint32_t length)
             return PE32_ERR_FORMAT;
         if (i == 0) im->exports = d;
         if (i == 1) im->imports = d;
+        if (i == 2) im->resources = d;
         if (i == 5) im->relocs = d;
     }
     return PE32_OK;
@@ -295,6 +296,40 @@ void *pe32_export(const pe32_image_t *im, const char *symbol, uint16_t ordinal)
     /* An RVA inside the export directory is a forwarder, not callable code. */
     if (!available(im, rva) || (rva >= dir.rva && rva - dir.rva < dir.size))
         return NULL;
+    return im->base + rva;
+}
+
+const void *pe32_resource(const pe32_image_t *im, unsigned type, unsigned id, unsigned *size)
+{
+    pe32_range_t table = im->resources;
+    if (type > 65535 || id > 65535 || !table.size || !size)
+        return NULL;
+    const uint8_t *base = im->base + table.rva;
+    uint32_t offset = 0;
+    for (unsigned level = 0; level < 3; level++) {
+        if (!fits(offset, 16, table.size))
+            return NULL;
+        unsigned named = word(base + offset + 12), ids = word(base + offset + 14);
+        offset += 16;
+        if (!fits(offset, 8 * (named + ids), table.size))
+            return NULL;
+        unsigned i = named;
+        while (i < named + ids && level != 2 &&
+               dword(base + offset + i*8) != (level ? id : type))
+            i++;
+        if (i == named + ids)
+            return NULL;
+        uint32_t next = dword(base + offset + i*8 + 4);
+        if ((next >> 31) != (level < 2))
+            return NULL;
+        offset = next & 0x7fffffff;
+    }
+    if (!fits(offset, 16, table.size))
+        return NULL;
+    uint32_t rva = dword(base + offset), length = dword(base + offset + 4);
+    if (!length || length > available(im, rva))
+        return NULL;
+    *size = length;
     return im->base + rva;
 }
 

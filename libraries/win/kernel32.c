@@ -56,6 +56,43 @@ static void WINAPI SetLastError(unsigned value)
     __asm__ volatile("movl %0, %%fs:0x34" : : "r"(value) : "memory");
 }
 
+typedef struct resource {
+    struct resource *next;
+    const void *data;
+    unsigned size;
+} resource_t;
+
+static resource_t *WINAPI FindResourceA(void *module, unsigned name, unsigned type)
+{
+    static resource_t *resources;
+    unsigned size;
+    const void *data = env->resource(module, type, name, &size);
+    if (!data) {
+        SetLastError(1814);
+        return NULL;
+    }
+    for (resource_t *r = resources; r; r = r->next)
+        if (r->data == data && r->size == size)
+            return r;
+    resource_t *r = malloc(sizeof(*r));
+    if (r) {
+        *r = (resource_t){resources, data, size};
+        resources = r;
+    }
+    return r;
+}
+static unsigned WINAPI SizeofResource(void *module, resource_t *r)
+{
+    (void)module;
+    return r ? r->size : 0;
+}
+static const void *WINAPI LoadResource(void *module, resource_t *r)
+{
+    (void)module;
+    return r ? r->data : NULL;
+}
+static void *WINAPI LockResource(void *data) { return data; }
+
 static void file_error(void)
 {
     switch (errno) {
@@ -551,5 +588,7 @@ void *ciel_win_resolve(const char *symbol, uint16_t ordinal)
     EXPORT(InitializeCriticalSection); EXPORT(EnterCriticalSection);
     EXPORT(LeaveCriticalSection); EXPORT(DeleteCriticalSection);
     EXPORT(SetUnhandledExceptionFilter); EXPORT(VirtualQuery); EXPORT(VirtualProtect);
+    EXPORT(FindResourceA); EXPORT_AS("FindResourceW", FindResourceA);
+    EXPORT(SizeofResource); EXPORT(LoadResource); EXPORT(LockResource);
     return NULL;
 }

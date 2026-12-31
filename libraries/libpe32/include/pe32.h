@@ -18,7 +18,7 @@ typedef struct {
     uint32_t size, preferred, entry, headers;
     unsigned count;
     bool dll, stripped;
-    pe32_range_t imports, exports, relocs;
+    pe32_range_t imports, exports, relocs, resources;
     struct pe32_section *sections;
 } pe32_image_t;
 
@@ -32,6 +32,8 @@ pe32_error_t pe32_map(pe32_image_t *image, int fd);
 pe32_error_t pe32_relocate(pe32_image_t *image, uint32_t address);
 pe32_error_t pe32_imports(pe32_image_t *image, pe32_resolver_t resolve, void *ctx, bool bind);
 void *pe32_export(const pe32_image_t *image, const char *symbol, uint16_t ordinal);
+/* Numeric type/name, then the first language. Bytes are borrowed from image. */
+const void *pe32_resource(const pe32_image_t *image, unsigned type, unsigned id, unsigned *size);
 pe32_error_t pe32_protect(pe32_image_t *image);
 bool pe32_section_at(const pe32_image_t *image, uint32_t rva, pe32_range_t *range, uint32_t *flags);
 void pe32_unmap(pe32_image_t *image);
