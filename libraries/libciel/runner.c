@@ -10,19 +10,23 @@ enum { PREFIX = 16, CONFIG = 320 };
 
 static bool paths(const char *command, char *factory, char *profile)
 {
-    if (!*command || strlen(command) > CIEL_NAME_MAX - sizeof("runner-.conf"))
+    if (!*command || strnlen(command, CIEL_NAME_MAX) > CIEL_NAME_MAX - sizeof("runner-.conf"))
         return false;
     for (const char *p = command; *p; p++)
         if (!isalnum(*p) && *p != '-' && *p != '_')
             return false;
-    char name[CIEL_NAME_MAX];
-    snprintf(name, sizeof(name), "runner-%s.conf", command);
-    snprintf(factory, CIEL_PATH_MAX, REGISTRY "/%s", command);
+    char name[CIEL_NAME_MAX] = "runner-";
+    strcat(name, command);
+    strcat(name, ".conf");
+    strcpy(factory, REGISTRY "/");
+    strcat(factory, command);
     return !ciel_path(CIEL_PATH_USER_CONFIG, name, profile, CIEL_PATH_MAX);
 }
 
 static bool valid(const char *list, bool hex)
 {
+    if (strnlen(list, CIEL_NAME_MAX) == CIEL_NAME_MAX)
+        return false;
     while (*list) {
         if (!hex && *list == '.')
             list++;
@@ -35,8 +39,11 @@ static bool valid(const char *list, bool hex)
         if (!n || (hex && (n % 2 || n > 2 * PREFIX)))
             return false;
         list += n;
-        if (*list && !*++list)
-            return false;
+        if (*list) {
+            list++;
+            if (!*list)
+                return false;
+        }
     }
     return true;
 }

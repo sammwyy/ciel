@@ -152,7 +152,7 @@ static void blocked(settings_t *s)
 {
     fprintf(stderr, DISABLED "\nOpen settings: winrun\n");
     ciel_widget_view_t *ui = calloc(1, sizeof(*ui));
-    if (!ui || ciel_widget_open(ui, "WinRun - Execution disabled", 352, 138) < 0) {
+    if (!ui || ciel_widget_open(ui, "WinRun - Execution disabled", 384, 138) < 0) {
         free(ui);
         return;
     }
