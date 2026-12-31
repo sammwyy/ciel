@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include "settings.h"
 
 enum { PAGE = 4096, STACK = 256 * 1024, MAX_DEPTH = 16 };
 
@@ -294,6 +295,9 @@ int main(int argc, char **argv)
             break;
         arg++;
     }
+    int status = winrun_settings(argc, argv, info);
+    if (status >= 0)
+        return status;
     if (arg == argc) {
         fprintf(stderr, "usage: winrun [--trace] [--info] program.exe [args...]\n");
         return 2;

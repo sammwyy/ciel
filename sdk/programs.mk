@@ -69,11 +69,12 @@ $(STAGE)/apps/media_player.app/manifest: private BASE_MIME := audio/wav
 endif
 
 $(MAIN_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
-$(USER_OBJ)/apps/winrun/main.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_OBJ)/apps/winrun/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_OBJ)/apps/winrun/entry.o: apps/winrun/entry.S
 	@mkdir -p $(@D)
 	$(CC) -m32 -c $< -o $@
-$(STAGE)/apps/winrun.app/main.elf: $(USER_OBJ)/apps/winrun/entry.o $(USER_LIB)/libpe32.a $(USER_LIB)/libdl.a
+$(STAGE)/apps/winrun.app/main.elf: $(USER_OBJ)/apps/winrun/entry.o $(USER_OBJ)/apps/winrun/settings.o \
+                                   $(USER_LIB)/libpe32.a $(USER_LIB)/libdl.a
 GAMES := snake prism floe
 GAME_ASSETS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets,$(GAMES)))
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
