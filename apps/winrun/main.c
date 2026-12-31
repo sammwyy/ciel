@@ -12,7 +12,7 @@
 #include <unistd.h>
 #include "settings.h"
 
-enum { PAGE = 4096, STACK = 256 * 1024, MAX_DEPTH = 16 };
+enum { PAGE = 4096, MIN_STACK = 256 * 1024, MAX_STACK = 8 * 1024 * 1024, MAX_DEPTH = 16 };
 
 typedef struct module {
     struct module *next;
@@ -283,7 +283,16 @@ static unsigned query(const void *p, ciel_win_memory_t *out)
 
 static int execute(void)
 {
-    uint8_t *stack = mmap(NULL, STACK + PAGE, PROT_READ | PROT_WRITE,
+    /* Reserve virtual space only. MinGW's stack probes touch pages as the
+     * program actually needs them, including frames larger than 256 KiB. */
+    if (exe.stack_reserve > MAX_STACK) {
+        fprintf(stderr, "[win] stack reserve exceeds 8 MiB\n");
+        return 1;
+    }
+    unsigned reserve = (exe.stack_reserve + PAGE - 1) & ~(PAGE - 1);
+    if (reserve < MIN_STACK)
+        reserve = MIN_STACK;
+    uint8_t *stack = mmap(NULL, reserve + PAGE, PROT_READ | PROT_WRITE,
                           MAP_PRIVATE | MAP_ANON, -1, 0);
     uint32_t *teb = mmap(NULL, PAGE, PROT_READ | PROT_WRITE,
                          MAP_PRIVATE | MAP_ANON | MAP_POPULATE, -1, 0);
@@ -293,7 +302,7 @@ static int execute(void)
         fprintf(stderr, "[win] cannot allocate execution context\n");
         return 1;
     }
-    uint8_t *top = stack + PAGE + STACK;
+    uint8_t *top = stack + PAGE + reserve;
     uint32_t *peb = teb + 0x100 / 4;
     teb[0] = UINT32_MAX;
     teb[1] = (uintptr_t)top;

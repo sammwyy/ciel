@@ -15,7 +15,7 @@ typedef struct {
 
 typedef struct {
     uint8_t *base;
-    uint32_t size, preferred, entry, headers;
+    uint32_t size, preferred, entry, headers, stack_reserve;
     unsigned count;
     bool dll, stripped;
     pe32_range_t imports, exports, relocs, resources;

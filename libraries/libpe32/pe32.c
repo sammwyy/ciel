@@ -95,6 +95,7 @@ static pe32_error_t headers(pe32_image_t *im, int fd, uint32_t length)
     im->preferred = dword(opt + 28);
     im->size = dword(opt + 56);
     im->headers = dword(opt + 60);
+    im->stack_reserve = dword(opt + 72);
     uint32_t align = dword(opt + 32), file = dword(opt + 36), dirs = dword(opt + 92);
     at += bytes;
     if (!power2(file) || file < 512 || file > 65536 || !power2(align) ||
