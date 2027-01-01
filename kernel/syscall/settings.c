@@ -316,10 +316,20 @@ void sys_ioctl(regs_t *frame)
         return;
     case CIEL_IOCTL_THEME_PREVIEW: {
         ciel_theme_preview_t sample;
-        if (!copy_from_user(&sample.preset, frame->edx, sizeof(sample.preset)) ||
-            sample.preset >= CIEL_THEME_COUNT)
+        if (!copy_from_user(&sample.preset, frame->edx, sizeof(sample.preset)))
             break;
-        sample.colors = desktop_palettes[sample.preset].ui;
+        unsigned raw = sample.preset;
+        unsigned mode = desktop_dark_mode() ? 1u : 0u;
+        if (raw & CIEL_THEME_DARK_BIT) {
+            mode = 1u;
+            raw &= ~CIEL_THEME_DARK_BIT;
+        } else if (raw & CIEL_THEME_LIGHT_BIT) {
+            mode = 0u;
+            raw &= ~CIEL_THEME_LIGHT_BIT;
+        }
+        if (raw >= CIEL_THEME_COUNT)
+            break;
+        sample.colors = desktop_palettes[mode][raw].ui;
         frame->eax = copy_to_user(frame->edx, &sample, sizeof(sample)) ? 0 : -1;
         return;
     }

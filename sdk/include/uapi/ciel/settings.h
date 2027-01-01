@@ -43,7 +43,8 @@ enum {
     CIEL_UX_CLOCK_12H = 1,
     CIEL_UX_NATURAL_SCROLL = 2,
     CIEL_UX_FAST_REPEAT = 4,
-    CIEL_UX_MASK = 7
+    CIEL_UX_DARK_MODE = 8,
+    CIEL_UX_MASK = 15
 };
 
 /* IPv4 addresses use network-order bit significance, as in net_config_t. */
@@ -95,6 +96,7 @@ typedef struct {
     uint32_t pixels[];
 } ciel_wallpaper_t;
 
-enum { CIEL_THEME_SKY, CIEL_THEME_PINE, CIEL_THEME_SAND, CIEL_THEME_LAVANDA, CIEL_THEME_MIDNIGHT, CIEL_THEME_COUNT };
+enum { CIEL_THEME_SKY, CIEL_THEME_PINE, CIEL_THEME_SAND, CIEL_THEME_LAVANDA, CIEL_THEME_COUNT };
+enum { CIEL_THEME_LIGHT_BIT = 0x100u, CIEL_THEME_DARK_BIT = 0x200u };
 
 #endif

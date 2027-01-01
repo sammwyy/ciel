@@ -93,6 +93,9 @@ static void apply_ux_flags(unsigned flags)
 {
     mouse_set_natural_scroll((flags & CIEL_UX_NATURAL_SCROLL) != 0);
     keyboard_set_fast_repeat((flags & CIEL_UX_FAST_REPEAT) != 0);
+#ifndef CIEL_CONSOLE_ONLY
+    desktop_set_dark_mode((flags & CIEL_UX_DARK_MODE) != 0);
+#endif
 }
 
 void preferences_set_ux(unsigned flags)
@@ -291,7 +294,7 @@ void preferences_load(void)
     power_plan = p.present & (1u << PREF_POWER) ? p.value[PREF_POWER] : CIEL_POWER_BALANCED;
     media_policy = p.value[PREF_MEDIA];
 #ifndef CIEL_CONSOLE_ONLY
-    desktop_colors = &desktop_palettes[p.value[PREF_THEME]];
+    desktop_load_theme(p.value[PREF_THEME], (ux_flags & CIEL_UX_DARK_MODE) != 0);
     if (!desktop_set_wallpaper(p.value[PREF_BACKGROUND]))
         desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT);
 #endif
@@ -324,7 +327,7 @@ void preferences_logout(void)
     shell_media_cancel();
     pending.present = 0;
     audio_due = 0;
-    desktop_colors = &desktop_palettes[CIEL_THEME_SKY];
+    desktop_load_theme(CIEL_THEME_SKY, false);
     desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT);
     keyboard_set_layout(KEYBOARD_LAYOUT_US);
     ux_flags = 0;

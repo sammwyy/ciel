@@ -16,8 +16,12 @@ typedef struct {
     color_t sky_left, sky_right, horizon_left, horizon_right;
 } desktop_palette_t;
 
-extern const desktop_palette_t desktop_palettes[CIEL_THEME_COUNT];
+extern const desktop_palette_t desktop_palettes[2][CIEL_THEME_COUNT];
 extern const desktop_palette_t *desktop_colors;
+
+bool desktop_dark_mode(void);
+void desktop_set_dark_mode(bool dark);
+void desktop_load_theme(unsigned preset, bool dark);
 
 #define COLOR_ACCENT          (desktop_colors->ui.accent_light)
 #define COLOR_ACCENT_DARK     (desktop_colors->ui.accent)
@@ -27,7 +31,7 @@ extern const desktop_palette_t *desktop_colors;
 #define COLOR_BORDER          (desktop_colors->ui.border)
 #define COLOR_TEXT            (desktop_colors->ui.foreground)
 #define COLOR_TEXT_DIM        (desktop_colors->ui.muted)
-#define COLOR_TEXT_DARK       (desktop_colors->shadow)
+#define COLOR_TEXT_DARK       (desktop_colors->ui.foreground)
 #define COLOR_WINDOW_BG       (desktop_colors->ui.background)
 #define COLOR_TITLE_ACTIVE    (desktop_colors->title)
 #define COLOR_TERMINAL_BG     (desktop_colors->ui.terminal_bg)

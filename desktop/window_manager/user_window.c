@@ -860,9 +860,44 @@ int desktop_user_window_surface_update(uint32_t pid, int handle,
     return 0;
 }
 
+static unsigned theme_preset;
+static bool     theme_dark;
+
+static void notify_theme_changed(void)
+{
+    desktop_colors = &desktop_palettes[theme_dark ? 1 : 0][theme_preset];
+    wm_invalidate_all();
+    /* Coalesce without consuming input queue slots or dropping keystrokes. */
+    for (gui_client_t *c = clients; c; c = c->next)
+        if (c->window) {
+            c->theme_changed = true;
+            process_gui_wake(c->pid);
+        }
+}
+
 unsigned desktop_theme_id(void)
 {
-    return desktop_colors - desktop_palettes;
+    return theme_preset;
+}
+
+bool desktop_dark_mode(void)
+{
+    return theme_dark;
+}
+
+void desktop_set_dark_mode(bool dark)
+{
+    if (theme_dark == dark)
+        return;
+    theme_dark = dark;
+    notify_theme_changed();
+}
+
+void desktop_load_theme(unsigned preset, bool dark)
+{
+    theme_preset = preset < CIEL_THEME_COUNT ? preset : CIEL_THEME_SKY;
+    theme_dark = dark;
+    desktop_colors = &desktop_palettes[theme_dark ? 1 : 0][theme_preset];
 }
 
 int desktop_set_theme(uint32_t pid, unsigned preset)
@@ -872,16 +907,10 @@ int desktop_set_theme(uint32_t pid, unsigned preset)
     if (!owner || !owner->window || !id || strcmp(id, "org.ciel.control_panel") ||
         preset >= CIEL_THEME_COUNT)
         return -1;
-    if (preset == desktop_theme_id())
+    if (preset == theme_preset)
         return 0;
-    desktop_colors = &desktop_palettes[preset];
-    wm_invalidate_all();
-    /* Coalesce without consuming input queue slots or dropping keystrokes. */
-    for (gui_client_t *c = clients; c; c = c->next)
-        if (c->window) {
-            c->theme_changed = true;
-            process_gui_wake(c->pid);
-        }
+    theme_preset = preset;
+    notify_theme_changed();
     return 0;
 }
 
