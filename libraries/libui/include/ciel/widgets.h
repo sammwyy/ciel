@@ -82,6 +82,9 @@ void ciel_canvas_selection(ciel_canvas_t *c, ciel_box_t box);
  * The caller owns the NUL-terminated buffer. */
 typedef struct {
     unsigned caret, anchor, first;
+    uint32_t last_click_ms;
+    int16_t click_x;
+    uint8_t clicks;
     bool dragging;
 } ciel_input_edit_t;
 void ciel_input_begin(ciel_input_edit_t *edit, const char *text, bool select_all);

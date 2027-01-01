@@ -100,6 +100,7 @@ bool ciel_input_popup(ciel_widget_view_t *v, const ciel_gui_event_t *e, ciel_box
                       ciel_input_edit_t *edit, char *text, unsigned capacity)
 {
     static const ciel_popup_item_t items[] = {
+        {"Undo         Ctrl+Z", "undo", 'z'},
         {"Cut          Ctrl+X", "cut", 'x'}, {"Copy         Ctrl+C", "copy", 'c'},
         {"Paste        Ctrl+V", "paste", 'v'}, {"Select all   Ctrl+A", "editor", 'a'}
     };

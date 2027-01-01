@@ -997,8 +997,120 @@ static void edit_menu(int x, int y)
     ciel_widget_popup(&ui, x, y, items + first, sizeof(items) / sizeof(items[0]) - first);
 }
 
+static bool doc_word_byte(unsigned char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '_' || c >= 0x80;
+}
+
+static unsigned doc_word_left(const ciel_document_t *d, unsigned pos)
+{
+    while (pos > 0 && !doc_word_byte(ciel_doc_byte(d, pos - 1))) {
+        if (ciel_doc_byte(d, pos - 1) == '\n') {
+            pos--;
+            break;
+        }
+        pos = ciel_doc_prev(d, pos);
+    }
+    while (pos > 0 && doc_word_byte(ciel_doc_byte(d, pos - 1)))
+        pos = ciel_doc_prev(d, pos);
+    return pos;
+}
+
+static unsigned doc_word_right(const ciel_document_t *d, unsigned pos)
+{
+    unsigned n = d->length;
+    while (pos < n && doc_word_byte(ciel_doc_byte(d, pos)))
+        pos = ciel_doc_next(d, pos);
+    while (pos < n && !doc_word_byte(ciel_doc_byte(d, pos))) {
+        if (ciel_doc_byte(d, pos) == '\n') {
+            pos++;
+            break;
+        }
+        pos = ciel_doc_next(d, pos);
+    }
+    return pos;
+}
+
+static void doc_select_word(const ciel_document_t *d, unsigned pos,
+                            unsigned *lo, unsigned *hi)
+{
+    if (!d->length) {
+        *lo = *hi = 0;
+        return;
+    }
+    if (pos >= d->length)
+        pos = ciel_doc_prev(d, d->length);
+    unsigned char ch = ciel_doc_byte(d, pos);
+    if (ch == '\n' || ch == '\r') {
+        *lo = *hi = pos;
+        return;
+    }
+    bool want = doc_word_byte(ch);
+    unsigned a = pos, b = ciel_doc_next(d, pos);
+    while (a > 0) {
+        unsigned char c = ciel_doc_byte(d, a - 1);
+        if (c == '\n' || c == '\r' || doc_word_byte(c) != want)
+            break;
+        a = ciel_doc_prev(d, a);
+    }
+    while (b < d->length) {
+        unsigned char c = ciel_doc_byte(d, b);
+        if (c == '\n' || c == '\r' || doc_word_byte(c) != want)
+            break;
+        b = ciel_doc_next(d, b);
+    }
+    *lo = a;
+    *hi = b;
+}
+
 static void shortcut(const ciel_gui_event_t *event)
 {
+    bool shift = (event->mods & CIEL_MOD_SHIFT) != 0;
+    if (event->code == CIEL_KEY_LEFT) {
+        active->doc.cursor = doc_word_left(&active->doc, active->doc.cursor);
+        if (!shift)
+            active->doc.anchor = active->doc.cursor;
+        render();
+        return;
+    }
+    if (event->code == CIEL_KEY_RIGHT) {
+        active->doc.cursor = doc_word_right(&active->doc, active->doc.cursor);
+        if (!shift)
+            active->doc.anchor = active->doc.cursor;
+        render();
+        return;
+    }
+    if (event->code == CIEL_KEY_HOME) {
+        active->doc.cursor = 0;
+        if (!shift)
+            active->doc.anchor = 0;
+        render();
+        return;
+    }
+    if (event->code == CIEL_KEY_END) {
+        active->doc.cursor = active->doc.length;
+        if (!shift)
+            active->doc.anchor = active->doc.length;
+        render();
+        return;
+    }
+    if (event->code == CIEL_KEY_BACKSPACE && !active->readonly) {
+        if (active->doc.cursor == active->doc.anchor && active->doc.cursor)
+            active->doc.anchor = doc_word_left(&active->doc, active->doc.cursor);
+        if (active->doc.cursor != active->doc.anchor)
+            insert_text("", 0);
+        render();
+        return;
+    }
+    if (event->code == CIEL_KEY_DELETE && !active->readonly) {
+        if (active->doc.cursor == active->doc.anchor && active->doc.cursor < active->doc.length)
+            active->doc.anchor = doc_word_right(&active->doc, active->doc.cursor);
+        if (active->doc.cursor != active->doc.anchor)
+            insert_text("", 0);
+        render();
+        return;
+    }
     switch (event->ch | 32) {
     case 'a': action(&ui, SELECT_ALL, NULL); break;
     case 's': action(&ui, event->mods & CIEL_MOD_SHIFT ? SAVE_AS : SAVE, NULL); break;
@@ -1181,10 +1293,38 @@ int main(int argc, char **argv)
                     ciel_widget_flush(&ui);
                     continue;
                 }
-                active->doc.cursor = position_at(event.x, event.y);
-                if (!(CIEL_MOUSE_KEYS(event.mods) & CIEL_MOD_SHIFT))
-                    active->doc.anchor = active->doc.cursor;
-                dragging = 1;
+                static uint32_t last_ms;
+                static int last_x, last_y;
+                static unsigned clicks;
+                ciel_load_info_t clock;
+                uint32_t now = ciel_loadinfo(&clock) == 0 ? clock.uptime_ms : 0;
+                int dx = event.x - last_x, dy = event.y - last_y;
+                if (dx < 0) dx = -dx;
+                if (dy < 0) dy = -dy;
+                if (now && now - last_ms < 450 && dx <= 8 && dy <= 8)
+                    clicks = clicks < 3 ? clicks + 1 : 1;
+                else
+                    clicks = 1;
+                last_ms = now;
+                last_x = event.x;
+                last_y = event.y;
+                unsigned pos = position_at(event.x, event.y);
+                if (clicks == 2) {
+                    unsigned lo = pos, hi = pos;
+                    doc_select_word(&active->doc, pos, &lo, &hi);
+                    active->doc.anchor = lo;
+                    active->doc.cursor = hi;
+                    dragging = 0;
+                } else if (clicks == 3) {
+                    active->doc.anchor = ciel_doc_line_start(&active->doc, pos);
+                    active->doc.cursor = ciel_doc_line_end(&active->doc, pos);
+                    dragging = 0;
+                } else {
+                    active->doc.cursor = pos;
+                    if (!(CIEL_MOUSE_KEYS(event.mods) & CIEL_MOD_SHIFT))
+                        active->doc.anchor = active->doc.cursor;
+                    dragging = 1;
+                }
                 render();
             } else if (dragging && (event.mods & CIEL_GUI_MOUSE_LEFT)) {
                 active->doc.cursor = position_at(event.x, event.y);
