@@ -3,6 +3,20 @@
 #include <string.h>
 #include "table.h"
 
+void ciel_canvas_fill(ciel_canvas_t *c, int x, int y, int w, int h, uint32_t color)
+{
+    (void)c; (void)x; (void)y; (void)w; (void)h; (void)color;
+}
+void ciel_canvas_frame(ciel_canvas_t *c, int x, int y, int w, int h, uint32_t color)
+{
+    (void)c; (void)x; (void)y; (void)w; (void)h; (void)color;
+}
+void ciel_canvas_text(ciel_canvas_t *c, int x, int y, int w, const char *s, uint32_t color)
+{
+    (void)c; (void)x; (void)y; (void)w; (void)s; (void)color;
+}
+void ciel_u32(char out[11], uint32_t value) { snprintf(out, 11, "%u", value); }
+
 /* Link the rules normally supplied by separate application bundles. */
 static board_t fixture;
 #define board fixture
