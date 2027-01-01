@@ -113,6 +113,18 @@ bool wm_drag_over_target(int x, int y);
 void wm_drag_cancel(void);
 void wm_flush_drag(void);
 
+typedef enum {
+    WM_CURSOR_ARROW = 0,
+    WM_CURSOR_EW,
+    WM_CURSOR_NS,
+    WM_CURSOR_NWSE,
+    WM_CURSOR_NESW,
+    WM_CURSOR_MOVE,
+} wm_cursor_t;
+
+wm_cursor_t wm_cursor_at(int x, int y);
+rect_t      wm_snap_preview_rect(void);
+
 /* The area windows may occupy (the screen minus the taskbar). */
 rect_t wm_workspace(void);
 

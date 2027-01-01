@@ -30,6 +30,20 @@ bool shell_workspace_clear(void)
     return !shell_damage.overlay_visible;
 }
 
+static void draw_snap_preview(void)
+{
+    rect_t r = wm_snap_preview_rect();
+    if (rect_empty(r) || r.w < 12 || r.h < 12)
+        return;
+    shell_damage.overlay_visible = true;
+    gfx_clip_reset();
+    rect_t box = rect_make(r.x + 4, r.y + 4, r.w - 8, r.h - 8);
+    /* Crisp double accent outline for low-cost snap target feedback */
+    gfx_rect(box.x, box.y, box.w, box.h, COLOR_ACCENT_DARK);
+    gfx_rect(box.x + 1, box.y + 1, box.w - 2, box.h - 2, COLOR_ACCENT);
+    gfx_rect(box.x + 2, box.y + 2, box.w - 4, box.h - 4, COLOR_PANEL_LIGHT);
+}
+
 void shell_draw_overlays(bool full)
 {
     shell_damage.overlay_visible = shell_menu_visible() || shell_popup_current() != POPUP_NONE;
@@ -37,6 +51,7 @@ void shell_draw_overlays(bool full)
         shell_damage.taskbar = shell_damage.menu = true;
         shell_damage.popup = shell_popup_current() != POPUP_NONE;
     }
+    draw_snap_preview();
     if (shell_damage.taskbar)
         shell_draw_taskbar();
     shell_draw_notification();
@@ -47,6 +62,7 @@ void shell_draw_overlays(bool full)
     if (shell_damage.popup)
         shell_draw_popup();
     shell_draw_tooltip();
+    shell_draw_switcher();
     shell_draw_power();
     shell_draw_disk_prompt();
 }
@@ -168,6 +184,7 @@ bool shell_poll_desktop(bool *moved)
     }
 
     shell_menu_tick();
+    dirty |= shell_switcher_tick();
     dirty |= shell_tooltip_tick();
     dirty |= shell_notification_tick();
     return wm_any_dirty() || shell_damage.taskbar || shell_damage.menu ||

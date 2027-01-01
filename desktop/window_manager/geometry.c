@@ -43,3 +43,45 @@ rect_t wm_titlebar_rect(const window_t *win)
     return rect_make(win->frame.x, win->frame.y, win->frame.w,
                      TITLEBAR_HEIGHT);
 }
+
+unsigned wm_resize_edges_at(const window_t *win, int x, int y)
+{
+    if (!win || win->maximized || !rect_contains(win->frame, x, y))
+        return 0;
+    if (rect_contains(wm_close_button_rect(win), x, y) ||
+        rect_contains(wm_maximize_button_rect(win), x, y) ||
+        rect_contains(wm_minimize_button_rect(win), x, y))
+        return 0;
+    if (rect_contains(wm_resize_grip_rect(win), x, y))
+        return 2u | 8u; /* right | bottom */
+
+    enum { MARGIN = 5, CORNER = 12 };
+    int lx = x - win->frame.x;
+    int ly = y - win->frame.y;
+    int rx = win->frame.x + win->frame.w - 1 - x;
+    int by = win->frame.y + win->frame.h - 1 - y;
+
+    unsigned edges = 0;
+    if (lx < MARGIN)
+        edges |= 1u;
+    else if (rx < MARGIN)
+        edges |= 2u;
+    if (ly < MARGIN)
+        edges |= 4u;
+    else if (by < MARGIN)
+        edges |= 8u;
+
+    /* Slightly wider corner grab when already on an edge */
+    if (edges & (1u | 2u)) {
+        if (ly < CORNER)
+            edges |= 4u;
+        else if (by < CORNER)
+            edges |= 8u;
+    } else if (edges & (4u | 8u)) {
+        if (lx < CORNER)
+            edges |= 1u;
+        else if (rx < CORNER)
+            edges |= 2u;
+    }
+    return edges;
+}

@@ -14,11 +14,70 @@ static window_t *dragging;
 static int       drag_offset_x, drag_offset_y;
 static int       drag_x, drag_y;
 static bool      pending_drag;
+static int       snap_zone; /* -1 left, 1 right, 2 maximize, 0 none */
 
-/* Resize state: dragging the bottom-right grip. */
+/* Resize state: dragging any edge or corner. */
 static window_t *resizing;
-static int       resize_start_w, resize_start_h;
+static rect_t    resize_start_frame;
 static int       resize_start_x, resize_start_y; /* mouse position at press */
+static unsigned  resize_edges;
+static bool      resize_preview_active;
+
+static wm_cursor_t cursor_for_edges(unsigned edges)
+{
+    bool h = (edges & 3u) != 0;
+    bool v = (edges & 12u) != 0;
+    if (h && v)
+        return ((edges & 1u) && (edges & 4u)) || ((edges & 2u) && (edges & 8u))
+                   ? WM_CURSOR_NWSE : WM_CURSOR_NESW;
+    if (h)
+        return WM_CURSOR_EW;
+    if (v)
+        return WM_CURSOR_NS;
+    return WM_CURSOR_ARROW;
+}
+
+static rect_t snap_rect_for(int zone)
+{
+    rect_t space = wm_workspace();
+    if (zone == -1)
+        return rect_make(0, 0, space.w / 2, space.h);
+    if (zone == 1)
+        return rect_make(space.w / 2, 0, space.w - space.w / 2, space.h);
+    if (zone == 2)
+        return space;
+    return rect_make(0, 0, 0, 0);
+}
+
+rect_t wm_snap_preview_rect(void)
+{
+    return dragging && snap_zone ? snap_rect_for(snap_zone) : rect_make(0, 0, 0, 0);
+}
+
+static void set_snap_zone(int next)
+{
+    if (next == snap_zone)
+        return;
+    if (snap_zone)
+        wm_expose(snap_rect_for(snap_zone));
+    snap_zone = next;
+    if (snap_zone)
+        wm_expose(snap_rect_for(snap_zone));
+}
+
+wm_cursor_t wm_cursor_at(int x, int y)
+{
+    if (resizing)
+        return cursor_for_edges(resize_edges);
+    if (dragging)
+        return WM_CURSOR_MOVE;
+    if (!shell_workspace_clear())
+        return WM_CURSOR_ARROW;
+    window_t *win = wm_window_at(x, y);
+    if (!win)
+        return WM_CURSOR_ARROW;
+    return cursor_for_edges(wm_resize_edges_at(win, x, y));
+}
 
 /* Event routing */
 
@@ -47,7 +106,7 @@ bool wm_pointer_captured(void)
 
 bool wm_resize_preview(const window_t *win)
 {
-    return win == resizing && wm_tiled_client(win);
+    return win == resizing && resize_preview_active && wm_tiled_client(win);
 }
 
 void wm_flush_drag(void)
@@ -58,21 +117,33 @@ void wm_flush_drag(void)
     rect_t space = wm_workspace();
     if (resizing) {
         rect_t old = resizing->frame;
-        int w = CLAMP(resize_start_w + drag_x - resize_start_x,
-                      WINDOW_MIN_W, space.w - MAX(0, old.x));
-        int h = CLAMP(resize_start_h + drag_y - resize_start_y,
-                      WINDOW_MIN_H, space.h - old.y);
-        if (w == old.w && h == old.h)
+        int dx = drag_x - resize_start_x;
+        int dy = drag_y - resize_start_y;
+        int x0 = resize_start_frame.x;
+        int y0 = resize_start_frame.y;
+        int x1 = x0 + resize_start_frame.w;
+        int y1 = y0 + resize_start_frame.h;
+        if (resize_edges & 1u)
+            x0 = CLAMP(x0 + dx, 0, x1 - WINDOW_MIN_W);
+        if (resize_edges & 2u)
+            x1 = CLAMP(x1 + dx, x0 + WINDOW_MIN_W, space.w);
+        if (resize_edges & 4u)
+            y0 = CLAMP(y0 + dy, 0, y1 - WINDOW_MIN_H);
+        if (resize_edges & 8u)
+            y1 = CLAMP(y1 + dy, y0 + WINDOW_MIN_H, space.h);
+        rect_t next = rect_make(x0, y0, x1 - x0, y1 - y0);
+        if (next.x == old.x && next.y == old.y && next.w == old.w && next.h == old.h)
             return;
-        resizing->frame.w = w;
-        resizing->frame.h = h;
+        resizing->frame = next;
         rect_t strips[4];
         unsigned n = rect_subtract(old, resizing->frame, strips);
         for (unsigned i = 0; i < n; i++)
             wm_expose(strips[i]);
-        /* The rounded top-right corner may now reveal the window below. */
-        if (w != old.w)
-            wm_expose(rect_make(old.x + w - 2, old.y, 2, 2));
+        /* The rounded top corners may now reveal the window below. */
+        if (next.x != old.x || next.y != old.y || next.w != old.w) {
+            wm_expose(rect_make(next.x, next.y, 2, 2));
+            wm_expose(rect_make(next.x + next.w - 2, next.y, 2, 2));
+        }
         wm_invalidate(resizing);
         if (!wm_resize_preview(resizing) && resizing->cls->on_resize)
             resizing->cls->on_resize(resizing, wm_client_rect(resizing));
@@ -81,6 +152,8 @@ void wm_flush_drag(void)
     rect_t old = dragging->frame;
     int nx = CLAMP(drag_x - drag_offset_x, -old.w + 80, space.w - 80);
     int ny = CLAMP(drag_y - drag_offset_y, 0, space.h - TITLEBAR_HEIGHT);
+    int zone = drag_x <= 4 ? -1 : drag_x >= space.w - 5 ? 1 : drag_y <= 2 ? 2 : 0;
+    set_snap_zone(zone);
     if (nx == old.x && ny == old.y)
         return;
     last_title_window = NULL;
@@ -99,13 +172,25 @@ bool wm_handle_mouse(const mouse_event_t *ev)
         if (ev->released & MOUSE_LEFT) {
             wm_flush_drag();
             window_t *finish = resizing;
-            if (finish)
+            window_t *dragged = dragging;
+            int zone = snap_zone;
+            set_snap_zone(0);
+            if (finish && resize_preview_active)
                 gfx_end_preview();
             dragging = resizing = NULL;
+            resize_edges = 0;
+            resize_preview_active = false;
             if (finish && wm_tiled_client(finish) && finish->cls->on_resize &&
-                (finish->frame.w != resize_start_w || finish->frame.h != resize_start_h)) {
+                (finish->frame.w != resize_start_frame.w ||
+                 finish->frame.h != resize_start_frame.h)) {
                 finish->cls->on_resize(finish, wm_client_rect(finish));
                 wm_invalidate(finish);
+            }
+            if (dragged && zone) {
+                if (zone == 2)
+                    wm_maximize(dragged);
+                else
+                    wm_snap(dragged, zone);
             }
         }
         return true;
@@ -118,6 +203,13 @@ bool wm_handle_mouse(const mouse_event_t *ev)
                            ev->y - client.y, ev->pressed != 0);
     if (!win)
         return false;
+
+    if ((ev->pressed & MOUSE_RIGHT) && rect_contains(wm_titlebar_rect(win), ev->x, ev->y)) {
+        if (win != wm_focused())
+            wm_focus(win);
+        shell_open_window_menu(ev->x, ev->y, win);
+        return true;
+    }
 
     if (ev->pressed & MOUSE_LEFT) {
         if (win != wm_focused())
@@ -135,16 +227,19 @@ bool wm_handle_mouse(const mouse_event_t *ev)
             wm_toggle_minimize(win);
             return true;
         }
-        if (rect_contains(wm_resize_grip_rect(win), ev->x, ev->y)) {
+        unsigned edges = wm_resize_edges_at(win, ev->x, ev->y);
+        if (edges) {
             rect_t workspace = wm_workspace();
-            if (wm_tiled_client(win) && wm_clean_top(win) && shell_workspace_clear() &&
-                client.y + client.h <= workspace.y + workspace.h)
+            resize_preview_active = !(edges & (1u | 4u)) &&
+                wm_tiled_client(win) && wm_clean_top(win) && shell_workspace_clear() &&
+                client.y + client.h <= workspace.y + workspace.h;
+            if (resize_preview_active)
                 gfx_begin_preview(client);
-            resizing       = win;
-            resize_start_w = win->frame.w;
-            resize_start_h = win->frame.h;
-            resize_start_x = ev->x;
-            resize_start_y = ev->y;
+            resizing           = win;
+            resize_edges       = edges;
+            resize_start_frame = win->frame;
+            resize_start_x     = ev->x;
+            resize_start_y     = ev->y;
             return true;
         }
         if (rect_contains(wm_titlebar_rect(win), ev->x, ev->y)) {
@@ -187,10 +282,14 @@ bool wm_handle_mouse(const mouse_event_t *ev)
 void wm_forget_window(window_t *win)
 {
     wm_drag_forget(win);
-    if (resizing == win)
+    if (resizing == win && resize_preview_active)
         gfx_end_preview();
+    if (dragging == win)
+        set_snap_zone(0);
     if (dragging == win || resizing == win) {
         dragging = resizing = NULL;
+        resize_edges = 0;
+        resize_preview_active = false;
         pending_drag = false;
     }
     if (last_title_window == win)

@@ -8,8 +8,8 @@ bool shell_handle_global_key(const key_event_t *ev)
         return true;
     wm_drag_cancel();
 
-    if (shell_disk_key(ev) || shell_power_key(ev) || shell_popup_key(ev) ||
-        shell_menu_key(ev) || shell_handle_shortcut(ev))
+    if (shell_disk_key(ev) || shell_power_key(ev) || shell_switcher_key(ev) ||
+        shell_popup_key(ev) || shell_menu_key(ev) || shell_handle_shortcut(ev))
         return true;
     if ((ev->mods & KMOD_CTRL) && ev->code == KEY_ESCAPE) {
         shell_menu_toggle();
@@ -21,11 +21,6 @@ bool shell_handle_global_key(const key_event_t *ev)
     }
     if (ev->code == KEY_F12) {
         shell_menu_toggle();
-        return true;
-    }
-    if ((ev->mods & KMOD_ALT) && ev->code == KEY_TAB) {
-        wm_cycle_focus();
-        shell_damage.taskbar = true;
         return true;
     }
     if ((ev->mods & KMOD_ALT) && ev->code == KEY_F4) {
@@ -50,7 +45,7 @@ void shell_handle_mouse_event(const mouse_event_t *ev)
         wm_handle_mouse(ev);
         return;
     }
-    if (shell_power_mouse(ev))
+    if (shell_power_mouse(ev) || shell_switcher_mouse(ev))
         return;
     if (ev->moved)
         shell_track_hover(ev->x, ev->y);

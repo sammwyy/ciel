@@ -18,6 +18,8 @@ typedef enum {
     ACT_WIN_RESTORE,
     ACT_WIN_MINIMIZE,
     ACT_WIN_MAXIMIZE,
+    ACT_WIN_SNAP_LEFT,
+    ACT_WIN_SNAP_RIGHT,
     ACT_WIN_CLOSE,
     ACT_INDICATOR,
     ACT_MOVE_ICON,
@@ -148,6 +150,8 @@ void shell_open_window_menu(int x, int y, window_t *win)
         popup_add("Minimize", "down", ACT_WIN_MINIMIZE, NULL);
     popup_add(win->maximized ? "Restore size" : "Maximize", "desktop",
               ACT_WIN_MAXIMIZE, NULL);
+    popup_add("Snap left", "back", ACT_WIN_SNAP_LEFT, NULL);
+    popup_add("Snap right", "forward", ACT_WIN_SNAP_RIGHT, NULL);
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Close", "close", ACT_WIN_CLOSE, NULL);
     popup_show_menu(x, y);
@@ -253,6 +257,18 @@ static void run_action(popup_item_t item, window_t *win)
         if (win) {
             wm_focus(win);
             wm_toggle_maximize(win);
+        }
+        break;
+    case ACT_WIN_SNAP_LEFT:
+        if (win) {
+            wm_focus(win);
+            wm_snap(win, -1);
+        }
+        break;
+    case ACT_WIN_SNAP_RIGHT:
+        if (win) {
+            wm_focus(win);
+            wm_snap(win, 1);
         }
         break;
     case ACT_WIN_CLOSE:

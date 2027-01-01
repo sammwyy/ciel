@@ -11,6 +11,7 @@ ciel_frame_stats_t frame_stats;
 
 #define CURSOR_W 12
 #define CURSOR_H 19
+#define ALT_CUR_S 15
 
 /* '#' outline, '.' fill, ' ' transparent */
 static const char *const cursor_shape[CURSOR_H] = {
@@ -35,10 +36,158 @@ static const char *const cursor_shape[CURSOR_H] = {
     "       ##   ",
 };
 
+static const char *const cursor_ew[ALT_CUR_S] = {
+    "               ",
+    "               ",
+    "               ",
+    "   #       #   ",
+    "  ##       ##  ",
+    " #.#       #.# ",
+    "#..#########..#",
+    "#.............#",
+    "#..#########..#",
+    " #.#       #.# ",
+    "  ##       ##  ",
+    "   #       #   ",
+    "               ",
+    "               ",
+    "               ",
+};
+
+static const char *const cursor_ns[ALT_CUR_S] = {
+    "      ###      ",
+    "     #...#     ",
+    "    #.....#    ",
+    "   #.......#   ",
+    "   ###...###   ",
+    "     #...#     ",
+    "     #...#     ",
+    "     #...#     ",
+    "     #...#     ",
+    "     #...#     ",
+    "   ###...###   ",
+    "   #.......#   ",
+    "    #.....#    ",
+    "     #...#     ",
+    "      ###      ",
+};
+
+static const char *const cursor_nwse[ALT_CUR_S] = {
+    "               ",
+    " ######        ",
+    " #....#        ",
+    " #...#         ",
+    " #....#        ",
+    " #.#...#       ",
+    " ## #...#      ",
+    "     #...#     ",
+    "      #...# ## ",
+    "       #...#.# ",
+    "        #....# ",
+    "         #...# ",
+    "        #....# ",
+    "        ###### ",
+    "               ",
+};
+
+static const char *const cursor_nesw[ALT_CUR_S] = {
+    "               ",
+    "        ###### ",
+    "        #....# ",
+    "         #...# ",
+    "        #....# ",
+    "       #...#.# ",
+    "      #...# ## ",
+    "     #...#     ",
+    " ## #...#      ",
+    " #.#...#       ",
+    " #....#        ",
+    " #...#         ",
+    " #....#        ",
+    " ######        ",
+    "               ",
+};
+
+static const char *const cursor_move[ALT_CUR_S] = {
+    "       #       ",
+    "      #.#      ",
+    "     #...#     ",
+    "    ###.###    ",
+    "   #  #.#  #   ",
+    "  ##  #.#  ##  ",
+    " #.#  #.#  #.# ",
+    "#...###.###...#",
+    " #.#  #.#  #.# ",
+    "  ##  #.#  ##  ",
+    "   #  #.#  #   ",
+    "    ###.###    ",
+    "     #...#     ",
+    "      #.#      ",
+    "       #       ",
+};
+
 enum { CURSOR_SH_W = CURSOR_W + 3, CURSOR_SH_H = CURSOR_H + 3, CURSOR_SPAN = CURSOR_W + 14 };
 static uint32_t cursor_backup[CURSOR_SPAN * CURSOR_SH_H];
 static rect_t   cursor_rect;
 static bool     cursor_drawn;
+static wm_cursor_t active_cursor;
+
+static const char *const *shape_rows(wm_cursor_t kind, int *w, int *h, int *hx, int *hy)
+{
+    *hx = *hy = ALT_CUR_S / 2;
+    *w = *h = ALT_CUR_S;
+    switch (kind) {
+    case WM_CURSOR_EW:   return cursor_ew;
+    case WM_CURSOR_NS:   return cursor_ns;
+    case WM_CURSOR_NWSE: return cursor_nwse;
+    case WM_CURSOR_NESW: return cursor_nesw;
+    case WM_CURSOR_MOVE: return cursor_move;
+    default:
+        *w = CURSOR_W;
+        *h = CURSOR_H;
+        *hx = *hy = 0;
+        return cursor_shape;
+    }
+}
+
+static bool shape_solid(const char *const *rows, int w, int h, int x, int y)
+{
+    return x >= 0 && x < w && y >= 0 && y < h && rows[y][x] != ' ';
+}
+
+static uint32_t shape_pixel(wm_cursor_t kind, unsigned x, unsigned y)
+{
+    int w, h, hx, hy;
+    const char *const *rows = shape_rows(kind, &w, &h, &hx, &hy);
+    if ((int)x < w && (int)y < h) {
+        char c = rows[y][x];
+        if (c == '#')
+            return 0xff101212;
+        if (c == '.')
+            return 0xffffffff;
+    }
+    int sx = (int)x - 2, sy = (int)y - 2;
+    unsigned cov = 0;
+    if (shape_solid(rows, w, h, sx, sy))
+        cov += 4;
+    if (shape_solid(rows, w, h, sx - 1, sy))
+        cov += 1;
+    if (shape_solid(rows, w, h, sx + 1, sy))
+        cov += 1;
+    if (shape_solid(rows, w, h, sx, sy - 1))
+        cov += 1;
+    if (shape_solid(rows, w, h, sx, sy + 1))
+        cov += 1;
+    if (!cov)
+        return 0;
+    uint32_t alpha = cov * 10u;
+    return (alpha << 24) | 0x060910u;
+}
+
+static uint32_t cursor_pixel(unsigned x, unsigned y)
+{
+    return shape_pixel(WM_CURSOR_ARROW, x, y);
+}
 
 rect_t compositor_move_window(rect_t src, int dx, int dy)
 {
@@ -64,49 +213,32 @@ rect_t compositor_move_window(rect_t src, int dx, int dy)
     return rect_make(src.x + dx, src.y + dy, src.w, src.h);
 }
 
-static bool cursor_solid(int x, int y)
-{
-    return x >= 0 && x < CURSOR_W && y >= 0 && y < CURSOR_H &&
-           cursor_shape[y][x] != ' ';
-}
-
-static uint32_t cursor_pixel(unsigned x, unsigned y)
-{
-    if (x < CURSOR_W && y < CURSOR_H) {
-        char c = cursor_shape[y][x];
-        if (c == '#')
-            return 0xff101212;
-        if (c == '.')
-            return 0xffffffff;
-    }
-    int sx = (int)x - 2, sy = (int)y - 2;
-    unsigned cov = 0;
-    if (cursor_solid(sx, sy))
-        cov += 4;
-    if (cursor_solid(sx - 1, sy))
-        cov += 1;
-    if (cursor_solid(sx + 1, sy))
-        cov += 1;
-    if (cursor_solid(sx, sy - 1))
-        cov += 1;
-    if (cursor_solid(sx, sy + 1))
-        cov += 1;
-    if (!cov)
-        return 0;
-    uint32_t alpha = cov * 10u;
-    return (alpha << 24) | 0x060910u;
-}
-
 static void cursor_save_and_draw(int cx, int cy)
 {
-    bool hardware = gfx_cursor(cx, cy, cursor_pixel, CURSOR_SH_W, CURSOR_SH_H);
-    bool copy = wm_drag_over_target(cx, cy);
-    if (hardware && !copy) {
-        cursor_rect = (rect_t){0};
-        return;
+    wm_cursor_t kind = wm_cursor_at(cx, cy);
+    bool copy = kind == WM_CURSOR_ARROW && wm_drag_over_target(cx, cy);
+    bool hardware = false;
+    if (kind == WM_CURSOR_ARROW) {
+        hardware = gfx_cursor(cx, cy, cursor_pixel, CURSOR_SH_W, CURSOR_SH_H);
+        if (hardware && !copy) {
+            active_cursor = kind;
+            cursor_rect = (rect_t){0};
+            return;
+        }
+    } else if (active_cursor == WM_CURSOR_ARROW) {
+        gfx_hide_cursor();
     }
+    active_cursor = kind;
+
+    int sw, sh, hx, hy;
+    shape_rows(kind, &sw, &sh, &hx, &hy);
+    int draw_x = cx - hx;
+    int draw_y = cy - hy;
+    int draw_w = copy ? CURSOR_SPAN : sw + 3;
+    int draw_h = sh + 3;
+
     const fb_info_t *fb = gfx_info();
-    rect_t area = rect_intersect(rect_make(cx, cy, copy ? CURSOR_SPAN : CURSOR_SH_W, CURSOR_SH_H),
+    rect_t area = rect_intersect(rect_make(draw_x, draw_y, draw_w, draw_h),
                                  rect_make(0, 0, fb->width, fb->height));
     cursor_rect = area;
     if (rect_empty(area)) {
@@ -121,9 +253,9 @@ static void cursor_save_and_draw(int cx, int cy)
 
     for (int y = 0; y < area.h; y++) {
         for (int x = 0; x < area.w; x++) {
-            int px = area.x + x - cx, py = area.y + y - cy;
-            uint32_t color = !hardware && px < CURSOR_SH_W && py < CURSOR_SH_H ?
-                             cursor_pixel(px, py) : 0;
+            int px = area.x + x - draw_x, py = area.y + y - draw_y;
+            uint32_t color = !hardware && px >= 0 && px < sw + 3 && py >= 0 && py < sh + 3 ?
+                             shape_pixel(kind, (unsigned)px, (unsigned)py) : 0;
             /* Keep the copy badge independent of cached hardware sprites. */
             if (copy && px >= 13 && py >= 6 && py <= 18) {
                 bool edge = px == 13 || px == 25 || py == 6 || py == 18;

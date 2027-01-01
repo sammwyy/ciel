@@ -28,5 +28,6 @@ void shell_draw_overlays(bool full);
 bool shell_workspace_clear(void);
 bool shell_drop_folder(int x, int y, char *path);
 void shell_icon_release(int x, int y, bool moved);
+void shell_open_window_menu(int x, int y, struct window *win);
 
 #endif
