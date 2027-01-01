@@ -57,6 +57,7 @@ ciel_tree_t sidebar_tree(const browser_t *b, int width, int height);
 int sidebar_limit(const browser_t *b, int width, int height);
 int address_end(int width);
 ciel_box_t address_box(int width);
+bool breadcrumb_hit(const char *path, int width, int click_x, char out[PATH_CAP]);
 void paint_browser(ciel_canvas_t *c, browser_t *b);
 
 #endif

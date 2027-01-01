@@ -25,6 +25,78 @@ ciel_box_t address_box(int width)
     return (ciel_box_t){ADDRESS_X, BAR + 7, address_end(width) - ADDRESS_X - 41, 24};
 }
 
+typedef struct {
+    unsigned start, end;
+    int x, w;
+} crumb_t;
+
+static unsigned layout_crumbs(const char *path, int max_w, crumb_t out[16])
+{
+    unsigned n = 0;
+    size_t len = strlen(path);
+    if (!len || path[0] != '/')
+        return 0;
+    out[n++] = (crumb_t){0, 1, 0, (int)font_measure(font_ui(), "/", 2) + 8};
+    unsigned pos = 1;
+    while (pos < len && n < 16) {
+        unsigned s = pos;
+        while (pos < len && path[pos] != '/')
+            pos++;
+        if (pos > s) {
+            int tw = (int)font_measure(font_ui(), path + s, pos - s);
+            if (tw > 120)
+                tw = 120;
+            out[n++] = (crumb_t){s, pos, 0, tw + 8};
+        }
+        if (pos < len && path[pos] == '/')
+            pos++;
+    }
+    int sep_w = 12;
+    unsigned first = 0;
+    for (;;) {
+        int total = 0;
+        for (unsigned i = first; i < n; i++)
+            total += out[i].w + (i > first ? sep_w : 0);
+        if (total <= max_w || first + 1 >= n)
+            break;
+        first++;
+    }
+    int x = ADDRESS_X + 4;
+    if (first > 0)
+        x += 18;
+    for (unsigned i = first; i < n; i++) {
+        out[i].x = x;
+        x += out[i].w + sep_w;
+    }
+    if (first > 0) {
+        for (unsigned i = 0; i < first; i++)
+            out[i].w = 0;
+    }
+    return n;
+}
+
+bool breadcrumb_hit(const char *path, int width, int click_x, char out[PATH_CAP])
+{
+    int pw = address_end(width) - ADDRESS_X;
+    if (pw < 46)
+        return false;
+    crumb_t crumbs[16];
+    unsigned n = layout_crumbs(path, pw - 49, crumbs);
+    for (unsigned i = 0; i < n; i++) {
+        if (!crumbs[i].w)
+            continue;
+        if (click_x >= crumbs[i].x && click_x < crumbs[i].x + crumbs[i].w) {
+            unsigned end = crumbs[i].end;
+            if (end >= PATH_CAP)
+                end = PATH_CAP - 1;
+            memcpy(out, path, end);
+            out[end] = '\0';
+            return true;
+        }
+    }
+    return false;
+}
+
 int column_x(const browser_t *b, int width, int column)
 {
     int start = sidebar_width(b, width), end = width - TRACK;
@@ -69,17 +141,30 @@ static void toolbar(ciel_canvas_t *c, browser_t *b, int w)
     if (pw >= 46) {
         ciel_canvas_fill(c, ADDRESS_X, y - 4, pw, 24, c->theme->surface);
         ciel_canvas_frame(c, ADDRESS_X, y - 4, pw, 24, b->editing ? c->theme->accent : c->theme->border);
-        int chars = (pw - 45) / 8;
-        size_t bytes = strlen(b->path);
-        int skip = (int)ciel_utf8_cells(b->path, bytes) - chars;
         if (b->editing)
             ciel_canvas_input(c, address_box(w), b->path, &b->edit, true);
-        else if (skip > 0 && chars > 3) {
-            ciel_canvas_text(c, ADDRESS_X + 6, y, 24, "...", c->theme->foreground);
-            size_t start = ciel_utf8_offset(b->path, bytes, skip + 3);
-            ciel_canvas_text(c, ADDRESS_X + 30, y, (chars - 3) * 8, b->path + start, c->theme->foreground);
-        } else
-            ciel_canvas_text(c, ADDRESS_X + 6, y, chars * 8, b->path, c->theme->foreground);
+        else {
+            crumb_t crumbs[16];
+            unsigned cn = layout_crumbs(b->path, pw - 49, crumbs);
+            bool skipped = cn > 0 && crumbs[0].w == 0;
+            if (skipped)
+                ciel_canvas_text(c, ADDRESS_X + 6, y, 16, "...", c->theme->muted);
+            for (unsigned i = 0; i < cn; i++) {
+                if (!crumbs[i].w)
+                    continue;
+                if (i > 0 && crumbs[i - 1].w)
+                    ciel_canvas_text(c, crumbs[i].x - 10, y, 10, ">", c->theme->muted);
+                char seg[64];
+                unsigned slen = crumbs[i].end - crumbs[i].start;
+                if (slen >= sizeof(seg))
+                    slen = sizeof(seg) - 1;
+                memcpy(seg, b->path + crumbs[i].start, slen);
+                seg[slen] = '\0';
+                bool last = (i + 1 == cn);
+                ciel_canvas_text(c, crumbs[i].x + 4, y, crumbs[i].w - 4, seg,
+                                 last ? c->theme->foreground : c->theme->accent);
+            }
+        }
         ciel_canvas_icon(c, "folder", end - 39, y, 16);
         arrow(c, end - 11, y + 6, true);
     }

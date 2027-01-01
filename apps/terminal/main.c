@@ -358,8 +358,11 @@ int main(int argc, char **argv)
     const char *args[] = {"/system/bin/shell.elf", "-i", execute ? argv[2] : NULL};
     ciel_spawn_io_t io = {{pair[1], pair[1], pair[1]}, -1};
     char cwd[CIEL_PATH_MAX];
-    if (!ciel_path(CIEL_PATH_CWD, NULL, cwd, sizeof(cwd)) && !strcmp(cwd, "/") &&
-        !ciel_path(CIEL_PATH_HOME, NULL, cwd, sizeof(cwd)))
+    ciel_dirent_t dinfo;
+    if (argc == 2 && ciel_stat(argv[1], &dinfo) == 1 && dinfo.type == CIEL_DIRENT_DIR)
+        ciel_chdir(argv[1]);
+    else if (!ciel_path(CIEL_PATH_CWD, NULL, cwd, sizeof(cwd)) && !strcmp(cwd, "/") &&
+             !ciel_path(CIEL_PATH_HOME, NULL, cwd, sizeof(cwd)))
         ciel_chdir(cwd);
     int pid = ciel_spawn_io(args[0], execute ? 3 : 1, args, &io);
     ciel_close(pair[1]);

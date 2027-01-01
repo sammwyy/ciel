@@ -10,6 +10,7 @@ enum {
     ACTION_UP = 1, ACTION_EDIT, ACTION_REFRESH, ACTION_BACK, ACTION_FORWARD, ACTION_HOME,
     ACTION_LOCATION, ACTION_FILTER, ACTION_DETAILS, ACTION_LIST, ACTION_TREE, ACTION_PLACES,
     ACTION_HIDDEN, ACTION_VOLUMES, ACTION_DEFAULTS, ACTION_HELP, ACTION_CLOSE, ACTION_ROOT,
+    ACTION_TERMINAL, ACTION_TRASH, ACTION_RESTORE, ACTION_EMPTY_TRASH,
     ACTION_OPEN = CIEL_FM_OPEN, ACTION_OPEN_WITH = CIEL_FM_CHOOSE, ACTION_RUN = CIEL_FM_RUN,
     ACTION_COPY = CIEL_FM_COPY, ACTION_CUT = CIEL_FM_CUT, ACTION_PASTE = CIEL_FM_PASTE,
     ACTION_NEW_DIR = CIEL_FM_NEW_DIR, ACTION_NEW_FILE = CIEL_FM_NEW_FILE,
@@ -39,7 +40,9 @@ static ciel_menu_item_t go_items[] = {
     ITEM("Location...", LOCATION)
 };
 static ciel_menu_item_t tools_items[] = {
-    ITEM("Filter folder...", FILTER), ITEM("Default apps...", DEFAULTS)
+    ITEM("Open Terminal here", TERMINAL),
+    ITEM("Filter folder...", FILTER), ITEM("Default apps...", DEFAULTS),
+    ITEM("Open Trash", TRASH), ITEM("Empty Trash", EMPTY_TRASH)
 };
 static const ciel_menu_item_t help_items[] = {ITEM("Keyboard help", HELP)};
 static const ciel_menu_t menus[] = {
@@ -55,7 +58,7 @@ static char filter[CIEL_NAME_MAX], picture[PATH_CAP];
 static bool closing;
 static const char *desktop_name;
 static unsigned history_pick;
-static char cwd[PATH_CAP], home[PATH_CAP], volumes[PATH_CAP];
+static char cwd[PATH_CAP], home[PATH_CAP], volumes[PATH_CAP], trash_dir[PATH_CAP];
 static bool show_hidden;
 static entry_t first_page[MAX_ENTRIES], pending;
 _Static_assert(sizeof(first_page) + CIEL_GUI_IMAGE_WIDTH * CIEL_GUI_IMAGE_HEIGHT * 4
@@ -81,6 +84,7 @@ static ciel_chooser_t chooser;
 static char opener[PATH_CAP];
 static void refresh(void);
 static void set_notice(const char *text);
+static void begin_prompt(int next_mode, const char *initial);
 
 bool has_suffix(const char *name, const char *suffix)
 {
@@ -493,13 +497,151 @@ static void place(const char *label, const char *icon, const char *base,
     browser.places[i] = (ciel_tree_item_t){label, icon, depth, current, divider};
 }
 
+static void ensure_trash_path(void)
+{
+    if (!trash_dir[0] && home[0])
+        ciel_path_join(home, ".trash", trash_dir, sizeof(trash_dir));
+}
+
+static bool in_trash(void)
+{
+    ensure_trash_path();
+    return trash_dir[0] && !strcmp(cwd, trash_dir);
+}
+
+static void trash_meta_path(const char *name, char out[PATH_CAP])
+{
+    ensure_trash_path();
+    char meta[CIEL_NAME_MAX];
+    meta[0] = '.';
+    ciel_strlcpy(meta + 1, name, sizeof(meta) - 6);
+    ciel_strlcpy(meta + strlen(meta), ".orig", sizeof(meta) - strlen(meta));
+    ciel_path_join(trash_dir, meta, out, PATH_CAP);
+}
+
+static void move_selection_to_trash(void)
+{
+    if (selected >= count)
+        return;
+    ensure_trash_path();
+    if (!trash_dir[0])
+        return;
+    ciel_mkdir(trash_dir);
+    uint64_t mask = browser.marked ? browser.marked : (1ull << selected);
+    unsigned moved = 0;
+    for (unsigned i = 0; i < count; i++) {
+        if (!(mask & (1ull << i)))
+            continue;
+        const char *name = entries[i].file.name;
+        char src[PATH_CAP], dst[PATH_CAP];
+        join_path(name, src);
+        char dest_name[CIEL_NAME_MAX];
+        ciel_strlcpy(dest_name, name, sizeof(dest_name));
+        ciel_path_join(trash_dir, dest_name, dst, sizeof(dst));
+        ciel_dirent_t exists;
+        for (unsigned n = 2; n < 100 && ciel_stat(dst, &exists) == 1; n++) {
+            char suffix[16];
+            suffix[0] = '_';
+            ciel_u32(suffix + 1, n);
+            ciel_strlcpy(dest_name, name, sizeof(dest_name) - strlen(suffix));
+            ciel_strlcpy(dest_name + strlen(dest_name), suffix, sizeof(dest_name) - strlen(dest_name));
+            ciel_path_join(trash_dir, dest_name, dst, sizeof(dst));
+        }
+        if (ciel_rename(src, dst) == 0) {
+            char meta[PATH_CAP];
+            trash_meta_path(dest_name, meta);
+            ciel_replace_file(meta, -1, cwd, strlen(cwd));
+            moved++;
+        }
+    }
+    if (moved) {
+        browser.marked = 0;
+        refresh();
+        set_notice("Moved to Trash");
+    } else if (!(browser.marked & (browser.marked - 1))) {
+        begin_prompt(MODE_DELETE, entries[selected].file.name);
+    } else {
+        set_notice("Could not move items to Trash");
+    }
+}
+
+static void restore_selection(void)
+{
+    if (!in_trash() || selected >= count)
+        return;
+    uint64_t mask = browser.marked ? browser.marked : (1ull << selected);
+    unsigned restored = 0;
+    for (unsigned i = 0; i < count; i++) {
+        if (!(mask & (1ull << i)))
+            continue;
+        const char *name = entries[i].file.name;
+        char src[PATH_CAP], meta[PATH_CAP], orig_dir[PATH_CAP], dst[PATH_CAP];
+        join_path(name, src);
+        trash_meta_path(name, meta);
+        orig_dir[0] = '\0';
+        int fd = ciel_open(meta);
+        if (fd >= 0) {
+            int r = ciel_read(fd, orig_dir, sizeof(orig_dir) - 1);
+            ciel_close(fd);
+            if (r > 0) {
+                orig_dir[r] = '\0';
+                while (r > 0 && (orig_dir[r - 1] == '\n' || orig_dir[r - 1] == '\r'))
+                    orig_dir[--r] = '\0';
+            }
+        }
+        if (!orig_dir[0])
+            ciel_strlcpy(orig_dir, home, sizeof(orig_dir));
+        ciel_path_join(orig_dir, name, dst, sizeof(dst));
+        if (ciel_rename(src, dst) == 0) {
+            ciel_unlink(meta);
+            restored++;
+        }
+    }
+    if (restored) {
+        browser.marked = 0;
+        refresh();
+        set_notice("Restored from Trash");
+    } else {
+        set_notice("Could not restore item");
+    }
+}
+
+static void empty_trash(void)
+{
+    ensure_trash_path();
+    if (!trash_dir[0])
+        return;
+    int d = ciel_open(trash_dir);
+    if (d < 0)
+        return;
+    char names[64][CIEL_NAME_MAX];
+    unsigned n = 0;
+    ciel_dirent_t ent;
+    while (n < 64 && ciel_readdir(d, &ent) == 1) {
+        if (strcmp(ent.name, ".") && strcmp(ent.name, ".."))
+            ciel_strlcpy(names[n++], ent.name, sizeof(names[0]));
+    }
+    ciel_close(d);
+    for (unsigned i = 0; i < n; i++) {
+        char p[PATH_CAP];
+        if (!ciel_path_join(trash_dir, names[i], p, sizeof(p)))
+            ciel_unlink(p);
+    }
+    if (in_trash())
+        refresh();
+    set_notice("Trash emptied");
+}
+
 static void build_sidebar(void)
 {
+    ensure_trash_path();
     browser.place_count = 0;
     if (!browser.tree) {
         place("Home", "home", home, "", 0, 0, false);
         for (unsigned i = 0; i < home_count; i++)
             place(home_dirs[i].name, "folder", home, home_dirs[i].name, 0, 0, false);
+        if (trash_dir[0])
+            place("Trash", "delete", home, ".trash", 0, 0, false);
         place("Ciel (/)", "drive", "/", "", 0, 0, true);
         place("Volumes", "folder_open", volumes, "", 0, 0, false);
         for (unsigned i = 0; i < mount_count; i++)
@@ -537,8 +679,11 @@ static bool place_path(int i, char path[PATH_CAP])
 static void open_place(int i)
 {
     char path[PATH_CAP];
-    if (place_path(i, path))
+    if (place_path(i, path)) {
+        if (trash_dir[0] && !strcmp(path, trash_dir))
+            ciel_mkdir(trash_dir);
         navigate(path, true);
+    }
 }
 
 static void update_menus(void)
@@ -667,7 +812,7 @@ static bool executable(const char *name)
 static void context_menu(int x, int y, bool item)
 {
     bool file = item && entries[selected].file.type == CIEL_DIRENT_FILE;
-    static ciel_popup_item_t items[CIEL_FILE_MENU_MAX];
+    static ciel_popup_item_t items[CIEL_FILE_MENU_MAX + 4];
     unsigned n = 0;
     if (item) {
         char desktop[PATH_CAP];
@@ -678,11 +823,21 @@ static void context_menu(int x, int y, bool item)
                            !!(browser.marked & (browser.marked-1)), on_desktop);
         for (unsigned i = 0; i < n; i++)
             items[i] = (ciel_popup_item_t){commands[i].label, commands[i].icon, commands[i].action};
+        if (in_trash())
+            items[n++] = (ciel_popup_item_t){"Restore", "undo", ACTION_RESTORE};
+        else if (!file)
+            items[n++] = (ciel_popup_item_t){"Open Terminal here", "terminal", ACTION_TERMINAL};
     } else {
-        items[n++] = (ciel_popup_item_t){"New folder", "new_folder", ACTION_NEW_DIR};
-        items[n++] = (ciel_popup_item_t){"New file", "new", ACTION_NEW_FILE};
-        items[n++] = (ciel_popup_item_t){"Paste     Ctrl+V", "paste", ACTION_PASTE};
-        items[n++] = (ciel_popup_item_t){"Refresh       F5", "refresh", ACTION_REFRESH};
+        if (in_trash()) {
+            items[n++] = (ciel_popup_item_t){"Empty Trash", "delete", ACTION_EMPTY_TRASH};
+            items[n++] = (ciel_popup_item_t){"Refresh       F5", "refresh", ACTION_REFRESH};
+        } else {
+            items[n++] = (ciel_popup_item_t){"New folder", "new_folder", ACTION_NEW_DIR};
+            items[n++] = (ciel_popup_item_t){"New file", "new", ACTION_NEW_FILE};
+            items[n++] = (ciel_popup_item_t){"Open Terminal here", "terminal", ACTION_TERMINAL};
+            items[n++] = (ciel_popup_item_t){"Paste     Ctrl+V", "paste", ACTION_PASTE};
+            items[n++] = (ciel_popup_item_t){"Refresh       F5", "refresh", ACTION_REFRESH};
+        }
     }
     ciel_widget_popup(&ui, x, y, items, n);
     dragging = 0;
@@ -797,14 +952,32 @@ static void finish_prompt(void)
     }
     if (action == MODE_DELETE) {
         if (selected < count) {
-            join_path(entries[selected].file.name, path);
-            int r = ciel_unlink(path);
-            if (r < 0)
-                set_notice(ciel_strerror(r));
-            else {
+            uint64_t mask = browser.marked ? browser.marked : (1ull << selected);
+            int err = 0;
+            unsigned deleted = 0;
+            for (unsigned i = 0; i < count; i++) {
+                if (!(mask & (1ull << i)))
+                    continue;
+                join_path(entries[i].file.name, path);
+                int r = ciel_unlink(path);
+                if (r < 0)
+                    err = r;
+                else {
+                    if (in_trash()) {
+                        char meta[PATH_CAP];
+                        trash_meta_path(entries[i].file.name, meta);
+                        ciel_unlink(meta);
+                    }
+                    deleted++;
+                }
+            }
+            if (deleted) {
+                browser.marked = 0;
                 refresh();
                 if (!desktop_name)
-                    set_notice("Deleted");
+                    set_notice(err ? ciel_strerror(err) : "Deleted");
+            } else if (err) {
+                set_notice(ciel_strerror(err));
             }
         }
         return;
@@ -1038,6 +1211,25 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
             set_notice(ciel_launch_message(result));
         return;
     }
+    case ACTION_TERMINAL: {
+        int result = ciel_app_launch("org.ciel.terminal", cwd);
+        if (result < 0)
+            set_notice(ciel_launch_message(result));
+        return;
+    }
+    case ACTION_TRASH:
+        ensure_trash_path();
+        if (trash_dir[0]) {
+            ciel_mkdir(trash_dir);
+            navigate(trash_dir, true);
+        }
+        return;
+    case ACTION_RESTORE:
+        restore_selection();
+        return;
+    case ACTION_EMPTY_TRASH:
+        empty_trash();
+        return;
     }
     if (id == ACTION_BACK || id == ACTION_FORWARD) {
         if (id == ACTION_BACK && history_at)
@@ -1069,8 +1261,7 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
     } else if (selected < count) {
         char path[PATH_CAP];
         join_path(entries[selected].file.name, path);
-        if ((id == ACTION_RENAME || id == ACTION_DELETE) &&
-            (browser.marked & (browser.marked - 1))) {
+        if (id == ACTION_RENAME && (browser.marked & (browser.marked - 1))) {
             set_notice("Select a single item first");
         } else if (id == ACTION_OPEN_WITH) {
             choose_document(path);
@@ -1099,7 +1290,12 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
             if (result < 0)
                 set_notice(ciel_launch_message(result));
         } else if (id == ACTION_DELETE) {
-            begin_prompt(MODE_DELETE, entries[selected].file.name);
+            if (!desktop_name && !in_trash())
+                move_selection_to_trash();
+            else
+                begin_prompt(MODE_DELETE,
+                             (browser.marked & (browser.marked - 1)) ? "Selected items" :
+                             entries[selected].file.name);
         } else if (id == ACTION_RENAME) {
             begin_prompt(MODE_RENAME, entries[selected].file.name);
         } else if (id == ACTION_EDIT &&
@@ -1170,9 +1366,17 @@ static void toolbar_click(int x)
     } else if (x >= 111 && x < ADDRESS_X)
         on_action(&ui, ACTION_HOME, NULL);
     else if (x >= ADDRESS_X && x < end) {
-        if (x < end - 41)
-            on_action(&ui, ACTION_LOCATION, NULL);
-        else {
+        if (x < end - 41) {
+            char dest[PATH_CAP];
+            if (mode != MODE_LOCATION && breadcrumb_hit(cwd, ui.width, x, dest)) {
+                if (strcmp(dest, cwd) != 0)
+                    navigate(dest, true);
+                else
+                    on_action(&ui, ACTION_LOCATION, NULL);
+            } else {
+                on_action(&ui, ACTION_LOCATION, NULL);
+            }
+        } else {
             mode = MODE_HISTORY;
             history_pick = history_count - 1;
             ui.dirty = true;
@@ -1635,6 +1839,8 @@ int main(int argc, char **argv)
                     on_action(&ui, ACTION_PASTE, NULL);
                 else if (event.ch == 'n' || event.ch == 'N')
                     on_action(&ui, ACTION_NEW_DIR, NULL);
+                else if ((event.ch == 't' || event.ch == 'T') && (event.mods & CIEL_MOD_SHIFT))
+                    on_action(&ui, ACTION_TERMINAL, NULL);
                 else if (event.ch == 't' || event.ch == 'T')
                     on_action(&ui, ACTION_NEW_FILE, NULL);
                 ui.dirty = true;
@@ -1655,7 +1861,12 @@ int main(int argc, char **argv)
             } else if (event.code == CIEL_KEY_BACKSPACE) {
                 on_action(&ui, ACTION_UP, NULL);
             } else if (event.code == CIEL_KEY_DELETE) {
-                on_action(&ui, ACTION_DELETE, NULL);
+                if ((event.mods & CIEL_MOD_SHIFT) && selected < count)
+                    begin_prompt(MODE_DELETE,
+                                 (browser.marked & (browser.marked - 1)) ? "Selected items" :
+                                 entries[selected].file.name);
+                else
+                    on_action(&ui, ACTION_DELETE, NULL);
             } else if (event.code == CIEL_KEY_F2) {
                 on_action(&ui, ACTION_RENAME, NULL);
             } else if (event.code == CIEL_KEY_F5) {
