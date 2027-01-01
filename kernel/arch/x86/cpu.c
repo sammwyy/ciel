@@ -62,7 +62,7 @@ enum {
 };
 
 static uint32_t features;
-static bool has_rdseed, has_rdrand;
+static bool has_rdseed, has_rdrand, has_hypervisor;
 bool arch_erms;
 bool arch_avx2;
 
@@ -181,6 +181,11 @@ bool arch_pixel_simd(void)
     return !(cr0 & (1u << 3));
 }
 
+bool arch_is_vm(void)
+{
+    return has_hypervisor;
+}
+
 bool arch_cpu_init(bool bootstrap)
 {
     uint32_t a, b, c, d;
@@ -201,6 +206,7 @@ bool arch_cpu_init(bool bootstrap)
     if (bootstrap) {
         features = d;
         has_rdrand = (c & (1u << 30)) != 0;
+        has_hypervisor = (c & (1u << 31)) != 0;
     } else if ((features ^ d) & (CPU_FXSR | CPU_SSE | CPU_SSE2 | CPU_APIC | CPU_MSR | CPU_PAT))
         return false;
 

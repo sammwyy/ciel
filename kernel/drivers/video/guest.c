@@ -1,6 +1,7 @@
 /* Primary virtual display only. The host supplies dimensions, never a
  * framebuffer address, pitch, or allocation size. */
 #include <arch/io.h>
+#include <arch/platform.h>
 #include <ciel/device/driver.h>
 #include <ciel/gfx/graphics.h>
 #include "vmware.h"
@@ -41,6 +42,8 @@ static bool vbox_hint(unsigned *width, unsigned *height)
 
 display_hint_fn guest_display_init(void)
 {
+    if (!arch_is_vm())
+        return NULL;
     bool svga = false;
     /* VMSVGA uses the VMware PCI ID too. Prefer the VirtualBox guest
      * device regardless of which adapter drives the screen. */

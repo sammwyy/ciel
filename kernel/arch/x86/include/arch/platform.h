@@ -87,6 +87,7 @@ void cpu_vendor_string(char *out, size_t size);
 enum { FPU_ALIGNMENT = 64, FPU_MAX_BYTES = 832 };
 extern bool arch_avx2;
 bool arch_cpu_init(bool bootstrap);
+bool arch_is_vm(void);
 int arch_entropy(uint32_t words[8], bool seed);
 bool arch_has_lapic(void);
 bool arch_lapic_always_running(void);

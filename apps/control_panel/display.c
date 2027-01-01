@@ -35,6 +35,8 @@ void display_load(void)
         list.modes[j] = m;
     }
     fit = ciel_ioctl(0, CIEL_IOCTL_DISPLAY_FIT, 0);
+    if (fit < CIEL_FIT_UNAVAILABLE)
+        fit = CIEL_FIT_UNAVAILABLE;
     pending = fit == CIEL_FIT_AUTO ? (ciel_display_mode_t){0} : list.current;
     focus = SIZE;
     combo.expanded = false;
@@ -96,7 +98,8 @@ static void select_row(void)
 static void format(char text[32], ciel_display_mode_t m, int field)
 {
     if (!m.width) {
-        ciel_strlcpy(text, field == SIZE ? "Automatic (fit VM window)" : "Automatic", 32);
+        ciel_strlcpy(text, (field == SIZE && fit > CIEL_FIT_UNAVAILABLE)
+                           ? "Automatic (fit VM window)" : "Automatic", 32);
     } else if (field == SIZE) {
         ciel_u32(text, m.width);
         ciel_strlcpy(text + strlen(text), " x ", 4);
