@@ -99,6 +99,9 @@ bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]
 bool process_kill(uint32_t pid);
 void process_end_session(void);
 void clipboard_clear(void);
+size_t clipboard_history_count(void);
+const char *clipboard_history_at(size_t index, size_t *len);
+bool clipboard_history_select(size_t index);
 bool process_reap(uint32_t pid, int *status);
 NORETURN void process_block_audio(regs_t *frame, uint32_t maximum);
 void process_audio_wake(void);

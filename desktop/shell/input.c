@@ -3,13 +3,16 @@
 
 bool shell_handle_global_key(const key_event_t *ev)
 {
+    if (shell_lock_key(ev))
+        return true;
     shell_tooltip_hide();
     if (ev->code == KEY_ESCAPE && wm_drag_escape())
         return true;
     wm_drag_cancel();
 
     if (shell_disk_key(ev) || shell_power_key(ev) || shell_switcher_key(ev) ||
-        shell_popup_key(ev) || shell_menu_key(ev) || shell_handle_shortcut(ev))
+        shell_notify_panel_key(ev) || shell_popup_key(ev) || shell_menu_key(ev) ||
+        shell_handle_shortcut(ev))
         return true;
     if ((ev->mods & KMOD_CTRL) && ev->code == KEY_ESCAPE) {
         shell_menu_toggle();
@@ -35,6 +38,8 @@ bool shell_handle_global_key(const key_event_t *ev)
 
 void shell_handle_mouse_event(const mouse_event_t *ev)
 {
+    if (shell_lock_mouse(ev))
+        return;
     if (shell_disk_mouse(ev)) {
         wm_drag_cancel();
         return;
@@ -45,7 +50,7 @@ void shell_handle_mouse_event(const mouse_event_t *ev)
         wm_handle_mouse(ev);
         return;
     }
-    if (shell_power_mouse(ev) || shell_switcher_mouse(ev))
+    if (shell_power_mouse(ev) || shell_switcher_mouse(ev) || shell_notify_panel_mouse(ev))
         return;
     if (ev->moved)
         shell_track_hover(ev->x, ev->y);

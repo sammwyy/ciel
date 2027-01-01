@@ -2,9 +2,10 @@
 #include <ciel/fs/path.h>
 #include <ciel/lib/printf.h>
 #include <ciel/preferences.h>
+#include <ciel/proc/process.h>
 #include <uapi/ciel/file_menu.h>
 
-#define POPUP_MAX_ITEMS 12
+#define POPUP_MAX_ITEMS 16
 #define POPUP_ITEM_H    22
 
 typedef enum {
@@ -24,6 +25,10 @@ typedef enum {
     ACT_INDICATOR,
     ACT_MOVE_ICON,
     ACT_TRAY_COMMAND,
+    ACT_CLIP_PICK,
+    ACT_LOCK,
+    ACT_NOTIFICATIONS,
+    ACT_SCREENSHOT,
     ACT_RESTART,
     ACT_SHUTDOWN,
 } action_t;
@@ -45,6 +50,7 @@ static int          popup_hot = -1;
 static rect_t       popup_rect;
 static window_t    *popup_window;
 static char file_name[FS_NAME_MAX];
+static char clip_labels[8][48];
 static tray_item_t indicator = TRAY_COUNT;
 
 /* Popups: context menus and the calendar */
@@ -174,9 +180,42 @@ void shell_open_tray_menu(int x, int y)
     }
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Taskbar settings...", "settings", ACT_SETTINGS, "taskbar");
+    popup_add("Notifications", "info", ACT_NOTIFICATIONS, NULL);
+    popup_add("Take screenshot", "image", ACT_SCREENSHOT, NULL);
+    popup_add("Lock screen", "user", ACT_LOCK, NULL);
     popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
     popup_add("Show desktop", "desktop", ACT_SHOW_DESKTOP, NULL);
     popup_show_menu(x, y);
+}
+
+void shell_open_clipboard_menu(void)
+{
+    size_t n = clipboard_history_count();
+    if (!n) {
+        desktop_notify("Clipboard history is empty");
+        return;
+    }
+    shell_popup_close();
+    popup_count = 0;
+    for (size_t i = 0; i < n && i < 8; i++) {
+        size_t len = 0;
+        const char *text = clipboard_history_at(i, &len);
+        size_t o = 0;
+        for (size_t k = 0; k < len && o < sizeof(clip_labels[i]) - 4; k++) {
+            unsigned char ch = (unsigned char)text[k];
+            clip_labels[i][o++] = ch < 32 ? ' ' : (char)ch;
+        }
+        if (len > o) {
+            clip_labels[i][o++] = '.';
+            clip_labels[i][o++] = '.';
+            clip_labels[i][o++] = '.';
+        }
+        clip_labels[i][o] = '\0';
+        popup_add(clip_labels[i], "text", ACT_CLIP_PICK, NULL);
+        popup_items[popup_count - 1].verb = (unsigned)i;
+    }
+    rect_t space = wm_workspace();
+    popup_show_menu(space.w / 2 - 110, space.h / 2 - (int)popup_count * POPUP_ITEM_H / 2);
 }
 
 void shell_open_indicator_menu(tray_item_t item, int x, int y)
@@ -286,6 +325,19 @@ static void run_action(popup_item_t item, window_t *win)
         shell_tray_activate(item.indicator, anchor.w ? anchor : shell_tray_item_rect(TRAY_MORE), MOUSE_RIGHT);
         break;
     }
+    case ACT_CLIP_PICK:
+        if (clipboard_history_select(item.verb))
+            desktop_notify("Copied item to clipboard");
+        break;
+    case ACT_LOCK:
+        shell_lock_screen();
+        break;
+    case ACT_NOTIFICATIONS:
+        shell_notify_history_toggle();
+        break;
+    case ACT_SCREENSHOT:
+        shell_screenshot(false);
+        break;
     case ACT_RESTART:
         desktop_shutdown(true);
         break;

@@ -11,6 +11,7 @@ static const ciel_user_t live = {1000, CIEL_GROUP_ADMINS, "sammy", "sammy", CIEL
 typedef struct { unsigned uid; uint8_t salt[16], hash[32]; } credential_t;
 _Static_assert(sizeof(credential_t) == 52, "Ciel data v2 credential layout");
 static ciel_user_t *accounts;
+static fs_node_t *active_auth;
 static unsigned count, active;
 
 _Static_assert(sizeof(ciel_user_t) == 92, "Ciel data v2 account layout");
@@ -50,6 +51,13 @@ int account_authenticate(fs_node_t *auth, unsigned index, const char *password)
                  index < count && !(accounts[slot].flags & CIEL_ACCOUNT_DISABLED);
     secret_clear(&record, sizeof(record));
     return result;
+}
+
+bool account_verify_current(const char *password)
+{
+    if (!accounts)
+        return !strcmp(password, DEMO_PASSWORD);
+    return account_authenticate(active_auth, active, password) == 1;
 }
 
 void account_tip(fs_node_t *auth, unsigned index, char tip[CIEL_LOGIN_TIP_MAX + 1])
@@ -113,6 +121,10 @@ const char *known_path(unsigned kind)
 
 void account_reset(void)
 {
+    if (active_auth) {
+        fs_drop(active_auth);
+        active_auth = NULL;
+    }
     kfree(accounts);
     accounts = NULL;
     count = active = 0;
@@ -242,10 +254,12 @@ fs_result_t account_load(fs_node_t *volume, int (*login)(fs_node_t *))
         goto fail;
     fs_hold(auth);
     int index = login(auth);
-    fs_drop(auth);
-    if ((unsigned)index >= count || accounts[index].flags)
+    if ((unsigned)index >= count || accounts[index].flags) {
+        fs_drop(auth);
         goto fail;
+    }
     active = index;
+    active_auth = auth;
     paths[CIEL_PATH_HOME] = NULL;
     return FS_OK;
 fail:

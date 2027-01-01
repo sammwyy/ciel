@@ -11,6 +11,7 @@ const ciel_user_t *account_current(void);
 bool account_installed(void);
 /* Returns 1 on success, 0 for denied access, -1 on credential I/O failure. */
 int account_authenticate(fs_node_t *auth, unsigned index, const char *password);
+bool account_verify_current(const char *password);
 void account_tip(fs_node_t *auth, unsigned index, char tip[CIEL_LOGIN_TIP_MAX + 1]);
 fs_result_t account_load(fs_node_t *volume, int (*login)(fs_node_t *));
 void account_reset(void);

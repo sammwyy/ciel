@@ -17,6 +17,44 @@ bool shell_handle_shortcut(const key_event_t *ev)
                     (KMOD_CTRL | KMOD_ALT);
     int key = lower(ev->code);
 
+    if (ev->code == KEY_PRINTSCREEN) {
+        shell_screenshot((ev->mods & KMOD_ALT) != 0);
+        return true;
+    }
+    if (ev->code == KEY_VOL_MUTE && audio_available()) {
+        audio_set_muted(!audio_is_muted());
+        preferences_audio_changed();
+        shell_volume_tooltip();
+        shell_damage.taskbar = true;
+        return true;
+    }
+    if ((ev->code == KEY_VOL_UP || ev->code == KEY_VOL_DOWN) && audio_available()) {
+        int delta = ev->code == KEY_VOL_UP ? 5 : -5;
+        int vol = CLAMP((int)audio_get_volume() + delta, 0, 100);
+        audio_set_volume((uint8_t)vol);
+        if (audio_is_muted() && delta > 0)
+            audio_set_muted(false);
+        preferences_audio_changed();
+        shell_volume_tooltip();
+        shell_damage.taskbar = true;
+        return true;
+    }
+    if (super && (ev->mods & KMOD_SHIFT) && key == 's') {
+        shell_screenshot(false);
+        return true;
+    }
+    if (super && key == 'l') {
+        shell_lock_screen();
+        return true;
+    }
+    if (super && key == 'n') {
+        shell_notify_history_toggle();
+        return true;
+    }
+    if (super && key == 'v') {
+        shell_open_clipboard_menu();
+        return true;
+    }
     if (super && (key == 'r' || key == 'f')) {
         shell_popup_close();
         shell_launch_tool(key == 'f' ? "find" : "run");

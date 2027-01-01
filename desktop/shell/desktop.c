@@ -65,6 +65,7 @@ void shell_draw_overlays(bool full)
     shell_draw_switcher();
     shell_draw_power();
     shell_draw_disk_prompt();
+    shell_draw_lock();
 }
 
 static size_t last_window_count;
@@ -185,6 +186,7 @@ bool shell_poll_desktop(bool *moved)
 
     shell_menu_tick();
     dirty |= shell_switcher_tick();
+    dirty |= shell_lock_tick();
     dirty |= shell_tooltip_tick();
     dirty |= shell_notification_tick();
     return wm_any_dirty() || shell_damage.taskbar || shell_damage.menu ||

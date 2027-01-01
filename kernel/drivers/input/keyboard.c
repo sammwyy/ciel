@@ -123,6 +123,10 @@ static uint16_t extended_key(uint8_t code)
     case 0x53: return KEY_DELETE;
     case 0x1C: return KEY_ENTER;  /* keypad enter */
     case 0x35: return '/';        /* keypad slash */
+    case 0x37: return KEY_PRINTSCREEN;
+    case 0x20: return KEY_VOL_MUTE;
+    case 0x2E: return KEY_VOL_DOWN;
+    case 0x30: return KEY_VOL_UP;
     case 0x5B:
     case 0x5C: return KEY_SUPER;
     default:   return KEY_NONE;
@@ -269,9 +273,10 @@ void keyboard_hid_key(uint8_t usage, uint8_t modifiers, bool released)
     static const uint8_t codes[] = {
         [4] = 30,48,46,32,18,33,34,35,23,36,37,38,50,49,24,25,16,19,31,20,22,47,17,45,21,44,
         [30] = 2,3,4,5,6,7,8,9,10,11,28,1,14,15,57,12,13,26,27,43,43,39,40,41,51,52,53,58,
-        [58] = 59,60,61,62,63,64,65,66,67,68,87,88,
+        [58] = 59,60,61,62,63,64,65,66,67,68,87,88,0xb7,
         [73] = 0xd2,0xc7,0xc9,0xd3,0xcf,0xd1,0xcd,0xcb,0xd0,0xc8,
-        [84] = 0xb5,55,74,78,0x9c,79,80,81,75,76,77,71,72,73,82,83,86
+        [84] = 0xb5,55,74,78,0x9c,79,80,81,75,76,77,71,72,73,82,83,86,
+        [127] = 0xa0,0xb0,0xae
     };
     bool saved = irq_save();
     uint8_t previous = usb_mods;
