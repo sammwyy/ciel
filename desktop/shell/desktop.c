@@ -33,15 +33,16 @@ bool shell_workspace_clear(void)
 static void draw_snap_preview(void)
 {
     rect_t r = wm_snap_preview_rect();
-    if (rect_empty(r) || r.w < 12 || r.h < 12)
+    if (rect_empty(r) || r.w < 16 || r.h < 16)
         return;
     shell_damage.overlay_visible = true;
     gfx_clip_reset();
-    rect_t box = rect_make(r.x + 4, r.y + 4, r.w - 8, r.h - 8);
-    /* Crisp double accent outline for low-cost snap target feedback */
+    rect_t box = rect_make(r.x + 6, r.y + 6, r.w - 12, r.h - 12);
+    gfx_blend_rect(box.x + 2, box.y + 2, box.w - 4, box.h - 4, COLOR_ACCENT, 48);
     gfx_rect(box.x, box.y, box.w, box.h, COLOR_ACCENT_DARK);
     gfx_rect(box.x + 1, box.y + 1, box.w - 2, box.h - 2, COLOR_ACCENT);
-    gfx_rect(box.x + 2, box.y + 2, box.w - 4, box.h - 4, COLOR_PANEL_LIGHT);
+    gfx_blend_rect(box.x + 2, box.y + 2, box.w - 4, 1, 0xffffff, 95);
+    gfx_blend_rect(box.x + 2, box.y + 2, 1, box.h - 4, 0xffffff, 70);
 }
 
 void shell_draw_overlays(bool full)

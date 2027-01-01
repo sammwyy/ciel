@@ -790,6 +790,40 @@ void gfx_blend_pixel(int x, int y, color_t color, uint8_t alpha)
     gfx_mark_dirty(x, y, 1, 1);
 }
 
+void gfx_drop_shadow(rect_t r, int spread, uint8_t alpha)
+{
+    if (spread < 1)
+        return;
+    if (spread > 6)
+        spread = 6;
+    for (int i = spread; i >= 1; i--) {
+        uint8_t a = (uint8_t)((unsigned)alpha * (unsigned)(spread + 1 - i) / (unsigned)(spread * 2));
+        if (!a)
+            continue;
+        gfx_blend_rect(r.x - i + 2, r.y + i + 2, r.w + i * 2 - 2, r.h + 2, 0x05080f, a);
+    }
+}
+
+void gfx_fill_circle(int cx, int cy, int radius, color_t color)
+{
+    if (radius <= 0)
+        return;
+    int r2 = radius * radius;
+    int outer2 = (radius + 1) * (radius + 1);
+    for (int dy = -radius - 1; dy <= radius + 1; dy++) {
+        for (int dx = -radius - 1; dx <= radius + 1; dx++) {
+            int d2 = dx * dx + dy * dy;
+            if (d2 <= r2) {
+                gfx_pixel(cx + dx, cy + dy, color);
+            } else if (d2 < outer2) {
+                int span = outer2 - r2;
+                uint8_t a = (uint8_t)(255 * (outer2 - d2) / span);
+                gfx_blend_pixel(cx + dx, cy + dy, color, a);
+            }
+        }
+    }
+}
+
 /* Center-crop an opaque image. Use the same fixed-point sampling grid
  * for every damage rectangle so a window move cannot leave seams. */
 void gfx_cover_image(rect_t dst, const uint32_t *pixels, unsigned width, unsigned height)

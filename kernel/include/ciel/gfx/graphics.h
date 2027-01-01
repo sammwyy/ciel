@@ -134,6 +134,8 @@ void gfx_vline(int x, int y, int h, color_t color);
 void gfx_gradient_v(int x, int y, int w, int h, color_t top, color_t bottom);
 void gfx_bevel(int x, int y, int w, int h, color_t light, color_t dark);
 void gfx_blend_rect(int x, int y, int w, int h, color_t color, uint8_t alpha);
+void gfx_drop_shadow(rect_t r, int spread, uint8_t alpha);
+void gfx_fill_circle(int cx, int cy, int radius, color_t color);
 void gfx_blit_image(rect_t dst, const uint32_t *pixels, int width, int height);
 void gfx_cover_image(rect_t dst, const uint32_t *pixels, unsigned width, unsigned height);
 void gfx_blit_opaque(int x, int y, const uint32_t *pixels, int width, int height);

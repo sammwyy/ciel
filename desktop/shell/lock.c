@@ -1,6 +1,7 @@
 #include "internal.h"
 #include <ciel/core/accounts.h>
 #include <ciel/lib/printf.h>
+#include <ciel/preferences.h>
 
 static bool     locked;
 static char     password[128];
@@ -11,20 +12,20 @@ static uint64_t blink_at;
 
 static rect_t card_rect(void)
 {
-    int w = 380, h = 192;
-    return rect_make((gfx_width() - w) / 2, (gfx_height() - h) / 2 - 12, w, h);
+    int w = 412, h = 224;
+    return rect_make((gfx_width() - w) / 2, (gfx_height() - h) / 2 + 24, w, h);
 }
 
 static rect_t field_rect(void)
 {
     rect_t c = card_rect();
-    return rect_make(c.x + 24, c.y + 100, c.w - 48, 28);
+    return rect_make(c.x + 24, c.y + 114, c.w - 48, 32);
 }
 
 static rect_t button_rect(void)
 {
     rect_t c = card_rect();
-    return rect_make(c.x + c.w - 118, c.y + c.h - 44, 94, 28);
+    return rect_make(c.x + c.w - 122, c.y + c.h - 46, 98, 30);
 }
 
 static void clear_secret(void)
@@ -126,6 +127,42 @@ bool shell_lock_tick(void)
     return false;
 }
 
+static void draw_lock_clock(int cx, int top)
+{
+    rtc_time_t now;
+    rtc_read(&now);
+    if (!now.valid)
+        return;
+    char clock[20];
+    if (preferences_ux() & CIEL_UX_CLOCK_12H) {
+        unsigned h = now.hour % 12;
+        if (!h)
+            h = 12;
+        ksnprintf(clock, sizeof(clock), "%u:%02u %s",
+                  h, now.minute, now.hour >= 12 ? "PM" : "AM");
+    } else {
+        ksnprintf(clock, sizeof(clock), "%02u:%02u", now.hour, now.minute);
+    }
+
+    static const char *const months[] = {
+        "", "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    };
+    char date[40];
+    const char *m = (now.month >= 1 && now.month <= 12) ? months[now.month] : "";
+    ksnprintf(date, sizeof(date), "%s %u, %u", m, now.day, now.year);
+
+    int cw = gfx_text_bold_width(clock);
+    int dw = gfx_text_width(date);
+    int pill_w = MAX(cw, dw) + 48;
+    rect_t pill = rect_make(cx - pill_w / 2, top, pill_w, 54);
+    gfx_drop_shadow(pill, 4, 85);
+    gfx_blend_rect(pill.x, pill.y, pill.w, pill.h, 0x060b14, 140);
+    gfx_rect(pill.x, pill.y, pill.w, pill.h, desktop_colors->gloss);
+    gfx_text_bold(cx - cw / 2, pill.y + 9, clock, 0xffffff);
+    gfx_text_alpha(cx - dw / 2, pill.y + 30, date, 0xe8eef8, 220);
+}
+
 void shell_draw_lock(void)
 {
     if (!locked)
@@ -134,46 +171,66 @@ void shell_draw_lock(void)
     gfx_clip_reset();
     rect_t screen = rect_make(0, 0, gfx_width(), gfx_height());
     shell_draw_wallpaper_art(screen);
+    gfx_blend_rect(0, 0, screen.w, screen.h, 0x050912, 128);
 
     rect_t c = card_rect();
-    widget_panel(c, COLOR_PANEL, desktop_colors->frame);
-    gfx_gradient_v(c.x + 1, c.y + 1, c.w - 2, 26, COLOR_TITLE_ACTIVE, COLOR_ACCENT_DARK);
-    gfx_text_bold(c.x + 12, c.y + 5, "Ciel Locked", COLOR_ACCENT_TEXT);
+    draw_lock_clock(screen.w / 2, MAX(28, c.y - 78));
 
-    rtc_time_t now;
-    rtc_read(&now);
-    if (now.valid) {
-        char clock[16];
-        ksnprintf(clock, sizeof(clock), "%02u:%02u", now.hour, now.minute);
-        gfx_text(c.x + c.w - gfx_text_width(clock) - 12, c.y + 5, clock, COLOR_ACCENT_TEXT);
-    }
+    gfx_drop_shadow(c, 6, 135);
+    gfx_fill_rect(c.x, c.y, c.w, c.h, COLOR_PANEL);
+    gfx_rect(c.x, c.y, c.w, c.h, desktop_colors->frame);
 
+    /* Title strip */
+    gfx_gradient_v(c.x + 1, c.y + 1, c.w - 2, 30, COLOR_TITLE_ACTIVE, desktop_colors->title_base);
+    gfx_hline(c.x + 1, c.y + 1, c.w - 2, desktop_colors->gloss);
+    widget_icon_name(c.x + 10, c.y + 7, 16, "lock");
+    gfx_text_bold(c.x + 32, c.y + 7, "Session Locked", COLOR_ACCENT_TEXT);
+
+    /* User avatar badge & identity */
     const ciel_user_t *u = account_current();
-    widget_icon(c.x + 24, c.y + 42, 40, ICON_USER);
-    gfx_text_bold(c.x + 76, c.y + 44, u->display_name[0] ? u->display_name : u->username, COLOR_TEXT_DARK);
-    gfx_text(c.x + 76, c.y + 64,
+    rect_t av = rect_make(c.x + 24, c.y + 46, 52, 52);
+    gfx_fill_rect(av.x, av.y, av.w, av.h, COLOR_PANEL_LIGHT);
+    gfx_rect(av.x, av.y, av.w, av.h, COLOR_BORDER);
+    widget_icon(av.x + 6, av.y + 6, 40, ICON_USER);
+
+    gfx_text_bold(c.x + 90, c.y + 52,
+                  u->display_name[0] ? u->display_name : u->username, COLOR_TEXT);
+    gfx_text(c.x + 90, c.y + 74,
              denied ? "Incorrect password. Try again." :
              !account_installed() ? "Enter password to unlock (demo: 1234)" :
-                                    "Enter password to unlock session",
+                                    "Enter your password to resume",
              denied ? COLOR_DANGER : COLOR_TEXT_DIM);
 
+    /* Password input field with smooth dots */
     rect_t f = field_rect();
     gfx_fill_rect(f.x, f.y, f.w, f.h, COLOR_WINDOW_BG);
     gfx_rect(f.x, f.y, f.w, f.h, denied ? COLOR_DANGER : COLOR_ACCENT);
-    char stars[40];
-    unsigned shown = MIN(length, (unsigned)(sizeof(stars) - 1));
+    gfx_rect(f.x + 1, f.y + 1, f.w - 2, f.h - 2,
+             denied ? COLOR_DANGER : desktop_colors->bevel);
+
+    unsigned max_dots = (unsigned)((f.w - 28) / 11);
+    unsigned shown = MIN(length, max_dots);
+    int dot_y = f.y + f.h / 2;
     for (unsigned i = 0; i < shown; i++)
-        stars[i] = '*';
-    stars[shown] = '\0';
-    gfx_text(f.x + 8, f.y + (f.h - FONT_H) / 2, stars, COLOR_TEXT_DARK);
+        gfx_fill_circle(f.x + 14 + (int)i * 11, dot_y, 3, COLOR_TEXT);
+
+    if (!length)
+        gfx_text(f.x + 10, f.y + (f.h - FONT_H) / 2, "Password", COLOR_TEXT_DIM);
     if (caret) {
-        int cx = f.x + 8 + gfx_text_width(stars);
-        if (cx < f.x + f.w - 6)
-            gfx_vline(cx, f.y + 6, f.h - 12, COLOR_TEXT_DARK);
+        int cx = length ? f.x + 12 + (int)shown * 11 : f.x + 10;
+        if (cx < f.x + f.w - 8)
+            gfx_vline(cx, f.y + 7, f.h - 14, COLOR_ACCENT);
     }
 
+    /* Footer hint & primary Unlock button */
+    gfx_hline(c.x + 1, c.y + c.h - 58, c.w - 2, COLOR_BORDER);
+    gfx_text(c.x + 24, c.y + c.h - 38, "Press Enter to unlock", COLOR_TEXT_DIM);
+
     rect_t b = button_rect();
-    shell_draw_glossy_pill(b, COLOR_PANEL_LIGHT, desktop_colors->button,
-                           COLOR_PANEL_LIGHT, COLOR_ACCENT_DARK);
-    widget_text_centered(b, "Unlock", COLOR_TEXT_DARK);
+    gfx_gradient_v(b.x + 1, b.y + 1, b.w - 2, b.h - 2, COLOR_ACCENT, COLOR_ACCENT_DARK);
+    gfx_rect(b.x, b.y, b.w, b.h, desktop_colors->frame);
+    gfx_hline(b.x + 1, b.y + 1, b.w - 2, desktop_colors->gloss);
+    int uw = gfx_text_bold_width("Unlock");
+    gfx_text_bold(b.x + (b.w - uw) / 2, b.y + (b.h - FONT_H) / 2,
+                  "Unlock", COLOR_ACCENT_TEXT);
 }

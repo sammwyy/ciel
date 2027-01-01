@@ -1,12 +1,15 @@
 #include "internal.h"
+#include <ciel/lib/printf.h>
 
 #define SWITCHER_MAX 16
-#define TILE_W       68
-#define TILE_H       64
-#define TILE_GAP     8
-#define PAD_X        14
-#define PAD_Y        12
-#define FOOTER_H     28
+#define TILE_W       96
+#define TILE_H       80
+#define TILE_GAP     10
+#define PAD_X        18
+#define HEADER_H     30
+#define BODY_PAD_Y   14
+#define FOOTER_H     34
+#define SHADOW_PAD   8
 
 static bool      active;
 static window_t *list[SWITCHER_MAX];
@@ -22,14 +25,22 @@ static bool window_alive(window_t *target)
     return false;
 }
 
+static rect_t expose_bounds(rect_t r)
+{
+    return rect_make(r.x - SHADOW_PAD, r.y - SHADOW_PAD,
+                     r.w + SHADOW_PAD * 2, r.h + SHADOW_PAD * 2);
+}
+
 static void compute_rect(void)
 {
     size_t cols = count > 6 ? 6 : count;
     size_t rows = (count + cols - 1) / cols;
-    int w = MAX(240, PAD_X * 2 + (int)cols * TILE_W + (int)(cols - 1) * TILE_GAP);
-    int h = PAD_Y * 2 + (int)rows * TILE_H + (int)(rows - 1) * TILE_GAP + FOOTER_H;
+    int w = MAX(300, PAD_X * 2 + (int)cols * TILE_W + (int)(cols - 1) * TILE_GAP);
+    int h = HEADER_H + BODY_PAD_Y * 2 + (int)rows * TILE_H +
+            (int)(rows - 1) * TILE_GAP + FOOTER_H;
     rect_t space = wm_workspace();
-    panel_rect = rect_make((space.w - w) / 2, (space.h - h) / 2, w, h);
+    panel_rect = rect_make(space.x + (space.w - w) / 2,
+                           space.y + (space.h - h) / 2, w, h);
 }
 
 static void close_switcher(bool commit)
@@ -40,7 +51,7 @@ static void close_switcher(bool commit)
                            ? list[selected] : NULL;
     active = false;
     count = 0;
-    wm_expose_rect(panel_rect);
+    wm_expose_rect(expose_bounds(panel_rect));
     if (target) {
         wm_focus(target);
         shell_damage.taskbar = true;
@@ -69,7 +80,7 @@ bool shell_switcher_key(const key_event_t *ev)
         selected = (ev->mods & KMOD_SHIFT) ? count - 1 : 1;
         active = true;
         compute_rect();
-        wm_expose_rect(panel_rect);
+        wm_expose_rect(expose_bounds(panel_rect));
         return true;
     }
 
@@ -86,12 +97,12 @@ bool shell_switcher_key(const key_event_t *ev)
             selected = (selected + count - 1) % count;
         else
             selected = (selected + 1) % count;
-        wm_expose_rect(panel_rect);
+        wm_expose_rect(expose_bounds(panel_rect));
         return true;
     }
     if (ev->code == KEY_LEFT || ev->code == KEY_UP) {
         selected = (selected + count - 1) % count;
-        wm_expose_rect(panel_rect);
+        wm_expose_rect(expose_bounds(panel_rect));
         return true;
     }
     return true;
@@ -109,7 +120,7 @@ bool shell_switcher_mouse(const mouse_event_t *ev)
     size_t cols = count > 6 ? 6 : count;
     int grid_w = (int)cols * TILE_W + (int)(cols - 1) * TILE_GAP;
     int gx = panel_rect.x + (panel_rect.w - grid_w) / 2;
-    int gy = panel_rect.y + PAD_Y;
+    int gy = panel_rect.y + HEADER_H + BODY_PAD_Y;
     for (size_t i = 0; i < count; i++) {
         rect_t t = rect_make(gx + (int)(i % cols) * (TILE_W + TILE_GAP),
                              gy + (int)(i / cols) * (TILE_H + TILE_GAP),
@@ -117,7 +128,7 @@ bool shell_switcher_mouse(const mouse_event_t *ev)
         if (rect_contains(t, ev->x, ev->y)) {
             if (selected != i) {
                 selected = i;
-                wm_expose_rect(panel_rect);
+                wm_expose_rect(expose_bounds(panel_rect));
             }
             if (ev->pressed & MOUSE_LEFT)
                 close_switcher(true);
@@ -145,13 +156,26 @@ void shell_draw_switcher(void)
     shell_damage.overlay_visible = true;
     rect_t r = panel_rect;
     gfx_clip_reset();
-    widget_panel(r, COLOR_PANEL, desktop_colors->frame);
-    gfx_hline(r.x + 1, r.y + 1, r.w - 2, COLOR_PANEL_LIGHT);
+
+    gfx_drop_shadow(r, 5, 110);
+    gfx_fill_rect(r.x, r.y, r.w, r.h, COLOR_PANEL);
+    gfx_rect(r.x, r.y, r.w, r.h, desktop_colors->frame);
+
+    /* Subtle title header */
+    gfx_gradient_v(r.x + 1, r.y + 1, r.w - 2, HEADER_H - 1,
+                   COLOR_TITLE_ACTIVE, desktop_colors->title_base);
+    gfx_hline(r.x + 1, r.y + 1, r.w - 2, desktop_colors->gloss);
+    gfx_text_bold(r.x + 14, r.y + (HEADER_H - FONT_H) / 2,
+                  "Switch Window", COLOR_ACCENT_TEXT);
+    char badge[20];
+    ksnprintf(badge, sizeof(badge), "%u / %u", (unsigned)(selected + 1), (unsigned)count);
+    gfx_text(r.x + r.w - gfx_text_width(badge) - 14,
+             r.y + (HEADER_H - FONT_H) / 2, badge, COLOR_ACCENT_TEXT);
 
     size_t cols = count > 6 ? 6 : count;
     int grid_w = (int)cols * TILE_W + (int)(cols - 1) * TILE_GAP;
     int gx = r.x + (r.w - grid_w) / 2;
-    int gy = r.y + PAD_Y;
+    int gy = r.y + HEADER_H + BODY_PAD_Y;
 
     for (size_t i = 0; i < count; i++) {
         window_t *w = list[i];
@@ -160,33 +184,45 @@ void shell_draw_switcher(void)
         rect_t t = rect_make(gx + (int)(i % cols) * (TILE_W + TILE_GAP),
                              gy + (int)(i / cols) * (TILE_H + TILE_GAP),
                              TILE_W, TILE_H);
-        if (i == selected) {
-            shell_draw_glossy_pill(t, desktop_colors->bevel, desktop_colors->button,
-                                   COLOR_PANEL_LIGHT, COLOR_ACCENT_DARK);
+        bool sel = (i == selected);
+        if (sel) {
+            gfx_gradient_v(t.x + 1, t.y + 1, t.w - 2, t.h - 2,
+                           COLOR_ACCENT, COLOR_ACCENT_DARK);
+            gfx_rect(t.x, t.y, t.w, t.h, desktop_colors->frame);
+            gfx_rect(t.x + 1, t.y + 1, t.w - 2, t.h - 2, desktop_colors->gloss);
         } else {
             gfx_fill_rect(t.x, t.y, t.w, t.h, COLOR_PANEL_LIGHT);
             gfx_rect(t.x, t.y, t.w, t.h, COLOR_BORDER);
         }
+
         int ix = t.x + (t.w - 32) / 2;
-        int iy = t.y + (t.h - 32) / 2 - 4;
+        int iy = t.y + 12;
         if (!w->icon_name || !widget_icon_name(ix, iy, 32, w->icon_name))
             widget_icon(ix, iy, 32, ICON_APP);
+
         if (w->minimized) {
-            gfx_fill_rect(t.x + 4, t.y + t.h - 14, t.w - 8, 10, COLOR_PANEL);
-            gfx_text(t.x + (t.w - gfx_text_width("min")) / 2, t.y + t.h - 16,
-                     "min", COLOR_TEXT_DIM);
+            gfx_blend_rect(t.x + t.w - 16, t.y + 6, 10, 10,
+                           sel ? COLOR_ACCENT_TEXT : COLOR_TEXT_DIM, 160);
+            gfx_hline(t.x + t.w - 14, t.y + 12, 6, sel ? COLOR_ACCENT_DARK : COLOR_PANEL_LIGHT);
         }
+
+        /* Short label inside tile */
+        gfx_clip_push(rect_make(t.x + 6, t.y + 50, t.w - 12, 20));
+        int lw = gfx_text_width(w->title);
+        int lx = lw < t.w - 12 ? t.x + (t.w - lw) / 2 : t.x + 6;
+        gfx_text(lx, t.y + 52, w->title, sel ? COLOR_ACCENT_TEXT : COLOR_TEXT);
+        gfx_clip_pop();
     }
 
     int fy = r.y + r.h - FOOTER_H;
-    gfx_hline(r.x + 10, fy, r.w - 20, COLOR_BORDER);
-    gfx_hline(r.x + 10, fy + 1, r.w - 20, COLOR_PANEL_LIGHT);
+    gfx_fill_rect(r.x + 1, fy, r.w - 2, FOOTER_H - 1, COLOR_WINDOW_BG);
+    gfx_hline(r.x + 1, fy, r.w - 2, COLOR_BORDER);
     if (selected < count && window_alive(list[selected])) {
         const char *title = list[selected]->title;
         int tw = gfx_text_bold_width(title);
-        gfx_clip_push(rect_make(r.x + 10, fy + 2, r.w - 20, FOOTER_H - 4));
-        gfx_text_bold(r.x + MAX(12, (r.w - tw) / 2), fy + (FOOTER_H - FONT_H) / 2 + 1,
-                      title, COLOR_TEXT_DARK);
+        gfx_clip_push(rect_make(r.x + 14, fy + 2, r.w - 28, FOOTER_H - 4));
+        gfx_text_bold(r.x + MAX(14, (r.w - tw) / 2), fy + (FOOTER_H - FONT_H) / 2,
+                      title, COLOR_TEXT);
         gfx_clip_pop();
     }
 }

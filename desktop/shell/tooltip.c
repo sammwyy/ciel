@@ -169,8 +169,8 @@ void shell_draw_tooltip(void)
     gfx_clip_reset();
     rect_t r = tooltip_rect;
     gfx_fill_rect(r.x, r.y, r.w, r.h, desktop_colors->tooltip);
-    gfx_rect(r.x, r.y, r.w, r.h, COLOR_TEXT_DARK);
-    gfx_text(r.x + 6, r.y + 3, tooltip_text, COLOR_TEXT_DARK);
+    gfx_rect(r.x, r.y, r.w, r.h, COLOR_BORDER);
+    gfx_text(r.x + 6, r.y + 3, tooltip_text, COLOR_TEXT);
 }
 
 void shell_track_hover(int x, int y)
