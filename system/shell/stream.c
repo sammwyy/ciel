@@ -102,6 +102,94 @@ static void complete(char line[LINE])
         strlcpy(part, match, LINE - (part - line));
 }
 
+static bool contains_substr(const char *haystack, const char *needle)
+{
+    if (!*needle)
+        return true;
+    unsigned nlen = strlen(needle);
+    for (const char *p = haystack; *p; p++)
+        if (!strncmp(p, needle, nlen))
+            return true;
+    return false;
+}
+
+static int search_history(const char *needle, int start_idx)
+{
+    for (int i = start_idx; i >= 0; i--)
+        if (contains_substr(recall((unsigned)i), needle))
+            return i;
+    return -1;
+}
+
+static void redraw_search(const char *query, const char *match)
+{
+    out("\r\033[2K(reverse-i-search)`");
+    out(query);
+    out("': ");
+    if (match)
+        out(match);
+}
+
+static int reverse_search(char *line)
+{
+    char query[64] = "";
+    unsigned qlen = 0;
+    int match = entries ? (int)entries - 1 : -1;
+    redraw_search(query, match >= 0 ? recall((unsigned)match) : "");
+    for (;;) {
+        char c;
+        int r = ciel_read(0, &c, 1);
+        if (r == CIEL_CHILD_CHANGED) {
+            collect();
+            continue;
+        }
+        if (r <= 0 || c == 3 || c == 7) {
+            out("\r\033[2K");
+            prompt();
+            line[0] = '\0';
+            return 0;
+        }
+        if (c == '\n' || c == '\r') {
+            out("\r\033[2K");
+            prompt();
+            if (match >= 0) {
+                strlcpy(line, recall((unsigned)match), LINE);
+                out(line);
+            } else {
+                line[0] = '\0';
+            }
+            return 2;
+        }
+        if (c == 18) {
+            if (match > 0) {
+                int next = search_history(query, match - 1);
+                if (next >= 0)
+                    match = next;
+            }
+        } else if (c == '\b' || c == 127) {
+            if (qlen) {
+                query[--qlen] = '\0';
+                match = entries ? search_history(query, (int)entries - 1) : -1;
+            }
+        } else if (c == 27 || c == '\t') {
+            out("\r\033[2K");
+            prompt();
+            if (match >= 0) {
+                strlcpy(line, recall((unsigned)match), LINE);
+                out(line);
+            } else {
+                line[0] = '\0';
+            }
+            return 1;
+        } else if (c >= ' ' && c < 127 && qlen + 1 < sizeof(query)) {
+            query[qlen++] = c;
+            query[qlen] = '\0';
+            match = entries ? search_history(query, (int)entries - 1) : -1;
+        }
+        redraw_search(query, match >= 0 ? recall((unsigned)match) : "");
+    }
+}
+
 int readline(char *line)
 {
     unsigned n = 0, cursor = 0, index = entries, esc = 0;
@@ -155,6 +243,16 @@ int readline(char *line)
             cursor = n;
             continue;
         }
+        if (c == 18) {
+            int res = reverse_search(line);
+            cursor = n = strlen(line);
+            if (res == 2) {
+                out("\n");
+                remember(line);
+                return (int)n;
+            }
+            continue;
+        }
         if (c == 27) {
             esc = 1;
             continue;
@@ -183,6 +281,26 @@ int readline(char *line)
                 cursor = n;
             else
                 continue;
+        } else if (c == 1) {
+            cursor = 0;
+        } else if (c == 5) {
+            cursor = n;
+        } else if (c == 21 && cursor) {
+            memmove(line, line + cursor, n - cursor + 1);
+            n -= cursor;
+            cursor = 0;
+        } else if (c == 11 && cursor < n) {
+            line[cursor] = '\0';
+            n = cursor;
+        } else if (c == 23 && cursor) {
+            unsigned p = cursor;
+            while (p > 0 && line[p - 1] == ' ')
+                p--;
+            while (p > 0 && line[p - 1] != ' ')
+                p--;
+            memmove(line + p, line + cursor, n - cursor + 1);
+            n -= cursor - p;
+            cursor = p;
         } else if (c == '\t') {
             complete(line);
             cursor = n = strlen(line);

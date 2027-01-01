@@ -223,6 +223,7 @@ static int pipeline(sh_segment_t *segment)
     if (segment->nstages > STAGES || (segment->background && !interactive))
         return error("shell", "pipeline too long or noninteractive background job");
     char expanded[4096], *at = expanded, *end = expanded + sizeof(expanded);
+    char *alias_argv[STAGES][32];
     bool local = false;
     for (int i = 0; i < segment->nstages; i++) {
         sh_command_t *c = segment->stages + i;
@@ -233,8 +234,35 @@ static int pipeline(sh_segment_t *segment)
             !expand(&c->error_path, &at, end))
             return error("shell", "path expansion too long");
         const char *alias = lookup(c->argv[0], true);
-        if (alias)
-            c->argv[0] = (char *)alias;
+        if (alias) {
+            int pcount = 0;
+            const char *s = alias;
+            while (*s && pcount < 31) {
+                while (*s == ' ' || *s == '\t')
+                    s++;
+                if (!*s)
+                    break;
+                const char *start = s;
+                while (*s && *s != ' ' && *s != '\t')
+                    s++;
+                unsigned len = (unsigned)(s - start);
+                if (at + len + 1 >= end)
+                    return error("shell", "alias expansion too long");
+                memcpy(at, start, len);
+                at[len] = '\0';
+                alias_argv[i][pcount++] = at;
+                at += len + 1;
+            }
+            if (pcount > 0) {
+                if (pcount + (c->argc - 1) > 31)
+                    return error(c->argv[0], "too many arguments after alias expansion");
+                for (int k = 1; k < c->argc; k++)
+                    alias_argv[i][pcount++] = c->argv[k];
+                alias_argv[i][pcount] = NULL;
+                c->argv = alias_argv[i];
+                c->argc = pcount;
+            }
+        }
         if (eq(c->argv[0], "run") && !(c->argc == 2 && help_flag(c->argv[1]))) {
             c->argv++;
             if (!--c->argc)
@@ -351,6 +379,8 @@ int main(int argc, char **argv)
         return error("usage", "shell [-c line | -i initial-line]");
     interactive = (argc == 1 || initial) && ciel_job(CIEL_JOB_SESSION, 0) == 0;
     variables();
+    if (interactive)
+        source_rc();
     if (initial)
         execute(argv[2]);
     else if (argc == 3)

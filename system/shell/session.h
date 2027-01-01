@@ -16,4 +16,5 @@ int readline(char *line);
 void history(void);
 void collect(void);
 void variables(void);
+void source_rc(void);
 const char *lookup(const char *name, bool alias);

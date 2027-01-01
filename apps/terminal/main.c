@@ -6,7 +6,8 @@
 
 /* Row numbers are relative to the oldest retained row. Resizing clips the
  * right edge rather than reinterpreting output that has already arrived. */
-#define ROWS 96u
+#define FALLBACK_ROWS 96u
+#define SCROLLBACK_ROWS 512u
 struct extra {
     uint8_t column, size;
     char bytes[30];
@@ -15,7 +16,8 @@ static struct row {
     char ch[CIEL_GUI_COLS];
     uint8_t color[CIEL_GUI_COLS];
     struct extra extra[2];
-} screen[ROWS], *alternate;
+} fallback_screen[FALLBACK_ROWS], *screen = fallback_screen, *alternate;
+static unsigned capacity = FALLBACK_ROWS;
 static unsigned first, top, scrollback, x, y, cols, rows, color = 7;
 static ciel_vt_t vt = CIEL_VT_INIT;
 static int window, master, anchor = -1, selection;
@@ -26,7 +28,7 @@ static struct row *row(unsigned n)
 {
     if (alternate)
         return alternate + n;
-    return &screen[(first + n) % ROWS];
+    return &screen[(first + n) % capacity];
 }
 
 static void forget(struct row *r, unsigned start, unsigned end)
@@ -47,7 +49,7 @@ static void clear(void)
 {
     first = top = scrollback = x = y = 0;
     anchor = -1;
-    for (unsigned i = 0; i < (alternate ? CIEL_GUI_ROWS : ROWS); i++)
+    for (unsigned i = 0; i < (alternate ? CIEL_GUI_ROWS : capacity); i++)
         erase(i, 0);
 }
 
@@ -62,8 +64,8 @@ static void resize(unsigned w, unsigned h)
         y = rows - 1;
     if (y >= top + rows)
         top = y + 1 - rows;
-    if (top + rows > ROWS)
-        top = ROWS - rows;
+    if (top + rows > capacity)
+        top = capacity - rows;
     if (x >= cols)
         x = cols - 1;
     scrollback = 0;
@@ -76,9 +78,13 @@ static void switch_screen(bool enter)
     static ciel_vt_t primary;
     static unsigned saved_first, saved_top;
     if (enter) {
-        alternate = ciel_resize_arena(CIEL_GUI_ROWS * sizeof(*alternate));
-        if (!alternate)
+        size_t base = screen == fallback_screen ? 0 : capacity * sizeof(*screen);
+        struct row *arena = ciel_resize_arena(base + CIEL_GUI_ROWS * sizeof(*alternate));
+        if (!arena)
             return;
+        if (screen != fallback_screen)
+            screen = arena;
+        alternate = (struct row *)((char *)arena + base);
         primary = vt;
         primary.x = x;
         primary.y = y - top;
@@ -89,11 +95,14 @@ static void switch_screen(bool enter)
         clear();
     } else {
         alternate = NULL;
-        ciel_resize_arena(0);
+        size_t base = screen == fallback_screen ? 0 : capacity * sizeof(*screen);
+        struct row *arena = ciel_resize_arena(base);
+        if (screen != fallback_screen && arena)
+            screen = arena;
         vt = primary;
         color = ciel_vt_color(&vt);
         first = saved_first;
-        top = saved_top + rows > ROWS ? ROWS - rows : saved_top;
+        top = saved_top + rows > capacity ? capacity - rows : saved_top;
         x = vt.x < cols ? vt.x : cols - 1;
         y = top + (vt.y < rows ? vt.y : rows - 1);
         anchor = -1;
@@ -120,8 +129,8 @@ static void newline(void)
     x = 0;
     if (++y < top + rows)
         return;
-    if (y == ROWS) {
-        first = (first + 1) % ROWS;
+    if (y == capacity) {
+        first = (first + 1) % capacity;
         y--;
     } else
         top++;
@@ -351,6 +360,11 @@ int main(int argc, char **argv)
     ciel_gui_size_t area;
     if (ciel_gui_surface_size(window, &area))
         return 1;
+    struct row *expanded = ciel_resize_arena(SCROLLBACK_ROWS * sizeof(*screen));
+    if (expanded) {
+        screen = expanded;
+        capacity = SCROLLBACK_ROWS;
+    }
     clear();
     resize(area.width / 8, area.height / 16);
     bool execute = argc == 3 && !strcmp(argv[1], "-e");
@@ -394,8 +408,14 @@ int main(int argc, char **argv)
                     selection = anchor = at;
                 if (e.mods & 1)
                     selection = at;
-                if (e.code & 2)
-                    key((ciel_gui_event_t){.ch = 'v', .mods = CIEL_MOD_CTRL});
+                if (e.code & 2) {
+                    if (anchor >= 0 && anchor != selection) {
+                        copy();
+                        anchor = -1;
+                    } else {
+                        key((ciel_gui_event_t){.ch = 'v', .mods = CIEL_MOD_CTRL});
+                    }
+                }
             }
         }
         while (queued) {

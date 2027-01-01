@@ -161,8 +161,8 @@ static int settings(int argc, char **argv)
         if (!*p)
             return assign(argv[1], NULL, true);
         for (char *s = p; *s; s++)
-            if (*s <= ' ')
-                return error("alias", "use a single command name or path");
+            if ((unsigned char)*s < ' ')
+                return error("alias", "invalid control character");
     }
     return assign(argv[1], p, alias);
 }
@@ -195,6 +195,16 @@ static int source(const char *path)
     sourcing = false;
     close(fd);
     return !leaving && r < 0 ? error("source", "read failed") : result;
+}
+
+void source_rc(void)
+{
+    char path[CIEL_PATH_MAX];
+    ciel_dirent_t info;
+    if (ciel_path_join(home, ".shrc", path, sizeof(path)))
+        return;
+    if (ciel_stat(path, &info) == 1 && info.type == CIEL_DIRENT_FILE)
+        source(path);
 }
 
 int help(const char *name)
