@@ -42,6 +42,13 @@ the outputs in `LIVE_FILES`, as for the Surftable assets. Installing globally
 requires building the ISO or provisioning a distinct bundle under `apps/`
 on the offline data image. Ordinary clients cannot write `/apps`.
 
+Surftable is also developed as a standalone repository. When
+`../surftable/manifest` exists, the ISO uses that checkout's browser, fetch
+helper, manifest and portal assets. Set `SURFTABLE_DIR=apps/surftable` to
+force the in-tree fallback, or point it at another checkout. The shared
+reader font stays in Ciel for Document Viewer. Neither the ISO nor the SDK
+build needs the standalone repository's desktop dependencies.
+
 For a personal install, copy the complete directory into `~/.apps/` in
 Ciel, then run `refresh` in the shell or call `ciel_app_refresh()`.
 Repeat after a change or removal. Close running instances before changing

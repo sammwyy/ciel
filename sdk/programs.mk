@@ -49,9 +49,13 @@ include libraries/libraries.mk
 include tests/userspace/probes.mk
 
 # Source directories determine physical names, never application identities.
-MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,$(wildcard apps/*/manifest))
-MAIN_ELFS := $(patsubst %/manifest,%/main.elf,$(filter-out %/surftable.app/manifest,$(MANIFESTS)))
-APP_ELFS := $(MAIN_ELFS) $(STAGE)/apps/surftable.app/surftable.elf $(STAGE)/apps/surftable.app/fetch.elf
+SURFTABLE_DIR ?= $(if $(wildcard ../surftable/manifest),../surftable,apps/surftable)
+SURFTABLE_APP := $(STAGE)/apps/surftable.app
+MAIN_MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,\
+                    $(filter-out apps/surftable/manifest,$(wildcard apps/*/manifest)))
+MANIFESTS := $(MAIN_MANIFESTS) $(SURFTABLE_APP)/manifest
+MAIN_ELFS := $(patsubst %/manifest,%/main.elf,$(MAIN_MANIFESTS))
+APP_ELFS := $(MAIN_ELFS) $(SURFTABLE_APP)/surftable.elf $(SURFTABLE_APP)/fetch.elf
 COREUTILS := corebox netutils shell file_dialog
 GAMES := snake prism floe
 CARD_GAMES := klondike spider freecell
@@ -73,7 +77,7 @@ EXAMPLE_ELFS := $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(EXAMPLES)))
 PROGRAMS := $(UTIL_ELFS) $(EXAMPLE_ELFS) $(PROBE_ELFS) $(APP_ELFS)
 SHARED_LIBS := $(MEDIA_LIBS) $(WIN_LIBS) $(PROBE_LIBS)
 
-$(MANIFESTS): $(STAGE)/apps/%.app/manifest: apps/%/manifest sdk/programs.mk
+$(MAIN_MANIFESTS): $(STAGE)/apps/%.app/manifest: apps/%/manifest sdk/programs.mk
 	@mkdir -p $(@D)
 	$(if $(BASE_FORMAT),sed -e 's/^extensions=.*/extensions=$(BASE_FORMAT)/' -e 's|^mime=.*|mime=$(BASE_MIME)|' $< > $@,cp $< $@)
 
@@ -159,10 +163,23 @@ $(STAGE)/apps/brush.app/main.elf: $(addprefix $(USER_OBJ)/apps/brush/,paint.o ex
 $(STAGE)/apps/brush.app/assets/%: apps/brush/%
 	@mkdir -p $(@D)
 	cp $< $@
-$(USER_OBJ)/apps/surftable/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
-$(STAGE)/apps/surftable.app/surftable.elf: $(addprefix $(USER_OBJ)/apps/surftable/,main.o document.o resource.o forms.o pictures.o player.o) \
+# Switching checkouts must also work when the new sources have older mtimes.
+SURFTABLE_SOURCE := $(BUILD)/surftable.source
+SURFTABLE_OBJ := $(USER_OBJ)/surftable/$(if $(filter apps/surftable,$(SURFTABLE_DIR)),bundled,external)
+.PHONY: surftable-source
+$(SURFTABLE_SOURCE): surftable-source
+	@mkdir -p $(@D)
+	@echo "$(abspath $(SURFTABLE_DIR))" > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
+$(SURFTABLE_APP)/manifest: $(SURFTABLE_DIR)/manifest $(SURFTABLE_SOURCE)
+	@mkdir -p $(@D)
+	cp $< $@
+$(SURFTABLE_OBJ)/%.o: $(SURFTABLE_DIR)/%.c $(SURFTABLE_SOURCE) $(USER_RULES)
+	@mkdir -p $(@D)
+	$(CC) $(USER_CFLAGS) -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections -fno-pic -fno-pie -c $< -o $@
+$(SURFTABLE_APP)/surftable.elf: $(addprefix $(SURFTABLE_OBJ)/,main.o document.o resource.o forms.o pictures.o player.o) \
     $(UI_LIBS) $(USER_LIB)/libhtml.a $(USER_LIB)/libcss.a $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1
-$(STAGE)/apps/surftable.app/fetch.elf: $(USER_OBJ)/apps/surftable/fetch.o $(HTTP_LINK)
+$(SURFTABLE_APP)/fetch.elf: $(SURFTABLE_OBJ)/fetch.o $(HTTP_LINK)
 $(USER_OBJ)/apps/archiver/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
 $(STAGE)/apps/archiver.app/main.elf: $(USER_OBJ)/apps/archiver/archive_ops.o $(USER_OBJ)/apps/archiver/view.o \
                                      $(USER_LIB)/libzip.a $(USER_LIB)/libtar.a $(CODEC_LINK) \

@@ -365,10 +365,10 @@ $(STAGE)/system/registry/pkg.conf: pkg-config $(PKG_CONFIG)
 	@cmp -s "$(PKG_CONFIG)" "$@" || cp "$(PKG_CONFIG)" "$@"
 LIVE_FILES += $(STAGE)/system/registry/pkg.conf
 LIVE_FILES += $(STAGE)/apps/brush.app/assets/icon.bmp $(STAGE)/apps/brush.app/assets/tools.argb
-$(STAGE)/apps/surftable.app/assets/%: apps/surftable/%
+$(SURFTABLE_APP)/assets/%: $(SURFTABLE_DIR)/% $(SURFTABLE_SOURCE)
 	@mkdir -p $(@D)
 	cp $< $@
-LIVE_FILES += $(addprefix $(STAGE)/apps/surftable.app/assets/,home.html help.html portal.css surftable.png badge.png)
+LIVE_FILES += $(addprefix $(SURFTABLE_APP)/assets/,home.html help.html portal.css surftable.png badge.png)
 $(STAGE)/system/fonts/%: apps/surftable/%
 	@mkdir -p $(@D)
 	cp $< $@
