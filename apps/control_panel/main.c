@@ -36,7 +36,6 @@ static unsigned shell_bit(int index)
     return shell_pages[current - SHORTCUTS].bits[index];
 }
 static int palette, saved_palette;
-static int persistent;
 static ciel_gui_theme_t samples[2][CIEL_THEME_COUNT];
 static ciel_audio_settings_t original_audio;
 static ciel_system_info_t system_info;
@@ -778,11 +777,6 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     }
     if (*message)
         ciel_canvas_text(c, x, h - 66, w - 44, message, t->muted);
-    else if ((screen() && page) || current >= SHORTCUTS || current == MOUSE || current == KEYBOARD ||
-             current == SOUNDS || current == DATETIME)
-        ciel_canvas_text(c, x, h - 66, w - 44, persistent < 0 ? "Profile unavailable" :
-                         persistent ? "Apply saves to your disk profile" :
-                                      "Apply saves in RAM until power off", t->muted);
     if (choosing)
         ciel_chooser_paint(&chooser, v, c);
 }
@@ -990,7 +984,6 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     current = section == POWER ? DISPLAY : section;
     heading = title;
     symbol = icon;
-    persistent = ciel_ioctl(0, CIEL_IOCTL_PROFILE_PERSISTENT, 0);
     int w = 368, h = 286;
     if (current >= SHORTCUTS) {
         w = 430;
