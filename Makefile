@@ -565,18 +565,28 @@ $(GAME_TESTS): $(BUILD)/tests/game-%: tests/host/arcade/play.c apps/%/main.c app
 		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
 		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -Wl,--gc-sections $< -o $@
 
-TABLE_TEST := $(BUILD)/tests/tabletop
-$(TABLE_TEST): tests/host/arcade/tabletop.c $(wildcard apps/tabletop/*.[ch]) $(addprefix apps/,$(addsuffix /main.c,$(BOARD_GAMES)))
+GAMENG_SRCS := $(addprefix libraries/libgameng/,engine.c gfx.c audio.c cards.c)
+GAMENG_HDRS := $(wildcard libraries/libgameng/*.h libraries/libgameng/include/*.h libraries/libgameng/include/gameng/*.h)
+GAMENG_HOST_FLAGS := -std=c11 -Wall -Wextra -Werror -O1 $(HOST_SAN) -DGAMENG_HOST \
+	-Ilibraries/libgameng/include -Isdk/include/uapi -Ilibraries/libui/include \
+	-Ilibraries/libgfx/include -Ilibraries/libfont/include -Ilibraries/libciel/include \
+	-idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections
+
+GAMENG_TEST := $(BUILD)/tests/gameng
+$(GAMENG_TEST): tests/host/gameng.c $(GAMENG_SRCS) $(GAMENG_HDRS)
 	@mkdir -p $(@D)
-	$(CC) -std=c11 -Wall -Wextra -Werror -O1 $(HOST_SAN) -Iapps/tabletop \
-		-Isdk/include/uapi -Ilibraries/libui/include -Ilibraries/libgfx/include -Ilibraries/libfont/include \
-		-Ilibraries/libciel/include -idirafter libraries/libc/include -ffunction-sections -fdata-sections -Wl,--gc-sections $< -o $@
+	$(CC) $(GAMENG_HOST_FLAGS) $< $(GAMENG_SRCS) -o $@
+
+BOARD_GAME_TESTS := $(addprefix $(BUILD)/tests/board-,$(BOARD_GAMES))
+$(BOARD_GAME_TESTS): $(BUILD)/tests/board-%: tests/host/games/board.c apps/%/main.c $(GAMENG_SRCS) $(GAMENG_HDRS)
+	@mkdir -p $(@D)
+	$(CC) $(GAMENG_HOST_FLAGS) -DGAMENG_TEST_NO_MAIN -DTEST_$* -Iapps $< $(GAMENG_SRCS) -o $@
 
 $(BUILD)/tests/vmware-display: tests/host/vmware-display.c kernel/drivers/video/vmware.c kernel/drivers/video/vmware.h $(HOST_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $< -o $@
 
-test: $(HOST_BIN) $(XL_TEST) $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(USB_NET_TESTS) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(TABLE_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES)) $(BUILD)/tests/vmware-display
+test: $(HOST_BIN) $(XL_TEST) $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS) $(ATI_TESTS) $(RHINE_TEST) $(PAD_TEST) $(PCM_TESTS) $(SATA_TEST) $(USB_NET_TESTS) $(APM_TEST) $(ISA_TEST) $(WIFI_TEST) $(MIDI_TEST) $(GAME_TESTS) $(GAMENG_TEST) $(BOARD_GAME_TESTS) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES)) $(BUILD)/tests/vmware-display
 	@$(HOST_BIN)
 	@$(BUILD)/tests/vmware-display
 	@$(XL_TEST)
@@ -592,7 +602,8 @@ test: $(HOST_BIN) $(XL_TEST) $(MMIO_NET_TESTS) $(E1000_TESTS) $(PCI_NET_TESTS) $
 	@$(WIFI_TEST)
 	@$(MIDI_TEST) $(SKY_BANK) $(filter %.mid,$(ARCADE_FILES))
 	@for test in $(GAME_TESTS); do $$test || exit 1; done
-	@$(TABLE_TEST)
+	@$(GAMENG_TEST)
+	@for test in $(BOARD_GAME_TESTS); do $$test || exit 1; done
 	@python3 tests/host/driver_index_test.py
 	@python3 tests/host/deflate_test.py
 	@python3 tests/host/archive_test.py

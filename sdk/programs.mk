@@ -14,6 +14,7 @@ USER_CFLAGS := -m32 -march=i586 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
                -Isdk/include/uapi -Ilibraries/libc/include -Ilibraries/libciel/include \
                -Ilibraries/libgfx/include -Ilibraries/libfont/include -Ilibraries/libui/include -Ilibraries/libtext/include \
+               -Ilibraries/libgameng/include \
                -Ilibraries/libimage/include -Ilibraries/libpng/include -Ilibraries/libjpeg/include \
                -Ilibraries/libaudio/include -Ilibraries/libmidi/include -Ilibraries/media/include \
                -Ilibraries/libtls/include -Ilibraries/libcrypto/include -Ilibraries/libhttp/include \
@@ -103,9 +104,8 @@ $(addsuffix /icon.bmp,$(GAME_ASSETS)): $(STAGE)/apps/%.app/assets/icon.bmp: apps
 	cp $< $@
 ARCADE_FILES := $(SKY_BANK) $(SKY_LICENSE) $(addsuffix /theme.mid,$(GAME_ASSETS)) $(addsuffix /icon.bmp,$(GAME_ASSETS))
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(BOARD_GAMES))): \
-    $(addprefix $(USER_OBJ)/apps/tabletop/,table.o audio.o) $(USER_LIB)/libmidi.a
-$(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(CARD_GAMES))): $(USER_OBJ)/apps/tabletop/cards.o
-$(foreach name,$(BOARD_GAMES) tabletop,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/tabletop -Ilibraries/libc/standard
+    $(USER_LIB)/libgameng.a $(USER_LIB)/libmidi.a
+$(foreach name,$(BOARD_GAMES),$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Ilibraries/libc/standard
 BOARD_ICONS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets/icon.bmp,$(BOARD_GAMES)))
 $(BOARD_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
 	@mkdir -p $(@D)
@@ -238,9 +238,9 @@ $(BUILD)/sysroot/usr/lib/libcielcxx.a: libraries/libcxx/runtime.cpp sdk/i686-cie
 	ar rcs $@ $(BUILD)/cxx-runtime.o
 SDK_ROOT := $(BUILD)/sysroot
 SDK_HEADERS := sdk/include/uapi libraries/libc/standard $(if $(WIN_LIBS),libraries/libpe32/include) \
-    $(addsuffix /include,$(addprefix libraries/,libc libciel libgfx libfont libui libtext libimage libpng libjpeg libaudio \
+    $(addsuffix /include,$(addprefix libraries/,libc libciel libgfx libfont libui libtext libgameng libimage libpng libjpeg libaudio \
         libcrypto libtls libhttp media libdeflate libbzip2 liblzma libzstd archive libini libjson libxml libhtml libcss libmidi libpdf liboffice)) third_party/bearssl/inc
-SDK_INPUTS := $(CRT) $(STATIC_SCRIPT) $(USER_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \
+SDK_INPUTS := $(CRT) $(STATIC_SCRIPT) $(USER_SCRIPT) $(STATIC_LIBS) $(UI_LIBS) $(USER_LIB)/libgameng.a $(MEDIA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libtext.a \
      $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(PACK_LIBS) $(DATA_LIBS) \
      $(USER_LIB)/libbmp.a $(USER_LIB)/libpng.a $(USER_LIB)/libjpeg.a \
      $(USER_LIB)/libmath.a $(USER_LIB)/libm.a $(USER_LIB)/libm.so $(SDK_NAMES)

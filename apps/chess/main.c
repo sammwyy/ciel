@@ -1,64 +1,97 @@
-#include "table.h"
+#include <gameng.h>
+#include <string.h>
 
-enum { PAWN = 1, KNIGHT, BISHOP, ROOK, QUEEN, KING, SIDE = 44, BX = 54, BY = 16 };
-static chess_t *const game = &pos.chess;
+enum {
+    TW = 608, TH = 384, FELT = 0x086845, LINEN = 0xfff8da, INK = 0x181b27,
+    PAWN = 1, KNIGHT, BISHOP, ROOK, QUEEN, KING,
+    SIDE = 44, BX = 54, BY = 16, HISTORY = 32
+};
+
+typedef struct {
+    int8_t square[64];
+    int side, rights, ep, quiet, from, to;
+    bool check;
+} chess_state_t;
+
+typedef struct {
+    chess_state_t state;
+    chess_state_t history[HISTORY];
+    int selected;
+    int promo_target;
+    bool targets[64];
+} chess_game_t;
+
 static const int promotions[] = {QUEEN, ROOK, BISHOP, KNIGHT};
-static const char *piece_name[] = {"", "Pawn", "Knight", "Bishop", "Rook", "Queen", "King"};
-static bool targets[64];
+static const char *const piece_name[] = {"", "Pawn", "Knight", "Bishop", "Rook", "Queen", "King"};
 
-static void chess_init(void)
+static const gameng_phrase_t sfx_pick    = { 45,  67,  28, 0, 0, {74} };
+static const gameng_phrase_t sfx_move    = { 12, 100,  32, 0, 0, {50} };
+static const gameng_phrase_t sfx_capture = { 12, 115,  49, 4, 0, {58, 42} };
+static const gameng_phrase_t sfx_check   = {  4, 114, 110, 8, 0, {64, 70} };
+static const gameng_phrase_t sfx_back    = { 45,  73,  36, 4, 0, {67, 60} };
+static const gameng_phrase_t sfx_win     = {  8, 112, 160, 8, 0, {67, 72, 76, 79, 84} };
+
+static void chess_init(gameng_t *eng, void *user, int option)
 {
-    static const int back[] = {ROOK, KNIGHT, BISHOP, QUEEN, KING, BISHOP, KNIGHT, ROOK};
+    (void)option;
+    chess_game_t *c = (chess_game_t *)user;
+    memset(&c->state, 0, sizeof(c->state));
+    memset(c->targets, 0, sizeof(c->targets));
+    c->selected = -1;
+    c->promo_target = 0;
+
+    static const int8_t back[] = {ROOK, KNIGHT, BISHOP, QUEEN, KING, BISHOP, KNIGHT, ROOK};
     for (int i = 0; i < 8; i++) {
-        game->square[i] = -back[i];
-        game->square[8+i] = -PAWN;
-        game->square[48+i] = PAWN;
-        game->square[56+i] = back[i];
+        c->state.square[i] = (int8_t)-back[i];
+        c->state.square[8 + i] = -PAWN;
+        c->state.square[48 + i] = PAWN;
+        c->state.square[56 + i] = back[i];
     }
-    game->side = 1;
-    game->rights = 15;
-    game->ep = game->from = game->to = -1;
+    c->state.side = 1;
+    c->state.rights = 15;
+    c->state.ep = c->state.from = c->state.to = -1;
+    gameng_undo_attach(eng, &c->state, sizeof(c->state), c->history, HISTORY);
 }
 
-static bool attacks(const chess_t *p, int from, int to)
+static bool chess_attacks(const chess_state_t *p, int from, int to)
 {
     int piece = p->square[from];
-    int dx = to%8-from%8, dy = to/8-from/8;
-    int w = magnitude(dx), h = magnitude(dy);
+    int dx = to % 8 - from % 8, dy = to / 8 - from / 8;
+    int w = gameng_abs(dx), h = gameng_abs(dy);
     if (!piece || from == to)
         return false;
-    switch (magnitude(piece)) {
+    switch (gameng_abs(piece)) {
     case KING: return w <= 1 && h <= 1;
     case PAWN: return w == 1 && dy == (piece > 0 ? -1 : 1);
-    case KNIGHT: return w*h == 2;
+    case KNIGHT: return w * h == 2;
     case ROOK: if (w && h) return false; break;
     case BISHOP: if (w != h) return false; break;
     case QUEEN: if (w && h && w != h) return false; break;
     }
-    int step = (dx > 0)-(dx < 0)+8*((dy > 0)-(dy < 0));
-    for (int i = from+step; i != to; i += step)
+    int step = (dx > 0) - (dx < 0) + 8 * ((dy > 0) - (dy < 0));
+    for (int i = from + step; i != to; i += step)
         if (p->square[i])
             return false;
     return true;
 }
 
-static bool threatened(const chess_t *p, int cell, int side)
+static bool chess_threatened(const chess_state_t *p, int cell, int side)
 {
     for (int i = 0; i < 64; i++)
-        if (p->square[i]*side < 0 && attacks(p, i, cell))
+        if (p->square[i] * side < 0 && chess_attacks(p, i, cell))
             return true;
     return false;
 }
 
-static bool check(const chess_t *p, int side)
+static bool chess_in_check(const chess_state_t *p, int side)
 {
     for (int i = 0; i < 64; i++)
-        if (p->square[i] == side*KING)
-            return threatened(p, i, side);
+        if (p->square[i] == side * KING)
+            return chess_threatened(p, i, side);
     return true;
 }
 
-static int rights(int square)
+static int castle_rights(int square)
 {
     switch (square) {
     case 0: return 1;
@@ -69,134 +102,157 @@ static int rights(int square)
     }
 }
 
-/* Validate on a copy, including the discovered attack after en passant. */
-static bool move(const chess_t *p, int from, int to, int promotion, chess_t *out)
+static bool chess_move(const chess_state_t *p, int from, int to, int promotion, chess_state_t *out)
 {
-    int side = p->side, kind = p->square[from]*side, victim = p->square[to]*side;
+    int side = p->side, kind = p->square[from] * side, victim = p->square[to] * side;
     if (kind <= 0 || victim > 0 || victim == -KING)
         return false;
     *out = *p;
     out->ep = -1;
-    int delta = to-from;
+    int delta = to - from;
     if (kind == PAWN) {
-        int step = -8*side;
+        int step = -8 * side;
         if (delta == step && !victim) {
             /* Ordinary advance. */
-        } else if (delta == step*2 && from/8 == (side > 0 ? 6 : 1) &&
-                   !victim && !p->square[from+step])
-            out->ep = from+step;
-        else if (!attacks(p, from, to) || (!victim && to != p->ep))
+        } else if (delta == step * 2 && from / 8 == (side > 0 ? 6 : 1) &&
+                   !victim && !p->square[from + step]) {
+            out->ep = from + step;
+        } else if (!chess_attacks(p, from, to) || (!victim && to != p->ep)) {
             return false;
-        else if (!victim)
-            out->square[to-step] = 0;
-        if (to/8 == 0 || to/8 == 7)
+        } else if (!victim) {
+            out->square[to - step] = 0;
+        }
+        if (to / 8 == 0 || to / 8 == 7)
             kind = promotion;
-    } else if (kind == KING && magnitude(delta) == 2) {
-        int dir = delta/2, rook = from+(dir == 1 ? 3 : -4);
-        if (from != (side > 0 ? 60 : 4) || !(p->rights&rights(rook)) ||
-            p->square[rook] != side*ROOK || threatened(p, from, side) ||
-            threatened(p, from+dir, side))
+    } else if (kind == KING && gameng_abs(delta) == 2) {
+        int dir = delta / 2, rook = from + (dir == 1 ? 3 : -4);
+        if (from != (side > 0 ? 60 : 4) || !(p->rights & castle_rights(rook)) ||
+            p->square[rook] != side * ROOK || chess_threatened(p, from, side) ||
+            chess_threatened(p, from + dir, side))
             return false;
-        for (int i = from+dir; i != rook; i += dir)
+        for (int i = from + dir; i != rook; i += dir)
             if (p->square[i])
                 return false;
         out->square[rook] = 0;
-        out->square[from+dir] = side*ROOK;
-    } else if (!attacks(p, from, to))
+        out->square[from + dir] = (int8_t)(side * ROOK);
+    } else if (!chess_attacks(p, from, to)) {
         return false;
+    }
     if (kind == KING)
         out->rights &= side > 0 ? ~12 : ~3;
-    out->rights &= ~(rights(from)|rights(to));
-    out->square[to] = side*kind;
+    out->rights &= ~(castle_rights(from) | castle_rights(to));
+    out->square[to] = (int8_t)(side * kind);
     out->square[from] = 0;
-    out->quiet = victim || magnitude(p->square[from]) == PAWN ? 0 : p->quiet+1;
+    out->quiet = victim || gameng_abs(p->square[from]) == PAWN ? 0 : p->quiet + 1;
     out->side = -side;
     out->from = from;
     out->to = to;
-    return !check(out, side);
+    return !chess_in_check(out, side);
 }
 
-static bool any_move(void)
+static bool chess_any_move(const chess_state_t *p)
 {
-    chess_t copy;
+    chess_state_t copy;
     for (int i = 0; i < 64; i++)
-        if (game->square[i]*game->side > 0)
+        if (p->square[i] * p->side > 0)
             for (int j = 0; j < 64; j++)
-                if (move(game, i, j, QUEEN, &copy))
+                if (chess_move(p, i, j, QUEEN, &copy))
                     return true;
     return false;
 }
 
-static bool insufficient(void)
+static bool chess_insufficient(const chess_state_t *p)
 {
     int knights = 0, bishops = 0;
     for (int i = 0; i < 64; i++) {
-        switch (magnitude(game->square[i])) {
+        switch (gameng_abs(p->square[i])) {
         case PAWN: case ROOK: case QUEEN: return false;
         case KNIGHT: knights++; break;
-        case BISHOP: bishops |= 1<<((i+i/8)&1); break;
+        case BISHOP: bishops |= 1 << ((i + i / 8) & 1); break;
         }
     }
     return knights ? knights == 1 && !bishops : bishops != 3;
 }
 
-static void play(int to, int promotion)
+static void chess_play(gameng_t *eng, chess_game_t *c, int to, int promotion)
 {
-    chess_t copy;
-    if (!move(game, selected, to, promotion, &copy))
+    chess_state_t copy;
+    if (!chess_move(&c->state, c->selected, to, promotion, &copy))
         return;
-    bool capture = game->square[to] || (to == game->ep && magnitude(game->square[selected]) == PAWN);
-    remember();
-    *game = copy;
-    offset = 0;
-    game->check = check(game, game->side);
-    if (!any_move())
-        pos.result = !game->check ? "Stalemate - draw" :
-                     game->side > 0 ? "Checkmate - Black wins" : "Checkmate - White wins";
-    else if (insufficient())
-        pos.result = "Draw - insufficient material";
-    else if (game->quiet >= 100)
-        pos.result = "Draw - fifty moves";
-    feedback(pos.result ? WIN : game->check ? CHECK : capture ? CAPTURE : CHESS_MOVE, 6);
+    bool capture = c->state.square[to] ||
+                   (to == c->state.ep && gameng_abs(c->state.square[c->selected]) == PAWN);
+    gameng_undo_push(eng);
+    c->state = copy;
+    c->selected = -1;
+    c->promo_target = 0;
+    c->state.check = chess_in_check(&c->state, c->state.side);
+    if (!chess_any_move(&c->state))
+        gameng_set_result(eng, !c->state.check ? "Stalemate - draw"
+                               : c->state.side > 0 ? "Checkmate - Black wins"
+                                                   : "Checkmate - White wins");
+    else if (chess_insufficient(&c->state))
+        gameng_set_result(eng, "Draw - insufficient material");
+    else if (c->state.quiet >= 100)
+        gameng_set_result(eng, "Draw - fifty moves");
+    gameng_sfx_phrase(eng, eng->result ? &sfx_win : c->state.check ? &sfx_check
+                           : capture ? &sfx_capture : &sfx_move);
+    gameng_animate(eng, 6);
 }
 
-static void chess_click(int x, int y, bool right)
+static void chess_click(gameng_t *eng, void *user, int x, int y, unsigned buttons)
 {
-    (void)right;
-    if (offset) {
+    (void)buttons;
+    chess_game_t *c = (chess_game_t *)user;
+    if (c->promo_target) {
         for (int i = 0; i < 4; i++)
-            if (inside(x, y, 439, 150+46*i, 143, 44)) {
-                play(offset-1, promotions[i]);
+            if (gameng_inside(x, y, 439, 150 + 46 * i, 143, 44)) {
+                chess_play(eng, c, c->promo_target - 1, promotions[i]);
                 return;
             }
-        offset = 0;
-        selected = -1;
+        c->promo_target = 0;
+        c->selected = -1;
         return;
     }
-    if (!inside(x, y, BX, BY, SIDE*8, SIDE*8)) {
-        selected = -1;
+    if (!gameng_inside(x, y, BX, BY, SIDE * 8, SIDE * 8)) {
+        c->selected = -1;
         return;
     }
-    int cell = (y-BY)/SIDE*8+(x-BX)/SIDE;
-    if (selected == cell)
-        selected = -1;
-    else if (game->square[cell]*game->side > 0) {
-        selected = cell;
-        feedback(PICK_UP, 0);
-        chess_t copy;
+    int cell = (y - BY) / SIDE * 8 + (x - BX) / SIDE;
+    if (c->selected == cell) {
+        c->selected = -1;
+    } else if (c->state.square[cell] * c->state.side > 0) {
+        c->selected = cell;
+        gameng_sfx_phrase(eng, &sfx_pick);
+        chess_state_t copy;
         for (int i = 0; i < 64; i++)
-            targets[i] = move(game, selected, i, QUEEN, &copy);
-    } else if (selected >= 0 && targets[cell]) {
-        if (magnitude(game->square[selected]) == PAWN && (cell/8 == 0 || cell/8 == 7))
-            offset = cell+1;
+            c->targets[i] = chess_move(&c->state, c->selected, i, QUEEN, &copy);
+    } else if (c->selected >= 0 && c->targets[cell]) {
+        if (gameng_abs(c->state.square[c->selected]) == PAWN && (cell / 8 == 0 || cell / 8 == 7))
+            c->promo_target = cell + 1;
         else
-            play(cell, QUEEN);
+            chess_play(eng, c, cell, QUEEN);
     }
 }
 
-/* Two-tone 16x16 silhouettes. An outline keeps either army legible on
- * both woods without an external font or a sprite sheet. */
-static void piece(canvas_t *c, int x, int y, int value)
+static void chess_key(gameng_t *eng, void *user, unsigned k, unsigned mods)
+{
+    (void)eng; (void)mods;
+    chess_game_t *c = (chess_game_t *)user;
+    if (k == CIEL_KEY_ESCAPE) {
+        c->selected = -1;
+        c->promo_target = 0;
+    }
+}
+
+static void chess_undo(gameng_t *eng, void *user)
+{
+    chess_game_t *c = (chess_game_t *)user;
+    c->selected = -1;
+    c->promo_target = 0;
+    gameng_sfx_phrase(eng, &sfx_back);
+}
+
+static void draw_piece(gameng_gfx_t *g, int x, int y, int value)
 {
     static const uint16_t art[6][16] = {
         {0,0,0,0x0180,0x03c0,0x07e0,0x07e0,0x03c0,0x07e0,0x0180,0x03c0,0x07e0,0x0ff0,0x1ff8,0,0},
@@ -206,89 +262,114 @@ static void piece(canvas_t *c, int x, int y, int value)
         {0x0180,0x1188,0x4992,0x6db6,0x6db6,0x3ffc,0x3ffc,0x1ff8,0x0ff0,0x1ff8,0x07e0,0x07e0,0x0ff0,0x1ff8,0x3ffc,0},
         {0x0180,0x07e0,0x0180,0x0180,0x1db8,0x3ffc,0x3ffc,0x3ffc,0x1ff8,0x0ff0,0x1ff8,0x07e0,0x0ff0,0x1ff8,0x3ffc,0}
     };
-    const uint16_t *rows = art[magnitude(value)-1];
-    unsigned edge = value > 0 ? 0x432817 : 0x140f0c;
-    unsigned body = value > 0 ? 0xfff4d4 : 0x29293a;
-    for (int j = 0; j < 16; j++) {
-        for (int i = 0; i < 16; i++)
-            if (rows[j]&(0x8000>>i))
-                ciel_canvas_fill(c, x+2*i-1, y+2*j-1, 4, 4, edge);
-    }
+    const uint16_t *rows = art[gameng_abs(value) - 1];
+    uint32_t edge = value > 0 ? 0x432817 : 0x140f0c;
+    uint32_t body = value > 0 ? 0xfff4d4 : 0x29293a;
     for (int j = 0; j < 16; j++)
         for (int i = 0; i < 16; i++)
-            if (rows[j]&(0x8000>>i)) {
-                bool rim = !j || !(rows[j-1]&(0x8000>>i));
-                ciel_canvas_fill(c, x+2*i, y+2*j, 2, 2, body);
+            if (rows[j] & (0x8000u >> i))
+                gameng_fill(g, x + 2 * i - 1, y + 2 * j - 1, 4, 4, edge);
+    for (int j = 0; j < 16; j++)
+        for (int i = 0; i < 16; i++)
+            if (rows[j] & (0x8000u >> i)) {
+                bool rim = !j || !(rows[j - 1] & (0x8000u >> i));
+                gameng_fill(g, x + 2 * i, y + 2 * j, 2, 2, body);
                 if (rim)
-                    ciel_canvas_fill(c, x+2*i, y+2*j, 2, 1, value > 0 ? 0xffffff : 0x787b90);
+                    gameng_fill(g, x + 2 * i, y + 2 * j, 2, 1, value > 0 ? 0xffffff : 0x787b90);
             }
 }
 
-static void chess_draw(canvas_t *c)
+static void chess_draw(gameng_t *eng, gameng_gfx_t *g, void *user)
 {
-    ciel_canvas_fill(c, BX-5, BY-5, 362, 362, 0x53361e);
-    relief(c, BX-5, BY-5, 362, 362, 0xffcd94, INK);
+    chess_game_t *c = (chess_game_t *)user;
+    gameng_fill(g, BX - 5, BY - 5, 362, 362, 0x53361e);
+    gameng_bevel(g, BX - 5, BY - 5, 362, 362, 0xffcd94, INK);
     for (int i = 0; i < 8; i++) {
-        char file[] = {'a'+i, 0};
-        number(c, BX-20, BY+14+i*SIDE, 8-i, LINEN);
-        label(c, BX+18+i*SIDE, 368, file, LINEN);
+        char file[2] = {(char)('a' + i), 0};
+        gameng_number(g, BX - 20, BY + 14 + i * SIDE, 8 - i, LINEN);
+        gameng_text(g, BX + 18 + i * SIDE, 368, file, LINEN);
     }
+    int anim = gameng_anim_frames(eng);
     for (int i = 0; i < 64; i++) {
-        int x = BX+i%8*SIDE, y = BY+i/8*SIDE;
-        if (!visible(c, x, y, SIDE, SIDE))
+        int x = BX + (i % 8) * SIDE, y = BY + (i / 8) * SIDE;
+        if (!gameng_visible(g, x, y, SIDE, SIDE))
             continue;
-        unsigned wood = (i+i/8)&1 ? 0xb4764c : 0xffdaa2;
-        if (i == game->from || i == game->to)
+        uint32_t wood = ((i + i / 8) & 1) ? 0xb4764c : 0xffdaa2;
+        if (i == c->state.from || i == c->state.to)
             wood = 0xe7c361;
-        if (selected == i)
+        if (c->selected == i)
             wood = 0xffed5c;
-        if (game->check && game->square[i] == game->side*KING)
+        if (c->state.check && c->state.square[i] == c->state.side * KING)
             wood = 0xf27260;
-        ciel_canvas_fill(c, x, y, SIDE, SIDE, wood);
-        if (game->square[i] && !(frames_left && i == game->to))
-            piece(c, x+6, y+6, game->square[i]);
-        if (selected >= 0 && targets[i]) {
-            if (game->square[i]) {
-                ciel_canvas_frame(c, x+1, y+1, 42, 42, 0xba1f22);
-                ciel_canvas_frame(c, x+2, y+2, 40, 40, 0xba1f22);
-            } else
-                dot(c, x+22, y+22, 5, 0x177450);
+        gameng_fill(g, x, y, SIDE, SIDE, wood);
+        if (c->state.square[i] && !(anim && i == c->state.to))
+            draw_piece(g, x + 6, y + 6, c->state.square[i]);
+        if (c->selected >= 0 && c->targets[i]) {
+            if (c->state.square[i]) {
+                gameng_frame(g, x + 1, y + 1, 42, 42, 0xba1f22);
+                gameng_frame(g, x + 2, y + 2, 40, 40, 0xba1f22);
+            } else {
+                gameng_disc(g, x + 22, y + 22, 5, 0x177450);
+            }
         }
     }
-    if (frames_left && game->to >= 0) {
-        int x = BX+6+slide(game->from%8*SIDE, game->to%8*SIDE);
-        int y = BY+6+slide(game->from/8*SIDE, game->to/8*SIDE);
-        if (visible(c, x, y, 32, 32))
-            piece(c, x, y, game->square[game->to]);
+    if (anim && c->state.to >= 0) {
+        int x = BX + 6 + gameng_anim_slide(eng, (c->state.from % 8) * SIDE, (c->state.to % 8) * SIDE);
+        int y = BY + 6 + gameng_anim_slide(eng, (c->state.from / 8) * SIDE, (c->state.to / 8) * SIDE);
+        if (gameng_visible(g, x, y, 32, 32))
+            draw_piece(g, x, y, c->state.square[c->state.to]);
     }
-    label(c, 440, 30, "Local match", LINEN);
-    label(c, 440, 58, "Move", LINEN);
-    number(c, 490, 58, 1+pos.moves/2, LINEN);
-    label(c, 440, 88, pos.result ? "Game over" : game->side > 0 ? "White to move" : "Black to move", LINEN);
-    if (game->check)
-        label(c, 440, 110, "Check", 0xffcb57);
-    if (offset) {
-        label(c, 440, 132, "Promote to:", LINEN);
+    gameng_text_bold(g, 440, 30, "Local match", LINEN);
+    gameng_text(g, 440, 58, "Move", LINEN);
+    gameng_number(g, 490, 58, (int)(1 + eng->moves / 2), LINEN);
+    gameng_text(g, 440, 88, eng->result ? "Game over"
+                            : c->state.side > 0 ? "White to move" : "Black to move", LINEN);
+    if (c->state.check)
+        gameng_text_bold(g, 440, 110, "Check", 0xffcb57);
+    if (c->promo_target) {
+        gameng_text(g, 440, 132, "Promote to:", LINEN);
         for (int i = 0; i < 4; i++) {
-            int y = 150+46*i;
-            ciel_canvas_fill(c, 439, y, 143, 44, 0xf5ce96);
-            relief(c, 439, y, 143, 44, LINEN, INK);
-            piece(c, 444, y+6, game->side*promotions[i]);
-            label(c, 492, y+14, piece_name[promotions[i]], INK);
+            int y = 150 + 46 * i;
+            gameng_fill(g, 439, y, 143, 44, 0xf5ce96);
+            gameng_bevel(g, 439, y, 143, 44, LINEN, INK);
+            draw_piece(g, 444, y + 6, c->state.side * promotions[i]);
+            gameng_text(g, 492, y + 14, piece_name[promotions[i]], INK);
         }
-    } else if (game->from >= 0) {
-        char last[] = {'a'+game->from%8, '8'-game->from/8, '-',
-                       'a'+game->to%8, '8'-game->to/8, 0};
-        label(c, 440, 167, "Last move", LINEN);
-        label(c, 440, 189, last, LINEN);
+    } else if (c->state.from >= 0) {
+        char last[6] = {
+            (char)('a' + c->state.from % 8), (char)('8' - c->state.from / 8), '-',
+            (char)('a' + c->state.to % 8), (char)('8' - c->state.to / 8), 0
+        };
+        gameng_text(g, 440, 167, "Last move", LINEN);
+        gameng_text(g, 440, 189, last, LINEN);
     }
 }
 
-const board_t board = {
-    .name = "Chess", .kind = CHESS,
+static const gameng_config_t chess_config = {
+    .title = "Chess",
     .tip = "Two players. Click a piece, then a marked square",
-    .rules = {"White moves first. Select a piece to see moves.",
-              "Move the king two squares to castle. Select a",
-              "promotion piece on the right. U takes back a ply."},
-    .init = chess_init, .draw = chess_draw, .click = chess_click
+    .rules = {
+        "White moves first. Select a piece to see moves.",
+        "Move the king two squares to castle. Select a",
+        "promotion piece on the right. U takes back a ply."
+    },
+    .width = TW,
+    .height = TH,
+    .background = FELT,
+    .vsync = true,
+    .enable_undo = true,
+    .enable_drag = true,
+    .on_init = chess_init,
+    .on_draw = chess_draw,
+    .on_click = chess_click,
+    .on_key = chess_key,
+    .on_undo = chess_undo,
 };
+
+#ifndef GAMENG_TEST_NO_MAIN
+int main(void)
+{
+    static chess_game_t state;
+    return gameng_run(&chess_config, &state);
+}
+#endif

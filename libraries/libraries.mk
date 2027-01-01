@@ -147,6 +147,8 @@ $(USER_LIB)/libpdf.a: $(addprefix $(USER_OBJ)/libraries/libpdf/,objects.o render
 $(USER_LIB)/liboffice.a: $(addprefix $(USER_OBJ)/libraries/liboffice/,office.o pictures.o)
 $(USER_OBJ)/libraries/libmidi/%.o: private USER_CFLAGS += -Os
 $(USER_LIB)/libmidi.a: $(addprefix $(USER_OBJ)/libraries/libmidi/,bank.o midi.o)
+$(USER_OBJ)/libraries/libgameng/%.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard
+$(USER_LIB)/libgameng.a: $(addprefix $(USER_OBJ)/libraries/libgameng/,engine.o gfx.o audio.o cards.o)
 $(USER_OBJ)/libraries/libhtml/%.o $(USER_OBJ)/libraries/libcss/%.o: private USER_CFLAGS += -Os
 $(USER_LIB)/libhtml.a: $(USER_OBJ)/libraries/libhtml/html.o
 $(USER_LIB)/libcss.a: $(USER_OBJ)/libraries/libcss/css.o
@@ -155,7 +157,7 @@ $(USER_OBJ)/libraries/libxml/%.o: private USER_CFLAGS += -Ilibraries/libc/standa
 $(USER_LIB)/libini.a: $(USER_OBJ)/libraries/libini/ini.o
 $(USER_LIB)/libjson.a: $(USER_OBJ)/libraries/libjson/json.o
 $(USER_LIB)/libxml.a: $(USER_OBJ)/libraries/libxml/xml.o
-$(UI_LIBS) $(STATIC_LIBS) $(PACK_LIBS) $(DATA_LIBS) $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
+$(UI_LIBS) $(STATIC_LIBS) $(PACK_LIBS) $(DATA_LIBS) $(USER_LIB)/libgameng.a $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
 $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(USER_LIB)/libtext.a \
 $(USER_LIB)/libbmp.a $(USER_LIB)/libpng.a $(USER_LIB)/libjpeg.a: libraries/libraries.mk
 	@mkdir -p $(@D)

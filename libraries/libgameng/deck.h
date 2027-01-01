@@ -1,8 +1,10 @@
-#ifndef DECK_H
-#define DECK_H
+#ifndef GAMENG_DECK_H
+#define GAMENG_DECK_H
+
+#include <stdint.h>
 
 /* Seven-pixel slab numerals and letters, including a narrow pair for 10. */
-static const uint8_t ranks[14][10] = {
+static const uint8_t gameng_ranks[14][10] = {
     {0x1c,0x36,0x63,0x63,0x63,0x63,0x63,0x63,0x36,0x1c},
     {0x08,0x1c,0x1c,0x36,0x36,0x36,0x7f,0x63,0x63,0x77},
     {0x3e,0x63,0x63,0x03,0x06,0x0c,0x18,0x31,0x63,0x7f},
@@ -20,7 +22,7 @@ static const uint8_t ranks[14][10] = {
 };
 
 /* One end of each court. The lower end is printed upside down. */
-static const char courts[3][21][37] = {
+static const char gameng_courts[3][21][37] = {
     {
         "..........KKKKKKK...................",
         "....KK..KKRRRRRRRKK.....KKKKKK......",
