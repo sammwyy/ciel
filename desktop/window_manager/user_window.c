@@ -302,7 +302,7 @@ static void user_draw(window_t *window, rect_t area)
             color_t fg = a == 7 ? COLOR_TERMINAL_TEXT : a == 10 ? desktop_colors->prompt :
                          a == 14 ? desktop_colors->cursor : a == CIEL_CELL_CURSOR ? COLOR_TERMINAL_BG :
                          a == CIEL_CELL_SELECTION ? COLOR_ACCENT_TEXT : palette[a & 15];
-            gfx_text(x, y, line + col, fg);
+            gfx_text_mono(x, y, line + col, fg);
             line[end] = saved;
             col = end;
         }

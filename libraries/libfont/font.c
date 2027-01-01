@@ -2,8 +2,33 @@
 #include <ciel/string.h>
 #include <ciel/text.h>
 #include <font.h>
+#include "../../resources/font_aa.h"
 
 extern const uint8_t font8x16[256][16];
+
+static const font_t builtin_ui_font;
+static const font_t builtin_ui_bold_font;
+
+const font_t *font_ui(void) { return &builtin_ui_font; }
+const font_t *font_ui_bold(void) { return &builtin_ui_bold_font; }
+
+static const font_aa_face_t *builtin_aa_face(const font_t *font)
+{
+    if (font == &builtin_ui_font)
+        return &font_aa_ui;
+    if (font == &builtin_ui_bold_font)
+        return &font_aa_ui_bold;
+    if (!font)
+        return &font_aa_mono;
+    return NULL;
+}
+
+static inline uint32_t blend_rgb(uint32_t bg, uint32_t fg, unsigned t)
+{
+    unsigned rb = ((bg & 0xff00ffu) * (256u - t) + (fg & 0xff00ffu) * t + 0x800080u) >> 8;
+    unsigned g = ((bg & 0x00ff00u) * (256u - t) + (fg & 0x00ff00u) * t + 0x008000u) >> 8;
+    return (rb & 0xff00ffu) | (g & 0x00ff00u);
+}
 
 static int minimum(int a, int b) { return a < b ? a : b; }
 static int maximum(int a, int b) { return a > b ? a : b; }
@@ -106,9 +131,25 @@ void font_metrics(const font_t *font, font_metrics_t *out)
 
 unsigned font_measure(const font_t *font, const char *utf8, size_t max_bytes)
 {
-    (void)font;
     if (!utf8)
         return 0;
+    const font_aa_face_t *face = builtin_aa_face(font);
+    if (face == &font_aa_ui || face == &font_aa_ui_bold) {
+        size_t pos = 0;
+        unsigned width = 0;
+        ciel_cluster_t state = {0};
+        while (pos < max_bytes && utf8[pos]) {
+            uint32_t ch = (uint8_t)utf8[pos];
+            if (ch < 128)
+                pos++;
+            else
+                pos += ciel_utf8_decode(utf8 + pos, max_bytes - pos, &ch);
+            if (!ciel_cluster_feed(&state, ch))
+                continue;
+            width += face->glyphs[ch <= 255 ? ch : '?'].advance;
+        }
+        return width;
+    }
     size_t len = 0;
     while (len < max_bytes && utf8[len])
         len++;
@@ -118,7 +159,55 @@ unsigned font_measure(const font_t *font, const char *utf8, size_t max_bytes)
 unsigned font_draw(const font_t *font, const font_surface_t *s,
                         int x, int y, int max_width, const char *value, uint32_t color)
 {
-    if (!s || !s->pixels || !value || max_width < 8)
+    if (!s || !s->pixels || !value || max_width <= 0)
+        return 0;
+    const font_aa_face_t *face = builtin_aa_face(font);
+    if (face) {
+        int start_x = x;
+        int right = minimum(s->surface_width, x + max_width);
+        int tx = s->tx, ty = s->ty, tw = s->width, th = s->height;
+        int visible = y < ty + th && y + (int)face->height > ty && x < tx + tw && right > tx;
+        ciel_cluster_t state = {0};
+        while (*value) {
+            uint32_t ch = (uint8_t)*value;
+            if (ch < 128)
+                value++;
+            else
+                value += ciel_utf8_decode(value, 4, &ch);
+            if (!ciel_cluster_feed(&state, ch))
+                continue;
+            const font_aa_glyph_t *g = &face->glyphs[ch <= 255 ? ch : '?'];
+            if (x + (int)g->advance > right)
+                break;
+            int left = x;
+            x += g->advance;
+            if (!visible || !g->width || !g->height)
+                continue;
+            int gx = left + g->xoff, gy = y + g->yoff;
+            int c0 = maximum(0, tx - gx), c1 = minimum((int)g->width, tx + tw - gx);
+            int r0 = maximum(0, ty - gy), r1 = minimum((int)g->height, ty + th - gy);
+            if (c0 >= c1 || r0 >= r1)
+                continue;
+            const uint8_t *src = face->pixels + g->offset;
+            for (int row = r0; row < r1; row++) {
+                uint32_t *dst = s->pixels + (gy + row - ty) * s->stride + (gx - tx);
+                unsigned base = (unsigned)row * g->width;
+                for (int col = c0; col < c1; col++) {
+                    unsigned idx = base + (unsigned)col;
+                    uint8_t byte = src[idx >> 1];
+                    unsigned a = (idx & 1u) ? (byte & 0x0fu) : (byte >> 4);
+                    if (!a)
+                        continue;
+                    if (a == 15u)
+                        dst[col] = color;
+                    else
+                        dst[col] = blend_rgb(dst[col], color, (a * 256u + 7u) / 15u);
+                }
+            }
+        }
+        return (unsigned)(x - start_x);
+    }
+    if (max_width < 8)
         return 0;
     int start_x = x;
     int right = minimum(s->surface_width, x + max_width);

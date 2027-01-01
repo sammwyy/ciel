@@ -37,6 +37,8 @@ void ciel_canvas_input(ciel_canvas_t *c, ciel_box_t b, const char *text,
     int x = b.x + 6, y = b.y + (b.height - 16) / 2;
     ciel_canvas_fill(c, b.x, b.y, b.width, b.height, t->surface);
     ciel_canvas_frame(c, b.x, b.y, b.width, b.height, focused ? t->accent : t->border);
+    const font_t *saved_font = c->font;
+    c->font = font_monospace();
     unsigned lo = e->anchor < e->caret ? e->anchor : e->caret;
     unsigned hi = e->anchor > e->caret ? e->anchor : e->caret;
     for (unsigned i = e->first; i < n && cols;) {
@@ -53,6 +55,7 @@ void ciel_canvas_input(ciel_canvas_t *c, ciel_box_t b, const char *text,
         x += width;
         i = end;
     }
+    c->font = saved_font;
     if (focused && lo == hi && b.width >= 13)
         ciel_canvas_fill(c, b.x + 6 + ciel_utf8_cells(text + e->first, e->caret - e->first) * 8,
                          y, 1, 16, t->foreground);

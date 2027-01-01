@@ -240,7 +240,7 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *context)
         ciel_canvas_fill(c, 0, bottom, w, 1, t->border);
         int split = w;
         if (picture.pixels && w >= 320 && !notice) {
-            split -= strlen(dimensions) * 8 + 34;
+            split -= (int)font_measure(c->font, dimensions, 64) + 34;
             ciel_canvas_fill(c, split, bottom + 4, 1, 16, t->border);
             ciel_canvas_text(c, split + 10, bottom + 5, w - split - 10, dimensions, t->foreground);
         }

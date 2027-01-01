@@ -35,8 +35,8 @@ static const char *const cursor_shape[CURSOR_H] = {
     "       ##   ",
 };
 
-enum { CURSOR_SPAN = CURSOR_W + 14 };
-static uint32_t cursor_backup[CURSOR_SPAN * CURSOR_H];
+enum { CURSOR_SH_W = CURSOR_W + 3, CURSOR_SH_H = CURSOR_H + 3, CURSOR_SPAN = CURSOR_W + 14 };
+static uint32_t cursor_backup[CURSOR_SPAN * CURSOR_SH_H];
 static rect_t   cursor_rect;
 static bool     cursor_drawn;
 
@@ -64,22 +64,49 @@ rect_t compositor_move_window(rect_t src, int dx, int dy)
     return rect_make(src.x + dx, src.y + dy, src.w, src.h);
 }
 
+static bool cursor_solid(int x, int y)
+{
+    return x >= 0 && x < CURSOR_W && y >= 0 && y < CURSOR_H &&
+           cursor_shape[y][x] != ' ';
+}
+
 static uint32_t cursor_pixel(unsigned x, unsigned y)
 {
-    char c = cursor_shape[y][x];
-    return c == '#' ? 0xff101212 : c == '.' ? 0xffffffff : 0;
+    if (x < CURSOR_W && y < CURSOR_H) {
+        char c = cursor_shape[y][x];
+        if (c == '#')
+            return 0xff101212;
+        if (c == '.')
+            return 0xffffffff;
+    }
+    int sx = (int)x - 2, sy = (int)y - 2;
+    unsigned cov = 0;
+    if (cursor_solid(sx, sy))
+        cov += 4;
+    if (cursor_solid(sx - 1, sy))
+        cov += 1;
+    if (cursor_solid(sx + 1, sy))
+        cov += 1;
+    if (cursor_solid(sx, sy - 1))
+        cov += 1;
+    if (cursor_solid(sx, sy + 1))
+        cov += 1;
+    if (!cov)
+        return 0;
+    uint32_t alpha = cov * 10u;
+    return (alpha << 24) | 0x060910u;
 }
 
 static void cursor_save_and_draw(int cx, int cy)
 {
-    bool hardware = gfx_cursor(cx, cy, cursor_pixel, CURSOR_W, CURSOR_H);
+    bool hardware = gfx_cursor(cx, cy, cursor_pixel, CURSOR_SH_W, CURSOR_SH_H);
     bool copy = wm_drag_over_target(cx, cy);
     if (hardware && !copy) {
         cursor_rect = (rect_t){0};
         return;
     }
     const fb_info_t *fb = gfx_info();
-    rect_t area = rect_intersect(rect_make(cx, cy, copy ? CURSOR_SPAN : CURSOR_W, CURSOR_H),
+    rect_t area = rect_intersect(rect_make(cx, cy, copy ? CURSOR_SPAN : CURSOR_SH_W, CURSOR_SH_H),
                                  rect_make(0, 0, fb->width, fb->height));
     cursor_rect = area;
     if (rect_empty(area)) {
@@ -95,17 +122,27 @@ static void cursor_save_and_draw(int cx, int cy)
     for (int y = 0; y < area.h; y++) {
         for (int x = 0; x < area.w; x++) {
             int px = area.x + x - cx, py = area.y + y - cy;
-            uint32_t color = !hardware && px < CURSOR_W ? cursor_pixel(px, py) : 0;
+            uint32_t color = !hardware && px < CURSOR_SH_W && py < CURSOR_SH_H ?
+                             cursor_pixel(px, py) : 0;
             /* Keep the copy badge independent of cached hardware sprites. */
-            if (copy && px >= 13 && py >= 6) {
+            if (copy && px >= 13 && py >= 6 && py <= 18) {
                 bool edge = px == 13 || px == 25 || py == 6 || py == 18;
                 bool plus = (px == 19 && py >= 8 && py <= 16) || (py == 12 && px >= 15 && px <= 23);
                 color = edge || plus ? 0xff101212 : 0xffffffff;
             }
-            if (!color)
+            unsigned alpha = color >> 24;
+            if (!alpha)
                 continue;
-            fb->back[(size_t)(area.y + y) * fb->width + area.x + x] =
-                color & 0xffffff;
+            uint32_t *dst = &fb->back[(size_t)(area.y + y) * fb->width + area.x + x];
+            if (alpha == 255) {
+                *dst = color & 0xffffffu;
+            } else {
+                uint32_t d = *dst;
+                unsigned t = alpha + (alpha >> 7);
+                unsigned rb = ((d & 0xff00ffu) * (256u - t) + (color & 0xff00ffu) * t + 0x800080u) >> 8;
+                unsigned g = ((d & 0x00ff00u) * (256u - t) + (color & 0x00ff00u) * t + 0x008000u) >> 8;
+                *dst = (rb & 0xff00ffu) | (g & 0x00ff00u);
+            }
         }
     }
     gfx_mark_dirty(area.x, area.y, area.w, area.h);

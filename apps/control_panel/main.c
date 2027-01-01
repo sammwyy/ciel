@@ -603,7 +603,7 @@ static void preview_palette(ciel_canvas_t *c, int width, int height)
     int step = (w + 8) / CIEL_THEME_COUNT;
     y = height - 150;
     for (int i = 0; i < CIEL_THEME_COUNT; i++) {
-        int x = 22 + i * step, box = step - 8, text = strlen(names[i]) * 8;
+        int x = 22 + i * step, box = step - 8, text = (int)font_measure(c->font, names[i], 32);
         t = &samples[i];
         ciel_canvas_fill(c, x, y, box, 66, i == palette ? t->accent : t->surface);
         ciel_canvas_frame(c, x, y, box, 66, i == palette ? t->accent : c->theme->border);
@@ -685,7 +685,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         ciel_canvas_text(c, x, 131, w - 44, "Never include your password.", t->foreground);
         ciel_canvas_fill(c, x, 166, w - 44, 28, t->surface);
         ciel_canvas_frame(c, x, 166, w - 44, 28, t->border);
-        int n = strlen(tip) * 8;
+        int n = (int)font_measure(c->font, tip, 128);
         if (tip_selected)
             ciel_canvas_fill(c, x + 6, 171, n, 18, t->selection);
         else

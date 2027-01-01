@@ -126,6 +126,7 @@ rect_t gfx_clip_current(void);
 /* Primitives */
 void gfx_clear(color_t color);
 void gfx_pixel(int x, int y, color_t color);
+void gfx_blend_pixel(int x, int y, color_t color, uint8_t alpha);
 void gfx_fill_rect(int x, int y, int w, int h, color_t color);
 void gfx_rect(int x, int y, int w, int h, color_t color);
 void gfx_hline(int x, int y, int w, color_t color);
@@ -143,7 +144,14 @@ void gfx_char_bg(int x, int y, char c, color_t fg, color_t bg);
 void gfx_text(int x, int y, const char *s, color_t fg);
 void gfx_text_bg(int x, int y, const char *s, color_t fg, color_t bg);
 void gfx_text_n(int x, int y, const char *s, size_t n, color_t fg);
+void gfx_text_alpha(int x, int y, const char *s, color_t fg, uint8_t alpha);
+void gfx_text_n_alpha(int x, int y, const char *s, size_t n, color_t fg, uint8_t alpha);
+void gfx_text_bold(int x, int y, const char *s, color_t fg);
+void gfx_text_bold_alpha(int x, int y, const char *s, color_t fg, uint8_t alpha);
+void gfx_text_mono(int x, int y, const char *s, color_t fg);
 int  gfx_text_width(const char *s);
+int  gfx_text_width_n(const char *s, size_t n);
+int  gfx_text_bold_width(const char *s);
 
 /* Rectangle helpers */
 static inline rect_t rect_make(int x, int y, int w, int h)

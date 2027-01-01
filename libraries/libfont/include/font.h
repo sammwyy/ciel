@@ -44,8 +44,11 @@ typedef struct {
 
 int font_truetype(font_t *font, truetype_t *face, int fd,
                        glyph_cache_t *cache, unsigned slots);
-/* Borrow the process-wide profile font, or NULL for the built-in bitmap. */
+/* Borrow the process-wide profile font, or NULL for the built-in AA mono. */
 const font_t *font_monospace(void);
+/* Built-in anti-aliased proportional UI fonts (regular and semibold). */
+const font_t *font_ui(void);
+const font_t *font_ui_bold(void);
 
 /* Cell metrics, UTF-8 cluster pixel width and clipped XRGB8888 composition. */
 void font_metrics(const font_t *font, font_metrics_t *out);

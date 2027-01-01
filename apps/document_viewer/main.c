@@ -281,7 +281,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *ctx)
         ciel_canvas_fill(c, 0, bottom, w, 1, t->border);
         int split = w;
         if (!notice && doc.pages) {
-            split -= 26 + 8 * strlen(status);
+            split -= 26 + (int)font_measure(c->font, status, 64);
             ciel_canvas_fill(c, split, bottom + 4, 1, 16, t->border);
             ciel_canvas_text(c, split + 8, bottom + 5, w - split - 8, status, t->foreground);
         }

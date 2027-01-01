@@ -87,7 +87,7 @@ static rect_t task_arrow(bool right)
     return rect_make(x, shell_taskbar_rect().y + 4, TASK_ARROW_W - 2, TASKBAR_HEIGHT - 8);
 }
 
-/* Rounded 2px early-2000s glossy pill button. */
+/* Rounded 2px early-2000s glossy pill button with soft AA corners. */
 void shell_draw_glossy_pill(rect_t r, color_t top, color_t bot,
                             color_t shine, color_t border)
 {
@@ -103,6 +103,14 @@ void shell_draw_glossy_pill(rect_t r, color_t top, color_t bot,
     gfx_pixel(r.x + r.w - 2, r.y + 1, border);
     gfx_pixel(r.x + 1, r.y + r.h - 2, border);
     gfx_pixel(r.x + r.w - 2, r.y + r.h - 2, border);
+    gfx_blend_pixel(r.x + 1, r.y, border, 90);
+    gfx_blend_pixel(r.x, r.y + 1, border, 90);
+    gfx_blend_pixel(r.x + r.w - 2, r.y, border, 90);
+    gfx_blend_pixel(r.x + r.w - 1, r.y + 1, border, 90);
+    gfx_blend_pixel(r.x + 1, r.y + r.h - 1, border, 90);
+    gfx_blend_pixel(r.x, r.y + r.h - 2, border, 90);
+    gfx_blend_pixel(r.x + r.w - 2, r.y + r.h - 1, border, 90);
+    gfx_blend_pixel(r.x + r.w - 1, r.y + r.h - 2, border, 90);
 }
 
 void shell_draw_bevel_divider(int x, int y, int h)
@@ -152,8 +160,8 @@ void shell_draw_taskbar(void)
                        t->bevel, t->button);
         widget_icon(start.x + 6, start.y + (start.h - 16) / 2, 16, ICON_CIEL);
     }
-    gfx_text(start.x + 27, start.y + (start.h - FONT_H) / 2, "Start",
-             shell_menu_visible() ? COLOR_ACCENT_TEXT : COLOR_TEXT_DARK);
+    gfx_text_bold(start.x + 27, start.y + (start.h - FONT_H) / 2, "Start",
+                  shell_menu_visible() ? COLOR_ACCENT_TEXT : COLOR_TEXT_DARK);
 
     /* Early-2000s grip dots + Quick Launch icons + divider */
     if (quick_visible())
@@ -200,8 +208,11 @@ void shell_draw_taskbar(void)
             continue;
 
         gfx_clip_push(rect_make(r.x + 25, r.y, r.w - 30, r.h));
-        gfx_text(r.x + 26, r.y + (r.h - FONT_H) / 2, w->title,
-                 w->minimized ? COLOR_TEXT_DIM : COLOR_TEXT_DARK);
+        if (active)
+            gfx_text_bold(r.x + 26, r.y + (r.h - FONT_H) / 2, w->title, COLOR_TEXT_DARK);
+        else
+            gfx_text(r.x + 26, r.y + (r.h - FONT_H) / 2, w->title,
+                     w->minimized ? COLOR_TEXT_DIM : COLOR_TEXT_DARK);
         gfx_clip_pop();
     }
 

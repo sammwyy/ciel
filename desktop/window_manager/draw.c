@@ -12,29 +12,42 @@ bool wm_is_top_corner_cut(int sx, int sy, int w)
     return false;
 }
 
-static void draw_button_glyph(rect_t r, bool close_button, color_t color)
+static void draw_button_glyph(rect_t r, bool close_button, color_t color, bool focused)
 {
     int cx = r.x + r.w / 2;
     int cy = r.y + r.h / 2;
 
     if (close_button) {
-        for (int i = -4; i <= 4; i++) {
-            gfx_pixel(cx + i, cy + i, color);
-            gfx_pixel(cx + i, cy - i, color);
-            if (i < 4) {
-                gfx_pixel(cx + i + 1, cy + i, color);
-                gfx_pixel(cx + i + 1, cy - i, color);
+        for (int dy = -4; dy <= 4; dy++) {
+            for (int dx = -4; dx <= 4; dx++) {
+                int d1 = dx - dy;
+                int d2 = dx + dy;
+                if (d1 < 0) d1 = -d1;
+                if (d2 < 0) d2 = -d2;
+                int d = d1 < d2 ? d1 : d2;
+                uint8_t a = d == 0 ? 255 : d == 1 ? 115 : 0;
+                if (!a)
+                    continue;
+                if (focused && d == 0)
+                    gfx_blend_pixel(cx + dx, cy + dy + 1, desktop_colors->shadow, 95);
+                gfx_blend_pixel(cx + dx, cy + dy, color, a);
             }
         }
     } else {
+        if (focused)
+            gfx_blend_rect(cx - 4, cy + 5, 9, 1, desktop_colors->shadow, 95);
         gfx_fill_rect(cx - 4, cy + 3, 9, 2, color);
     }
 }
 
-static void draw_maximize_glyph(rect_t r, color_t color)
+static void draw_maximize_glyph(rect_t r, color_t color, bool focused)
 {
     int bx = r.x + r.w / 2 - 4;
     int by = r.y + r.h / 2 - 4;
+    if (focused) {
+        gfx_blend_rect(bx + 1, by + 9, 8, 1, desktop_colors->shadow, 90);
+        gfx_blend_rect(bx + 9, by + 1, 1, 8, desktop_colors->shadow, 90);
+    }
     gfx_rect(bx, by, 9, 9, color);
     gfx_hline(bx, by + 1, 9, color);
 }
@@ -81,9 +94,13 @@ void wm_draw_window(window_t *win, rect_t damage)
     gfx_hline(fx + 2, fy + 1, fw - 4, focused ? t->bevel : COLOR_PANEL_LIGHT);
     gfx_hline(fx + 2, fy, fw - 4, border);
 
-    /* Rounded corner edge pixels */
+    /* Rounded corner edge pixels with subtle inner AA softening */
     gfx_pixel(fx + 1, fy + 1, border);
     gfx_pixel(fx + fw - 2, fy + 1, border);
+    gfx_blend_pixel(fx + 2, fy + 1, border, 85);
+    gfx_blend_pixel(fx + fw - 3, fy + 1, border, 85);
+    gfx_blend_pixel(fx + 1, fy + 2, border, 85);
+    gfx_blend_pixel(fx + fw - 2, fy + 2, border, 85);
 
     /* Side and bottom borders with crisp 1px inner light bevel */
     gfx_vline(fx, fy + 2, fh - 2, border);
@@ -102,21 +119,21 @@ void wm_draw_window(window_t *win, rect_t damage)
         widget_icon_name(fx + 6, fy + (TITLEBAR_HEIGHT - 16) / 2, 16,
                          win->icon_name);
     gfx_clip_push(title_area);
-    int title_x = fx + (fw - gfx_text_width(win->title)) / 2;
+    int title_x = fx + (fw - gfx_text_bold_width(win->title)) / 2;
     int title_y = fy + (TITLEBAR_HEIGHT - FONT_H) / 2;
     if (focused)
-        gfx_text(title_x + 1, title_y + 1, win->title, t->shadow);
+        gfx_text_bold_alpha(title_x + 1, title_y + 1, win->title, t->shadow, 175);
     color_t glyph = focused ? COLOR_ACCENT_TEXT : COLOR_TEXT_DARK;
-    gfx_text(title_x, title_y, win->title, glyph);
+    gfx_text_bold(title_x, title_y, win->title, glyph);
     gfx_clip_pop();
 
     /* Minimalist flat early-2000s caption buttons like ref.png */
     rect_t  close = wm_close_button_rect(win);
     rect_t  mini  = wm_minimize_button_rect(win);
     rect_t  maxi  = wm_maximize_button_rect(win);
-    draw_maximize_glyph(maxi, glyph);
-    draw_button_glyph(close, true, glyph);
-    draw_button_glyph(mini, false, glyph);
+    draw_maximize_glyph(maxi, glyph, focused);
+    draw_button_glyph(close, true, glyph, focused);
+    draw_button_glyph(mini, false, glyph, focused);
 
     /* Client area */
 draw_content:

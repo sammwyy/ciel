@@ -233,7 +233,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *ctx)
     ciel_canvas_frame(c, 14, 49, w - 28, 28, t->accent);
     int len = strlen(query), cols = (w - 48) / 8;
     const char *shown = query + (len > cols ? len - cols : 0);
-    int pixels = strlen(shown) * 8;
+    int pixels = (int)font_measure(c->font, shown, 256);
     if (replace)
         ciel_canvas_fill(c, 20, 54, pixels, 18, t->selection);
     else

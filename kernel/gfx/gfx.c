@@ -16,6 +16,7 @@
 #include <ciel/kernel.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/user_vm.h>
+#include "../../resources/font_aa.h"
 
 #define CLIP_STACK_DEPTH 16
 
@@ -773,11 +774,20 @@ void gfx_blit_opaque(int x, int y, const uint32_t *pixels, int width, int height
     gfx_mark_dirty(r.x, r.y, r.w, r.h);
 }
 
-static uint32_t blend_rgb(uint32_t a, uint32_t b, unsigned t)
+static inline uint32_t blend_rgb(uint32_t a, uint32_t b, unsigned t)
 {
-    unsigned rb = ((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >> 8;
-    unsigned g = ((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >> 8;
-    return (rb & 0xff00ff) | (g & 0xff00);
+    unsigned rb = ((a & 0xff00ffu) * (256u - t) + (b & 0xff00ffu) * t + 0x800080u) >> 8;
+    unsigned g = ((a & 0x00ff00u) * (256u - t) + (b & 0x00ff00u) * t + 0x008000u) >> 8;
+    return (rb & 0xff00ffu) | (g & 0x00ff00u);
+}
+
+void gfx_blend_pixel(int x, int y, color_t color, uint8_t alpha)
+{
+    if (!fb.active || !alpha || !rect_contains(clip, x, y))
+        return;
+    uint32_t *p = fb.back + (size_t)y * fb.width + x;
+    *p = alpha == 255 ? color : blend_rgb(*p, color, (unsigned)alpha + (alpha >> 7));
+    gfx_mark_dirty(x, y, 1, 1);
 }
 
 /* Center-crop an opaque image. Use the same fixed-point sampling grid
@@ -843,60 +853,156 @@ void gfx_blit_image(rect_t dst, const uint32_t *pixels, int width, int height)
 
 /* Text */
 
-static void draw_glyph(int x, int y, char c, color_t fg, color_t bg,
-                       bool opaque)
+static uint8_t next_latin1(const char **sp, size_t *rem)
 {
-    if (!fb.active)
-        return;
-    uint8_t code = (uint8_t)c;
+    const uint8_t *p = (const uint8_t *)*sp;
+    uint8_t b0 = *p++;
+    if (rem)
+        (*rem)--;
+    if ((b0 & 0xfeu) == 0xc2u && (!rem || *rem) && (*p & 0xc0u) == 0x80u) {
+        uint8_t b1 = *p++;
+        if (rem)
+            (*rem)--;
+        *sp = (const char *)p;
+        return (uint8_t)(((b0 & 0x03u) << 6) | (b1 & 0x3fu));
+    }
+    *sp = (const char *)p;
+    return b0;
+}
 
-    rect_t r = rect_intersect(rect_make(x, y, FONT_W, FONT_H), clip);
+static int draw_aa_glyph(const font_aa_face_t *face, int x, int y, uint8_t code,
+                         color_t fg, unsigned opacity, bool dirty)
+{
+    const font_aa_glyph_t *g = &face->glyphs[code];
+    if (!fb.active || !g->width || !g->height)
+        return g->advance;
+
+    int gx = x + g->xoff;
+    int gy = y + g->yoff;
+    rect_t r = rect_intersect(rect_make(gx, gy, g->width, g->height), clip);
     if (rect_empty(r))
-        return;
+        return g->advance;
 
-    const uint8_t *glyph = font8x16[code];
+    const uint8_t *src = face->pixels + g->offset;
     for (int row = r.y; row < r.y + r.h; row++) {
-        uint8_t   bits = glyph[row - y];
-        uint32_t *p    = fb.back + (size_t)row * fb.width;
+        uint32_t *p = fb.back + (size_t)row * fb.width;
+        unsigned base = (unsigned)(row - gy) * g->width;
         for (int col = r.x; col < r.x + r.w; col++) {
-            if (bits & (0x80 >> (col - x)))
+            unsigned idx = base + (unsigned)(col - gx);
+            uint8_t byte = src[idx >> 1];
+            unsigned a = (idx & 1u) ? (byte & 0x0fu) : (byte >> 4);
+            if (!a)
+                continue;
+            if (a == 15u && opacity >= 256u)
                 p[col] = fg;
-            else if (opaque)
-                p[col] = bg;
+            else
+                p[col] = blend_rgb(p[col], fg, (a * opacity + 7u) / 15u);
         }
     }
-    gfx_mark_dirty(r.x, r.y, r.w, r.h);
+    if (dirty)
+        gfx_mark_dirty(r.x, r.y, r.w, r.h);
+    return g->advance;
+}
+
+static void draw_aa_run(const font_aa_face_t *face, int x, int y, const char *s,
+                        size_t limit, bool bounded, color_t fg, unsigned opacity)
+{
+    if (!fb.active || !s || !opacity)
+        return;
+    int start = x;
+    size_t rem = limit;
+    while (*s && (!bounded || rem)) {
+        uint8_t code = next_latin1(&s, bounded ? &rem : NULL);
+        x += draw_aa_glyph(face, x, y, code, fg, opacity, false);
+    }
+    if (x > start) {
+        rect_t r = rect_intersect(rect_make(start - 2, y, x - start + 4, face->height), clip);
+        if (!rect_empty(r))
+            gfx_mark_dirty(r.x, r.y, r.w, r.h);
+    }
+}
+
+static int measure_aa_run(const font_aa_face_t *face, const char *s,
+                          size_t limit, bool bounded)
+{
+    if (!s)
+        return 0;
+    int w = 0;
+    size_t rem = limit;
+    while (*s && (!bounded || rem)) {
+        uint8_t code = next_latin1(&s, bounded ? &rem : NULL);
+        w += face->glyphs[code].advance;
+    }
+    return w;
 }
 
 void gfx_char(int x, int y, char c, color_t fg)
 {
-    draw_glyph(x, y, c, fg, 0, false);
+    draw_aa_glyph(&font_aa_mono, x, y, (uint8_t)c, fg, 256u, true);
 }
 
 void gfx_char_bg(int x, int y, char c, color_t fg, color_t bg)
 {
-    draw_glyph(x, y, c, fg, bg, true);
+    gfx_fill_rect(x, y, FONT_W, FONT_H, bg);
+    draw_aa_glyph(&font_aa_mono, x, y, (uint8_t)c, fg, 256u, true);
 }
 
 void gfx_text(int x, int y, const char *s, color_t fg)
 {
-    for (; *s; s++, x += FONT_W)
-        draw_glyph(x, y, *s, fg, 0, false);
+    draw_aa_run(&font_aa_ui, x, y, s, 0, false, fg, 256u);
+}
+
+void gfx_text_alpha(int x, int y, const char *s, color_t fg, uint8_t alpha)
+{
+    draw_aa_run(&font_aa_ui, x, y, s, 0, false, fg, (unsigned)alpha + (alpha >> 7));
 }
 
 void gfx_text_bg(int x, int y, const char *s, color_t fg, color_t bg)
 {
-    for (; *s; s++, x += FONT_W)
-        draw_glyph(x, y, *s, fg, bg, true);
+    if (!fb.active || !s)
+        return;
+    int len = (int)strlen(s);
+    if (len > 0)
+        gfx_fill_rect(x, y, len * FONT_W, FONT_H, bg);
+    draw_aa_run(&font_aa_mono, x, y, s, 0, false, fg, 256u);
 }
 
 void gfx_text_n(int x, int y, const char *s, size_t n, color_t fg)
 {
-    for (size_t i = 0; i < n && s[i]; i++, x += FONT_W)
-        draw_glyph(x, y, s[i], fg, 0, false);
+    draw_aa_run(&font_aa_ui, x, y, s, n, true, fg, 256u);
+}
+
+void gfx_text_n_alpha(int x, int y, const char *s, size_t n, color_t fg, uint8_t alpha)
+{
+    draw_aa_run(&font_aa_ui, x, y, s, n, true, fg, (unsigned)alpha + (alpha >> 7));
+}
+
+void gfx_text_bold(int x, int y, const char *s, color_t fg)
+{
+    draw_aa_run(&font_aa_ui_bold, x, y, s, 0, false, fg, 256u);
+}
+
+void gfx_text_bold_alpha(int x, int y, const char *s, color_t fg, uint8_t alpha)
+{
+    draw_aa_run(&font_aa_ui_bold, x, y, s, 0, false, fg, (unsigned)alpha + (alpha >> 7));
+}
+
+void gfx_text_mono(int x, int y, const char *s, color_t fg)
+{
+    draw_aa_run(&font_aa_mono, x, y, s, 0, false, fg, 256u);
 }
 
 int gfx_text_width(const char *s)
 {
-    return (int)strlen(s) * FONT_W;
+    return measure_aa_run(&font_aa_ui, s, 0, false);
+}
+
+int gfx_text_width_n(const char *s, size_t n)
+{
+    return measure_aa_run(&font_aa_ui, s, n, true);
+}
+
+int gfx_text_bold_width(const char *s)
+{
+    return measure_aa_run(&font_aa_ui_bold, s, 0, false);
 }

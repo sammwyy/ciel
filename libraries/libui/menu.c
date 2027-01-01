@@ -12,7 +12,7 @@ void ciel_widget_popup(ciel_widget_view_t *v, int x, int y,
         return;
     int w = 154, top = v->menu.menus ? BAR : 0;
     for (unsigned i = 0; i < count; i++) {
-        int width = 42 + 8 * (int)strlen(items[i].label);
+        int width = 44 + (int)font_measure(font_ui(), items[i].label, 128);
         if (width > w)
             w = width;
     }
@@ -125,7 +125,7 @@ static int title_x(const ciel_menubar_t *bar, int index)
 {
     int x = 3;
     for (int i = 0; i < index; i++)
-        x += 8 * (int)strlen(bar->menus[i].label) + 18;
+        x += (int)font_measure(font_ui(), bar->menus[i].label, 64) + 18;
     return x;
 }
 
@@ -139,7 +139,7 @@ static void popup_bounds(const ciel_widget_view_t *v, int *x, int *w)
     const ciel_menu_t *m = &v->menu.menus[v->menu.open];
     *w = 140;
     for (unsigned i = 0; i < m->count; i++) {
-        int width = 8 * (int)strlen(m->items[i].label) + 40;
+        int width = (int)font_measure(font_ui(), m->items[i].label, 128) + 40;
         if (width > *w)
             *w = width;
     }

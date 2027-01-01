@@ -145,30 +145,41 @@ static void switch_page(bool forward)
 
 static void shadow_text(int x, int y, const char *text, size_t n)
 {
-    gfx_text_n(x + 1, y + 1, text, n, RGB(0x08, 0x0b, 0x12));
-    gfx_text_n(x, y, text, n, RGB(0xf2, 0xf4, 0xf8));
+    gfx_text_n_alpha(x + 1, y + 1, text, n, RGB(0x06, 0x09, 0x10), 175);
+    gfx_text_n_alpha(x, y + 1, text, n, RGB(0x06, 0x09, 0x10), 95);
+    gfx_text_n(x, y, text, n, RGB(0xf6, 0xf8, 0xfc));
+}
+
+static size_t fit_prefix(const char *s, size_t len, int max_w)
+{
+    size_t n = 0;
+    while (n < len && gfx_text_width_n(s, n + 1) <= max_w)
+        n++;
+    return n;
 }
 
 /* Labels wrap once at a space, then truncate to the cell width. */
 static void draw_desktop_label(rect_t cell, const char *name, bool selected)
 {
-    size_t max = (size_t)(cell.w - 4) / FONT_W;
+    int max_w = cell.w - 4;
     size_t length = strlen(name);
-    size_t first = length, second_start = length;
-    if (length > max) {
-        first = max;
-        for (size_t i = max; i > 0; i--)
-            if (name[i] == ' ') {
-                first = i;
-                break;
-            }
+    size_t first = fit_prefix(name, length, max_w);
+    size_t second_start = length;
+    if (first < length) {
+        size_t brk = first;
+        while (brk > 0 && name[brk] != ' ')
+            brk--;
+        if (brk > 0)
+            first = brk;
         second_start = name[first] == ' ' ? first + 1 : first;
     }
-    size_t second = MIN(length - second_start, max);
+    size_t second = fit_prefix(name + second_start, length - second_start, max_w);
+    int w1 = gfx_text_width_n(name, first);
+    int w2 = second ? gfx_text_width_n(name + second_start, second) : 0;
     int lines = second ? 2 : 1;
     int y = cell.y + 46;
     if (selected) {
-        int w = (int)MAX(first, second) * FONT_W + 10;
+        int w = MAX(w1, w2) + 10;
         int px = cell.x + (cell.w - w) / 2;
         int ph = lines * FONT_H + 3;
         gfx_gradient_v(px + 1, y - 1, w - 2, ph,
@@ -178,9 +189,9 @@ static void draw_desktop_label(rect_t cell, const char *name, bool selected)
         gfx_vline(px, y - 1, ph, desktop_colors->frame);
         gfx_vline(px + w - 1, y - 1, ph, desktop_colors->frame);
     }
-    shadow_text(cell.x + (cell.w - (int)first * FONT_W) / 2, y, name, first);
+    shadow_text(cell.x + (cell.w - w1) / 2, y, name, first);
     if (second)
-        shadow_text(cell.x + (cell.w - (int)second * FONT_W) / 2, y + FONT_H,
+        shadow_text(cell.x + (cell.w - w2) / 2, y + FONT_H,
                     name + second_start, second);
 }
 
@@ -199,13 +210,14 @@ void shell_draw_desktop_icons(void)
         if (!widget_icon_name(x, y, 40, item->icon))
             widget_icon(x, y, 40, ICON_APP);
         if (item->link) {
-            y += 25;
-            x -= 2;
-            widget_panel(rect_make(x, y, 18, 18), COLOR_PANEL_LIGHT, desktop_colors->frame);
+            int bx = x - 1, by = y + 29;
+            gfx_blend_rect(bx + 1, by + 1, 13, 13, RGB(0x06, 0x09, 0x10), 65);
+            gfx_fill_rect(bx + 1, by + 1, 11, 11, COLOR_PANEL_LIGHT);
+            gfx_rect(bx, by, 13, 13, desktop_colors->frame);
+            color_t ink = item->broken ? desktop_colors->ui.danger : COLOR_ACCENT_DARK;
             for (int j = 0; j < 7; j++)
-                gfx_fill_rect(x + 2 + 2 * ciel_link_arrow[j][0], y + 2 + j * 2,
-                              2 * ciel_link_arrow[j][1], 2,
-                              item->broken ? desktop_colors->ui.danger : COLOR_ACCENT_DARK);
+                gfx_fill_rect(bx + 3 + ciel_link_arrow[j][0], by + 3 + j,
+                              ciel_link_arrow[j][1], 1, ink);
         }
         draw_desktop_label(cell, item->name, selected);
     }

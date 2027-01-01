@@ -78,7 +78,7 @@ static void draw_row(ciel_canvas_t *c, const archiver_t *a, unsigned i, int y,
     if (!r->parent_link && col[COL_SIZE] < col[COL_TYPE] && (!r->dir || r->size)) {
         char sz[24];
         arch_format_size(sz, r->size);
-        int sx = col[COL_TYPE] - 9 - 8 * (int)strlen(sz);
+        int sx = col[COL_TYPE] - 9 - (int)font_measure(c->font, sz, sizeof(sz));
         if (sx < col[COL_SIZE] + 4) sx = col[COL_SIZE] + 4;
         ciel_canvas_text(c, sx, y + 3, col[COL_TYPE] - sx - 4, sz,
                          r->dir && !active ? c->theme->muted : ink);
@@ -98,10 +98,10 @@ static void draw_empty(ciel_canvas_t *c, const archiver_t *a, int w, int h)
     if (a->format == ARCH_FMT_NONE) {
         ciel_canvas_icon(c, "menu_folder", w / 2 - 16, cy - 52, 32);
         const char *title = "Open an archive or compressed file";
-        int tw = (int)strlen(title) * 8;
+        int tw = (int)font_measure(c->font, title, 128);
         ciel_canvas_text(c, (w - tw) / 2, cy - 10, w - 24, title, t->muted);
         const char *keys = "Ctrl+O  Open     Ctrl+N  New";
-        ciel_canvas_text(c, (w - (int)strlen(keys) * 8) / 2, cy + 16, w - 24, keys, t->foreground);
+        ciel_canvas_text(c, (w - (int)font_measure(c->font, keys, 128)) / 2, cy + 16, w - 24, keys, t->foreground);
     } else if (a->creating) {
         ciel_canvas_text(c, 16, ARCH_LIST_Y + 14, w - 40,
                          a->format >= ARCH_FMT_GZ ? "Use Actions to add one file." : "Use Actions to add files or folders.",
@@ -132,8 +132,8 @@ static void draw_status(ciel_canvas_t *c, const archiver_t *a, int w, int h)
         x += 20;
     }
     const char *fmt = arch_format_name(a->format, a->creating);
-    int width = (int)strlen(fmt) * 8;
-    ciel_canvas_text(c, x, y + 5, width, fmt, t->foreground);
+    int width = (int)font_measure(c->font, fmt, 64);
+    ciel_canvas_text(c, x, y + 5, width + 2, fmt, t->foreground);
     x += width + 9;
     separator(c, x, y + 4, 17);
     int right = w - 12;
@@ -142,11 +142,12 @@ static void draw_status(ciel_canvas_t *c, const archiver_t *a, int w, int h)
         ciel_u32(count, a->entry_count);
         ciel_strlcpy(count + strlen(count), a->entry_count == 1 ? " item" : " items", 8);
         arch_format_size(size, a->total_bytes);
-        right -= 8 * (int)strlen(size);
+        right -= (int)font_measure(c->font, size, sizeof(size));
         ciel_canvas_text(c, right, y + 5, w - right, size, t->foreground);
         separator(c, right - 10, y + 4, 17);
-        right -= 20 + 8 * (int)strlen(count);
-        ciel_canvas_text(c, right, y + 5, 8 * (int)strlen(count), count, t->foreground);
+        int cw = (int)font_measure(c->font, count, sizeof(count));
+        right -= 20 + cw;
+        ciel_canvas_text(c, right, y + 5, cw + 2, count, t->foreground);
         right -= 10;
         separator(c, right, y + 4, 17);
     }

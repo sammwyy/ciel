@@ -112,7 +112,7 @@ void ciel_canvas_tabs(ciel_canvas_t *c, const int *edges, int top, int height,
         ciel_canvas_fill(c, x + 1, y + 1, w - 2, 1, t->surface);
         if (active)
             ciel_canvas_fill(c, x + 1, top + height - 2, w - 2, 4, t->panel);
-        int pad = (w - (int)strlen(labels[i]) * 8) / 2;
+        int pad = (w - (int)font_measure(c->font, labels[i], 256)) / 2;
         ciel_canvas_text(c, x + (pad > 3 ? pad : 3), y + 5, w - 6, labels[i], t->foreground);
     }
 }

@@ -62,23 +62,63 @@ static uint32_t icon_sample(const custom_icon_t *v, int size, int px, int py)
     int vs = v->size;
     if (vs == size)
         return icon_texel(v, px, py);
-    if (vs < size)
-        return icon_texel(v, px * vs / size, py * vs / size);
-    int x0 = px * vs / size, x1 = MAX(x0 + 1, (px + 1) * vs / size);
-    int y0 = py * vs / size, y1 = MAX(y0 + 1, (py + 1) * vs / size);
-    uint32_t a = 0, r = 0, g = 0, b = 0, n = 0;
-    for (int y = y0; y < y1; y++)
-        for (int x = x0; x < x1; x++, n++) {
+    if (vs < size) {
+        int gx = px * (vs - 1) * 256 / MAX(1, size - 1);
+        int gy = py * (vs - 1) * 256 / MAX(1, size - 1);
+        int x0 = gx >> 8, y0 = gy >> 8;
+        int x1 = MIN(x0 + 1, vs - 1), y1 = MIN(y0 + 1, vs - 1);
+        unsigned fx = gx & 255, fy = gy & 255;
+        uint32_t c[4] = {
+            icon_texel(v, x0, y0), icon_texel(v, x1, y0),
+            icon_texel(v, x0, y1), icon_texel(v, x1, y1),
+        };
+        unsigned w[4] = {
+            (256 - fx) * (256 - fy), fx * (256 - fy),
+            (256 - fx) * fy,         fx * fy,
+        };
+        uint32_t a = 0, r = 0, g = 0, b = 0;
+        for (int i = 0; i < 4; i++) {
+            unsigned ta = c[i] >> 24;
+            unsigned wa = (w[i] * ta + 128) >> 8;
+            a += wa;
+            r += ((c[i] >> 16) & 0xff) * wa;
+            g += ((c[i] >> 8) & 0xff) * wa;
+            b += (c[i] & 0xff) * wa;
+        }
+        if (!a)
+            return 0;
+        return (((a + 128) >> 8) << 24) | ((r / a) << 16) | ((g / a) << 8) | (b / a);
+    }
+    int sx0 = px * vs / size;
+    int sx1 = MIN(vs, ((px + 1) * vs + size - 1) / size);
+    int sy0 = py * vs / size;
+    int sy1 = MIN(vs, ((py + 1) * vs + size - 1) / size);
+    uint32_t a = 0, r = 0, g = 0, b = 0, wsum = 0;
+    for (int y = sy0; y < sy1; y++) {
+        int wy = MIN((y + 1) * size, (py + 1) * vs) - MAX(y * size, py * vs);
+        if (wy <= 0)
+            continue;
+        for (int x = sx0; x < sx1; x++) {
+            int wx = MIN((x + 1) * size, (px + 1) * vs) - MAX(x * size, px * vs);
+            if (wx <= 0)
+                continue;
+            uint32_t w = (uint32_t)(wx * wy);
             uint32_t t = icon_texel(v, x, y);
             uint32_t ta = t >> 24;
-            a += ta;
-            r += ((t >> 16) & 0xff) * ta;
-            g += ((t >> 8) & 0xff) * ta;
-            b += (t & 0xff) * ta;
+            uint32_t wa = ta * w;
+            wsum += w;
+            a += wa;
+            r += ((t >> 16) & 0xff) * wa;
+            g += ((t >> 8) & 0xff) * wa;
+            b += (t & 0xff) * wa;
         }
-    if (!a)
+    }
+    if (!a || !wsum)
         return 0;
-    return ((a / n) << 24) | ((r / a) << 16) | ((g / a) << 8) | (b / a);
+    return (((a + wsum / 2) / wsum) << 24) |
+           (((r + a / 2) / a) << 16) |
+           (((g + a / 2) / a) << 8) |
+           ((b + a / 2) / a);
 }
 
 /* Bundle icons are small square, uncompressed Windows BMPs. */

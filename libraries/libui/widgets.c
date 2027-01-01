@@ -93,6 +93,7 @@ static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
         .tile = view->tile, .tx = tx, .ty = ty, .width = tw, .height = th,
         .surface_width = view->width, .surface_height = view->height,
         .theme = theme,
+        .font = font_ui(),
     };
     ciel_canvas_fill(&canvas, tx, ty, tw, th, theme->background);
     for (unsigned i = 1; i < view->count; i++) {
@@ -102,11 +103,15 @@ static void paint(ciel_widget_view_t *view, int tx, int ty, int tw, int th)
             x + w <= tx || y + h <= ty)
             continue;
         switch (node->kind) {
-        case CIEL_WIDGET_BANNER:
+        case CIEL_WIDGET_BANNER: {
+            const font_t *saved = canvas.font;
+            canvas.font = font_ui_bold();
             ciel_canvas_fill(&canvas, x, y, w, h, theme->accent);
             ciel_canvas_text(&canvas, x + 12, y + (h - 16) / 2,
                  maximum(0, w - 24), node->text, theme->accent_text);
+            canvas.font = saved;
             break;
+        }
         case CIEL_WIDGET_PANEL:
             ciel_canvas_fill(&canvas, x, y, w, h, theme->border);
             ciel_canvas_fill(&canvas, x + 1, y + 1,
@@ -180,10 +185,10 @@ void ciel_canvas_button(ciel_canvas_t *canvas, int x, int y, int width,
     ciel_canvas_frame(canvas, x, y, width, height,
                        active ? theme->accent : theme->border);
     if (label) {
-        int length = minimum((int)strlen(label), (width - 8) / 8);
-        int left = x + (width - length * 8) / 2;
+        int tw = (int)font_measure(canvas->font, label, 256);
+        int left = x + maximum(4, (width - tw) / 2);
         ciel_canvas_text(canvas, left, y + (height - 16) / 2,
-                          width - (left - x), label, theme->foreground);
+                          maximum(0, width - (left - x) - 2), label, theme->foreground);
     }
 }
 

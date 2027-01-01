@@ -79,13 +79,18 @@ static void draw_item(const menu_item_t *item, rect_t r, bool hot)
     color_t ink = hot ? COLOR_ACCENT_TEXT : !item->action && !item->count ? COLOR_TEXT_DIM : COLOR_TEXT;
     if (item->icon && !widget_icon_name(r.x + 9, y - 8, 16, item->icon))
         widget_icon(r.x + 9, y - 8, 16, ICON_APP);
-    size_t chars = (r.w - (item->badge ? 64 : item->count ? 52 : 38)) / FONT_W;
-    bool cut = strlen(item->label) > chars;
-    if (cut)
-        chars -= 3;
-    gfx_text_n(r.x + 34, y - 8, item->label, MIN(chars, strlen(item->label)), ink);
-    if (cut)
-        gfx_text(r.x + 34 + chars * FONT_W, y - 8, "...", ink);
+    int max_w = r.w - (item->badge ? 64 : item->count ? 52 : 38);
+    size_t len = strlen(item->label);
+    if (gfx_text_width_n(item->label, len) <= max_w) {
+        gfx_text_n(r.x + 34, y - 8, item->label, len, ink);
+    } else {
+        int ell_w = gfx_text_width("...");
+        size_t chars = 0;
+        while (chars < len && gfx_text_width_n(item->label, chars + 1) + ell_w <= max_w)
+            chars++;
+        gfx_text_n(r.x + 34, y - 8, item->label, chars, ink);
+        gfx_text(r.x + 34 + gfx_text_width_n(item->label, chars), y - 8, "...", ink);
+    }
     if (item->badge)
         widget_icon_name(r.x + r.w - 28, y - 11, 22, hot ? "ciel_white" : item->badge);
     if (item->count)

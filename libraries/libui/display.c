@@ -42,7 +42,7 @@ int ciel_toolbar_layout(ciel_display_list_t *list, const ciel_tool_t *tools,
     int x = 4;
     for (unsigned i = 0; i < count; i++) {
         const char *text = compact ? NULL : tools[i].label;
-        int w = text ? 26 + (int)strlen(text) * 8 : 25;
+        int w = text ? 26 + (int)font_measure(font_ui(), text, 64) : 25;
         if (x + w > width - 4)
             break;
         if (!ciel_display_append(list, (ciel_draw_command_t){

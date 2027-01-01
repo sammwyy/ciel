@@ -140,8 +140,8 @@ static void preview_card(ciel_canvas_t *c, const browser_t *b, int side, int top
         ciel_u32(n, b->image_h);
         ciel_strlcpy(dim + strlen(dim), n, sizeof(dim) - strlen(dim));
         ciel_canvas_text(c, 10, bottom - 21, w, dim, c->theme->foreground);
-        int size_x = side - 10 - 8 * (int)strlen(size);
-        if (size_x > 14 + (int)strlen(dim) * 8)
+        int size_x = side - 10 - (int)font_measure(c->font, size, 32);
+        if (size_x > 14 + (int)font_measure(c->font, dim, 32))
             ciel_canvas_text(c, size_x, bottom - 21, w, size, c->theme->foreground);
     } else {
         ciel_canvas_icon(c, display_icon(e), (side - 48) / 2, top + 8, 48);
@@ -177,8 +177,8 @@ static void draw_header(ciel_canvas_t *c, const browser_t *b, int *col)
         ciel_canvas_fill(c, x, y, 1, HEADER, c->theme->surface);
         ciel_canvas_fill(c, x + w - 1, y, 1, HEADER, c->theme->border);
         ciel_canvas_fill(c, x, LIST_Y - 1, w, 1, c->theme->border);
-        ciel_canvas_text(c, i == COL_SIZE ? x + w - 44 : x + 9, y + 4,
-                         w - 10, titles[i], c->theme->foreground);
+        int tx = i == COL_SIZE ? x + w - 9 - (int)font_measure(c->font, titles[i], 16) : x + 9;
+        ciel_canvas_text(c, tx, y + 4, w - 10, titles[i], c->theme->foreground);
         if (b->sort == i)
             arrow(c, i == COL_SIZE ? x + 12 : x + w - 12, y + 9, b->descending);
     }
@@ -208,7 +208,7 @@ static void draw_row(ciel_canvas_t *c, const browser_t *b, unsigned i, int y, in
     if (e->file.type == CIEL_DIRENT_FILE && col[COL_SIZE] < col[COL_TYPE]) {
         char size[24];
         file_size(size, e->file.size);
-        int x = col[COL_TYPE] - 9 - 8 * (int)strlen(size);
+        int x = col[COL_TYPE] - 9 - (int)font_measure(c->font, size, 24);
         ciel_canvas_text(c, x, y + 3, col[COL_TYPE] - x, size, ink);
     }
     ciel_canvas_text(c, col[COL_TYPE] + 9, y + 3, col[COL_DATE] - col[COL_TYPE] - 10, e->type, ink);

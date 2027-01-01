@@ -47,7 +47,7 @@ static void duration(char text[32], unsigned seconds)
 
 static void right(ciel_canvas_t *c, int x, int y, int width, const char *text, uint32_t ink)
 {
-    int dx = width - 8 * (int)strlen(text);
+    int dx = width - (int)font_measure(c->font, text, 128);
     ciel_canvas_text(c, x + (dx > 0 ? dx : 0), y, width, text, ink);
 }
 
@@ -337,7 +337,7 @@ static void footer(ciel_canvas_t *c, int w, int h)
         append_u32(ram, sizeof(ram), (tm.load.memory_total_kib + 512) / 1024);
         append(ram, sizeof(ram), " MiB");
     }
-    int ram_width = (int)strlen(ram) * 8;
+    int ram_width = (int)font_measure(c->font, ram, sizeof(ram));
     bool show_pat = tm.tab == GRAPHICS && w >= 490;
     int available = processes ? left : show_pat ? w - 116 : w;
     int gw = (available - 106 - ram_width) / 2;

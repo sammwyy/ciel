@@ -88,8 +88,11 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         int y = BAR + 8 + i * row;
         if (c->ty >= y + row || c->ty + c->height <= y)
             continue;
-        int line = 24 + (int)strlen(groups[i]) * 8;
+        const font_t *saved = c->font;
+        c->font = font_ui_bold();
+        int line = 24 + (int)font_measure(c->font, groups[i], 64);
         ciel_canvas_text(c, 16, y, w - 32, groups[i], t->foreground);
+        c->font = saved;
         ciel_canvas_fill(c, line, y + 8, w - line - 16, 1, t->border);
         ciel_canvas_fill(c, line, y + 9, w - line - 16, 1, t->background);
         int iy = y + 18 + (row - 24 - size - 24) / 2;
@@ -99,11 +102,11 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             if (cx + 52 <= c->tx || cx - 52 >= c->tx + c->width)
                 continue;
             const char *label = sections[index].title;
-            int lw = (int)strlen(label) * 8;
+            int lw = (int)font_measure(c->font, label, 64);
             ciel_canvas_icon(c, sections[index].icon, cx - size / 2, iy, size);
             if (selected == index)
                 ciel_canvas_selection(c, (ciel_box_t){cx - lw / 2 - 6, iy + size + 4, lw + 12, 21});
-            ciel_canvas_text(c, cx - lw / 2, iy + size + 6, lw, label,
+            ciel_canvas_text(c, cx - lw / 2, iy + size + 6, lw + 2, label,
                              selected == index ? t->accent_text : t->foreground);
         }
     }

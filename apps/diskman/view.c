@@ -175,7 +175,7 @@ static void paint_track(ciel_canvas_t *c, const segment_t *s, const disk_t *row,
     capacity(text, s->gap_mib ? s->gap_mib : size_mib(d));
     ciel_canvas_text(c, x + 8, y + 15, w - 12, s->gap_mib ? "Unallocated" : title(row), t->foreground);
     ciel_canvas_text(c, x + 8, y + 32, w - 12, text, t->foreground);
-    int pos = 18 + 8 * strlen(text);
+    int pos = 18 + (int)font_measure(c->font, text, sizeof(text));
     if (w > pos + 40)
         ciel_canvas_text(c, x + pos, y + 32, w - pos - 6, d->filesystem, t->muted);
     ciel_canvas_text(c, x + 8, y + 49, w - 12, s->gap_mib ?
@@ -231,7 +231,7 @@ void disk_paint(const disk_view_t *v, ciel_canvas_t *c, const disk_t *rows, int 
     for (int i = 0; v->show_map && i < 6; i++) {
         ciel_canvas_fill(c, x, h - 45, 12, 12, kinds[i].color);
         ciel_canvas_text(c, x + 17, h - 47, 96, kinds[i].label, t->foreground);
-        x += 31 + strlen(kinds[i].label) * 8;
+        x += 31 + (int)font_measure(c->font, kinds[i].label, 32);
     }
     ciel_canvas_gradient(c, 0, h - 25, w, 25, t->panel, t->background);
     ciel_canvas_text(c, 10, h - 20, w - 135, message ? message : n && *rows[selected].info.identity ?

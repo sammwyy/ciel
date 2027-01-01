@@ -39,7 +39,7 @@ void shell_draw_calendar(rect_t r)
         return;
     }
     int wd = weekday(now.year, now.month, now.day);
-    gfx_text(r.x + 48, r.y + 5, days[wd], COLOR_ACCENT_TEXT);
+    gfx_text_bold(r.x + 48, r.y + 5, days[wd], COLOR_ACCENT_TEXT);
     ksnprintf(line, sizeof(line), "%u %s %u", now.day, months[now.month - 1],
               now.year);
     gfx_text(r.x + 48, r.y + 22, line, COLOR_PANEL_LIGHT);
@@ -47,21 +47,24 @@ void shell_draw_calendar(rect_t r)
     int gx = r.x + 12, gy = r.y + 50;
     static const char *const heads[] = { "Su", "Mo", "Tu", "We", "Th", "Fr",
                                          "Sa" };
-    for (int i = 0; i < 7; i++)
-        gfx_text(gx + i * 28 + 6, gy, heads[i],
+    for (int i = 0; i < 7; i++) {
+        int hw = gfx_text_width(heads[i]);
+        gfx_text(gx + i * 28 + (28 - hw) / 2, gy, heads[i],
                  i == 0 || i == 6 ? COLOR_DANGER : COLOR_TEXT_DIM);
+    }
     gfx_hline(gx, gy + 18, 7 * 28, COLOR_BORDER);
     int first = weekday(now.year, now.month, 1);
     int count = days_in_month(now.year, now.month);
     for (int d = 1; d <= count; d++) {
         int cell = first + d - 1;
         int cx = gx + (cell % 7) * 28, cy = gy + 22 + (cell / 7) * 20;
-        ksnprintf(line, sizeof(line), "%2d", d);
+        ksnprintf(line, sizeof(line), "%d", d);
+        int dw = gfx_text_width(line);
         if (d == now.day) {
             gfx_fill_rect(cx + 2, cy - 1, 24, 18, COLOR_ACCENT_DARK);
-            gfx_text(cx + 6, cy, line, COLOR_ACCENT_TEXT);
+            gfx_text_bold(cx + (28 - gfx_text_bold_width(line)) / 2, cy, line, COLOR_ACCENT_TEXT);
         } else {
-            gfx_text(cx + 6, cy, line, COLOR_TEXT);
+            gfx_text(cx + (28 - dw) / 2, cy, line, COLOR_TEXT);
         }
     }
     uint32_t s = (uint32_t)(timer_ticks() / 1000);

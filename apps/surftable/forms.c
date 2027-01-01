@@ -246,6 +246,8 @@ static void area(ciel_canvas_t *c, control_t *f, ciel_box_t b, bool active,
             break;
         }
         if (c) {
+            const font_t *saved_font = c->font;
+            c->font = font_monospace();
             if (active && lo < end && hi > start) {
                 unsigned first = lo > start ? lo : start, last = hi < end ? hi : end;
                 int dx = ciel_utf8_cells(f->value + start, first - start) * 8;
@@ -259,6 +261,7 @@ static void area(ciel_canvas_t *c, control_t *f, ciel_box_t b, bool active,
                 int dx = ciel_utf8_cells(f->value + start, caret - start) * 8;
                 ciel_canvas_fill(c, x + dx, y, 1, 16, c->theme->foreground);
             }
+            c->font = saved_font;
         }
         if (end == bytes)
             break;

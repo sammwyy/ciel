@@ -141,7 +141,8 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas,
     int length = strlen(evaluated ? result : expression);
     const char *shown = evaluated ? result :
                         (length ? expression : result);
-    ciel_canvas_text(canvas, (int)view->width - 20 - (int)strlen(shown) * 8,
+    int shown_w = (int)font_measure(canvas->font, shown, 128);
+    ciel_canvas_text(canvas, (int)view->width - 20 - shown_w,
                       22, view->width - 32, shown,
                       result[0] == 'E' ? theme->danger : theme->terminal_text);
 }
