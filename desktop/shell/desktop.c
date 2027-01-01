@@ -41,8 +41,9 @@ static void draw_snap_preview(void)
     gfx_blend_rect(box.x + 2, box.y + 2, box.w - 4, box.h - 4, COLOR_ACCENT, 48);
     gfx_rect(box.x, box.y, box.w, box.h, COLOR_ACCENT_DARK);
     gfx_rect(box.x + 1, box.y + 1, box.w - 2, box.h - 2, COLOR_ACCENT);
-    gfx_blend_rect(box.x + 2, box.y + 2, box.w - 4, 1, 0xffffff, 95);
-    gfx_blend_rect(box.x + 2, box.y + 2, 1, box.h - 4, 0xffffff, 70);
+    color_t edge = desktop_dark_mode() ? desktop_colors->gloss : 0xffffff;
+    gfx_blend_rect(box.x + 2, box.y + 2, box.w - 4, 1, edge, 95);
+    gfx_blend_rect(box.x + 2, box.y + 2, 1, box.h - 4, edge, 70);
 }
 
 void shell_draw_overlays(bool full)

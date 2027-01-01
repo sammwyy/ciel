@@ -139,18 +139,28 @@ void shell_draw_taskbar(void)
     gfx_clip_push(bar);
 
     const desktop_palette_t *t = desktop_colors;
+    bool dark = desktop_dark_mode();
+    color_t pill_shine = dark ? t->bevel : COLOR_ACCENT_TEXT;
+    color_t active_shine = dark ? t->frame : COLOR_PANEL_LIGHT;
     int mid = bar.h / 2;
     gfx_gradient_v(bar.x, bar.y + 2, bar.w, mid - 2, COLOR_PANEL, t->bar_top);
     gfx_gradient_v(bar.x, bar.y + mid, bar.w, bar.h - mid - 1,
                    t->bar_middle, t->bar_bottom);
-    gfx_hline(bar.x, bar.y, bar.w, COLOR_ACCENT);
-    gfx_hline(bar.x, bar.y + 1, bar.w, COLOR_PANEL_LIGHT);
+    gfx_hline(bar.x, bar.y, bar.w, dark ? COLOR_BORDER : COLOR_ACCENT);
+    gfx_hline(bar.x, bar.y + 1, bar.w, dark ? t->bar_top : COLOR_PANEL_LIGHT);
     gfx_hline(bar.x, bar.y + bar.h - 1, bar.w, COLOR_BORDER);
 
     /* Glossy Start button with Ciel swallow emblem */
     rect_t start = shell_start_button_rect();
     if (shell_menu_visible()) {
         shell_draw_glossy_pill(start, COLOR_SELECTION, t->frame, t->gloss, t->shadow);
+        widget_icon_name(start.x + 6, start.y + (start.h - 16) / 2, 16,
+                         "ciel_white");
+    } else if (dark) {
+        shell_draw_glossy_pill(start, t->bevel, t->bar_bottom, t->frame, t->title);
+        gfx_gradient_v(start.x + 2, start.y + start.h / 2, start.w - 4,
+                       start.h - start.h / 2 - 1,
+                       t->button, t->bar_bottom);
         widget_icon_name(start.x + 6, start.y + (start.h - 16) / 2, 16,
                          "ciel_white");
     } else {
@@ -185,7 +195,8 @@ void shell_draw_taskbar(void)
     if (overflow) {
         for (int i = 0; i < 2; i++) {
             rect_t arrow = task_arrow(i);
-            shell_draw_glossy_pill(arrow, COLOR_PANEL_LIGHT, COLOR_PANEL, COLOR_ACCENT_TEXT, COLOR_BORDER);
+            shell_draw_glossy_pill(arrow, dark ? t->bar_top : COLOR_PANEL_LIGHT, COLOR_PANEL,
+                                   pill_shine, COLOR_BORDER);
             bool enabled = i ? task_offset > 0 : task_offset < overflow;
             widget_text_centered(arrow, i ? ">" : "<", enabled ? COLOR_TEXT_DARK : COLOR_TEXT_DIM);
         }
@@ -197,9 +208,10 @@ void shell_draw_taskbar(void)
             continue;
         bool active = (w == focused) && !w->minimized;
         if (active)
-            shell_draw_glossy_pill(r, t->bevel, t->button, COLOR_PANEL_LIGHT, t->title);
+            shell_draw_glossy_pill(r, t->bevel, t->button, active_shine, t->title);
         else
-            shell_draw_glossy_pill(r, COLOR_PANEL_LIGHT, COLOR_PANEL, COLOR_ACCENT_TEXT, COLOR_BORDER);
+            shell_draw_glossy_pill(r, dark ? t->bar_top : COLOR_PANEL_LIGHT, COLOR_PANEL,
+                                   pill_shine, COLOR_BORDER);
         bool compact = r.w < 62;
         int x = r.x + (compact ? (r.w - 16) / 2 : 5);
         if (!w->icon_name || !widget_icon_name(x, r.y + (r.h - 16) / 2, 16, w->icon_name))

@@ -273,7 +273,8 @@ void shell_draw_tray(void)
             shell_draw_bevel_divider(r.x - 4, r.y + 2, r.h - 4);
         if (shell_tray_active() == i)
             shell_draw_glossy_pill(r, desktop_colors->bevel, desktop_colors->button,
-                                   COLOR_PANEL_LIGHT, COLOR_TITLE_ACTIVE);
+                                   desktop_dark_mode() ? desktop_colors->frame : COLOR_PANEL_LIGHT,
+                                   COLOR_TITLE_ACTIVE);
         shell_tray_icon(i, r);
     }
 }

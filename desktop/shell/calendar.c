@@ -27,7 +27,7 @@ void shell_draw_calendar(rect_t r)
         "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
         "Saturday",
     };
-    widget_panel(r, COLOR_PANEL_LIGHT, COLOR_BORDER);
+    widget_panel(r, COLOR_PANEL, COLOR_BORDER);
     gfx_gradient_v(r.x + 2, r.y + 2, r.w - 4, 40, COLOR_TITLE_ACTIVE,
                    COLOR_ACCENT_DARK);
     widget_icon(r.x + 8, r.y + 6, 32, ICON_CALENDAR);
@@ -35,14 +35,14 @@ void shell_draw_calendar(rect_t r)
     rtc_read(&now);
     char line[48];
     if (!now.valid || now.month < 1 || now.month > 12) {
-        gfx_text(r.x + 48, r.y + 14, "Clock unavailable", COLOR_PANEL_LIGHT);
+        gfx_text_alpha(r.x + 48, r.y + 14, "Clock unavailable", COLOR_ACCENT_TEXT, 220);
         return;
     }
     int wd = weekday(now.year, now.month, now.day);
     gfx_text_bold(r.x + 48, r.y + 5, days[wd], COLOR_ACCENT_TEXT);
     ksnprintf(line, sizeof(line), "%u %s %u", now.day, months[now.month - 1],
               now.year);
-    gfx_text(r.x + 48, r.y + 22, line, COLOR_PANEL_LIGHT);
+    gfx_text_alpha(r.x + 48, r.y + 22, line, COLOR_ACCENT_TEXT, 220);
 
     int gx = r.x + 12, gy = r.y + 50;
     static const char *const heads[] = { "Su", "Mo", "Tu", "We", "Th", "Fr",
