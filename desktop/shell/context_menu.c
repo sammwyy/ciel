@@ -29,6 +29,7 @@ typedef enum {
     ACT_LOCK,
     ACT_NOTIFICATIONS,
     ACT_SCREENSHOT,
+    ACT_GUIDE,
     ACT_RESTART,
     ACT_SHUTDOWN,
 } action_t;
@@ -126,6 +127,7 @@ void shell_open_desktop_menu(int x, int y)
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Terminal", "terminal", ACT_ROLE, "terminal");
     popup_add("Open Desktop folder", "folder", ACT_DESKTOP_FOLDER, NULL);
+    popup_add("Keyboard shortcuts", "info", ACT_GUIDE, NULL);
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Display settings", "display", ACT_SETTINGS, "display");
     popup_add("Settings", "settings", ACT_LAUNCH, APP_SETTINGS);
@@ -337,6 +339,9 @@ static void run_action(popup_item_t item, window_t *win)
         break;
     case ACT_SCREENSHOT:
         shell_screenshot(false);
+        break;
+    case ACT_GUIDE:
+        shell_guide_toggle();
         break;
     case ACT_RESTART:
         desktop_shutdown(true);

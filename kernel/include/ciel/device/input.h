@@ -76,6 +76,7 @@ bool keyboard_held(uint16_t scan, uint16_t generation);
 typedef enum { KEYBOARD_LAYOUT_US, KEYBOARD_LAYOUT_ES } keyboard_layout_t;
 void keyboard_set_layout(keyboard_layout_t layout);
 keyboard_layout_t keyboard_get_layout(void);
+void keyboard_set_fast_repeat(bool fast);
 bool keyboard_poll(key_event_t *out);
 uint8_t keyboard_mods(void);
 
@@ -97,5 +98,6 @@ uint8_t mouse_buttons(void);
 void mouse_set_bounds(int width, int height);
 unsigned mouse_speed(void);
 void mouse_set_speed(unsigned speed);
+void mouse_set_natural_scroll(bool enabled);
 
 #endif /* CIEL_INPUT_H */

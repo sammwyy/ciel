@@ -51,6 +51,10 @@ bool shell_handle_shortcut(const key_event_t *ev)
         shell_notify_history_toggle();
         return true;
     }
+    if (super && (key == '?' || key == '/' || ev->code == KEY_F1)) {
+        shell_guide_toggle();
+        return true;
+    }
     if (super && key == 'v') {
         shell_open_clipboard_menu();
         return true;

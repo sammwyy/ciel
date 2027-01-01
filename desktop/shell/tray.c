@@ -8,7 +8,9 @@
 #include <ciel/preferences.h>
 #include <ciel/lib/printf.h>
 
-#define CLOCK_WIDTH     ((preferences_shell() & CIEL_CLOCK_SECONDS) ? 80 : 56)
+#define CLOCK_WIDTH     ((preferences_ux() & CIEL_UX_CLOCK_12H) \
+    ? ((preferences_shell() & CIEL_CLOCK_SECONDS) ? 98 : 78) \
+    : ((preferences_shell() & CIEL_CLOCK_SECONDS) ? 80 : 56))
 #define TRAY_ICON_W     22
 #define TRAY_MEMORY_W   38
 #define TRAY_GAP        3
@@ -162,8 +164,20 @@ static void format_clock(char *buf, size_t size)
     rtc_time_t now;
     rtc_read(&now);
     if (now.valid) {
-        ksnprintf(buf, size, preferences_shell() & CIEL_CLOCK_SECONDS ? "%02u:%02u:%02u" :
-                  "%02u:%02u", now.hour, now.minute, now.second);
+        bool sec = (preferences_shell() & CIEL_CLOCK_SECONDS) != 0;
+        if (preferences_ux() & CIEL_UX_CLOCK_12H) {
+            unsigned h = now.hour % 12;
+            if (!h)
+                h = 12;
+            const char *ampm = now.hour >= 12 ? "PM" : "AM";
+            if (sec)
+                ksnprintf(buf, size, "%u:%02u:%02u %s", h, now.minute, now.second, ampm);
+            else
+                ksnprintf(buf, size, "%u:%02u %s", h, now.minute, ampm);
+        } else {
+            ksnprintf(buf, size, sec ? "%02u:%02u:%02u" : "%02u:%02u",
+                      now.hour, now.minute, now.second);
+        }
     } else {
         uint32_t s = (uint32_t)(timer_ticks() / 1000);
         ksnprintf(buf, size, "%02u:%02u", (s / 3600) % 100, (s / 60) % 60);

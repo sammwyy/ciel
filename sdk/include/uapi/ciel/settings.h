@@ -39,6 +39,13 @@ enum {
     CIEL_TRAY_MASK = 0xff00, CIEL_SHELL_MASK = 0xffff
 };
 
+enum {
+    CIEL_UX_CLOCK_12H = 1,
+    CIEL_UX_NATURAL_SCROLL = 2,
+    CIEL_UX_FAST_REPEAT = 4,
+    CIEL_UX_MASK = 7
+};
+
 /* IPv4 addresses use network-order bit significance, as in net_config_t. */
 typedef struct {
     uint32_t address, netmask, gateway, dns;
@@ -88,6 +95,6 @@ typedef struct {
     uint32_t pixels[];
 } ciel_wallpaper_t;
 
-enum { CIEL_THEME_SKY, CIEL_THEME_PINE, CIEL_THEME_SAND, CIEL_THEME_LAVANDA, CIEL_THEME_COUNT };
+enum { CIEL_THEME_SKY, CIEL_THEME_PINE, CIEL_THEME_SAND, CIEL_THEME_LAVANDA, CIEL_THEME_MIDNIGHT, CIEL_THEME_COUNT };
 
 #endif

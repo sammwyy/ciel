@@ -30,6 +30,7 @@ static bool    has_wheel;
 static int     cursor_x, cursor_y;
 static int     reported_x, reported_y;
 static unsigned speed = 2;
+static bool     natural_scroll;
 static int remainder_x, remainder_y;
 static int     bound_w = 1024, bound_h = 768;
 static uint8_t buttons;
@@ -168,6 +169,11 @@ void mouse_set_speed(unsigned value)
     irq_restore(saved);
 }
 
+void mouse_set_natural_scroll(bool enabled)
+{
+    natural_scroll = enabled;
+}
+
 static void position(int x, int y, int wheel)
 {
     int old_x = cursor_x, old_y = cursor_y;
@@ -180,7 +186,7 @@ static void position(int x, int y, int wheel)
         .y        = cursor_y,
         .dx       = cursor_x - old_x,
         .dy       = cursor_y - old_y,
-        .wheel    = wheel,
+        .wheel    = natural_scroll ? -wheel : wheel,
         .buttons  = new_buttons,
         .pressed  = (uint8_t)(new_buttons & ~buttons),
         .released = (uint8_t)(buttons & ~new_buttons),

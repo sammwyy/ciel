@@ -73,6 +73,24 @@ const desktop_palette_t desktop_palettes[CIEL_THEME_COUNT] = {
         .sky_left = 0x331e61, .sky_right = 0x654099,
         .horizon_left = 0x9472ca, .horizon_right = 0xb193dc,
     },
+    [CIEL_THEME_MIDNIGHT] = {
+        .ui = {
+            .revision = 2, .background = 0x1c222d, .surface = 0x242c3a,
+            .foreground = 0xe6edf7, .muted = 0x96a5bc, .border = 0x485872,
+            .accent = 0x3b6ec4, .accent_text = 0xffffff, .accent_light = 0x548ae0,
+            .selection = 0x3564b5, .danger = 0xe05252,
+            .panel = 0x171c26, .panel_light = 0x2a3345,
+            .terminal_bg = 0x0c1017, .terminal_text = 0xdce8f6,
+            .folder = 0x5a92e0, .file = 0x2d374a,
+        },
+        .frame = 0x3a4d6d, .shadow = 0x080b12, .gloss = 0x6897e0,
+        .title = 0x3a5f9e, .title_base = 0x274272,
+        .bevel = 0x3c4c68, .inactive = 0x252e3e, .recess = 0x1b2230,
+        .bar_top = 0x252f42, .bar_middle = 0x1d2536, .bar_bottom = 0x141a26,
+        .button = 0x32415c, .prompt = 0x85e6aa, .cursor = 0x83deff, .tooltip = 0x2c3547,
+        .sky_left = 0x070d1c, .sky_right = 0x122242,
+        .horizon_left = 0x1d3560, .horizon_right = 0x28477c,
+    },
 };
 
 const desktop_palette_t *desktop_colors = &desktop_palettes[CIEL_THEME_SKY];

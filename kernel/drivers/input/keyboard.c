@@ -81,6 +81,25 @@ void keyboard_set_layout(keyboard_layout_t value)
 }
 keyboard_layout_t keyboard_get_layout(void) { return layout; }
 
+static bool kbd_wait_in(void)
+{
+    for (int i = 0; i < 4000; i++)
+        if (!(inb(KBD_STATUS) & 0x02))
+            return true;
+    return false;
+}
+
+void keyboard_set_fast_repeat(bool fast)
+{
+    bool saved = irq_save();
+    if (kbd_wait_in()) {
+        outb(KBD_DATA, 0xF3);
+        if (kbd_wait_in())
+            outb(KBD_DATA, fast ? 0x00 : 0x28);
+    }
+    irq_restore(saved);
+}
+
 static void push_event(uint16_t code, char ch)
 {
     uint32_t next = (q_head + 1) % QUEUE_SIZE;

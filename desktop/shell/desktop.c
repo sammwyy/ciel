@@ -63,6 +63,7 @@ void shell_draw_overlays(bool full)
         shell_draw_popup();
     shell_draw_tooltip();
     shell_draw_switcher();
+    shell_draw_guide();
     shell_draw_power();
     shell_draw_disk_prompt();
     shell_draw_lock();

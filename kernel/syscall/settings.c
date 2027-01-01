@@ -287,6 +287,19 @@ void sys_ioctl(regs_t *frame)
         frame->eax = 0;
         return;
     }
+    case CIEL_IOCTL_UX_GET:
+        frame->eax = preferences_ux();
+        return;
+    case CIEL_IOCTL_UX_SET: {
+        const char *id = process_app_id(process_current_pid());
+        unsigned mask = frame->edx >> 16, bits = frame->edx & 0xffff;
+        if (!id || strcmp(id, "org.ciel.control_panel") || !mask ||
+            (mask & ~CIEL_UX_MASK) || (bits & ~mask))
+            break;
+        preferences_set_ux((preferences_ux() & ~mask) | bits);
+        frame->eax = 0;
+        return;
+    }
 #endif
     case CIEL_IOCTL_PROFILE_PERSISTENT: {
         fs_node_t *home;

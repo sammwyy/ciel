@@ -10,6 +10,7 @@ static ciel_widget_view_t ui;
 static enum section current;
 static const char *heading, *symbol;
 static int value, saved;
+static int ux_flags, saved_ux;
 static const struct { const char *label; unsigned bit; } indicators[] = {
     {"Network", CIEL_HIDE_NETWORK}, {"Volume", CIEL_HIDE_VOLUME},
     {"Keyboard layout", CIEL_HIDE_LAYOUT}, {"Memory", CIEL_HIDE_MEMORY},
@@ -445,8 +446,8 @@ static void edit_tip(ciel_gui_event_t e)
 
 static bool editable(void)
 {
-    return screen() || current >= SHORTCUTS || current == SOUNDS || current == KEYBOARD || current == MOUSE ||
-           (current == USERS && *tip_path);
+    return screen() || current >= SHORTCUTS || current == SOUNDS || current == KEYBOARD ||
+           current == MOUSE || current == DATETIME || (current == USERS && *tip_path);
 }
 
 static bool changed(void)
@@ -455,8 +456,9 @@ static bool changed(void)
         return strcmp(tip, saved_tip) != 0;
     if (current == SOUNDS)
         return audio.volume != original_audio.volume || audio.muted != original_audio.muted;
-    return value != saved || (screen() && (display_changed() || power_changed() || palette != saved_palette ||
-                                           background_changed(value)));
+    return value != saved || ux_flags != saved_ux ||
+           (screen() && (display_changed() || power_changed() || palette != saved_palette ||
+                         background_changed(value)));
 }
 
 static bool apply(void)
@@ -514,6 +516,14 @@ static bool apply(void)
         }
         saved = value;
     }
+    if (ux_flags != saved_ux) {
+        unsigned umask = (unsigned)(ux_flags ^ saved_ux) & CIEL_UX_MASK;
+        if (umask && ciel_ioctl(0, CIEL_IOCTL_UX_SET, (umask << 16) | ((unsigned)ux_flags & umask)) < 0) {
+            status("Could not apply settings");
+            return false;
+        }
+        saved_ux = ux_flags;
+    }
     status("");
     return true;
 }
@@ -567,7 +577,7 @@ static void load_palettes(void)
 
 static void preview_palette(ciel_canvas_t *c, int width, int height)
 {
-    static const char *const names[] = {"Sky", "Pine", "Sand", "Lavanda"};
+    static const char *const names[] = {"Sky", "Pine", "Sand", "Lavanda", "Midnight"};
     const ciel_gui_theme_t *t = &samples[palette];
     int w = width - 44, h = height - 216, y = 51;
     if (c->ty < y + h && c->ty + c->height > y) {
@@ -702,12 +712,16 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         if (current == KEYBOARD) {
             static const char *const names[] = {"English (US)", "Spanish (ES)"};
             ciel_canvas_radios(c, layouts, names, value);
-            ciel_canvas_text(c, x, 168, w - 44, "Press 1 for US or 2 for ES.", t->muted);
+            ciel_canvas_checkbox(c, x, 192, w - 44, "Fast key repeat (250 ms, 30/s)",
+                                 (ux_flags & CIEL_UX_FAST_REPEAT) != 0, false);
+            ciel_canvas_text(c, x, 224, w - 44, "Super+?: view all desktop keyboard shortcuts", t->muted);
         } else if (current == MOUSE) {
             static const char *const speeds[] = {"0.5x", "1x", "1.5x", "2x"};
             for (int i = 0; i < 4; i++)
                 ciel_canvas_button(c, x + i * 74, 123, 68, 29, speeds[i], value == i + 1);
-            ciel_canvas_text(c, x, 168, w - 44, "1x is the default speed.", t->muted);
+            ciel_canvas_text(c, x, 160, w - 44, "1x is the default pointer speed.", t->muted);
+            ciel_canvas_checkbox(c, x, 192, w - 44, "Natural scrolling (reverse wheel)",
+                                 (ux_flags & CIEL_UX_NATURAL_SCROLL) != 0, false);
         } else if (current == SOUNDS) {
             char level[12];
             ciel_u32(level, audio.volume);
@@ -732,11 +746,14 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             ciel_u32(seconds, system_info.uptime_ms / 1000);
             value_row(c, x, 117, w - 44, "Local time", system_info.clock, t);
             value_row(c, x, 146, w - 44, "Uptime (s)", seconds, t);
+            ciel_canvas_checkbox(c, x, 180, w - 44, "Use 12-hour clock (AM/PM)",
+                                 (ux_flags & CIEL_UX_CLOCK_12H) != 0, false);
         }
     }
     if (*message)
         ciel_canvas_text(c, x, h - 66, w - 44, message, t->muted);
-    else if ((screen() && page) || current >= SHORTCUTS || current == MOUSE || current == KEYBOARD || current == SOUNDS)
+    else if ((screen() && page) || current >= SHORTCUTS || current == MOUSE || current == KEYBOARD ||
+             current == SOUNDS || current == DATETIME)
         ciel_canvas_text(c, x, h - 66, w - 44, persistent < 0 ? "Profile unavailable" :
                          persistent ? "Apply saves to your disk profile" :
                                       "Apply saves in RAM until power off", t->muted);
@@ -780,12 +797,20 @@ static void click(ciel_gui_event_t e)
         int step = (w + 8) / CIEL_THEME_COUNT;
         if (x % step < step - 8 && x / step < CIEL_THEME_COUNT)
             palette = x / step;
-    } else if (current == MOUSE && y >= 123 && y < 152 && x < 296 && x % 74 < 68)
-        value = x / 74 + 1;
-    else if (current == KEYBOARD) {
+    } else if (current == MOUSE) {
+        if (y >= 123 && y < 152 && x < 296 && x % 74 < 68)
+            value = x / 74 + 1;
+        else if (y >= 188 && y < 216)
+            ux_flags ^= CIEL_UX_NATURAL_SCROLL;
+    } else if (current == KEYBOARD) {
         int selection = ciel_radio_at(layouts, e.x, e.y);
         if (selection >= 0)
             value = selection;
+        else if (y >= 188 && y < 216)
+            ux_flags ^= CIEL_UX_FAST_REPEAT;
+    } else if (current == DATETIME) {
+        if (y >= 176 && y < 204)
+            ux_flags ^= CIEL_UX_CLOCK_12H;
     } else if (current == SOUNDS) {
         if (y >= 115 && y < 131)
             volume(x * 100 / (w - 1));
@@ -939,11 +964,15 @@ int settings_dialog(enum section section, const char *title, const char *icon)
         h = 392;
         refresh_network();
         load_network_fields();
-    } else if (current == MOUSE)
+    } else if (current == MOUSE) {
+        h = 312;
         value = ciel_ioctl(0, CIEL_IOCTL_MOUSE_SPEED_GET, 0);
-    else if (current == KEYBOARD)
+    } else if (current == KEYBOARD) {
+        h = 324;
         value = ciel_ioctl(0, CIEL_IOCTL_KBD_GET_LAYOUT, 0);
-    else if (current == SOUNDS) {
+    } else if (current == DATETIME) {
+        h = 304;
+    } else if (current == SOUNDS) {
         ciel_ioctl(0, CIEL_IOCTL_AUDIO_GET, (unsigned)(uintptr_t)&audio);
         original_audio = audio;
     } else if (current == USERS) {
@@ -955,6 +984,8 @@ int settings_dialog(enum section section, const char *title, const char *icon)
         }
     }
     saved = value;
+    int raw_ux = ciel_ioctl(0, CIEL_IOCTL_UX_GET, 0);
+    ux_flags = saved_ux = raw_ux >= 0 ? raw_ux : 0;
     if (ciel_widget_open(&ui, title, w, h) < 0)
         return 1;
     ciel_ioctl(0, CIEL_IOCTL_WINDOW_DIALOG, (unsigned)(uintptr_t)icon);

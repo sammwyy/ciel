@@ -27,6 +27,7 @@ static const struct {
     [PREF_HEIGHT] = {"height", 480, 4096},
     [PREF_DEPTH] = {"depth", 16, 32},
     [PREF_SHELL] = {"shell", 0, CIEL_SHELL_MASK},
+    [PREF_UX] = {"ux", 0, CIEL_UX_MASK},
     [PREF_SAVER] = {"saver", 0, CIEL_SAVER_LOGO},
     [PREF_SAVER_START] = {"saver_start", 0, CIEL_IDLE_NEVER},
     [PREF_SCREEN_SLEEP] = {"screen_sleep", 0, CIEL_IDLE_NEVER},
@@ -45,6 +46,7 @@ static ciel_display_mode_t boot_mode, preferred;
 static unsigned initial_mouse, initial_volume;
 static bool initial_mute;
 static unsigned shell_flags;
+static unsigned ux_flags;
 static unsigned media_policy;
 static ciel_idle_t idle;
 static unsigned power_plan = CIEL_POWER_BALANCED;
@@ -79,6 +81,28 @@ void preferences_set_shell(unsigned flags)
         return;
     shell_flags = flags;
     preferences_set(PREF_SHELL, flags);
+    shell_preferences_changed();
+}
+
+unsigned preferences_ux(void)
+{
+    return ux_flags;
+}
+
+static void apply_ux_flags(unsigned flags)
+{
+    mouse_set_natural_scroll((flags & CIEL_UX_NATURAL_SCROLL) != 0);
+    keyboard_set_fast_repeat((flags & CIEL_UX_FAST_REPEAT) != 0);
+}
+
+void preferences_set_ux(unsigned flags)
+{
+    flags &= CIEL_UX_MASK;
+    if (flags == ux_flags)
+        return;
+    ux_flags = flags;
+    apply_ux_flags(flags);
+    preferences_set(PREF_UX, flags);
     shell_preferences_changed();
 }
 
@@ -261,6 +285,8 @@ void preferences_load(void)
     if (r)
         klog("[prefs] using defaults: %s\n", fs_strerror(r));
     shell_flags = p.value[PREF_SHELL];
+    ux_flags = p.value[PREF_UX] & CIEL_UX_MASK;
+    apply_ux_flags(ux_flags);
     idle = (ciel_idle_t){p.value[PREF_SAVER], p.value[PREF_SAVER_START], p.value[PREF_SCREEN_SLEEP]};
     power_plan = p.present & (1u << PREF_POWER) ? p.value[PREF_POWER] : CIEL_POWER_BALANCED;
     media_policy = p.value[PREF_MEDIA];
@@ -301,6 +327,8 @@ void preferences_logout(void)
     desktop_colors = &desktop_palettes[CIEL_THEME_SKY];
     desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT);
     keyboard_set_layout(KEYBOARD_LAYOUT_US);
+    ux_flags = 0;
+    apply_ux_flags(0);
     mouse_set_speed(initial_mouse);
     audio_set_volume(initial_volume);
     audio_set_muted(initial_mute);
