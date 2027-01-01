@@ -580,11 +580,13 @@ static void load_palettes(void)
 
 static void preview_palette(ciel_canvas_t *c, int width, int height)
 {
-    static const char *const names[] = {"Sky", "Pine", "Sand", "Lavanda"};
+    static const char *const names[CIEL_THEME_COUNT] = {
+        "Sky", "Pine", "Sunflare", "Lavanda", "Rose", "Dune", "Scarlet", "Plate"
+    };
     unsigned dark = (ux_flags & CIEL_UX_DARK_MODE) ? 1u : 0u;
     const ciel_gui_theme_t *t = &samples[dark][palette];
-    int w = width - 44, h = height - 248, y = 49;
-    if (c->ty < y + h && c->ty + c->height > y) {
+    int w = width - 44, h = height - 270, y = 46;
+    if (h > 40 && c->ty < y + h && c->ty + c->height > y) {
         ciel_canvas_gradient(c, 22, y, w, h, dark ? t->panel : t->border,
                              dark ? t->surface : t->panel_light);
         ciel_canvas_frame(c, 22, y, w, h, t->border);
@@ -617,27 +619,29 @@ static void preview_palette(ciel_canvas_t *c, int width, int height)
     }
 
     /* Independent Light / Dark appearance switch */
-    int ay = height - 188;
+    int ay = height - 214;
     ciel_canvas_text(c, 22, ay + 5, 110, "Appearance", c->theme->foreground);
     int seg_x = 22 + w - 184;
     ciel_canvas_button(c, seg_x, ay, 88, 26, "Light", !dark);
     ciel_canvas_button(c, seg_x + 96, ay, 88, 26, "Dark", dark != 0);
 
-    int step = (w + 8) / CIEL_THEME_COUNT;
-    y = height - 150;
+    int cols = 4, step = (w + 8) / cols, box = step - 8;
+    int gy = height - 180, row_h = 54, gap_y = 6;
     for (int i = 0; i < CIEL_THEME_COUNT; i++) {
-        int x = 22 + i * step, box = step - 8, text = (int)font_measure(c->font, names[i], 32);
+        int col = i % cols, row = i / cols;
+        int x = 22 + col * step, cy = gy + row * (row_h + gap_y);
+        int text = (int)font_measure(c->font, names[i], 32);
         t = &samples[dark][i];
         bool sel = (i == palette);
-        ciel_canvas_fill(c, x, y, box, 66, sel ? t->accent : t->surface);
-        ciel_canvas_frame(c, x, y, box, 66, sel ? t->accent_light : c->theme->border);
+        ciel_canvas_fill(c, x, cy, box, row_h, sel ? t->accent : t->surface);
+        ciel_canvas_frame(c, x, cy, box, row_h, sel ? t->accent_light : c->theme->border);
         if (sel)
-            ciel_canvas_frame(c, x + 1, y + 1, box - 2, 64, t->accent);
+            ciel_canvas_frame(c, x + 1, cy + 1, box - 2, row_h - 2, t->accent);
         uint32_t colors[] = {t->background, t->accent, t->accent_light, t->folder, t->panel};
         for (int j = 0; j < 5; j++)
-            ciel_canvas_fill(c, x + 5 + (box - 10) * j / 5, y + 5,
-                             (box - 10) * (j + 1) / 5 - (box - 10) * j / 5, 34, colors[j]);
-        ciel_canvas_text(c, x + (box - text) / 2, y + 44, box, names[i],
+            ciel_canvas_fill(c, x + 5 + (box - 10) * j / 5, cy + 5,
+                             (box - 10) * (j + 1) / 5 - (box - 10) * j / 5, 25, colors[j]);
+        ciel_canvas_text(c, x + (box - text) / 2, cy + 33, box, names[i],
                          sel ? t->accent_text : t->foreground);
     }
 }
@@ -816,16 +820,23 @@ static void click(ciel_gui_event_t e)
     } else if (screen() && page == 3)
         power_event(e, w);
     else if (screen() && page == 2) {
-        int ay = h - 188, seg_x = w - 184;
+        int ay = h - 214, seg_x = w - 184;
+        int gy = h - 180, row_h = 54, gap_y = 6;
         if (y >= ay && y < ay + 26) {
             if (x >= seg_x && x < seg_x + 88)
                 ux_flags &= ~CIEL_UX_DARK_MODE;
             else if (x >= seg_x + 96 && x < seg_x + 184)
                 ux_flags |= CIEL_UX_DARK_MODE;
-        } else if (y >= h - 150 && y < h - 84) {
-            int step = (w + 8) / CIEL_THEME_COUNT;
-            if (x % step < step - 8 && x / step < CIEL_THEME_COUNT)
-                palette = x / step;
+        } else if (y >= gy && y < gy + 2 * row_h + gap_y) {
+            int dy = y - gy;
+            int row = dy / (row_h + gap_y);
+            int step = (w + 8) / 4;
+            int col = x / step;
+            if (dy % (row_h + gap_y) < row_h && x % step < step - 8 && col < 4) {
+                int idx = row * 4 + col;
+                if (idx >= 0 && idx < CIEL_THEME_COUNT)
+                    palette = idx;
+            }
         }
     } else if (current == MOUSE) {
         if (y >= 123 && y < 152 && x < 296 && x % 74 < 68)
@@ -953,6 +964,8 @@ static bool handle(ciel_gui_event_t e)
             power_event(e, ui.width - 44);
         else if (screen() && page == 2 && (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_RIGHT))
             palette = (palette + (e.code == CIEL_KEY_RIGHT ? 1 : CIEL_THEME_COUNT - 1)) % CIEL_THEME_COUNT;
+        else if (screen() && page == 2 && (e.code == CIEL_KEY_UP || e.code == CIEL_KEY_DOWN))
+            palette = (palette + 4) % CIEL_THEME_COUNT;
         else if (screen() && page == 2 && (e.ch == 'd' || e.ch == 'D'))
             ux_flags ^= CIEL_UX_DARK_MODE;
         else if (current == USERS && *tip_path) {
@@ -985,7 +998,7 @@ int settings_dialog(enum section section, const char *title, const char *icon)
         value = ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0);
     } else if (screen()) {
         w = 456;
-        h = ciel_widget_roomy() ? 438 : 394;
+        h = ciel_widget_roomy() ? 474 : 424;
         page = section == POWER ? 3 : current == APPEARANCE;
         power_refresh();
         value = ciel_ioctl(0, CIEL_IOCTL_WALLPAPER_GET, 0);
