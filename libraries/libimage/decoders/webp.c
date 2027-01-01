@@ -8,23 +8,12 @@ typedef struct simplewebp_allocator {
     void (*free)(void *userdata, void *mem);
     void *userdata;
 } simplewebp_allocator_t;
-typedef struct simplewebp_input {
-    void *userdata;
-    void (*close)(void *userdata);
-    size_t (*read)(size_t size, void *dest, void *userdata);
-    bool (*seek)(size_t position, void *userdata);
-    size_t (*tell)(void *userdata);
-} simplewebp_input_t;
-
 typedef enum {
     SIMPLEWEBP_NO_ERROR = 0,
 } simplewebp_error_t;
 
-extern simplewebp_error_t simplewebp_input_from_memory(
-    void *data, size_t size, simplewebp_input_t *out,
-    const simplewebp_allocator_t *allocator);
-extern simplewebp_error_t simplewebp_load(
-    simplewebp_input_t *input, const simplewebp_allocator_t *allocator,
+extern simplewebp_error_t simplewebp_load_from_memory(
+    void *data, size_t size, const simplewebp_allocator_t *allocator,
     simplewebp_t **out);
 extern void simplewebp_unload(simplewebp_t *image);
 extern void simplewebp_get_dimensions(simplewebp_t *image, size_t *width,
@@ -60,16 +49,12 @@ static bool webp_matches(const uint8_t *data, size_t size,
 static image_result_t webp_decode(const uint8_t *data, size_t size,
                                   image_t *out)
 {
-    simplewebp_input_t input;
     simplewebp_t *decoded = NULL;
     size_t width, height;
     image_result_t result = IMAGE_ERR_INVALID;
 
-    if (simplewebp_input_from_memory((void *)data, size, &input,
-                                     &webp_allocator) != SIMPLEWEBP_NO_ERROR)
-        return IMAGE_ERR_INVALID;
-    if (simplewebp_load(&input, &webp_allocator, &decoded) !=
-        SIMPLEWEBP_NO_ERROR)
+    if (simplewebp_load_from_memory((void *)data, size, &webp_allocator,
+                                    &decoded) != SIMPLEWEBP_NO_ERROR)
         return IMAGE_ERR_INVALID;
 
     simplewebp_get_dimensions(decoded, &width, &height);
