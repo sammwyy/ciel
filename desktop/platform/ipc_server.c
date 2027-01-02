@@ -22,7 +22,6 @@ typedef struct {
     bool     wake_pending;
     int      fd;
     uint32_t pid;
-    int      shm_fd;
     void    *shm;
     uint32_t shm_size;
     int      handles[8];
@@ -58,13 +57,10 @@ static void drop_client(ipc_client_t *c)
     uint32_t pid = c->pid;
     if (c->shm)
         ciel_shared_unmap(c->shm);
-    if (c->shm_fd >= 0)
-        ciel_close(c->shm_fd);
     if (c->fd >= 0)
         ciel_close(c->fd);
     memset(c, 0, sizeof(*c));
     c->fd = -1;
-    c->shm_fd = -1;
     if (pid)
         desktop_user_window_release(pid);
 }
@@ -165,17 +161,40 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
     case CIEL_DIPC_HELLO:
         if (attached_fd >= 0) {
             int sz = ciel_shared_size(attached_fd);
-            void *p = sz > 0 ? ciel_shared_map(attached_fd, CIEL_MAP_READ | CIEL_MAP_WRITE) : NULL;
+            if (sz <= 0) {
+                status = -1;
+                break;
+            }
+            /* Keep 16 KiB of desktop's 1 MiB shared VA window reserved for
+             * every client slot plus 64 KiB for transient clipboard/image SHMs. */
+            uint32_t mapped = 0;
+            unsigned active = 0;
+            for (unsigned i = 0; i < MAX_IPC_CLIENTS; i++) {
+                if (&clients[i] != c && clients[i].used && clients[i].shm) {
+                    mapped += clients[i].shm_size;
+                    active++;
+                }
+            }
+            uint32_t reserve = (MAX_IPC_CLIENTS - 1u - active) * CIEL_DIPC_SHM_SIZE;
+            const uint32_t budget = 1024u * 1024u - 64u * 1024u;
+            if ((uint32_t)sz > CIEL_DIPC_SHM_SIZE && mapped + (uint32_t)sz + reserve > budget) {
+                status = -1;
+                break;
+            }
+            if (c->shm) {
+                ciel_shared_unmap(c->shm);
+                c->shm = NULL;
+                c->shm_size = 0;
+            }
+            void *p = ciel_shared_map(attached_fd, CIEL_MAP_READ | CIEL_MAP_WRITE);
             if (!p) {
                 status = -1;
                 break;
             }
-            if (c->shm) ciel_shared_unmap(c->shm);
-            if (c->shm_fd >= 0) ciel_close(c->shm_fd);
-            c->shm_fd = attached_fd;
+            /* Mapping holds a kernel ref on the region; close attached_fd so
+             * desktop.elf only consumes one FD per connected client. */
             c->shm = p;
             c->shm_size = (uint32_t)sz;
-            attached_fd = -1;
         }
         status = 0;
         break;
@@ -477,7 +496,6 @@ bool r3_ipc_init(void)
 {
     for (unsigned i = 0; i < MAX_IPC_CLIENTS; i++) {
         clients[i].fd = -1;
-        clients[i].shm_fd = -1;
     }
     listen_fd = ciel_ipc_bind(CIEL_DESKTOP_IPC_NAME);
     return listen_fd >= 0;
@@ -539,7 +557,6 @@ bool r3_ipc_poll(int timeout_ms)
                 clients[slot].used = true;
                 clients[slot].fd = cfd;
                 clients[slot].pid = 0;
-                clients[slot].shm_fd = -1;
                 clients[slot].shm = NULL;
                 clients[slot].handle_count = 0;
             }

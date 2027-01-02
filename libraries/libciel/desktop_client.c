@@ -257,37 +257,31 @@ static int dipc_ensure(void)
         else if (si.memory_total_kib > 12288u)
             want_shm = CIEL_DIPC_SHM_MEDIUM;
     }
-    int sfd = -1;
+    dipc_fd = fd;
     while (want_shm >= CIEL_DIPC_SHM_SIZE) {
-        sfd = ciel_shared_create(want_shm);
-        if (sfd >= 0)
-            break;
+        int sfd = ciel_shared_create(want_shm);
+        if (sfd >= 0) {
+            void *shm = ciel_shared_map(sfd, CIEL_MAP_READ | CIEL_MAP_WRITE);
+            if (shm) {
+                if (dipc_call_fd(CIEL_DIPC_HELLO, 0, 0, 0, 0, NULL, 0, sfd, NULL, 0, NULL) >= 0) {
+                    dipc_shm_fd = sfd;
+                    dipc_shm = shm;
+                    dipc_shm_size = want_shm;
+                    dipc_shm_off = 0;
+                    return 1;
+                }
+                ciel_shared_unmap(shm);
+            }
+            ciel_close(sfd);
+        }
         if (want_shm == CIEL_DIPC_SHM_SIZE)
             break;
         want_shm >>= 1;
         if (want_shm < CIEL_DIPC_SHM_SIZE)
             want_shm = CIEL_DIPC_SHM_SIZE;
     }
-    if (sfd < 0) {
-        ciel_close(fd);
-        return 0;
-    }
-    void *shm = ciel_shared_map(sfd, CIEL_MAP_READ | CIEL_MAP_WRITE);
-    if (!shm) {
-        ciel_close(sfd);
-        ciel_close(fd);
-        return 0;
-    }
-    dipc_fd = fd;
-    dipc_shm_fd = sfd;
-    dipc_shm = shm;
-    dipc_shm_size = want_shm;
-    dipc_shm_off = 0;
-    if (dipc_call_fd(CIEL_DIPC_HELLO, 0, 0, 0, 0, NULL, 0, dipc_shm_fd, NULL, 0, NULL) < 0) {
-        dipc_disconnect();
-        return 0;
-    }
-    return 1;
+    dipc_disconnect();
+    return 0;
 }
 
 static int dipc_call_fd(uint16_t type, int32_t handle, uint32_t a, uint32_t b, uint32_t c,
