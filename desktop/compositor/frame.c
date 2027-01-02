@@ -248,8 +248,7 @@ static void cursor_save_and_draw(int cx, int cy)
 
     for (int y = 0; y < area.h; y++)
         for (int x = 0; x < area.w; x++)
-            cursor_backup[y * CURSOR_SPAN + x] =
-                fb->back[(size_t)(area.y + y) * fb->width + area.x + x];
+            cursor_backup[y * CURSOR_SPAN + x] = fb_read_px(fb, area.x + x, area.y + y);
 
     for (int y = 0; y < area.h; y++) {
         for (int x = 0; x < area.w; x++) {
@@ -265,15 +264,14 @@ static void cursor_save_and_draw(int cx, int cy)
             unsigned alpha = color >> 24;
             if (!alpha)
                 continue;
-            uint32_t *dst = &fb->back[(size_t)(area.y + y) * fb->width + area.x + x];
             if (alpha == 255) {
-                *dst = color & 0xffffffu;
+                fb_write_px(fb, area.x + x, area.y + y, color & 0xffffffu);
             } else {
-                uint32_t d = *dst;
+                uint32_t d = fb_read_px(fb, area.x + x, area.y + y);
                 unsigned t = alpha + (alpha >> 7);
                 unsigned rb = ((d & 0xff00ffu) * (256u - t) + (color & 0xff00ffu) * t + 0x800080u) >> 8;
                 unsigned g = ((d & 0x00ff00u) * (256u - t) + (color & 0x00ff00u) * t + 0x008000u) >> 8;
-                *dst = (rb & 0xff00ffu) | (g & 0x00ff00u);
+                fb_write_px(fb, area.x + x, area.y + y, (rb & 0xff00ffu) | (g & 0x00ff00u));
             }
         }
     }
@@ -288,9 +286,48 @@ static void cursor_restore(void)
     const fb_info_t *fb = gfx_info();
     for (int y = 0; y < cursor_rect.h; y++)
         for (int x = 0; x < cursor_rect.w; x++)
-            fb->back[(size_t)(cursor_rect.y + y) * fb->width + cursor_rect.x +
-                     x] = cursor_backup[y * CURSOR_SPAN + x];
+            fb_write_px(fb, cursor_rect.x + x, cursor_rect.y + y,
+                        cursor_backup[y * CURSOR_SPAN + x]);
     cursor_drawn = false;
+}
+
+static void cursor_draw_band(int cx, int cy, wm_cursor_t kind, bool copy,
+                             bool hardware, rect_t band)
+{
+    int sw, sh, hx, hy;
+    shape_rows(kind, &sw, &sh, &hx, &hy);
+    int draw_x = cx - hx;
+    int draw_y = cy - hy;
+    int draw_w = copy ? CURSOR_SPAN : sw + 3;
+    int draw_h = sh + 3;
+    const fb_info_t *fb = gfx_info();
+    rect_t area = rect_intersect(rect_make(draw_x, draw_y, draw_w, draw_h), band);
+    if (rect_empty(area))
+        return;
+    for (int y = 0; y < area.h; y++) {
+        for (int x = 0; x < area.w; x++) {
+            int px = area.x + x - draw_x, py = area.y + y - draw_y;
+            uint32_t color = !hardware && px >= 0 && px < sw + 3 && py >= 0 && py < sh + 3 ?
+                             shape_pixel(kind, (unsigned)px, (unsigned)py) : 0;
+            if (copy && px >= 13 && py >= 6 && py <= 18) {
+                bool edge = px == 13 || px == 25 || py == 6 || py == 18;
+                bool plus = (px == 19 && py >= 8 && py <= 16) || (py == 12 && px >= 15 && px <= 23);
+                color = edge || plus ? 0xff101212 : 0xffffffff;
+            }
+            unsigned alpha = color >> 24;
+            if (!alpha)
+                continue;
+            if (alpha == 255) {
+                fb_write_px(fb, area.x + x, area.y + y, color & 0xffffffu);
+            } else {
+                uint32_t d = fb_read_px(fb, area.x + x, area.y + y);
+                unsigned t = alpha + (alpha >> 7);
+                unsigned rb = ((d & 0xff00ffu) * (256u - t) + (color & 0xff00ffu) * t + 0x800080u) >> 8;
+                unsigned g = ((d & 0x00ff00u) * (256u - t) + (color & 0x00ff00u) * t + 0x008000u) >> 8;
+                fb_write_px(fb, area.x + x, area.y + y, (rb & 0xff00ffu) | (g & 0x00ff00u));
+            }
+        }
+    }
 }
 
 /* Start at the highest opaque window covering the entire damage. Its two
@@ -358,10 +395,204 @@ static void composite(bool full)
     shell_draw_overlays(false);
 }
 
+static void add_dirty_rect(rect_t *list, unsigned *count, unsigned max, rect_t r, rect_t screen)
+{
+    r = rect_intersect(r, screen);
+    if (rect_empty(r))
+        return;
+    for (unsigned i = 0; i < *count; i++) {
+        rect_t a = list[i];
+        if (r.x >= a.x && r.y >= a.y && r.x + r.w <= a.x + a.w && r.y + r.h <= a.y + a.h)
+            return;
+        if (r.x <= a.x + a.w && a.x <= r.x + r.w && r.y <= a.y + a.h && a.y <= r.y + r.h) {
+            int x0 = MIN(a.x, r.x), y0 = MIN(a.y, r.y);
+            int x1 = MAX(a.x + a.w, r.x + r.w), y1 = MAX(a.y + a.h, r.y + r.h);
+            list[i] = rect_make(x0, y0, x1 - x0, y1 - y0);
+            return;
+        }
+    }
+    if (*count < max) {
+        list[(*count)++] = r;
+    } else {
+        list[0] = screen;
+        *count = 1;
+    }
+}
+
+static bool prepare_band_cursor(int *mx_out, int *my_out, wm_cursor_t *kind_out,
+                                bool *copy_out, bool *hw_out, rect_t *cur_out)
+{
+    const fb_info_t *fb = gfx_info();
+    int mx, my;
+    mouse_get_position(&mx, &my);
+    wm_cursor_t kind = wm_cursor_at(mx, my);
+    bool copy = kind == WM_CURSOR_ARROW && wm_drag_over_target(mx, my);
+    bool hardware = false;
+    if (kind == WM_CURSOR_ARROW)
+        hardware = gfx_cursor(mx, my, cursor_pixel, CURSOR_SH_W, CURSOR_SH_H);
+    else if (active_cursor == WM_CURSOR_ARROW)
+        gfx_hide_cursor();
+    active_cursor = kind;
+    rect_t cur = {0};
+    if (!hardware || copy) {
+        int sw, sh, hx, hy;
+        shape_rows(kind, &sw, &sh, &hx, &hy);
+        cur = rect_intersect(rect_make(mx - hx, my - hy, copy ? CURSOR_SPAN : sw + 3, sh + 3),
+                             rect_make(0, 0, fb->width, fb->height));
+    }
+    *mx_out = mx;
+    *my_out = my;
+    *kind_out = kind;
+    *copy_out = copy;
+    *hw_out = hardware;
+    *cur_out = cur;
+    return !rect_empty(cur);
+}
+
+void compositor_render_band(rect_t band)
+{
+    gfx_band_begin(band.y, band);
+    repair(band, NULL);
+    gfx_clip_reset();
+    shell_draw_overlays_band(band);
+}
+
+void compositor_present_custom(void (*paint)(void *ctx, rect_t band), void *ctx, rect_t area)
+{
+    const fb_info_t *fb = gfx_info();
+    if (!fb || !fb->active || !paint)
+        return;
+    if (fb->band_h <= 0) {
+        if (!rect_empty(area)) {
+            gfx_clip_reset();
+            gfx_clip_push(area);
+            paint(ctx, area);
+            gfx_clip_pop();
+        }
+        compositor_present(false, false);
+        return;
+    }
+    rect_t screen = rect_make(0, 0, fb->width, fb->height);
+    int mx, my;
+    wm_cursor_t kind;
+    bool copy, hardware;
+    rect_t new_cur;
+    prepare_band_cursor(&mx, &my, &kind, &copy, &hardware, &new_cur);
+    rect_t dirty[8];
+    unsigned ndirty = 0;
+    add_dirty_rect(dirty, &ndirty, ARRAY_SIZE(dirty), area, screen);
+    if (!rect_empty(cursor_rect))
+        add_dirty_rect(dirty, &ndirty, ARRAY_SIZE(dirty), cursor_rect, screen);
+    if (!rect_empty(new_cur))
+        add_dirty_rect(dirty, &ndirty, ARRAY_SIZE(dirty), new_cur, screen);
+    for (unsigned i = 0; i < ndirty; i++) {
+        rect_t r = dirty[i];
+        for (int by = r.y; by < r.y + r.h; by += fb->band_h) {
+            int bh = MIN(fb->band_h, r.y + r.h - by);
+            rect_t band = rect_make(r.x, by, r.w, bh);
+            gfx_band_begin(by, band);
+            paint(ctx, band);
+            if (!rect_empty(new_cur) && !rect_empty(rect_intersect(new_cur, band)))
+                cursor_draw_band(mx, my, kind, copy, hardware, band);
+            frame_stats.pixels += gfx_present_band(band);
+        }
+    }
+    cursor_rect = new_cur;
+    cursor_drawn = false;
+    gfx_band_end();
+}
+
+static void compositor_present_band(bool repaint, bool full, uint32_t begin,
+                                    uint32_t *compose_us, uint32_t *present_us)
+{
+    const fb_info_t *fb = gfx_info();
+    rect_t screen = rect_make(0, 0, fb->width, fb->height);
+    int mx, my;
+    wm_cursor_t kind;
+    bool copy, hardware;
+    rect_t new_cur;
+    prepare_band_cursor(&mx, &my, &kind, &copy, &hardware, &new_cur);
+
+    rect_t exposed[16];
+    size_t nexposed = wm_take_exposed(exposed, ARRAY_SIZE(exposed));
+    rect_t ov_rects[8];
+    unsigned nov = 0;
+    bool force_full = full || (repaint && shell_collect_overlay_rects(ov_rects, &nov, ARRAY_SIZE(ov_rects)));
+
+    rect_t dirty[24];
+    unsigned ndirty = 0;
+    if (force_full) {
+        dirty[0] = screen;
+        ndirty = 1;
+        full = true;
+    } else {
+        if (!rect_empty(cursor_rect))
+            add_dirty_rect(dirty, &ndirty, ARRAY_SIZE(dirty), cursor_rect, screen);
+        if (!rect_empty(new_cur))
+            add_dirty_rect(dirty, &ndirty, ARRAY_SIZE(dirty), new_cur, screen);
+        if (repaint) {
+            for (size_t i = 0; i < nexposed; i++)
+                add_dirty_rect(dirty, &ndirty, ARRAY_SIZE(dirty), exposed[i], screen);
+            for (unsigned i = 0; i < nov; i++)
+                add_dirty_rect(dirty, &ndirty, ARRAY_SIZE(dirty), ov_rects[i], screen);
+            for (window_t *w = wm_bottom(); w; w = w->above) {
+                if (w->minimized || w->awaiting_frame || !wm_on_workspace(w) || !w->needs_redraw)
+                    continue;
+                rect_t strips[4];
+                unsigned n = rect_subtract(w->frame, w->preserved, strips);
+                for (unsigned i = 0; i < n; i++)
+                    add_dirty_rect(dirty, &ndirty, ARRAY_SIZE(dirty), strips[i], screen);
+            }
+        }
+    }
+
+    uint32_t pres_total = 0;
+    for (unsigned i = 0; i < ndirty; i++) {
+        rect_t r = dirty[i];
+        for (int by = r.y; by < r.y + r.h; by += fb->band_h) {
+            int bh = MIN(fb->band_h, r.y + r.h - by);
+            rect_t band = rect_make(r.x, by, r.w, bh);
+            compositor_render_band(band);
+            if (!rect_empty(new_cur) && !rect_empty(rect_intersect(new_cur, band)))
+                cursor_draw_band(mx, my, kind, copy, hardware, band);
+            uint32_t t0 = timer_monotonic_us();
+            frame_stats.pixels += gfx_present_band(band);
+            pres_total += timer_monotonic_us() - t0;
+        }
+    }
+    gfx_band_end();
+    if (repaint || full) {
+        for (window_t *w = wm_bottom(); w; w = w->above)
+            if (wm_on_workspace(w))
+                w->needs_redraw = false;
+        shell_clear_overlay_damage();
+    }
+    cursor_rect = new_cur;
+    cursor_drawn = false;
+
+    uint32_t end = timer_monotonic_us();
+    uint32_t total = end - begin;
+    uint32_t comp = total > pres_total ? total - pres_total : 0;
+    frame_stats.frames++;
+    frame_stats.full_frames += full;
+    frame_stats.slow_frames += total > FRAME_MS * 1000;
+    *compose_us += comp;
+    *present_us += pres_total;
+    frame_stats.compose_ms += *compose_us / 1000;
+    frame_stats.present_ms += *present_us / 1000;
+    *compose_us %= 1000;
+    *present_us %= 1000;
+}
+
 void compositor_present(bool repaint, bool full)
 {
     static uint32_t compose_us, present_us;
     uint32_t begin = timer_monotonic_us();
+    const fb_info_t *fb = gfx_info();
+    if (fb && fb->band_h > 0) {
+        compositor_present_band(repaint, full, begin, &compose_us, &present_us);
+        return;
+    }
     /* Repair the area covered by the cursor in the previous frame. */
     if (!rect_empty(cursor_rect))
         gfx_mark_dirty(cursor_rect.x, cursor_rect.y, cursor_rect.w, cursor_rect.h);

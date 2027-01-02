@@ -33,6 +33,8 @@ static const struct {
     [PREF_SCREEN_SLEEP] = {"screen_sleep", 0, CIEL_IDLE_NEVER},
     [PREF_POWER] = {"power", 0, CIEL_POWER_COUNT - 1},
     [PREF_MEDIA] = {"media", CIEL_MEDIA_ASK, CIEL_MEDIA_IGNORE},
+    [PREF_BAND_COMPOSE] = {"band_compose", CIEL_OPT_AUTO, CIEL_OPT_ENABLED},
+    [PREF_BUF16] = {"buf16", CIEL_OPT_AUTO, CIEL_OPT_ENABLED},
 };
 
 typedef struct {
@@ -48,6 +50,7 @@ typedef struct {
 static preferences_t pending;
 static uint64_t audio_due;
 static ciel_display_mode_t boot_mode, preferred;
+static uint32_t pref_band_mode = CIEL_OPT_AUTO, pref_buf16_mode = CIEL_OPT_AUTO;
 static unsigned initial_mouse, initial_volume;
 static bool initial_mute;
 static unsigned shell_flags;
@@ -484,6 +487,15 @@ void preferences_save_display(void)
     flush();
 }
 
+void preferences_save_display_opts(uint32_t band_mode, uint32_t buf16_mode)
+{
+    pref_band_mode = band_mode;
+    pref_buf16_mode = buf16_mode;
+    put(&pending, PREF_BAND_COMPOSE, band_mode);
+    put(&pending, PREF_BUF16, buf16_mode);
+    flush();
+}
+
 void preferences_audio_changed(void)
 {
     /* Coalesce slider motion and wheel events, not individual PCM writes. */
@@ -549,6 +561,8 @@ void preferences_load(void)
     if (p.present & (1u << PREF_MUTED))
         audio_set_muted(p.value[PREF_MUTED]);
     preferred = (ciel_display_mode_t){p.value[PREF_WIDTH], p.value[PREF_HEIGHT], p.value[PREF_DEPTH], 0};
+    pref_band_mode = (p.present & (1u << PREF_BAND_COMPOSE)) ? p.value[PREF_BAND_COMPOSE] : CIEL_OPT_AUTO;
+    pref_buf16_mode = (p.present & (1u << PREF_BUF16)) ? p.value[PREF_BUF16] : CIEL_OPT_AUTO;
 }
 
 void preferences_display(void)
@@ -562,6 +576,8 @@ void preferences_display(void)
         else
             klog("[prefs] saved display mode unavailable\n");
     }
+    ciel_display_opts_t opts = { .band_mode = pref_band_mode, .buf16_mode = pref_buf16_mode };
+    gfx_apply_display_opts(&opts);
 }
 
 void preferences_logout(void)
@@ -585,4 +601,8 @@ void preferences_logout(void)
         gfx_poll_window(timer_ticks());
     else if (!gfx_resize(boot_mode))
         klog("[prefs] could not restore boot display mode\n");
+    pref_band_mode = CIEL_OPT_AUTO;
+    pref_buf16_mode = CIEL_OPT_AUTO;
+    ciel_display_opts_t opts = { .band_mode = CIEL_OPT_AUTO, .buf16_mode = CIEL_OPT_AUTO };
+    gfx_apply_display_opts(&opts);
 }

@@ -231,9 +231,12 @@ static rect_t fit_frame(rect_t r, rect_t space)
 
 void wm_display_changed(void)
 {
+    bool drop = gfx_info()->band_h > 0;
     rect_t space = wm_workspace();
     exposed_count = 0;
     for (window_t *w = bottom_window; w; w = w->above) {
+        if (drop && w->surface)
+            wm_drop_cache(w);
         rect_t old = w->frame;
         w->restore_frame = fit_frame(w->restore_frame, space);
         w->frame = w->maximized ? space : fit_frame(old, space);

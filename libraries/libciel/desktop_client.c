@@ -792,6 +792,11 @@ int ciel_dipc_ioctl(int fd, unsigned request, unsigned value, int *result)
         *result = value ? dipc_call(CIEL_DIPC_DISPLAY_APPLY, 0, 0, 0, 0,
                                     (const void *)(uintptr_t)value, sizeof(ciel_display_mode_t), NULL, 0) : -1;
         return 1;
+    case CIEL_IOCTL_DISPLAY_OPTS_SET:
+        *result = value ? dipc_call(CIEL_DIPC_DISPLAY_OPTS_SET, 0, 0, 0, 0,
+                                    (const void *)(uintptr_t)value, sizeof(ciel_display_opts_t),
+                                    (void *)(uintptr_t)value, sizeof(ciel_display_opts_t)) : -1;
+        return 1;
     default:
         return 0;
     }

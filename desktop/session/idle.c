@@ -31,10 +31,29 @@ static color_t shade(color_t c, unsigned intensity)
                MIN(255u, RGB_B(c) * intensity / 255 + white));
 }
 
+static void clear_screen(void)
+{
+    const fb_info_t *fb = gfx_info();
+    if (fb && fb->band_h > 0) {
+        for (int by = 0; by < fb->height; by += fb->band_h) {
+            int bh = MIN(fb->band_h, fb->height - by);
+            rect_t band = rect_make(0, by, fb->width, bh);
+            gfx_band_begin(by, band);
+            gfx_clear(0);
+            gfx_present_band(band);
+        }
+        gfx_band_end();
+    } else {
+        gfx_clip_reset();
+        gfx_clear(0);
+    }
+}
+
 static void bounce(void)
 {
     static int x, y, dx, dy;
     static unsigned color;
+    const fb_info_t *fb = gfx_info();
     if (!frame) {
         x = gfx_width()/3;
         y = gfx_height()/3;
@@ -42,7 +61,7 @@ static void bounce(void)
         dy = 3;
         color = 0;
     }
-    gfx_fill_rect(x, y, LOGO_W, LOGO_H, 0);
+    int ox = x, oy = y;
     bool side = x + dx < 0 || x + dx + LOGO_W > gfx_width();
     bool end = y + dy < 0 || y + dy + LOGO_H > gfx_height();
     if (side || end)
@@ -53,13 +72,29 @@ static void bounce(void)
         dy = -dy;
     x += dx;
     y += dy;
-    shell_draw_logo(x, y);
-    const fb_info_t *fb = gfx_info();
-    for (int i = y; i < y + LOGO_H; i++) {
-        uint32_t *row = fb->back + i * fb->width + x;
-        for (int j = 0; j < LOGO_W; j++)
-            row[j] = shade(colors[color], RGB_B(row[j]));
+    if (fb->band_h > 0) {
+        int x0 = MIN(ox, x), y0 = MIN(oy, y);
+        int x1 = MAX(ox + LOGO_W, x + LOGO_W), y1 = MAX(oy + LOGO_H, y + LOGO_H);
+        for (int by = y0; by < y1; by += fb->band_h) {
+            int bh = MIN(fb->band_h, y1 - by);
+            rect_t band = rect_make(x0, by, x1 - x0, bh);
+            gfx_band_begin(by, band);
+            gfx_fill_rect(band.x, band.y, band.w, band.h, 0);
+            shell_draw_logo(x, y);
+            rect_t lr = rect_intersect(rect_make(x, y, LOGO_W, LOGO_H), band);
+            for (int i = lr.y; i < lr.y + lr.h; i++)
+                for (int j = lr.x; j < lr.x + lr.w; j++)
+                    fb_write_px(fb, j, i, shade(colors[color], RGB_B(fb_read_px(fb, j, i))));
+            gfx_present_band(band);
+        }
+        gfx_band_end();
+        return;
     }
+    gfx_fill_rect(ox, oy, LOGO_W, LOGO_H, 0);
+    shell_draw_logo(x, y);
+    for (int i = y; i < y + LOGO_H; i++)
+        for (int j = x; j < x + LOGO_W; j++)
+            fb_write_px(fb, j, i, shade(colors[color], RGB_B(fb_read_px(fb, j, i))));
 }
 
 /* Three projected axes. The cylinder's highlight runs along the axis;
@@ -71,18 +106,36 @@ static void stamp(pipe_t *p, bool joint)
 {
     const fb_info_t *fb = gfx_info();
     int r = RADIUS + (joint ? 3 : 0);
+    rect_t box = rect_intersect(rect_make(p->x - r, p->y - r, 2 * r + 1, 2 * r + 1),
+                                rect_make(0, 0, fb->width, fb->height));
+    if (rect_empty(box))
+        return;
+    if (fb->band_h > 0) {
+        gfx_band_begin(box.y, box);
+        gfx_fill_rect(box.x, box.y, box.w, box.h, 0);
+    }
     for (int y = -r; y <= r; y++) {
-        uint32_t *row = fb->back + (p->y+y)*fb->width + p->x;
+        int sy = p->y + y;
+        if (sy < box.y || sy >= box.y + box.h)
+            continue;
         for (int x = -r; x <= r; x++) {
             if (x*x + y*y > r*r)
+                continue;
+            int sx = p->x + x;
+            if (sx < box.x || sx >= box.x + box.w)
                 continue;
             int d = p->dx ? (p->dx*y - p->dy*x) * (p->dx > 0 ? 1 : -1) / 4 : x;
             int light = joint ? (x+3)*(x+3) + (y+4)*(y+4) : (d+3)*(d+3)*2;
             int value = MAX(38, 238 - light*2) + MAX(0, 168 - light*19);
-            row[x] = shade(p->color, value);
+            fb_write_px(fb, sx, sy, shade(p->color, value));
         }
     }
-    gfx_mark_dirty(p->x-r, p->y-r, 2*r+1, 2*r+1);
+    if (fb->band_h > 0) {
+        gfx_present_band(box);
+        gfx_band_end();
+    } else {
+        gfx_mark_dirty(box.x, box.y, box.w, box.h);
+    }
 }
 
 static void turn(pipe_t *p)
@@ -104,7 +157,7 @@ static void grow(void)
 {
     int w = gfx_width(), h = gfx_height();
     if (!(frame % 560)) {
-        gfx_clear(0);
+        clear_screen();
         for (unsigned i = 0; i < ARRAY_SIZE(pipes); i++) {
             pipes[i] = (pipe_t){.x = w*(i+1)/4, .y = h/4 + (int)roll(h/2),
                                 .color = colors[(i + frame/560*3) % ARRAY_SIZE(colors)]};
@@ -193,12 +246,12 @@ bool desktop_idle_frame(uint64_t now)
         seed = now;
         next_frame = now;
         gfx_hide_cursor();
-        gfx_clip_reset();
-        gfx_clear(0);
+        clear_screen();
         klog("[idle] %s\n", mode == CIEL_SCREEN_OFF ? "display off" :
              mode == CIEL_SAVER_LOGO ? "Ciel" : "pipes");
         if (mode == CIEL_SCREEN_OFF) {
-            gfx_present();
+            if (gfx_info()->band_h <= 0)
+                gfx_present();
             gfx_display_sleep(true);
             next_frame = ~(uint64_t)0;
         }
@@ -208,7 +261,8 @@ bool desktop_idle_frame(uint64_t now)
             bounce();
         else
             grow();
-        gfx_present();
+        if (gfx_info()->band_h <= 0)
+            gfx_present();
         frame++;
         next_frame = now + (preferences_power() == CIEL_POWER_SAVER ? 66 : 40);
     }

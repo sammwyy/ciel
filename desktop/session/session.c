@@ -124,14 +124,30 @@ NORETURN void desktop_shutdown(bool reboot)
     const char *message = failed ? "Disk sync failed. Check the volume before reuse." :
                           reboot ? "Restarting Ciel..."
                                  : "It is safe to turn off your computer.";
-    gfx_clip_reset();
-    gfx_clear(RGB(0x14, 0x35, 0x7c));
-    widget_icon_name(gfx_width() / 2 - 24, gfx_height() / 2 - 90, 48,
-                     "ciel_white");
-    gfx_text(gfx_width() / 2 - gfx_text_width(message) / 2, gfx_height() / 2,
-             message, RGB(0xf2, 0xf6, 0xff));
-    gfx_mark_all_dirty();
-    gfx_present();
+    const fb_info_t *fb = gfx_info();
+    if (fb && fb->band_h > 0) {
+        for (int by = 0; by < fb->height; by += fb->band_h) {
+            int bh = MIN(fb->band_h, fb->height - by);
+            rect_t band = rect_make(0, by, fb->width, bh);
+            gfx_band_begin(by, band);
+            gfx_clear(RGB(0x14, 0x35, 0x7c));
+            widget_icon_name(gfx_width() / 2 - 24, gfx_height() / 2 - 90, 48,
+                             "ciel_white");
+            gfx_text(gfx_width() / 2 - gfx_text_width(message) / 2, gfx_height() / 2,
+                     message, RGB(0xf2, 0xf6, 0xff));
+            gfx_present_band(band);
+        }
+        gfx_band_end();
+    } else {
+        gfx_clip_reset();
+        gfx_clear(RGB(0x14, 0x35, 0x7c));
+        widget_icon_name(gfx_width() / 2 - 24, gfx_height() / 2 - 90, 48,
+                         "ciel_white");
+        gfx_text(gfx_width() / 2 - gfx_text_width(message) / 2, gfx_height() / 2,
+                 message, RGB(0xf2, 0xf6, 0xff));
+        gfx_mark_all_dirty();
+        gfx_present();
+    }
 
     klog("[power] %s\n", failed ? message : reboot ? "Restart" : "Shutdown");
     if (failed)

@@ -67,6 +67,16 @@ typedef struct {
 
 #define CIEL_DISPLAY_MODES 128u
 enum { CIEL_FIT_UNAVAILABLE, CIEL_FIT_FIXED, CIEL_FIT_AUTO };
+enum { CIEL_OPT_AUTO = 0, CIEL_OPT_DISABLED = 1, CIEL_OPT_ENABLED = 2 };
+
+typedef struct {
+    uint32_t band_mode;    /* CIEL_OPT_AUTO / DISABLED / ENABLED */
+    uint32_t buf16_mode;   /* CIEL_OPT_AUTO / DISABLED / ENABLED */
+    uint32_t band_active;  /* output: 1 if tile-strip band composition active */
+    uint32_t buf16_active; /* output: 1 if 16-bit RGB565 backbuffer active */
+    uint32_t band_height;  /* output: band rows (0 if full-screen buffer) */
+    uint32_t back_kib;     /* output: current RAM backbuffer size in KiB */
+} ciel_display_opts_t;
 
 typedef struct {
     uint16_t width, height, bpp, hz; /* hz == 0: timing controlled by the adapter */

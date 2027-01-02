@@ -218,6 +218,8 @@
 #define CIEL_IOCTL_DISPLAY_LIST 0x4403u
 #define CIEL_IOCTL_DISPLAY_APPLY 0x4404u
 #define CIEL_IOCTL_DISPLAY_FIT 0x4409u /* query CIEL_FIT_*; APPLY all zeros to follow host */
+#define CIEL_IOCTL_DISPLAY_OPTS_GET 0x440Au /* ciel_display_opts_t * */
+#define CIEL_IOCTL_DISPLAY_OPTS_SET 0x440Bu /* ciel_display_opts_t * */
 #define CIEL_IOCTL_FRAME_STATS 0x4405u
 #define CIEL_IOCTL_REQUEST_FRAME 0x4406u
 #define CIEL_IOCTL_SCANOUT_STATS 0x4407u
@@ -231,6 +233,7 @@
 #define CIEL_IOCTL_DISP_SLEEP 0x4416u   /* uint32_t off */
 #define CIEL_IOCTL_DISP_CURSOR 0x4417u  /* const ciel_disp_cursor_t * */
 #define CIEL_IOCTL_DISP_GFX_BUDGET 0x4418u /* ciel_disp_gfx_budget_t * */
+#define CIEL_IOCTL_DISP_SET_OPTS 0x4419u /* ciel_disp_opts_req_t * */
 #define CIEL_IOCTL_IPC_BIND 0x4901u     /* const char *name -> listener fd */
 #define CIEL_IOCTL_IPC_ACCEPT 0x4902u   /* int listen_fd -> server endpoint fd */
 #define CIEL_IOCTL_IPC_CONNECT 0x4903u  /* const char *name -> client endpoint fd */

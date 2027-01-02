@@ -53,15 +53,17 @@ static void fill_info(ciel_disp_info_t *out)
 {
     const fb_info_t *info = gfx_info();
     memset(out, 0, sizeof(*out));
-    out->fb_addr    = (uint32_t)owner_fb_va;
-    out->fb_bytes   = (uint32_t)owner_fb_bytes;
-    out->width      = (uint32_t)info->width;
-    out->height     = (uint32_t)info->height;
-    out->bpp        = (uint32_t)info->bpp;
-    out->pitch      = (uint32_t)info->pitch;
-    out->uses_wc    = gfx_uses_wc() ? 1u : 0u;
-    out->can_accel  = gfx_can_accel() ? 1u : 0u;
-    out->fit_status = gfx_fit_status();
+    out->fb_addr     = (uint32_t)owner_fb_va;
+    out->fb_bytes    = (uint32_t)owner_fb_bytes;
+    out->width       = (uint32_t)info->width;
+    out->height      = (uint32_t)info->height;
+    out->bpp         = (uint32_t)info->bpp;
+    out->pitch       = (uint32_t)info->pitch;
+    out->uses_wc     = gfx_uses_wc() ? 1u : 0u;
+    out->can_accel   = gfx_can_accel() ? 1u : 0u;
+    out->fit_status  = gfx_fit_status();
+    out->band_height = (uint32_t)info->band_h;
+    out->buf_bpp     = (uint32_t)(info->buf_bpp ? info->buf_bpp : 32);
 }
 
 static bool map_owner_fb(void)
@@ -69,7 +71,9 @@ static bool map_owner_fb(void)
     const fb_info_t *info = gfx_info();
     if (!info->active || !info->back)
         return false;
-    size_t bytes = ALIGN_UP((size_t)info->width * (size_t)info->height * 4u, PAGE_SIZE);
+    size_t bytes = gfx_buffer_bytes();
+    if (!bytes)
+        bytes = ALIGN_UP((size_t)info->width * (size_t)info->height * 4u, PAGE_SIZE);
     uintptr_t va = process_map_physical(info->back, bytes, true);
     if (!va)
         return false;
@@ -136,6 +140,7 @@ int display_dev_acquire(ciel_disp_info_t *out)
         return CIEL_ERR_NO_MEMORY;
     console_disable();
     console_requested = false;
+    gfx_reconfigure_userland(true);
     if (!map_owner_fb()) {
         gfx_shutdown(true);
         return CIEL_ERR_NO_MEMORY;
@@ -182,6 +187,7 @@ int display_dev_present(ciel_disp_present_t *req)
         return CIEL_ERR_ACCESS;
     if (!req)
         return CIEL_ERR_INVALID;
+    gfx_set_band_y(req->band_y);
     if (req->full) {
         gfx_mark_all_dirty();
     } else if (req->count && req->rects_addr) {
@@ -331,5 +337,21 @@ int display_dev_cursor(const ciel_disp_cursor_t *req)
         return -1;
     }
     bool ok = gfx_cursor(req->x, req->y, cursor_sample, cursor_w, cursor_h);
+    return ok ? 0 : -1;
+}
+
+int display_dev_set_opts(ciel_disp_opts_req_t *req)
+{
+    uint32_t pid = process_current_pid();
+    if (!pid || owner_pid != pid)
+        return CIEL_ERR_ACCESS;
+    if (!req)
+        return CIEL_ERR_INVALID;
+    unmap_owner_fb(pid);
+    bool ok = gfx_set_display_opts(req->opts.band_mode, req->opts.buf16_mode);
+    if (!map_owner_fb())
+        return CIEL_ERR_NO_MEMORY;
+    gfx_display_opts(&req->opts);
+    fill_info(&req->info);
     return ok ? 0 : -1;
 }

@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/compositor.h>
 #include <ciel/fs/vfs.h>
 #include <ciel/lib/printf.h>
 #include <ciel/mm/heap.h>
@@ -88,17 +89,38 @@ void shell_screenshot(bool active_window)
 
     fs_result_t r = fs_write_at(file, 0, hdr, sizeof(hdr));
     uint64_t off = sizeof(hdr);
-    for (int y = area.h - 1; r == FS_OK && y >= 0; y--) {
-        const uint32_t *src = &fb->back[(size_t)(area.y + y) * fb->width + area.x];
-        memset(row, 0, stride);
-        for (int x = 0; x < area.w; x++) {
-            uint32_t px = src[x];
-            row[x * 3 + 0] = (uint8_t)(px & 0xff);
-            row[x * 3 + 1] = (uint8_t)((px >> 8) & 0xff);
-            row[x * 3 + 2] = (uint8_t)((px >> 16) & 0xff);
+    if (fb->band_h > 0) {
+        int end_y = area.y + area.h;
+        for (int by_end = end_y; r == FS_OK && by_end > area.y; ) {
+            int by = MAX(area.y, by_end - fb->band_h);
+            rect_t band = rect_make(area.x, by, area.w, by_end - by);
+            compositor_render_band(band);
+            for (int sy = by_end - 1; r == FS_OK && sy >= by; sy--) {
+                memset(row, 0, stride);
+                for (int x = 0; x < area.w; x++) {
+                    uint32_t px = fb_read_px(fb, area.x + x, sy);
+                    row[x * 3 + 0] = (uint8_t)(px & 0xff);
+                    row[x * 3 + 1] = (uint8_t)((px >> 8) & 0xff);
+                    row[x * 3 + 2] = (uint8_t)((px >> 16) & 0xff);
+                }
+                r = fs_write_at(file, off, row, stride);
+                off += stride;
+            }
+            by_end = by;
         }
-        r = fs_write_at(file, off, row, stride);
-        off += stride;
+        gfx_band_end();
+    } else {
+        for (int y = area.h - 1; r == FS_OK && y >= 0; y--) {
+            memset(row, 0, stride);
+            for (int x = 0; x < area.w; x++) {
+                uint32_t px = fb_read_px(fb, area.x + x, area.y + y);
+                row[x * 3 + 0] = (uint8_t)(px & 0xff);
+                row[x * 3 + 1] = (uint8_t)((px >> 8) & 0xff);
+                row[x * 3 + 2] = (uint8_t)((px >> 16) & 0xff);
+            }
+            r = fs_write_at(file, off, row, stride);
+            off += stride;
+        }
     }
     kfree(row);
 

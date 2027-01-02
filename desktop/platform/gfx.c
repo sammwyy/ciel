@@ -13,6 +13,8 @@ static unsigned fit_status_val;
 static rect_t clip_stack[CLIP_STACK_DEPTH];
 static int clip_depth;
 static rect_t clip;
+static rect_t band_clip;
+static bool band_active;
 static ciel_disp_rect_t dirty_rects[MAX_DIRTY_RECTS];
 static unsigned dirty_count;
 static bool dirty_full;
@@ -30,7 +32,12 @@ static void apply_disp_info(const ciel_disp_info_t *info)
     fb.height = (int)info->height;
     fb.pitch = (int)info->pitch;
     fb.bpp = (int)info->bpp;
+    fb.buf_bpp = info->buf_bpp == 16u ? 16 : 32;
+    fb.band_h = (int)info->band_height;
+    fb.band_y = 0;
     fb.active = fb.back != NULL && fb.width > 0 && fb.height > 0;
+    band_active = false;
+    band_clip = rect_make(0, 0, fb.width, fb.height);
     uses_wc_flag = info->uses_wc != 0;
     can_accel_flag = info->can_accel != 0;
     fit_status_val = info->fit_status;
@@ -39,6 +46,70 @@ static void apply_disp_info(const ciel_disp_info_t *info)
     dirty_full = true;
     cursor_hw_active = false;
     cursor_last_fn = NULL;
+}
+
+bool gfx_apply_display_opts(ciel_display_opts_t *opts)
+{
+    if (!opts)
+        return false;
+    ciel_disp_opts_req_t req;
+    memset(&req, 0, sizeof(req));
+    req.opts = *opts;
+    int r = ciel_disp_set_opts(&req);
+    if (req.info.fb_addr)
+        apply_disp_info(&req.info);
+    *opts = req.opts;
+    return r == 0;
+}
+
+void gfx_band_begin(int band_y, rect_t clip_rect)
+{
+    if (fb.band_h <= 0) {
+        fb.band_y = 0;
+        band_active = false;
+        band_clip = rect_make(0, 0, fb.width, fb.height);
+        gfx_clip_reset();
+        gfx_clip_push(clip_rect);
+        return;
+    }
+    if (band_y < 0) band_y = 0;
+    if (band_y >= fb.height) band_y = fb.height - 1;
+    fb.band_y = band_y;
+    int max_h = MIN(fb.band_h, fb.height - band_y);
+    rect_t band_bounds = rect_make(0, band_y, fb.width, max_h);
+    band_clip = rect_intersect(clip_rect, band_bounds);
+    band_active = true;
+    clip_depth = 0;
+    clip = band_clip;
+}
+
+void gfx_band_end(void)
+{
+    band_active = false;
+    band_clip = rect_make(0, 0, fb.width, fb.height);
+    fb.band_y = 0;
+    gfx_clip_reset();
+}
+
+uint32_t gfx_present_band(rect_t area)
+{
+    if (!fb.active || rect_empty(area))
+        return 0;
+    rect_t r = rect_intersect(area, rect_make(0, 0, fb.width, fb.height));
+    if (rect_empty(r))
+        return 0;
+    ciel_disp_rect_t dr = { r.x, r.y, r.w, r.h };
+    ciel_disp_present_t req = {
+        .rects_addr = (uint32_t)(uintptr_t)&dr,
+        .count = 1u,
+        .full = 0u,
+        .present_ms = 0u,
+        .band_y = fb.band_y
+    };
+    ciel_disp_present(&req);
+    dirty_full = false;
+    dirty_count = 0;
+    return (uint32_t)r.w * (uint32_t)r.h;
 }
 
 bool r3_gfx_acquire(void)
@@ -191,7 +262,8 @@ uint32_t gfx_present(void)
         .rects_addr = dirty_full ? 0u : (uint32_t)(uintptr_t)dirty_rects,
         .count = dirty_full ? 0u : dirty_count,
         .full = dirty_full ? 1u : 0u,
-        .present_ms = 0
+        .present_ms = 0,
+        .band_y = fb.band_y
     };
     uint32_t pixels = 0;
     if (dirty_full)
@@ -207,7 +279,7 @@ uint32_t gfx_present(void)
 
 bool gfx_move_rect(rect_t src, int x, int y)
 {
-    if (!fb.active || rect_empty(src))
+    if (!fb.active || fb.band_h > 0 || rect_empty(src))
         return false;
     rect_t screen = rect_make(0, 0, fb.width, fb.height);
     rect_t dst = rect_intersect(rect_make(x, y, src.w, src.h), screen);
@@ -217,16 +289,19 @@ bool gfx_move_rect(rect_t src, int x, int y)
     int sy = src.y + (dst.y - y);
     if (sx < 0 || sy < 0 || sx + dst.w > fb.width || sy + dst.h > fb.height)
         return false;
+    size_t bpp_bytes = fb.buf_bpp == 16 ? sizeof(uint16_t) : sizeof(uint32_t);
+    uint8_t *base = (uint8_t *)fb.back;
+    size_t stride = (size_t)fb.width * bpp_bytes;
     if (dst.y < sy || (dst.y == sy && dst.x < sx)) {
         for (int row = 0; row < dst.h; row++)
-            memmove(fb.back + (size_t)(dst.y + row) * fb.width + dst.x,
-                    fb.back + (size_t)(sy + row) * fb.width + sx,
-                    (size_t)dst.w * sizeof(uint32_t));
+            memmove(base + (size_t)(dst.y + row) * stride + (size_t)dst.x * bpp_bytes,
+                    base + (size_t)(sy + row) * stride + (size_t)sx * bpp_bytes,
+                    (size_t)dst.w * bpp_bytes);
     } else {
         for (int row = dst.h - 1; row >= 0; row--)
-            memmove(fb.back + (size_t)(dst.y + row) * fb.width + dst.x,
-                    fb.back + (size_t)(sy + row) * fb.width + sx,
-                    (size_t)dst.w * sizeof(uint32_t));
+            memmove(base + (size_t)(dst.y + row) * stride + (size_t)dst.x * bpp_bytes,
+                    base + (size_t)(sy + row) * stride + (size_t)sx * bpp_bytes,
+                    (size_t)dst.w * bpp_bytes);
     }
     gfx_mark_dirty(dst.x, dst.y, dst.w, dst.h);
     return true;
@@ -235,7 +310,7 @@ bool gfx_move_rect(rect_t src, int x, int y)
 void gfx_clip_reset(void)
 {
     clip_depth = 0;
-    clip = rect_make(0, 0, fb.width, fb.height);
+    clip = band_active ? band_clip : rect_make(0, 0, fb.width, fb.height);
 }
 
 void gfx_clip_push(rect_t r)
@@ -265,7 +340,7 @@ void gfx_pixel(int x, int y, color_t color)
 {
     if (!fb.active || !rect_contains(clip, x, y))
         return;
-    fb.back[(size_t)y * fb.width + x] = color;
+    fb_write_px(&fb, x, y, color);
     gfx_mark_dirty(x, y, 1, 1);
 }
 
@@ -273,8 +348,10 @@ void gfx_blend_pixel(int x, int y, color_t color, uint8_t alpha)
 {
     if (!fb.active || !alpha || !rect_contains(clip, x, y))
         return;
-    uint32_t *p = fb.back + (size_t)y * fb.width + x;
-    *p = alpha == 255 ? color : blend_rgb(*p, color, (unsigned)alpha + (alpha >> 7));
+    if (alpha == 255)
+        fb_write_px(&fb, x, y, color);
+    else
+        fb_write_px(&fb, x, y, blend_rgb(fb_read_px(&fb, x, y), color, (unsigned)alpha + (alpha >> 7)));
     gfx_mark_dirty(x, y, 1, 1);
 }
 
@@ -285,10 +362,19 @@ void gfx_fill_rect(int x, int y, int w, int h, color_t color)
     rect_t r = rect_intersect(rect_make(x, y, w, h), clip);
     if (rect_empty(r))
         return;
-    for (int row = r.y; row < r.y + r.h; row++) {
-        uint32_t *p = fb.back + (size_t)row * fb.width + r.x;
-        for (int col = 0; col < r.w; col++)
-            p[col] = color;
+    if (fb.buf_bpp == 16) {
+        uint16_t c16 = rgb565(color);
+        for (int row = r.y; row < r.y + r.h; row++) {
+            uint16_t *p = (uint16_t *)fb.back + fb_row_index(&fb, row) * fb.width + r.x;
+            for (int col = 0; col < r.w; col++)
+                p[col] = c16;
+        }
+    } else {
+        for (int row = r.y; row < r.y + r.h; row++) {
+            uint32_t *p = fb.back + fb_row_index(&fb, row) * fb.width + r.x;
+            for (int col = 0; col < r.w; col++)
+                p[col] = color;
+        }
     }
     gfx_mark_dirty(r.x, r.y, r.w, r.h);
 }
@@ -319,9 +405,17 @@ void gfx_gradient_v(int x, int y, int w, int h, color_t top, color_t bottom)
         color_t color = RGB(r0 + (r1 - r0) * i / h,
                             g0 + (g1 - g0) * i / h,
                             b0 + (b1 - b0) * i / h);
-        color_t *row = fb.back + (size_t)py * fb.width + area.x;
-        for (int j = 0; j < area.w; j++)
-            row[j] = color;
+        size_t off = fb_row_index(&fb, py) * fb.width + area.x;
+        if (fb.buf_bpp == 16) {
+            uint16_t c16 = rgb565(color);
+            uint16_t *row = (uint16_t *)fb.back + off;
+            for (int j = 0; j < area.w; j++)
+                row[j] = c16;
+        } else {
+            color_t *row = fb.back + off;
+            for (int j = 0; j < area.w; j++)
+                row[j] = color;
+        }
     }
     gfx_mark_dirty(area.x, area.y, area.w, area.h);
 }
@@ -344,10 +438,18 @@ void gfx_blend_rect(int x, int y, int w, int h, color_t color, uint8_t alpha)
     if (rect_empty(r))
         return;
     unsigned t = (unsigned)alpha + (alpha >> 7);
-    for (int row = r.y; row < r.y + r.h; row++) {
-        uint32_t *p = fb.back + (size_t)row * fb.width + r.x;
-        for (int col = 0; col < r.w; col++)
-            p[col] = blend_rgb(p[col], color, t);
+    if (fb.buf_bpp == 16) {
+        for (int row = r.y; row < r.y + r.h; row++) {
+            uint16_t *p = (uint16_t *)fb.back + fb_row_index(&fb, row) * fb.width + r.x;
+            for (int col = 0; col < r.w; col++)
+                p[col] = rgb565(blend_rgb(rgb565_to_888(p[col]), color, t));
+        }
+    } else {
+        for (int row = r.y; row < r.y + r.h; row++) {
+            uint32_t *p = fb.back + fb_row_index(&fb, row) * fb.width + r.x;
+            for (int col = 0; col < r.w; col++)
+                p[col] = blend_rgb(p[col], color, t);
+        }
     }
     gfx_mark_dirty(r.x, r.y, r.w, r.h);
 }
@@ -390,10 +492,19 @@ void gfx_blit_opaque(int x, int y, const uint32_t *pixels, int width, int height
     rect_t r = rect_intersect(rect_make(x, y, width, height), clip);
     if (rect_empty(r))
         return;
-    for (int py = r.y; py < r.y + r.h; py++)
-        memcpy(fb.back + (size_t)py * fb.width + r.x,
-               pixels + (size_t)(py - y) * width + r.x - x,
-               (size_t)r.w * sizeof(uint32_t));
+    if (fb.buf_bpp == 16) {
+        for (int py = r.y; py < r.y + r.h; py++) {
+            uint16_t *dst = (uint16_t *)fb.back + fb_row_index(&fb, py) * fb.width + r.x;
+            const uint32_t *src = pixels + (size_t)(py - y) * width + r.x - x;
+            for (int col = 0; col < r.w; col++)
+                dst[col] = rgb565(src[col]);
+        }
+    } else {
+        for (int py = r.y; py < r.y + r.h; py++)
+            memcpy(fb.back + fb_row_index(&fb, py) * fb.width + r.x,
+                   pixels + (size_t)(py - y) * width + r.x - x,
+                   (size_t)r.w * sizeof(uint32_t));
+    }
     gfx_mark_dirty(r.x, r.y, r.w, r.h);
 }
 
@@ -408,11 +519,20 @@ void gfx_cover_image(rect_t dst, const uint32_t *pixels, unsigned width, unsigne
     for (int y = r.y; y < r.y + r.h; y++, v += step) {
         const uint32_t *a = pixels + (v >> 16) * width;
         const uint32_t *b = (v >> 16) + 1 < height ? a + width : a;
-        uint32_t *out = fb.back + (size_t)y * fb.width + r.x;
+        size_t off = fb_row_index(&fb, y) * fb.width + r.x;
         unsigned u = x0;
-        for (int x = 0; x < r.w; x++, u += step) {
-            unsigned i = u >> 16, j = MIN(i + 1, width - 1), t = (u >> 8) & 255;
-            out[x] = blend_rgb(blend_rgb(a[i], a[j], t), blend_rgb(b[i], b[j], t), (v >> 8) & 255);
+        if (fb.buf_bpp == 16) {
+            uint16_t *out = (uint16_t *)fb.back + off;
+            for (int x = 0; x < r.w; x++, u += step) {
+                unsigned i = u >> 16, j = MIN(i + 1, width - 1), t = (u >> 8) & 255;
+                out[x] = rgb565(blend_rgb(blend_rgb(a[i], a[j], t), blend_rgb(b[i], b[j], t), (v >> 8) & 255));
+            }
+        } else {
+            uint32_t *out = fb.back + off;
+            for (int x = 0; x < r.w; x++, u += step) {
+                unsigned i = u >> 16, j = MIN(i + 1, width - 1), t = (u >> 8) & 255;
+                out[x] = blend_rgb(blend_rgb(a[i], a[j], t), blend_rgb(b[i], b[j], t), (v >> 8) & 255);
+            }
         }
     }
     gfx_mark_dirty(r.x, r.y, r.w, r.h);
@@ -435,11 +555,10 @@ void gfx_blit_image(rect_t dst, const uint32_t *pixels, int width, int height)
                 sx = width - 1;
             uint32_t source = pixels[(size_t)sy * width + sx];
             uint32_t alpha = source >> 24;
-            uint32_t *target = fb.back + (size_t)y * fb.width + x;
             if (alpha == 255)
-                *target = source & 0x00ffffffu;
+                fb_write_px(&fb, x, y, source & 0x00ffffffu);
             else if (alpha)
-                *target = blend_rgb(*target, source & 0x00ffffffu, alpha + (alpha >> 7));
+                fb_write_px(&fb, x, y, blend_rgb(fb_read_px(&fb, x, y), source & 0x00ffffffu, alpha + (alpha >> 7)));
         }
     }
     gfx_mark_dirty(r.x, r.y, r.w, r.h);
@@ -474,18 +593,35 @@ static int draw_aa_glyph(const font_aa_face_t *face, int x, int y, uint8_t code,
         return g->advance;
     const uint8_t *src = face->pixels + g->offset;
     for (int row = r.y; row < r.y + r.h; row++) {
-        uint32_t *p = fb.back + (size_t)row * fb.width;
+        size_t roff = fb_row_index(&fb, row) * fb.width;
         unsigned base = (unsigned)(row - gy) * g->width;
-        for (int col = r.x; col < r.x + r.w; col++) {
-            unsigned idx = base + (unsigned)(col - gx);
-            uint8_t byte = src[idx >> 1];
-            unsigned a = (idx & 1u) ? (byte & 0x0fu) : (byte >> 4);
-            if (!a)
-                continue;
-            if (a == 15u && opacity >= 256u)
-                p[col] = fg;
-            else
-                p[col] = blend_rgb(p[col], fg, (a * opacity + 7u) / 15u);
+        if (fb.buf_bpp == 16) {
+            uint16_t *p16 = (uint16_t *)fb.back + roff;
+            uint16_t fg16 = rgb565(fg);
+            for (int col = r.x; col < r.x + r.w; col++) {
+                unsigned idx = base + (unsigned)(col - gx);
+                uint8_t byte = src[idx >> 1];
+                unsigned a = (idx & 1u) ? (byte & 0x0fu) : (byte >> 4);
+                if (!a)
+                    continue;
+                if (a == 15u && opacity >= 256u)
+                    p16[col] = fg16;
+                else
+                    p16[col] = rgb565(blend_rgb(rgb565_to_888(p16[col]), fg, (a * opacity + 7u) / 15u));
+            }
+        } else {
+            uint32_t *p = fb.back + roff;
+            for (int col = r.x; col < r.x + r.w; col++) {
+                unsigned idx = base + (unsigned)(col - gx);
+                uint8_t byte = src[idx >> 1];
+                unsigned a = (idx & 1u) ? (byte & 0x0fu) : (byte >> 4);
+                if (!a)
+                    continue;
+                if (a == 15u && opacity >= 256u)
+                    p[col] = fg;
+                else
+                    p[col] = blend_rgb(p[col], fg, (a * opacity + 7u) / 15u);
+            }
         }
     }
     if (dirty)

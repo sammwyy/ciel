@@ -60,12 +60,11 @@ static void blend_px(int x, int y, color_t color, uint8_t alpha)
     if (!alpha || !rect_contains(gfx_clip_current(), x, y))
         return;
     const fb_info_t *fb = gfx_info();
-    uint32_t *p = fb->back + (size_t)y * fb->width + x;
-    uint32_t d = *p;
+    uint32_t d = fb_read_px(fb, x, y);
     uint32_t nr = (RGB_R(color) * alpha + RGB_R(d) * (255 - alpha)) / 255;
     uint32_t ng = (RGB_G(color) * alpha + RGB_G(d) * (255 - alpha)) / 255;
     uint32_t nb = (RGB_B(color) * alpha + RGB_B(d) * (255 - alpha)) / 255;
-    *p = RGB(nr, ng, nb);
+    fb_write_px(fb, x, y, RGB(nr, ng, nb));
 }
 
 /* Crisp anti-aliased light sans-serif "Ciel" wordmark beside the swallow. */
@@ -183,7 +182,10 @@ static void draw_stripe(const void *context, unsigned index)
         }
 
         for (int y = area.y; y < area.y + area.h; y++) {
-            uint32_t *row = fb->back + (size_t)y * fb->width + x0;
+            size_t roff = fb_row_index(fb, y) * fb->width + x0;
+            uint32_t *row = fb->back + roff;
+            uint16_t *row16 = (uint16_t *)fb->back + roff;
+            bool is16 = fb->buf_bpp == 16;
             int y16 = y << 4;
             int ty = (y * 256) / h;
             /* Ease into the lighter horizon across the lower half. */
@@ -255,7 +257,10 @@ static void draw_stripe(const void *context, unsigned index)
                     g += ((250 - g) * glow) >> 8;
                     b += ((255 - b) * glow) >> 8;
                 }
-                row[i] = RGB(r, g, b);
+                if (is16)
+                    row16[i] = rgb565(RGB(r, g, b));
+                else
+                    row[i] = RGB(r, g, b);
             }
         }
     }
@@ -288,10 +293,17 @@ static void draw_picture_fit(rect_t space, const ciel_wallpaper_t *pic, unsigned
         if (rect_empty(area)) return;
         const fb_info_t *fb = gfx_info();
         for (int y = area.y; y < area.y + area.h; y++) {
-            uint32_t *dst = fb->back + (size_t)y * fb->width;
+            size_t roff = fb_row_index(fb, y) * fb->width;
             const uint32_t *src = pic->pixels + ((unsigned)(y - space.y) % pic->height) * pic->width;
-            for (int x = area.x; x < area.x + area.w; x++)
-                dst[x] = src[(unsigned)(x - space.x) % pic->width];
+            if (fb->buf_bpp == 16) {
+                uint16_t *dst16 = (uint16_t *)fb->back + roff;
+                for (int x = area.x; x < area.x + area.w; x++)
+                    dst16[x] = rgb565(src[(unsigned)(x - space.x) % pic->width]);
+            } else {
+                uint32_t *dst = fb->back + roff;
+                for (int x = area.x; x < area.x + area.w; x++)
+                    dst[x] = src[(unsigned)(x - space.x) % pic->width];
+            }
         }
         gfx_mark_dirty(area.x, area.y, area.w, area.h);
         return;
@@ -318,12 +330,22 @@ static void draw_picture_fit(rect_t space, const ciel_wallpaper_t *pic, unsigned
     for (int y = area.y; y < area.y + area.h; y++) {
         unsigned sy = (unsigned)((int64_t)(y - oy) * pic->height / dh);
         if (sy >= pic->height) sy = pic->height - 1;
-        uint32_t *dst = fb->back + (size_t)y * fb->width;
+        size_t roff = fb_row_index(fb, y) * fb->width;
         const uint32_t *src = pic->pixels + sy * pic->width;
-        for (int x = area.x; x < area.x + area.w; x++) {
-            unsigned sx = (unsigned)((int64_t)(x - ox) * pic->width / dw);
-            if (sx >= pic->width) sx = pic->width - 1;
-            dst[x] = src[sx];
+        if (fb->buf_bpp == 16) {
+            uint16_t *dst16 = (uint16_t *)fb->back + roff;
+            for (int x = area.x; x < area.x + area.w; x++) {
+                unsigned sx = (unsigned)((int64_t)(x - ox) * pic->width / dw);
+                if (sx >= pic->width) sx = pic->width - 1;
+                dst16[x] = rgb565(src[sx]);
+            }
+        } else {
+            uint32_t *dst = fb->back + roff;
+            for (int x = area.x; x < area.x + area.w; x++) {
+                unsigned sx = (unsigned)((int64_t)(x - ox) * pic->width / dw);
+                if (sx >= pic->width) sx = pic->width - 1;
+                dst[x] = src[sx];
+            }
         }
     }
     gfx_mark_dirty(area.x, area.y, area.w, area.h);

@@ -650,6 +650,15 @@ popup_kind_t shell_popup_current(void)
     return popup_kind;
 }
 
+rect_t shell_popup_rect(void)
+{
+    if (popup_kind != POPUP_NONE)
+        return popup_rect;
+    if (props_open)
+        return props_rect;
+    return (rect_t){0};
+}
+
 bool shell_popup_overlaps(rect_t area)
 {
     return (popup_kind != POPUP_NONE && !rect_empty(rect_intersect(popup_rect, area))) ||

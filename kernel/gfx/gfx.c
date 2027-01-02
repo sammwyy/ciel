@@ -24,10 +24,83 @@
 static fb_info_t fb;
 static const boot_info_t *firmware;
 static size_t back_pages;
+static uint32_t opt_band_mode = CIEL_OPT_AUTO;
+static uint32_t opt_buf16_mode = CIEL_OPT_AUTO;
+static bool userland_compositor;
 
 uint32_t gfx_backbuffer_kib(void)
 {
     return (uint32_t)(back_pages * (PAGE_SIZE / 1024));
+}
+
+size_t gfx_buffer_bytes(void)
+{
+    return back_pages * PAGE_SIZE;
+}
+
+static int pick_band_height(int width, int height)
+{
+    int bh = width <= 1024 ? 64 : width <= 1600 ? 48 : 32;
+    return bh > height ? height : bh;
+}
+
+static void resolve_buffer(int width, int height, int hw_bpp, bool has_lfb,
+                           bool has_scanout, int *out_band_h, int *out_buf_bpp)
+{
+    if (!userland_compositor || !has_lfb || has_scanout) {
+        *out_band_h = 0;
+        *out_buf_bpp = 32;
+        return;
+    }
+    uint64_t total_ram = pmm_total_bytes();
+    uint64_t full32 = (uint64_t)width * (uint64_t)height * 4ull;
+
+    bool use_band = false;
+    if (opt_band_mode == CIEL_OPT_ENABLED)
+        use_band = true;
+    else if (opt_band_mode == CIEL_OPT_AUTO)
+        use_band = (full32 * 8ull > total_ram) || (total_ram < 24ull * 1024 * 1024);
+
+    bool use_16 = false;
+    if (opt_buf16_mode == CIEL_OPT_ENABLED)
+        use_16 = true;
+    else if (opt_buf16_mode == CIEL_OPT_AUTO)
+        use_16 = (hw_bpp == 16) || (total_ram < 12ull * 1024 * 1024) ||
+                 (!use_band && full32 * 6ull > total_ram);
+
+    *out_band_h = use_band ? pick_band_height(width, height) : 0;
+    *out_buf_bpp = use_16 ? 16 : 32;
+}
+
+static size_t buffer_bytes_for(int width, int height, int band_h, int buf_bpp)
+{
+    int rows = band_h > 0 ? band_h : height;
+    return (size_t)width * (size_t)rows * (size_t)(buf_bpp == 16 ? 2u : 4u);
+}
+
+void gfx_display_opts(ciel_display_opts_t *out)
+{
+    if (!out)
+        return;
+    out->band_mode = opt_band_mode;
+    out->buf16_mode = opt_buf16_mode;
+    out->band_active = fb.active && fb.band_h > 0 ? 1u : 0u;
+    out->buf16_active = fb.active && fb.buf_bpp == 16 ? 1u : 0u;
+    out->band_height = fb.active ? (uint32_t)fb.band_h : 0u;
+    out->back_kib = gfx_backbuffer_kib();
+}
+
+void gfx_set_band_y(int band_y)
+{
+    if (fb.band_h <= 0) {
+        fb.band_y = 0;
+        return;
+    }
+    if (band_y < 0)
+        band_y = 0;
+    if (band_y >= fb.height)
+        band_y = fb.height - 1;
+    fb.band_y = band_y;
 }
 static const display_driver_t *registered_adapter;
 static const display_driver_t *adapter;
@@ -171,6 +244,9 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
     fb.width  = width;
     fb.height = height;
     fb.bpp    = display ? display->bpp : 32;
+    fb.buf_bpp = 32;
+    fb.band_h = 0;
+    fb.band_y = 0;
     fb.pitch  = pitch;
     fb.back   = back;
     fb.active = true;
@@ -236,6 +312,7 @@ void gfx_shutdown(bool restore_console)
             pmm_free_contig(fb.back, back_pages);
         fb = (fb_info_t){0};
         back_pages = 0;
+        userland_compositor = false;
         dirty_count = 0;
         scanout = NULL;
         window_hint = NULL;
@@ -251,6 +328,68 @@ void gfx_shutdown(bool restore_console)
     }
 }
 
+static bool reconfigure_buffer(void)
+{
+    if (!fb.active || !fb.back)
+        return false;
+    int new_band_h = 0, new_buf_bpp = 32;
+    resolve_buffer(fb.width, fb.height, fb.bpp, fb.phys != 0, scanout != NULL,
+                   &new_band_h, &new_buf_bpp);
+    size_t new_bytes = buffer_bytes_for(fb.width, fb.height, new_band_h, new_buf_bpp);
+    size_t new_pages = ALIGN_UP(new_bytes, PAGE_SIZE) / PAGE_SIZE;
+    if (new_band_h == fb.band_h && new_buf_bpp == fb.buf_bpp && new_pages == back_pages)
+        return true;
+
+    uint32_t *back = fb.back;
+    if (new_pages > back_pages) {
+        if (!pmm_extend_contig(back, back_pages, new_pages - back_pages)) {
+            if (pmm_free_bytes() < new_pages * PAGE_SIZE + 512 * 1024)
+                return false;
+            back = pmm_alloc_contig(new_pages);
+            if (!back)
+                return false;
+            pmm_free_contig(fb.back, back_pages);
+        }
+    } else if (new_pages < back_pages) {
+        pmm_free_contig((uint8_t *)back + new_pages * PAGE_SIZE, back_pages - new_pages);
+    }
+
+    fb.back = back;
+    back_pages = new_pages;
+    fb.band_h = new_band_h;
+    fb.buf_bpp = new_buf_bpp;
+    fb.band_y = 0;
+    memset(fb.back, 0, new_bytes);
+    klog("[gfx ] buffer %dx%d %ubpp (%s, %u KiB)\n",
+         fb.width, fb.height, (unsigned)fb.buf_bpp,
+         fb.band_h ? "band" : "full", gfx_backbuffer_kib());
+    return true;
+}
+
+bool gfx_reconfigure_userland(bool active)
+{
+    userland_compositor = active;
+    if (!fb.active)
+        return true;
+    return reconfigure_buffer();
+}
+
+bool gfx_set_display_opts(uint32_t band_mode, uint32_t buf16_mode)
+{
+    if (band_mode > CIEL_OPT_ENABLED || buf16_mode > CIEL_OPT_ENABLED)
+        return false;
+    uint32_t old_band = opt_band_mode;
+    uint32_t old_buf16 = opt_buf16_mode;
+    opt_band_mode = band_mode;
+    opt_buf16_mode = buf16_mode;
+    if (fb.active && !reconfigure_buffer()) {
+        opt_band_mode = old_band;
+        opt_buf16_mode = old_buf16;
+        return false;
+    }
+    return true;
+}
+
 static bool usable(ciel_display_mode_t m)
 {
     /* Without a linear fallback a failed scanout switch cannot be rolled
@@ -261,7 +400,10 @@ static bool usable(ciel_display_mode_t m)
     if (!adapter->virtual_modes && firmware->preferred_width && firmware->preferred_height &&
         (m.width > firmware->preferred_width || m.height > firmware->preferred_height))
         return false;
-    size_t bytes = (size_t)m.width * m.height * 4;
+    int bh = 0, bbpp = 32;
+    resolve_buffer(m.width, m.height, m.bpp, true,
+                   m.bpp == 32 && adapter->scanout != NULL, &bh, &bbpp);
+    size_t bytes = buffer_bytes_for(m.width, m.height, bh, bbpp);
     return (bytes <= back_pages * PAGE_SIZE ||
             pmm_free_bytes() >= bytes - back_pages * PAGE_SIZE + 2 * 1024 * 1024) &&
            adapter->supports(m.width, m.height, m.bpp);
@@ -311,7 +453,11 @@ static bool switch_mode(ciel_display_mode_t mode)
     if (!usable(mode))
         return false;
     int width = mode.width, height = mode.height;
-    size_t bytes = (size_t)width * height * 4;
+    int new_band_h = 0, new_buf_bpp = 32;
+    resolve_buffer(width, height, mode.bpp, fb.phys != 0,
+                   mode.bpp == 32 && adapter->scanout != NULL,
+                   &new_band_h, &new_buf_bpp);
+    size_t bytes = buffer_bytes_for(width, height, new_band_h, new_buf_bpp);
     /* Retain the active buffer through mode validation. Prefer growing
      * into the pages returned by a previous switch to a smaller mode. */
     size_t pages = ALIGN_UP(bytes, PAGE_SIZE) / PAGE_SIZE;
@@ -351,14 +497,28 @@ static bool switch_mode(ciel_display_mode_t mode)
     fb.height = height;
     fb.pitch = pitch;
     fb.bpp = mode.bpp;
+    fb.buf_bpp = new_buf_bpp;
+    fb.band_h = new_band_h;
+    fb.band_y = 0;
     fb.back = back;
     if (fb.bpp == 32)
         scanout = adapter->scanout;
-    memset(fb.back, 0, (size_t)width * (size_t)height * 4);
+    memset(fb.back, 0, bytes);
     gfx_clip_reset();
-    gfx_mark_all_dirty();
-    gfx_present();
-    klog("[gfx ] applied %dx%dx%d pitch=%u\n", width, height, fb.bpp, pitch);
+    if (fb.band_h > 0) {
+        for (int by = 0; by < height; by += fb.band_h) {
+            fb.band_y = by;
+            gfx_mark_dirty(0, by, width, MIN(fb.band_h, height - by));
+            gfx_present();
+        }
+        fb.band_y = 0;
+    } else {
+        gfx_mark_all_dirty();
+        gfx_present();
+    }
+    klog("[gfx ] applied %dx%dx%d pitch=%u (%s %ubpp, %u KiB)\n",
+         width, height, fb.bpp, pitch, fb.band_h ? "band" : "full",
+         (unsigned)fb.buf_bpp, gfx_backbuffer_kib());
     bus_publish(&(bus_event_t){ BUS_DISPLAY_CHANGED, (uint32_t)width,
                                 (uint32_t)height, 0 });
     return true;
@@ -589,18 +749,35 @@ void gfx_mark_all_dirty(void)
 static void upload(rect_t r)
 {
     volatile uint8_t *lfb = (volatile uint8_t *)fb.phys;
-    bool simd = r.w >= 64 && fb.bpp == 32 && arch_pixel_simd();
+    bool simd = r.w >= 64 && fb.bpp == 32 && fb.buf_bpp == 32 && arch_pixel_simd();
+    int max_rows = fb.band_h > 0 ? fb.band_h : fb.height;
     for (int y = r.y; y < r.y + r.h; y++) {
+        int sy = fb.band_h > 0 ? (y - fb.band_y) : y;
+        if (sy < 0 || sy >= max_rows)
+            continue;
         volatile uint8_t *row = lfb + (size_t)y * fb.pitch;
-        const uint32_t *src = fb.back + (size_t)y * fb.width + r.x;
-        if (fb.bpp == 16) {
-            volatile uint16_t *dst = (volatile uint16_t *)row + r.x;
-            for (int x = 0; x < r.w; x++)
-                dst[x] = rgb565(src[x]);
-        } else if (simd) {
-            arch_copy_pixels((volatile uint32_t *)row + r.x, src, r.w);
+        if (fb.buf_bpp == 16) {
+            const uint16_t *src16 = (const uint16_t *)fb.back + (size_t)sy * fb.width + r.x;
+            if (fb.bpp == 16) {
+                volatile uint16_t *dst = (volatile uint16_t *)row + r.x;
+                for (int x = 0; x < r.w; x++)
+                    dst[x] = src16[x];
+            } else {
+                volatile uint32_t *dst = (volatile uint32_t *)row + r.x;
+                for (int x = 0; x < r.w; x++)
+                    dst[x] = rgb565_to_888(src16[x]);
+            }
         } else {
-            copy_row((volatile uint32_t *)row + r.x, src, r.w);
+            const uint32_t *src = fb.back + (size_t)sy * fb.width + r.x;
+            if (fb.bpp == 16) {
+                volatile uint16_t *dst = (volatile uint16_t *)row + r.x;
+                for (int x = 0; x < r.w; x++)
+                    dst[x] = rgb565(src[x]);
+            } else if (simd) {
+                arch_copy_pixels((volatile uint32_t *)row + r.x, src, r.w);
+            } else {
+                copy_row((volatile uint32_t *)row + r.x, src, r.w);
+            }
         }
     }
 }

@@ -334,19 +334,38 @@ bool widget_icon_name(int x, int y, int size, const char *name)
     /* Exact-size atlas texels are already cheap to draw directly. */
     const uint32_t *pixels = v && drawn == v->size ? NULL : shared_icon(name, drawn, v, &icon);
     for (int py = area.y; py < area.y + area.h; py++) {
-        uint32_t *row = fb->back + (size_t)py * fb->width;
-        for (int px = area.x; px < area.x + area.w; px++) {
-            uint32_t s = pixels ? pixels[(py - y) * drawn + px - x] :
-                         v ? icon_sample(v, drawn, px - x, py - y) :
-                             sample_bundle(&icon, drawn, px - x, py - y);
-            uint32_t alpha = s >> 24;
-            if (alpha == 255) {
-                row[px] = s & 0x00ffffffu;
-            } else if (alpha) {
-                uint32_t d = row[px];
-                row[px] = RGB((RGB_R(s) * alpha + RGB_R(d) * (255 - alpha)) / 255,
-                              (RGB_G(s) * alpha + RGB_G(d) * (255 - alpha)) / 255,
-                              (RGB_B(s) * alpha + RGB_B(d) * (255 - alpha)) / 255);
+        size_t roff = fb_row_index(fb, py) * fb->width;
+        if (fb->buf_bpp == 16) {
+            uint16_t *row16 = (uint16_t *)fb->back + roff;
+            for (int px = area.x; px < area.x + area.w; px++) {
+                uint32_t s = pixels ? pixels[(py - y) * drawn + px - x] :
+                             v ? icon_sample(v, drawn, px - x, py - y) :
+                                 sample_bundle(&icon, drawn, px - x, py - y);
+                uint32_t alpha = s >> 24;
+                if (alpha == 255) {
+                    row16[px] = rgb565(s & 0x00ffffffu);
+                } else if (alpha) {
+                    uint32_t d = rgb565_to_888(row16[px]);
+                    row16[px] = rgb565(RGB((RGB_R(s) * alpha + RGB_R(d) * (255 - alpha)) / 255,
+                                           (RGB_G(s) * alpha + RGB_G(d) * (255 - alpha)) / 255,
+                                           (RGB_B(s) * alpha + RGB_B(d) * (255 - alpha)) / 255));
+                }
+            }
+        } else {
+            uint32_t *row = fb->back + roff;
+            for (int px = area.x; px < area.x + area.w; px++) {
+                uint32_t s = pixels ? pixels[(py - y) * drawn + px - x] :
+                             v ? icon_sample(v, drawn, px - x, py - y) :
+                                 sample_bundle(&icon, drawn, px - x, py - y);
+                uint32_t alpha = s >> 24;
+                if (alpha == 255) {
+                    row[px] = s & 0x00ffffffu;
+                } else if (alpha) {
+                    uint32_t d = row[px];
+                    row[px] = RGB((RGB_R(s) * alpha + RGB_R(d) * (255 - alpha)) / 255,
+                                  (RGB_G(s) * alpha + RGB_G(d) * (255 - alpha)) / 255,
+                                  (RGB_B(s) * alpha + RGB_B(d) * (255 - alpha)) / 255);
+                }
             }
         }
     }

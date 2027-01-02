@@ -402,6 +402,43 @@ static void setup_input(login_t *s, key_event_t key)
         activate(s);
 }
 
+#ifdef CIEL_RING3_DESKTOP
+static void login_paint_band(void *ctx, rect_t band)
+{
+    login_t *s = ctx;
+    (void)band;
+    shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
+    gfx_blend_rect(s->x + 3, s->y + 4, WIDTH, height(s), 0x09275a, 75);
+    bool saved_bg = s->background;
+    s->background = false;
+    draw(s);
+    s->background = saved_bg;
+}
+#endif
+
+static void login_present(login_t *s, bool full)
+{
+#ifdef CIEL_RING3_DESKTOP
+    if (gfx_info()->band_h > 0) {
+        rect_t area = full ? rect_make(0, 0, gfx_width(), gfx_height())
+                           : (s->dirty ? rect_make(s->x - 1, s->y - 1, WIDTH + 8, height(s) + 84)
+                                       : (rect_t){0});
+        s->dirty = false;
+        s->background = false;
+        compositor_present_custom(login_paint_band, s, area);
+        return;
+    }
+#endif
+    if (full) {
+        gfx_clip_reset();
+        shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
+        draw(s);
+    } else if (s->dirty) {
+        draw(s);
+    }
+    compositor_present(false, false);
+}
+
 static void fit_login(login_t *s)
 {
     if (!gfx_poll_window(timer_ticks()))
@@ -410,7 +447,7 @@ static void fit_login(login_t *s)
     s->y = (gfx_height() - height(s)) / 2 - (s->setup ? 0 : 8);
     s->background = s->dirty = true;
     mouse_set_bounds(gfx_width(), gfx_height());
-    shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
+    login_present(s, true);
 }
 
 void desktop_setup(account_setup_t *form)
@@ -420,8 +457,7 @@ void desktop_setup(account_setup_t *form)
     s.y = (gfx_height() - height(&s)) / 2;
     mouse_set_bounds(gfx_width(), gfx_height());
     gfx_hide_cursor();
-    gfx_clip_reset();
-    shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
+    login_present(&s, true);
     klog("[setup] administrator prompt (graphics)\n");
     for (;;) {
         kernel_loop_step(NULL, NULL);
@@ -453,11 +489,8 @@ void desktop_setup(account_setup_t *form)
             s.caret = !s.caret;
             s.dirty = true;
         }
-        if (s.dirty || moved) {
-            if (s.dirty)
-                draw(&s);
-            compositor_present(false, false);
-        }
+        if (s.dirty || moved)
+            login_present(&s, false);
         if (s.submit)
             return;
         arch_idle();
@@ -482,10 +515,7 @@ int desktop_login(fs_node_t *auth)
         return -1;
     mouse_set_bounds(gfx_width(), gfx_height());
     gfx_hide_cursor();
-    gfx_clip_reset();
-    shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
-    draw(&s);
-    compositor_present(false, false);
+    login_present(&s, true);
     s.blink = timer_ticks() + 550;
     klog("[login] %spassword prompt (graphics)\n", auth ? "" : "demo ");
     for (;;) {
@@ -540,11 +570,8 @@ int desktop_login(fs_node_t *auth)
             s.blink = now + 550;
             s.dirty = true;
         }
-        if (s.dirty || moved) {
-            if (s.dirty)
-                draw(&s);
-            compositor_present(false, false);
-        }
+        if (s.dirty || moved)
+            login_present(&s, false);
         arch_idle();
     }
 }

@@ -8,7 +8,7 @@
 /* Userland display and raw input ABI for Ring-3 display servers. */
 
 typedef struct {
-    uint32_t fb_addr;     /* virtual address of mapped XRGB8888 back buffer */
+    uint32_t fb_addr;     /* virtual address of mapped back/band buffer */
     uint32_t fb_bytes;    /* mapped size in bytes (page-aligned) */
     uint32_t width;
     uint32_t height;
@@ -17,6 +17,8 @@ typedef struct {
     uint32_t uses_wc;
     uint32_t can_accel;
     uint32_t fit_status;  /* CIEL_FIT_* */
+    uint32_t band_height; /* 0 = full-screen buffer, >0 = band height in rows */
+    uint32_t buf_bpp;     /* 16 = RGB565 buffer, 32 = XRGB8888 buffer */
 } ciel_disp_info_t;
 
 typedef struct {
@@ -28,6 +30,7 @@ typedef struct {
     uint32_t count;
     uint32_t full;        /* non-zero marks entire screen dirty */
     uint32_t present_ms;  /* output: presentation duration in ms */
+    int32_t  band_y;      /* when band_height > 0: top screen Y row mapped at row 0 */
 } ciel_disp_present_t;
 
 typedef struct {
@@ -79,6 +82,11 @@ typedef struct {
     ciel_display_mode_t mode; /* width=0, height=0 enables auto-fit if available */
     ciel_disp_info_t info;    /* output: updated mapping after mode switch */
 } ciel_disp_resize_t;
+
+typedef struct {
+    ciel_display_opts_t opts; /* input: modes; output: resolved active state */
+    ciel_disp_info_t info;    /* output: updated mapping after buffer reconfigure */
+} ciel_disp_opts_req_t;
 
 typedef struct {
     int32_t x, y;

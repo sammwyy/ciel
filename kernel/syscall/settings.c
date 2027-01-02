@@ -318,6 +318,14 @@ void sys_ioctl(regs_t *frame)
         frame->eax = 0;
         return;
     }
+    case CIEL_IOCTL_DISPLAY_OPTS_GET: {
+        ciel_display_opts_t opts;
+        gfx_display_opts(&opts);
+        if (!copy_to_user(frame->edx, &opts, sizeof(opts)))
+            break;
+        frame->eax = 0;
+        return;
+    }
     case CIEL_IOCTL_IPC_BIND: {
         char name[48];
         if (!copy_string(frame->edx, name, sizeof(name)))
@@ -531,6 +539,16 @@ void sys_ioctl(regs_t *frame)
         if (!copy_from_user(&req, frame->edx, sizeof(req)))
             break;
         frame->eax = (uint32_t)display_dev_cursor(&req);
+        return;
+    }
+    case CIEL_IOCTL_DISP_SET_OPTS: {
+        ciel_disp_opts_req_t req;
+        if (!copy_from_user(&req, frame->edx, sizeof(req)))
+            break;
+        int r = display_dev_set_opts(&req);
+        if (!copy_to_user(frame->edx, &req, sizeof(req)))
+            r = CIEL_ERR_INVALID;
+        frame->eax = (uint32_t)r;
         return;
     }
     case CIEL_IOCTL_DISP_GFX_BUDGET: {

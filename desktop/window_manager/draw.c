@@ -166,9 +166,15 @@ draw_content:
         for (int y = visible.y; y < visible.y + visible.h; y++) {
             int sy = y - win->frame.y;
             int sx = visible.x - win->frame.x;
-            memcpy(win->surface + (size_t)sy * win->frame.w + sx,
-                   fb->back + (size_t)y * fb->width + visible.x,
-                   (size_t)visible.w * sizeof(uint32_t));
+            uint32_t *dst = win->surface + (size_t)sy * win->frame.w + sx;
+            if (fb->buf_bpp == 16) {
+                const uint16_t *src16 = (const uint16_t *)fb->back + fb_row_index(fb, y) * fb->width + visible.x;
+                for (int i = 0; i < visible.w; i++)
+                    dst[i] = rgb565_to_888(src16[i]);
+            } else {
+                memcpy(dst, fb->back + fb_row_index(fb, y) * fb->width + visible.x,
+                       (size_t)visible.w * sizeof(uint32_t));
+            }
         }
         win->surface_valid = true;
     }

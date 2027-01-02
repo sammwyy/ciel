@@ -175,6 +175,10 @@ static inline int ciel_disp_cursor(const ciel_disp_cursor_t *req)
 {
     return ciel_ioctl(0, CIEL_IOCTL_DISP_CURSOR, (unsigned)(uintptr_t)req);
 }
+static inline int ciel_disp_set_opts(ciel_disp_opts_req_t *req)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISP_SET_OPTS, (unsigned)(uintptr_t)req);
+}
 int ciel_file_size(int fd, uint64_t *size);
 int ciel_gui_open(const char *title, unsigned width, unsigned height);
 static inline int ciel_gui_set_type(int handle, unsigned type, int x, int y)

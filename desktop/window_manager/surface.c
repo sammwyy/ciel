@@ -26,7 +26,7 @@ void wm_reclaim_cache(size_t target_bytes)
 
 bool wm_surface_resize(window_t *win)
 {
-    if (win->retained || !memory_policy()->cache_windows)
+    if (win->retained || !memory_policy()->cache_windows || gfx_info()->band_h > 0)
         return false;
     size_t words = (size_t)MAX(0, win->frame.w) *
                    (size_t)MAX(0, win->frame.h);
@@ -66,17 +66,25 @@ void wm_blit_window(window_t *win)
     for (int y = visible.y; y < visible.y + visible.h; y++) {
         int sy = y - win->frame.y;
         int sx = visible.x - win->frame.x;
-        if (sy < 2 && win->type != CIEL_WIN_POPUP) {
-            uint32_t *dst = fb->back + (size_t)y * fb->width + visible.x;
-            const uint32_t *src =
-                win->surface + (size_t)sy * win->frame.w + sx;
+        size_t off = fb_row_index(fb, y) * fb->width + visible.x;
+        const uint32_t *src = win->surface + (size_t)sy * win->frame.w + sx;
+        if (fb->buf_bpp == 16) {
+            uint16_t *dst16 = (uint16_t *)fb->back + off;
+            if (sy < 2 && win->type != CIEL_WIN_POPUP) {
+                for (int i = 0; i < visible.w; i++)
+                    if (!wm_is_top_corner_cut(sx + i, sy, win->frame.w))
+                        dst16[i] = rgb565(src[i]);
+            } else {
+                for (int i = 0; i < visible.w; i++)
+                    dst16[i] = rgb565(src[i]);
+            }
+        } else if (sy < 2 && win->type != CIEL_WIN_POPUP) {
+            uint32_t *dst = fb->back + off;
             for (int i = 0; i < visible.w; i++)
                 if (!wm_is_top_corner_cut(sx + i, sy, win->frame.w))
                     dst[i] = src[i];
         } else {
-            memcpy(fb->back + (size_t)y * fb->width + visible.x,
-                   win->surface + (size_t)sy * win->frame.w + sx,
-                   (size_t)visible.w * sizeof(uint32_t));
+            memcpy(fb->back + off, src, (size_t)visible.w * sizeof(uint32_t));
         }
     }
     gfx_mark_dirty(visible.x, visible.y, visible.w, visible.h);

@@ -25,8 +25,44 @@ typedef struct {
     uintptr_t phys;
     uint32_t *back;
     int width, height, pitch, bpp;
+    int buf_bpp;
+    int band_h;
+    int band_y;
     bool active;
 } fb_info_t;
+
+static inline uint16_t rgb565(uint32_t c)
+{
+    return (uint16_t)(((c >> 8) & 0xf800u) | ((c >> 5) & 0x07e0u) | ((c >> 3) & 0x001fu));
+}
+
+static inline uint32_t rgb565_to_888(uint16_t p)
+{
+    uint32_t r = (p >> 11) & 0x1fu;
+    uint32_t g = (p >> 5) & 0x3fu;
+    uint32_t b = p & 0x1fu;
+    return (((r << 3) | (r >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((b << 3) | (b >> 2));
+}
+
+static inline size_t fb_row_index(const fb_info_t *fb, int y)
+{
+    return (size_t)(fb->band_h > 0 ? y - fb->band_y : y);
+}
+
+static inline uint32_t fb_read_px(const fb_info_t *fb, int x, int y)
+{
+    size_t idx = fb_row_index(fb, y) * (size_t)fb->width + (size_t)x;
+    return fb->buf_bpp == 16 ? rgb565_to_888(((const uint16_t *)fb->back)[idx]) : fb->back[idx];
+}
+
+static inline void fb_write_px(const fb_info_t *fb, int x, int y, uint32_t c)
+{
+    size_t idx = fb_row_index(fb, y) * (size_t)fb->width + (size_t)x;
+    if (fb->buf_bpp == 16)
+        ((uint16_t *)fb->back)[idx] = rgb565(c);
+    else
+        fb->back[idx] = c;
+}
 
 typedef uint32_t (*cursor_pixel_fn)(unsigned x, unsigned y);
 
@@ -42,6 +78,10 @@ int              gfx_width(void);
 int              gfx_height(void);
 
 uint32_t gfx_present(void);
+void     gfx_band_begin(int band_y, rect_t clip_rect);
+void     gfx_band_end(void);
+uint32_t gfx_present_band(rect_t area);
+bool     gfx_apply_display_opts(ciel_display_opts_t *opts);
 void     gfx_poll(void);
 bool     gfx_uploading(void);
 void     gfx_display_sleep(bool off);

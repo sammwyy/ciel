@@ -220,6 +220,46 @@ static void blit(const image_t *img, unsigned w, unsigned h, rect_t r,
     }
 }
 
+static void blit16(const image_t *img, unsigned w, unsigned h, rect_t r,
+                   uint16_t *dst, unsigned pitch)
+{
+    if (img->words == 1) {
+        uint16_t c16 = rgb565(img->data[0]);
+        for (int y = 0; y < r.h; y++) {
+            uint16_t *row = dst + y * pitch;
+            for (int x = 0; x < r.w; x++)
+                row[x] = c16;
+        }
+        return;
+    }
+    if (img->words == w * h) {
+        const uint32_t *src = img->data + r.y * w + r.x;
+        for (int y = 0; y < r.h; y++) {
+            uint16_t *row = dst + y * pitch;
+            const uint32_t *srow = src + y * w;
+            for (int x = 0; x < r.w; x++)
+                row[x] = rgb565(srow[x]);
+        }
+        return;
+    }
+    unsigned end = 0, index = 0;
+    uint16_t c16 = 0;
+    for (int y = 0; y < r.h; y++) {
+        unsigned at = (r.y + y) * w + r.x, limit = at + r.w;
+        uint16_t *out = dst + y * pitch;
+        while (at < limit) {
+            while (at >= end) {
+                uint32_t run = img->data[index++];
+                end += (run >> 24) + 1;
+                c16 = rgb565(run & 0xffffffu);
+            }
+            unsigned stop = MIN(limit, end);
+            for (; at < stop; at++)
+                *out++ = c16;
+        }
+    }
+}
+
 /* Find a useful solid interior without reading back pixels. Extend each
  * horizontal run down while every published tile still matches. */
 rect_t tiles_solid_area(const tile_surface_t *s)
@@ -372,30 +412,58 @@ static void preview_row(const void *context, unsigned index)
             uint32_t color = img ? img->data[0] : 0;
             int last = -1;
             for (int y = r.y; y < r.y + r.h; y++) {
-                uint32_t *dst = fb->back + y * fb->width + r.x;
+                size_t roff = fb_row_index(fb, y) * fb->width + r.x;
                 int sy = (y - client.y) * s->height / client.h - b.y;
-                if (sy == last) {
-                    memcpy(dst, dst - fb->width, r.w * sizeof(*dst));
+                if (sy == last && y > r.y) {
+                    if (fb->buf_bpp == 16)
+                        memcpy((uint16_t *)fb->back + roff, (uint16_t *)fb->back + roff - fb->width, r.w * sizeof(uint16_t));
+                    else
+                        memcpy(fb->back + roff, fb->back + roff - fb->width, r.w * sizeof(uint32_t));
                     continue;
                 }
                 last = sy;
                 if (!img || img->words == 1) {
-                    for (int x = 0; x < r.w; x++)
-                        dst[x] = color;
+                    if (fb->buf_bpp == 16) {
+                        uint16_t *dst16 = (uint16_t *)fb->back + roff;
+                        uint16_t c16 = rgb565(color);
+                        for (int x = 0; x < r.w; x++)
+                            dst16[x] = c16;
+                    } else {
+                        uint32_t *dst = fb->back + roff;
+                        for (int x = 0; x < r.w; x++)
+                            dst[x] = color;
+                    }
                     continue;
                 }
                 unsigned u = (r.x - client.x) * s->width;
-                for (int x = 0; x < r.w; x++, u += s->width) {
-                    unsigned at = sy * b.w + u / client.w - b.x;
-                    if (img->words == (unsigned)(b.w * b.h))
-                        color = img->data[at];
-                    else
-                        while (at >= end) {
-                            unsigned run = img->data[index++];
-                            color = run & 0xffffff;
-                            end += (run >> 24) + 1;
-                        }
-                    dst[x] = color;
+                if (fb->buf_bpp == 16) {
+                    uint16_t *dst16 = (uint16_t *)fb->back + roff;
+                    for (int x = 0; x < r.w; x++, u += s->width) {
+                        unsigned at = sy * b.w + u / client.w - b.x;
+                        if (img->words == (unsigned)(b.w * b.h))
+                            color = img->data[at];
+                        else
+                            while (at >= end) {
+                                unsigned run = img->data[index++];
+                                color = run & 0xffffff;
+                                end += (run >> 24) + 1;
+                            }
+                        dst16[x] = rgb565(color);
+                    }
+                } else {
+                    uint32_t *dst = fb->back + roff;
+                    for (int x = 0; x < r.w; x++, u += s->width) {
+                        unsigned at = sy * b.w + u / client.w - b.x;
+                        if (img->words == (unsigned)(b.w * b.h))
+                            color = img->data[at];
+                        else
+                            while (at >= end) {
+                                unsigned run = img->data[index++];
+                                color = run & 0xffffff;
+                                end += (run >> 24) + 1;
+                            }
+                        dst[x] = color;
+                    }
                 }
             }
         }
@@ -419,15 +487,25 @@ static void draw_row(const void *context, unsigned index)
             rect_t r = rect_intersect(b, area);
             if (rect_empty(r))
                 continue;
-            uint32_t *out = fb->back + r.y * fb->width + r.x;
+            size_t roff = fb_row_index(fb, r.y) * fb->width + r.x;
             if (!img) {
-                for (int i = 0; i < r.h; i++)
-                    memset(out + i * fb->width, 0, r.w * sizeof(uint32_t));
+                if (fb->buf_bpp == 16) {
+                    uint16_t *out16 = (uint16_t *)fb->back + roff;
+                    for (int i = 0; i < r.h; i++)
+                        memset(out16 + i * fb->width, 0, r.w * sizeof(uint16_t));
+                } else {
+                    uint32_t *out = fb->back + roff;
+                    for (int i = 0; i < r.h; i++)
+                        memset(out + i * fb->width, 0, r.w * sizeof(uint32_t));
+                }
                 continue;
             }
             r.x -= b.x;
             r.y -= b.y;
-            blit(img, b.w, b.h, r, out, fb->width);
+            if (fb->buf_bpp == 16)
+                blit16(img, b.w, b.h, r, (uint16_t *)fb->back + roff, fb->width);
+            else
+                blit(img, b.w, b.h, r, fb->back + roff, fb->width);
         }
 }
 

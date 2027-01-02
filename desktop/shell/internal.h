@@ -144,6 +144,7 @@ void shell_draw_props(void);
 void shell_draw_popup(void);
 bool shell_handle_popup_mouse(const mouse_event_t *ev);
 popup_kind_t shell_popup_current(void);
+rect_t shell_popup_rect(void);
 bool shell_popup_overlaps(rect_t area);
 void shell_draw_calendar(rect_t r);
 void shell_tooltip_hide(void);

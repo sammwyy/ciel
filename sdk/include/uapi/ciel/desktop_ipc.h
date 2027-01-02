@@ -56,6 +56,7 @@ enum {
     CIEL_DIPC_IDLE_SET,
     CIEL_DIPC_IDLE_PREVIEW,
     CIEL_DIPC_DISPLAY_APPLY,
+    CIEL_DIPC_DISPLAY_OPTS_SET,
 };
 
 /* Header is 24 bytes; payload up to 232 bytes -> total <= 256 (CIEL_MESSAGE_MAX). */

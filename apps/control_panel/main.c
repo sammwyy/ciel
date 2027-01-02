@@ -663,9 +663,12 @@ static void preview_palette(ciel_canvas_t *c, int width, int height)
 
 static void preview(ciel_canvas_t *c, int w, int h)
 {
-    int size = h >= 380 ? 110 : 78, cx = w / 2;
-    int y = 43 + (h - 260 - size) / 2;
-    if (y < 38)
+    int size = h >= 390 ? 96 : h >= 340 ? 64 : 48, cx = w / 2;
+    int top_limit = h - (h < 380 ? 208 : 222);
+    int y = 42 + (top_limit - 62 - size) / 2;
+    if (y < 40)
+        y = 40;
+    if (y + size + 18 > top_limit)
         return;
     /* Scale the atlas artwork only for tiles containing the preview. */
     if (c->tx < cx + size / 2 && c->tx + c->width > cx - size / 2 &&
@@ -677,7 +680,7 @@ static void preview(ciel_canvas_t *c, int w, int h)
         if (ready)
             ciel_canvas_image(c, cx - size / 2, y, size, size, pixels, 48, 48);
     }
-    ciel_canvas_text(c, cx - 60, y + size + 3, 124, "Default Monitor", c->theme->foreground);
+    ciel_canvas_text(c, cx - 54, y + size + 2, 120, "Default Monitor", c->theme->foreground);
 }
 
 static const ciel_radios_t layouts = {{22, 123, 276, 29}, 2, 12};

@@ -72,6 +72,45 @@ void shell_draw_overlays(bool full)
     shell_draw_lock();
 }
 
+bool shell_collect_overlay_rects(rect_t *out, unsigned *count, unsigned max)
+{
+    if (shell_locked() || shell_switcher_active() ||
+        !rect_empty(wm_snap_preview_rect()) || shell_damage.overlay_visible)
+        return true;
+    if (shell_damage.taskbar && *count < max)
+        out[(*count)++] = shell_taskbar_rect();
+    if (shell_menu_visible() && shell_damage.menu && *count < max)
+        out[(*count)++] = shell_menu_frame_rect();
+    if (shell_damage.popup) {
+        rect_t pr = shell_popup_rect();
+        if (rect_empty(pr))
+            return true;
+        if (*count < max)
+            out[(*count)++] = pr;
+    }
+    return false;
+}
+
+void shell_draw_overlays_band(rect_t band)
+{
+    shell_damage_t saved = shell_damage;
+    shell_damage.overlay_visible = shell_menu_visible() || shell_popup_current() != POPUP_NONE;
+    shell_damage.taskbar = !rect_empty(rect_intersect(shell_taskbar_rect(), band));
+    shell_damage.menu = shell_menu_visible() && !rect_empty(rect_intersect(shell_menu_frame_rect(), band));
+    shell_damage.popup = shell_popup_overlaps(band);
+    shell_draw_overlays(false);
+    bool ov = shell_damage.overlay_visible;
+    shell_damage = saved;
+    shell_damage.overlay_visible |= ov;
+}
+
+void shell_clear_overlay_damage(void)
+{
+    shell_damage.taskbar = false;
+    shell_damage.menu = false;
+    shell_damage.popup = false;
+}
+
 static size_t last_window_count;
 static window_t *last_focused;
 

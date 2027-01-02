@@ -26,6 +26,16 @@ static inline uint16_t rgb565(color_t c)
     return ((c >> 8) & 0xf800) | ((c >> 5) & 0x07e0) | ((c >> 3) & 0x001f);
 }
 
+static inline color_t rgb565_to_888(uint16_t p)
+{
+    uint32_t r = (p >> 11) & 0x1fu;
+    uint32_t g = (p >> 5) & 0x3fu;
+    uint32_t b = p & 0x1fu;
+    return (((r << 3) | (r >> 2)) << 16) |
+           (((g << 2) | (g >> 4)) << 8)  |
+           ((b << 3) | (b >> 2));
+}
+
 #define FONT_W 8
 #define FONT_H 16
 
@@ -35,13 +45,38 @@ typedef struct {
 
 typedef struct {
     uintptr_t phys;    /* linear framebuffer address                */
-    uint32_t *back;    /* system memory back buffer                 */
+    uint32_t *back;    /* system memory back/band buffer            */
     int       width;
     int       height;
     int       pitch;   /* framebuffer bytes per scanline            */
-    int       bpp;
+    int       bpp;     /* hardware display depth (16 or 32)         */
+    int       buf_bpp; /* backbuffer format: 16 (RGB565) or 32      */
+    int       band_h;  /* 0 = full screen, >0 = band buffer rows    */
+    int       band_y;  /* top screen Y mapped at band buffer row 0  */
     bool      active;
 } fb_info_t;
+
+static inline size_t fb_row_index(const fb_info_t *fb, int y)
+{
+    return (size_t)(fb->band_h ? (y - fb->band_y) : y);
+}
+
+static inline color_t fb_read_px(const fb_info_t *fb, int x, int y)
+{
+    size_t idx = fb_row_index(fb, y) * (size_t)fb->width + (size_t)x;
+    if (fb->buf_bpp == 16)
+        return rgb565_to_888(((const uint16_t *)fb->back)[idx]);
+    return fb->back[idx];
+}
+
+static inline void fb_write_px(const fb_info_t *fb, int x, int y, color_t c)
+{
+    size_t idx = fb_row_index(fb, y) * (size_t)fb->width + (size_t)x;
+    if (fb->buf_bpp == 16)
+        ((uint16_t *)fb->back)[idx] = rgb565(c);
+    else
+        fb->back[idx] = c;
+}
 
 extern const uint8_t font8x16[256][16];
 
@@ -87,6 +122,15 @@ extern ciel_scanout_stats_t scanout_stats;
 void gfx_scanout_stats(ciel_scanout_stats_t *out);
 void gfx_gpu_info(ciel_gpu_info_t *out);
 uint32_t gfx_backbuffer_kib(void);
+size_t gfx_buffer_bytes(void);
+void gfx_display_opts(ciel_display_opts_t *out);
+bool gfx_set_display_opts(uint32_t band_mode, uint32_t buf16_mode);
+bool gfx_reconfigure_userland(bool active);
+void gfx_set_band_y(int band_y);
+void gfx_band_begin(int band_y, rect_t clip_rect);
+void gfx_band_end(void);
+uint32_t gfx_present_band(rect_t area);
+bool gfx_apply_display_opts(ciel_display_opts_t *opts);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
 const boot_framebuffer_t *gfx_firmware_mode(void);
 bool             gfx_init(int width, int height, const boot_framebuffer_t *display);
@@ -104,6 +148,7 @@ int  display_dev_resize(ciel_disp_resize_t *req);
 int  display_dev_poll_window(ciel_disp_info_t *out);
 int  display_dev_sleep(bool off);
 int  display_dev_cursor(const ciel_disp_cursor_t *req);
+int  display_dev_set_opts(ciel_disp_opts_req_t *req);
 bool display_dev_active(void);
 uint32_t display_dev_owner(void);
 bool display_dev_input_ready(uint32_t pid);

@@ -457,6 +457,21 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
         }
         break;
     }
+    case CIEL_DIPC_DISPLAY_OPTS_SET: {
+        ciel_display_opts_t opts;
+        memcpy(&opts, m->payload, sizeof(opts));
+        if (opts.band_mode <= CIEL_OPT_ENABLED && opts.buf16_mode <= CIEL_OPT_ENABLED) {
+            desktop_idle_input();
+            if (gfx_apply_display_opts(&opts)) {
+                preferences_save_display_opts(opts.band_mode, opts.buf16_mode);
+                wm_display_changed();
+                memcpy(out, &opts, sizeof(opts));
+                out_len = sizeof(opts);
+                status = 0;
+            }
+        }
+        break;
+    }
     default:
         break;
     }
