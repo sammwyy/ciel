@@ -211,6 +211,8 @@
 #define CIEL_IOCTL_UX_GET 0x5710u
 #define CIEL_IOCTL_UX_SET 0x5711u /* mask in high half, values in low half */
 #define CIEL_IOCTL_WINDOW_TYPE 0x5712u /* ciel_window_type_t * */
+#define CIEL_IOCTL_TASKBAR_GET 0x5713u /* ciel_taskbar_layout_t * */
+#define CIEL_IOCTL_TASKBAR_SET 0x5714u /* const ciel_taskbar_layout_t *, Settings only */
 #define CIEL_IOCTL_DISPLAY_MODE 0x4401u
 #define CIEL_IOCTL_DISPLAY_ROOMY 0x4402u
 #define CIEL_IOCTL_DISPLAY_LIST 0x4403u

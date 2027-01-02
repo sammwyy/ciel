@@ -217,25 +217,12 @@ void shell_open_tray_menu(int x, int y)
 {
     shell_popup_close();
     popup_count = 0;
-    static const tray_item_t items[] = {
-        TRAY_NETWORK, TRAY_VOLUME, TRAY_LAYOUT, TRAY_MEMORY, TRAY_DRIVES, TRAY_CLOCK, TRAY_APP, TRAY_BATTERY
-    };
-    for (unsigned i = 0; i < ARRAY_SIZE(items); i++) {
-        if (items[i] == TRAY_BATTERY && !shell_tray_exists(items[i]))
-            continue;
-        popup_add(items[i] == TRAY_APP ? "Application icons" : shell_tray_label(items[i]),
-                  NULL, ACT_INDICATOR, NULL);
-        popup_items[popup_count-1].indicator = items[i];
-    }
-    popup_add(NULL, NULL, ACT_NONE, NULL);
+    popup_add("Taskbar settings...", "settings", ACT_SETTINGS, "taskbar");
     popup_add("Icons only", NULL, ACT_TASKBAR_ICONS_ONLY, NULL);
     popup_add("Auto-hide taskbar", NULL, ACT_TASKBAR_AUTOHIDE, NULL);
-    popup_add("Taskbar settings...", "settings", ACT_SETTINGS, "taskbar");
-    popup_add("Notifications", "info", ACT_NOTIFICATIONS, NULL);
-    popup_add("Take screenshot", "image", ACT_SCREENSHOT, NULL);
-    popup_add("Lock screen", "user", ACT_LOCK, NULL);
-    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
+    popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Show desktop", "desktop", ACT_SHOW_DESKTOP, NULL);
+    popup_add("Task Manager", "taskmgr", ACT_LAUNCH, APP_TASKMGR);
     popup_show_menu(x, y);
 }
 

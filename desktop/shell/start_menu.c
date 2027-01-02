@@ -171,7 +171,10 @@ void shell_menu_toggle(void)
         memcpy(rows + 4, system, sizeof(system));
         main_count = 4 + ARRAY_SIZE(system);
     }
-    cascade_open(&menu, rows, main_count, 2, bottom, activate);
+    int sx = shell_start_button_rect().x;
+    if (sx < 2) sx = 2;
+    if (sx + 220 > gfx_width()) sx = MAX(2, gfx_width() - 220);
+    cascade_open(&menu, rows, main_count, sx, bottom, activate);
     menu.context = open_context;
     shell_damage.taskbar = shell_damage.menu = true;
 }

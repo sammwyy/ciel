@@ -20,6 +20,12 @@ static struct {
     bool override;
 } apps[TRAY_DRIVES - TRAY_APP];
 static tray_item_t promoted = TRAY_COUNT;
+static int tray_right_edge = -1;
+
+void shell_tray_set_right_edge(int right_x)
+{
+    tray_right_edge = right_x;
+}
 
 static bool application(tray_item_t i) { return i >= TRAY_APP && i < TRAY_DRIVES; }
 
@@ -111,7 +117,9 @@ void shell_tray_move(tray_item_t item)
  * Leave room for at least two task buttons on a 640-pixel display. */
 static int layout(tray_item_t target, rect_t *out)
 {
-    int x = gfx_width() - 8;
+    rect_t bar = shell_taskbar_rect();
+    int right = (tray_right_edge >= 0 && tray_right_edge <= gfx_width()) ? tray_right_edge : gfx_width();
+    int x = right - 6;
     bool overflow = false;
     for (int slot = TRAY_COUNT-1; slot >= TRAY_MORE; slot--) {
         int i = slot;
@@ -124,16 +132,16 @@ static int layout(tray_item_t target, rect_t *out)
         if (application(i) && apps[i-TRAY_APP].override)
             hidden = !hidden;
         int w = i == TRAY_CLOCK ? CLOCK_WIDTH : i == TRAY_MEMORY ? TRAY_MEMORY_W : TRAY_ICON_W;
-        if (hidden || (application(i) && x - w < 368)) {
+        if (hidden || (application(i) && right - (x - w) > gfx_width() - 368)) {
             overflow = true;
             continue;
         }
         x -= w;
         if (out && (int)target == i)
-            *out = rect_make(x, shell_taskbar_rect().y+4, w, TASKBAR_HEIGHT-8);
+            *out = rect_make(x, bar.y + 4, w, bar.h - 8);
         x -= TRAY_GAP + (i == TRAY_CLOCK ? 4 : 0);
     }
-    return gfx_width() - x + 4;
+    return right - x + 4;
 }
 
 int shell_tray_width(void)
@@ -263,8 +271,7 @@ void shell_battery_text(char *buf, size_t size)
 
 void shell_draw_tray(void)
 {
-    int left = gfx_width() - shell_tray_width();
-    shell_draw_bevel_divider(left, shell_taskbar_rect().y + 5, TASKBAR_HEIGHT - 10);
+    rect_t bar = shell_taskbar_rect();
     for (unsigned i = 0; i < TRAY_COUNT; i++) {
         rect_t r = shell_tray_item_rect(i);
         if (!r.w)
@@ -277,6 +284,7 @@ void shell_draw_tray(void)
                                    COLOR_TITLE_ACTIVE);
         shell_tray_icon(i, r);
     }
+    (void)bar;
 }
 
 void shell_tray_activate(tray_item_t item, rect_t anchor, unsigned button)

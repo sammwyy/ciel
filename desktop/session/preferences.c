@@ -41,6 +41,8 @@ typedef struct {
     bool has_pins;
     size_t pin_count;
     char pins[PREF_MAX_PINS][CIEL_NAME_MAX];
+    bool has_tb;
+    ciel_taskbar_layout_t tb;
 } preferences_t;
 
 static preferences_t pending;
@@ -56,6 +58,26 @@ static unsigned power_plan = CIEL_POWER_BALANCED;
 static char pinned_apps[PREF_MAX_PINS][CIEL_NAME_MAX];
 static size_t pinned_count;
 static bool pins_dirty;
+static ciel_taskbar_layout_t taskbar_layout;
+static bool tb_dirty;
+
+static void reset_default_taskbar(ciel_taskbar_layout_t *tb)
+{
+    memset(tb, 0, sizeof(*tb));
+    tb->flags = 0;
+    static const ciel_tb_slot_t def[] = {
+        {CIEL_TB_ITEM_START,      CIEL_TB_ZONE_LEFT},
+        {CIEL_TB_ITEM_PINNED,     CIEL_TB_ZONE_LEFT},
+        {CIEL_TB_ITEM_DIVIDER,    CIEL_TB_ZONE_LEFT},
+        {CIEL_TB_ITEM_WORKSPACES, CIEL_TB_ZONE_LEFT},
+        {CIEL_TB_ITEM_DIVIDER,    CIEL_TB_ZONE_LEFT},
+        {CIEL_TB_ITEM_TASKS,      CIEL_TB_ZONE_LEFT},
+        {CIEL_TB_ITEM_TRAY,       CIEL_TB_ZONE_RIGHT},
+    };
+    tb->count = ARRAY_SIZE(def);
+    for (unsigned i = 0; i < tb->count; i++)
+        tb->items[i] = def[i];
+}
 
 static void reset_default_pins(void)
 {
@@ -208,6 +230,51 @@ static void parse_pins(preferences_t *p, char *list)
     }
 }
 
+const ciel_taskbar_layout_t *preferences_taskbar(void)
+{
+    if (!taskbar_layout.count)
+        reset_default_taskbar(&taskbar_layout);
+    return &taskbar_layout;
+}
+
+void preferences_set_taskbar(const ciel_taskbar_layout_t *layout)
+{
+    if (!layout || !layout->count || layout->count > CIEL_TB_MAX_ITEMS)
+        return;
+    taskbar_layout = *layout;
+    taskbar_layout.flags &= CIEL_TB_FLAG_MASK;
+    tb_dirty = true;
+    flush();
+    shell_preferences_changed();
+    wm_invalidate_all();
+}
+
+static void parse_tb_layout(preferences_t *p, const char *s)
+{
+    if (!p->has_tb) {
+        reset_default_taskbar(&p->tb);
+        p->has_tb = true;
+    }
+    p->tb.count = 0;
+    while (*s && p->tb.count < CIEL_TB_MAX_ITEMS) {
+        uint8_t zone = CIEL_TB_ZONE_LEFT;
+        if (*s == 'L') zone = CIEL_TB_ZONE_LEFT;
+        else if (*s == 'C') zone = CIEL_TB_ZONE_CENTER;
+        else if (*s == 'R') zone = CIEL_TB_ZONE_RIGHT;
+        else break;
+        s++;
+        if (*s < '1' || *s >= '0' + CIEL_TB_ITEM_KIND_COUNT)
+            break;
+        uint8_t kind = (uint8_t)(*s - '0');
+        s++;
+        p->tb.items[p->tb.count++] = (ciel_tb_slot_t){kind, zone};
+        if (*s == ',')
+            s++;
+    }
+    if (!p->tb.count)
+        reset_default_taskbar(&p->tb);
+}
+
 static void parse_line(preferences_t *p, char *line)
 {
     char *digits = strchr(line, '=');
@@ -216,6 +283,10 @@ static void parse_line(preferences_t *p, char *line)
     *digits++ = 0;
     if (!strcmp(line, "pinned")) {
         parse_pins(p, digits);
+        return;
+    }
+    if (!strcmp(line, "tb_layout")) {
+        parse_tb_layout(p, digits);
         return;
     }
     if (!*digits)
@@ -227,6 +298,14 @@ static void parse_line(preferences_t *p, char *line)
         n = n * 10 + (*digits - '0');
         if (n > UINT16_MAX)
             return;
+    }
+    if (!strcmp(line, "tb_flags")) {
+        if (!p->has_tb) {
+            reset_default_taskbar(&p->tb);
+            p->has_tb = true;
+        }
+        p->tb.flags = n & CIEL_TB_FLAG_MASK;
+        return;
     }
     for (unsigned i = 0; i < PREF_COUNT; i++)
         if (!strcmp(line, keys[i].name) && n >= keys[i].min && n <= keys[i].max) {
@@ -280,7 +359,7 @@ static fs_result_t profile(preferences_t *p, bool save)
         for (unsigned i = 0; i < PREF_COUNT; i++)
             if ((p->present & (1u << i)) && pending.value[i] == p->value[i])
                 changes &= ~(1u << i);
-        if (!changes && !pins_dirty)
+        if (!changes && !pins_dirty && !tb_dirty)
             return FS_OK;
         if ((result = file_open(node, 0, &expected)))
             return result;
@@ -329,6 +408,32 @@ static fs_result_t profile(preferences_t *p, bool save)
         }
         text[used++] = '\n';
     }
+    if (tb_dirty || p->has_tb) {
+        const ciel_taskbar_layout_t *tb = tb_dirty ? &taskbar_layout : &p->tb;
+        static const char zch[3] = {'L', 'C', 'R'};
+        int n = ksnprintf(text + used, sizeof(text) - used, "tb_flags=%u\ntb_layout=",
+                          (unsigned)(tb->flags & CIEL_TB_FLAG_MASK));
+        if (n < 0 || (size_t)n >= sizeof(text) - used) {
+            file_close(expected);
+            return FS_ERR_NOSPACE;
+        }
+        used += n;
+        for (uint32_t i = 0; i < tb->count; i++) {
+            uint8_t z = tb->items[i].zone < 3 ? tb->items[i].zone : 0;
+            n = ksnprintf(text + used, sizeof(text) - used, "%s%c%u",
+                          i ? "," : "", zch[z], (unsigned)tb->items[i].kind);
+            if (n < 0 || (size_t)n >= sizeof(text) - used) {
+                file_close(expected);
+                return FS_ERR_NOSPACE;
+            }
+            used += n;
+        }
+        if (used + 1 >= sizeof(text)) {
+            file_close(expected);
+            return FS_ERR_NOSPACE;
+        }
+        text[used++] = '\n';
+    }
     result = fs_replace(path, expected, text, used);
     file_close(expected);
     return result;
@@ -336,12 +441,13 @@ static fs_result_t profile(preferences_t *p, bool save)
 
 static fs_result_t flush(void)
 {
-    if (!pending.present && !pins_dirty)
+    if (!pending.present && !pins_dirty && !tb_dirty)
         return FS_OK;
     preferences_t p = {0};
     fs_result_t r = profile(&p, true);
     pending.present = 0;
     pins_dirty = false;
+    tb_dirty = false;
     audio_due = 0;
     if (r) {
         klog("[prefs] save failed: %s\n", fs_strerror(r));
@@ -413,6 +519,7 @@ void preferences_load(void)
     shell_flags = p.value[PREF_SHELL];
     ux_flags = p.value[PREF_UX] & CIEL_UX_MASK;
     pins_dirty = false;
+    tb_dirty = false;
     if (p.has_pins) {
         pinned_count = p.pin_count;
         for (size_t i = 0; i < pinned_count; i++)
@@ -420,6 +527,10 @@ void preferences_load(void)
     } else {
         reset_default_pins();
     }
+    if (p.has_tb)
+        taskbar_layout = p.tb;
+    else
+        reset_default_taskbar(&taskbar_layout);
     apply_ux_flags(ux_flags);
     idle = (ciel_idle_t){p.value[PREF_SAVER], p.value[PREF_SAVER_START], p.value[PREF_SCREEN_SLEEP]};
     power_plan = p.present & (1u << PREF_POWER) ? p.value[PREF_POWER] : CIEL_POWER_BALANCED;
@@ -458,7 +569,9 @@ void preferences_logout(void)
     shell_media_cancel();
     pending.present = 0;
     pins_dirty = false;
+    tb_dirty = false;
     reset_default_pins();
+    reset_default_taskbar(&taskbar_layout);
     audio_due = 0;
     desktop_load_theme(CIEL_THEME_SKY, false);
     desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT);

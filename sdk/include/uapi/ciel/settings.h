@@ -120,4 +120,46 @@ enum {
 };
 enum { CIEL_THEME_LIGHT_BIT = 0x100u, CIEL_THEME_DARK_BIT = 0x200u };
 
+enum {
+    CIEL_TB_ZONE_LEFT = 0,
+    CIEL_TB_ZONE_CENTER = 1,
+    CIEL_TB_ZONE_RIGHT = 2,
+    CIEL_TB_ZONE_COUNT = 3
+};
+
+enum {
+    CIEL_TB_ITEM_NONE = 0,
+    CIEL_TB_ITEM_START = 1,
+    CIEL_TB_ITEM_PINNED = 2,
+    CIEL_TB_ITEM_WORKSPACES = 3,
+    CIEL_TB_ITEM_TASKS = 4,
+    CIEL_TB_ITEM_TRAY = 5,
+    CIEL_TB_ITEM_DIVIDER = 6,
+    CIEL_TB_ITEM_SPACER = 7,
+    CIEL_TB_ITEM_SHOW_DESK = 8,
+    CIEL_TB_ITEM_KIND_COUNT
+};
+
+#define CIEL_TB_MAX_ITEMS 12u
+
+enum {
+    CIEL_TB_FLAG_HIDE_WORKSPACES = 1u << 0,
+    CIEL_TB_FLAG_COMPACT_HEIGHT  = 1u << 1,
+    CIEL_TB_FLAG_TALL_HEIGHT     = 1u << 2,
+    CIEL_TB_FLAG_SHOW_ALL_WS     = 1u << 3,
+    CIEL_TB_FLAG_HIDE_START_TEXT = 1u << 4,
+    CIEL_TB_FLAG_MASK            = 0x1Fu
+};
+
+typedef struct {
+    uint8_t kind;
+    uint8_t zone;
+} ciel_tb_slot_t;
+
+typedef struct {
+    uint32_t flags;
+    uint32_t count;
+    ciel_tb_slot_t items[CIEL_TB_MAX_ITEMS];
+} ciel_taskbar_layout_t;
+
 #endif

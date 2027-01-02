@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/preferences.h>
 #include <ciel/compositor.h>
 #include <ciel/mm/heap.h>
 #include <ciel/lib/string.h>
@@ -168,7 +169,11 @@ void wm_window_move_workspace(window_t *win, unsigned index)
 
 bool wm_in_taskbar(const window_t *win)
 {
-    return win && win->type != CIEL_WIN_POPUP && wm_on_workspace(win);
+    if (!win || win->type == CIEL_WIN_POPUP)
+        return false;
+    if (preferences_taskbar()->flags & CIEL_TB_FLAG_SHOW_ALL_WS)
+        return true;
+    return wm_on_workspace(win);
 }
 
 size_t wm_taskbar_count(void)

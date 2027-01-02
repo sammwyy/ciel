@@ -5,18 +5,13 @@
 #include "display.h"
 #include "panel.h"
 #include "power.h"
+#include "taskbar.h"
 
 static ciel_widget_view_t ui;
 static enum section current;
 static const char *heading, *symbol;
 static int value, saved;
 static int ux_flags, saved_ux;
-static const struct { const char *label; unsigned bit; } indicators[] = {
-    {"Network", CIEL_HIDE_NETWORK}, {"Volume", CIEL_HIDE_VOLUME},
-    {"Keyboard layout", CIEL_HIDE_LAYOUT}, {"Memory", CIEL_HIDE_MEMORY},
-    {"Removable drives", CIEL_HIDE_DRIVES}, {"Clock", CIEL_HIDE_CLOCK},
-    {"Application icons", CIEL_HIDE_TRAY_APPS}, {"Battery", CIEL_HIDE_BATTERY}
-};
 static const struct {
     const char *title, *labels[2], *detail;
     unsigned bits[2];
@@ -456,6 +451,7 @@ static bool changed(void)
     if (current == SOUNDS)
         return audio.volume != original_audio.volume || audio.muted != original_audio.muted;
     return value != saved || ux_flags != saved_ux ||
+           (current == TASKBAR && taskbar_settings_changed()) ||
            (screen() && (display_changed() || power_changed() || palette != saved_palette ||
                          background_changed(value)));
 }
@@ -481,6 +477,10 @@ static bool apply(void)
                 return false;
             }
             saved_ux = ux_flags;
+        }
+        if (current == TASKBAR && taskbar_settings_apply() < 0) {
+            status("Could not apply taskbar layout");
+            return false;
         }
         status("");
         return true;
@@ -549,20 +549,23 @@ static const int tab_edges[] = {9, 115, 221, 327, 433};
 
 static int tab_count(void)
 {
-    return screen() ? 4 : current == NETWORK ? 3 : current == USERS && *tip_path ? 2 : 1;
+    return screen() ? 4 : (current == NETWORK || current == TASKBAR) ? 3 :
+           current == USERS && *tip_path ? 2 : 1;
 }
 
 static void draw_tabs(ciel_canvas_t *c, int w, int h)
 {
     static const char *const network_tabs[] = {"Status", "IP settings", "Diagnostics"};
     static const char *const screen_tabs[] = {"Screen", "Background", "Theme", "Power"};
+    static const char *const taskbar_tabs[] = {"General", "Layout", "Tray"};
     const ciel_gui_theme_t *t = c->theme;
     ciel_canvas_fill(c, 0, 0, w, h, t->panel);
     ciel_canvas_frame(c, 6, 34, w - 12, h - 77, t->border);
     ciel_canvas_frame(c, 7, 35, w - 14, h - 79, t->panel_light);
     const char *other[] = {heading, "My tip"};
     ciel_canvas_tabs(c, tab_edges, 8, 27, screen() ? screen_tabs :
-                     current == NETWORK ? network_tabs : other, tab_count(), page);
+                     current == NETWORK ? network_tabs :
+                     current == TASKBAR ? taskbar_tabs : other, tab_count(), page);
     if (editable()) {
         ciel_canvas_button(c, w - 256, h - 34, 76, 28, "OK", false);
         ciel_canvas_button(c, w - 172, h - 34, 76, 28, "Cancel", false);
@@ -697,19 +700,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             display_paint(c, x, w - 44, h);
         }
     } else if (current == TASKBAR) {
-        ciel_canvas_checkbox(c, x, 50, w - 44, "Hide pinned Quick Launch apps", value & CIEL_HIDE_QUICK, false);
-        ciel_canvas_checkbox(c, x, 76, w - 44, "Show seconds in the clock", value & CIEL_CLOCK_SECONDS, false);
-        ciel_canvas_checkbox(c, x, 102, w - 44, "Show icons only for open windows",
-                             (ux_flags & CIEL_UX_TASKBAR_ICONS_ONLY) != 0, false);
-        ciel_canvas_checkbox(c, x, 128, w - 44, "Auto-hide taskbar",
-                             (ux_flags & CIEL_UX_TASKBAR_AUTOHIDE) != 0, false);
-        ciel_canvas_text(c, x, 162, w - 44, "Show in the notification area", t->foreground);
-        ciel_canvas_fill(c, x, 182, w - 44, 1, t->border);
-        int col = (w - 44) / 2;
-        for (unsigned i = 0; i < sizeof(indicators)/sizeof(*indicators); i++)
-            ciel_canvas_checkbox(c, x + (i%2)*col, 190 + 26*(i/2), col,
-                                 indicators[i].label, !(value & indicators[i].bit), false);
-        ciel_canvas_text(c, x, 300, w - 44, "3-9, 0: toggle icons   I: icons-only   A: auto-hide", t->muted);
+        taskbar_settings_paint(c, w, h, page, value, ux_flags);
     } else if (current >= SHORTCUTS) {
         int i = current - SHORTCUTS;
         ciel_canvas_icon(c, symbol, x, 52, 32);
@@ -816,17 +807,7 @@ static void click(ciel_gui_event_t e)
     if (x < 0 || x >= w)
         return;
     if (current == TASKBAR) {
-        if (y >= 46 && y < 98)
-            value ^= shell_bit((y - 46)/26);
-        else if (y >= 98 && y < 124)
-            ux_flags ^= CIEL_UX_TASKBAR_ICONS_ONLY;
-        else if (y >= 124 && y < 152)
-            ux_flags ^= CIEL_UX_TASKBAR_AUTOHIDE;
-        if (y >= 186 && y < 294) {
-            unsigned i = (y - 186)/26 * 2 + (x >= w/2);
-            if (i < sizeof(indicators)/sizeof(*indicators))
-                value ^= indicators[i].bit;
-        }
+        taskbar_settings_click(x, y, w, h, page, &value, &ux_flags);
     } else if (current >= SHORTCUTS) {
         if (y >= 101 && y < 173 && (y - 101) % 36 < 28)
             value ^= shell_bit((y - 101) / 36);
@@ -988,16 +969,14 @@ static bool handle(ciel_gui_event_t e)
             return false;
         else if (e.code == CIEL_KEY_ENTER)
             return editable() && !apply();
-        else if (current >= SHORTCUTS && (e.ch == '1' || e.ch == '2'))
+        else if (current == TASKBAR && taskbar_settings_key(e, page, &value, &ux_flags))
+            return true;
+        else if (current >= SHORTCUTS && current != TASKBAR && (e.ch == '1' || e.ch == '2'))
             value ^= shell_bit(e.ch - '1');
-        else if (current == TASKBAR && e.ch >= '3' && e.ch <= '9')
-            value ^= indicators[e.ch - '3'].bit;
         else if (current == TASKBAR && (e.ch == 'i' || e.ch == 'I'))
             ux_flags ^= CIEL_UX_TASKBAR_ICONS_ONLY;
         else if (current == TASKBAR && (e.ch == 'a' || e.ch == 'A'))
             ux_flags ^= CIEL_UX_TASKBAR_AUTOHIDE;
-        else if (current == TASKBAR && e.ch == '0')
-            value ^= CIEL_HIDE_BATTERY;
         else if (screen() && page == 3)
             power_event(e, ui.width - 44);
         else if (screen() && page == 2 && (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_RIGHT))
@@ -1030,9 +1009,12 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     symbol = icon;
     int w = 368, h = 286;
     if (current >= SHORTCUTS) {
-        w = 430;
-        h = current == TASKBAR ? 416 : 338;
+        w = current == TASKBAR ? 460 : 430;
+        h = current == TASKBAR ? 436 : 338;
+        page = 0;
         value = ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0);
+        if (current == TASKBAR)
+            taskbar_settings_load();
     } else if (screen()) {
         w = 456;
         h = ciel_widget_roomy() ? 474 : 424;

@@ -21,6 +21,8 @@ void preferences_unpin(const char *app_id);
 unsigned preferences_shell(void);
 unsigned preferences_ux(void);
 void preferences_set_ux(unsigned flags);
+const ciel_taskbar_layout_t *preferences_taskbar(void);
+void preferences_set_taskbar(const ciel_taskbar_layout_t *layout);
 const ciel_idle_t *preferences_idle(void);
 void preferences_set_idle(const ciel_idle_t *idle);
 unsigned preferences_power(void);

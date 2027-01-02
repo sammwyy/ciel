@@ -307,6 +307,33 @@ void sys_ioctl(regs_t *frame)
         frame->eax = 0;
         return;
     }
+    case CIEL_IOCTL_TASKBAR_GET:
+        frame->eax = copy_to_user(frame->edx, preferences_taskbar(), sizeof(ciel_taskbar_layout_t))
+                         ? 0 : CIEL_ERR_INVALID;
+        return;
+    case CIEL_IOCTL_TASKBAR_SET: {
+        const char *id = process_app_id(process_current_pid());
+        ciel_taskbar_layout_t tb;
+        if (!id || strcmp(id, "org.ciel.control_panel") ||
+            !copy_from_user(&tb, frame->edx, sizeof(tb)) ||
+            tb.count == 0 || tb.count > CIEL_TB_MAX_ITEMS ||
+            (tb.flags & ~CIEL_TB_FLAG_MASK))
+            break;
+        bool valid = true;
+        for (uint32_t i = 0; i < tb.count; i++) {
+            if (tb.items[i].kind == CIEL_TB_ITEM_NONE ||
+                tb.items[i].kind >= CIEL_TB_ITEM_KIND_COUNT ||
+                tb.items[i].zone >= CIEL_TB_ZONE_COUNT) {
+                valid = false;
+                break;
+            }
+        }
+        if (!valid)
+            break;
+        preferences_set_taskbar(&tb);
+        frame->eax = 0;
+        return;
+    }
 #endif
     case CIEL_IOCTL_PROFILE_PERSISTENT: {
         fs_node_t *home;
