@@ -364,9 +364,21 @@ static void draw_header(ciel_canvas_t *c, const browser_t *b, int *col)
     }
 }
 
+static bool entry_hidden(const entry_t *e)
+{
+    const char *name = e->file.name;
+    const char *base = name;
+    for (const char *s = name; *s; s++)
+        if (*s == '/' && s[1])
+            base = s + 1;
+    return base[0] == '.';
+}
+
 static void draw_icon_card(ciel_canvas_t *c, const browser_t *b, unsigned i, int x, int y)
 {
     const entry_t *e = &b->entries[i];
+    bool hidden = entry_hidden(e);
+    unsigned opacity = hidden ? 120u : 255u;
     bool active = b->marked ? (b->marked & (1ull << i)) != 0 : b->selected == i;
     if (active)
         ciel_canvas_selection(c, (ciel_box_t){x + 2, y + 2, ICON_CELL_W - 4, ICON_CELL_H - 4});
@@ -377,10 +389,10 @@ static void draw_icon_card(ciel_canvas_t *c, const browser_t *b, unsigned i, int
         if (ih < 1) ih = 1;
         int ix = x + (ICON_CELL_W - iw) / 2, iy = y + 6 + (40 - ih) / 2;
         ciel_canvas_frame(c, ix - 1, iy - 1, iw + 2, ih + 2, c->theme->border);
-        ciel_canvas_image(c, ix, iy, iw, ih, b->pixels, b->image_w, b->image_h);
+        ciel_canvas_image_alpha(c, ix, iy, iw, ih, b->pixels, b->image_w, b->image_h, opacity);
     } else {
         int ix = x + (ICON_CELL_W - 32) / 2, iy = y + 10;
-        ciel_canvas_icon(c, display_icon(e), ix, iy, 32);
+        ciel_canvas_icon_alpha(c, display_icon(e), ix, iy, 32, opacity);
         if (e->link) {
             ciel_canvas_fill(c, ix - 1, iy + 22, 10, 10, c->theme->surface);
             for (int j = 0; j < 7; j++)
@@ -393,8 +405,9 @@ static void draw_icon_card(ciel_canvas_t *c, const browser_t *b, unsigned i, int
     int nw = (int)font_measure(c->font, name, 64);
     int max_w = ICON_CELL_W - 10;
     int tx = nw < max_w ? x + (ICON_CELL_W - nw) / 2 : x + 5;
-    ciel_canvas_text(c, tx, y + 50, max_w, name,
-                     active ? c->theme->accent_text : c->theme->foreground);
+    uint32_t ink = active ? c->theme->accent_text
+                          : (hidden ? c->theme->muted : c->theme->foreground);
+    ciel_canvas_text(c, tx, y + 50, max_w, name, ink);
 }
 
 static void draw_row(ciel_canvas_t *c, const browser_t *b, unsigned i, int y, int *col)
@@ -403,12 +416,15 @@ static void draw_row(ciel_canvas_t *c, const browser_t *b, unsigned i, int y, in
         return;
     int start = col[0], width = col[COL_END] - start;
     const entry_t *e = &b->entries[i];
+    bool hidden = entry_hidden(e);
+    unsigned opacity = hidden ? 120u : 255u;
     bool active = b->marked ? (b->marked & (1ull << i)) != 0 : b->selected == i;
-    uint32_t ink = active ? c->theme->accent_text : c->theme->foreground;
+    uint32_t ink = active ? c->theme->accent_text
+                          : (hidden ? c->theme->muted : c->theme->foreground);
     if (active)
         ciel_canvas_selection(c, (ciel_box_t){start + 6, y, width - 7, ROW_H});
     if (c->tx < col[COL_SIZE] && c->tx + c->width > start) {
-        ciel_canvas_icon(c, display_icon(e), start + 10, y + 3, 16);
+        ciel_canvas_icon_alpha(c, display_icon(e), start + 10, y + 3, 16, opacity);
         if (e->link) {
             ciel_canvas_fill(c, start + 9, y + 11, 9, 9, c->theme->surface);
             for (int j = 0; j < 7; j++)

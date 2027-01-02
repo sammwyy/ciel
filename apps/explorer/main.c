@@ -36,7 +36,7 @@ static ciel_menu_item_t edit_items[] = {
 static ciel_menu_item_t view_items[] = {
     ITEM("Details         Ctrl+1", DETAILS), ITEM("Icons           Ctrl+2", ICONS),
     ITEM("List            Ctrl+3", LIST), ITEM("Places", PLACES),
-    ITEM("Tree", TREE), ITEM("Show hidden", HIDDEN), ITEM("Refresh", REFRESH)
+    ITEM("Tree", TREE), ITEM("Show hidden     Ctrl+H", HIDDEN), ITEM("Refresh", REFRESH)
 };
 static ciel_menu_item_t go_items[] = {
     ITEM("Back", BACK), ITEM("Forward", FORWARD), ITEM("Up", UP),
@@ -978,16 +978,17 @@ static void update_menus(void)
 {
     bool nothing = selected >= count;
     bool no_file = nothing || entries[selected].file.type != CIEL_DIRENT_FILE;
-    file_items[0].disabled = file_items[4].disabled = file_items[5].disabled = nothing;
-    file_items[1].disabled = edit_items[3].disabled = no_file;
-    file_items[6].disabled = nothing;
-    file_items[7].disabled = nothing || (browser.marked & (browser.marked - 1));
+    file_items[2].disabled = file_items[6].disabled = file_items[7].disabled = nothing;
+    file_items[3].disabled = edit_items[3].disabled = no_file;
+    file_items[8].disabled = nothing;
+    file_items[9].disabled = nothing || (browser.marked & (browser.marked - 1));
     edit_items[0].disabled = edit_items[1].disabled = nothing;
-    view_items[0].checked = !browser.simple;
-    view_items[1].checked = browser.simple;
-    view_items[2].checked = !browser.tree;
-    view_items[3].checked = browser.tree;
-    view_items[4].checked = show_hidden;
+    view_items[0].checked = !browser.simple && !browser.icons;
+    view_items[1].checked = browser.icons;
+    view_items[2].checked = browser.simple && !browser.icons;
+    view_items[3].checked = !browser.tree;
+    view_items[4].checked = browser.tree;
+    view_items[5].checked = show_hidden;
     go_items[0].disabled = !history_at;
     go_items[1].disabled = history_at + 1 >= history_count;
 }

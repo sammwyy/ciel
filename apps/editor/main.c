@@ -32,7 +32,7 @@ static int replacement = -1;
 enum { EDITING, PICKING };
 enum { NEW = 1, OPEN, SAVE, SAVE_AS, UNDO, REDO, CUT, COPY, PASTE, FIND, SELECT_ALL,
        CLOSE, NEXT_MATCH, NUMBERS, SUBSTITUTE, GO_LINE, WRAP, HIGHLIGHT, CLOSE_TAB };
-enum { BAR = CIEL_MENU_HEIGHT, DOC = BAR + 60, FOOT = 22 };
+enum { BAR = CIEL_MENU_HEIGHT, FOOT = 22 };
 static unsigned mode;
 static bool numbers = true, second_field;
 static unsigned finding;
@@ -270,15 +270,6 @@ static void switch_document(const char *name, int fd)
     active->message[0] = '\0';
 }
 
-static const ciel_tool_t tools[] = {
-    {"New", "new"}, {"Open", "folder"}, {"Save", "save"}, {"Save as", "rename"},
-    {NULL, "undo"}, {NULL, "redo"}, {NULL, "cut"}, {NULL, "copy"}, {NULL, "paste"},
-    {"Find", "search"}
-};
-enum { TOOL_COUNT = sizeof(tools) / sizeof(tools[0]) };
-static ciel_draw_command_t commands[TOOL_COUNT];
-static ciel_display_list_t toolbar = {commands, 0, TOOL_COUNT};
-
 static void append(char *target, size_t cap, const char *part)
 {
     size_t used = strlen(target);
@@ -296,9 +287,19 @@ static struct {
 static bool follow;
 static int edges[TAB_LIMIT+1];
 
+static int tab_top(void)
+{
+    return finding ? BAR + 30 : BAR;
+}
+
+static int doc_top(void)
+{
+    return tab_top() + 30;
+}
+
 static ciel_box_t strip(void)
 {
-    return (ciel_box_t){4, BAR + 31, (int)ui.width - 60, 24};
+    return (ciel_box_t){4, tab_top() + 1, (int)ui.width - 60, 24};
 }
 
 static int margin(void)
@@ -314,7 +315,8 @@ static unsigned columns_visible(void)
 
 static unsigned rows_visible(void)
 {
-    return ui.height >= DOC + FOOT + 16 ? (ui.height - DOC - FOOT) / 16 : 1;
+    unsigned top = (unsigned)doc_top();
+    return ui.height >= top + FOOT + 16 ? (ui.height - top - FOOT) / 16 : 1;
 }
 
 static unsigned wrap_width(void)
@@ -436,13 +438,7 @@ static void go_line(void)
 static void prepare(ciel_widget_view_t *v, void *context)
 {
     (void)context;
-    static unsigned toolbar_width, previous_height;
-    if (toolbar_width != v->width) {
-        toolbar_width = v->width;
-        ciel_toolbar_layout(&toolbar, tools, TOOL_COUNT, toolbar_width, toolbar_width < 480);
-        for (unsigned i = 0; i < toolbar.count; i++)
-            commands[i].y += BAR;
-    }
+    static unsigned previous_height;
     ciel_tabs_layout(strip(), edges, tab_count);
     if (mode != EDITING && previous_height == v->height && !v->dirty)
         return;
@@ -490,13 +486,14 @@ static void prepare(ciel_widget_view_t *v, void *context)
             label++;
     } while (visible_count < visible && ciel_doc_row_next(&active->doc, width, &row));
     if (!v->dirty) {
+        int doc = doc_top();
         if (active->top_line != old_top)
-            ciel_widget_invalidate(v, 0, DOC, v->width, v->height - DOC);
+            ciel_widget_invalidate(v, 0, doc, v->width, v->height - doc);
         else {
             if (old_line >= active->top_line && old_line - active->top_line < visible_count)
-                ciel_widget_invalidate(v, 0, DOC + (old_line - active->top_line) * 16, v->width, 16);
+                ciel_widget_invalidate(v, 0, doc + (old_line - active->top_line) * 16, v->width, 16);
             if (cursor_line >= active->top_line && cursor_line - active->top_line < visible_count)
-                ciel_widget_invalidate(v, 0, DOC + (cursor_line - active->top_line) * 16, v->width, 16);
+                ciel_widget_invalidate(v, 0, doc + (cursor_line - active->top_line) * 16, v->width, 16);
         }
     }
 }
@@ -543,10 +540,11 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
     const ciel_gui_theme_t *theme = &view->theme;
     int w = (int)view->width, h = (int)view->height;
     int x0 = margin();
+    int ty = tab_top(), doc = doc_top();
     ciel_canvas_fill(canvas, 0, 0, w, h, theme->surface);
-    ciel_canvas_gradient(canvas, 0, BAR, w, 30, theme->panel_light, theme->panel);
-    if (canvas->ty < DOC) {
+    if (canvas->ty < doc) {
         if (finding) {
+            ciel_canvas_gradient(canvas, 0, BAR, w, 30, theme->panel_light, theme->panel);
             ciel_canvas_input(canvas, search_box(), finding == GO_LINE ? line_number : query,
                               &search, !second_field);
             if (finding == SUBSTITUTE) {
@@ -558,11 +556,10 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
             ciel_canvas_button(canvas, w-80, BAR+3, 48, 24,
                                finding == FIND ? "Next" : finding == GO_LINE ? "Go" : "Once", true);
             ciel_canvas_button(canvas, w-28, BAR+3, 24, 24, "X", false);
-        } else
-            ciel_canvas_replay(canvas, &toolbar);
-        ciel_canvas_fill(canvas, 0, BAR+30, w, 26, theme->panel);
-        ciel_canvas_fill(canvas, 0, BAR+30, w, 1, theme->border);
-        ciel_canvas_fill(canvas, 0, BAR+55, w, 1, theme->border);
+        }
+        ciel_canvas_fill(canvas, 0, ty, w, 26, theme->panel);
+        ciel_canvas_fill(canvas, 0, ty, w, 1, theme->border);
+        ciel_canvas_fill(canvas, 0, ty + 25, w, 1, theme->border);
         char names[TAB_LIMIT][CIEL_NAME_MAX + 4];
         const char *labels[TAB_LIMIT];
         for (int i = 0; i < tab_count; i++) {
@@ -571,18 +568,18 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
             labels[i] = names[i];
         }
         ciel_canvas_tabs(canvas, edges, strip().y, strip().height, labels, tab_count, selected);
-        ciel_canvas_button(canvas, w-52, BAR+32, 23, 22, "+", false);
-        ciel_canvas_button(canvas, w-26, BAR+32, 23, 22, "X", false);
+        ciel_canvas_button(canvas, w-52, ty + 2, 23, 22, "+", false);
+        ciel_canvas_button(canvas, w-26, ty + 2, 23, 22, "X", false);
     }
     unsigned columns = columns_visible();
     if (x0 > 10) {
-        ciel_canvas_fill(canvas, 0, DOC-4, x0-6, h-DOC, theme->panel_light);
-        ciel_canvas_fill(canvas, x0-6, DOC-4, 1, h-DOC, theme->border);
+        ciel_canvas_fill(canvas, 0, doc-4, x0-6, h-doc, theme->panel_light);
+        ciel_canvas_fill(canvas, x0-6, doc-4, 1, h-doc, theme->border);
     }
     const font_t *original_font = canvas->font;
     canvas->font = text_font;
     for (unsigned y = 0; y < visible_count; y++) {
-        int py = DOC + (int)y * 16;
+        int py = doc + (int)y * 16;
         if (py >= canvas->ty + canvas->height || py + 16 <= canvas->ty)
             continue;
         unsigned end = rows[y].end;
@@ -605,13 +602,13 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
     if (cursor_line >= active->top_line && cursor_line < active->top_line + visible_count &&
         columns)
         ciel_canvas_fill(canvas, x0 + (int)(cursor_x < columns || active->wrap ? cursor_x : columns - 1) * 8,
-                          DOC + (int)(cursor_line - active->top_line) * 16,
+                          doc + (int)(cursor_line - active->top_line) * 16,
                           2, 16, theme->accent);
-    if (total_rows > visible_count && h > DOC + FOOT + 16) {
-        unsigned range = h - DOC - FOOT;
+    if (total_rows > visible_count && h > doc + FOOT + 16) {
+        unsigned range = h - doc - FOOT;
         unsigned thumb = 12 + (range - 12) * visible_count / total_rows;
         unsigned pos = active->top_line * (range - thumb) / (total_rows - visible_count);
-        ciel_canvas_fill(canvas, w-7, DOC+pos, 5, thumb, theme->muted);
+        ciel_canvas_fill(canvas, w-7, doc+pos, 5, thumb, theme->muted);
     }
 
     if (canvas->ty + canvas->height <= h - 22)
@@ -870,7 +867,8 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
 
 static unsigned position_at(int x, int y)
 {
-    unsigned row = y > DOC ? (unsigned)(y - DOC) / 16 : 0;
+    int doc = doc_top();
+    unsigned row = y > doc ? (unsigned)(y - doc) / 16 : 0;
     if (row >= visible_count)
         return active->doc.length;
     unsigned column = first_column(active->top_line + row, columns_visible());
@@ -1219,7 +1217,7 @@ int main(int argc, char **argv)
             continue;
         }
         if (event.type == CIEL_GUI_MOUSE && (event.code & CIEL_GUI_MOUSE_LEFT) &&
-            event.y >= BAR+32 && event.y < BAR+54 && event.x >= (int)ui.width-52) {
+            event.y >= tab_top() + 2 && event.y < tab_top() + 24 && event.x >= (int)ui.width-52) {
             action(&ui, event.x < (int)ui.width-28 ? NEW : CLOSE_TAB, NULL);
             ciel_widget_flush(&ui);
             continue;
@@ -1254,15 +1252,6 @@ int main(int argc, char **argv)
             render();
             continue;
         }
-        if (event.type == CIEL_GUI_MOUSE && (event.code & 1) &&
-            event.y >= BAR && event.y < BAR+30) {
-            int tool = ciel_toolbar_at(&toolbar, event.x, event.y);
-            if (tool >= 0) {
-                action(&ui, tool + 1, NULL);
-                ciel_widget_flush(&ui);
-            }
-            continue;
-        }
         if (event.type == CIEL_GUI_MOUSE && (event.code & CIEL_GUI_MOUSE_RIGHT)) {
             dragging = false;
             edit_menu(event.x, event.y);
@@ -1270,12 +1259,13 @@ int main(int argc, char **argv)
             continue;
         }
         if (event.type == CIEL_GUI_MOUSE &&
-            !event.ch && event.y >= DOC-4 && event.y < (int)ui.height - FOOT) {
+            !event.ch && event.y >= doc_top() - 4 && event.y < (int)ui.height - FOOT) {
             if (event.code & CIEL_GUI_MOUSE_LEFT) {
+                int doc = doc_top();
                 finding = false;
                 if (event.x >= (int)ui.width-9 && total_rows > visible_count &&
-                    ui.height > DOC+FOOT) {
-                    active->top_line = event.y > DOC ? (event.y-DOC)*total_rows / (ui.height-DOC-FOOT) : 0;
+                    (int)ui.height > doc + FOOT) {
+                    active->top_line = event.y > doc ? (event.y-doc)*total_rows / (ui.height-doc-FOOT) : 0;
                     ui.dirty = true;
                     ciel_widget_flush(&ui);
                     continue;

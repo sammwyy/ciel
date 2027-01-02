@@ -64,13 +64,16 @@ void ciel_canvas_gradient(ciel_canvas_t *canvas, int x, int y, int width,
     }
 }
 
-void ciel_canvas_image(ciel_canvas_t *canvas, int x, int y, int width,
-                        int height, const uint32_t *pixels,
-                        unsigned source_width, unsigned source_height)
+void ciel_canvas_image_alpha(ciel_canvas_t *canvas, int x, int y, int width,
+                             int height, const uint32_t *pixels,
+                             unsigned source_width, unsigned source_height,
+                             unsigned opacity)
 {
     if (!canvas || !pixels || width <= 0 || height <= 0 ||
-        !source_width || !source_height)
+        !source_width || !source_height || !opacity)
         return;
+    if (opacity > 255)
+        opacity = 255;
     int left = maximum(maximum(x, canvas->tx), 0);
     int top = maximum(maximum(y, canvas->ty), 0);
     int right = minimum(minimum(x + width, canvas->tx + canvas->width),
@@ -82,7 +85,7 @@ void ciel_canvas_image(ciel_canvas_t *canvas, int x, int y, int width,
             unsigned sx = (unsigned)(px - x) * source_width / (unsigned)width;
             unsigned sy = (unsigned)(py - y) * source_height / (unsigned)height;
             uint32_t color = pixels[sy * source_width + sx];
-            unsigned alpha = color >> 24;
+            unsigned alpha = (color >> 24) * opacity / 255u;
             if (!alpha)
                 continue;
             uint32_t *target = &canvas->tile[(py - canvas->ty) *
@@ -99,4 +102,12 @@ void ciel_canvas_image(ciel_canvas_t *canvas, int x, int y, int width,
                 *target = blended;
             }
         }
+}
+
+void ciel_canvas_image(ciel_canvas_t *canvas, int x, int y, int width,
+                        int height, const uint32_t *pixels,
+                        unsigned source_width, unsigned source_height)
+{
+    ciel_canvas_image_alpha(canvas, x, y, width, height,
+                            pixels, source_width, source_height, 255);
 }

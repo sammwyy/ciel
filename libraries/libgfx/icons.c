@@ -43,8 +43,8 @@ static const icon_slot_t *icon_lookup(const char *name, unsigned size)
     return slot;
 }
 
-void ciel_canvas_icon(ciel_canvas_t *canvas, const char *name,
-                       int x, int y, unsigned size)
+void ciel_canvas_icon_alpha(ciel_canvas_t *canvas, const char *name,
+                            int x, int y, unsigned size, unsigned opacity)
 {
     if (!canvas || !name || size < 1 || size > CIEL_ICON_MAX)
         return;
@@ -57,5 +57,11 @@ void ciel_canvas_icon(ciel_canvas_t *canvas, const char *name,
     if (!slot || slot->missing)
         return;
     const uint32_t *pixels = arena + slot->offset;
-    ciel_canvas_image(canvas, x, y, size, size, pixels, size, size);
+    ciel_canvas_image_alpha(canvas, x, y, size, size, pixels, size, size, opacity);
+}
+
+void ciel_canvas_icon(ciel_canvas_t *canvas, const char *name,
+                       int x, int y, unsigned size)
+{
+    ciel_canvas_icon_alpha(canvas, name, x, y, size, 255);
 }

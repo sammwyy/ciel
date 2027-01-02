@@ -4,7 +4,7 @@
 #include <string.h>
 
 enum { OPEN = 1, RELOAD, PREVIOUS, NEXT, EDIT, COPY, FIT, ACTUAL, SMALLER, LARGER, CHECKER, CLOSE };
-enum { BAR = CIEL_MENU_HEIGHT, TOP = BAR + 32, FOOT = 24, MARGIN = 12 };
+enum { BAR = CIEL_MENU_HEIGHT, TOP = BAR, FOOT = 24, MARGIN = 12 };
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define ITEM(label, id) {label, id, false, false}
 static ciel_menu_item_t files[] = {
@@ -34,15 +34,9 @@ static const char *notice;
 static bool closing, dragging, fit = true, checker = true;
 static int pan_x, pan_y, drag_x, drag_y, zoom;
 static const int levels[] = {1, 2, 5, 10, 25, 50, 75, 100, 125, 150, 200, 300, 400, 600, 800, 1200, 1600};
-static ciel_tool_t tools[] = {
-    {"Open", "folder_open"}, {NULL, "refresh"}, {NULL, "back"}, {NULL, "forward"},
-    {"Edit in Brush", "editor"}
-};
 static char brush_icon[CIEL_ICON_KEY_MAX];
-static ciel_draw_command_t commands[COUNT(tools)];
-static ciel_display_list_t toolbar = {commands, 0, COUNT(commands)};
 static ciel_box_t image;
-static char percent[12], dimensions[40];
+static char percent[12], dimensions[56];
 
 static int min(int a, int b) { return a < b ? a : b; }
 static int max(int a, int b) { return a > b ? a : b; }
@@ -169,18 +163,14 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
 
 static void prepare(ciel_widget_view_t *view, void *context)
 {
+    (void)view;
     (void)context;
-    int w = view->width;
-    int space = w >= 330 ? w - 190 : w;
-    unsigned count = picture.pixels ? COUNT(tools) : *picture.path ? 2 : 1;
-    ciel_toolbar_layout(&toolbar, tools, count, space, picture.pixels && space < 288);
-    for (unsigned i = 0; i < toolbar.count; i++)
-        commands[i].y += BAR + 2;
     if (picture.pixels) {
         position();
         snprintf(percent, sizeof(percent), "%d%%", zoom);
-        snprintf(dimensions, sizeof(dimensions), "%s%u x %u px", picture.preview ? "Preview: " : "",
-                 picture.width, picture.height);
+        snprintf(dimensions, sizeof(dimensions), "%s%u x %u px (%s)",
+                 picture.preview ? "Preview: " : "",
+                 picture.width, picture.height, percent);
     }
     files[1].disabled = !*picture.path;
     navigation[0].disabled = navigation[1].disabled = !picture.pixels;
@@ -223,17 +213,6 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *context)
     else {
         ciel_canvas_icon(c, "image", w / 2 - 16, (TOP + bottom) / 2 - 36, 32);
         ciel_canvas_text(c, w / 2 - 84, (TOP + bottom) / 2 + 8, w, "Open or drop an image", 0xffffff);
-    }
-    if (c->ty < TOP) {
-        ciel_canvas_gradient(c, 0, BAR, w, TOP - BAR, t->panel_light, t->panel);
-        ciel_canvas_replay(c, &toolbar);
-        if (w >= 330 && picture.pixels) {
-            ciel_canvas_button(c, w - 185, BAR + 4, 26, 24, "-", false);
-            ciel_canvas_button(c, w - 159, BAR + 4, 62, 24, percent, !fit && zoom == 100);
-            ciel_canvas_button(c, w - 97, BAR + 4, 26, 24, "+", false);
-            ciel_canvas_button(c, w - 65, BAR + 4, 60, 24, "Fit", fit);
-        }
-        ciel_canvas_fill(c, 0, TOP - 1, w, 1, t->border);
     }
     if (c->ty + c->height > bottom) {
         ciel_canvas_gradient(c, 0, bottom, w, FOOT, t->background, t->panel);
@@ -291,17 +270,6 @@ static void mouse(const ciel_gui_event_t *e)
             drag_x = x - pan_x;
             drag_y = y - pan_y;
         }
-    } else if (e->code & CIEL_GUI_MOUSE_LEFT) {
-        int tool = ciel_toolbar_at(&toolbar, x, y);
-        if (tool >= 0)
-            action(&ui, OPEN + tool, NULL);
-        else if (ui.width >= 330 && y >= BAR + 4 && y < TOP - 4) {
-            int right = (int)ui.width - x;
-            if (right > 71 && right <= 185)
-                action(&ui, right > 159 ? SMALLER : right > 97 ? ACTUAL : LARGER, NULL);
-            else if (right > 5 && right <= 65)
-                action(&ui, FIT, NULL);
-        }
     }
 }
 
@@ -315,7 +283,6 @@ int main(int argc, char **argv)
     ciel_app_info_t brush;
     strlcpy(brush_icon, ciel_app_info("org.ciel.brush", &brush) ? "editor" : brush.icon,
             sizeof(brush_icon));
-    tools[4].icon = brush_icon;
     ui.on_prepare = prepare;
     ui.on_paint = paint;
     ui.on_action = action;

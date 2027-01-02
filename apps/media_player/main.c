@@ -417,9 +417,15 @@ static void mouse(const ciel_gui_event_t *e)
         return;
     int edges[TIME+2];
     if (x < side) {
-        if (y < BAR + 32)
+        if (y < BAR + 30)
             action(&ui, x < side / 2 ? LIBRARY : DIRECTORY, NULL);
         else {
+            ciel_box_t sbox = search_box(w);
+            if (x >= sbox.x && x < sbox.x + sbox.width && y >= sbox.y && y < sbox.y + sbox.height) {
+                action(&ui, SEARCH, NULL);
+                ciel_input_event(&player.search, sbox, player.query, sizeof(player.query), e);
+                return;
+            }
             bool folders = player.category == FOLDERS;
             for (int i = 0; i < (folders ? player.folder_count : FOLDERS); i++) {
                 if (y >= sidebar_y(i) && y < sidebar_y(i) + 24) {
@@ -429,15 +435,6 @@ static void mouse(const ciel_gui_event_t *e)
                     break;
                 }
             }
-        }
-    } else if (y < LIST_Y - 24) {
-        if (x >= side + 10 && x < side + 72)
-            action(&ui, ADD, NULL);
-        else if (x >= side + 82 && x < side + 166)
-            action(&ui, REMOVE, NULL);
-        else if (x >= w - 168 && x >= side + 176) {
-            action(&ui, SEARCH, NULL);
-            ciel_input_event(&player.search, search_box(w), player.query, sizeof(player.query), e);
         }
     } else if (x >= w - 17) {
         scroll_to(ciel_scrollbar_position(track_scrollbar(w, h), y));

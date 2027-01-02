@@ -36,7 +36,7 @@ ciel_grid_t track_grid(int w, int h, int edges[TIME + 2])
 
 int sidebar_y(int index)
 {
-    return BAR + 39 + index * 24 + (index == FAVORITES && player.category != FOLDERS ? 15 : 0);
+    return BAR + 68 + index * 24 + (index == FAVORITES && player.category != FOLDERS ? 15 : 0);
 }
 
 static void time_text(char out[16], unsigned seconds)
@@ -71,7 +71,12 @@ static void sidebar(ciel_canvas_t *c, int side, int bottom)
     ciel_canvas_gradient(c, 0, top, side - 1, bottom - top, c->theme->background, c->theme->panel);
     ciel_canvas_sidebar_tabs(c, (ciel_box_t){0, BAR, side, top - BAR}, "Library", "Folders", folders);
     ciel_canvas_split(c, &player.split, player_split(c->surface_width, bottom + FOOT));
-    int y = BAR + 38, count = folders ? player.folder_count : FOLDERS;
+    ciel_box_t sbox = search_box(c->surface_width);
+    bool edit = player.mode == FIND;
+    ciel_canvas_input(c, sbox, player.query, &player.search, edit);
+    if (!edit && !*player.query)
+        ciel_canvas_text(c, sbox.x + 6, sbox.y + 4, sbox.width - 12, "Search...", c->theme->muted);
+    int y = BAR + 68, count = folders ? player.folder_count : FOLDERS;
     for (int i = 0; i < count; i++) {
         y = sidebar_y(i);
         if (y + 24 > bottom)
@@ -108,9 +113,8 @@ static void sidebar(ciel_canvas_t *c, int side, int bottom)
 
 ciel_box_t search_box(int w)
 {
-    int min = side_width(w) + 176;
-    int x = w - 168 < min ? min : w - 168;
-    return (ciel_box_t){x, BAR + 6, w - x - 9, 24};
+    int side = side_width(w);
+    return (ciel_box_t){7, BAR + 36, side > 20 ? side - 15 : 8, 24};
 }
 
 ciel_scrollbar_t track_scrollbar(int w, int h)
@@ -160,15 +164,6 @@ static void table(ciel_canvas_t *c, int w, int bottom)
     ciel_grid_t grid = track_grid(w, bottom + FOOT, edges);
     ciel_canvas_fill(c, side, LIST_Y, right - side, bottom - LIST_Y, c->theme->surface);
     if (c->ty < LIST_Y) {
-        ciel_canvas_gradient(c, side, BAR, w - side, top - BAR, c->theme->background, c->theme->panel);
-        ciel_canvas_fill(c, side, top - 1, w - side, 1, c->theme->border);
-        ciel_canvas_button(c, side + 10, BAR + 6, 62, 24, "+ Add", player.picker.pid != 0);
-        ciel_canvas_button(c, side + 82, BAR + 6, 84, 24, "- Remove", false);
-        ciel_box_t box = search_box(w);
-        bool edit = player.mode == FIND;
-        ciel_canvas_input(c, box, player.query, &player.search, edit);
-        if (!edit && !*player.query)
-            ciel_canvas_text(c, box.x + 6, BAR + 10, box.width - 12, "Search", c->theme->muted);
         const char *labels[] = {"Title", "Artist", player.category == GENRES ? "Genre" : "Album", "Time"};
         ciel_canvas_gradient(c, side, top, right - side, 24, c->theme->panel_light, c->theme->panel);
         ciel_canvas_fill(c, side, LIST_Y - 1, right - side, 1, c->theme->border);
