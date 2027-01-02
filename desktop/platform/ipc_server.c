@@ -31,14 +31,6 @@ typedef struct {
 
 static int listen_fd = -1;
 static ipc_client_t clients[MAX_IPC_CLIENTS];
-static bool ipc_frame_committed = false;
-
-bool r3_ipc_take_committed(void)
-{
-    bool v = ipc_frame_committed;
-    ipc_frame_committed = false;
-    return v;
-}
 
 static void track_handle(ipc_client_t *c, int handle)
 {
@@ -134,13 +126,17 @@ static void push_events(ipc_client_t *c)
             msg.descriptor = -1;
             msg.size = sizeof(pkt);
             memcpy(msg.data, &pkt, sizeof(pkt));
-            if (ciel_message_send(c->fd, &msg) < 0)
+            if (ciel_message_send(c->fd, &msg) < 0) {
+                c->wake_pending = true;
                 break;
+            }
             if (ev.type == CIEL_GUI_CLOSE && desktop_user_window_ready(c->pid, h) < 0) {
                 untrack_handle(c, h);
                 removed = true;
                 break;
             }
+            if (burst == 15)
+                c->wake_pending = true;
         }
         if (!removed)
             i++;
@@ -225,8 +221,6 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
     }
     case CIEL_DIPC_SURFACE_UPDATE:
         status = desktop_user_window_surface_update(pid, m->handle, m->a);
-        if (status == 0 && (m->a == CIEL_FRAME_COMMIT || m->a == CIEL_FRAME_COMMIT_SCALED))
-            ipc_frame_committed = true;
         break;
     case CIEL_DIPC_PRESENT: {
         /* a = columns, b = rows, c = has_colors */
@@ -236,8 +230,6 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
             const char *cells = (const char *)c->shm;
             const uint8_t *colors = m->c ? (const uint8_t *)c->shm + n : NULL;
             status = desktop_user_window_present(pid, m->handle, cells, n, m->a, colors);
-            if (status == 0)
-                ipc_frame_committed = true;
         }
         break;
     }
@@ -254,11 +246,8 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
         } else if (c->shm && need <= c->shm_size) {
             src = c->shm;
         }
-        if (src) {
+        if (src)
             status = desktop_user_window_blit(pid, m->handle, (const uint32_t *)src, m->a, m->b);
-            if (status == 0)
-                ipc_frame_committed = true;
-        }
         if (unmap_tmp)
             ciel_shared_unmap(src);
         break;
@@ -504,16 +493,14 @@ void r3_ipc_shutdown(void)
     }
 }
 
-void r3_ipc_poll(int timeout_ms)
+bool r3_ipc_poll(int timeout_ms)
 {
     ciel_wait_item_t items[2 + MAX_IPC_CLIENTS];
     int slot_map[2 + MAX_IPC_CLIENTS];
     unsigned n = 0;
 
-    if (timeout_ms != 0) {
-        items[n] = (ciel_wait_item_t){ .kind = CIEL_WAIT_DISPLAY, .handle = 0, .events = CIEL_EVENT };
-        slot_map[n++] = -2;
-    }
+    items[n] = (ciel_wait_item_t){ .kind = CIEL_WAIT_DISPLAY, .handle = 0, .events = CIEL_EVENT };
+    slot_map[n++] = -2;
     if (listen_fd >= 0) {
         items[n] = (ciel_wait_item_t){ .kind = CIEL_WAIT_FD, .handle = listen_fd, .events = CIEL_READABLE };
         slot_map[n++] = -1;
@@ -527,11 +514,16 @@ void r3_ipc_poll(int timeout_ms)
 
     int ready = ciel_wait_many(items, n, timeout_ms);
     if (ready <= 0)
-        return;
+        return false;
 
+    bool display_ready = false;
     for (unsigned i = 0; i < n; i++) {
-        if (!items[i].ready || slot_map[i] == -2)
+        if (!items[i].ready)
             continue;
+        if (slot_map[i] == -2) {
+            display_ready = true;
+            continue;
+        }
         if (slot_map[i] == -1) {
             for (;;) {
                 int cfd = ciel_ipc_accept(listen_fd);
@@ -577,11 +569,12 @@ void r3_ipc_poll(int timeout_ms)
         if (!dropped && (items[i].ready & CIEL_HANGUP))
             drop_client(c);
     }
+    return display_ready;
 }
 
 void r3_ipc_flush_events(void)
 {
     for (unsigned i = 0; i < MAX_IPC_CLIENTS; i++)
-        if (clients[i].used && clients[i].pid)
+        if (clients[i].used && clients[i].pid && clients[i].wake_pending)
             push_events(&clients[i]);
 }

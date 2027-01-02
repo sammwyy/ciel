@@ -460,7 +460,7 @@ int ciel_widget_pump(ciel_widget_view_t *view, ciel_gui_event_t *event)
 {
     if (!view || !event)
         return -1;
-    if (view->batch && view->batch < 8) {
+    if (view->batch && view->batch < 32) {
         ciel_wait_item_t window = {CIEL_WAIT_WINDOW, view->handle, CIEL_EVENT, 0};
         if (ciel_wait_many(&window, 1, 0) > 0) {
             view->batch++;

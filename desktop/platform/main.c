@@ -20,9 +20,8 @@ extern void r3_gfx_release(bool restore_console);
 extern void r3_input_pump(void);
 extern bool r3_ipc_init(void);
 extern void r3_ipc_shutdown(void);
-extern void r3_ipc_poll(int timeout_ms);
+extern bool r3_ipc_poll(int timeout_ms);
 extern void r3_ipc_flush_events(void);
-extern bool r3_ipc_take_committed(void);
 
 static volatile sig_atomic_t stop_requested;
 
@@ -60,11 +59,13 @@ int main(void)
     }
     klog("[desktop] Ring-3 desktop active (%dx%d)", gfx_width(), gfx_height());
 
+    bool polled = false;
+    bool input_ready = true;
     while (!stop_requested) {
-        r3_ipc_poll(0);
-        r3_input_pump();
-        if (r3_ipc_take_committed())
-            desktop_present_now();
+        if (!polled)
+            input_ready |= r3_ipc_poll(0);
+        if (input_ready)
+            r3_input_pump();
         if (desktop_step(NULL))
             break;
         r3_ipc_flush_events();
@@ -74,10 +75,15 @@ int main(void)
         int wait_ms = 0;
         if (next > now) {
             uint64_t diff = next - now;
-            wait_ms = diff > 16 ? 16 : (int)diff;
+            wait_ms = diff > 250 ? 250 : (int)diff;
         }
-        if (wait_ms > 0)
-            r3_ipc_poll(wait_ms);
+        if (wait_ms > 0) {
+            input_ready = r3_ipc_poll(wait_ms);
+            polled = true;
+        } else {
+            input_ready = true;
+            polled = false;
+        }
     }
 
     klog("[desktop] shutting down cleanly (signal=%d logout=%d)",

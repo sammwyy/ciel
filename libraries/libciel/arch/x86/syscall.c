@@ -174,8 +174,11 @@ int ciel_mapping_limit(unsigned kib)
     return invoke(CIEL_SYS_MAPPING_LIMIT, kib, 0, 0);
 }
 
+extern void ciel_dipc_on_budget(unsigned graphics_kib);
+
 int ciel_memory_budget(unsigned total_kib, unsigned graphics_kib, ciel_budget_t *out)
 {
+    ciel_dipc_on_budget(graphics_kib);
     return invoke(CIEL_SYS_MEMORY_BUDGET, total_kib, graphics_kib, (uintptr_t)out);
 }
 

@@ -89,6 +89,7 @@ bool desktop_step(void *context)
     }
     if (now < next_frame)
         return false;
+    desktop_flush_hover();
     if (pending_move && wm_pointer_captured()) {
         wm_flush_drag();
         pending_paint |= wm_any_dirty();

@@ -26,8 +26,13 @@ static unsigned dipc_evq_count = 0;
 static int dipc_handles[8];
 static unsigned dipc_handle_w[8];
 static unsigned dipc_handle_h[8];
+static unsigned dipc_handle_sw[8];
+static unsigned dipc_handle_sh[8];
 static unsigned char dipc_handle_sz_valid[8];
+static unsigned char dipc_handle_configured[8];
+static unsigned char dipc_handle_updating[8];
 static unsigned dipc_handle_count = 0;
+static unsigned char dipc_strict_budget = 0;
 
 static int dipc_valid_ptr(const void *p)
 {
@@ -72,7 +77,11 @@ static void dipc_track_handle(int handle)
         dipc_handles[dipc_handle_count] = handle;
         dipc_handle_w[dipc_handle_count] = 0;
         dipc_handle_h[dipc_handle_count] = 0;
+        dipc_handle_sw[dipc_handle_count] = 0;
+        dipc_handle_sh[dipc_handle_count] = 0;
         dipc_handle_sz_valid[dipc_handle_count] = 0;
+        dipc_handle_configured[dipc_handle_count] = 0;
+        dipc_handle_updating[dipc_handle_count] = 0;
         dipc_handle_count++;
     }
 }
@@ -85,7 +94,11 @@ static void dipc_untrack_handle(int handle)
             dipc_handles[i] = dipc_handles[last];
             dipc_handle_w[i] = dipc_handle_w[last];
             dipc_handle_h[i] = dipc_handle_h[last];
+            dipc_handle_sw[i] = dipc_handle_sw[last];
+            dipc_handle_sh[i] = dipc_handle_sh[last];
             dipc_handle_sz_valid[i] = dipc_handle_sz_valid[last];
+            dipc_handle_configured[i] = dipc_handle_configured[last];
+            dipc_handle_updating[i] = dipc_handle_updating[last];
             return;
         }
     }
@@ -133,6 +146,16 @@ static void dipc_push_event(int handle, const ciel_gui_event_t *ev)
                 dipc_evq[idx].ev = *ev;
                 return;
             }
+        }
+    }
+    if (ev->type == CIEL_GUI_MOUSE && !ev->code && !(ev->mods >> 8) && !(int32_t)ev->ch &&
+        dipc_evq_count > 0) {
+        unsigned last = (dipc_evq_head + dipc_evq_count - 1u) % DIPC_EVQ_CAP;
+        if (dipc_evq[last].handle == handle && dipc_evq[last].ev.type == CIEL_GUI_MOUSE &&
+            !dipc_evq[last].ev.code && !(dipc_evq[last].ev.mods >> 8) &&
+            !(int32_t)dipc_evq[last].ev.ch) {
+            dipc_evq[last].ev = *ev;
+            return;
         }
     }
     if (dipc_evq_count >= DIPC_EVQ_CAP) {
@@ -228,12 +251,22 @@ static int dipc_ensure(void)
         return 0;
     uint32_t want_shm = CIEL_DIPC_SHM_SIZE;
     ciel_system_info_t si;
-    if (ciel_sysinfo(&si) == 0 && si.memory_total_kib > 12288u)
-        want_shm = CIEL_DIPC_SHM_LARGE;
-    int sfd = ciel_shared_create(want_shm);
-    if (sfd < 0 && want_shm > CIEL_DIPC_SHM_SIZE) {
-        want_shm = CIEL_DIPC_SHM_SIZE;
+    if (ciel_sysinfo(&si) == 0) {
+        if (si.memory_total_kib >= 24576u)
+            want_shm = CIEL_DIPC_SHM_LARGE;
+        else if (si.memory_total_kib > 12288u)
+            want_shm = CIEL_DIPC_SHM_MEDIUM;
+    }
+    int sfd = -1;
+    while (want_shm >= CIEL_DIPC_SHM_SIZE) {
         sfd = ciel_shared_create(want_shm);
+        if (sfd >= 0)
+            break;
+        if (want_shm == CIEL_DIPC_SHM_SIZE)
+            break;
+        want_shm >>= 1;
+        if (want_shm < CIEL_DIPC_SHM_SIZE)
+            want_shm = CIEL_DIPC_SHM_SIZE;
     }
     if (sfd < 0) {
         ciel_close(fd);
@@ -397,6 +430,21 @@ static int dipc_send_noreply(uint16_t type, int32_t handle, uint32_t a, uint32_t
     }
 }
 
+static int dipc_sync_shm(void)
+{
+    if (!dipc_shm_off || dipc_fd < 0)
+        return 0;
+    dipc_shm_off = 0;
+    return dipc_call_fd(CIEL_DIPC_HELLO, 0, 0, 0, 0, NULL, 0, -1, NULL, 0, NULL);
+}
+
+void ciel_dipc_on_budget(unsigned graphics_kib)
+{
+    if (graphics_kib)
+        dipc_strict_budget = 1;
+    (void)dipc_sync_shm();
+}
+
 static int dipc_call(uint16_t type, int32_t handle, uint32_t a, uint32_t b, uint32_t c,
                      const void *payload, uint32_t payload_len,
                      void *reply_buf, uint32_t reply_cap)
@@ -436,10 +484,16 @@ int ciel_gui_close(int handle)
 
 int ciel_gui_resize(int handle, unsigned width, unsigned height)
 {
-    if (!dipc_has_handle(handle))
+    int idx = dipc_find_handle(handle);
+    if (idx < 0)
         return -1;
     dipc_invalidate_size(handle);
-    return dipc_call(CIEL_DIPC_RESIZE, handle, width, height, 0, NULL, 0, NULL, 0);
+    if (dipc_sync_shm() < 0)
+        return -1;
+    int r = dipc_call(CIEL_DIPC_RESIZE, handle, width, height, 0, NULL, 0, NULL, 0);
+    if (r == 0)
+        dipc_handle_configured[idx] = 0;
+    return r;
 }
 
 int ciel_gui_surface_size(int handle, ciel_gui_size_t *size)
@@ -462,17 +516,32 @@ int ciel_gui_surface_size(int handle, ciel_gui_size_t *size)
 
 int ciel_gui_surface_config(int handle, unsigned width, unsigned height)
 {
-    if (!dipc_has_handle(handle))
+    int idx = dipc_find_handle(handle);
+    if (idx < 0)
         return -1;
-    dipc_shm_off = 0;
-    return dipc_call(CIEL_DIPC_SURFACE_CONFIG, handle, width, height, 0, NULL, 0, NULL, 0);
+    if (dipc_sync_shm() < 0)
+        return -1;
+    int r = dipc_call(CIEL_DIPC_SURFACE_CONFIG, handle, width, height, 0, NULL, 0, NULL, 0);
+    if (r == 0) {
+        dipc_handle_sw[idx] = width;
+        dipc_handle_sh[idx] = height;
+        dipc_handle_configured[idx] = 1;
+    }
+    return r;
 }
 
 int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
                            unsigned width, unsigned height,
                            const uint32_t *pixels)
 {
-    if (!pixels || !dipc_valid_ptr(pixels) || !width || !height || !dipc_has_handle(handle))
+    int idx = dipc_find_handle(handle);
+    if (!pixels || !dipc_valid_ptr(pixels) || !width || !height || idx < 0 ||
+        width > CIEL_GUI_TILE_MAX_WIDTH || height > CIEL_GUI_TILE_MAX_HEIGHT)
+        return -1;
+    int can_async = !dipc_strict_budget && dipc_handle_configured[idx];
+    if (dipc_handle_configured[idx] &&
+        (x > dipc_handle_sw[idx] || y > dipc_handle_sh[idx] ||
+         width > dipc_handle_sw[idx] - x || height > dipc_handle_sh[idx] - y))
         return -1;
     if (!dipc_ensure())
         return -1;
@@ -492,15 +561,14 @@ int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
         uint32_t aligned = (bytes + 3u) & ~3u;
         if (dipc_shm_off + aligned > cap) {
             /* Drain prior async tiles before reusing offset 0. */
-            if (dipc_call_fd(CIEL_DIPC_HELLO, 0, 0, 0, 0, NULL, 0, -1, NULL, 0, NULL) < 0)
+            if (dipc_sync_shm() < 0)
                 return -1;
-            dipc_shm_off = 0;
         }
         uint32_t off = dipc_shm_off;
         memcpy((uint8_t *)dipc_shm + off, pixels + (size_t)done * width, bytes);
         ciel_gui_tile_t tile = { (uint32_t)handle, x, y + done, width, rows, 0 };
         int r;
-        if (off + aligned + aligned <= cap) {
+        if (can_async && off + aligned + aligned <= cap) {
             r = dipc_send_noreply(CIEL_DIPC_SURFACE_TILE, handle, 0, 0, off,
                                   &tile, sizeof(tile));
             dipc_shm_off = off + aligned;
@@ -518,16 +586,27 @@ int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
 
 int ciel_gui_surface_update(int handle, unsigned commit)
 {
-    if (!dipc_has_handle(handle))
+    int idx = dipc_find_handle(handle);
+    if (idx < 0 || commit > CIEL_FRAME_COMMIT_SCALED)
         return -1;
     if (commit == CIEL_FRAME_BEGIN) {
+        if (dipc_handle_updating[idx])
+            return -1;
         if (!dipc_ensure())
             return -1;
-        dipc_shm_off = 0;
+        dipc_handle_updating[idx] = 1;
         return dipc_send_noreply(CIEL_DIPC_SURFACE_UPDATE, handle, commit, 0, 0, NULL, 0);
     }
-    dipc_shm_off = 0;
-    return dipc_call(CIEL_DIPC_SURFACE_UPDATE, handle, commit, 0, 0, NULL, 0, NULL, 0);
+    if (!dipc_handle_updating[idx])
+        return -1;
+    dipc_handle_updating[idx] = 0;
+    if (commit == CIEL_FRAME_CANCEL || dipc_strict_budget) {
+        dipc_shm_off = 0;
+        return dipc_call(CIEL_DIPC_SURFACE_UPDATE, handle, commit, 0, 0, NULL, 0, NULL, 0);
+    }
+    if (!dipc_ensure())
+        return -1;
+    return dipc_send_noreply(CIEL_DIPC_SURFACE_UPDATE, handle, commit, 0, 0, NULL, 0);
 }
 
 int ciel_gui_present(int handle, const char *cells, unsigned columns, unsigned rows)
@@ -535,7 +614,7 @@ int ciel_gui_present(int handle, const char *cells, unsigned columns, unsigned r
     if (!cells || !dipc_valid_ptr(cells) || !dipc_has_handle(handle) ||
         !columns || !rows || columns > CIEL_GUI_COLS || rows > CIEL_GUI_ROWS)
         return -1;
-    if (!dipc_ensure())
+    if (!dipc_ensure() || dipc_sync_shm() < 0)
         return -1;
     size_t n = (size_t)columns * rows;
     if (n > CIEL_DIPC_SHM_SIZE)
@@ -551,7 +630,7 @@ int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
         !dipc_has_handle(handle) ||
         !columns || !rows || columns > CIEL_GUI_COLS || rows > CIEL_GUI_ROWS)
         return -1;
-    if (!dipc_ensure())
+    if (!dipc_ensure() || dipc_sync_shm() < 0)
         return -1;
     size_t n = (size_t)columns * rows;
     size_t need = colors ? n * 2 : n;
@@ -569,7 +648,7 @@ int ciel_gui_blit(int handle, const uint32_t *pixels, unsigned width, unsigned h
     if (!pixels || !dipc_valid_ptr(pixels) || !dipc_has_handle(handle) ||
         !width || !height || width > CIEL_GUI_IMAGE_WIDTH || height > CIEL_GUI_IMAGE_HEIGHT)
         return -1;
-    if (!dipc_ensure())
+    if (!dipc_ensure() || dipc_sync_shm() < 0)
         return -1;
     size_t bytes = (size_t)width * height * sizeof(uint32_t);
     if (bytes <= CIEL_DIPC_SHM_SIZE) {
@@ -643,7 +722,7 @@ int ciel_gui_tray(const ciel_tray_item_t *item)
 
 static int dipc_drag(int handle, unsigned op, unsigned ticket, void *data, unsigned bytes, int copy_in, int copy_out)
 {
-    if (!dipc_ensure())
+    if (!dipc_ensure() || dipc_sync_shm() < 0)
         return -1;
     if (bytes > CIEL_DIPC_SHM_SIZE)
         return CIEL_ERR_INVALID;
@@ -732,7 +811,10 @@ int ciel_dipc_ioctl(int fd, unsigned request, unsigned value, int *result)
         *result = dipc_call(CIEL_DIPC_WINDOW_KEY_EDGES, (int32_t)value, 0, 0, 0, NULL, 0, NULL, 0);
         return 1;
     case CIEL_IOCTL_REQUEST_FRAME:
-        *result = dipc_call(CIEL_DIPC_REQUEST_FRAME, (int32_t)value, 0, 0, 0, NULL, 0, NULL, 0);
+        if (!dipc_has_handle((int)value) || !dipc_ensure())
+            *result = -1;
+        else
+            *result = dipc_send_noreply(CIEL_DIPC_REQUEST_FRAME, (int32_t)value, 0, 0, 0, NULL, 0);
         return 1;
     case CIEL_IOCTL_FRAME_STATS:
         *result = value ? dipc_call(CIEL_DIPC_FRAME_STATS, 0, 0, 0, 0, NULL, 0,

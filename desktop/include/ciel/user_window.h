@@ -12,6 +12,7 @@ int desktop_request_frame(uint32_t pid, int handle);
 int desktop_key_edges(uint32_t pid, int handle);
 int desktop_confirm_close(uint32_t pid, int handle);
 void desktop_frame_tick(uint32_t now);
+void desktop_flush_hover(void);
 uint64_t desktop_client_deadline(uint64_t frame);
 bool desktop_available(void);
 bool desktop_activate(uint32_t pid);

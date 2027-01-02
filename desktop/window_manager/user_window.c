@@ -32,7 +32,7 @@ typedef struct gui_client {
     uint32_t paint_start;
     uint32_t timer_interval;
     unsigned hover_height;
-    bool hovering, focused, dialog, confirm_close, theme_changed;
+    bool hovering, hover_pending, focused, dialog, confirm_close, theme_changed;
     bool key_edges;
     key_event_t held[8];
     uint64_t next_timer;
@@ -113,7 +113,10 @@ static void enqueue(gui_client_t *client, ciel_gui_event_t event)
     }
     client->events[client->tail] = event;
     client->tail = next;
-    process_gui_wake(client->pid);
+    if (event.type == CIEL_GUI_HOVER)
+        client->hover_pending = true;
+    else
+        process_gui_wake(client->pid);
 }
 
 int desktop_user_tray(uint32_t pid, const ciel_tray_item_t *item)
@@ -180,12 +183,22 @@ uint64_t desktop_client_deadline(uint64_t frame)
     for (gui_client_t *c = clients; c; c = c->next) {
         if (!c->window)
             continue;
-        if (c->frame_requested && !c->window->minimized)
+        if ((c->frame_requested || c->hover_pending) && !c->window->minimized)
             next = MIN(next, frame);
         if (c->timer_interval)
             next = MIN(next, c->next_timer);
     }
     return next;
+}
+
+void desktop_flush_hover(void)
+{
+    for (gui_client_t *c = clients; c; c = c->next) {
+        if (c->hover_pending && c->window) {
+            c->hover_pending = false;
+            process_gui_wake(c->pid);
+        }
+    }
 }
 
 void desktop_frame_tick(uint32_t now)
