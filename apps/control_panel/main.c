@@ -902,6 +902,7 @@ static bool handle(ciel_gui_event_t e)
     }
     if (screen() && e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_TAB && (e.mods & CIEL_MOD_CTRL)) {
         display_collapse();
+        background_collapse();
         page = (page + ((e.mods & CIEL_MOD_SHIFT) ? 3 : 1)) % 4;
         if (page == 3)
             power_refresh();
@@ -938,6 +939,7 @@ static bool handle(ciel_gui_event_t e)
                 power_refresh();
             active_field = -1;
             display_collapse();
+            background_collapse();
             status("");
             if (current == NETWORK && !page)
                 refresh_network();
@@ -946,6 +948,7 @@ static bool handle(ciel_gui_event_t e)
                 if (!editable())
                     return false;
                 display_collapse();
+                background_collapse();
                 apply();
             } else if (editable() && x >= w - 172 && x < w - 96)
                 return false;

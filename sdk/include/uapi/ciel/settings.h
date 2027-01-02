@@ -88,13 +88,11 @@ typedef struct {
     uint8_t address[16];
 } ciel_dns6_probe_t;
 
-#define CIEL_WALLPAPER_DEFAULT  0u /* Procedural artwork in the current theme */
+#define CIEL_WALLPAPER_DEFAULT  0u /* Built-in default artwork in the current theme */
 #define CIEL_WALLPAPER_SOLID    1u
 #define CIEL_WALLPAPER_GRADIENT 2u
 #define CIEL_WALLPAPER_PICTURE  3u
-#define CIEL_WALLPAPER_AURORA   4u
-#define CIEL_WALLPAPER_HORIZON  5u
-#define CIEL_WALLPAPER_COUNT    6u
+#define CIEL_WALLPAPER_COUNT    4u
 #define CIEL_WALLPAPER_FILE "wallpaper.bin"
 #define CIEL_WALLPAPER_SOLID_COLOR 0x243552u
 #define CIEL_WALLPAPER_GRADIENT_TOP 0x482f70u

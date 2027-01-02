@@ -18,7 +18,7 @@ static const struct {
     unsigned min, max;
 } keys[PREF_COUNT] = {
     [PREF_THEME] = {"theme", 0, CIEL_THEME_COUNT - 1},
-    [PREF_BACKGROUND] = {"background", 0, CIEL_WALLPAPER_HORIZON},
+    [PREF_BACKGROUND] = {"background", 0, CIEL_WALLPAPER_PICTURE},
     [PREF_KEYBOARD] = {"keyboard", KEYBOARD_LAYOUT_US, KEYBOARD_LAYOUT_ES},
     [PREF_MOUSE] = {"mouse", 1, 4},
     [PREF_VOLUME] = {"volume", 0, 100},

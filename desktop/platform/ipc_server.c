@@ -350,7 +350,7 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
         status = (int32_t)desktop_wallpaper_mode();
         break;
     case CIEL_DIPC_WALLPAPER_SET:
-        if (m->a <= CIEL_WALLPAPER_HORIZON && desktop_set_wallpaper(m->a)) {
+        if (m->a <= CIEL_WALLPAPER_PICTURE && desktop_set_wallpaper(m->a)) {
             preferences_set(PREF_BACKGROUND, m->a);
             status = 0;
         }
