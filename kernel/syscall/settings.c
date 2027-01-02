@@ -11,6 +11,10 @@
 #include <ciel/mm/memory_policy.h>
 #include <ciel/mm/memory.h>
 #include <ciel/mm/heap.h>
+#include <ciel/net/ethernet.h>
+#include <ciel/sched/runloop.h>
+#include <ciel/sched/smp.h>
+#include <ciel/sched/thread.h>
 #include <uapi/ciel/display.h>
 #include <uapi/ciel/settings.h>
 #include <uapi/ciel/wifi.h>
@@ -254,6 +258,50 @@ void sys_ioctl(regs_t *frame)
         ciel_memory_map_t map;
         process_memory_map(&map);
         frame->eax = copy_to_user(frame->edx, &map, sizeof(map)) ? 0 : -1;
+        return;
+    }
+    case CIEL_IOCTL_CPU_STATS: {
+        ciel_cpu_stats_t s;
+        memset(&s, 0, sizeof(s));
+        ciel_load_info_t load = {0};
+        process_load(&load);
+        uint32_t n = smp_cpu_count();
+        if (n < 1) n = 1;
+        if (n > CIEL_MAX_STATS_CPUS) n = CIEL_MAX_STATS_CPUS;
+        s.cpu_count = n;
+        s.uptime_ms = (uint32_t)timer_ticks();
+        s.user_ms = load.user_ms;
+        s.context_switches = process_context_switches() + thread_context_switches();
+        s.interrupts = timer_interrupts() + device_interrupts();
+        s.ap_jobs = thread_ap_jobs();
+        s.kernel_threads = (uint32_t)thread_active();
+        cpu_cache_info(&s.l1d_kib, &s.l1i_kib, &s.l2_kib, &s.l3_kib, &s.cache_line_bytes);
+        cpu_brand_string(s.brand, sizeof(s.brand));
+        strlcpy(s.fpu, arch_fpu_name(), sizeof(s.fpu));
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t apic = smp_cpu_apic_id(i);
+            s.core_apic_id[i] = (uint8_t)apic;
+            if (i == 0 || apic == smp_bsp_apic_id())
+                s.core_idle_ms[i] = kernel_loop_idle_ticks() * (1000u / TIMER_HZ);
+            else
+                s.core_idle_ms[i] = thread_ap_idle_ticks(apic) * (1000u / TIMER_HZ);
+        }
+        frame->eax = copy_to_user(frame->edx, &s, sizeof(s)) ? 0 : -1;
+        return;
+    }
+    case CIEL_IOCTL_IO_STATS: {
+        ciel_io_stats_t s;
+        memset(&s, 0, sizeof(s));
+        s.uptime_ms = (uint32_t)timer_ticks();
+        block_io_stats(&s);
+        ethernet_io_stats(&s);
+        frame->eax = copy_to_user(frame->edx, &s, sizeof(s)) ? 0 : -1;
+        return;
+    }
+    case CIEL_IOCTL_GPU_INFO: {
+        ciel_gpu_info_t g;
+        gfx_gpu_info(&g);
+        frame->eax = copy_to_user(frame->edx, &g, sizeof(g)) ? 0 : -1;
         return;
     }
     case CIEL_IOCTL_DISPLAY_ROOMY:

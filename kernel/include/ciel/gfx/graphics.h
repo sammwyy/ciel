@@ -80,10 +80,12 @@ typedef struct {
     const display_scanout_t *scanout;
     display_cursor_fn cursor;
     bool virtual_modes;
+    uint32_t vram_kib;
 } display_driver_t;
 void gfx_register_display(const display_driver_t *driver);
 extern ciel_scanout_stats_t scanout_stats;
 void gfx_scanout_stats(ciel_scanout_stats_t *out);
+void gfx_gpu_info(ciel_gpu_info_t *out);
 uint32_t gfx_backbuffer_kib(void);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
 const boot_framebuffer_t *gfx_firmware_mode(void);

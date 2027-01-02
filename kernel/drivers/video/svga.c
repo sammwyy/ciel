@@ -268,6 +268,7 @@ static bool bind(kernel_device_t *dev)
     base = (uintptr_t)pci_mmio(pci, 1, memory);
     if (!base)
         return false;
+    driver.vram_kib = vram / 1024u;
     klog("[svga] SVGA II %ux%u maximum, %u KiB VRAM, %s\n",
          max_width, max_height, vram / 1024, fifo ? "FIFO" : "traces");
     if (accel_caps)

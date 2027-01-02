@@ -27,10 +27,21 @@ uint32_t ap_stack_top;
 static volatile uint32_t cpus_online = 1; /* the boot processor counts itself */
 static uint32_t lapic_phys_base;
 static uint32_t bsp_apic_id;
+static uint8_t  online_apic_ids[ACPI_MAX_CPUS];
 
 uint32_t smp_bsp_apic_id(void)
 {
     return bsp_apic_id;
+}
+
+uint32_t smp_cpu_count(void)
+{
+    return cpus_online;
+}
+
+uint32_t smp_cpu_apic_id(size_t index)
+{
+    return index < cpus_online && index < ACPI_MAX_CPUS ? online_apic_ids[index] : bsp_apic_id;
 }
 
 /* Entered by trampoline.S once an AP has reached 32-bit protected mode
@@ -44,7 +55,9 @@ void ap_entry(void)
     lapic_init(lapic_phys_base);
 
     uint32_t id = lapic_id();
-    __atomic_fetch_add(&cpus_online, 1, __ATOMIC_SEQ_CST);
+    uint32_t slot = __atomic_fetch_add(&cpus_online, 1, __ATOMIC_SEQ_CST);
+    if (slot < ACPI_MAX_CPUS)
+        online_apic_ids[slot] = (uint8_t)id;
     klog("[smp ] cpu apic=%u up (%u online)\n", id, cpus_online);
 
     /* Wake IPIs do not preempt workers. The BSP still services deadlines. */
@@ -69,6 +82,7 @@ size_t smp_init(const boot_info_t *info)
     lapic_phys_base = has_madt ? madt.lapic_address : 0xFEE00000u;
     lapic_init(lapic_phys_base);
     bsp_apic_id = lapic_id();
+    online_apic_ids[0] = (uint8_t)bsp_apic_id;
 
     if (!has_madt) {
         klog("[smp ] no MADT, single-core (apic=%u)\n", bsp_apic_id);

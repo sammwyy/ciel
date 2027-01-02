@@ -69,6 +69,56 @@ static cache_entry_t *cache = boot_cache;
 static unsigned capacity = ARRAY_SIZE(boot_cache);
 static unsigned hand;
 static unsigned dirty_pages;
+static uint64_t total_read_bytes, total_write_bytes;
+static uint32_t total_read_ops, total_write_ops;
+static uint32_t cache_hits, cache_misses;
+
+static void note_read(block_device_t *d, uint32_t sectors)
+{
+    uint64_t bytes = (uint64_t)sectors * d->sector_size;
+    d->read_bytes += bytes;
+    d->read_ops++;
+    total_read_bytes += bytes;
+    total_read_ops++;
+}
+
+static void note_write(block_device_t *d, uint32_t sectors)
+{
+    uint64_t bytes = (uint64_t)sectors * d->sector_size;
+    d->write_bytes += bytes;
+    d->write_ops++;
+    total_write_bytes += bytes;
+    total_write_ops++;
+}
+
+void block_io_stats(ciel_io_stats_t *out)
+{
+    out->disk_read_bytes = total_read_bytes;
+    out->disk_write_bytes = total_write_bytes;
+    out->disk_read_ops = total_read_ops;
+    out->disk_write_ops = total_write_ops;
+    out->disk_cache_hits = cache_hits;
+    out->disk_cache_misses = cache_misses;
+    out->disk_cache_slots = capacity;
+    out->disk_dirty_pages = dirty_pages;
+    out->disk_count = 0;
+    for (block_device_t *d = disks; d; d = d->next_disk) {
+        if (d->removed)
+            continue;
+        if (out->disk_count < CIEL_MAX_STATS_DISKS) {
+            ciel_disk_stat_t *s = &out->disks[out->disk_count];
+            strlcpy(s->name, d->name, sizeof(s->name));
+            s->sector_size = d->sector_size;
+            s->size_mib = (uint32_t)((d->sector_count * d->sector_size) / (1024u * 1024u));
+            s->read_ops = d->read_ops;
+            s->write_ops = d->write_ops;
+            s->flags = (d->read_only ? 1u : 0u) | (d->ciel_iso ? 2u : 0u);
+            s->read_bytes = d->read_bytes;
+            s->write_bytes = d->write_bytes;
+        }
+        out->disk_count++;
+    }
+}
 
 uint32_t block_cache_pages_kib(void)
 {
@@ -109,6 +159,7 @@ static bool drain(cache_entry_t *p)
             d->write_error = true;
             return false;
         }
+        note_write(d, end - first);
         p->dirty &= ~((1u << end) - 1);
     }
     dirty_pages--;
@@ -258,9 +309,14 @@ static uint8_t *sector(block_device_t *disk, uint64_t lba, uint32_t *hint,
         p->valid = 0;
     }
     uint8_t *bytes = p->bytes + index * disk->sector_size;
-    if (!(p->valid & bit) && !full &&
-        (!disk->read || !disk->read(disk, lba, bytes, 1) || disk->removed))
-        return NULL;
+    if (!(p->valid & bit) && !full) {
+        if (!disk->read || !disk->read(disk, lba, bytes, 1) || disk->removed)
+            return NULL;
+        cache_misses++;
+        note_read(disk, 1);
+    } else if (!full) {
+        cache_hits++;
+    }
     p->valid |= bit;
     if (write && buffered) {
         if (!p->dirty) {
@@ -289,6 +345,8 @@ bool block_read(block_device_t *device, uint64_t lba, void *buffer,
             memcpy(buffer, p, d->sector_size);
     } else {
         ok = d->read(d, lba, buffer, sectors);
+        if (ok)
+            note_read(d, sectors);
         /* Direct multi-sector reads must see unflushed writes too. */
         for (unsigned i = 0; ok && dirty_pages && i < capacity; i++) {
             cache_entry_t *p = &cache[i];
@@ -314,6 +372,8 @@ bool block_write(block_device_t *device, uint64_t lba, const void *buffer,
         return false;
     d->busy = true;
     bool ok = drain_device(d) && d->write(d, lba, buffer, sectors);
+    if (ok)
+        note_write(d, sectors);
     for (unsigned i = 0; i < capacity; i++)
         if (cache[i].disk == d && !cache[i].dirty && cache[i].lba < lba + sectors &&
             cache[i].lba + cache[i].size / d->sector_size > lba)
@@ -343,8 +403,11 @@ static bool bytes_io(block_device_t *dev, uint64_t off, void *buf, size_t len, b
         bool ok = p != NULL;
         if (p && write) {
             memcpy(p + start, buf, n);
-            if (!d->flush)
+            if (!d->flush) {
                 ok = d->write(d, lba, p, 1);
+                if (ok)
+                    note_write(d, 1);
+            }
         } else if (p) {
             memcpy(buf, p + start, n);
         }

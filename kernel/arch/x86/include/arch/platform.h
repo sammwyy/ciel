@@ -82,6 +82,8 @@ void rtc_read(rtc_time_t *out);
 /* CPU identification */
 void cpu_brand_string(char *out, size_t size);
 void cpu_vendor_string(char *out, size_t size);
+void cpu_cache_info(uint32_t *l1d_kib, uint32_t *l1i_kib, uint32_t *l2_kib,
+                    uint32_t *l3_kib, uint32_t *line_bytes);
 
 /* The boot CPU selects one save format for all schedulable cores. */
 enum { FPU_ALIGNMENT = 64, FPU_MAX_BYTES = 832 };

@@ -246,4 +246,54 @@ typedef struct {
     uint32_t page_cache_kib, block_cache_kib, preview_cache_kib, compressed_kib;
 } ciel_memory_map_t;
 
+#define CIEL_MAX_STATS_CPUS  16u
+#define CIEL_MAX_STATS_DISKS 4u
+
+typedef struct {
+    uint32_t cpu_count;
+    uint32_t uptime_ms, user_ms;
+    uint32_t context_switches, interrupts, ap_jobs, kernel_threads;
+    uint32_t l1d_kib, l1i_kib, l2_kib, l3_kib, cache_line_bytes;
+    uint32_t core_idle_ms[CIEL_MAX_STATS_CPUS];
+    uint8_t  core_apic_id[CIEL_MAX_STATS_CPUS];
+    char     brand[48];
+    char     fpu[24];
+} ciel_cpu_stats_t;
+
+typedef struct {
+    char     name[24];
+    uint32_t sector_size, size_mib;
+    uint32_t read_ops, write_ops, flags; /* bit 0: read-only, bit 1: ISO */
+    uint64_t read_bytes, write_bytes;
+} ciel_disk_stat_t;
+
+typedef struct {
+    uint32_t uptime_ms;
+    uint64_t disk_read_bytes, disk_write_bytes;
+    uint32_t disk_read_ops, disk_write_ops;
+    uint32_t disk_cache_hits, disk_cache_misses;
+    uint32_t disk_cache_slots, disk_dirty_pages;
+    uint32_t disk_count;
+    ciel_disk_stat_t disks[CIEL_MAX_STATS_DISKS];
+    uint64_t net_rx_bytes, net_tx_bytes;
+    uint32_t net_rx_packets, net_tx_packets, net_tx_errors;
+    uint32_t net_available, net_configured, net_ipv4;
+    uint8_t  net_mac[6];
+    uint8_t  net_pad[2];
+} ciel_io_stats_t;
+
+#define CIEL_GPU_FLAG_WC        (1u << 0)
+#define CIEL_GPU_FLAG_HW_CURSOR (1u << 1)
+#define CIEL_GPU_FLAG_ACCEL_2D  (1u << 2)
+#define CIEL_GPU_FLAG_DMA       (1u << 3)
+
+typedef struct {
+    char     adapter[32];
+    char     renderer[20];
+    uint32_t width, height, bpp, pitch;
+    uint32_t vram_total_kib, vram_used_kib, backbuffer_kib;
+    uint32_t fb_phys, flags;
+    uint32_t present_count, present_pixels, present_rects;
+} ciel_gpu_info_t;
+
 #endif

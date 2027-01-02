@@ -3,6 +3,7 @@
 #define CIEL_BLOCK_H
 
 #include <ciel/types.h>
+#include <uapi/ciel/desktop.h>
 
 #define BLOCK_SECTOR_SIZE 512u
 #define BLOCK_DEVICE_NAME 32
@@ -35,6 +36,8 @@ struct block_device {
     bool (*flush)(block_device_t *);
     uint8_t guid[16];
     char partition_name[64];
+    uint64_t read_bytes, write_bytes;
+    uint32_t read_ops, write_ops;
     block_device_t *next_disk;
 };
 
@@ -44,6 +47,7 @@ block_device_t *block_device_first(void);
 unsigned block_generation(void);
 void block_changed(void);
 uint32_t block_cache_pages_kib(void);
+void block_io_stats(ciel_io_stats_t *out);
 typedef struct block_monitor {
     void (*poll)(void *);
     void *context;

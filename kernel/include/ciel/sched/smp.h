@@ -20,5 +20,7 @@ size_t smp_init(const boot_info_t *info);
  * by kernel/sched/thread.c to keep filesystem/network/gfx-touching threads
  * pinned to the one core whose access to that state is actually safe. */
 uint32_t smp_bsp_apic_id(void);
+uint32_t smp_cpu_count(void);
+uint32_t smp_cpu_apic_id(size_t index);
 
 #endif /* CIEL_SMP_H */

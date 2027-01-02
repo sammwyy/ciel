@@ -55,6 +55,72 @@ void cpu_brand_string(char *out, size_t size)
     strlcpy(out, p, size);
 }
 
+void cpu_cache_info(uint32_t *l1d_kib, uint32_t *l1i_kib, uint32_t *l2_kib,
+                    uint32_t *l3_kib, uint32_t *line_bytes)
+{
+    uint32_t l1d = 0, l1i = 0, l2 = 0, l3 = 0, line = 64;
+    uint32_t a, b, c, d;
+    cpuid(0, &a, &b, &c, &d);
+    uint32_t max_basic = a;
+    if (max_basic >= 1) {
+        cpuid(1, &a, &b, &c, &d);
+        uint32_t cl = ((b >> 8) & 0xffu) * 8u;
+        if (cl >= 16 && cl <= 256)
+            line = cl;
+    }
+    /* Intel deterministic cache parameters (leaf 4). */
+    if (max_basic >= 4) {
+        for (uint32_t sub = 0; sub < 8; sub++) {
+            __asm__ volatile("cpuid"
+                             : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
+                             : "a"(4u), "c"(sub));
+            uint32_t type = a & 0x1fu;
+            if (!type)
+                break;
+            uint32_t level = (a >> 5) & 7u;
+            uint32_t ways = ((b >> 22) & 0x3ffu) + 1u;
+            uint32_t parts = ((b >> 12) & 0x3ffu) + 1u;
+            uint32_t lsz = (b & 0xfffu) + 1u;
+            uint32_t sets = c + 1u;
+            uint32_t kib = (uint32_t)(((uint64_t)ways * parts * lsz * sets) / 1024u);
+            if (lsz >= 16 && lsz <= 256)
+                line = lsz;
+            if (level == 1 && type == 1)
+                l1d = kib;
+            else if (level == 1 && type == 2)
+                l1i = kib;
+            else if (level == 2 && type == 3)
+                l2 = kib;
+            else if (level == 3 && type == 3)
+                l3 = kib;
+        }
+    }
+    /* AMD / QEMU extended cache leaves as fallback when leaf 4 is empty. */
+    cpuid(0x80000000u, &a, &b, &c, &d);
+    uint32_t max_ext = a;
+    if (max_ext >= 0x80000005u) {
+        cpuid(0x80000005u, &a, &b, &c, &d);
+        if (!l1d && (c >> 24))
+            l1d = c >> 24;
+        if (!l1i && (d >> 24))
+            l1i = d >> 24;
+        if ((c & 0xffu) >= 16 && (c & 0xffu) <= 256)
+            line = c & 0xffu;
+    }
+    if (max_ext >= 0x80000006u) {
+        cpuid(0x80000006u, &a, &b, &c, &d);
+        if (!l2 && (c >> 16))
+            l2 = c >> 16;
+        if (!l3 && (d >> 18))
+            l3 = (d >> 18) * 512u;
+    }
+    if (l1d_kib) *l1d_kib = l1d;
+    if (l1i_kib) *l1i_kib = l1i;
+    if (l2_kib) *l2_kib = l2;
+    if (l3_kib) *l3_kib = l3;
+    if (line_bytes) *line_bytes = line;
+}
+
 enum {
     CPU_FPU = 1u << 0, CPU_PSE = 1u << 3, CPU_APIC = 1u << 9,
     CPU_TSC = 1u << 4, CPU_MSR = 1u << 5, CPU_PAT = 1u << 16,

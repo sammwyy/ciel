@@ -87,6 +87,13 @@ uint64_t process_next_wakeup(void)
     return next;
 }
 
+static uint32_t proc_switches;
+
+uint32_t process_context_switches(void)
+{
+    return proc_switches;
+}
+
 void process_schedule(void)
 {
     if (proc_current || thread_current() || lapic_id() != smp_bsp_apic_id())
@@ -128,6 +135,7 @@ void process_schedule(void)
         return;
     }
     bool interrupts = irq_save();
+    proc_switches++;
     proc_current = p;
     p->state = PROCESS_RUNNING;
     p->deadline = timer_ticks() + PROCESS_SLICE_TICKS;

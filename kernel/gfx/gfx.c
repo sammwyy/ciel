@@ -37,6 +37,7 @@ static bool fit_window;
 static ciel_display_mode_t requested;
 static uint64_t next_hint;
 ciel_scanout_stats_t scanout_stats;
+static uint32_t gfx_present_count, gfx_present_pixels, gfx_present_rects;
 
 void gfx_scanout_stats(ciel_scanout_stats_t *out)
 {
@@ -44,6 +45,37 @@ void gfx_scanout_stats(ciel_scanout_stats_t *out)
     const char *name = scanout ? (scanout->copy ? "VirGL" : "VirtIO 2D") :
                        adapter ? adapter->name : "VBE";
     strlcpy(out->renderer, name, sizeof(out->renderer));
+}
+
+void gfx_gpu_info(ciel_gpu_info_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    const display_driver_t *drv = adapter ? adapter : registered_adapter;
+    const char *aname = drv && drv->name ? drv->name : "VBE Firmware";
+    const char *rname = scanout ? (scanout->copy ? "VirGL" : "VirtIO 2D") :
+                        adapter ? adapter->name : "VBE";
+    strlcpy(out->adapter, aname, sizeof(out->adapter));
+    strlcpy(out->renderer, rname, sizeof(out->renderer));
+    out->width = (uint32_t)fb.width;
+    out->height = (uint32_t)fb.height;
+    out->bpp = (uint32_t)fb.bpp;
+    out->pitch = (uint32_t)fb.pitch;
+    out->backbuffer_kib = gfx_backbuffer_kib();
+    out->fb_phys = (uint32_t)fb.phys;
+    uint32_t scanout_kib = fb.active ? (uint32_t)(((uint64_t)fb.height * fb.pitch + 1023u) / 1024u) : 0;
+    out->vram_used_kib = scanout_kib;
+    out->vram_total_kib = drv && drv->vram_kib ? drv->vram_kib : scanout_kib;
+    if (out->vram_total_kib && out->vram_used_kib > out->vram_total_kib)
+        out->vram_used_kib = out->vram_total_kib;
+    uint32_t flags = 0;
+    if (gfx_uses_wc()) flags |= CIEL_GPU_FLAG_WC;
+    if (scanout_stats.hardware_cursor) flags |= CIEL_GPU_FLAG_HW_CURSOR;
+    if (gfx_can_accel()) flags |= CIEL_GPU_FLAG_ACCEL_2D;
+    if (scanout) flags |= CIEL_GPU_FLAG_DMA;
+    out->flags = flags;
+    out->present_count = gfx_present_count;
+    out->present_pixels = gfx_present_pixels;
+    out->present_rects = gfx_present_rects;
 }
 static rect_t    clip_stack[CLIP_STACK_DEPTH];
 static int       clip_depth;
@@ -635,6 +667,8 @@ uint32_t gfx_present(void)
         return 0;
     if (!scanout && !fb.phys)
         return 0;
+    gfx_present_count++;
+    gfx_present_rects += (uint32_t)dirty_count;
 
     if (scanout) {
         if (preview_keep.w) {
@@ -678,6 +712,7 @@ uint32_t gfx_present(void)
         __asm__ volatile("sfence" ::: "memory");
     if (adapter && adapter->update)
         adapter->update(dirty_rects, dirty_count);
+    gfx_present_pixels += pixels;
     dirty_count = 0;
     return pixels;
 }

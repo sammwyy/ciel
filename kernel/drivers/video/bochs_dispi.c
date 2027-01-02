@@ -91,6 +91,7 @@ static bool bochs_dispi_probe(uintptr_t *address)
 
     *address = lfb;
     driver.virtual_modes = true;
+    driver.vram_kib = vram_bytes / 1024u;
     if (qxl)
         driver.name = "QXL VGA";
     if (dev.vendor_id == 0x80ee) {

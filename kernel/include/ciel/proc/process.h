@@ -80,6 +80,7 @@ uint32_t process_current_pid(void);
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame);
 int process_wait_many(regs_t *frame, ciel_wait_item_t *items, unsigned count, int timeout);
 void process_schedule(void);
+uint32_t process_context_switches(void);
 uint64_t process_next_wakeup(void);
 void process_prefetch_text(void);
 bool process_fpu_fault(void);

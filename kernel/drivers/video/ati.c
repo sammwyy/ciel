@@ -163,7 +163,8 @@ static bool bind(kernel_device_t *d)
         mode = NULL;
         return false;
     }
-    display = (display_driver_t){.name = NAME, .probe = probe, .accel = blit};
+    display = (display_driver_t){.name = NAME, .probe = probe, .accel = blit,
+                                 .vram_kib = bytes / 1024u};
     gfx_register_display(&display);
     klog("[ati ] %s: %u KiB VRAM, verified VBE fill and copy\n", NAME, bytes / 1024);
     return true;

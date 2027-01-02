@@ -79,6 +79,7 @@ static uint32_t        next_id;
 static bool            preemption_enabled;
 static size_t          scheduler_cursor;
 static uint32_t        idle_aps;
+static uint32_t        thread_switches;
 
 /* Per-CPU scheduling state, indexed by local APIC ID. QEMU (and every
  * machine this targets) hands out small, dense, 0-based APIC IDs, so no
@@ -189,6 +190,7 @@ static void switch_to_scheduler(void)
     bool enabled = irq_save();
     kernel_thread_t *thread = current;
     thread->irq_frame_valid = false;
+    __atomic_fetch_add(&thread_switches, 1, __ATOMIC_RELAXED);
     arch_fpu_save(thread->fpu);
     arch_context_switch(&thread->context, &scheduler_context);
     arch_fpu_restore(thread->fpu);
@@ -215,6 +217,32 @@ typedef struct {
 
 static batch_t *batch; /* Protected by pool_lock, including late wakeups. */
 static uint32_t ap_jobs;
+static uint32_t ap_idle_ticks[SMP_MAX_CPUS];
+static uint32_t ap_idle_since[SMP_MAX_CPUS];
+
+uint32_t thread_ap_jobs(void)
+{
+    return __atomic_load_n(&ap_jobs, __ATOMIC_RELAXED);
+}
+
+uint32_t thread_context_switches(void)
+{
+    return __atomic_load_n(&thread_switches, __ATOMIC_RELAXED);
+}
+
+uint32_t thread_ap_idle_ticks(uint32_t apic_id)
+{
+    if (apic_id >= SMP_MAX_CPUS)
+        return 0;
+    bool saved = spin_lock_irqsave(&pool_lock);
+    uint32_t total = ap_idle_ticks[apic_id];
+    if (idle_aps & (1u << apic_id)) {
+        uint32_t now = (uint32_t)timer_ticks();
+        total += now - ap_idle_since[apic_id];
+    }
+    spin_unlock_irqrestore(&pool_lock, saved);
+    return total;
+}
 
 static unsigned drain(batch_t *work)
 {
@@ -264,7 +292,8 @@ void parallel_for(unsigned count, unsigned helpers, parallel_fn fn, const void *
 
 void thread_idle_ap(void)
 {
-    uint32_t bit = 1u << cpu_index();
+    size_t idx = cpu_index();
+    uint32_t bit = 1u << idx;
     bool saved = spin_lock_irqsave(&pool_lock);
     for (size_t i = 0; i < ARRAY_SIZE(threads); i++)
         if (threads[i].used && !threads[i].bsp_only && threads[i].state == THREAD_READY) {
@@ -273,10 +302,13 @@ void thread_idle_ap(void)
         }
     /* Keep interrupts masked from registration until STI;HLT, so a wake
      * racing the unlock remains pending rather than arriving too early. */
+    uint32_t start = (uint32_t)timer_ticks();
+    ap_idle_since[idx] = start;
     idle_aps |= bit;
     spin_unlock_irqrestore(&pool_lock, false);
     arch_idle();
     saved = spin_lock_irqsave(&pool_lock);
+    ap_idle_ticks[idx] += (uint32_t)timer_ticks() - start;
     idle_aps &= ~bit;
     if (batch && (batch->invited & bit)) {
         batch_t *work = batch;

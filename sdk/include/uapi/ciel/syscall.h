@@ -248,6 +248,9 @@
 #define CIEL_IOCTL_KBD_FAST_REPEAT 0x490Fu /* 1 = fast, 0 = normal */
 #define CIEL_IOCTL_CATALOG_REFRESH 0x4910u /* refresh catalog, returns generation */
 #define CIEL_IOCTL_MEMORY_MAP 0x4911u /* ciel_memory_map_t * */
+#define CIEL_IOCTL_CPU_STATS  0x4912u /* ciel_cpu_stats_t * */
+#define CIEL_IOCTL_IO_STATS   0x4913u /* ciel_io_stats_t * */
+#define CIEL_IOCTL_GPU_INFO   0x4914u /* ciel_gpu_info_t * */
 #define CIEL_KBD_US 0u
 #define CIEL_KBD_ES 1u
 

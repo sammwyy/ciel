@@ -65,6 +65,9 @@ size_t thread_run(size_t budget);
 void thread_idle_ap(void);
 size_t thread_active(void);
 uint64_t thread_next_wakeup(void);
+uint32_t thread_ap_idle_ticks(uint32_t apic_id);
+uint32_t thread_ap_jobs(void);
+uint32_t thread_context_switches(void);
 
 regs_t *thread_preempt(regs_t *frame);
 
