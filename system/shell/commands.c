@@ -58,6 +58,8 @@ static const struct {
         "  -b, --buttons LIST    ok, accept, cancel, yes, no, retry, skip, skip-all,\n"
         "                        replace, replace-all, all, ignore, save, discard, abort\n\n"
         "  dialog -t \"Confirm\" --question -b yes,no \"Continue?\""}},
+    {Shell, false, {"service", "<list|status|start|stop|restart|enable|disable|reload> [NAME]",
+        "Manage system services supervised by svcmgr."}},
     {Shell, false, {"shell", "[-c LINE]", "Start a shell or execute one command line."}},
     {Shell, false, {"corebox", "COMMAND [ARG]...", "Use corebox --help to list local tools."}},
     {Network, false, {"netutils", "COMMAND [ARG]...", "Use netutils --help to list network tools."}},

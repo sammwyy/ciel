@@ -79,10 +79,18 @@ int job_command(int argc, char **argv)
 {
     if (!interactive)
         return error(argv[0], "requires an interactive session");
+    if (eq(argv[0], "kill")) {
+        bool force = argc == 3 && (eq(argv[1], "-9") || eq(argv[1], "-KILL"));
+        int id = force ? decimal(argv[2]) : (argc == 2 ? decimal(argv[1]) : 0);
+        if (id <= 0)
+            return error("kill", "no such session process");
+        if (!force && !ciel_job(CIEL_JOB_KILL, id))
+            return 0;
+        if (id > 1 && !ciel_terminate(id))
+            return 0;
+        return error("kill", "no such session process");
+    }
     int id = argc == 2 ? decimal(argv[1]) : 0;
-    if (eq(argv[0], "kill"))
-        return id <= 0 || ciel_job(CIEL_JOB_KILL, id) ? error("kill", "no such session process")
-                                                      : 0;
     if (eq(argv[0], "reap")) {
         return id > 0 && !ciel_job(CIEL_JOB_REAP, id)
                    ? 0
