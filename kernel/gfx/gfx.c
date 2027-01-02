@@ -103,12 +103,57 @@ void gfx_set_band_y(int band_y)
 static const display_driver_t *registered_adapter;
 static const display_driver_t *adapter;
 static const display_scanout_t *scanout;
+static const gpu3d_driver_t *gpu3d;
 static display_hint_fn window_hint;
 static bool fit_window;
 static ciel_display_mode_t requested;
 static uint64_t next_hint;
 ciel_scanout_stats_t scanout_stats;
 static uint32_t gfx_present_count, gfx_present_pixels, gfx_present_rects;
+static uint32_t gfx_gpu_busy_us, gfx_gpu3d_busy_us;
+static uint32_t gfx_gpu3d_draws, gfx_gpu3d_triangles;
+
+void gfx_register_gpu3d(const gpu3d_driver_t *driver)
+{
+    gpu3d = driver;
+}
+
+void gfx_unregister_gpu3d(const gpu3d_driver_t *driver)
+{
+    if (gpu3d == driver)
+        gpu3d = NULL;
+}
+
+bool gfx_has_gpu3d(void)
+{
+    return gpu3d != NULL && gpu3d->submit != NULL;
+}
+
+int gfx_gpu3d_submit(const ciel_gpu3d_submit_t *req,
+                     const ciel_gpu3d_vert_t *verts,
+                     uint32_t *pixels)
+{
+    if (!gpu3d || !gpu3d->submit)
+        return CIEL_ERR_NOT_FOUND;
+    if (!req || !pixels || !req->width || !req->height ||
+        req->width > CIEL_GPU3D_MAX_WIDTH ||
+        req->height > CIEL_GPU3D_MAX_HEIGHT ||
+        (uint64_t)req->width * req->height > CIEL_GPU3D_MAX_PIXELS ||
+        req->vertex_count > CIEL_GPU3D_MAX_VERTICES ||
+        (req->vertex_count % 3u) != 0 ||
+        (req->vertex_count && !verts))
+        return CIEL_ERR_INVALID;
+    uint64_t t0 = timer_monotonic_us();
+    bool ok = gpu3d->submit(req, verts, pixels);
+    uint32_t dt = (uint32_t)(timer_monotonic_us() - t0);
+    gfx_gpu_busy_us += dt;
+    if (!ok)
+        return CIEL_ERR_IO;
+    gfx_gpu3d_busy_us += dt;
+    gfx_gpu3d_draws++;
+    gfx_gpu3d_triangles += req->vertex_count / 3u;
+    return 0;
+}
 
 void gfx_scanout_stats(ciel_scanout_stats_t *out)
 {
@@ -127,6 +172,9 @@ void gfx_gpu_info(ciel_gpu_info_t *out)
                         adapter ? adapter->name : "VBE";
     strlcpy(out->adapter, aname, sizeof(out->adapter));
     strlcpy(out->renderer, rname, sizeof(out->renderer));
+    strlcpy(out->renderer_3d,
+            gpu3d && gpu3d->name ? gpu3d->name : "Software (CPU)",
+            sizeof(out->renderer_3d));
     out->width = (uint32_t)fb.width;
     out->height = (uint32_t)fb.height;
     out->bpp = (uint32_t)fb.bpp;
@@ -143,10 +191,16 @@ void gfx_gpu_info(ciel_gpu_info_t *out)
     if (scanout_stats.hardware_cursor) flags |= CIEL_GPU_FLAG_HW_CURSOR;
     if (gfx_can_accel()) flags |= CIEL_GPU_FLAG_ACCEL_2D;
     if (scanout) flags |= CIEL_GPU_FLAG_DMA;
+    if (gfx_has_gpu3d()) flags |= CIEL_GPU_FLAG_ACCEL_3D;
     out->flags = flags;
     out->present_count = gfx_present_count;
     out->present_pixels = gfx_present_pixels;
     out->present_rects = gfx_present_rects;
+    out->uptime_ms = (uint32_t)timer_ticks();
+    out->gpu_busy_us = gfx_gpu_busy_us;
+    out->gpu3d_busy_us = gfx_gpu3d_busy_us;
+    out->gpu3d_draws = gfx_gpu3d_draws;
+    out->gpu3d_triangles = gfx_gpu3d_triangles;
 }
 static rect_t    clip_stack[CLIP_STACK_DEPTH];
 static int       clip_depth;
@@ -842,6 +896,7 @@ uint32_t gfx_present(void)
         return 0;
     if (!scanout && !fb.phys)
         return 0;
+    uint64_t t0 = timer_monotonic_us();
     gfx_present_count++;
     gfx_present_rects += (uint32_t)dirty_count;
 
@@ -856,11 +911,14 @@ uint32_t gfx_present(void)
         solid = (rect_t){0};
         if (scanout->present(&fb, dirty_rects, dirty_count)) {
             dirty_count = 0;
+            gfx_gpu_busy_us += (uint32_t)(timer_monotonic_us() - t0);
             return 0; /* No CPU upload to the linear framebuffer. */
         }
         fallback();
-        if (!fb.phys)
+        if (!fb.phys) {
+            gfx_gpu_busy_us += (uint32_t)(timer_monotonic_us() - t0);
             return 0;
+        }
     }
     uint32_t pixels = 0;
     rect_t skip = {0};
@@ -889,6 +947,7 @@ uint32_t gfx_present(void)
         adapter->update(dirty_rects, dirty_count);
     gfx_present_pixels += pixels;
     dirty_count = 0;
+    gfx_gpu_busy_us += (uint32_t)(timer_monotonic_us() - t0);
     return pixels;
 }
 

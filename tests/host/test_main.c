@@ -1391,6 +1391,39 @@ static void test_svga_fifo(void)
     CHECK(svga_fifo_rect(ring, sizeof(ring), changes[0], NULL, 0xff7733));
     CHECK(ring[10] == 2 && ring[11] == 0xff7733 && ring[12] == 5 && ring[13] == 7 &&
           ring[14] == 20 && ring[15] == 30 && ring[FIFO_NEXT] == 16);
+
+    /* Extended FIFO (min_off > 16) + SVGA3D packet wire layout. */
+    uint32_t ext[64];
+    memset(ext, 0, sizeof(ext));
+    ext[FIFO_MIN] = 128;
+    ext[FIFO_MAX] = sizeof(ext);
+    ext[FIFO_NEXT] = 240;
+    ext[FIFO_STOP] = 240;
+    uint32_t surf[14];
+    CHECK(svga3d_pack_surface_define(surf, 1, SVGA3D_SURF_HINT_RENDERTARGET,
+                                     SVGA3D_FMT_A8R8G8B8, 320, 240) == 14);
+    CHECK(surf[0] == SVGA_3D_CMD_SURFACE_DEFINE && surf[1] == 48 &&
+          surf[2] == 1 && surf[4] == SVGA3D_FMT_A8R8G8B8 &&
+          surf[5] == 1 && surf[11] == 320 && surf[12] == 240 && surf[13] == 1);
+    CHECK(svga_fifo_cmd(ext, 128, sizeof(ext), surf, 14));
+    CHECK(ext[FIFO_NEXT] == 168 && ext[60] == SVGA_3D_CMD_SURFACE_DEFINE &&
+          ext[32] == SVGA3D_FMT_A8R8G8B8 && ext[41] == 1);
+
+    uint32_t dma[21];
+    CHECK(svga3d_pack_surface_dma(dma, 1, 0x400000u, 1280, 307200,
+                                  SVGA3D_READ_HOST_VRAM, 320, 240) == 21);
+    CHECK(dma[0] == SVGA_3D_CMD_SURFACE_DMA && dma[1] == 76 &&
+          dma[2] == SVGA_GMR_FRAMEBUFFER && dma[3] == 0x400000u &&
+          dma[8] == SVGA3D_READ_HOST_VRAM && dma[18] == 12 && dma[19] == 307200);
+
+    uint32_t draw[30];
+    CHECK(svga3d_pack_draw_positiont(draw, 1, 3, 36) == 30);
+    CHECK(draw[0] == SVGA_3D_CMD_DRAW_PRIMITIVES && draw[1] == 112 &&
+          draw[3] == 2 && draw[4] == 1 &&
+          draw[7] == SVGA3D_DECLUSAGE_POSITIONT && draw[11] == 20 &&
+          draw[16] == SVGA3D_DECLUSAGE_COLOR && draw[19] == 16 &&
+          draw[23] == SVGA3D_PRIM_TRIANGLELIST && draw[24] == 12 &&
+          draw[25] == 0xffffffffu);
 }
 
 static unsigned damaged;

@@ -11,6 +11,7 @@
 #include <ciel/types.h>
 #include <uapi/ciel/desktop.h>
 #include <uapi/ciel/display.h>
+#include <uapi/ciel/gpu3d.h>
 #include <uapi/ciel/settings.h>
 
 typedef uint32_t color_t;
@@ -118,6 +119,18 @@ typedef struct {
     uint32_t vram_kib;
 } display_driver_t;
 void gfx_register_display(const display_driver_t *driver);
+typedef struct {
+    const char *name;
+    bool (*submit)(const ciel_gpu3d_submit_t *req,
+                   const ciel_gpu3d_vert_t *verts,
+                   uint32_t *pixels);
+} gpu3d_driver_t;
+void gfx_register_gpu3d(const gpu3d_driver_t *driver);
+void gfx_unregister_gpu3d(const gpu3d_driver_t *driver);
+bool gfx_has_gpu3d(void);
+int  gfx_gpu3d_submit(const ciel_gpu3d_submit_t *req,
+                      const ciel_gpu3d_vert_t *verts,
+                      uint32_t *pixels);
 extern ciel_scanout_stats_t scanout_stats;
 void gfx_scanout_stats(ciel_scanout_stats_t *out);
 void gfx_gpu_info(ciel_gpu_info_t *out);

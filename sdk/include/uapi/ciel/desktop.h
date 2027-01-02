@@ -287,14 +287,21 @@ typedef struct {
 #define CIEL_GPU_FLAG_HW_CURSOR (1u << 1)
 #define CIEL_GPU_FLAG_ACCEL_2D  (1u << 2)
 #define CIEL_GPU_FLAG_DMA       (1u << 3)
+#define CIEL_GPU_FLAG_ACCEL_3D  (1u << 4)
 
 typedef struct {
     char     adapter[32];
     char     renderer[20];
+    char     renderer_3d[24];
     uint32_t width, height, bpp, pitch;
     uint32_t vram_total_kib, vram_used_kib, backbuffer_kib;
     uint32_t fb_phys, flags;
     uint32_t present_count, present_pixels, present_rects;
+    uint32_t uptime_ms;
+    uint32_t gpu_busy_us;
+    uint32_t gpu3d_busy_us;
+    uint32_t gpu3d_draws;
+    uint32_t gpu3d_triangles;
 } ciel_gpu_info_t;
 
 #endif

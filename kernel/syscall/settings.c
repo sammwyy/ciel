@@ -307,6 +307,31 @@ void sys_ioctl(regs_t *frame)
         frame->eax = copy_to_user(frame->edx, &g, sizeof(g)) ? 0 : -1;
         return;
     }
+    case CIEL_IOCTL_GPU3D_SUBMIT: {
+        ciel_gpu3d_submit_t req;
+        if (!copy_from_user(&req, frame->edx, sizeof(req)))
+            break;
+        if (!req.width || !req.height ||
+            req.width > CIEL_GPU3D_MAX_WIDTH ||
+            req.height > CIEL_GPU3D_MAX_HEIGHT ||
+            (uint64_t)req.width * req.height > CIEL_GPU3D_MAX_PIXELS ||
+            req.vertex_count > CIEL_GPU3D_MAX_VERTICES ||
+            (req.vertex_count % 3u) != 0)
+            break;
+        size_t px_bytes = (size_t)req.width * req.height * sizeof(uint32_t);
+        if (!process_user_buffer(req.pixels_addr, px_bytes, true))
+            break;
+        const ciel_gpu3d_vert_t *verts = NULL;
+        if (req.vertex_count) {
+            size_t v_bytes = (size_t)req.vertex_count * sizeof(ciel_gpu3d_vert_t);
+            if (!process_user_buffer(req.vertices_addr, v_bytes, false))
+                break;
+            verts = (const ciel_gpu3d_vert_t *)(uintptr_t)req.vertices_addr;
+        }
+        frame->eax = (uint32_t)gfx_gpu3d_submit(
+            &req, verts, (uint32_t *)(uintptr_t)req.pixels_addr);
+        return;
+    }
     case CIEL_IOCTL_DISPLAY_ROOMY:
         frame->eax = memory_policy()->cache_windows && gfx_width() >= 760 &&
                      pmm_free_bytes() >= 4 * 1024 * 1024;

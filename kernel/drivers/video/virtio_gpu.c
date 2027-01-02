@@ -9,12 +9,15 @@
 
 enum {
     CAP_COMMON = 1, CAP_NOTIFY = 2, CAP_ISR = 3, ACK = 1, DRIVER = 2, DRIVER_OK = 4, FEATURES_OK = 8,
-    CREATE_2D = 0x101, SET_SCANOUT = 0x103, FLUSH = 0x104, TRANSFER = 0x105,
-    ATTACH = 0x106, UPDATE_CURSOR = 0x300, MOVE_CURSOR = 0x301, OK_NODATA = 0x1100,
-    CTX_CREATE = 0x200, CTX_ATTACH = 0x202, CREATE_3D = 0x204, SUBMIT_3D = 0x207,
-    VIRGL = 1, CONTEXT = 1, SCRATCH = 3, COPY_REGION = (13 << 16) | 17,
-    BLIT = (21 << 16) | 16, MASK_RGBA = 15,
-    BGRA = 1, BGRX = 2, SCREEN = 1, CURSOR = 2, SIDE = 64,
+    CREATE_2D = 0x101, UNREF = 0x102, SET_SCANOUT = 0x103, FLUSH = 0x104, TRANSFER = 0x105,
+    ATTACH = 0x106, DETACH_BACKING = 0x107,
+    UPDATE_CURSOR = 0x300, MOVE_CURSOR = 0x301, OK_NODATA = 0x1100,
+    CTX_CREATE = 0x200, CTX_ATTACH = 0x202, CTX_DETACH = 0x203, CREATE_3D = 0x204,
+    TRANSFER_TO_3D = 0x205, TRANSFER_FROM_3D = 0x206, SUBMIT_3D = 0x207,
+    VIRGL = 1, CONTEXT = 1, SCRATCH = 3, RT_COLOR = 4, RT_DEPTH = 5, VBO_RES = 6,
+    COPY_REGION = (13 << 16) | 17, BLIT = (21 << 16) | 16, MASK_RGBA = 15,
+    BGRA = 1, BGRX = 2, Z24X8 = 21, R32G32B32A32_F = 31, R8_UNORM = 64,
+    SCREEN = 1, CURSOR = 2, SIDE = 64,
     NEXT = 1, WRITE = 2, QUEUE_SIZE = 16, SPINS = 2000000, FENCE = 1
 };
 
@@ -69,6 +72,10 @@ static volatile common_t *common;
 static volatile uint8_t *notifications;
 static uint32_t notify_length, multiplier;
 static dma_buffer_t rings, sprite, staging;
+static dma_buffer_t v3d_cmd, v3d_vbo, v3d_rt;
+static bool v3d_ready, v3d_failed;
+static uint32_t v3d_rt_w, v3d_rt_h, v3d_rs_key;
+static const gpu3d_driver_t virgl_gpu3d;
 static flush_t deferred;
 static uint32_t gpu_staged, fence_id;
 static volatile uint32_t gpu_irqs;
@@ -139,12 +146,25 @@ static bool reset(void)
     return false;
 }
 
+static void v3d_free_local(void)
+{
+    gfx_unregister_gpu3d(&virgl_gpu3d);
+    v3d_ready = false;
+    v3d_failed = false;
+    v3d_rt_w = v3d_rt_h = 0;
+    v3d_rs_key = ~0u;
+    dma_free(&v3d_rt);
+    dma_free(&v3d_vbo);
+    dma_free(&v3d_cmd);
+}
+
 static void stop(void)
 {
     if (!rings.virt)
         return;
     if (!reset())
         panic("VirtIO GPU reset failed with live DMA");
+    v3d_free_local();
     cursor_ready = cursor_moved = false;
     gpu.copy = NULL;
     gpu.fill = NULL;
@@ -409,6 +429,379 @@ static bool fill(rect_t dst, unsigned stride)
     return true;
 }
 
+/* VirGL 3D hardware rasterizer (lazy-allocated on first 3D draw). */
+
+#define VCMD0(cmd, obj, len) ((uint32_t)(cmd) | ((uint32_t)(obj) << 8) | ((uint32_t)(len) << 16))
+
+enum {
+    VOBJ_BLEND = 1, VOBJ_RS = 2, VOBJ_DSA = 3, VOBJ_SHADER = 4, VOBJ_VE = 5, VOBJ_SURF = 8,
+    VCCMD_CREATE = 1, VCCMD_BIND = 2, VCCMD_DESTROY = 3, VCCMD_VIEWPORT = 4,
+    VCCMD_FB = 5, VCCMD_VBUFS = 6, VCCMD_CLEAR = 7, VCCMD_DRAW = 8, VCCMD_BIND_SHADER = 31,
+    VH_VS = 1, VH_FS = 2, VH_VE = 3, VH_BLEND_OPAQUE = 4, VH_BLEND_ALPHA = 5,
+    VH_DSA_BASE = 6, VH_RS = 10, VH_SURF_COLOR = 11, VH_SURF_DEPTH = 12
+};
+
+static bool submit_3d_dma(const uint32_t *words, size_t nwords)
+{
+    if (!v3d_cmd.virt)
+        return false;
+    size_t body_bytes = nwords * sizeof(uint32_t);
+    size_t total = sizeof(header_t) + 8u + body_bytes;
+    if (total > v3d_cmd.size)
+        return false;
+    if (!reap(&control, true) || (control.staged && !kick(&control, true)))
+        return false;
+    uint8_t *buf = (uint8_t *)v3d_cmd.virt;
+    header_t hdr = { .type = SUBMIT_3D, .context = CONTEXT };
+    memcpy(buf, &hdr, sizeof(hdr));
+    uint32_t meta[2] = { (uint32_t)body_bytes, 0 };
+    memcpy(buf + sizeof(hdr), meta, sizeof(meta));
+    memcpy(buf + sizeof(hdr) + 8u, words, body_bytes);
+    ring_t *r = control.ring;
+    r->slot[0].request[1] = 0;
+    r->slot[0].response.type = 0;
+    r->desc[0] = (descriptor_t){ v3d_cmd.phys, (uint32_t)total, NEXT, 1 };
+    r->desc[1] = (descriptor_t){ (uintptr_t)&r->slot[0].response, sizeof(header_t), WRITE, 0 };
+    r->avail.ring[control.index % QUEUE_SIZE] = 0;
+    control.staged = 1;
+    return kick(&control, true);
+}
+
+static bool v3d_create_res(unsigned id, unsigned target, unsigned format, unsigned bind,
+                           unsigned w, unsigned h, const dma_buffer_t *backing)
+{
+    struct {
+        header_t header;
+        uint32_t id, target, format, bind, width, height, depth, layers;
+        uint32_t last_level, samples, flags, padding;
+    } c = { {.type = CREATE_3D}, id, target, format, bind, w, h, 1, 1, 0, 0, 0, 0 };
+    if (!submit(&control, &c, sizeof(c)))
+        return false;
+    if (backing && backing->virt) {
+        struct {
+            header_t header;
+            uint32_t id, count;
+            struct { uint64_t address; uint32_t length, padding; } entry;
+        } a = { {.type = ATTACH}, id, 1, { backing->phys, (uint32_t)backing->size, 0 } };
+        if (!submit(&control, &a, sizeof(a)))
+            return false;
+    }
+    struct { header_t header; uint32_t id, padding; } ctx_a =
+        { {.type = CTX_ATTACH, .context = CONTEXT}, id, 0 };
+    return submit(&control, &ctx_a, sizeof(ctx_a));
+}
+
+static bool v3d_destroy_res(unsigned id, bool has_backing)
+{
+    struct { header_t header; uint32_t id, padding; } ctx_d =
+        { {.type = CTX_DETACH, .context = CONTEXT}, id, 0 };
+    if (!submit(&control, &ctx_d, sizeof(ctx_d)))
+        return false;
+    if (has_backing) {
+        struct { header_t header; uint32_t id, padding; } db = { {.type = DETACH_BACKING}, id, 0 };
+        if (!submit(&control, &db, sizeof(db)))
+            return false;
+    }
+    struct { header_t header; uint32_t id, padding; } u = { {.type = UNREF}, id, 0 };
+    return submit(&control, &u, sizeof(u));
+}
+
+static bool v3d_transfer(unsigned type, unsigned id, unsigned w, unsigned h, unsigned stride)
+{
+    struct {
+        header_t header;
+        uint32_t x, y, z, w, h, d;
+        uint64_t offset;
+        uint32_t id, level, stride, layer_stride;
+    } cmd = {
+        { .type = type, .context = CONTEXT },
+        0, 0, 0, w, h, 1, 0, id, 0, stride, 0
+    };
+    return submit(&control, &cmd, sizeof(cmd));
+}
+
+static size_t v3d_emit_shader(uint32_t *out, uint32_t handle, uint32_t stage, const char *tgsi)
+{
+    size_t slen = strlen(tgsi) + 1u;
+    size_t dwords = (slen + 3u) / 4u;
+    size_t p = 0;
+    out[p++] = VCMD0(VCCMD_CREATE, VOBJ_SHADER, 5u + dwords);
+    out[p++] = handle;
+    out[p++] = stage;
+    out[p++] = (uint32_t)slen;
+    out[p++] = 64u;
+    out[p++] = 0u;
+    memset(&out[p], 0, dwords * 4u);
+    memcpy(&out[p], tgsi, slen);
+    return p + dwords;
+}
+
+static size_t v3d_emit_rs(uint32_t *out, uint32_t flags)
+{
+    uint32_t cull = ((flags & CIEL_GPU3D_F_CULL_FRONT) ? 1u : 0u) |
+                    ((flags & CIEL_GPU3D_F_CULL_BACK)  ? 2u : 0u);
+    uint32_t fill = (flags & CIEL_GPU3D_F_WIREFRAME) ? 1u : 0u;
+    uint32_t ccw  = (flags & CIEL_GPU3D_F_FRONT_CW)  ? 0u : 1u;
+    uint32_t s0 = (1u << 1) | (cull << 8) | (fill << 10) | (fill << 12) |
+                  (ccw << 15) | (1u << 29);
+    size_t p = 0;
+    out[p++] = VCMD0(VCCMD_CREATE, VOBJ_RS, 9u);
+    out[p++] = VH_RS;
+    out[p++] = s0;
+    out[p++] = 0x3f800000u; /* point_size = 1.0f */
+    out[p++] = 0u;
+    out[p++] = 0u;
+    out[p++] = 0x3f800000u; /* line_width = 1.0f */
+    out[p++] = 0u;
+    out[p++] = 0u;
+    out[p++] = 0u;
+    return p;
+}
+
+static bool v3d_init_pipeline(void)
+{
+    static const char vs_tgsi[] =
+        "VERT\n"
+        "DCL IN[0]\n"
+        "DCL IN[1]\n"
+        "DCL OUT[0], POSITION\n"
+        "DCL OUT[1], COLOR\n"
+        "MOV OUT[0], IN[0]\n"
+        "MOV OUT[1], IN[1]\n"
+        "END\n";
+    static const char fs_tgsi[] =
+        "FRAG\n"
+        "DCL IN[0], COLOR, COLOR\n"
+        "DCL OUT[0], COLOR\n"
+        "MOV OUT[0], IN[0]\n"
+        "END\n";
+
+    if (!dma_alloc(&v3d_cmd, PAGE_SIZE) ||
+        !dma_alloc(&v3d_vbo, CIEL_GPU3D_MAX_VERTICES * 32u))
+        goto fail;
+    dma_zero(&v3d_cmd);
+    dma_zero(&v3d_vbo);
+    if (!v3d_create_res(VBO_RES, 0 /* PIPE_BUFFER */, R8_UNORM, 16u /* VERTEX_BUFFER */,
+                        (unsigned)v3d_vbo.size, 1u, &v3d_vbo))
+        goto fail;
+
+    uint32_t w[256];
+    size_t n = 0;
+    n += v3d_emit_shader(&w[n], VH_VS, 0u, vs_tgsi);
+    n += v3d_emit_shader(&w[n], VH_FS, 1u, fs_tgsi);
+
+    /* Vertex elements: pos (float4 @ 0) + color (float4 @ 16). */
+    w[n++] = VCMD0(VCCMD_CREATE, VOBJ_VE, 9u);
+    w[n++] = VH_VE;
+    w[n++] = 0u;  w[n++] = 0u; w[n++] = 0u; w[n++] = R32G32B32A32_F;
+    w[n++] = 16u; w[n++] = 0u; w[n++] = 0u; w[n++] = R32G32B32A32_F;
+
+    /* Blend objects: opaque and standard SRC_ALPHA / INV_SRC_ALPHA. */
+    for (unsigned b = 0; b < 2; b++) {
+        w[n++] = VCMD0(VCCMD_CREATE, VOBJ_BLEND, 11u);
+        w[n++] = b ? VH_BLEND_ALPHA : VH_BLEND_OPAQUE;
+        w[n++] = 0u;
+        w[n++] = 0u;
+        uint32_t rt0 = (0xfu << 27);
+        if (b)
+            rt0 |= 1u | (0u << 1) | (3u << 4) | (0x13u << 9) |
+                   (0u << 14) | (1u << 17) | (0x13u << 22);
+        w[n++] = rt0;
+        for (unsigned i = 1; i < 8; i++)
+            w[n++] = 0u;
+    }
+
+    /* 4 DSA states: bit0 = depth_test, bit1 = depth_write. */
+    for (unsigned d = 0; d < 4; d++) {
+        uint32_t dt = d & 1u, dw = (d >> 1) & 1u;
+        w[n++] = VCMD0(VCCMD_CREATE, VOBJ_DSA, 5u);
+        w[n++] = VH_DSA_BASE + d;
+        w[n++] = (dt << 0) | (dw << 1) | (1u /* PIPE_FUNC_LESS */ << 2);
+        w[n++] = 0u;
+        w[n++] = 0u;
+        w[n++] = 0u;
+    }
+
+    n += v3d_emit_rs(&w[n], 0u);
+    if (!submit_3d_dma(w, n))
+        goto fail;
+    v3d_rs_key = 0u;
+    v3d_ready = true;
+    return true;
+fail:
+    v3d_free_local();
+    v3d_failed = true;
+    klog("[vgpu] VirGL 3D pipeline init failed, falling back to software\n");
+    return false;
+}
+
+static bool v3d_ensure_rt(uint32_t width, uint32_t height)
+{
+    if (v3d_rt_w == width && v3d_rt_h == height && v3d_rt.virt)
+        return true;
+    if (v3d_rt.virt) {
+        uint32_t d[4] = {
+            VCMD0(VCCMD_DESTROY, VOBJ_SURF, 1u), VH_SURF_COLOR,
+            VCMD0(VCCMD_DESTROY, VOBJ_SURF, 1u), VH_SURF_DEPTH
+        };
+        if (!submit_3d_dma(d, 4u) ||
+            !v3d_destroy_res(RT_COLOR, true) ||
+            !v3d_destroy_res(RT_DEPTH, false))
+            return false;
+        dma_free(&v3d_rt);
+        v3d_rt_w = v3d_rt_h = 0;
+    }
+    size_t bytes = (size_t)width * height * sizeof(uint32_t);
+    if (!dma_alloc(&v3d_rt, bytes))
+        return false;
+    dma_zero(&v3d_rt);
+    if (!v3d_create_res(RT_COLOR, 2u, BGRA, 2u | 8u, width, height, &v3d_rt) ||
+        !v3d_create_res(RT_DEPTH, 2u, Z24X8, 1u, width, height, NULL)) {
+        dma_free(&v3d_rt);
+        return false;
+    }
+    uint32_t w[12] = {
+        VCMD0(VCCMD_CREATE, VOBJ_SURF, 5u), VH_SURF_COLOR, RT_COLOR, BGRA, 0u, 0u,
+        VCMD0(VCCMD_CREATE, VOBJ_SURF, 5u), VH_SURF_DEPTH, RT_DEPTH, Z24X8, 0u, 0u
+    };
+    if (!submit_3d_dma(w, 12u)) {
+        dma_free(&v3d_rt);
+        return false;
+    }
+    v3d_rt_w = width;
+    v3d_rt_h = height;
+    return true;
+}
+
+static bool virgl_gpu3d_submit(const ciel_gpu3d_submit_t *req,
+                               const ciel_gpu3d_vert_t *verts,
+                               uint32_t *pixels)
+{
+    if (v3d_failed || queue_failed || !rings.virt)
+        return false;
+    if (!finish_upload(true))
+        return false;
+    if (!v3d_ready && !v3d_init_pipeline())
+        return false;
+    if (!v3d_ensure_rt(req->width, req->height))
+        return false;
+
+    size_t px_bytes = (size_t)req->width * req->height * sizeof(uint32_t);
+    if (req->flags & CIEL_GPU3D_F_UPLOAD_COLOR) {
+        memcpy(v3d_rt.virt, pixels, px_bytes);
+        if (!v3d_transfer(TRANSFER_TO_3D, RT_COLOR, req->width, req->height, req->width * 4u))
+            return false;
+    }
+    if (req->vertex_count) {
+        uint32_t *dst = (uint32_t *)v3d_vbo.virt;
+        for (uint32_t i = 0; i < req->vertex_count; i++) {
+            dst[i * 8u + 0u] = verts[i].x;
+            dst[i * 8u + 1u] = verts[i].y;
+            dst[i * 8u + 2u] = verts[i].z;
+            dst[i * 8u + 3u] = verts[i].w;
+            dst[i * 8u + 4u] = verts[i].r;
+            dst[i * 8u + 5u] = verts[i].g;
+            dst[i * 8u + 6u] = verts[i].b;
+            dst[i * 8u + 7u] = verts[i].a;
+        }
+        if (!v3d_transfer(TRANSFER_TO_3D, VBO_RES, req->vertex_count * 32u, 1u, 0u))
+            return false;
+    }
+
+    uint32_t w[128];
+    size_t n = 0;
+    /* Framebuffer + viewport */
+    w[n++] = VCMD0(VCCMD_FB, 0u, 3u);
+    w[n++] = 1u;
+    w[n++] = VH_SURF_DEPTH;
+    w[n++] = VH_SURF_COLOR;
+
+    w[n++] = VCMD0(VCCMD_VIEWPORT, 0u, 7u);
+    w[n++] = 0u;
+    w[n++] = req->vp_scale[0];
+    w[n++] = req->vp_scale[1];
+    w[n++] = req->vp_scale[2];
+    w[n++] = req->vp_trans[0];
+    w[n++] = req->vp_trans[1];
+    w[n++] = req->vp_trans[2];
+
+    uint32_t cbuf = 0;
+    if (req->flags & CIEL_GPU3D_F_CLEAR_COLOR) cbuf |= 4u; /* PIPE_CLEAR_COLOR0 */
+    if (req->flags & CIEL_GPU3D_F_CLEAR_DEPTH) cbuf |= 1u; /* PIPE_CLEAR_DEPTH */
+    if (cbuf) {
+        w[n++] = VCMD0(VCCMD_CLEAR, 0u, 8u);
+        w[n++] = cbuf;
+        w[n++] = req->clear_rgba[0];
+        w[n++] = req->clear_rgba[1];
+        w[n++] = req->clear_rgba[2];
+        w[n++] = req->clear_rgba[3];
+        w[n++] = 0x00000000u; /* double 1.0 low */
+        w[n++] = 0x3ff00000u; /* double 1.0 high */
+        w[n++] = 0u;
+    }
+
+    if (req->vertex_count) {
+        uint32_t rs_key = req->flags & (CIEL_GPU3D_F_CULL_BACK | CIEL_GPU3D_F_CULL_FRONT |
+                                        CIEL_GPU3D_F_FRONT_CW | CIEL_GPU3D_F_WIREFRAME);
+        if (rs_key != v3d_rs_key) {
+            w[n++] = VCMD0(VCCMD_DESTROY, VOBJ_RS, 1u);
+            w[n++] = VH_RS;
+            n += v3d_emit_rs(&w[n], rs_key);
+            v3d_rs_key = rs_key;
+        }
+        w[n++] = VCMD0(VCCMD_BIND_SHADER, 0u, 2u);
+        w[n++] = VH_VS;
+        w[n++] = 0u; /* PIPE_SHADER_VERTEX */
+        w[n++] = VCMD0(VCCMD_BIND_SHADER, 0u, 2u);
+        w[n++] = VH_FS;
+        w[n++] = 1u; /* PIPE_SHADER_FRAGMENT */
+
+        w[n++] = VCMD0(VCCMD_BIND, VOBJ_VE, 1u);
+        w[n++] = VH_VE;
+        w[n++] = VCMD0(VCCMD_BIND, VOBJ_RS, 1u);
+        w[n++] = VH_RS;
+        w[n++] = VCMD0(VCCMD_BIND, VOBJ_BLEND, 1u);
+        w[n++] = (req->flags & CIEL_GPU3D_F_BLEND) ? VH_BLEND_ALPHA : VH_BLEND_OPAQUE;
+        uint32_t dsa_idx = ((req->flags & CIEL_GPU3D_F_DEPTH_TEST) ? 1u : 0u) |
+                           ((req->flags & CIEL_GPU3D_F_DEPTH_WRITE) ? 2u : 0u);
+        w[n++] = VCMD0(VCCMD_BIND, VOBJ_DSA, 1u);
+        w[n++] = VH_DSA_BASE + dsa_idx;
+
+        w[n++] = VCMD0(VCCMD_VBUFS, 0u, 3u);
+        w[n++] = 32u;
+        w[n++] = 0u;
+        w[n++] = VBO_RES;
+
+        w[n++] = VCMD0(VCCMD_DRAW, 0u, 12u);
+        w[n++] = 0u;                /* start */
+        w[n++] = req->vertex_count; /* count */
+        w[n++] = 4u;                /* PIPE_PRIM_TRIANGLES */
+        w[n++] = 0u;                /* indexed */
+        w[n++] = 1u;                /* instance_count */
+        w[n++] = 0u;                /* index_bias */
+        w[n++] = 0u;                /* start_instance */
+        w[n++] = 0u;                /* primitive_restart */
+        w[n++] = 0u;                /* restart_index */
+        w[n++] = 0u;                /* min_index */
+        w[n++] = req->vertex_count - 1u; /* max_index */
+        w[n++] = 0u;                /* count_from_so */
+    }
+
+    if (!submit_3d_dma(w, n))
+        return false;
+    if (!(req->flags & CIEL_GPU3D_F_NO_READBACK)) {
+        if (!v3d_transfer(TRANSFER_FROM_3D, RT_COLOR, req->width, req->height, req->width * 4u))
+            return false;
+        memcpy(pixels, v3d_rt.virt, px_bytes);
+    }
+    return true;
+}
+
+static const gpu3d_driver_t virgl_gpu3d = {
+    .name = "VirGL 3D",
+    .submit = virgl_gpu3d_submit,
+};
+
 static bool virgl_init(rect_t full)
 {
     struct { header_t header; uint32_t length, init; char name[64]; } ctx =
@@ -467,7 +860,9 @@ static bool start(const fb_info_t *fb)
         gpu.fill = fill;
         gpu.snapshot = snapshot;
         gpu.scale = scale;
-        klog("[vgpu] VirGL 3D context ready for texture copies\n");
+        v3d_failed = false;
+        gfx_register_gpu3d(&virgl_gpu3d);
+        klog("[vgpu] VirGL 3D hardware rasterizer ready\n");
     }
     return true;
 }

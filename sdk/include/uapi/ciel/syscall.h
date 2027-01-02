@@ -257,6 +257,7 @@
 #define CIEL_IOCTL_CPU_STATS  0x4912u /* ciel_cpu_stats_t * */
 #define CIEL_IOCTL_IO_STATS   0x4913u /* ciel_io_stats_t * */
 #define CIEL_IOCTL_GPU_INFO   0x4914u /* ciel_gpu_info_t * */
+#define CIEL_IOCTL_GPU3D_SUBMIT 0x4915u /* const ciel_gpu3d_submit_t * */
 #define CIEL_KBD_US 0u
 #define CIEL_KBD_ES 1u
 
