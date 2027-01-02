@@ -43,12 +43,14 @@ if [[ $high -eq 1 ]]; then
     (( host_cpus > 32 )) && host_cpus=32
     MEM=${MEM:-4096}
     CPUS=${CPUS:-$host_cpus}
-    VRAM=${VRAM:-64}
+    VRAM=${VRAM:-256}
+    HOSTMEM=${HOSTMEM:-1073741824}
     CPU_DEFAULT=""
 else
     MEM=${MEM:-256}
     CPUS=${CPUS:-1}
     VRAM=${VRAM:-8}
+    HOSTMEM=${HOSTMEM:-268435456}
     CPU_DEFAULT="pentium3"
 fi
 
@@ -108,34 +110,56 @@ if [[ -z ${VGA:-} ]]; then
     fi
 fi
 
+# Choose a local display backend that scales pointer coordinates accurately
+# (including under Wayland HiDPI) and avoids GTK GL flicker: prefer SDL,
+# falling back to GTK with zoom-to-fit=on. Override with QEMU_DISPLAY=gtk|sdl.
+pick_local_display() {
+    local gl=$1
+    local want=${QEMU_DISPLAY:-}
+    local has_sdl=0 has_gtk=0
+    "$QEMU" -display help 2>&1 | grep -qx sdl && has_sdl=1
+    "$QEMU" -display help 2>&1 | grep -qx gtk && has_gtk=1
+    if [[ $want == gtk ]] || { [[ -z $want ]] && [[ $has_sdl -eq 0 && $has_gtk -eq 1 ]]; }; then
+        if [[ $gl -eq 1 ]]; then
+            args+=(-display gtk,gl=on,zoom-to-fit=on)
+        else
+            args+=(-display gtk,zoom-to-fit=on)
+        fi
+        return 0
+    elif [[ $want == sdl ]] || [[ $has_sdl -eq 1 ]]; then
+        if [[ $gl -eq 1 ]]; then
+            args+=(-display sdl,gl=on)
+        else
+            args+=(-display sdl)
+        fi
+        return 0
+    fi
+    return 1
+}
+
 if [[ $VGA == virgl ]]; then
     if [[ $display == vnc ]]; then
         echo "VGA=virgl requires an OpenGL display; use VGA=virtio for VNC" >&2
         exit 1
     fi
-    args+=(-vga none -device "virtio-vga-gl,max_hostmem=536870912")
+    args+=(-vga none -device "virtio-vga-gl,max_hostmem=$HOSTMEM")
     if [[ $display == none ]]; then
         args+=(-display egl-headless)
-    elif "$QEMU" -display help 2>&1 | grep -qx gtk; then
-        args+=(-display gtk,gl=on,zoom-to-fit=off)
-    elif "$QEMU" -display help 2>&1 | grep -qx sdl; then
-        args+=(-display sdl,gl=on)
-    else
-        echo "VGA=virgl requires GTK or SDL OpenGL support in QEMU" >&2
+    elif ! pick_local_display 1; then
+        echo "VGA=virgl requires SDL or GTK OpenGL support in QEMU" >&2
         exit 1
     fi
 elif [[ $VGA == std ]]; then
     args+=(-vga none -device "VGA,vgamem_mb=$VRAM")
+    [[ $display == default ]] && pick_local_display 0 || true
 elif [[ $VGA == vmware ]]; then
     args+=(-vga none -device "vmware-svga,vgamem_mb=$VRAM")
+    [[ $display == default ]] && pick_local_display 0 || true
 else
     args+=(-vga "$VGA")
-    if [[ $display == default && $VGA == virtio ]] &&
-       "$QEMU" -display help 2>&1 | grep -qx gtk; then
-        args+=(-display gtk,zoom-to-fit=off)
-    fi
+    [[ $display == default ]] && pick_local_display 0 || true
 fi
-if [[ $display == default && ( $VGA == virtio || $VGA == virgl || $VGA == vmware ) ]]; then
+if [[ $display == default ]]; then
     args+=(-device usb-tablet,bus=ciel-usb.0,port=2)
 fi
 
