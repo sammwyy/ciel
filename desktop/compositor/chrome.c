@@ -346,9 +346,10 @@ bool widget_icon_name(int x, int y, int size, const char *name)
                     row16[px] = rgb565(s & 0x00ffffffu);
                 } else if (alpha) {
                     uint32_t d = rgb565_to_888(row16[px]);
-                    row16[px] = rgb565(RGB((RGB_R(s) * alpha + RGB_R(d) * (255 - alpha)) / 255,
-                                           (RGB_G(s) * alpha + RGB_G(d) * (255 - alpha)) / 255,
-                                           (RGB_B(s) * alpha + RGB_B(d) * (255 - alpha)) / 255));
+                    unsigned t = alpha + (alpha >> 7);
+                    unsigned rb = ((d & 0xff00ffu) * (256u - t) + (s & 0xff00ffu) * t + 0x800080u) >> 8;
+                    unsigned g = ((d & 0x00ff00u) * (256u - t) + (s & 0x00ff00u) * t + 0x008000u) >> 8;
+                    row16[px] = rgb565((rb & 0xff00ffu) | (g & 0x00ff00u));
                 }
             }
         } else {
@@ -362,9 +363,10 @@ bool widget_icon_name(int x, int y, int size, const char *name)
                     row[px] = s & 0x00ffffffu;
                 } else if (alpha) {
                     uint32_t d = row[px];
-                    row[px] = RGB((RGB_R(s) * alpha + RGB_R(d) * (255 - alpha)) / 255,
-                                  (RGB_G(s) * alpha + RGB_G(d) * (255 - alpha)) / 255,
-                                  (RGB_B(s) * alpha + RGB_B(d) * (255 - alpha)) / 255);
+                    unsigned t = alpha + (alpha >> 7);
+                    unsigned rb = ((d & 0xff00ffu) * (256u - t) + (s & 0xff00ffu) * t + 0x800080u) >> 8;
+                    unsigned g = ((d & 0x00ff00u) * (256u - t) + (s & 0x00ff00u) * t + 0x008000u) >> 8;
+                    row[px] = (rb & 0xff00ffu) | (g & 0x00ff00u);
                 }
             }
         }

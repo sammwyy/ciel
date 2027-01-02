@@ -355,6 +355,42 @@ void gfx_blend_pixel(int x, int y, color_t color, uint8_t alpha)
     gfx_mark_dirty(x, y, 1, 1);
 }
 
+static inline void fill32(uint32_t *dst, uint32_t color, size_t count)
+{
+#ifdef __i386__
+    __asm__ volatile("cld; rep stosl"
+                     : "+D"(dst), "+c"(count)
+                     : "a"(color)
+                     : "memory");
+#else
+    for (size_t i = 0; i < count; i++)
+        dst[i] = color;
+#endif
+}
+
+static inline void fill16(uint16_t *dst, uint16_t color, size_t count)
+{
+#ifdef __i386__
+    if (count && ((uintptr_t)dst & 2u)) {
+        *dst++ = color;
+        count--;
+    }
+    size_t pairs = count >> 1;
+    if (pairs) {
+        uint32_t pair = ((uint32_t)color << 16) | color;
+        __asm__ volatile("cld; rep stosl"
+                         : "+D"(dst), "+c"(pairs)
+                         : "a"(pair)
+                         : "memory");
+    }
+    if (count & 1u)
+        *dst = color;
+#else
+    for (size_t i = 0; i < count; i++)
+        dst[i] = color;
+#endif
+}
+
 void gfx_fill_rect(int x, int y, int w, int h, color_t color)
 {
     if (!fb.active)
@@ -366,14 +402,12 @@ void gfx_fill_rect(int x, int y, int w, int h, color_t color)
         uint16_t c16 = rgb565(color);
         for (int row = r.y; row < r.y + r.h; row++) {
             uint16_t *p = (uint16_t *)fb.back + fb_row_index(&fb, row) * fb.width + r.x;
-            for (int col = 0; col < r.w; col++)
-                p[col] = c16;
+            fill16(p, c16, (size_t)r.w);
         }
     } else {
         for (int row = r.y; row < r.y + r.h; row++) {
             uint32_t *p = fb.back + fb_row_index(&fb, row) * fb.width + r.x;
-            for (int col = 0; col < r.w; col++)
-                p[col] = color;
+            fill32(p, color, (size_t)r.w);
         }
     }
     gfx_mark_dirty(r.x, r.y, r.w, r.h);

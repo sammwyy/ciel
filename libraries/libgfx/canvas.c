@@ -1,4 +1,5 @@
 #include <ciel/canvas.h>
+#include <stdbool.h>
 
 static int minimum(int a, int b) { return a < b ? a : b; }
 static int maximum(int a, int b) { return a > b ? a : b; }
@@ -14,10 +15,19 @@ void ciel_canvas_fill(ciel_canvas_t *canvas, int x, int y, int w, int h,
     int bottom = minimum(y + h, ty + th);
     if (right <= left || bottom <= top)
         return;
+    size_t span = (size_t)(right - left);
     for (int py = top; py < bottom; py++) {
         uint32_t *row = canvas->tile + (py - ty) * tw + left - tx;
-        for (int px = left; px < right; px++)
-            *row++ = color;
+#ifdef __i386__
+        size_t count = span;
+        __asm__ volatile("cld; rep stosl"
+                         : "+D"(row), "+c"(count)
+                         : "a"(color)
+                         : "memory");
+#else
+        for (size_t i = 0; i < span; i++)
+            row[i] = color;
+#endif
     }
 }
 
@@ -80,28 +90,34 @@ void ciel_canvas_image_alpha(ciel_canvas_t *canvas, int x, int y, int width,
                         (int)canvas->surface_width);
     int bottom = minimum(minimum(y + height, canvas->ty + canvas->height),
                          (int)canvas->surface_height);
-    for (int py = top; py < bottom; py++)
+    if (right <= left || bottom <= top)
+        return;
+    bool unscaled = (unsigned)width == source_width && (unsigned)height == source_height;
+    for (int py = top; py < bottom; py++) {
+        unsigned sy = unscaled ? (unsigned)(py - y)
+                               : (unsigned)(py - y) * source_height / (unsigned)height;
+        const uint32_t *src_row = pixels + sy * source_width;
+        uint32_t *dst_row = &canvas->tile[(py - canvas->ty) * canvas->width - canvas->tx];
         for (int px = left; px < right; px++) {
-            unsigned sx = (unsigned)(px - x) * source_width / (unsigned)width;
-            unsigned sy = (unsigned)(py - y) * source_height / (unsigned)height;
-            uint32_t color = pixels[sy * source_width + sx];
-            unsigned alpha = (color >> 24) * opacity / 255u;
+            unsigned sx = unscaled ? (unsigned)(px - x)
+                                   : (unsigned)(px - x) * source_width / (unsigned)width;
+            uint32_t color = src_row[sx];
+            unsigned sa = color >> 24;
+            unsigned alpha = opacity == 255 ? sa : ((sa * opacity + 128u) >> 8);
             if (!alpha)
                 continue;
-            uint32_t *target = &canvas->tile[(py - canvas->ty) *
-                                                   canvas->width + px - canvas->tx];
+            uint32_t *target = &dst_row[px];
             if (alpha == 255) {
                 *target = color & 0x00ffffffu;
             } else {
-                uint32_t previous = *target, blended = 0;
-                for (unsigned shift = 0; shift <= 16; shift += 8) {
-                    unsigned a = (color >> shift) & 255u;
-                    unsigned b = (previous >> shift) & 255u;
-                    blended |= ((a * alpha + b * (255 - alpha)) / 255u) << shift;
-                }
-                *target = blended;
+                uint32_t d = *target;
+                unsigned t = alpha + (alpha >> 7);
+                unsigned rb = ((d & 0xff00ffu) * (256u - t) + (color & 0xff00ffu) * t + 0x800080u) >> 8;
+                unsigned g = ((d & 0x00ff00u) * (256u - t) + (color & 0x00ff00u) * t + 0x008000u) >> 8;
+                *target = (rb & 0xff00ffu) | (g & 0x00ff00u);
             }
         }
+    }
 }
 
 void ciel_canvas_image(ciel_canvas_t *canvas, int x, int y, int width,
