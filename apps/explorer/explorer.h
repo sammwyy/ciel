@@ -5,9 +5,10 @@
 
 enum {
     PATH_CAP = CIEL_PATH_MAX, MAX_ENTRIES = 64,
-    BAR = CIEL_MENU_HEIGHT, TOOLBAR = 38, HEADER = 23,
+    BAR = CIEL_MENU_HEIGHT, TOOLBAR = 38, HEADER = 23, TAB_H = 24,
     LIST_Y = BAR + TOOLBAR + HEADER, STATUS_H = 24, ROW_H = 22, TRACK = 17,
-    MAX_PLACES = 20, ADDRESS_X = 151, TOOLS_W = 158, BUTTON = 33
+    MAX_PLACES = 20, ADDRESS_X = 151, TOOLS_W = 158, BUTTON = 33,
+    MAX_TABS = 4, ICON_CELL_W = 92, ICON_CELL_H = 76
 };
 enum { COL_NAME, COL_SIZE, COL_TYPE, COL_DATE, COL_END };
 
@@ -23,8 +24,10 @@ typedef struct {
     const char *path, *filter;
     const entry_t *entries;
     unsigned count, selected, scroll, page;
-    bool more, tree, simple, editing, descending;
+    bool more, tree, simple, icons, recursive, editing, descending;
     int sort;
+    const char *tab_titles[MAX_TABS];
+    int tab_count, active_tab;
     ciel_tree_item_t places[MAX_PLACES];
     int place_count, place_scroll;
     uint64_t marked;
@@ -58,6 +61,9 @@ int sidebar_limit(const browser_t *b, int width, int height);
 int address_end(int width);
 ciel_box_t address_box(int width);
 bool breadcrumb_hit(const char *path, int width, int click_x, char out[PATH_CAP]);
+int explorer_list_y(const browser_t *b);
+int explorer_icon_cols(const browser_t *b, int width);
+int explorer_tab_hit(const browser_t *b, int width, int x, int y, bool *is_new, bool *is_close);
 void paint_browser(ciel_canvas_t *c, browser_t *b);
 
 #endif

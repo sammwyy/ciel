@@ -8,9 +8,10 @@
 
 enum {
     ACTION_UP = 1, ACTION_EDIT, ACTION_REFRESH, ACTION_BACK, ACTION_FORWARD, ACTION_HOME,
-    ACTION_LOCATION, ACTION_FILTER, ACTION_DETAILS, ACTION_LIST, ACTION_TREE, ACTION_PLACES,
-    ACTION_HIDDEN, ACTION_VOLUMES, ACTION_DEFAULTS, ACTION_HELP, ACTION_CLOSE, ACTION_ROOT,
-    ACTION_TERMINAL, ACTION_TRASH, ACTION_RESTORE, ACTION_EMPTY_TRASH,
+    ACTION_LOCATION, ACTION_FILTER, ACTION_SEARCH, ACTION_DETAILS, ACTION_ICONS, ACTION_LIST,
+    ACTION_TREE, ACTION_PLACES, ACTION_HIDDEN, ACTION_VOLUMES, ACTION_DEFAULTS, ACTION_HELP,
+    ACTION_CLOSE, ACTION_ROOT, ACTION_TERMINAL, ACTION_TRASH, ACTION_RESTORE, ACTION_EMPTY_TRASH,
+    ACTION_NEW_TAB, ACTION_CLOSE_TAB,
     ACTION_OPEN = CIEL_FM_OPEN, ACTION_OPEN_WITH = CIEL_FM_CHOOSE, ACTION_RUN = CIEL_FM_RUN,
     ACTION_COPY = CIEL_FM_COPY, ACTION_CUT = CIEL_FM_CUT, ACTION_PASTE = CIEL_FM_PASTE,
     ACTION_NEW_DIR = CIEL_FM_NEW_DIR, ACTION_NEW_FILE = CIEL_FM_NEW_FILE,
@@ -18,20 +19,23 @@ enum {
     ACTION_PROPERTIES = CIEL_FM_PROPERTIES, ACTION_SHORTCUT = CIEL_FM_LINK,
 };
 enum { MODE_BROWSE, MODE_NEW_DIR, MODE_NEW_FILE, MODE_RENAME,
-       MODE_DELETE, MODE_LOCATION, MODE_CHOOSER, MODE_FILTER,
+       MODE_DELETE, MODE_LOCATION, MODE_CHOOSER, MODE_FILTER, MODE_SEARCH,
        MODE_HISTORY, MODE_PROPERTIES };
 
 #define ITEM(text, id) {.label = text, .action = ACTION_##id}
 static ciel_menu_item_t file_items[] = {
+    ITEM("New tab         Ctrl+T", NEW_TAB), ITEM("Close tab       Ctrl+W", CLOSE_TAB),
     ITEM("Open", OPEN), ITEM("Open with...", OPEN_WITH), ITEM("New folder", NEW_DIR),
     ITEM("New file", NEW_FILE), ITEM("Rename", RENAME), ITEM("Delete", DELETE),
-    ITEM("Properties", PROPERTIES), ITEM("Create desktop link", SHORTCUT), ITEM("Close", CLOSE)
+    ITEM("Properties   Alt+Enter", PROPERTIES), ITEM("Create desktop link", SHORTCUT),
+    ITEM("Close", CLOSE)
 };
 static ciel_menu_item_t edit_items[] = {
     ITEM("Cut", CUT), ITEM("Copy", COPY), ITEM("Paste", PASTE), ITEM("Edit as text", EDIT)
 };
 static ciel_menu_item_t view_items[] = {
-    ITEM("Details", DETAILS), ITEM("List", LIST), ITEM("Places", PLACES),
+    ITEM("Details         Ctrl+1", DETAILS), ITEM("Icons           Ctrl+2", ICONS),
+    ITEM("List            Ctrl+3", LIST), ITEM("Places", PLACES),
     ITEM("Tree", TREE), ITEM("Show hidden", HIDDEN), ITEM("Refresh", REFRESH)
 };
 static ciel_menu_item_t go_items[] = {
@@ -41,7 +45,9 @@ static ciel_menu_item_t go_items[] = {
 };
 static ciel_menu_item_t tools_items[] = {
     ITEM("Open Terminal here", TERMINAL),
-    ITEM("Filter folder...", FILTER), ITEM("Default apps...", DEFAULTS),
+    ITEM("Filter folder...      Ctrl+F", FILTER),
+    ITEM("Search subfolders... Ctrl+Shift+F", SEARCH),
+    ITEM("Default apps...", DEFAULTS),
     ITEM("Open Trash", TRASH), ITEM("Empty Trash", EMPTY_TRASH)
 };
 static const ciel_menu_item_t help_items[] = {ITEM("Keyboard help", HELP)};
@@ -82,9 +88,237 @@ static unsigned last_click = MAX_ENTRIES, last_click_ms;
 static char form[PATH_CAP], notice[96];
 static ciel_chooser_t chooser;
 static char opener[PATH_CAP];
+typedef struct {
+    char path[PATH_CAP];
+    char filter[CIEL_NAME_MAX];
+    char title[32];
+    bool recursive;
+    unsigned selected, scroll, page;
+} explorer_tab_t;
+static explorer_tab_t tabs[MAX_TABS];
+static int tab_count = 1, active_tab = 0;
 static void refresh(void);
+static void join_path(const char *name, char path[PATH_CAP]);
 static void set_notice(const char *text);
 static void begin_prompt(int next_mode, const char *initial);
+
+static const char *tab_base_name(const char *path)
+{
+    if (!path || !*path || (path[0] == '/' && !path[1]))
+        return "/";
+    const char *p = path;
+    for (const char *s = path; *s; s++)
+        if (*s == '/' && s[1])
+            p = s + 1;
+    return p;
+}
+
+static void sync_tabs_ui(void)
+{
+    ciel_strlcpy(tabs[active_tab].path, cwd, sizeof(tabs[active_tab].path));
+    ciel_strlcpy(tabs[active_tab].filter, filter, sizeof(tabs[active_tab].filter));
+    tabs[active_tab].recursive = browser.recursive;
+    tabs[active_tab].selected = selected;
+    tabs[active_tab].scroll = scroll;
+    tabs[active_tab].page = page;
+    ciel_strlcpy(tabs[active_tab].title, tab_base_name(cwd), sizeof(tabs[active_tab].title));
+    browser.tab_count = tab_count;
+    browser.active_tab = active_tab;
+    for (int i = 0; i < tab_count; i++)
+        browser.tab_titles[i] = tabs[i].title;
+}
+
+static void switch_tab(int idx)
+{
+    if (idx < 0 || idx >= tab_count || idx == active_tab)
+        return;
+    sync_tabs_ui();
+    active_tab = idx;
+    ciel_strlcpy(cwd, tabs[active_tab].path, sizeof(cwd));
+    ciel_strlcpy(filter, tabs[active_tab].filter, sizeof(filter));
+    browser.recursive = tabs[active_tab].recursive;
+    selected = tabs[active_tab].selected;
+    scroll = tabs[active_tab].scroll;
+    page = tabs[active_tab].page;
+    browser.marked = 0;
+    sync_tabs_ui();
+    refresh();
+}
+
+static void open_new_tab(void)
+{
+    if (tab_count >= MAX_TABS) {
+        set_notice("Maximum 4 tabs open");
+        return;
+    }
+    sync_tabs_ui();
+    int idx = tab_count++;
+    tabs[idx] = tabs[active_tab];
+    tabs[idx].filter[0] = 0;
+    tabs[idx].recursive = false;
+    tabs[idx].selected = tabs[idx].scroll = tabs[idx].page = 0;
+    active_tab = idx;
+    filter[0] = 0;
+    browser.recursive = false;
+    selected = scroll = page = 0;
+    browser.marked = 0;
+    sync_tabs_ui();
+    refresh();
+}
+
+static void close_tab_at(int idx)
+{
+    if (tab_count <= 1) {
+        closing = true;
+        return;
+    }
+    if (idx < 0 || idx >= tab_count)
+        return;
+    sync_tabs_ui();
+    for (int i = idx; i + 1 < tab_count; i++)
+        tabs[i] = tabs[i + 1];
+    tab_count--;
+    if (active_tab >= tab_count)
+        active_tab = tab_count - 1;
+    ciel_strlcpy(cwd, tabs[active_tab].path, sizeof(cwd));
+    ciel_strlcpy(filter, tabs[active_tab].filter, sizeof(filter));
+    browser.recursive = tabs[active_tab].recursive;
+    selected = tabs[active_tab].selected;
+    scroll = tabs[active_tab].scroll;
+    page = tabs[active_tab].page;
+    browser.marked = 0;
+    sync_tabs_ui();
+    refresh();
+}
+
+static bool probe_file_meta(const char *path, uint64_t size, char out[96])
+{
+    out[0] = '\0';
+    int fd = ciel_open(path);
+    if (fd < 0)
+        return false;
+    unsigned char hdr[64];
+    int n = ciel_read(fd, hdr, sizeof(hdr));
+    if (n >= 24 && hdr[0] == 0x89 && hdr[1] == 'P' && hdr[2] == 'N' && hdr[3] == 'G') {
+        uint32_t w = ((uint32_t)hdr[16] << 24) | ((uint32_t)hdr[17] << 16) |
+                     ((uint32_t)hdr[18] << 8) | hdr[19];
+        uint32_t h = ((uint32_t)hdr[20] << 24) | ((uint32_t)hdr[21] << 16) |
+                     ((uint32_t)hdr[22] << 8) | hdr[23];
+        char a[12], b[12];
+        ciel_u32(a, w); ciel_u32(b, h);
+        size_t o = ciel_strlcpy(out, "Dimensions: ", 96);
+        o += ciel_strlcpy(out + o, a, 96 - o);
+        o += ciel_strlcpy(out + o, " x ", 96 - o);
+        o += ciel_strlcpy(out + o, b, 96 - o);
+        ciel_strlcpy(out + o, " px (PNG)", 96 - o);
+        ciel_close(fd);
+        return true;
+    }
+    if (n >= 26 && hdr[0] == 'B' && hdr[1] == 'M') {
+        int32_t w = (int32_t)((uint32_t)hdr[18] | ((uint32_t)hdr[19] << 8) |
+                              ((uint32_t)hdr[20] << 16) | ((uint32_t)hdr[21] << 24));
+        int32_t h = (int32_t)((uint32_t)hdr[22] | ((uint32_t)hdr[23] << 8) |
+                              ((uint32_t)hdr[24] << 16) | ((uint32_t)hdr[25] << 24));
+        if (h < 0) h = -h;
+        if (w > 0 && h > 0) {
+            char a[12], b[12];
+            ciel_u32(a, (uint32_t)w); ciel_u32(b, (uint32_t)h);
+            size_t o = ciel_strlcpy(out, "Dimensions: ", 96);
+            o += ciel_strlcpy(out + o, a, 96 - o);
+            o += ciel_strlcpy(out + o, " x ", 96 - o);
+            o += ciel_strlcpy(out + o, b, 96 - o);
+            ciel_strlcpy(out + o, " px (BMP)", 96 - o);
+            ciel_close(fd);
+            return true;
+        }
+    }
+    /* Quick line count for small text files (<= 64 KiB) */
+    if (n > 0 && size <= 65536) {
+        bool binary = false;
+        unsigned lines = 1;
+        for (int i = 0; i < n; i++) {
+            if (hdr[i] == 0) { binary = true; break; }
+            if (hdr[i] == '\n') lines++;
+        }
+        if (!binary) {
+            unsigned char buf[512];
+            int got;
+            while ((got = ciel_read(fd, buf, sizeof(buf))) > 0) {
+                for (int i = 0; i < got; i++) {
+                    if (buf[i] == 0) { binary = true; break; }
+                    if (buf[i] == '\n') lines++;
+                }
+                if (binary) break;
+            }
+            if (!binary) {
+                char num[12];
+                ciel_u32(num, lines);
+                size_t o = ciel_strlcpy(out, "Text lines: ", 96);
+                ciel_strlcpy(out + o, num, 96 - o);
+                ciel_close(fd);
+                return true;
+            }
+        }
+    }
+    ciel_close(fd);
+    return false;
+}
+
+static void show_properties_dialog(void)
+{
+    if (selected >= count)
+        return;
+    const entry_t *e = entries + selected;
+    char path[PATH_CAP], size_str[24] = "-", date[12] = "-", extra[96];
+    join_path(e->file.name, path);
+    if (e->file.type == CIEL_DIRENT_FILE)
+        file_size(size_str, e->file.size);
+    if (e->date) {
+        char digits[12];
+        ciel_u32(digits, e->date);
+        memcpy(date, digits, 4);
+        date[4] = date[7] = '-';
+        memcpy(date + 5, digits + 4, 2);
+        memcpy(date + 8, digits + 6, 3);
+        date[10] = '\0';
+    }
+    char body[512];
+    size_t o = 0;
+    o += ciel_strlcpy(body + o, "Name: ", sizeof(body) - o);
+    o += ciel_strlcpy(body + o, display_name(e), sizeof(body) - o);
+    o += ciel_strlcpy(body + o, "\nLocation: ", sizeof(body) - o);
+    o += ciel_strlcpy(body + o, cwd, sizeof(body) - o);
+    o += ciel_strlcpy(body + o, "\nType: ", sizeof(body) - o);
+    o += ciel_strlcpy(body + o, e->type, sizeof(body) - o);
+    if (e->file.type == CIEL_DIRENT_FILE) {
+        char exact[16];
+        ciel_u32(exact, (uint32_t)e->file.size);
+        o += ciel_strlcpy(body + o, "\nSize: ", sizeof(body) - o);
+        o += ciel_strlcpy(body + o, size_str, sizeof(body) - o);
+        o += ciel_strlcpy(body + o, " (", sizeof(body) - o);
+        o += ciel_strlcpy(body + o, exact, sizeof(body) - o);
+        o += ciel_strlcpy(body + o, " bytes)", sizeof(body) - o);
+    }
+    o += ciel_strlcpy(body + o, "\nModified: ", sizeof(body) - o);
+    o += ciel_strlcpy(body + o, date, sizeof(body) - o);
+    if (e->link) {
+        char target[PATH_CAP];
+        if (ciel_readlink(path, target, sizeof(target)) < 0)
+            ciel_strlcpy(target, "Unavailable", sizeof(target));
+        o += ciel_strlcpy(body + o, "\nTarget: ", sizeof(body) - o);
+        o += ciel_strlcpy(body + o, target, sizeof(body) - o);
+    } else {
+        ciel_handler_t handler;
+        int r = ciel_handler(CIEL_DOCUMENT, path, CIEL_DEFAULT_HANDLER, &handler);
+        o += ciel_strlcpy(body + o, "\nOpens with: ", sizeof(body) - o);
+        o += ciel_strlcpy(body + o, r == 1 ? handler.app.name : "Not set", sizeof(body) - o);
+    }
+    if (e->file.type == CIEL_DIRENT_FILE && probe_file_meta(path, e->file.size, extra)) {
+        o += ciel_strlcpy(body + o, "\n", sizeof(body) - o);
+        ciel_strlcpy(body + o, extra, sizeof(body) - o);
+    }
+    ciel_msgbox("Properties", body, CIEL_MB_OK, CIEL_MB_ICON_INFO);
+}
 
 bool has_suffix(const char *name, const char *suffix)
 {
@@ -282,6 +516,49 @@ static void read_page(unsigned skip, bool resume)
     ui.dirty = true;
 }
 
+static void search_walk(const char *dir_path, const char *rel_prefix, int depth)
+{
+    if (depth > 4 || count >= MAX_ENTRIES)
+        return;
+    int fd = ciel_opendir(dir_path);
+    if (fd < 0)
+        return;
+    while (count < MAX_ENTRIES) {
+        entry_t entry = {0};
+        if (ciel_readdir_dated(fd, &entry.file, &entry.date) != 1)
+            break;
+        if (!show_hidden && entry.file.name[0] == '.')
+            continue;
+        char rel[CIEL_NAME_MAX];
+        if (*rel_prefix) {
+            size_t pl = strlen(rel_prefix);
+            if (pl + 1 + strlen(entry.file.name) >= sizeof(rel))
+                continue;
+            memcpy(rel, rel_prefix, pl);
+            rel[pl] = '/';
+            ciel_strlcpy(rel + pl + 1, entry.file.name, sizeof(rel) - pl - 1);
+        } else {
+            ciel_strlcpy(rel, entry.file.name, sizeof(rel));
+        }
+        bool is_dir = entry.file.type == CIEL_DIRENT_DIR;
+        if (matches(entry.file.name)) {
+            describe_entry(&entry);
+            ciel_strlcpy(entry.file.name, rel, sizeof(entry.file.name));
+            entries[count++] = entry;
+            if (count >= MAX_ENTRIES) {
+                more = true;
+                break;
+            }
+        }
+        if (is_dir && depth < 4) {
+            char sub[PATH_CAP];
+            if (ciel_path_join(dir_path, entry.file.name, sub, sizeof(sub)) == 0)
+                search_walk(sub, rel, depth + 1);
+        }
+    }
+    ciel_close(fd);
+}
+
 static void refresh(void)
 {
     if (desktop_name)
@@ -289,6 +566,17 @@ static void refresh(void)
     picture[0] = 0;
     close_directory();
     cached_page = -1;
+    sync_tabs_ui();
+    if (browser.recursive && *filter) {
+        count = 0;
+        more = false;
+        search_walk(cwd, "", 0);
+        if (selected >= count)
+            selected = count ? count - 1 : 0;
+        sort_page();
+        ui.dirty = true;
+        return;
+    }
     /* Register before listing: changes during a paged read must wake us. */
     if (watch >= 0)
         ciel_close(watch);
@@ -759,7 +1047,8 @@ static ciel_dialog_t prompt(void)
                                mode == MODE_PROPERTIES || mode == MODE_BROWSE ? "Close" : "Cancel"};
     const char *title = mode == MODE_DELETE ? "Delete item?" : mode == MODE_PROPERTIES ?
         "Properties" : mode == MODE_RENAME ? "Rename" : mode == MODE_NEW_DIR ?
-        "New folder" : mode == MODE_NEW_FILE ? "New file" : "Filter folder";
+        "New folder" : mode == MODE_NEW_FILE ? "New file" : mode == MODE_SEARCH ?
+        "Search subfolders" : "Filter folder";
     int width = ui.width < 412 ? (int)ui.width - 12 : 400;
     int height = mode == MODE_PROPERTIES ? 206 : 124;
     return (ciel_dialog_t){{((int)ui.width - width) / 2,
@@ -921,12 +1210,13 @@ static void finish_prompt(void)
     int action = mode;
     mode = MODE_BROWSE;
     ui.dirty = true;
-    if (action == MODE_FILTER) {
+    if (action == MODE_FILTER || action == MODE_SEARCH) {
         if (strlen(form) >= sizeof(filter)) {
-            set_notice("Filter is too long");
+            set_notice("Search query is too long");
             return;
         }
         ciel_strlcpy(filter, form, sizeof(filter));
+        browser.recursive = (action == MODE_SEARCH) && (*filter != '\0');
         page = selected = scroll = 0;
         notice[0] = 0;
         refresh();
@@ -1190,8 +1480,25 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
                     "F2: Rename    F5: Refresh",
                     CIEL_MB_OK, CIEL_MB_ICON_INFO);
         return;
+    case ACTION_NEW_TAB:
+        open_new_tab();
+        return;
+    case ACTION_CLOSE_TAB:
+        close_tab_at(active_tab);
+        return;
     case ACTION_DETAILS:
-    case ACTION_LIST: browser.simple = id == ACTION_LIST; return;
+        browser.simple = false;
+        browser.icons = false;
+        return;
+    case ACTION_ICONS:
+        browser.icons = true;
+        browser.simple = false;
+        scroll = 0;
+        return;
+    case ACTION_LIST:
+        browser.simple = true;
+        browser.icons = false;
+        return;
     case ACTION_TREE:
     case ACTION_PLACES:
         browser.tree = id == ACTION_TREE;
@@ -1253,6 +1560,8 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
         paste();
     } else if (id == ACTION_FILTER) {
         begin_prompt(MODE_FILTER, filter);
+    } else if (id == ACTION_SEARCH) {
+        begin_prompt(MODE_SEARCH, filter);
     } else if (id == ACTION_NEW_DIR || id == ACTION_NEW_FILE) {
         begin_prompt(id == ACTION_NEW_DIR ? MODE_NEW_DIR : MODE_NEW_FILE, "");
     } else if (id == ACTION_COPY || id == ACTION_CUT) {
@@ -1274,15 +1583,20 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
                 int r = ciel_symlink(path, link);
                 set_notice(r ? ciel_strerror(r) : "Desktop link created");
             }
-        } else if (id == ACTION_PROPERTIES && entries[selected].link) {
-            if (ciel_readlink(path, opener, sizeof(opener)) < 0)
-                ciel_strlcpy(opener, "Unavailable", sizeof(opener));
-            mode = MODE_PROPERTIES;
         } else if (id == ACTION_PROPERTIES) {
-            ciel_handler_t handler;
-            int r = ciel_handler(CIEL_DOCUMENT, path, CIEL_DEFAULT_HANDLER, &handler);
-            ciel_strlcpy(opener, r == 1 ? handler.app.name : "Not set", sizeof(opener));
-            mode = MODE_PROPERTIES;
+            if (desktop_name) {
+                if (entries[selected].link) {
+                    if (ciel_readlink(path, opener, sizeof(opener)) < 0)
+                        ciel_strlcpy(opener, "Unavailable", sizeof(opener));
+                } else {
+                    ciel_handler_t handler;
+                    int r = ciel_handler(CIEL_DOCUMENT, path, CIEL_DEFAULT_HANDLER, &handler);
+                    ciel_strlcpy(opener, r == 1 ? handler.app.name : "Not set", sizeof(opener));
+                }
+                mode = MODE_PROPERTIES;
+            } else {
+                show_properties_dialog();
+            }
         } else if (id == ACTION_RUN) {
             ciel_runner_t runner;
             const char *args[] = {path};
@@ -1480,7 +1794,23 @@ static void mouse(const ciel_gui_event_t *e)
         scroll_list(ciel_scrollbar_position(list_scrollbar(&browser, w, h), y) - (int)scroll);
         return;
     }
-    if (y < LIST_Y) {
+    int ly = explorer_list_y(&browser);
+    if (browser.tab_count > 1 && y >= BAR + TOOLBAR && y < BAR + TOOLBAR + TAB_H) {
+        if (!left)
+            return;
+        bool is_new = false, is_close = false;
+        int hit = explorer_tab_hit(&browser, w, x, y, &is_new, &is_close);
+        if (is_new)
+            open_new_tab();
+        else if (hit >= 0) {
+            if (is_close)
+                close_tab_at(hit);
+            else
+                switch_tab(hit);
+        }
+        return;
+    }
+    if (!browser.icons && y < ly) {
         if (!left || !count)
             return;
         for (int i = 0; i < COL_END; i++) {
@@ -1500,8 +1830,20 @@ static void mouse(const ciel_gui_event_t *e)
         }
         return;
     }
-    unsigned row = (y - LIST_Y) / ROW_H, index = row + scroll;
-    if (row >= visible_rows() || index >= count) {
+    unsigned index = count;
+    if (browser.icons) {
+        int start = sidebar_width(&browser, w) + 6;
+        int cols = explorer_icon_cols(&browser, w);
+        int col = (x - start) / ICON_CELL_W;
+        int row = (y - ly) / ICON_CELL_H;
+        if (x >= start && col >= 0 && col < cols && y >= ly && row >= 0)
+            index = (scroll + (unsigned)row) * (unsigned)cols + (unsigned)col;
+    } else {
+        unsigned row = (y - ly) / ROW_H;
+        if (y >= ly && row < visible_rows())
+            index = row + scroll;
+    }
+    if (index >= count) {
         last_click = MAX_ENTRIES;
         if (!left)
             context_menu(x, y, false);
@@ -1699,7 +2041,7 @@ int main(int argc, char **argv)
             last_click = MAX_ENTRIES;
             dragging = 0;
         }
-        if ((mode == MODE_LOCATION || mode == MODE_FILTER || mode == MODE_RENAME ||
+        if ((mode == MODE_LOCATION || mode == MODE_FILTER || mode == MODE_SEARCH || mode == MODE_RENAME ||
              mode == MODE_NEW_FILE || mode == MODE_NEW_DIR) &&
             ciel_input_popup(&ui, &event, field(), &browser.edit, form, sizeof(form))) {
             if (flush() < 0)
@@ -1822,6 +2164,8 @@ int main(int argc, char **argv)
                     choose_document(form);
                 } else if (event.ch == 'l' || event.ch == 'L')
                     on_action(&ui, ACTION_LOCATION, NULL);
+                else if ((event.ch == 'f' || event.ch == 'F') && (event.mods & CIEL_MOD_SHIFT))
+                    on_action(&ui, ACTION_SEARCH, NULL);
                 else if (event.ch == 'f' || event.ch == 'F')
                     on_action(&ui, ACTION_FILTER, NULL);
                 else if (event.ch == 'h' || event.ch == 'H')
@@ -1832,12 +2176,26 @@ int main(int argc, char **argv)
                     on_action(&ui, ACTION_CUT, NULL);
                 else if (event.ch == 'v' || event.ch == 'V')
                     on_action(&ui, ACTION_PASTE, NULL);
+                else if ((event.ch == 'n' || event.ch == 'N') && (event.mods & CIEL_MOD_SHIFT))
+                    on_action(&ui, ACTION_NEW_FILE, NULL);
                 else if (event.ch == 'n' || event.ch == 'N')
                     on_action(&ui, ACTION_NEW_DIR, NULL);
                 else if ((event.ch == 't' || event.ch == 'T') && (event.mods & CIEL_MOD_SHIFT))
                     on_action(&ui, ACTION_TERMINAL, NULL);
                 else if (event.ch == 't' || event.ch == 'T')
-                    on_action(&ui, ACTION_NEW_FILE, NULL);
+                    on_action(&ui, ACTION_NEW_TAB, NULL);
+                else if (event.ch == 'w' || event.ch == 'W')
+                    on_action(&ui, ACTION_CLOSE_TAB, NULL);
+                else if (event.code == CIEL_KEY_TAB && tab_count > 1)
+                    switch_tab((active_tab + 1) % tab_count);
+                else if (event.ch == 'i' || event.ch == 'I')
+                    on_action(&ui, ACTION_PROPERTIES, NULL);
+                else if (event.ch == '1')
+                    on_action(&ui, ACTION_DETAILS, NULL);
+                else if (event.ch == '2')
+                    on_action(&ui, ACTION_ICONS, NULL);
+                else if (event.ch == '3')
+                    on_action(&ui, ACTION_LIST, NULL);
                 ui.dirty = true;
                 if (flush() < 0)
                     break;
@@ -1849,6 +2207,7 @@ int main(int argc, char **argv)
                     ui.dirty = true;
                 } else if (*filter) {
                     filter[0] = 0;
+                    browser.recursive = false;
                     page = selected = scroll = 0;
                     refresh();
                 } else
