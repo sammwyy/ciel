@@ -88,6 +88,7 @@ $(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o $(USER_OBJ
 $(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
 $(USER_LIB)/libtext.a: $(USER_OBJ)/libraries/libtext/document.o $(USER_OBJ)/libraries/libtext/pool.o
 $(USER_OBJ)/libraries/libui/msgbox.o $(USER_OBJ)/pic/libraries/libui/msgbox.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_OBJ)/libraries/libfont/truetype.o $(USER_OBJ)/pic/libraries/libfont/truetype.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_OBJ)/pic/libraries/libui/%.o $(USER_OBJ)/pic/libraries/libgfx/%.o \
 $(USER_OBJ)/pic/libraries/libfont/%.o $(USER_OBJ)/pic/libraries/libtext/%.o: private USER_CFLAGS += -Os
 UI_OBJECTS := ui.o chooser.o input.o file_dialog.o file_portal.o widgets.o menu.o \

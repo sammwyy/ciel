@@ -703,6 +703,9 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *context)
                 uint32_t ch = (uint32_t)(33 + i);
                 int cx = glyph_grid_box.x + col * cell;
                 int cy = glyph_grid_box.y + r * cell;
+                if (cx + cell <= c->tx || cx >= c->tx + c->width ||
+                    cy + cell <= c->ty || cy >= c->ty + c->height)
+                    continue;
                 bool sel = (ch == selected_glyph);
                 if (sel)
                     ciel_canvas_fill(c, cx + 1, cy + 1, cell - 2, cell - 2, t->selection);
@@ -719,7 +722,8 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *context)
 
             int ix = glyph_grid_box.x + glyph_grid_box.width + 10;
             int iw = rx + rw - ix - 10;
-            if (iw >= 80) {
+            if (iw >= 80 && ix < c->tx + c->width && ix + iw > c->tx &&
+                py + 10 < c->ty + c->height && py + 124 > c->ty) {
                 ciel_canvas_fill(c, ix, py + 10, iw, 114, t->panel);
                 ciel_canvas_frame(c, ix, py + 10, iw, 114, t->border);
                 if (ttf_ready) {

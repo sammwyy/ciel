@@ -3,10 +3,11 @@
 #include <ciel/text.h>
 #include <font.h>
 #include <stdbool.h>
+#include <stdlib.h>
 
 /* Bounded, fixed-point outlines. Neither hint bytecode nor external
  * references are executed. Unsupported glyphs use the bitmap fallback. */
-enum { POINTS = 256, GLYPH_BYTES = 2048, COMPONENTS = 12 };
+enum { POINTS = 256, GLYPH_BYTES = 2048, COMPONENTS = 12, TTF_CACHE_MAX = 65536 };
 typedef struct { unsigned at, bytes; } table_t;
 typedef struct { int x, y; } point_t;
 typedef struct {
@@ -14,11 +15,16 @@ typedef struct {
     unsigned budget;
 } raster_t;
 
+static uint8_t *ttf_buf;
+static unsigned ttf_buf_cap;
+static unsigned ttf_buf_size;
+static int ttf_buf_fd = -1;
+
 static unsigned u16(const uint8_t *p) { return p[0] * 256u + p[1]; }
 static int s16(const uint8_t *p) { return (int16_t)u16(p); }
 static unsigned u32(const uint8_t *p) { return (u16(p) << 16) | u16(p + 2); }
 
-static bool read_at(int fd, unsigned pos, uint8_t *p, unsigned size)
+static bool read_fd_at(int fd, unsigned pos, uint8_t *p, unsigned size)
 {
     if (ciel_seek(fd, pos) < 0)
         return false;
@@ -30,6 +36,38 @@ static bool read_at(int fd, unsigned pos, uint8_t *p, unsigned size)
         size -= n;
     }
     return true;
+}
+
+static bool read_at(int fd, unsigned pos, uint8_t *p, unsigned size)
+{
+    if (fd >= 0 && fd == ttf_buf_fd && ttf_buf) {
+        if (pos > ttf_buf_size || size > ttf_buf_size - pos)
+            return false;
+        memcpy(p, ttf_buf + pos, size);
+        return true;
+    }
+    return read_fd_at(fd, pos, p, size);
+}
+
+static void cache_fd(int fd, uint64_t bytes)
+{
+    ttf_buf_fd = -1;
+    ttf_buf_size = 0;
+    if (fd < 0 || bytes < 12 || bytes > TTF_CACHE_MAX)
+        return;
+    unsigned sz = (unsigned)bytes;
+    if (sz > ttf_buf_cap) {
+        uint8_t *nb = (uint8_t *)malloc(sz);
+        if (!nb)
+            return;
+        free(ttf_buf);
+        ttf_buf = nb;
+        ttf_buf_cap = sz;
+    }
+    if (read_fd_at(fd, 0, ttf_buf, sz)) {
+        ttf_buf_fd = fd;
+        ttf_buf_size = sz;
+    }
 }
 
 static bool character_map(truetype_t *f, table_t cmap)
@@ -306,7 +344,10 @@ int font_truetype(font_t *font, truetype_t *face, int fd,
     uint8_t b[54];
     uint64_t bytes;
     if (!font || !face || !cache || !slots || slots > 65536 ||
-        ciel_file_size(fd, &bytes) || bytes < 12 || bytes > INT32_MAX || !read_at(fd, 0, b, 12))
+        ciel_file_size(fd, &bytes) || bytes < 12 || bytes > INT32_MAX)
+        return CIEL_ERR_INVALID;
+    cache_fd(fd, bytes);
+    if (!read_at(fd, 0, b, 12))
         return CIEL_ERR_INVALID;
     unsigned n = u16(b + 4);
     if (u32(b) != 65536 || n > 128)
