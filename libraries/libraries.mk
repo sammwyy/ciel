@@ -100,9 +100,11 @@ $(USER_LIB)/libfont.a: $(USER_OBJ)/libraries/libfont/font.o \
                        $(USER_OBJ)/libraries/libfont/library.o \
                        $(USER_OBJ)/resources/font8x16.o
 $(USER_OBJ)/libraries/%.o: USER_CFLAGS += -ffunction-sections -fdata-sections
+$(USER_OBJ)/libraries/libciel/desktop_client.o $(USER_OBJ)/pic/libraries/libciel/desktop_client.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \
                         $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/handlers.o \
                         $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/session.o \
+                        $(USER_OBJ)/libraries/libciel/desktop_client.o \
                         $(USER_OBJ)/libraries/libciel/paths.o $(USER_OBJ)/libraries/libciel/errors.o
 LIBC_OBJECTS := string.o strings.o text.o errno.o heap.o io.o convert.o process.o stdio.o printf.o pthread.o start.o
 LIBC_OBJECTS += inet.o socket.o tty.o signal.o vt.o tls.o
@@ -218,7 +220,8 @@ $(SHARED)/libwebp.so.1: $(PIC)/libimage/webp_adapter.o $(PIC)/libimage/decoders/
 $(SHARED)/libc.so.1: $(addprefix $(PIC)/libc/,$(LIBC_OBJECTS)) $(LIBGCC)
 $(SHARED)/libc.so.1: private USER_LDFLAGS += --exclude-libs ALL
 $(SHARED)/libciel.so.1: $(PIC)/libciel/arch/$(ARCH)/syscall.o $(PIC)/libciel/arch/$(ARCH)/handlers.o \
-                       $(PIC)/libciel/arch/$(ARCH)/session.o $(PIC)/libciel/paths.o \
+                       $(PIC)/libciel/arch/$(ARCH)/session.o $(PIC)/libciel/desktop_client.o \
+                       $(PIC)/libciel/paths.o \
                        $(PIC)/libciel/errors.o $(SHARED)/libc.so.1
 $(SHARED)/libmedia.so.1: $(PIC)/media/registry.o $(PIC)/media/decoder.o $(PIC)/media/metadata.o \
                          $(PIC)/media/playlist.o $(PIC)/media/index.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1

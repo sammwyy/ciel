@@ -4,6 +4,9 @@
 
 #include <ciel/kernel.h>
 #include <ciel/types.h>
+#ifdef CIEL_RING3_DESKTOP
+#include <uapi/ciel/desktop.h>
+#endif
 
 struct fs_node;
 struct account_setup;

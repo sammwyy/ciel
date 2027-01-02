@@ -56,7 +56,7 @@ MAIN_MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,\
 MANIFESTS := $(MAIN_MANIFESTS) $(SURFTABLE_APP)/manifest
 MAIN_ELFS := $(patsubst %/manifest,%/main.elf,$(MAIN_MANIFESTS))
 APP_ELFS := $(MAIN_ELFS) $(SURFTABLE_APP)/surftable.elf $(SURFTABLE_APP)/fetch.elf
-COREUTILS := corebox netutils shell file_dialog dialog
+COREUTILS := corebox netutils shell svcmgr service desktop file_dialog dialog
 GAMES := snake prism floe
 CARD_GAMES := klondike spider freecell
 BOARD_GAMES := minefield boxshift mahjong chess $(CARD_GAMES)
@@ -64,7 +64,7 @@ PROFILE_EXCLUDE := $(if $(filter 0,$(WINRUN)),winrun)
 ifeq ($(PROFILE),desktop)
 PROFILE_EXCLUDE += $(GAMES) $(BOARD_GAMES) surftable
 else ifeq ($(PROFILE),minimal)
-COREUTILS := corebox netutils shell
+COREUTILS := corebox netutils shell svcmgr service
 MANIFESTS := $(filter $(STAGE)/apps/winrun.app/%,$(MANIFESTS))
 APP_ELFS := $(filter $(STAGE)/apps/winrun.app/%,$(APP_ELFS))
 endif
@@ -140,6 +140,19 @@ $(STAGE)/system/bin/netutils.elf: $(addprefix $(USER_OBJ)/system/netutils/,main.
                                  $(HTTP_LINK) $(if $(filter-out minimal,$(PROFILE)),$(SHARED)/libcrypto.so.1)
 $(STAGE)/system/bin/file_dialog.elf: $(USER_OBJ)/system/file_dialog.o $(UI_LIBS)
 $(STAGE)/system/bin/dialog.elf: $(USER_OBJ)/system/dialog.o $(UI_LIBS)
+$(STAGE)/system/bin/svcmgr.elf: $(USER_OBJ)/system/services/svcmgr.o
+$(STAGE)/system/bin/service.elf: $(USER_OBJ)/system/services/service.o
+DESKTOP_R3_SRCS := $(filter-out desktop/compositor/chrome.c desktop/session/login.c desktop/shell/disk_prompt.c,\
+                     $(wildcard desktop/compositor/*.c desktop/launcher/*.c desktop/session/*.c \
+                                desktop/shell/*.c desktop/window_manager/*.c desktop/platform/*.c)) \
+                     resources/font8x16.c
+DESKTOP_R3_OBJS := $(patsubst %.c,$(USER_OBJ)/%.o,$(DESKTOP_R3_SRCS))
+$(DESKTOP_R3_OBJS): private USER_CFLAGS := -m32 -march=i586 -std=gnu11 -Os -ffreestanding -fno-builtin \
+    -fno-stack-protector -fno-asynchronous-unwind-tables -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
+    -ffunction-sections -fdata-sections -DCIEL_RING3_DESKTOP=1 -nostdinc -isystem $(CC_HEADERS) \
+    -Idesktop/platform/include -Idesktop/include -Isdk/include -Isdk/include/uapi \
+    -Ilibraries/libc/standard -Ilibraries/libc/include -Ilibraries/libciel/include
+$(STAGE)/system/bin/desktop.elf: $(DESKTOP_R3_OBJS)
 $(STAGE)/system/bin/shell.elf: $(addprefix $(USER_OBJ)/system/shell/,shell.o parse.o commands.o stream.o)
 $(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
 $(PROBE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/tests/userspace/%.o

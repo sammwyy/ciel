@@ -126,25 +126,19 @@ FATFS := third_party/fatfs/ff.c third_party/fatfs/ffunicode.c
 SRCS_C := $(sort kernel/main.c resources/font8x16.c libraries/libc/text.c libraries/libc/vt.c $(KERNEL_CRYPTO) $(FATFS) \
                   $(shell find kernel/core kernel/sched kernel/proc kernel/syscall \
                           kernel/fs kernel/gfx kernel/lib kernel/mm \
-                          kernel/net kernel/tty \
-                          desktop -name '*.c') \
+                          kernel/net kernel/tty -name '*.c') \
+                  desktop/compositor/chrome.c desktop/compositor/theme.c desktop/session/login.c \
                   $(addprefix kernel/drivers/,$(ARCH_DRIVERS)) \
                   $(shell find kernel/arch/$(ARCH) -name '*.c'))
 ifeq ($(E1000),builtin)
 SRCS_C := $(filter-out kernel/core/module.c,$(SRCS_C))
 endif
 SRCS_S := $(sort $(shell find kernel/arch/$(ARCH) -name '*.S')) desktop/icons.S
-ifeq ($(DESKTOP),0)
-CFLAGS += -DCIEL_CONSOLE_ONLY
-SRCS_C := $(filter-out desktop/% kernel/syscall/graphics.c,$(SRCS_C)) desktop/session/preferences.c
-SRCS_S := $(filter-out desktop/icons.S,$(SRCS_S))
-else
-SRCS_C := $(filter-out kernel/tty/headless.c,$(SRCS_C))
-endif
 OBJS   := $(patsubst %.c,$(BUILD)/%.c.o,$(SRCS_C)) \
           $(patsubst %.S,$(BUILD)/%.S.o,$(SRCS_S))
 TEST_OBJS := $(filter-out $(BUILD)/kernel/main.c.o,$(OBJS)) \
-             $(BUILD)/kernel/main-test.c.o $(BUILD)/tests/kernel/selftest.c.o
+             $(BUILD)/kernel/main-test.c.o $(BUILD)/tests/kernel/selftest.c.o \
+             $(BUILD)/desktop/window_manager/tiles.c.o
 DEPS   := $(sort $(OBJS:.o=.d) $(TEST_OBJS:.o=.d))
 # Seed text stays available even when booting without an initrd.
 ROOTFS_HEADER := $(BUILD)/generated/rootfs.h
@@ -359,11 +353,15 @@ LIVE_FILES += $(RUNNERS)
 
 # Local repositories require an explicit override when building an image.
 PKG_CONFIG ?= rootfs/system/registry/pkg.conf
-.PHONY: pkg-config
+SERVICES_CONFIG ?= $(if $(filter minimal,$(PROFILE)),rootfs/system/registry/services-minimal.conf,rootfs/system/registry/services.conf)
+.PHONY: pkg-config services-config
 $(STAGE)/system/registry/pkg.conf: pkg-config $(PKG_CONFIG)
 	@mkdir -p $(@D)
 	@cmp -s "$(PKG_CONFIG)" "$@" || cp "$(PKG_CONFIG)" "$@"
-LIVE_FILES += $(STAGE)/system/registry/pkg.conf
+$(STAGE)/system/registry/services.conf: services-config $(SERVICES_CONFIG)
+	@mkdir -p $(@D)
+	@cmp -s "$(SERVICES_CONFIG)" "$@" || cp "$(SERVICES_CONFIG)" "$@"
+LIVE_FILES += $(STAGE)/system/registry/pkg.conf $(STAGE)/system/registry/services.conf
 LIVE_FILES += $(STAGE)/apps/brush.app/assets/icon.bmp $(STAGE)/apps/brush.app/assets/tools.argb
 $(SURFTABLE_APP)/assets/%: $(SURFTABLE_DIR)/% $(SURFTABLE_SOURCE)
 	@mkdir -p $(@D)

@@ -3,6 +3,7 @@
 #define CIEL_API_H
 
 #include <ciel/desktop.h>
+#include <ciel/display.h>
 #include <ciel/audio.h>
 #include <ciel/battery.h>
 #include <ciel/settings.h>
@@ -121,6 +122,58 @@ int ciel_ioctl(int fd, unsigned request, unsigned value);
 static inline int ciel_battery_status(ciel_battery_t *out)
 {
     return ciel_ioctl(0, CIEL_IOCTL_BATTERY_GET, (unsigned)(uintptr_t)out);
+}
+static inline int ciel_ipc_bind(const char *name)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_IPC_BIND, (unsigned)(uintptr_t)name);
+}
+static inline int ciel_ipc_accept(int listen_fd)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_IPC_ACCEPT, (unsigned)listen_fd);
+}
+static inline int ciel_ipc_connect(const char *name)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_IPC_CONNECT, (unsigned)(uintptr_t)name);
+}
+static inline unsigned ciel_exit_reason(uint32_t pid)
+{
+    return (unsigned)ciel_ioctl(0, CIEL_IOCTL_EXIT_REASON, pid);
+}
+static inline int ciel_klog(const char *line)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_KLOG, (unsigned)(uintptr_t)line);
+}
+static inline int ciel_disp_acquire(ciel_disp_info_t *out)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISP_ACQUIRE, (unsigned)(uintptr_t)out);
+}
+static inline int ciel_disp_release(int restore_console)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISP_RELEASE, restore_console ? 1u : 0u);
+}
+static inline int ciel_disp_present(ciel_disp_present_t *req)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISP_PRESENT, (unsigned)(uintptr_t)req);
+}
+static inline int ciel_disp_input(ciel_disp_input_t *out)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISP_INPUT, (unsigned)(uintptr_t)out);
+}
+static inline int ciel_disp_resize(ciel_disp_resize_t *req)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISP_RESIZE, (unsigned)(uintptr_t)req);
+}
+static inline int ciel_disp_poll_window(ciel_disp_info_t *out)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISP_POLL_WIN, (unsigned)(uintptr_t)out);
+}
+static inline int ciel_disp_sleep(int off)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISP_SLEEP, off ? 1u : 0u);
+}
+static inline int ciel_disp_cursor(const ciel_disp_cursor_t *req)
+{
+    return ciel_ioctl(0, CIEL_IOCTL_DISP_CURSOR, (unsigned)(uintptr_t)req);
 }
 int ciel_file_size(int fd, uint64_t *size);
 int ciel_gui_open(const char *title, unsigned width, unsigned height);

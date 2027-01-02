@@ -248,75 +248,14 @@ int ciel_sysinfo(ciel_system_info_t *info)
     return invoke(CIEL_SYS_SYSINFO, (unsigned)info, 0, 0);
 }
 
+extern int ciel_dipc_ioctl(int fd, unsigned request, unsigned value, int *result);
+
 int ciel_ioctl(int fd, unsigned request, unsigned value)
 {
+    int res = 0;
+    if (ciel_dipc_ioctl(fd, request, value, &res))
+        return res;
     return invoke(CIEL_SYS_IOCTL, (unsigned)fd, request, value);
-}
-
-int ciel_gui_open(const char *title, unsigned width, unsigned height)
-{
-    unsigned length = path_length(title);
-    if (!length)
-        return -1;
-    return invoke4(CIEL_SYS_GUI_OPEN, (unsigned)title, length, width, height);
-}
-
-int ciel_gui_present(int handle, const char *cells, unsigned columns,
-                      unsigned rows)
-{
-    if (!columns || !rows || columns > CIEL_GUI_COLS ||
-        rows > CIEL_GUI_ROWS)
-        return -1;
-    return invoke4(CIEL_SYS_GUI_PRESENT, (unsigned)handle, (unsigned)cells,
-                   columns * rows, columns);
-}
-
-int ciel_gui_event(int handle, ciel_gui_event_t *event)
-{
-    return invoke(CIEL_SYS_GUI_EVENT, (unsigned)handle, (unsigned)event, 0);
-}
-
-int ciel_gui_close(int handle)
-{
-    return invoke(CIEL_SYS_GUI_CLOSE, (unsigned)handle, 0, 0);
-}
-
-int ciel_gui_blit(int handle, const uint32_t *pixels,
-                   unsigned width, unsigned height)
-{
-    return invoke4(CIEL_SYS_GUI_BLIT, (unsigned)handle, (unsigned)pixels,
-                   width, height);
-}
-
-int ciel_gui_resize(int handle, unsigned width, unsigned height)
-{
-    return invoke(CIEL_SYS_GUI_RESIZE, handle, width, height);
-}
-
-int ciel_gui_surface_size(int handle, ciel_gui_size_t *size)
-{
-    return invoke(CIEL_SYS_GUI_SURFACE_SIZE, (unsigned)handle,
-                  (unsigned)size, 0);
-}
-
-int ciel_gui_surface_config(int handle, unsigned width, unsigned height)
-{
-    return invoke(CIEL_SYS_GUI_SURFACE_CONFIG, (unsigned)handle,
-                  width, height);
-}
-
-int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
-                           unsigned width, unsigned height,
-                           const uint32_t *pixels)
-{
-    ciel_gui_tile_t tile = { (uint32_t)handle, x, y, width, height,
-                              (uint32_t)(uintptr_t)pixels };
-    return invoke(CIEL_SYS_GUI_SURFACE_TILE, (unsigned)&tile, 0, 0);
-}
-
-int ciel_gui_surface_update(int handle, unsigned commit)
-{
-    return invoke(CIEL_SYS_GUI_SURFACE_UPDATE, (unsigned)handle, commit, 0);
 }
 
 int ciel_icon(const char *name, unsigned size, uint32_t *pixels)
@@ -366,62 +305,6 @@ int ciel_terminate(int pid)
 int ciel_loadinfo(ciel_load_info_t *info)
 {
     return invoke(CIEL_SYS_LOADINFO, (unsigned)info, 0, 0);
-}
-
-int ciel_gui_theme(ciel_gui_theme_t *theme)
-{
-    return invoke(CIEL_SYS_GUI_THEME, (unsigned)theme, sizeof(*theme), 0);
-}
-
-int ciel_gui_hover(int handle, unsigned height)
-{
-    return invoke(CIEL_SYS_GUI_HOVER, handle, height, 0);
-}
-
-int ciel_gui_tray(const ciel_tray_item_t *item)
-{
-    return ciel_ioctl(0, CIEL_IOCTL_TRAY, (uintptr_t)item);
-}
-
-static int drag(int handle, unsigned op, unsigned ticket, uintptr_t data, unsigned bytes)
-{
-    ciel_drag_request_t req = {ticket, data, bytes};
-    return invoke(CIEL_SYS_GUI_DRAG, handle, op, (uintptr_t)&req);
-}
-
-int ciel_gui_drop_target(int handle, unsigned kinds)
-{
-    return drag(handle, CIEL_DRAG_TARGET, 0, 0, kinds);
-}
-
-int ciel_gui_drag_files(int handle, const char *paths, unsigned bytes)
-{
-    return drag(handle, CIEL_DRAG_FILES, 0, (uintptr_t)paths, bytes);
-}
-
-int ciel_gui_drag_export(int handle)
-{
-    return drag(handle, CIEL_DRAG_EXPORT, 0, 0, 0);
-}
-
-int ciel_gui_drop_read(int handle, unsigned ticket, char *paths, unsigned capacity)
-{
-    return drag(handle, CIEL_DRAG_READ, ticket, (uintptr_t)paths, capacity);
-}
-
-int ciel_gui_drop_folder(int handle, unsigned ticket, const char *directory)
-{
-    return drag(handle, CIEL_DRAG_FOLDER, ticket, (uintptr_t)directory, path_length(directory) + 1);
-}
-
-int ciel_gui_drag_cancel(int handle, unsigned ticket)
-{
-    return drag(handle, CIEL_DRAG_CANCEL, ticket, 0, 0);
-}
-
-int ciel_gui_timer(int handle, unsigned interval_ms)
-{
-    return invoke(CIEL_SYS_GUI_TIMER, (unsigned)handle, interval_ms, 0);
 }
 
 int ciel_audio_open(unsigned sample_rate)

@@ -195,6 +195,75 @@ static void arrow(rect_t r, bool more)
         button(rect_make(r.x+r.w-34, r.y+5, 25, 22), ">", NEXT, 0);
 }
 
+#ifdef CIEL_RING3_DESKTOP
+#include <ciel/api.h>
+#include <uapi/ciel/disk.h>
+
+static ciel_disk_info_t removable_disks[3];
+
+static bool is_removable_disk(const ciel_disk_info_t *d)
+{
+    if (!d->mount[0] || (d->flags & CIEL_DISK_PROTECTED))
+        return false;
+    return !strncmp(d->name, "usb", 3) || !strncmp(d->name, "sd", 2);
+}
+
+static void drives(rect_t r)
+{
+    widget_icon_name(r.x+12, r.y+9, 16, "usb");
+    gfx_text(r.x+36, r.y+9, "Removable drives", COLOR_TEXT);
+    divider(r, r.y+31);
+    int count = 0;
+    for (unsigned idx = 0; idx < 64; idx++) {
+        ciel_disk_info_t info = { .index = idx };
+        if (ciel_ioctl(0, CIEL_IOCTL_DISK_LIST, (unsigned)(uintptr_t)&info) != 1)
+            break;
+        if (!is_removable_disk(&info))
+            continue;
+        int i = count++ - page * 3;
+        if (i < 0 || i >= 3)
+            continue;
+        removable_disks[i] = info;
+        volumes[i].registration = info.device;
+        strlcpy(volumes[i].name, info.mount, sizeof(volumes[i].name));
+        rect_t line = rect_make(r.x+6, r.y+36+i*27, r.w-100, 25);
+        color_t ink = row(line, OPEN, i);
+        widget_icon(line.x+5, line.y+4, 16, ICON_DRIVE);
+        gfx_text_n(line.x+28, line.y+5, info.mount, 19, ink);
+        button(rect_make(r.x+r.w-91, line.y, 82, 24), "Unmount", UNMOUNT, i);
+    }
+    if (!count)
+        gfx_text(r.x+14, r.y+65, "No USB or SD volumes mounted", COLOR_TEXT_DIM);
+    arrow(r, count > (page+1)*3);
+    footer(r, "drive", "Disk Manager...", DISKS);
+}
+
+static void drive_action(unsigned i, bool unmount)
+{
+    for (unsigned idx = 0; idx < 64; idx++) {
+        ciel_disk_info_t info = { .index = idx };
+        if (ciel_ioctl(0, CIEL_IOCTL_DISK_LIST, (unsigned)(uintptr_t)&info) != 1)
+            break;
+        if (!is_removable_disk(&info) || strcmp(info.mount, volumes[i].name) ||
+            info.device != volumes[i].registration)
+            continue;
+        if (unmount) {
+            ciel_disk_request_t req;
+            memset(&req, 0, sizeof(req));
+            req.target = info;
+            req.action = CIEL_DISK_UNMOUNT;
+            int res = ciel_ioctl(0, CIEL_IOCTL_DISK_APPLY, (unsigned)(uintptr_t)&req);
+            desktop_notify("%s", res ? "Unmount failed" : "Volume unmounted");
+        } else {
+            char path[FS_PATH_MAX];
+            path_join("/volumes", info.mount, path, sizeof(path));
+            shell_open_path(path);
+        }
+        return;
+    }
+    desktop_notify("Volume no longer available");
+}
+#else
 /* Resolve mounts again on click. An unplugged drive must not leave a stale
  * vnode or turn an unmount into an action on a replacement device. */
 static mount_t *removable(fs_node_t *node)
@@ -256,6 +325,7 @@ static void drive_action(unsigned i, bool unmount)
     }
     desktop_notify("Volume no longer available");
 }
+#endif
 
 static void ssid(char name[33], const uint8_t *s, unsigned n)
 {

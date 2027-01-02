@@ -46,9 +46,10 @@ int ciel_wait_poll(int pid, int *status)
 {
     return invoke(CIEL_SYS_WAIT_POLL, pid, (unsigned)status, 0);
 }
+extern int ciel_dipc_wait_many(ciel_wait_item_t *items, unsigned count, int timeout_ms);
 int ciel_wait_many(ciel_wait_item_t *items, unsigned count, int timeout_ms)
 {
-    return invoke(CIEL_SYS_WAIT_MANY, (unsigned)items, count, timeout_ms);
+    return ciel_dipc_wait_many(items, count, timeout_ms);
 }
 int ciel_environment(char *block, unsigned length, int set)
 {
@@ -119,14 +120,6 @@ int ciel_http_request(unsigned method, const char *host, const char *path, const
     ciel_http_request_t request = {path, agent, method};
     return invoke4(CIEL_SYS_NETWORK, CIEL_NET_REQUEST, (unsigned)host, (unsigned)&request,
                    (unsigned)response);
-}
-int ciel_gui_cells(int handle, const char *cells, const unsigned char *colors,
-                   unsigned columns, unsigned rows)
-{
-    if (columns > CIEL_GUI_COLS || rows > CIEL_GUI_ROWS)
-        return -1;
-    return invoke4(CIEL_SYS_GUI_CELLS, handle, (unsigned)cells, (unsigned)colors,
-                   columns | (rows << 16));
 }
 int ciel_spawn_io(const char *path, unsigned argc, const char *const argv[],
                   const ciel_spawn_io_t *io)

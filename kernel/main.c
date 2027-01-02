@@ -34,7 +34,6 @@
 #include <ciel/net/ethernet.h>
 #include <ciel/net/net.h>
 #include <ciel/net/wifi.h>
-#include <ciel/preferences.h>
 #include <ciel/proc/process.h>
 #include <ciel/boot_info.h>
 #include <ciel/lib/printf.h>
@@ -45,6 +44,7 @@
 #include <ciel/sched/thread.h>
 #include <ciel/sched/timer.h>
 #include <ciel/tty/tty.h>
+#include <uapi/ciel/display.h>
 
 typedef struct {
     int width;
@@ -179,11 +179,9 @@ static void boot_warn(const char *message)
 static fs_result_t setup_account(mount_t *volume)
 {
     account_setup_t form = {0};
-#ifndef CIEL_CONSOLE_ONLY
     if (gfx_active())
         desktop_setup(&form);
     else
-#endif
         tty_setup(&form);
     uint8_t salt[16];
     if (kernel_random(salt, sizeof(salt)) != sizeof(salt)) {
@@ -217,10 +215,8 @@ static int session_login(fs_node_t *auth)
         bool es = file && file->size == 2 && fs_read_at(file, 0, layout, 2) && !memcmp(layout, "ES", 2);
         keyboard_set_layout(es ? KEYBOARD_LAYOUT_ES : KEYBOARD_LAYOUT_US);
     }
-#ifndef CIEL_CONSOLE_ONLY
     if (gfx_active())
         return desktop_login(auth);
-#endif
     return tty_login(auth);
 }
 
@@ -239,23 +235,76 @@ static void start_session(bool relogin)
     if (!profile && !catalog_refresh())
         profile = FS_ERR_NOMEM;
     if (profile) {
-        if (gfx_active()) {
-            gfx_stop_scanout();
-            const fb_info_t *fb = gfx_info();
-            static boot_framebuffer_t recovery;
-            recovery = (boot_framebuffer_t){ .address = fb->phys, .width = fb->width,
-                .height = fb->height, .pitch = fb->pitch, .bpp = fb->bpp };
-            console_init(fb->phys ? &recovery : NULL);
-        }
+        if (gfx_active())
+            gfx_shutdown(true);
         boot_fail("User volume: %s", fs_strerror(profile));
         tty_locked_recovery();
         kernel_loop_run(tty_step, NULL);
         panic("locked recovery exited");
     }
-#ifndef CIEL_CONSOLE_ONLY
     catalog_seed_desktop();
-#endif
-    preferences_load();
+}
+
+typedef struct {
+    const char *warning;
+    bool can_graphics;
+    bool tty_active;
+    bool svcmgr_present;
+} session_loop_t;
+
+static int spawn_svcmgr(bool text_mode)
+{
+    fs_node_t *bin = NULL;
+    if (fs_resolve(fs_root(), "/system/bin/svcmgr.elf", &bin) || !bin || bin->type != FS_FILE)
+        return -1;
+    const char *argv_text[] = { "/system/bin/svcmgr.elf", "--text" };
+    const char *argv_gui[]  = { "/system/bin/svcmgr.elf" };
+    int pid = process_spawn(bin, "/", text_mode ? 2 : 1, text_mode ? argv_text : argv_gui);
+    if (pid > 0)
+        klog("[boot] started service supervisor /system/bin/svcmgr.elf (pid=%d%s)\n",
+             pid, text_mode ? ", text" : "");
+    return pid;
+}
+
+static bool session_step(void *ctx)
+{
+    session_loop_t *s = (session_loop_t *)ctx;
+    unsigned action = session_pending_action();
+    if (action == CIEL_ACTION_REBOOT) {
+        storage_sync_all();
+        arch_reboot();
+    } else if (action == CIEL_ACTION_SHUTDOWN) {
+        storage_sync_all();
+        arch_shutdown();
+    } else if (action == CIEL_ACTION_LOGOUT) {
+        return true;
+    }
+
+    if (display_dev_active()) {
+        s->tty_active = false;
+        return false;
+    }
+
+    if (session_console_requested() || !s->svcmgr_present) {
+        if (!s->tty_active) {
+            tty_start(s->warning, s->can_graphics);
+            milestone("Text console ready");
+            s->tty_active = true;
+            s->warning = NULL;
+        }
+        if (tty_step(NULL)) {
+            /* User typed 'gui' in the text console: ask svcmgr to start desktop,
+             * or spawn desktop.elf directly if svcmgr isn't present. */
+            fs_node_t *svc = NULL;
+            if (!fs_resolve(fs_root(), "/system/bin/service.elf", &svc) && svc) {
+                const char *argv[] = { "service", "start", "desktop" };
+                process_spawn(svc, "/", 3, argv);
+                session_console_handoff(false);
+                s->tty_active = false;
+            }
+        }
+    }
+    return false;
 }
 
 void kmain(uint32_t magic, uint32_t info_addr)
@@ -434,100 +483,58 @@ void kmain(uint32_t magic, uint32_t info_addr)
             warning = "Installed root unavailable. Check the system files from Live.";
     } else if (root_status)
         warning = "System root unavailable. Check the boot media.";
-#ifdef CIEL_CONSOLE_ONLY
-    if (!root_status)
-        start_session(false);
-    tty_start(warning, false);
-    milestone("Text console ready");
-    kernel_loop_run(tty_step, NULL);
-    panic("text session exited");
-#else
-    else if (pmm_free_bytes() < 4 * 1024 * 1024)
+    fs_node_t *desktop_bin = NULL;
+    bool has_desktop = !root_status &&
+                       !fs_resolve(fs_root(), "/system/bin/desktop.elf", &desktop_bin) &&
+                       desktop_bin && desktop_bin->type == FS_FILE;
+    bool enough_ram = !root_status && pmm_free_bytes() >= 4 * 1024 * 1024;
+    if (!warning && has_desktop && !enough_ram)
         warning = "Insufficient memory for the desktop. Using the text console.";
-    else if (!policy->cache_windows)
+    else if (has_desktop && !policy->cache_windows)
         boot_note("Window caching disabled");
     if (warning)
         boot_warn(warning);
 
-    bool graphical = !root_status && pmm_free_bytes() >= 4 * 1024 * 1024;
-    bool signed_in = false;
-    if (!graphical || strstr(boot_cmdline, "ciel.mode=text")) {
-        if (!root_status) {
-            start_session(false);
-            signed_in = true;
-        }
-        tty_start(warning, graphical);
-        milestone("Text console ready");
-        kernel_loop_run(tty_step, NULL);
-    }
-
-    boot_note("%u KiB free before graphics",
-              (uint32_t)(pmm_free_bytes() / 1024));
-
-    /* Graphics is optional: preserve the text console if no adapter or
-     * sufficient contiguous RAM is available for a back buffer. */
-    for (;;) {
-        boot_step("Session", "%s", signed_in ? "Starting desktop" : "Starting login");
+    bool text_boot = !has_desktop || !enough_ram || strstr(boot_cmdline, "ciel.mode=text") != NULL;
+    if (!text_boot) {
+        boot_note("%u KiB free before graphics",
+                  (uint32_t)(pmm_free_bytes() / 1024));
+        boot_step("Session", "Starting graphical login");
         pause_ms(BOOT_HOLD_MS);
-
-        bool graphics = false;
-        bool fits = false;
-        /* Firmware has already switched modes. DISPI can additionally
-         * try the exact monitor timing even if VBE has no matching ID. */
-        const screen_mode_t modes[] = {
-            { info->preferred_width, info->preferred_height },
-            { info->suggested_width, info->suggested_height },
-            { 640, 480 },
-        };
-        uint64_t free_bytes = pmm_free_bytes();
-        for (size_t i = 0; i < (display ? 1 : ARRAY_SIZE(modes)); i++) {
-            int w = display ? (int)display->width : modes[i].width;
-            int h = display ? (int)display->height : modes[i].height;
-            if (w < 640 || h < 480 || w > 4096 || h > 4096 ||
-                (i && w == modes[i - 1].width && h == modes[i - 1].height))
-                continue;
-            size_t bytes = (size_t)w * h * 4;
-            if (!display && !i && bytes > free_bytes / 3 &&
-                (w != info->suggested_width || h != info->suggested_height))
-                continue;
-            if (free_bytes < bytes + 3 * 1024 * 1024)
-                continue;
-            fits = true;
-            if (gfx_init(w, h, display)) {
-                graphics = true;
-                break;
-            }
+        if (gfx_init_auto()) {
+            console_disable();
+        } else {
+            warning = "No supported display mode. Using the text console.";
+            boot_warn(warning);
+            text_boot = true;
         }
-        if (graphics)
-            break;
-
-        const char *fallback = fits ? "No supported display mode. Using the text console." :
-                                      "Insufficient video buffer memory. Using the text console.";
-        boot_warn(fallback);
-        if (!signed_in) {
-            start_session(false);
-            signed_in = true;
-        }
-        tty_start(fallback, true);
-        kernel_loop_run(tty_step, NULL);
     }
-    console_disable(); /* text console memory is no longer displayed */
-    if (!signed_in)
+
+    if (!root_status)
         start_session(false);
 
     for (;;) {
-        desktop_start();
-        milestone("Desktop ready");
-        klog("[mem ] desktop: %u KiB free, %u KiB peak\n",
-             (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib());
-        kernel_loop_run(desktop_step, NULL);
+        session_console_handoff(text_boot);
+        int svc_pid = root_status ? -1 : spawn_svcmgr(text_boot);
+        session_loop_t loop = {
+            .warning = warning,
+            .can_graphics = enough_ram,
+            .tty_active = false,
+            .svcmgr_present = svc_pid > 0,
+        };
+        warning = NULL;
+        kernel_loop_run(session_step, &loop);
+
+        /* Clean session teardown on logout before re-authenticating. */
         process_end_session();
         if (wifi_present())
             wifi_request(NULL);
         disk_end_session();
-        preferences_logout();
         klog("[desk] session ended\n");
+        if (!text_boot && !gfx_active()) {
+            if (gfx_init_auto())
+                console_disable();
+        }
         start_session(true);
     }
-#endif
 }
