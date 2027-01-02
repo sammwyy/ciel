@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static uint8_t song[4096];
+static uint8_t song[8192];
 static int16_t samples[512];
 static midi_bank_t bank;
 static midi_player_t player;

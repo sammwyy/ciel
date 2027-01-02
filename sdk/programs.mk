@@ -118,7 +118,6 @@ $(BOARD_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
 ARCADE_FILES += $(BOARD_ICONS)
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(DEMOS))): \
     $(SHARED)/libgl.so.1 $(SHARED)/libmath.so.1
-$(STAGE)/apps/nyancat.app/main.elf: $(SHARED)/libmidi.so.1
 $(foreach name,$(DEMOS),$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -O2 -Ilibraries/libc/standard
 DEMO_ICONS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets/icon.bmp,$(DEMOS)))
 $(DEMO_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp

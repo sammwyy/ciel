@@ -36,20 +36,26 @@ SCORES = {
         ([72, -1, 76, -1, 81, -1, -1, -1], (45, 52, 57, 60)),
         ([80, -1, -1, -1, -1, -1, 0, 0], (40, 47, 56, 62)),
     ]),
-    # Nyancat-inspired upbeat 142 BPM F#-major chiptune loop (16th-note melody + octave bass).
-    "nyancat": ("Rainbow Cat", 142, 80, [
-        ([78, 80, 75, 75, 0, 71, 74, 73, 71, 0, 71, 0, 73, 0, 74, 0], (47, 54, 59, 63)),
-        ([74, 73, 71, 73, 75, 78, 80, 75, 78, 73, 75, 71, 73, 71, 75, 78], (49, 56, 61, 65)),
-        ([80, 75, 78, 73, 75, 71, 74, 75, 74, 73, 71, 73, 74, 71, 73, 75], (51, 58, 63, 66)),
-        ([78, 73, 75, 73, 71, 73, 71, 73, 78, 80, 75, 75, 0, 71, 74, 73], (42, 49, 54, 58)),
-        ([71, 0, 71, 0, 73, 0, 74, 0, 74, 73, 71, 73, 75, 78, 80, 75], (47, 54, 59, 63)),
-        ([78, 73, 75, 71, 73, 71, 75, 78, 80, 75, 78, 73, 75, 71, 74, 75], (49, 56, 61, 65)),
-        ([74, 73, 71, 73, 74, 71, 73, 75, 78, 73, 75, 73, 71, 73, 71, 0], (51, 58, 63, 66)),
-        ([71, 66, 68, 71, 66, 68, 71, 73, 75, 71, 76, 75, 76, 78, 71, 71], (42, 49, 54, 58)),
-        ([66, 68, 71, 66, 76, 75, 73, 71, 66, 64, 66, 68, 71, 66, 68, 71], (47, 54, 59, 63)),
-        ([71, 73, 75, 71, 78, 76, 75, 73, 71, 66, 68, 71, 66, 68, 71, 73], (49, 56, 61, 65)),
-        ([75, 71, 76, 75, 76, 78, 71, 66, 68, 71, 66, 76, 75, 73, 71, 66], (51, 58, 63, 66)),
-        ([71, 73, 75, 78, 76, 75, 73, 71, 73, 75, 78, 73, 75, 71, 73, 0], (42, 49, 54, 58)),
+    # Authentic 16-bar F#-major 142 BPM Nyan Cat chiptune loop (Section A + Section B).
+    "nyancat": ("Nyan Cat", 142, 80, [
+        # Section A (iconic chorus)
+        ([78, -1, 80, -1, 75, 75, -1, 71, 74, 73, 71, -1, 71, -1, 73, -1], (47, 54, 59, 63)),
+        ([74, -1, 74, 73, 71, 73, 75, 78, 80, 75, 78, 73, 75, 71, 73, 71], (49, 56, 61, 65)),
+        ([75, -1, 78, -1, 80, 75, 78, 73, 75, 71, 74, 75, 74, 73, 71, 73], (51, 58, 63, 66)),
+        ([74, -1, 71, 73, 75, 78, 73, 75, 73, 71, 73, -1, 71, -1, 73, -1], (42, 49, 54, 58)),
+        ([78, -1, 80, -1, 75, 75, -1, 71, 74, 73, 71, -1, 71, -1, 73, -1], (47, 54, 59, 63)),
+        ([74, -1, 74, 73, 71, 73, 75, 78, 80, 75, 78, 73, 75, 71, 73, 71], (49, 56, 61, 65)),
+        ([75, -1, 78, -1, 80, 75, 78, 73, 75, 71, 74, 75, 74, 73, 71, 73], (51, 58, 63, 66)),
+        ([74, -1, 71, 73, 75, 78, 73, 75, 73, 71, 73, -1, 71, -1, -1,  0], (42, 49, 54, 58)),
+        # Section B (bouncy lower verse)
+        ([71, -1, 66, 68, 71, -1, 66, 68, 71, 73, 75, 71, 76, 75, 76, 78], (47, 54, 59, 63)),
+        ([71, -1, 71, -1, 66, 68, 71, 66, 76, 75, 73, 71, 66, 63, 64, 66], (49, 56, 61, 65)),
+        ([71, -1, 66, 68, 71, -1, 66, 68, 71, 71, 73, 75, 71, 66, 68, 66], (51, 58, 63, 66)),
+        ([71, -1, 71, 70, 71, 66, 68, 71, 76, 75, 76, 78, 71, -1, 70, -1], (42, 49, 54, 58)),
+        ([71, -1, 66, 68, 71, -1, 66, 68, 71, 73, 75, 71, 76, 75, 76, 78], (47, 54, 59, 63)),
+        ([71, -1, 71, -1, 66, 68, 71, 66, 76, 75, 73, 71, 66, 63, 64, 66], (49, 56, 61, 65)),
+        ([71, -1, 66, 68, 71, -1, 66, 68, 71, 71, 73, 75, 71, 66, 68, 66], (51, 58, 63, 66)),
+        ([71, -1, 71, 70, 71, 66, 68, 71, 76, 75, 76, 78, 71, -1, 73, -1], (42, 49, 54, 58)),
     ]),
 }
 
@@ -92,23 +98,26 @@ def score(game):
     else:
         title, bpm, lead, bars = SCORES[game]
     programs = {"snake": (lead, 32, 4, 48), "floe": (lead, 32, 4, 8, 116, 118),
-                "prism": (lead, 32, 45, 8), "nyancat": (lead, 38, 81, 116, 118)}
+                "prism": (lead, 32, 45, 8), "nyancat": (lead, 38, 81, 0)}
     tracks = [[] for _ in programs[game]]
     tracks[0].append((0, b"\xff\x03" + bytes([len(title)]) + title.encode()))
     tracks[0].append((0, b"\xff\x51\x03" + (60000000//bpm).to_bytes(3, "big")))
     if game == "prism":
         tracks[0].append((0, b"\xff\x58\x04\x02\x02\x18\x08"))
     for ch, program in enumerate(programs[game]):
-        tracks[ch].append((0, bytes([0xc0+ch, program])))
-        tracks[ch].append((0, bytes([0xb0+ch, 10, (69, 61, 40, 86, 64, 59)[ch]])))
+        midi_ch = 9 if (game == "nyancat" and ch == 3) else ch
+        if midi_ch != 9:
+            tracks[ch].append((0, bytes([0xc0+midi_ch, program])))
+        tracks[ch].append((0, bytes([0xb0+midi_ch, 10, (69, 61, 40, 64, 64, 59)[ch]])))
 
     unit = 24 if game in ("prism", "nyancat") else 48
     bar_steps = 16 if game == "nyancat" else 8
 
     def note(channel, offset, pitch, duration, velocity):
+        midi_ch = 9 if (game == "nyancat" and channel == 3) else channel
         start = int((bar*bar_steps + offset)*unit)
-        tracks[channel].append((start, bytes([0x90+channel, pitch, velocity])))
-        tracks[channel].append((start+duration, bytes([0x80+channel, pitch, 0])))
+        tracks[channel].append((start, bytes([0x90+midi_ch, pitch, velocity])))
+        tracks[channel].append((start+duration, bytes([0x80+midi_ch, pitch, 0])))
 
     runs = {7: (52,50,48,47), 11: (47,45,43,42), 15: (67,66,64,62),
             16: (66,64,63,61), 17: (64,62,61,59), 18: (62,60,59,57)}
@@ -139,17 +148,23 @@ def score(game):
         if game == "nyancat":
             root, fifth, third, top = harmony
             for i, key in enumerate(melody):
-                if key > 0:
-                    note(0, i, key, 20, 106 if i % 2 == 0 else 94)
+                if key <= 0:
+                    continue
+                length = 1
+                while i + length < 16 and melody[i + length] == -1:
+                    length += 1
+                note(0, i, key, 24 * length - 4, 112 if i % 2 == 0 else 98)
             for i in range(8):
                 bnote = root if i % 2 == 0 else root + 12
-                note(1, i * 2, bnote, 36, 90 if i % 2 == 0 else 72)
-                arp = (root + 12, third + 12, fifth + 12, top + 12)[i % 4]
-                note(2, i * 2 + 1, arp, 22, 54)
+                note(1, i * 2, bnote, 38, 92 if i % 2 == 0 else 74)
+                arp = (third + 12, fifth + 12, top + 12, fifth + 12)[i % 4]
+                note(2, i * 2 + 1, arp, 20, 48)
             for i in (0, 4, 8, 12):
-                note(3, i, 36, 20, 102)
+                note(3, i, 36, 18, 104)
             for i in (4, 12):
-                note(4, i, 38, 18, 86)
+                note(3, i, 38, 16, 92)
+            for i in (2, 6, 10, 14):
+                note(3, i, 42, 10, 62)
             continue
         root, fifth, third, top = harmony
         for i, key in enumerate(melody):
