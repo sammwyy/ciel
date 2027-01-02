@@ -5,6 +5,7 @@
 #include <ciel/lib/string.h>
 
 static size_t total_bytes;
+static size_t page_backed_bytes;
 
 struct ram_pages {
     size_t slots;
@@ -16,6 +17,11 @@ size_t fs_total_bytes(void)
     return total_bytes;
 }
 
+uint32_t fs_ramfs_pages_kib(void)
+{
+    return (uint32_t)(page_backed_bytes / 1024);
+}
+
 void ramfs_release(fs_node_t *node)
 {
     if (node->pages) {
@@ -23,6 +29,7 @@ void ramfs_release(fs_node_t *node)
             pmm_free_frame(node->pages->frame[i]);
         kfree(node->pages);
         node->pages = NULL;
+        page_backed_bytes -= node->capacity;
         total_bytes -= node->capacity;
     } else if (node->data && !node->data_borrowed) {
         total_bytes -= node->capacity;
@@ -111,6 +118,7 @@ static fs_result_t grow_pages(fs_node_t *file, size_t needed)
         file->data = NULL;
         file->data_borrowed = false;
     }
+    page_backed_bytes += (count - old) * PAGE_SIZE;
     total_bytes += count * PAGE_SIZE - file->capacity;
     file->capacity = count * PAGE_SIZE;
     return FS_OK;

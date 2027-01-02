@@ -61,5 +61,6 @@ void user_space_destroy(user_space_t *space);
 /* Number of present user pages, shared mappings included. */
 size_t user_space_pages(const user_space_t *space);
 size_t user_space_shared_pages(const user_space_t *space);
+size_t user_space_pagetable_pages(const user_space_t *space);
 
 #endif /* CIEL_USER_VM_H */

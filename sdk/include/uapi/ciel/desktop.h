@@ -234,4 +234,16 @@ typedef struct {
     uint32_t processes, process_max; /* 0 max: no fixed slot limit */
 } ciel_load_info_t;
 
+/* Exact physical RAM breakdown across kernel and userland subsystems (KiB). */
+typedef struct {
+    uint32_t total_kib, managed_kib, used_kib, free_kib, peak_kib;
+    uint32_t kernel_kib, reserved_kib;
+    uint32_t framebuffer_kib, drivers_kib, dma_kib;
+    uint32_t heap_arenas_kib, heap_used_kib, heap_free_kib, pagetables_kib;
+    uint32_t user_private_kib, shared_libs_kib, shared_libs_cached_kib;
+    uint32_t shared_libs_count, shared_libs_mapped_kib, shmem_kib;
+    uint32_t ramfs_pages_kib, ramfs_total_kib;
+    uint32_t page_cache_kib, block_cache_kib, preview_cache_kib, compressed_kib;
+} ciel_memory_map_t;
+
 #endif

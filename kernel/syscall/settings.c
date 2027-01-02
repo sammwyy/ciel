@@ -250,6 +250,12 @@ void sys_ioctl(regs_t *frame)
         frame->eax = copy_to_user(frame->edx, &stats, sizeof(stats)) ? 0 : -1;
         return;
     }
+    case CIEL_IOCTL_MEMORY_MAP: {
+        ciel_memory_map_t map;
+        process_memory_map(&map);
+        frame->eax = copy_to_user(frame->edx, &map, sizeof(map)) ? 0 : -1;
+        return;
+    }
     case CIEL_IOCTL_DISPLAY_ROOMY:
         frame->eax = memory_policy()->cache_windows && gfx_width() >= 760 &&
                      pmm_free_bytes() >= 4 * 1024 * 1024;

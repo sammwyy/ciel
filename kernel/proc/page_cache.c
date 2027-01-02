@@ -24,6 +24,11 @@ enum { BUCKETS = 32 };
 static cached_t *buckets[BUCKETS];
 static unsigned resident;
 
+unsigned proc_page_cache_pages(void)
+{
+    return resident;
+}
+
 static cached_t **bucket(uint64_t offset)
 {
     return &buckets[offset / PAGE_SIZE % BUCKETS];

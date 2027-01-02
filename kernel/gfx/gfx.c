@@ -24,6 +24,11 @@
 static fb_info_t fb;
 static const boot_info_t *firmware;
 static size_t back_pages;
+
+uint32_t gfx_backbuffer_kib(void)
+{
+    return (uint32_t)(back_pages * (PAGE_SIZE / 1024));
+}
 static const display_driver_t *registered_adapter;
 static const display_driver_t *adapter;
 static const display_scanout_t *scanout;

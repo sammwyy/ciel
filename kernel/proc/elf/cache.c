@@ -363,6 +363,30 @@ unsigned dynlink_pages(bool active)
     return pages;
 }
 
+unsigned dynlink_mapped_pages(void)
+{
+    unsigned total = 0;
+    for (unsigned i = 0; libraries && i < LIB_LIMIT; i++) {
+        const shared_library_t *lib = &libraries[i];
+        if (!lib->frames || !lib->users)
+            continue;
+        unsigned pages = 0;
+        for (unsigned j = 0; j < lib->span / PAGE_SIZE; j++)
+            pages += lib->frames[j] != NULL;
+        total += pages * lib->users;
+    }
+    return total;
+}
+
+unsigned dynlink_library_count(void)
+{
+    unsigned count = 0;
+    for (unsigned i = 0; libraries && i < LIB_LIMIT; i++)
+        if (libraries[i].frames)
+            count++;
+    return count;
+}
+
 void dynlink_reclaim(void)
 {
     for (unsigned i = 0; libraries && i < LIB_LIMIT; i++)

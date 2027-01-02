@@ -33,6 +33,11 @@ typedef struct file_view {
 static object_t *names;
 static unsigned objects, next_id, pages;
 
+unsigned proc_views_pages(void)
+{
+    return pages;
+}
+
 static void shrink(object_t *o, unsigned bytes)
 {
     for (chunk_t **link = &o->chunks; *link;) {

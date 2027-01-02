@@ -21,6 +21,12 @@
 
 enum { MAX_SECTIONS = 48, MAX_OBJECT = 128 * 1024, MAX_FILE = 160 * 1024 };
 enum { MAX_MODULES = 128, MAX_MATCHES = 4096, MAX_DEPENDENCIES = 1024 };
+static uint32_t module_total_pages;
+
+uint32_t module_memory_kib(void)
+{
+    return module_total_pages * (PAGE_SIZE / 1024);
+}
 enum { PROGBITS = 1, SYMTAB = 2, STRTAB = 3, NOTE = 7, NOBITS = 8, REL = 9 };
 enum { WRITE = 1, ALLOC = 2, EXEC = 4 };
 typedef struct PACKED {
@@ -258,8 +264,10 @@ static bool load(const uint8_t *bytes, size_t length)
     }
     klog("[mod ] image %u B, text/ro/data %u/%u/%u KiB\n", (unsigned)length,
          groups[TEXT].size / 1024, groups[RODATA].size / 1024, groups[DATA].size / 1024);
-    if (relocate(bytes, s, h->shnum, sym, base, groups))
+    if (relocate(bytes, s, h->shnum, sym, base, groups)) {
+        module_total_pages += total / PAGE_SIZE;
         return true; /* boot lifetime; no runtime unload */
+    }
     klog("[mod ] relocation or initialization failed\n");
 fail:
     for (group_t *g = groups; g < groups + GROUPS; g++) {

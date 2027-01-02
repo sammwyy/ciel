@@ -14,5 +14,6 @@ typedef struct {
 
 void module_discover(const uint8_t expected[32]);
 bool module_digest_matches(const void *data, size_t length, const uint8_t expected[32]);
+uint32_t module_memory_kib(void);
 
 #endif

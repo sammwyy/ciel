@@ -21,9 +21,12 @@ void  pmm_reserve_range(uintptr_t base, size_t length);
 bool  pmm_range_is_ram(uintptr_t base, size_t length);
 
 uint64_t pmm_total_bytes(void);
+uint64_t pmm_managed_bytes(void);
 uint64_t pmm_free_bytes(void);
 uint64_t pmm_used_bytes(void);
 uint32_t pmm_peak_kib(void);
+uint32_t pmm_kernel_kib(void);
+uint32_t pmm_reserved_kib(void);
 size_t   pmm_region_count(void);
 
 /* Kernel heap bootstrap (implemented in mm/heap.c). */
@@ -37,6 +40,7 @@ void heap_init(void);
 void paging_init(void);
 bool paging_framebuffer_wc(const boot_framebuffer_t *mode);
 bool paging_module_permissions(uintptr_t page, bool writable);
+uint32_t paging_kernel_tables_kib(void);
 void paging_activate(void); /* per-CPU: load CR3/CR4/CR0 for an SMP AP core */
 
 #endif /* CIEL_MM_H */

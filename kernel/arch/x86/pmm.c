@@ -21,6 +21,8 @@ static uint32_t bitmap[BITMAP_WORDS];
 static uint64_t total_bytes;
 static uint64_t used_frames;
 static uint32_t peak_frames;
+static uint32_t kernel_image_frames;
+static uint32_t boot_reserved_frames;
 static uint64_t managed_frames;
 static size_t   regions;
 static size_t   search_hint;
@@ -124,11 +126,16 @@ void pmm_init(const boot_info_t *info)
     }
 
     /* The boot information resides below the first megabyte. */
+    uint64_t before_low = pmm_used_bytes() / PAGE_SIZE;
     pmm_reserve_range(0, 0x100000);
     /* Identity mappings in this range are replaced on user CR3 switches. */
     pmm_reserve_range(USER_BASE, USER_MAP_END - USER_BASE);
+    uint64_t after_low = pmm_used_bytes() / PAGE_SIZE;
     pmm_reserve_range((uintptr_t)__kernel_start,
                       (size_t)(__kernel_end - __kernel_start));
+    uint64_t after_kernel = pmm_used_bytes() / PAGE_SIZE;
+    boot_reserved_frames = (uint32_t)(after_low - before_low);
+    kernel_image_frames  = (uint32_t)(after_kernel - after_low);
 
     search_hint = 0x100000 / PAGE_SIZE;
     peak_frames = used_frames;
@@ -238,9 +245,24 @@ uint64_t pmm_total_bytes(void)
     return total_bytes;
 }
 
+uint64_t pmm_managed_bytes(void)
+{
+    return managed_frames * (uint64_t)PAGE_SIZE;
+}
+
 uint32_t pmm_peak_kib(void)
 {
     return (peak_frames - (MAX_FRAMES - managed_frames)) * (PAGE_SIZE / 1024);
+}
+
+uint32_t pmm_kernel_kib(void)
+{
+    return kernel_image_frames * (PAGE_SIZE / 1024);
+}
+
+uint32_t pmm_reserved_kib(void)
+{
+    return boot_reserved_frames * (PAGE_SIZE / 1024);
 }
 
 uint64_t pmm_used_bytes(void)

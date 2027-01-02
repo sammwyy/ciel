@@ -23,5 +23,6 @@ typedef struct {
 } heap_stats_t;
 
 void heap_get_stats(heap_stats_t *out);
+uint32_t heap_arenas_kib(void);
 
 #endif /* CIEL_HEAP_H */

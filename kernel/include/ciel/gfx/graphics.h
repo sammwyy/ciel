@@ -84,6 +84,7 @@ typedef struct {
 void gfx_register_display(const display_driver_t *driver);
 extern ciel_scanout_stats_t scanout_stats;
 void gfx_scanout_stats(ciel_scanout_stats_t *out);
+uint32_t gfx_backbuffer_kib(void);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
 const boot_framebuffer_t *gfx_firmware_mode(void);
 bool             gfx_init(int width, int height, const boot_framebuffer_t *display);

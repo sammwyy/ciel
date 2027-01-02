@@ -34,6 +34,7 @@ typedef struct arena {
 } arena_t;
 
 static arena_t *arenas;
+static size_t   stat_arena_pages;
 static size_t   stat_total;
 static size_t   stat_used;
 static size_t   stat_allocs;
@@ -75,6 +76,7 @@ static arena_t *arena_create(size_t min_payload)
     arena->first = b;
 
     arenas = arena;
+    stat_arena_pages += pages;
     stat_total += b->size;
     return arena;
 }
@@ -178,6 +180,7 @@ static void kfree_locked(void *ptr)
             if (a->first == b) {
                 *link = a->next;
                 stat_total -= b->size;
+                stat_arena_pages -= a->pages;
                 pmm_free_contig(a, a->pages);
                 break;
             }
@@ -271,4 +274,12 @@ void heap_get_stats(heap_stats_t *out)
     out->alloc_count = stat_allocs;
     out->free_count  = stat_frees;
     spin_unlock_irqrestore(&heap_lock, saved);
+}
+
+uint32_t heap_arenas_kib(void)
+{
+    bool saved = spin_lock_irqsave(&heap_lock);
+    uint32_t kib = (uint32_t)(stat_arena_pages * (PAGE_SIZE / 1024));
+    spin_unlock_irqrestore(&heap_lock, saved);
+    return kib;
 }

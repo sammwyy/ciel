@@ -247,6 +247,7 @@
 #define CIEL_IOCTL_KEY_HELD 0x490Eu /* (generation << 16) | scan -> 1/0 */
 #define CIEL_IOCTL_KBD_FAST_REPEAT 0x490Fu /* 1 = fast, 0 = normal */
 #define CIEL_IOCTL_CATALOG_REFRESH 0x4910u /* refresh catalog, returns generation */
+#define CIEL_IOCTL_MEMORY_MAP 0x4911u /* ciel_memory_map_t * */
 #define CIEL_KBD_US 0u
 #define CIEL_KBD_ES 1u
 

@@ -150,6 +150,7 @@ void       fs_shutdown(void); /* frees the whole tree (host tests)      */
 fs_node_t *fs_root(void);
 size_t     fs_node_count(void);
 size_t     fs_total_bytes(void);
+uint32_t   fs_ramfs_pages_kib(void);
 
 /* Bumped by every mutation; lets the file explorer notice changes made
  * from a terminal without polling the whole tree. */

@@ -1,5 +1,9 @@
 #include "internal.h"
+#include <ciel/core/module.h>
+#include <ciel/fs/block.h>
 #include <ciel/gfx/graphics.h>
+#include <ciel/mm/compress.h>
+#include <ciel/mm/dma.h>
 #include <ciel/mm/heap.h>
 #include <ciel/mm/memory.h>
 #include <ciel/audio/user_audio.h>
@@ -65,6 +69,54 @@ void process_load(ciel_load_info_t *info)
     info->user_kib = pages * (PAGE_SIZE / 1024);
     info->processes = live;
     info->process_max = 0;
+}
+
+void process_memory_map(ciel_memory_map_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    heap_stats_t heap;
+    heap_get_stats(&heap);
+
+    uint32_t priv_pages = 0, pt_pages = 0;
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
+        if (p->state == PROCESS_UNUSED || p->state == PROCESS_EXITED)
+            continue;
+        size_t total = user_space_pages(&p->space);
+        size_t shared = user_space_shared_pages(&p->space);
+        priv_pages += (uint32_t)(total > shared ? total - shared : 0);
+        pt_pages += (uint32_t)user_space_pagetable_pages(&p->space);
+        if (p->kernel_stack)
+            pt_pages += PROCESS_KERNEL_STACK_FRAMES;
+    }
+
+    const uint32_t page_kib = PAGE_SIZE / 1024;
+    out->total_kib              = (uint32_t)(pmm_total_bytes() / 1024);
+    out->managed_kib            = (uint32_t)(pmm_managed_bytes() / 1024);
+    out->used_kib               = (uint32_t)(pmm_used_bytes() / 1024);
+    out->free_kib               = (uint32_t)(pmm_free_bytes() / 1024);
+    out->peak_kib               = pmm_peak_kib();
+    out->kernel_kib             = pmm_kernel_kib();
+    out->reserved_kib           = pmm_reserved_kib();
+    out->framebuffer_kib        = gfx_backbuffer_kib();
+    out->drivers_kib            = module_memory_kib();
+    out->dma_kib                = dma_memory_kib();
+    out->heap_arenas_kib        = heap_arenas_kib();
+    out->heap_used_kib          = (uint32_t)(heap.heap_used / 1024);
+    out->heap_free_kib          = (uint32_t)(heap.heap_free / 1024);
+    out->pagetables_kib         = paging_kernel_tables_kib() + pt_pages * page_kib;
+    out->user_private_kib       = priv_pages * page_kib;
+    out->shared_libs_kib        = dynlink_pages(true) * page_kib;
+    out->shared_libs_cached_kib = dynlink_pages(false) * page_kib;
+    out->shared_libs_count      = dynlink_library_count();
+    out->shared_libs_mapped_kib = dynlink_mapped_pages() * page_kib;
+    out->shmem_kib              = (proc_shared_pages() + proc_views_pages()) * page_kib;
+    out->ramfs_pages_kib        = fs_ramfs_pages_kib();
+    out->ramfs_total_kib        = (uint32_t)(fs_total_bytes() / 1024);
+    out->page_cache_kib         = proc_page_cache_pages() * page_kib;
+    out->block_cache_kib        = block_cache_pages_kib();
+    out->preview_cache_kib      = proc_preview_pages() * page_kib;
+    out->compressed_kib         = compressed_memory_kib();
 }
 
 static void memory_usage(process_t *p, ciel_memory_info_t *info)

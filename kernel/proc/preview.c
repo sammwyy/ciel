@@ -21,6 +21,11 @@ typedef struct {
 static preview_t entries[4];
 static unsigned clock, used;
 
+unsigned proc_preview_pages(void)
+{
+    return used;
+}
+
 static void discard(preview_t *e)
 {
     if (e->pixels) {

@@ -99,6 +99,10 @@ void *proc_cache_map(process_t *p, uintptr_t address, fs_node_t *node, uint64_t 
 void proc_cache_release(process_t *p, uintptr_t start, uintptr_t end);
 fs_result_t proc_cache_sync(fs_node_t *node, uint64_t first, uint64_t end, unsigned flags);
 void proc_cache_reclaim(void);
+unsigned proc_shared_pages(void);
+unsigned proc_views_pages(void);
+unsigned proc_page_cache_pages(void);
+unsigned proc_preview_pages(void);
 bool proc_shm_info(file_t *file, ciel_file_info_t *info);
 void proc_shm_clear(void);
 int proc_shm_resize(file_t *file, uint64_t size);

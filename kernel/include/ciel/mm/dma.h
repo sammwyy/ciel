@@ -15,5 +15,6 @@ typedef struct {
 bool dma_alloc(dma_buffer_t *buffer, size_t size);
 void dma_free(dma_buffer_t *buffer);
 void dma_zero(dma_buffer_t *buffer);
+uint32_t dma_memory_kib(void);
 
 #endif /* CIEL_DMA_H */

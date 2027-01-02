@@ -100,6 +100,7 @@ void process_text_fault(regs_t *frame, uintptr_t address);
 void process_reclaim_text(void);
 bool process_info(size_t index, process_info_t *out);
 void process_load(ciel_load_info_t *info);
+void process_memory_map(ciel_memory_map_t *out);
 const char *process_app_id(uint32_t pid);
 bool process_location(unsigned kind, const char *relative, char out[FS_PATH_MAX]);
 bool process_kill(uint32_t pid);

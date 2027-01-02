@@ -70,6 +70,15 @@ static unsigned capacity = ARRAY_SIZE(boot_cache);
 static unsigned hand;
 static unsigned dirty_pages;
 
+uint32_t block_cache_pages_kib(void)
+{
+    uint32_t pages = 0;
+    for (unsigned i = 0; i < capacity; i++)
+        if (cache[i].bytes && cache[i].size == PAGE_SIZE)
+            pages++;
+    return pages * (PAGE_SIZE / 1024);
+}
+
 static void release(cache_entry_t *p)
 {
     if (p->dirty)

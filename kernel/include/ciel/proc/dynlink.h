@@ -48,6 +48,8 @@ void dynlink_release(dynlink_state_t *state);
 bool dynlink_worker_tls(const dynlink_state_t *state, uintptr_t top);
 void dynlink_reclaim(void);
 unsigned dynlink_pages(bool active);
+unsigned dynlink_mapped_pages(void);
+unsigned dynlink_library_count(void);
 int dynlink_prepare_close(int handle, dynlink_state_t *state);
 uintptr_t dynlink_close_next_finalizer(dynlink_state_t *state);
 uintptr_t dynlink_symbol(int handle, const char *name,

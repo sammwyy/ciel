@@ -124,4 +124,14 @@ void compressed_load(uintptr_t token, void *frame)
     }
     compressed_drop(token);
 }
+
+uint32_t compressed_memory_kib(void)
+{
+    return count * (PAGE_SIZE / 1024);
+}
+#else
+uint32_t compressed_memory_kib(void)
+{
+    return 0;
+}
 #endif

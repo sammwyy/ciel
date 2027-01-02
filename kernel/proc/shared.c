@@ -17,6 +17,11 @@ typedef struct shared_mapping {
 
 static unsigned allocated_pages;
 
+unsigned proc_shared_pages(void)
+{
+    return allocated_pages;
+}
+
 static void release_region(file_t *file)
 {
     region_t *r = (region_t *)file;

@@ -43,6 +43,7 @@ bool block_device_register(block_device_t *device);
 block_device_t *block_device_first(void);
 unsigned block_generation(void);
 void block_changed(void);
+uint32_t block_cache_pages_kib(void);
 typedef struct block_monitor {
     void (*poll)(void *);
     void *context;

@@ -30,6 +30,7 @@
 
 /* Must be page (4 KiB) aligned - this address is loaded straight into CR3. */
 static uint32_t page_directory[1024] __attribute__((aligned(4096)));
+static uint32_t kernel_pt_pages;
 
 /* CR0/CR3/CR4 are per-CPU control registers, so every core - the boot
  * processor and every SMP application processor - must run this on itself;
@@ -75,6 +76,7 @@ bool paging_framebuffer_wc(const boot_framebuffer_t *mode)
     uint32_t *tables = pmm_alloc_contig(end_dir - start_dir);
     if (!tables)
         return false;
+    kernel_pt_pages += end_dir - start_dir;
     for (unsigned p = start_dir << 10; p < end_dir << 10; p++) {
         uint32_t pat = p >= first && p < end ? 1u << 7 : 0;
         tables[p - (start_dir << 10)] = (p << 12) | PDE_PRESENT | PDE_WRITABLE | pat;
@@ -100,6 +102,7 @@ bool paging_module_permissions(uintptr_t page, bool writable)
         uint32_t *table = pmm_alloc_frame();
         if (!table)
             return false;
+        kernel_pt_pages++;
         for (unsigned i = 0; i < 1024; i++)
             table[i] = (index << 22) | (i << 12) | PDE_PRESENT | PDE_WRITABLE;
         page_directory[index] = (uintptr_t)table | PDE_PRESENT | PDE_WRITABLE;
@@ -505,6 +508,22 @@ size_t user_space_shared_pages(const user_space_t *space)
         if (space->table[i] & PTE_SHARED)
             count++;
     return count;
+}
+
+size_t user_space_pagetable_pages(const user_space_t *space)
+{
+    if (!space->directory)
+        return 0;
+    size_t count = 1 + (space->table != NULL);
+    for (uintptr_t p = USER_MAP_BASE; p < USER_MAP_END; p += 1u << 22)
+        if (private_table(space, p))
+            count++;
+    return count;
+}
+
+uint32_t paging_kernel_tables_kib(void)
+{
+    return kernel_pt_pages * (PAGE_SIZE / 1024);
 }
 
 void user_space_destroy(user_space_t *space)
