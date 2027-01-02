@@ -17,11 +17,16 @@ typedef struct {
 static int dipc_fd = -1;
 static int dipc_shm_fd = -1;
 static void *dipc_shm = NULL;
+static uint32_t dipc_shm_size = 0;
+static uint32_t dipc_shm_off = 0;
 static uint32_t dipc_seq = 1;
 static dipc_ev_slot_t dipc_evq[DIPC_EVQ_CAP];
 static unsigned dipc_evq_head = 0;
 static unsigned dipc_evq_count = 0;
 static int dipc_handles[8];
+static unsigned dipc_handle_w[8];
+static unsigned dipc_handle_h[8];
+static unsigned char dipc_handle_sz_valid[8];
 static unsigned dipc_handle_count = 0;
 
 static int dipc_valid_ptr(const void *p)
@@ -29,27 +34,58 @@ static int dipc_valid_ptr(const void *p)
     return (uintptr_t)p >= 0x40000000u;
 }
 
-static int dipc_has_handle(int handle)
+static int dipc_find_handle(int handle)
 {
     for (unsigned i = 0; i < dipc_handle_count; i++)
         if (dipc_handles[i] == handle)
-            return 1;
-    return 0;
+            return (int)i;
+    return -1;
+}
+
+static int dipc_has_handle(int handle)
+{
+    return dipc_find_handle(handle) >= 0;
+}
+
+static void dipc_invalidate_size(int handle)
+{
+    int idx = dipc_find_handle(handle);
+    if (idx >= 0)
+        dipc_handle_sz_valid[idx] = 0;
+}
+
+static void dipc_cache_size(int handle, unsigned w, unsigned h)
+{
+    int idx = dipc_find_handle(handle);
+    if (idx >= 0 && w && h) {
+        dipc_handle_w[idx] = w;
+        dipc_handle_h[idx] = h;
+        dipc_handle_sz_valid[idx] = 1;
+    }
 }
 
 static void dipc_track_handle(int handle)
 {
     if (dipc_has_handle(handle))
         return;
-    if (dipc_handle_count < 8)
-        dipc_handles[dipc_handle_count++] = handle;
+    if (dipc_handle_count < 8) {
+        dipc_handles[dipc_handle_count] = handle;
+        dipc_handle_w[dipc_handle_count] = 0;
+        dipc_handle_h[dipc_handle_count] = 0;
+        dipc_handle_sz_valid[dipc_handle_count] = 0;
+        dipc_handle_count++;
+    }
 }
 
 static void dipc_untrack_handle(int handle)
 {
     for (unsigned i = 0; i < dipc_handle_count; i++) {
         if (dipc_handles[i] == handle) {
-            dipc_handles[i] = dipc_handles[--dipc_handle_count];
+            unsigned last = --dipc_handle_count;
+            dipc_handles[i] = dipc_handles[last];
+            dipc_handle_w[i] = dipc_handle_w[last];
+            dipc_handle_h[i] = dipc_handle_h[last];
+            dipc_handle_sz_valid[i] = dipc_handle_sz_valid[last];
             return;
         }
     }
@@ -82,10 +118,14 @@ static void dipc_disconnect(void)
     dipc_evq_head = 0;
     dipc_evq_count = 0;
     dipc_handle_count = 0;
+    dipc_shm_size = 0;
+    dipc_shm_off = 0;
 }
 
 static void dipc_push_event(int handle, const ciel_gui_event_t *ev)
 {
+    if (ev->type == CIEL_GUI_RESIZE)
+        dipc_invalidate_size(handle);
     if (dipc_evq_count >= DIPC_EVQ_CAP) {
         dipc_evq_head = (dipc_evq_head + 1u) % DIPC_EVQ_CAP;
         dipc_evq_count--;
@@ -167,7 +207,15 @@ static int dipc_ensure(void)
     int fd = raw_ioctl(0, CIEL_IOCTL_IPC_CONNECT, (unsigned)(uintptr_t)CIEL_DESKTOP_IPC_NAME);
     if (fd < 0)
         return 0;
-    int sfd = ciel_shared_create(CIEL_DIPC_SHM_SIZE);
+    uint32_t want_shm = CIEL_DIPC_SHM_SIZE;
+    ciel_system_info_t si;
+    if (ciel_sysinfo(&si) == 0 && si.memory_total_kib > 12288u)
+        want_shm = CIEL_DIPC_SHM_LARGE;
+    int sfd = ciel_shared_create(want_shm);
+    if (sfd < 0 && want_shm > CIEL_DIPC_SHM_SIZE) {
+        want_shm = CIEL_DIPC_SHM_SIZE;
+        sfd = ciel_shared_create(want_shm);
+    }
     if (sfd < 0) {
         ciel_close(fd);
         return 0;
@@ -181,6 +229,8 @@ static int dipc_ensure(void)
     dipc_fd = fd;
     dipc_shm_fd = sfd;
     dipc_shm = shm;
+    dipc_shm_size = want_shm;
+    dipc_shm_off = 0;
     if (dipc_call_fd(CIEL_DIPC_HELLO, 0, 0, 0, 0, NULL, 0, dipc_shm_fd, NULL, 0, NULL) < 0) {
         dipc_disconnect();
         return 0;
@@ -285,6 +335,49 @@ static int dipc_call_fd(uint16_t type, int32_t handle, uint32_t a, uint32_t b, u
     }
 }
 
+static int dipc_send_noreply(uint16_t type, int32_t handle, uint32_t a, uint32_t b, uint32_t c,
+                             const void *payload, uint32_t payload_len)
+{
+    if (dipc_fd < 0)
+        return -1;
+    if (payload_len > CIEL_DIPC_PAYLOAD_MAX)
+        return CIEL_ERR_INVALID;
+
+    ciel_dipc_msg_t req;
+    memset(&req, 0, sizeof(req));
+    req.type = type;
+    req.flags = CIEL_DIPC_F_NOREPLY;
+    req.seq = 0;
+    req.handle = handle;
+    req.a = a;
+    req.b = b;
+    req.c = c;
+    if (payload && payload_len)
+        memcpy(req.payload, payload, payload_len);
+
+    ciel_message_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.descriptor = -1;
+    msg.size = (uint32_t)(offsetof(ciel_dipc_msg_t, payload) + payload_len);
+    memcpy(msg.data, &req, msg.size);
+
+    for (;;) {
+        int sr = ciel_message_send(dipc_fd, &msg);
+        if (sr == 0)
+            return 0;
+        if (sr != CIEL_AGAIN) {
+            dipc_disconnect();
+            return -1;
+        }
+        ciel_wait_item_t w = { .kind = CIEL_WAIT_FD, .handle = dipc_fd, .events = CIEL_WRITABLE };
+        int wr = raw_wait_many(&w, 1, 200);
+        if (wr < 0 || (w.ready & CIEL_HANGUP)) {
+            dipc_disconnect();
+            return -1;
+        }
+    }
+}
+
 static int dipc_call(uint16_t type, int32_t handle, uint32_t a, uint32_t b, uint32_t c,
                      const void *payload, uint32_t payload_len,
                      void *reply_buf, uint32_t reply_cap)
@@ -326,20 +419,33 @@ int ciel_gui_resize(int handle, unsigned width, unsigned height)
 {
     if (!dipc_has_handle(handle))
         return -1;
+    dipc_invalidate_size(handle);
     return dipc_call(CIEL_DIPC_RESIZE, handle, width, height, 0, NULL, 0, NULL, 0);
 }
 
 int ciel_gui_surface_size(int handle, ciel_gui_size_t *size)
 {
-    if (!size || !dipc_valid_ptr(size) || !dipc_has_handle(handle))
+    int idx = dipc_find_handle(handle);
+    if (!size || !dipc_valid_ptr(size) || idx < 0)
         return -1;
-    return dipc_call(CIEL_DIPC_SURFACE_SIZE, handle, 0, 0, 0, NULL, 0, size, sizeof(*size));
+    if (dipc_fd >= 0)
+        (void)dipc_pump_nonblock();
+    if (dipc_handle_sz_valid[idx]) {
+        size->width = dipc_handle_w[idx];
+        size->height = dipc_handle_h[idx];
+        return 0;
+    }
+    int r = dipc_call(CIEL_DIPC_SURFACE_SIZE, handle, 0, 0, 0, NULL, 0, size, sizeof(*size));
+    if (r == 0)
+        dipc_cache_size(handle, size->width, size->height);
+    return r;
 }
 
 int ciel_gui_surface_config(int handle, unsigned width, unsigned height)
 {
     if (!dipc_has_handle(handle))
         return -1;
+    dipc_shm_off = 0;
     return dipc_call(CIEL_DIPC_SURFACE_CONFIG, handle, width, height, 0, NULL, 0, NULL, 0);
 }
 
@@ -352,9 +458,10 @@ int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
     if (!dipc_ensure())
         return -1;
     size_t row_bytes = (size_t)width * sizeof(uint32_t);
-    if (row_bytes > CIEL_DIPC_SHM_SIZE)
+    uint32_t cap = dipc_shm_size ? dipc_shm_size : CIEL_DIPC_SHM_SIZE;
+    if (row_bytes > CIEL_DIPC_SLOT_SIZE || row_bytes > cap)
         return -1;
-    unsigned max_rows = (unsigned)(CIEL_DIPC_SHM_SIZE / row_bytes);
+    unsigned max_rows = (unsigned)(CIEL_DIPC_SLOT_SIZE / row_bytes);
     if (!max_rows)
         return -1;
     unsigned done = 0;
@@ -362,10 +469,27 @@ int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
         unsigned rows = height - done;
         if (rows > max_rows)
             rows = max_rows;
-        memcpy(dipc_shm, pixels + (size_t)done * width, (size_t)rows * row_bytes);
+        uint32_t bytes = (uint32_t)((size_t)rows * row_bytes);
+        uint32_t aligned = (bytes + 3u) & ~3u;
+        if (dipc_shm_off + aligned > cap) {
+            /* Drain prior async tiles before reusing offset 0. */
+            if (dipc_call_fd(CIEL_DIPC_HELLO, 0, 0, 0, 0, NULL, 0, -1, NULL, 0, NULL) < 0)
+                return -1;
+            dipc_shm_off = 0;
+        }
+        uint32_t off = dipc_shm_off;
+        memcpy((uint8_t *)dipc_shm + off, pixels + (size_t)done * width, bytes);
         ciel_gui_tile_t tile = { (uint32_t)handle, x, y + done, width, rows, 0 };
-        int r = dipc_call_fd(CIEL_DIPC_SURFACE_TILE, handle, 0, 0, 0,
+        int r;
+        if (off + aligned + aligned <= cap) {
+            r = dipc_send_noreply(CIEL_DIPC_SURFACE_TILE, handle, 0, 0, off,
+                                  &tile, sizeof(tile));
+            dipc_shm_off = off + aligned;
+        } else {
+            r = dipc_call_fd(CIEL_DIPC_SURFACE_TILE, handle, 0, 0, off,
                              &tile, sizeof(tile), -1, NULL, 0, NULL);
+            dipc_shm_off = 0;
+        }
         if (r < 0)
             return r;
         done += rows;
@@ -375,6 +499,15 @@ int ciel_gui_surface_tile(int handle, unsigned x, unsigned y,
 
 int ciel_gui_surface_update(int handle, unsigned commit)
 {
+    if (!dipc_has_handle(handle))
+        return -1;
+    if (commit == CIEL_FRAME_BEGIN) {
+        if (!dipc_ensure())
+            return -1;
+        dipc_shm_off = 0;
+        return dipc_send_noreply(CIEL_DIPC_SURFACE_UPDATE, handle, commit, 0, 0, NULL, 0);
+    }
+    dipc_shm_off = 0;
     return dipc_call(CIEL_DIPC_SURFACE_UPDATE, handle, commit, 0, 0, NULL, 0, NULL, 0);
 }
 
@@ -552,6 +685,8 @@ int ciel_dipc_ioctl(int fd, unsigned request, unsigned value, int *result)
         return 1;
     case CIEL_IOCTL_WINDOW_TYPE: {
         const ciel_window_type_t *req = (const ciel_window_type_t *)(uintptr_t)value;
+        if (req)
+            dipc_invalidate_size(req->handle);
         *result = req ? dipc_call(CIEL_DIPC_WINDOW_TYPE, req->handle, 0, 0, 0, req, sizeof(*req), NULL, 0) : -1;
         return 1;
     }

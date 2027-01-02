@@ -59,6 +59,11 @@ uint64_t desktop_next_wakeup(void)
     return desktop_client_deadline(next_tick);
 }
 
+void desktop_present_now(void)
+{
+    next_frame = 0;
+}
+
 bool desktop_step(void *context)
 {
     UNUSED(context);

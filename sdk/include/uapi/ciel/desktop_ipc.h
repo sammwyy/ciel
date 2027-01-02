@@ -6,7 +6,12 @@
 #include "settings.h"
 
 #define CIEL_DESKTOP_IPC_NAME "ciel.desktop"
-#define CIEL_DIPC_SHM_SIZE 16384u
+#define CIEL_DIPC_SLOT_SIZE   16384u
+#define CIEL_DIPC_SHM_SLOTS   4u
+#define CIEL_DIPC_SHM_SIZE    16384u
+#define CIEL_DIPC_SHM_LARGE   (CIEL_DIPC_SLOT_SIZE * CIEL_DIPC_SHM_SLOTS)
+
+#define CIEL_DIPC_F_NOREPLY   1u
 
 enum {
     CIEL_DIPC_HELLO = 1,

@@ -22,6 +22,7 @@ extern bool r3_ipc_init(void);
 extern void r3_ipc_shutdown(void);
 extern void r3_ipc_poll(int timeout_ms);
 extern void r3_ipc_flush_events(void);
+extern bool r3_ipc_take_committed(void);
 
 static volatile sig_atomic_t stop_requested;
 
@@ -62,6 +63,8 @@ int main(void)
     while (!stop_requested) {
         r3_ipc_poll(0);
         r3_input_pump();
+        if (r3_ipc_take_committed())
+            desktop_present_now();
         if (desktop_step(NULL))
             break;
         r3_ipc_flush_events();

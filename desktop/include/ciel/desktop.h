@@ -19,6 +19,7 @@ bool desktop_idle_input(void);
 bool desktop_idle_frame(uint64_t now);
 uint64_t desktop_idle_deadline(void);
 bool desktop_step(void *context);
+void desktop_present_now(void);
 uint64_t desktop_next_wakeup(void);
 
 /* Paints a farewell screen and then resets or powers off the machine. */

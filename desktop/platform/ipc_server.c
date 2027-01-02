@@ -31,6 +31,14 @@ typedef struct {
 
 static int listen_fd = -1;
 static ipc_client_t clients[MAX_IPC_CLIENTS];
+static bool ipc_frame_committed = false;
+
+bool r3_ipc_take_committed(void)
+{
+    bool v = ipc_frame_committed;
+    ipc_frame_committed = false;
+    return v;
+}
 
 static void track_handle(ipc_client_t *c, int handle)
 {
@@ -162,14 +170,16 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
         if (attached_fd >= 0) {
             int sz = ciel_shared_size(attached_fd);
             void *p = sz > 0 ? ciel_shared_map(attached_fd, CIEL_MAP_READ | CIEL_MAP_WRITE) : NULL;
-            if (p) {
-                if (c->shm) ciel_shared_unmap(c->shm);
-                if (c->shm_fd >= 0) ciel_close(c->shm_fd);
-                c->shm_fd = attached_fd;
-                c->shm = p;
-                c->shm_size = (uint32_t)sz;
-                attached_fd = -1;
+            if (!p) {
+                status = -1;
+                break;
             }
+            if (c->shm) ciel_shared_unmap(c->shm);
+            if (c->shm_fd >= 0) ciel_close(c->shm_fd);
+            c->shm_fd = attached_fd;
+            c->shm = p;
+            c->shm_size = (uint32_t)sz;
+            attached_fd = -1;
         }
         status = 0;
         break;
@@ -207,12 +217,16 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
         ciel_gui_tile_t tile;
         memcpy(&tile, m->payload, sizeof(tile));
         size_t need = (size_t)tile.width * tile.height * sizeof(uint32_t);
-        if (c->shm && need <= c->shm_size)
-            status = desktop_user_window_surface_tile(pid, &tile, (const uint32_t *)c->shm);
+        uint32_t off = m->c;
+        if (c->shm && off <= c->shm_size && need <= c->shm_size - off)
+            status = desktop_user_window_surface_tile(pid, &tile,
+                         (const uint32_t *)((const uint8_t *)c->shm + off));
         break;
     }
     case CIEL_DIPC_SURFACE_UPDATE:
         status = desktop_user_window_surface_update(pid, m->handle, m->a);
+        if (status == 0 && m->a == CIEL_FRAME_COMMIT)
+            ipc_frame_committed = true;
         break;
     case CIEL_DIPC_PRESENT: {
         /* a = columns, b = rows, c = has_colors */
@@ -222,6 +236,8 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
             const char *cells = (const char *)c->shm;
             const uint8_t *colors = m->c ? (const uint8_t *)c->shm + n : NULL;
             status = desktop_user_window_present(pid, m->handle, cells, n, m->a, colors);
+            if (status == 0)
+                ipc_frame_committed = true;
         }
         break;
     }
@@ -238,8 +254,11 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
         } else if (c->shm && need <= c->shm_size) {
             src = c->shm;
         }
-        if (src)
+        if (src) {
             status = desktop_user_window_blit(pid, m->handle, (const uint32_t *)src, m->a, m->b);
+            if (status == 0)
+                ipc_frame_committed = true;
+        }
         if (unmap_tmp)
             ciel_shared_unmap(src);
         break;
@@ -444,8 +463,10 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
 
     if (attached_fd >= 0)
         ciel_close(attached_fd);
-    send_reply(c, m->seq, status, out_len ? out : NULL, out_len);
-    push_events(c);
+    if (!(m->flags & CIEL_DIPC_F_NOREPLY)) {
+        send_reply(c, m->seq, status, out_len ? out : NULL, out_len);
+        push_events(c);
+    }
 }
 
 bool r3_ipc_init(void)
