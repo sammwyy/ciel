@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <ciel/api.h>
 #include <ciel/canvas.h>
+#include <ciel/msgbox.h>
 
 #define CIEL_WIDGET_LIMIT 24u
 

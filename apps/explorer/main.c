@@ -1228,7 +1228,11 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
         restore_selection();
         return;
     case ACTION_EMPTY_TRASH:
-        empty_trash();
+        if (ciel_msgbox("Empty Trash",
+                        "Permanently delete all items in the Trash?\nThis action cannot be undone.",
+                        CIEL_MB_ACCEPT | CIEL_MB_CANCEL,
+                        CIEL_MB_ICON_WARNING) == CIEL_MB_ACCEPT)
+            empty_trash();
         return;
     }
     if (id == ACTION_BACK || id == ACTION_FORWARD) {
