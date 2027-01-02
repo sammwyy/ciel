@@ -4,7 +4,7 @@
 #include <ciel/widgets.h>
 
 enum { HISTORY = 60, MAX_DEVICES = 64 };
-enum { PROCESSES, PERFORMANCE, MEMORY, DEVICES, GRAPHICS, TABS };
+enum { APPS, PROCESSES, PERFORMANCE, MEMORY, DEVICES, GRAPHICS, TABS };
 enum { NAME, PID, USER, CPU, RAM, THREADS, COLUMNS };
 enum { NONE, PROPERTIES };
 enum { TABLE = 62, HEADER = 24, ROW = 23, FOOTER = 80, SCROLL = 18 };
@@ -19,12 +19,13 @@ typedef struct {
     uint16_t ancestor_mask;
     uint8_t depth, child_count;
     bool has_children, collapsed, is_last;
+    bool is_system, is_app, is_header;
 } row_t;
 
 typedef struct {
     row_t *rows, *all_rows;
     ciel_pci_info_t devices[MAX_DEVICES];
-    int count, total_count, device_count, selected;
+    int count, total_count, app_count, user_count, system_count, device_count, selected;
     unsigned threads, bound, self;
     ciel_load_info_t load;
     ciel_frame_stats_t graphics;

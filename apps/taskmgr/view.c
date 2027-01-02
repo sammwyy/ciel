@@ -17,13 +17,13 @@ static void append_u32(char *out, size_t size, uint32_t value)
 
 const int *tab_edges(int width)
 {
-    static const int normal[] = {5, 104, 220, 302, 390, 486};
-    static const int compact[] = {5, 93, 164, 232, 304, 386};
-    return width < 490 ? compact : normal;
+    static const int normal[] = {5, 105, 188, 286, 358, 428, 504};
+    static const int compact[] = {5, 60, 138, 186, 250, 312, 380};
+    return width < 515 ? compact : normal;
 }
 
-static const char *const tabs[] = {"Processes", "Performance", "Memory", "Devices", "Graphics"};
-static const char *const small_tabs[] = {"Processes", "CPU", "Memory", "Devices", "Graphics"};
+static const char *const tabs[] = {"Applications", "Processes", "Performance", "Memory", "Devices", "Graphics"};
+static const char *const small_tabs[] = {"Apps", "Processes", "CPU", "Memory", "Devices", "Graphics"};
 static const char *const labels[] = {"Name", "PID", "User", "CPU", "Memory", "Threads"};
 
 static void number(char text[32], unsigned n, const char *suffix)
@@ -149,13 +149,25 @@ static void disclosure(ciel_canvas_t *c, int x, int y, bool expanded, uint32_t i
 static void process_cell(ciel_canvas_t *c, ciel_cell_t cell, const void *context)
 {
     const row_t *row = &((const row_t *)context)[cell.row];
+    if (row->is_header) {
+        const ciel_gui_theme_t *t = c->theme;
+        ciel_canvas_fill(c, cell.x, cell.y, cell.width, ROW, t->panel);
+        if (cell.row > 0)
+            ciel_canvas_fill(c, cell.x, cell.y, cell.width, 1, t->border);
+        ciel_canvas_fill(c, cell.x, cell.y + ROW - 1, cell.width, 1, t->border);
+        if (cell.column == NAME) {
+            ciel_canvas_fill(c, cell.x + 8, cell.y + 5, 3, ROW - 10, t->accent);
+            ciel_canvas_text(c, cell.x + 17, cell.y + 4, cell.width - 20, row->name, t->foreground);
+        }
+        return;
+    }
     uint32_t ink = cell.selected ? c->theme->accent_text : c->theme->foreground;
     uint32_t guide = cell.selected ? c->theme->accent_text : c->theme->border;
     int x = cell.x, y = cell.y + 4, w = cell.width;
     char text[64];
     switch (cell.column) {
     case NAME:
-        if (tm.tree_view) {
+        if (tm.tab == PROCESSES && tm.tree_view) {
             const int step = 16;
             int base = x + 6;
             int mid = cell.y + ROW / 2;
@@ -367,7 +379,7 @@ static void footer(ciel_canvas_t *c, int w, int h)
 {
     const ciel_gui_theme_t *t = c->theme;
     int y = h - FOOTER + 10;
-    bool processes = tm.tab == PROCESSES;
+    bool processes = tm.tab == APPS || tm.tab == PROCESSES;
     int left = w - 2 * BUTTON - BUTTON_GAP - 10;
     char text[64] = "CPU ";
     if (tm.paused)
@@ -399,11 +411,13 @@ static void footer(ciel_canvas_t *c, int w, int h)
     graph(c, 91 + gw, y, gw, 36, tm.mem);
     ciel_canvas_text(c, 97 + 2 * gw, y + 10, ram_width, ram, t->foreground);
     if (processes) {
-        bool can_end = tm.selected >= 0 && tm.rows[tm.selected].info.pid != tm.self;
+        bool has_sel = tm.selected >= 0 && tm.selected < tm.count && !tm.rows[tm.selected].is_header;
+        bool can_end = has_sel && tm.rows[tm.selected].info.pid != tm.self;
+        const char *end_lbl = tm.tab == APPS ? "End Task" : "End Process";
         ciel_canvas_button(c, left, y + 4, BUTTON, 28, "Properties", false);
-        ciel_canvas_button(c, w - BUTTON - 10, y + 4, BUTTON, 28, can_end ? "End Process" : "", false);
+        ciel_canvas_button(c, w - BUTTON - 10, y + 4, BUTTON, 28, can_end ? end_lbl : "", false);
         if (!can_end)
-            ciel_canvas_text(c, w - BUTTON - 1, y + 10, 90, "End Process", t->border);
+            ciel_canvas_text(c, w - BUTTON - 1, y + 10, 90, end_lbl, t->border);
     } else if (show_pat)
         right(c, w - 154, y + 10, 138, tm.graphics.write_combining ? "PAT: WC" : "PAT: default", t->muted);
     else if (w - 2 * gw - ram_width >= 254)
@@ -415,7 +429,12 @@ static void footer(ciel_canvas_t *c, int w, int h)
         ciel_canvas_text(c, 11, h - 19, w - 170, tm.message, t->danger);
     else if (tm.tab == GRAPHICS)
         metric(c, 11, h - 19, 201, "Sample interval", tm.interval, " ms");
-    else {
+    else if (tm.tab == APPS) {
+        number(text, (unsigned)tm.app_count, tm.app_count == 1 ? " application" : " applications");
+        ciel_canvas_text(c, 11, h - 19, 130, text, t->foreground);
+        number(text, (unsigned)tm.total_count, tm.total_count == 1 ? " process" : " processes");
+        ciel_canvas_text(c, w / 3, h - 19, 110, text, t->foreground);
+    } else {
         bool pci = tm.tab == DEVICES;
         int nproc = tm.total_count ? tm.total_count : tm.count;
         number(text, pci ? tm.device_count : nproc, pci ? " devices" :
@@ -451,16 +470,20 @@ static void dialog(ciel_canvas_t *c, int w, int h)
         return;
     const ciel_gui_theme_t *t = c->theme;
     ciel_canvas_dialog(c, d);
-    if (tm.selected >= 0) {
+    if (tm.selected >= 0 && tm.selected < tm.count && !tm.rows[tm.selected].is_header) {
         const row_t *r = &tm.rows[tm.selected];
         ciel_canvas_icon(c, r->icon, x + 14, y + 35, 16);
         ciel_canvas_text(c, x + 38, y + 35, 218, r->name, t->foreground);
         metric(c, x + 258, y + 35, 94, "PID", r->info.pid, "");
         const ciel_memory_info_t *m = &r->task.memory;
+        const char *kind = r->is_system ? "System" : r->is_app ? "Application" : "User";
         const char *state = r->info.state == CIEL_PROC_RUNNING ? "Running" :
                             r->info.state == CIEL_PROC_BLOCKED ? "Waiting" : "Ready";
-        ciel_canvas_text(c, x + 14, y + 60, 242,
-                         *r->info.app_id ? r->info.app_id : r->info.executable, t->muted);
+        char sub[64];
+        ciel_strlcpy(sub, kind, sizeof(sub));
+        append(sub, sizeof(sub), " · ");
+        append(sub, sizeof(sub), *r->info.app_id ? r->info.app_id : r->info.executable);
+        ciel_canvas_text(c, x + 14, y + 60, 242, sub, t->muted);
         right(c, x + 254, y + 60, 98, state, t->foreground);
         const row_t *par = find_process(r->info.parent_pid);
         char ptext[64] = "None";
@@ -496,10 +519,10 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     if (c->ty <= TABLE) {
         ciel_canvas_fill(c, 0, TABLE - 6, w, 1, t->border);
         ciel_canvas_fill(c, 0, TABLE - 5, w, 1, t->panel_light);
-        ciel_canvas_tabs(c, tab_edges(w), 31, 26, w < 490 ? small_tabs : tabs, TABS, tm.tab);
+        ciel_canvas_tabs(c, tab_edges(w), 31, 26, w < 515 ? small_tabs : tabs, TABS, tm.tab);
     }
     if (c->ty + c->height > TABLE && c->ty < h - FOOTER) {
-        if (tm.tab == PROCESSES || tm.tab == DEVICES)
+        if (tm.tab == APPS || tm.tab == PROCESSES || tm.tab == DEVICES)
             table(c, w, h);
         else if (tm.tab == GRAPHICS)
             graphics(c, w, h);

@@ -64,11 +64,12 @@ const row_t *find_process(uint32_t pid)
 
 static bool reserve_rows(unsigned count)
 {
-    if (count <= capacity)
+    unsigned need = count + 4;
+    if (need <= capacity)
         return true;
-    unsigned next = capacity ? capacity * 2 : 8;
-    if (next < count)
-        next = count;
+    unsigned next = capacity ? capacity * 2 : 16;
+    if (next < need)
+        next = need;
     if (next > SIZE_MAX / sizeof(row_t))
         return false;
     cpu_sample_t *history = realloc(previous, next * sizeof(*history));
@@ -87,10 +88,26 @@ static bool reserve_rows(unsigned count)
     return true;
 }
 
+static bool is_known_system_exec(const char *exec)
+{
+    return !strcmp(exec, "svcmgr.elf") || !strcmp(exec, "desktop.elf") ||
+           !strcmp(exec, "service.elf") || !strcmp(exec, "init.elf");
+}
+
 static void describe(row_t *row)
 {
     ciel_app_info_t app;
-    if (row->task.tool[0]) {
+    row->is_system = is_known_system_exec(row->info.executable);
+    if (!strcmp(row->info.executable, "svcmgr.elf")) {
+        ciel_strlcpy(row->name, "Service Manager", sizeof(row->name));
+        ciel_strlcpy(row->icon, "settings", sizeof(row->icon));
+    } else if (!strcmp(row->info.executable, "desktop.elf")) {
+        ciel_strlcpy(row->name, "Desktop Server", sizeof(row->name));
+        ciel_strlcpy(row->icon, "display", sizeof(row->icon));
+    } else if (!strcmp(row->info.executable, "service.elf")) {
+        ciel_strlcpy(row->name, "Service Control", sizeof(row->name));
+        ciel_strlcpy(row->icon, "settings", sizeof(row->icon));
+    } else if (row->task.tool[0]) {
         ciel_strlcpy(row->name, row->task.tool, sizeof(row->name));
         ciel_strlcpy(row->icon, row->task.icon, sizeof(row->icon));
     } else if (row->info.app_id[0] && ciel_app_info(row->info.app_id, &app) == 0) {
@@ -102,6 +119,35 @@ static void describe(row_t *row)
     } else {
         ciel_strlcpy(row->name, row->info.executable, sizeof(row->name));
         ciel_strlcpy(row->icon, "app", sizeof(row->icon));
+    }
+    row->is_app = !row->is_system && (row->info.app_id[0] != '\0' || row->task.tool[0] != '\0');
+}
+
+static void classify_all(void)
+{
+    uint32_t svcmgr_pid = 0;
+    for (int i = 0; i < tm.total_count; i++) {
+        if (!strcmp(tm.all_rows[i].info.executable, "svcmgr.elf")) {
+            svcmgr_pid = tm.all_rows[i].info.pid;
+            break;
+        }
+    }
+    tm.app_count = tm.user_count = tm.system_count = 0;
+    for (int i = 0; i < tm.total_count; i++) {
+        row_t *r = &tm.all_rows[i];
+        /* Any daemon spawned directly by svcmgr without an app bundle is a system service. */
+        if (!r->is_system && svcmgr_pid && r->info.parent_pid == svcmgr_pid &&
+            !r->info.app_id[0] && !r->task.tool[0] && strcmp(r->info.executable, "shell.elf")) {
+            r->is_system = true;
+            r->is_app = false;
+        }
+        if (r->is_system)
+            tm.system_count++;
+        else {
+            tm.user_count++;
+            if (r->is_app)
+                tm.app_count++;
+        }
     }
 }
 
@@ -240,9 +286,82 @@ static void emit_children(int parent, const int *parent_idx, int depth, uint16_t
     }
 }
 
+static void emit_section_header(const char *label, int count)
+{
+    row_t hdr;
+    memset(&hdr, 0, sizeof(hdr));
+    hdr.is_header = true;
+    ciel_strlcpy(hdr.name, label, sizeof(hdr.name));
+    size_t n = strlen(hdr.name);
+    if (n + 16 < sizeof(hdr.name)) {
+        char num[12];
+        ciel_u32(num, (uint32_t)count);
+        ciel_strlcpy(hdr.name + n, " (", sizeof(hdr.name) - n);
+        n = strlen(hdr.name);
+        ciel_strlcpy(hdr.name + n, num, sizeof(hdr.name) - n);
+        n = strlen(hdr.name);
+        ciel_strlcpy(hdr.name + n, ")", sizeof(hdr.name) - n);
+    }
+    tm.rows[tm.count++] = hdr;
+}
+
+static void emit_group_flat(bool system_group)
+{
+    int start = tm.count;
+    for (int i = 0; i < tm.total_count; i++) {
+        if (tm.all_rows[i].is_system != system_group)
+            continue;
+        row_t r = tm.all_rows[i];
+        r.depth = 0;
+        r.has_children = false;
+        r.collapsed = false;
+        r.is_last = false;
+        r.ancestor_mask = 0;
+        r.child_count = 0;
+        r.group_cpu = r.cpu_percent;
+        r.group_ram = usage(&r);
+        r.group_threads = r.task.threads;
+        tm.rows[tm.count++] = r;
+    }
+    for (int i = start + 1; i < tm.count; i++) {
+        row_t row = tm.rows[i];
+        int j = i;
+        while (j > start) {
+            row_t *prev = &tm.rows[j - 1];
+            int order = compare_rows(prev, &row, false);
+            if (tm.descending)
+                order = -order;
+            if (order < 0 || (!order && prev->info.pid <= row.info.pid))
+                break;
+            tm.rows[j] = *prev;
+            j--;
+        }
+        tm.rows[j] = row;
+    }
+}
+
+static void emit_group_tree(bool system_group, const int *parent_idx,
+                            int *siblings, uint8_t *visited)
+{
+    int n = tm.total_count;
+    /* Temporarily mark the other group as visited so emit_children only traverses this group. */
+    for (int i = 0; i < n; i++)
+        visited[i] = tm.all_rows[i].is_system != system_group ? 1 : 0;
+    emit_children(-1, parent_idx, 0, 0, siblings, visited);
+    for (int i = 0; i < n; i++) {
+        if (!visited[i]) {
+            row_t out = tm.all_rows[i];
+            out.depth = 0;
+            out.is_last = true;
+            out.ancestor_mask = 0;
+            tm.rows[tm.count++] = out;
+        }
+    }
+}
+
 void sort_rows(void)
 {
-    uint32_t selected_pid = (tm.selected >= 0 && tm.selected < tm.count)
+    uint32_t selected_pid = (tm.selected >= 0 && tm.selected < tm.count && !tm.rows[tm.selected].is_header)
                                 ? tm.rows[tm.selected].info.pid : 0;
     if (!tm.total_count) {
         tm.count = 0;
@@ -250,26 +369,53 @@ void sort_rows(void)
         return;
     }
 
-    if (!tm.tree_view) {
-        tm.count = tm.total_count;
-        for (int i = 0; i < tm.count; i++) {
-            tm.rows[i] = tm.all_rows[i];
-            tm.rows[i].depth = 0;
-            tm.rows[i].has_children = false;
-            tm.rows[i].collapsed = false;
-            tm.rows[i].is_last = false;
-            tm.rows[i].ancestor_mask = 0;
-            tm.rows[i].child_count = 0;
-            tm.rows[i].group_cpu = tm.rows[i].cpu_percent;
-            tm.rows[i].group_ram = usage(&tm.rows[i]);
-            tm.rows[i].group_threads = tm.rows[i].task.threads;
+    int n = tm.total_count;
+    int *parent_idx = malloc((size_t)n * sizeof(int));
+    int *siblings = malloc((size_t)n * sizeof(int));
+    uint8_t *done = calloc((size_t)n, 1);
+    uint8_t *visited = calloc((size_t)n, 1);
+    if (!parent_idx || !siblings || !done || !visited) {
+        free(parent_idx); free(siblings); free(done); free(visited);
+        tm.count = 0;
+        tm.selected = -1;
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        int p = find_parent_index(i);
+        /* Keep user apps/processes rooted in User Processes, not under Desktop Server / svcmgr. */
+        if (p >= 0 && tm.all_rows[p].is_system != tm.all_rows[i].is_system)
+            p = -1;
+        parent_idx[i] = p;
+    }
+    for (int i = 0; i < n; i++) {
+        int cur = parent_idx[i], steps = 0;
+        while (cur >= 0 && steps++ < n) {
+            if (cur == i) { parent_idx[i] = -1; break; }
+            cur = parent_idx[cur];
+        }
+    }
+    for (int i = 0; i < n; i++)
+        aggregate_node(i, parent_idx, done, 0);
+
+    tm.count = 0;
+    if (tm.tab == APPS) {
+        for (int i = 0; i < n; i++) {
+            if (!tm.all_rows[i].is_app)
+                continue;
+            row_t r = tm.all_rows[i];
+            r.depth = 0;
+            r.has_children = false;
+            r.collapsed = true;
+            r.is_last = false;
+            r.ancestor_mask = 0;
+            tm.rows[tm.count++] = r;
         }
         for (int i = 1; i < tm.count; i++) {
             row_t row = tm.rows[i];
             int j = i;
             while (j > 0) {
                 row_t *prev = &tm.rows[j - 1];
-                int order = compare_rows(prev, &row, false);
+                int order = compare_rows(prev, &row, true);
                 if (tm.descending)
                     order = -order;
                 if (order < 0 || (!order && prev->info.pid <= row.info.pid))
@@ -280,63 +426,41 @@ void sort_rows(void)
             tm.rows[j] = row;
         }
     } else {
-        int n = tm.total_count;
-        int *parent_idx = malloc((size_t)n * sizeof(int));
-        int *siblings = malloc((size_t)n * sizeof(int));
-        uint8_t *done = calloc((size_t)n, 1);
-        uint8_t *visited = calloc((size_t)n, 1);
-        if (!parent_idx || !siblings || !done || !visited) {
-            free(parent_idx); free(siblings); free(done); free(visited);
-            tm.tree_view = false;
-            sort_rows();
-            return;
+        if (tm.user_count > 0) {
+            emit_section_header("User processes", tm.user_count);
+            if (tm.tree_view)
+                emit_group_tree(false, parent_idx, siblings, visited);
+            else
+                emit_group_flat(false);
         }
-        for (int i = 0; i < n; i++)
-            parent_idx[i] = find_parent_index(i);
-        /* Break any hypothetical cycle safely. */
-        for (int i = 0; i < n; i++) {
-            int cur = parent_idx[i], steps = 0;
-            while (cur >= 0 && steps++ < n) {
-                if (cur == i) { parent_idx[i] = -1; break; }
-                cur = parent_idx[cur];
-            }
+        if (tm.system_count > 0) {
+            emit_section_header("System processes", tm.system_count);
+            if (tm.tree_view)
+                emit_group_tree(true, parent_idx, siblings, visited);
+            else
+                emit_group_flat(true);
         }
-        for (int i = 0; i < n; i++)
-            aggregate_node(i, parent_idx, done, 0);
-        tm.count = 0;
-        emit_children(-1, parent_idx, 0, 0, siblings, visited);
-        /* Append any unvisited nodes (e.g. deeper than max depth) as roots. */
-        for (int i = 0; i < n; i++) {
-            if (!visited[i]) {
-                row_t out = tm.all_rows[i];
-                out.depth = 0;
-                out.is_last = true;
-                out.ancestor_mask = 0;
-                tm.rows[tm.count++] = out;
-            }
-        }
-        free(parent_idx);
-        free(siblings);
-        free(done);
-        free(visited);
     }
+    free(parent_idx);
+    free(siblings);
+    free(done);
+    free(visited);
 
     tm.selected = -1;
     if (selected_pid) {
         for (int i = 0; i < tm.count; i++) {
-            if (tm.rows[i].info.pid == selected_pid) {
+            if (!tm.rows[i].is_header && tm.rows[i].info.pid == selected_pid) {
                 tm.selected = i;
                 break;
             }
         }
-        /* If the selected child was hidden by collapsing its ancestor, select that visible ancestor. */
         if (tm.selected < 0) {
             const row_t *cur = find_process(selected_pid);
             int guard = 0;
             while (cur && cur->info.parent_pid && guard++ < 12) {
                 uint32_t ppid = cur->info.parent_pid;
                 for (int i = 0; i < tm.count; i++) {
-                    if (tm.rows[i].info.pid == ppid) {
+                    if (!tm.rows[i].is_header && tm.rows[i].info.pid == ppid) {
                         tm.selected = i;
                         return;
                     }
@@ -482,10 +606,12 @@ void sample(void)
         previous[p].pid = tm.all_rows[p].info.pid;
         previous[p].cpu_ms = tm.all_rows[p].info.cpu_ms;
     }
+    classify_all();
     prune_collapsed();
 
     /* Preserve selection through sort_rows() by seeding a dummy row when needed. */
     if (selected_pid && tm.total_count) {
+        memset(&tm.rows[0], 0, sizeof(tm.rows[0]));
         tm.rows[0].info.pid = selected_pid;
         tm.count = 1;
         tm.selected = 0;

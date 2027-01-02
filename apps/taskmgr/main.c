@@ -8,6 +8,7 @@ static bool closing;
 enum { CLOSE, REFRESH, PAUSE, PRIVATE, TREE, SHOW_PROPERTIES, END, END_TREE, SHOW_HELP, FIRST_TAB };
 static const ciel_menu_item_t file_items[] = {{.label = "Close", .action = CLOSE}};
 static ciel_menu_item_t view_items[] = {
+    {.label = "Applications", .action = FIRST_TAB + APPS},
     {.label = "Processes", .action = FIRST_TAB + PROCESSES},
     {.label = "Performance", .action = FIRST_TAB + PERFORMANCE},
     {.label = "Memory", .action = FIRST_TAB + MEMORY},
@@ -85,7 +86,8 @@ static void action(ciel_widget_view_t *v, unsigned id, void *context)
     case SHOW_PROPERTIES:
     case END:
     case END_TREE:
-        if (tm.tab != PROCESSES || tm.selected < 0)
+        if ((tm.tab != APPS && tm.tab != PROCESSES) || tm.selected < 0 || tm.selected >= tm.count ||
+            tm.rows[tm.selected].is_header)
             break;
         if (id == END || id == END_TREE) {
             const row_t *r = &tm.rows[tm.selected];
@@ -94,21 +96,22 @@ static void action(ciel_widget_view_t *v, unsigned id, void *context)
                 tm.message = "Use File > Close to exit Task Manager";
                 break;
             }
+            bool tree = id == END_TREE || tm.tab == APPS;
             char body[192];
             size_t n = 0;
-            ciel_strlcpy(body, id == END_TREE ? "End process tree " : "End process ", sizeof(body));
+            ciel_strlcpy(body, tree ? "End application / process tree " : "End process ", sizeof(body));
             n = strlen(body);
             ciel_strlcpy(body + n, r->name, sizeof(body) - n);
             n = strlen(body);
             ciel_strlcpy(body + n,
-                         id == END_TREE
-                             ? " and all child processes?\n\nUnsaved work in these processes will be lost."
+                         tree
+                             ? " and its child processes?\n\nUnsaved work in these processes will be lost."
                              : "?\n\nUnsaved work in this process will be lost.",
                          sizeof(body) - n);
-            if (ciel_msgbox(id == END_TREE ? "End Process Tree" : "End Process",
+            if (ciel_msgbox(tm.tab == APPS ? "End Task" : (tree ? "End Process Tree" : "End Process"),
                             body, CIEL_MB_ACCEPT | CIEL_MB_CANCEL,
                             CIEL_MB_ICON_WARNING) == CIEL_MB_ACCEPT) {
-                int err = id == END_TREE ? terminate_tree(pid) : ciel_terminate(pid);
+                int err = tree ? terminate_tree(pid) : ciel_terminate(pid);
                 if (err < 0)
                     tm.message = "Could not end the process";
                 sample();
@@ -122,8 +125,10 @@ static void action(ciel_widget_view_t *v, unsigned id, void *context)
         tm.scroll = 0;
         if (tm.tab == DEVICES)
             sample_devices();
-        if (tm.tab == PROCESSES)
+        if (tm.tab == APPS || tm.tab == PROCESSES) {
+            sort_rows();
             reveal();
+        }
         break;
     }
     v->dirty = true;
@@ -169,9 +174,21 @@ static void key(const ciel_gui_event_t *e)
         }
         if (tm.tab == DEVICES)
             scroll_to(index);
-        else if (tm.tab == PROCESSES && tm.count) {
-            tm.selected = index < 0 ? 0 : index >= tm.count ? tm.count - 1 : index;
-            reveal();
+        else if ((tm.tab == APPS || tm.tab == PROCESSES) && tm.count) {
+            int dir = index >= tm.selected ? 1 : -1;
+            if (index < 0) index = 0;
+            if (index >= tm.count) index = tm.count - 1;
+            while (index >= 0 && index < tm.count && tm.rows[index].is_header)
+                index += dir;
+            if (index < 0 || index >= tm.count || tm.rows[index].is_header) {
+                index = dir > 0 ? tm.count - 1 : 0;
+                while (index >= 0 && index < tm.count && tm.rows[index].is_header)
+                    index -= dir;
+            }
+            if (index >= 0 && index < tm.count && !tm.rows[index].is_header) {
+                tm.selected = index;
+                reveal();
+            }
         }
     }
 }
@@ -185,9 +202,10 @@ static void click(int x, int y)
             action(&ui, FIRST_TAB + tab, NULL);
         return;
     }
-    if (tm.tab != PROCESSES && tm.tab != DEVICES)
+    bool proc_tab = tm.tab == APPS || tm.tab == PROCESSES;
+    if (!proc_tab && tm.tab != DEVICES)
         return;
-    if (y >= bottom + 14 && y < bottom + 42 && tm.tab == PROCESSES) {
+    if (y >= bottom + 14 && y < bottom + 42 && proc_tab) {
         int end = w - BUTTON - 10, props = end - BUTTON - BUTTON_GAP;
         if (x >= end && x < end + BUTTON)
             action(&ui, END, NULL);
@@ -198,7 +216,7 @@ static void click(int x, int y)
         return;
     if (x >= w - SCROLL - 6) {
         scroll_to(ciel_scrollbar_position(table_scrollbar(w, ui.height), y));
-    } else if (tm.tab == PROCESSES && y < TABLE + HEADER + 2) {
+    } else if (proc_tab && y < TABLE + HEADER + 2) {
         for (int i = 0; i < COLUMNS; i++) {
             if (x >= column_x(w, i + 1))
                 continue;
@@ -208,12 +226,12 @@ static void click(int x, int y)
             reveal();
             break;
         }
-    } else if (tm.tab == PROCESSES) {
+    } else if (proc_tab) {
         ciel_rows_t rows = {TABLE + HEADER + 2, ROW, tm.scroll, visible_rows(ui.height), tm.count};
         int row = ciel_row_at(rows, y);
-        if (row >= 0) {
+        if (row >= 0 && !tm.rows[row].is_header) {
             tm.selected = row;
-            if (tm.tree_view && tm.rows[row].has_children) {
+            if (tm.tab == PROCESSES && tm.tree_view && tm.rows[row].has_children) {
                 int gx = column_x(w, NAME) + 6 + (int)tm.rows[row].depth * 16;
                 if (x >= gx - 2 && x < gx + 14)
                     toggle_collapse(tm.rows[row].info.pid);
@@ -230,7 +248,7 @@ static void handle(const ciel_gui_event_t *e)
             sample();
             if (modal || ui.width < 390 || ui.height < 260)
                 ui.dirty = true;
-            else if (tm.tab != PROCESSES || count != tm.count)
+            else if ((tm.tab != APPS && tm.tab != PROCESSES) || count != tm.count)
                 ciel_widget_invalidate(&ui, 0, TABLE, ui.width, ui.height - TABLE);
             else {
                 int rows = visible_rows(ui.height);
@@ -286,9 +304,12 @@ int main(void)
     while (!closing) {
         for (int i = 0; i < TABS; i++)
             view_items[i].checked = i == tm.tab;
-        process_items[0].disabled = tm.tab != PROCESSES || tm.selected < 0;
-        process_items[1].disabled = process_items[0].disabled || tm.rows[tm.selected].info.pid == tm.self;
-        process_items[2].disabled = process_items[1].disabled || !tm.rows[tm.selected].has_children;
+        bool proc_sel = (tm.tab == APPS || tm.tab == PROCESSES) &&
+                        tm.selected >= 0 && tm.selected < tm.count && !tm.rows[tm.selected].is_header;
+        process_items[0].disabled = !proc_sel;
+        process_items[1].disabled = !proc_sel || tm.rows[tm.selected].info.pid == tm.self;
+        process_items[2].disabled = !proc_sel || tm.rows[tm.selected].info.pid == tm.self ||
+                                    tm.tab != PROCESSES || !tm.rows[tm.selected].has_children;
         options[0].checked = tm.paused;
         options[1].checked = tm.private_only;
         options[2].checked = tm.tree_view;
