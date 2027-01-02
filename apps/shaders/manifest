@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.shaders
+name=Shader Toy
+version=1.0.0
+summary=Real-time libgl fragment shader gallery
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Demos
+
+[commands]
+shaders=main.elf

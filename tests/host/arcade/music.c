@@ -172,7 +172,7 @@ static void general_midi(void)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 5);
+    assert(argc >= 5);
     size_t bytes = 0;
     uint8_t *bank_data = load_alloc(argv[1], &bytes);
     for (size_t i = 0; i < bytes; i++)

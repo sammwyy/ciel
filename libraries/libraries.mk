@@ -155,6 +155,8 @@ $(USER_OBJ)/libraries/libmidi/%.o $(USER_OBJ)/pic/libraries/libmidi/%.o: private
 $(USER_LIB)/libmidi.a: $(addprefix $(USER_OBJ)/libraries/libmidi/,bank.o midi.o)
 $(USER_OBJ)/libraries/libgameng/%.o $(USER_OBJ)/pic/libraries/libgameng/%.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard
 $(USER_LIB)/libgameng.a: $(addprefix $(USER_OBJ)/libraries/libgameng/,engine.o gfx.o audio.o cards.o)
+$(USER_OBJ)/libraries/libgl/%.o $(USER_OBJ)/pic/libraries/libgl/%.o: private USER_CFLAGS += -O2 -Ilibraries/libc/standard -ffunction-sections -fdata-sections
+$(USER_LIB)/libgl.a: $(addprefix $(USER_OBJ)/libraries/libgl/,math.o context.o raster.o)
 $(USER_OBJ)/libraries/libhtml/%.o $(USER_OBJ)/pic/libraries/libhtml/%.o \
 $(USER_OBJ)/libraries/libcss/%.o $(USER_OBJ)/pic/libraries/libcss/%.o: private USER_CFLAGS += -Os
 $(USER_LIB)/libhtml.a: $(USER_OBJ)/libraries/libhtml/html.o
@@ -164,7 +166,7 @@ $(USER_OBJ)/libraries/libxml/%.o $(USER_OBJ)/pic/libraries/libxml/%.o: private U
 $(USER_LIB)/libini.a: $(USER_OBJ)/libraries/libini/ini.o
 $(USER_LIB)/libjson.a: $(USER_OBJ)/libraries/libjson/json.o
 $(USER_LIB)/libxml.a: $(USER_OBJ)/libraries/libxml/xml.o
-$(UI_LIBS) $(STATIC_LIBS) $(PACK_LIBS) $(DATA_LIBS) $(USER_LIB)/libgameng.a $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
+$(UI_LIBS) $(STATIC_LIBS) $(PACK_LIBS) $(DATA_LIBS) $(USER_LIB)/libgameng.a $(USER_LIB)/libgl.a $(USER_LIB)/libdl.a $(USER_LIB)/libmath.a \
 $(USER_LIB)/libcrypto.a $(USER_LIB)/libtls.a $(USER_LIB)/libhttp.a $(USER_LIB)/libtext.a \
 $(USER_LIB)/libbmp.a $(USER_LIB)/libpng.a $(USER_LIB)/libjpeg.a: libraries/libraries.mk
 	@mkdir -p $(@D)
@@ -180,7 +182,7 @@ ifneq ($(PROFILE),minimal)
 AUDIO_CODECS += vorbis mp3 flac
 PUBLIC += cielstb webp tls http bzip2 lzma zstd gameng midi archive text xml html pdf office pkg diskfmt
 ifeq ($(filter desktop,$(PROFILE)),)
-PUBLIC += arcade
+PUBLIC += arcade gl
 endif
 CODEC_LINK := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(CODECS)))
 else
@@ -250,6 +252,8 @@ $(SHARED)/libmidi.so.1: $(addprefix $(PIC)/libmidi/,bank.o midi.o) \
 $(SHARED)/libgameng.so.1: $(addprefix $(PIC)/libgameng/,engine.o gfx.o audio.o cards.o) \
                           $(SHARED)/libui.so.1 $(SHARED)/libgfx.so.1 $(SHARED)/libfont.so.1 \
                           $(SHARED)/libmidi.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+$(SHARED)/libgl.so.1: $(addprefix $(PIC)/libgl/,math.o context.o raster.o) \
+                      $(SHARED)/libmath.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
 $(SHARED)/libarchive.so.1: $(addprefix $(PIC)/archive/,zip.o zip_write.o zip_codec.o tar.o tar_write.o reader.o codecs.o) \
                            $(CODEC_LINK) $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1 \
                            $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
@@ -278,7 +282,7 @@ $(ARCADE_PIC): private USER_CFLAGS += -Os -Iapps/arcade -Ilibraries/libc/standar
 $(SHARED)/libarcade.so.1: $(ARCADE_PIC) $(UI_SHARED) $(SHARED)/libmidi.so.1 \
                           $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
 $(SHARED)/libfont.so.1 $(SHARED)/libgfx.so.1 $(SHARED)/libui.so.1 $(SHARED)/libmidi.so.1 \
-$(SHARED)/libgameng.so.1 $(SHARED)/libarchive.so.1 $(SHARED)/libpdf.so.1 $(SHARED)/liboffice.so.1 \
+$(SHARED)/libgameng.so.1 $(SHARED)/libgl.so.1 $(SHARED)/libarchive.so.1 $(SHARED)/libpdf.so.1 $(SHARED)/liboffice.so.1 \
 $(SHARED)/libpkg.so.1 $(SHARED)/libdiskfmt.so.1 $(SHARED)/libarcade.so.1: \
     private USER_LDFLAGS += --gc-sections --exclude-libs ALL
 $(SHARED)/libmath.so.1: $(addprefix $(USER_OBJ)/pic/,$(MATH_OBJECTS))

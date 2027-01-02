@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.fractals
+name=Fractals
+version=1.0.0
+summary=Interactive Mandelbrot and Julia fractal shader demo
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Demos
+
+[commands]
+fractals=main.elf

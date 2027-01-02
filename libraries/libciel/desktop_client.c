@@ -126,6 +126,15 @@ static void dipc_push_event(int handle, const ciel_gui_event_t *ev)
 {
     if (ev->type == CIEL_GUI_RESIZE)
         dipc_invalidate_size(handle);
+    if (ev->type == CIEL_GUI_TIMER || ev->type == CIEL_GUI_HOVER) {
+        for (unsigned i = 0; i < dipc_evq_count; i++) {
+            unsigned idx = (dipc_evq_head + i) % DIPC_EVQ_CAP;
+            if (dipc_evq[idx].handle == handle && dipc_evq[idx].ev.type == ev->type) {
+                dipc_evq[idx].ev = *ev;
+                return;
+            }
+        }
+    }
     if (dipc_evq_count >= DIPC_EVQ_CAP) {
         dipc_evq_head = (dipc_evq_head + 1u) % DIPC_EVQ_CAP;
         dipc_evq_count--;
@@ -138,21 +147,31 @@ static void dipc_push_event(int handle, const ciel_gui_event_t *ev)
 
 static int dipc_pop_event(int handle, ciel_gui_event_t *out)
 {
+    int match = -1;
     for (unsigned i = 0; i < dipc_evq_count; i++) {
         unsigned idx = (dipc_evq_head + i) % DIPC_EVQ_CAP;
         if (handle < 0 || dipc_evq[idx].handle == handle) {
-            if (out)
-                *out = dipc_evq[idx].ev;
-            for (unsigned j = i; j + 1 < dipc_evq_count; j++) {
-                unsigned a = (dipc_evq_head + j) % DIPC_EVQ_CAP;
-                unsigned b = (dipc_evq_head + j + 1u) % DIPC_EVQ_CAP;
-                dipc_evq[a] = dipc_evq[b];
+            if (dipc_evq[idx].ev.type != CIEL_GUI_TIMER) {
+                match = (int)i;
+                break;
             }
-            dipc_evq_count--;
-            return 1;
+            if (match < 0)
+                match = (int)i;
         }
     }
-    return 0;
+    if (match < 0)
+        return 0;
+    unsigned i = (unsigned)match;
+    unsigned idx = (dipc_evq_head + i) % DIPC_EVQ_CAP;
+    if (out)
+        *out = dipc_evq[idx].ev;
+    for (unsigned j = i; j + 1 < dipc_evq_count; j++) {
+        unsigned a = (dipc_evq_head + j) % DIPC_EVQ_CAP;
+        unsigned b = (dipc_evq_head + j + 1u) % DIPC_EVQ_CAP;
+        dipc_evq[a] = dipc_evq[b];
+    }
+    dipc_evq_count--;
+    return 1;
 }
 
 static int dipc_has_event(int handle)
@@ -575,6 +594,8 @@ int ciel_gui_blit(int handle, const uint32_t *pixels, unsigned width, unsigned h
 int ciel_gui_event(int handle, ciel_gui_event_t *event)
 {
     if (!event || !dipc_valid_ptr(event) || !dipc_has_handle(handle))
+        return -1;
+    if (dipc_fd >= 0 && dipc_pump_nonblock() < 0)
         return -1;
     if (dipc_pop_event(handle, event))
         return 1;

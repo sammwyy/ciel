@@ -38,7 +38,8 @@ def main():
             expected = {"winrun"}
         if args.profile == "desktop":
             expected -= {"surftable", "snake", "floe", "prism", "boxshift", "chess", "minefield",
-                         "mahjong", "freecell", "klondike", "spider"}
+                         "mahjong", "freecell", "klondike", "spider",
+                         "hello_triangle", "hello_cube", "fractals", "shaders", "nyancat"}
         if not args.winrun:
             expected.discard("winrun")
         assert ("system/registry/runners/winrun" in names) == bool(args.winrun)

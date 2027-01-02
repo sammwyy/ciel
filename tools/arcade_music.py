@@ -36,6 +36,21 @@ SCORES = {
         ([72, -1, 76, -1, 81, -1, -1, -1], (45, 52, 57, 60)),
         ([80, -1, -1, -1, -1, -1, 0, 0], (40, 47, 56, 62)),
     ]),
+    # Nyancat-inspired upbeat 142 BPM F#-major chiptune loop (16th-note melody + octave bass).
+    "nyancat": ("Rainbow Cat", 142, 80, [
+        ([78, 80, 75, 75, 0, 71, 74, 73, 71, 0, 71, 0, 73, 0, 74, 0], (47, 54, 59, 63)),
+        ([74, 73, 71, 73, 75, 78, 80, 75, 78, 73, 75, 71, 73, 71, 75, 78], (49, 56, 61, 65)),
+        ([80, 75, 78, 73, 75, 71, 74, 75, 74, 73, 71, 73, 74, 71, 73, 75], (51, 58, 63, 66)),
+        ([78, 73, 75, 73, 71, 73, 71, 73, 78, 80, 75, 75, 0, 71, 74, 73], (42, 49, 54, 58)),
+        ([71, 0, 71, 0, 73, 0, 74, 0, 74, 73, 71, 73, 75, 78, 80, 75], (47, 54, 59, 63)),
+        ([78, 73, 75, 71, 73, 71, 75, 78, 80, 75, 78, 73, 75, 71, 74, 75], (49, 56, 61, 65)),
+        ([74, 73, 71, 73, 74, 71, 73, 75, 78, 73, 75, 73, 71, 73, 71, 0], (51, 58, 63, 66)),
+        ([71, 66, 68, 71, 66, 68, 71, 73, 75, 71, 76, 75, 76, 78, 71, 71], (42, 49, 54, 58)),
+        ([66, 68, 71, 66, 76, 75, 73, 71, 66, 64, 66, 68, 71, 66, 68, 71], (47, 54, 59, 63)),
+        ([71, 73, 75, 71, 78, 76, 75, 73, 71, 66, 68, 71, 66, 68, 71, 73], (49, 56, 61, 65)),
+        ([75, 71, 76, 75, 76, 78, 71, 66, 68, 71, 66, 76, 75, 73, 71, 66], (51, 58, 63, 66)),
+        ([71, 73, 75, 78, 76, 75, 73, 71, 73, 75, 78, 73, 75, 71, 73, 0], (42, 49, 54, 58)),
+    ]),
 }
 
 # Tchaikovsky, Op. 71a, Sugar Plum Fairy. Checked against the CC0 Esipoff
@@ -77,7 +92,7 @@ def score(game):
     else:
         title, bpm, lead, bars = SCORES[game]
     programs = {"snake": (lead, 32, 4, 48), "floe": (lead, 32, 4, 8, 116, 118),
-                "prism": (lead, 32, 45, 8)}
+                "prism": (lead, 32, 45, 8), "nyancat": (lead, 38, 81, 116, 118)}
     tracks = [[] for _ in programs[game]]
     tracks[0].append((0, b"\xff\x03" + bytes([len(title)]) + title.encode()))
     tracks[0].append((0, b"\xff\x51\x03" + (60000000//bpm).to_bytes(3, "big")))
@@ -87,10 +102,11 @@ def score(game):
         tracks[ch].append((0, bytes([0xc0+ch, program])))
         tracks[ch].append((0, bytes([0xb0+ch, 10, (69, 61, 40, 86, 64, 59)[ch]])))
 
-    unit = 24 if game == "prism" else 48
+    unit = 24 if game in ("prism", "nyancat") else 48
+    bar_steps = 16 if game == "nyancat" else 8
 
     def note(channel, offset, pitch, duration, velocity):
-        start = int((bar*8 + offset)*unit)
+        start = int((bar*bar_steps + offset)*unit)
         tracks[channel].append((start, bytes([0x90+channel, pitch, velocity])))
         tracks[channel].append((start+duration, bytes([0x80+channel, pitch, 0])))
 
@@ -119,6 +135,21 @@ def score(game):
                     note(0, 2+i/2, key, 10, 91)
                 note(0, 4, 76, 36, 109)
                 note(3, 6, 59, 22, 79)
+            continue
+        if game == "nyancat":
+            root, fifth, third, top = harmony
+            for i, key in enumerate(melody):
+                if key > 0:
+                    note(0, i, key, 20, 106 if i % 2 == 0 else 94)
+            for i in range(8):
+                bnote = root if i % 2 == 0 else root + 12
+                note(1, i * 2, bnote, 36, 90 if i % 2 == 0 else 72)
+                arp = (root + 12, third + 12, fifth + 12, top + 12)[i % 4]
+                note(2, i * 2 + 1, arp, 22, 54)
+            for i in (0, 4, 8, 12):
+                note(3, i, 36, 20, 102)
+            for i in (4, 12):
+                note(4, i, 38, 18, 86)
             continue
         root, fifth, third, top = harmony
         for i, key in enumerate(melody):
@@ -162,7 +193,7 @@ def score(game):
     for events in tracks:
         track = bytearray()
         previous = 0
-        events.append((len(bars)*8*unit, b"\xff\x2f\0"))
+        events.append((len(bars)*bar_steps*unit, b"\xff\x2f\0"))
         for tick, event in sorted(events, key=lambda e: e[0]):
             track += vlq(tick-previous) + event
             previous = tick

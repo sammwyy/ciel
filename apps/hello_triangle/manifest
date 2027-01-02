@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.hello_triangle
+name=Hello Triangle
+version=1.0.0
+summary=OpenGL-style libgl RGB triangle demo
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Demos
+
+[commands]
+hello-triangle=main.elf

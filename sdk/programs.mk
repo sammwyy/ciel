@@ -14,7 +14,7 @@ USER_CFLAGS := -m32 -march=i586 -std=gnu11 -O2 -ffreestanding -fno-builtin \
                -mno-sse -mno-sse2 -Wall -Wextra -MMD -MP \
                -Isdk/include/uapi -Ilibraries/libc/include -Ilibraries/libciel/include \
                -Ilibraries/libgfx/include -Ilibraries/libfont/include -Ilibraries/libui/include -Ilibraries/libtext/include \
-               -Ilibraries/libgameng/include \
+               -Ilibraries/libgameng/include -Ilibraries/libgl/include \
                -Ilibraries/libimage/include -Ilibraries/libpng/include -Ilibraries/libjpeg/include \
                -Ilibraries/libaudio/include -Ilibraries/libmidi/include -Ilibraries/media/include \
                -Ilibraries/libtls/include -Ilibraries/libcrypto/include -Ilibraries/libhttp/include \
@@ -60,9 +60,10 @@ COREUTILS := corebox netutils shell svcmgr service desktop file_dialog dialog
 GAMES := snake prism floe
 CARD_GAMES := klondike spider freecell
 BOARD_GAMES := minefield boxshift mahjong chess $(CARD_GAMES)
+DEMOS := hello_triangle hello_cube fractals shaders nyancat
 PROFILE_EXCLUDE := $(if $(filter 0,$(WINRUN)),winrun)
 ifeq ($(PROFILE),desktop)
-PROFILE_EXCLUDE += $(GAMES) $(BOARD_GAMES) surftable
+PROFILE_EXCLUDE += $(GAMES) $(BOARD_GAMES) $(DEMOS) surftable
 else ifeq ($(PROFILE),minimal)
 COREUTILS := corebox netutils shell svcmgr service
 MANIFESTS := $(filter $(STAGE)/apps/winrun.app/%,$(MANIFESTS))
@@ -115,6 +116,18 @@ $(BOARD_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
 	@mkdir -p $(@D)
 	cp $< $@
 ARCADE_FILES += $(BOARD_ICONS)
+$(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(DEMOS))): \
+    $(SHARED)/libgl.so.1 $(SHARED)/libmath.so.1
+$(STAGE)/apps/nyancat.app/main.elf: $(SHARED)/libmidi.so.1
+$(foreach name,$(DEMOS),$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -O2 -Ilibraries/libc/standard
+DEMO_ICONS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets/icon.bmp,$(DEMOS)))
+$(DEMO_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
+	@mkdir -p $(@D)
+	cp $< $@
+$(STAGE)/apps/nyancat.app/assets/theme.mid: tools/arcade_music.py
+	@mkdir -p $(@D)
+	python3 $< nyancat $@
+ARCADE_FILES += $(DEMO_ICONS) $(STAGE)/apps/nyancat.app/assets/theme.mid
 CUSTOM_ICON_APPS := library archiver font_viewer installer updater $(if $(filter 1,$(WINRUN)),winrun)
 CUSTOM_APP_ICONS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets/icon.bmp,$(CUSTOM_ICON_APPS)))
 $(CUSTOM_APP_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp

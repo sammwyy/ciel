@@ -1,0 +1,13 @@
+[app]
+id=org.ciel.nyancat
+name=Nyancat
+version=1.0.0
+summary=Rainbow Pop-Tart cat demo with MIDI soundtrack
+
+[desktop]
+exec=main.elf
+icon=assets/icon.bmp
+category=Demos
+
+[commands]
+nyancat=main.elf
