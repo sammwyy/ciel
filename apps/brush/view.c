@@ -278,13 +278,6 @@ ciel_dialog_t dialog(void)
         title = "BMP does not support transparency";
         accept = "Continue";
         break;
-    case GUIDE:
-        title = "Brush - Quick reference";
-        w = 486;
-        h = 295;
-        accept = NULL;
-        cancel = "Close";
-        break;
     default: break;
     }
     return (ciel_dialog_t){
@@ -320,19 +313,6 @@ static void modal(ciel_canvas_t *c)
         }
         for (int i = 0; i < (app.modal == LABEL ? 1 : 2); i++)
             ciel_canvas_input(c, field_box(i), app.input[i], &app.edit[i], app.field == i);
-    } else if (app.modal == GUIDE) {
-        static const char *const lines[] = {"Left / right button: primary / secondary color.",
-                                            "Click the overlapping colors to swap them (X).",
-                                            "Checkerboard or alpha 0: draw transparent pixels.",
-                                            "Click + to store a color. Right-click to replace.",
-                                            "B brush   P pencil   E eraser   F fill   I picker",
-                                            "[ ] stroke size   Wheel zoom   H pan   G grid",
-                                            "Drag a selection, then Ctrl+C / X / V to paste.",
-                                            "Paste also accepts image files copied in Files.",
-                                            "Enter places a floating image. Esc cancels.",
-                                            "Save as .png or .webp to preserve transparency."};
-        for (int i = 0; i < 10; i++)
-            ciel_canvas_text(c, x, y + 20 * i, b.width - 32, lines[i], ink);
     } else {
         const char *message = app.modal == DISCARD   ? "Changes since the last save will be lost."
                               : app.modal == FLATTEN ? "Transparent pixels will appear on white."

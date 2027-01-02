@@ -1,4 +1,5 @@
 #include "arcade.h"
+#include <ciel/msgbox.h>
 #include <ciel/string.h>
 
 enum { TOP = CIEL_MENU_HEIGHT+6, EDGE = 6, FOOT = 28 };
@@ -144,6 +145,36 @@ static void action(ciel_widget_view_t *v, unsigned id, void *unused)
     case MUSIC: music = music ? 0 : 70; muted = false; break;
     case EFFECTS: effects = effects ? 0 : 85; muted = false; break;
     case MUTE: muted = !muted; break;
+    case HELP: {
+        char body[320];
+        size_t n = 0;
+        ciel_strlcpy(body, game.goal ? game.goal : "", sizeof(body));
+        n = strlen(body);
+        ciel_strlcpy(body + n, "\n", sizeof(body) - n);
+        n = strlen(body);
+        ciel_strlcpy(body + n, game.controls ? game.controls : "", sizeof(body) - n);
+        n = strlen(body);
+        ciel_strlcpy(body + n, "\nF2: new game   P: pause   M: mute", sizeof(body) - n);
+        if (game.track && *game.track) {
+            n = strlen(body);
+            ciel_strlcpy(body + n, "\n\n", sizeof(body) - n);
+            n = strlen(body);
+            ciel_strlcpy(body + n, game.track, sizeof(body) - n);
+        }
+        ciel_msgbox(game.name, body, CIEL_MB_OK, CIEL_MB_ICON_INFO);
+        break;
+    }
+    case RECORD: {
+        char body[96], num[12];
+        ciel_u32(num, best);
+        ciel_strlcpy(body, game.name, sizeof(body));
+        size_t n = strlen(body);
+        ciel_strlcpy(body + n, "\nBest score: ", sizeof(body) - n);
+        n = strlen(body);
+        ciel_strlcpy(body + n, num, sizeof(body) - n);
+        ciel_msgbox("Best Score", body, CIEL_MB_OK, CIEL_MB_ICON_INFO);
+        break;
+    }
     default:
         dialog = id;
         previous_music = music;
@@ -158,10 +189,8 @@ static ciel_dialog_t box(void)
 {
     int width = smaller(336, (int)ui.width-8);
     return (ciel_dialog_t){{((int)ui.width-width)/2, ((int)ui.height-172)/2, width, 172},
-           dialog == START ? "Start game" : dialog == VOLUME ? "Volume" :
-           dialog == RECORD ? "Best score" : game.name,
-           dialog == START ? "Play" : dialog == VOLUME ? "OK" : NULL,
-           dialog == VOLUME || dialog == START ? "Cancel" : "Close"};
+           dialog == START ? "Start game" : "Volume",
+           dialog == START ? "Play" : "OK", "Cancel"};
 }
 
 static void dialog_event(const ciel_gui_event_t *e)
@@ -248,15 +277,6 @@ static void paint_dialog(ciel_canvas_t *c)
             strcat(n, "%");
             ciel_canvas_text(c, x+width+92, y+4, 36, n, ink);
         }
-    } else if (dialog == RECORD) {
-        ciel_u32(n, best);
-        ciel_canvas_text(c, x, y, b.width-28, game.name, ink);
-        ciel_canvas_text(c, x, y+28, 104, n, ink);
-    } else {
-        ciel_canvas_text(c, x, y, b.width-28, game.goal, ink);
-        ciel_canvas_text(c, x, y+20, b.width-28, game.controls, ink);
-        ciel_canvas_text(c, x, y+40, b.width-28, "F2: new game   P: pause   M: mute", ink);
-        ciel_canvas_text(c, x, y+68, b.width-28, game.track, c->theme->accent);
     }
 }
 

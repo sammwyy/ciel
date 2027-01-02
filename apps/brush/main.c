@@ -1,5 +1,6 @@
 #include "brush.h"
 #include "files.h"
+#include <ciel/msgbox.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -361,7 +362,20 @@ void command(unsigned id)
     }
     case TIP: app.pen.tip = (app.pen.tip + 1) % 3; break;
     case PALETTE: next_palette(); break;
-    case HELP: app.modal = GUIDE; break;
+    case HELP:
+        ciel_msgbox("Brush - Quick Reference",
+                    "Left / right button: primary / secondary color.\n"
+                    "Click the overlapping colors to swap them (X).\n"
+                    "Checkerboard or alpha 0: draw transparent pixels.\n"
+                    "Click + to store a color. Right-click to replace.\n"
+                    "B brush   P pencil   E eraser   F fill   I picker\n"
+                    "[ ] stroke size   Wheel zoom   H pan   G grid\n"
+                    "Drag a selection, then Ctrl+C / X / V to paste.\n"
+                    "Paste also accepts image files copied in Files.\n"
+                    "Enter places a floating image. Esc cancels.\n"
+                    "Save as .png or .webp to preserve transparency.",
+                    CIEL_MB_OK, CIEL_MB_ICON_INFO);
+        break;
     }
 }
 

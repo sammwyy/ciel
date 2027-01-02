@@ -360,15 +360,4 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         controls(c, w, h);
     if (player.mode == DETAILS && player.current >= 0)
         details(c, w, h);
-    if (player.mode != SHORTCUTS)
-        return;
-    int width = w > 440 ? 406 : w - 20, height = 178;
-    int x = (w - width) / 2, y = (h - height) / 2;
-    ciel_canvas_fill(c, x, y, width, height, c->theme->panel);
-    ciel_canvas_frame(c, x, y, width, height, c->theme->border);
-    const char *lines[] = {"Music Player", "Ctrl+M   Mini player / Library", "Space    Pause / Resume",
-        "[ / ]    Previous / Next", "Arrows   Seek 5 sec / select track",
-        "Ctrl+F   Search     Ctrl+O   Add", "Tools    EQ / ReplayGain    Esc   Close help"};
-    for (int i = 0; i < 7; i++)
-        ciel_canvas_text(c, x + 12, y + 12 + 22 * i, width - 24, lines[i], c->theme->foreground);
 }

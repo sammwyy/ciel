@@ -19,7 +19,7 @@ enum {
 };
 enum { MODE_BROWSE, MODE_NEW_DIR, MODE_NEW_FILE, MODE_RENAME,
        MODE_DELETE, MODE_LOCATION, MODE_CHOOSER, MODE_FILTER,
-       MODE_HISTORY, MODE_HELP, MODE_PROPERTIES };
+       MODE_HISTORY, MODE_PROPERTIES };
 
 #define ITEM(text, id) {.label = text, .action = ACTION_##id}
 static ciel_menu_item_t file_items[] = {
@@ -874,19 +874,6 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context
             ciel_canvas_text(canvas, ADDRESS_X + 6, y + 3, width - 12, history[index],
                              index == history_pick ? theme->accent_text : theme->foreground);
         }
-    } else if (mode == MODE_HELP) {
-        static const char *const lines[] = {
-            "Ctrl+L   Go to location", "Ctrl+F   Filter folder (Esc clears)",
-            "Ctrl+H   Show hidden files", "Ctrl+O   Open with...",
-            "Ctrl+N   New folder    Ctrl+T   New file",
-            "Ctrl+Enter   Browse an app bundle", "F2   Rename     F5   Refresh"
-        };
-        int x = (w - 360) / 2, y = (h - 208) / 2;
-        ciel_canvas_fill(canvas, x, y, 360, 208, theme->background);
-        ciel_canvas_frame(canvas, x, y, 360, 208, theme->border);
-        for (int i = 0; i < 7; i++)
-            ciel_canvas_text(canvas, x + 14, y + 12 + 22 * i, 335, lines[i], theme->foreground);
-        ciel_canvas_button(canvas, x + 140, y + 170, 80, 26, "Close", true);
     } else if (mode != MODE_BROWSE && mode != MODE_LOCATION) {
         ciel_dialog_t d = prompt();
         ciel_canvas_dialog(canvas, d);
@@ -1192,7 +1179,17 @@ static void on_action(ciel_widget_view_t *view, unsigned id, void *context)
     case ACTION_ROOT: navigate("/", true); return;
     case ACTION_VOLUMES: navigate(volumes, true); return;
     case ACTION_LOCATION: begin_prompt(MODE_LOCATION, cwd); return;
-    case ACTION_HELP: mode = MODE_HELP; return;
+    case ACTION_HELP:
+        ciel_msgbox("File Explorer - Keyboard Help",
+                    "Ctrl+L: Go to location\n"
+                    "Ctrl+F: Filter folder (Esc clears)\n"
+                    "Ctrl+H: Show hidden files\n"
+                    "Ctrl+O: Open with...\n"
+                    "Ctrl+N: New folder    Ctrl+T: New file\n"
+                    "Ctrl+Enter: Browse an app bundle\n"
+                    "F2: Rename    F5: Refresh",
+                    CIEL_MB_OK, CIEL_MB_ICON_INFO);
+        return;
     case ACTION_DETAILS:
     case ACTION_LIST: browser.simple = id == ACTION_LIST; return;
     case ACTION_TREE:
@@ -1720,14 +1717,8 @@ int main(int argc, char **argv)
             if (watch < 0)
                 refresh();
         }
-        if (mode == MODE_HELP || mode == MODE_HISTORY) {
-            if (mode == MODE_HISTORY)
-                history_event(&event);
-            else if (mode == MODE_HELP && (event.type == CIEL_GUI_KEY ||
-                     (event.type == CIEL_GUI_MOUSE && event.code))) {
-                mode = MODE_BROWSE;
-                ui.dirty = true;
-            }
+        if (mode == MODE_HISTORY) {
+            history_event(&event);
             if (flush() < 0)
                 break;
             continue;

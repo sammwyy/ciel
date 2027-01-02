@@ -210,7 +210,7 @@ void sample(void)
         previous[p].pid = tm.rows[p].info.pid;
         previous[p].cpu_ms = tm.rows[p].info.cpu_ms;
     }
-    if (tm.selected < 0 && (tm.modal == CONFIRM || tm.modal == PROPERTIES)) {
+    if (tm.selected < 0 && tm.modal == PROPERTIES) {
         tm.modal = NONE;
         tm.message = "Process exited";
     }

@@ -1,4 +1,5 @@
 #include "panel.h"
+#include <ciel/msgbox.h>
 #include <ciel/string.h>
 #include <ciel/widgets.h>
 
@@ -41,7 +42,7 @@ static const ciel_menu_t menus[] = {
 };
 static int selected, last_click = -1;
 static unsigned last_click_ms;
-static bool small, help, closing;
+static bool small, closing;
 static const char *error;
 
 static int launch(int index)
@@ -114,17 +115,6 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     ciel_canvas_fill(c, 0, h - BAR, w, 1, t->border);
     ciel_canvas_text(c, 10, h - BAR + 5, w - 24, error ? error :
                      sections[selected].description, error ? t->danger : t->foreground);
-    if (help) {
-        int x = (w - 322) / 2, y = (h - 158) / 2;
-        ciel_canvas_fill(c, x, y, 322, 158, t->background);
-        ciel_canvas_frame(c, x, y, 322, 158, t->border);
-        ciel_canvas_gradient(c, x + 1, y + 1, 320, 24, t->accent, t->selection);
-        ciel_canvas_text(c, x + 10, y + 5, 298, "Keyboard help", t->accent_text);
-        ciel_canvas_text(c, x + 14, y + 39, 298, "Arrows: select    Enter: open", t->foreground);
-        ciel_canvas_text(c, x + 14, y + 62, 298, "Ctrl+R: Display   Ctrl+D: Defaults", t->foreground);
-        ciel_canvas_text(c, x + 14, y + 85, 298, "Esc: close the active window", t->foreground);
-        ciel_canvas_button(c, x + 121, y + 117, 80, 26, "OK", true);
-    }
 }
 
 static void menu_action(ciel_widget_view_t *v, unsigned action, void *context)
@@ -141,7 +131,16 @@ static void menu_action(ciel_widget_view_t *v, unsigned action, void *context)
         view_items[1].checked = small;
         break;
     case CREDITS: open_section(ABOUT); break;
-    case HELP: help = true; break;
+    case HELP:
+        ciel_msgbox("Control Panel - Keyboard Help",
+                    "Arrows: select section\n"
+                    "Enter: open selected section\n"
+                    "Ctrl+R: open Display settings\n"
+                    "Ctrl+D: open Default apps\n"
+                    "Esc: close the active window",
+                    CIEL_MB_OK, CIEL_MB_ICON_INFO);
+        v->dirty = true;
+        break;
     }
 }
 
@@ -161,7 +160,7 @@ static bool handle(ciel_gui_event_t e)
     bool click = e.type == CIEL_GUI_MOUSE && e.code == CIEL_GUI_MOUSE_LEFT;
     if (e.type == CIEL_GUI_BLUR || e.type == CIEL_GUI_KEY || (click && e.y < BAR))
         last_click = -1;
-    if (!help && ciel_widget_event(&view, &e))
+    if (ciel_widget_event(&view, &e))
         return !closing;
     if (!click && e.type != CIEL_GUI_KEY)
         return true;
@@ -169,11 +168,6 @@ static bool handle(ciel_gui_event_t e)
     if (error)
         view.dirty_footer = BAR;
     error = NULL;
-    if (help) {
-        help = false;
-        view.dirty = true;
-        return true;
-    }
     if (click) {
         int dx = e.x - 16, dy = e.y - BAR - 8;
         int cell = ((int)view.width - 32) / COLUMNS, row = row_height();

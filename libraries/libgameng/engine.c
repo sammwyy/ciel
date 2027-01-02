@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/msgbox.h>
 #include <ciel/string.h>
 #include <string.h>
 
@@ -304,13 +305,6 @@ static void advance_tick(gameng_t *eng, unsigned dt_ms)
     sync_pacing(eng);
 }
 
-static ciel_dialog_t help_dialog(const gameng_t *eng)
-{
-    int x = eng->origin_x + gameng_max(4, (eng->cfg.width - 448) / 2);
-    int y = eng->origin_y + gameng_max(28, (eng->cfg.height - 166) / 2);
-    return (ciel_dialog_t){{x, y, 448, 166}, eng->cfg.title, NULL, "Close"};
-}
-
 static void on_action(ciel_widget_view_t *v, unsigned id, void *ctx)
 {
     gameng_t *eng = (gameng_t *)ctx;
@@ -332,7 +326,19 @@ static void on_action(ciel_widget_view_t *v, unsigned id, void *ctx)
     } else if (id == ACT_QUIT) {
         eng->quit = true;
     } else if (id == ACT_RULES) {
-        eng->help_open = true;
+        char body[384];
+        size_t pos = 0;
+        body[0] = '\0';
+        for (int i = 0; i < 3; i++) {
+            if (!eng->cfg.rules[i] || !*eng->cfg.rules[i])
+                continue;
+            if (pos && pos + 1 < sizeof(body))
+                body[pos++] = '\n';
+            ciel_strlcpy(body + pos, eng->cfg.rules[i], sizeof(body) - pos);
+            pos = strlen(body);
+        }
+        ciel_msgbox(eng->cfg.title, body[0] ? body : "How to play",
+                    CIEL_MB_OK, CIEL_MB_ICON_INFO);
     }
     v->dirty = true;
 }
@@ -364,14 +370,6 @@ static void on_paint(ciel_widget_view_t *v, ciel_canvas_t *canvas, void *ctx)
     const char *msg = eng->result ? eng->result : eng->status ? eng->status : eng->cfg.tip;
     if (msg)
         gameng_text_clipped(&screen, 112, h - 20, gameng_max(0, w - 117), msg, ink);
-
-    if (eng->help_open) {
-        ciel_dialog_t d = help_dialog(eng);
-        ciel_canvas_dialog(canvas, d);
-        for (int i = 0; i < 3; i++)
-            if (eng->cfg.rules[i])
-                gameng_text(&screen, d.box.x + 14, d.box.y + 39 + 22 * i, eng->cfg.rules[i], ink);
-    }
 }
 
 int gameng_run(const gameng_config_t *cfg, void *user)
@@ -480,13 +478,6 @@ int gameng_run(const gameng_config_t *cfg, void *user)
         }
         if (e.type == CIEL_GUI_BLUR || e.type == CIEL_GUI_RESIZE)
             tracking = false;
-        if (eng.help_open && e.type != CIEL_GUI_RESIZE) {
-            if (ciel_dialog_event(help_dialog(&eng), &e) != CIEL_DIALOG_WAIT) {
-                eng.help_open = false;
-                eng.ui.dirty = true;
-            }
-            continue;
-        }
         if (ciel_widget_event(&eng.ui, &e) || eng.ui.menu.open >= 0)
             continue;
         if ((int)eng.ui.width < cfg->width || (int)eng.ui.height < cfg->height + 48)

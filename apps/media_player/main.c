@@ -1,4 +1,5 @@
 #include "player.h"
+#include <ciel/msgbox.h>
 #include <ciel/string.h>
 
 static ciel_widget_view_t ui;
@@ -219,7 +220,16 @@ static void action(ciel_widget_view_t *view, unsigned id, void *context)
         } else
             player.notice = "Save failed";
         break;
-    case HELP: player.mode = SHORTCUTS; break;
+    case HELP:
+        ciel_msgbox("Music Player - Keyboard Help",
+                    "Ctrl+M: Mini player / Library\n"
+                    "Space: Pause / Resume\n"
+                    "[ / ]: Previous / Next track\n"
+                    "Arrows: Seek 5 sec / select track\n"
+                    "Ctrl+F: Search    Ctrl+O: Add files\n"
+                    "Tools: EQ / ReplayGain",
+                    CIEL_MB_OK, CIEL_MB_ICON_INFO);
+        break;
     case INFO:
         if (player.current >= 0) {
             if (player.mini)
@@ -274,7 +284,7 @@ static void key(const ciel_gui_event_t *e)
     unsigned ch = e->ch;
     if (ch >= 'A' && ch <= 'Z')
         ch += 'a' - 'A';
-    if (player.mode == SHORTCUTS || player.mode == DETAILS) {
+    if (player.mode == DETAILS) {
         player.mode = BROWSE;
         ui.dirty = true;
     } else if ((e->mods & CIEL_MOD_CTRL) && ch == 'm')
@@ -371,7 +381,7 @@ static void mouse(const ciel_gui_event_t *e)
     }
     if (!(e->code & CIEL_GUI_MOUSE_LEFT))
         return;
-    if (player.mode == SHORTCUTS || player.mode == DETAILS) {
+    if (player.mode == DETAILS) {
         player.mode = BROWSE;
         ui.dirty = true;
         return;

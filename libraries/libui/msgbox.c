@@ -435,7 +435,7 @@ unsigned ciel_msgbox_ex(const char *title, const char *body,
     if (win_h > 340)
         win_h = 340;
 
-    if (ciel_widget_open(view, st->title, (unsigned)win_w, (unsigned)win_h)) {
+    if (ciel_widget_open(view, st->title, (unsigned)win_w, (unsigned)win_h) < 0) {
         free(st);
         free(view);
         return (buttons & CIEL_MB_CANCEL) ? CIEL_MB_CANCEL : CIEL_MB_NONE;

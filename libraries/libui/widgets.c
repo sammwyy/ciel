@@ -559,8 +559,10 @@ int ciel_widget_event(ciel_widget_view_t *view, const ciel_gui_event_t *event)
         }
         unsigned id;
         if (view->popup.count && popup_event(view, event, &id)) {
-            if (id && view->on_action)
+            if (id && view->on_action) {
+                ciel_widget_flush(view);
                 view->on_action(view, id, view->context);
+            }
             return 1;
         }
     }

@@ -384,13 +384,11 @@ static void footer(ciel_canvas_t *c, int w, int h)
 
 ciel_dialog_t manager_dialog(int w, int h)
 {
-    int height = tm.modal == PROPERTIES ? 258 : tm.modal == HELP ? 176 : 138;
     return (ciel_dialog_t){
-        .box = {(w - 368) / 2, (h - height) / 2, 368, height},
-        .title = tm.modal == HELP ? "Task Manager help" :
-                 tm.modal == CONFIRM ? "End process?" : "Process properties",
-        .accept = tm.modal == CONFIRM ? "End Process" : NULL,
-        .cancel = tm.modal == CONFIRM ? "Cancel" : "Close"
+        .box = {(w - 368) / 2, (h - 258) / 2, 368, 258},
+        .title = "Process properties",
+        .accept = NULL,
+        .cancel = "Close"
     };
 }
 
@@ -403,33 +401,23 @@ static void dialog(ciel_canvas_t *c, int w, int h)
         return;
     const ciel_gui_theme_t *t = c->theme;
     ciel_canvas_dialog(c, d);
-    if (tm.modal == HELP) {
-        const char *lines[] = {"Click a column to sort. F5 refreshes.", "Tab: change view   Enter: properties",
-                               "Del: end process   F10: menus", "Memory includes private pages, graphics",
-                               "and cache. Shared pages are separate."};
-        for (int i = 0; i < 5; i++)
-            ciel_canvas_text(c, x + 14, y + 32 + 19 * i, 340, lines[i], t->foreground);
-    } else if (tm.selected >= 0) {
+    if (tm.selected >= 0) {
         const row_t *r = &tm.rows[tm.selected];
         ciel_canvas_icon(c, r->icon, x + 14, y + 35, 16);
         ciel_canvas_text(c, x + 38, y + 35, 218, r->name, t->foreground);
         metric(c, x + 258, y + 35, 94, "PID", r->info.pid, "");
-        if (tm.modal == CONFIRM) {
-            ciel_canvas_text(c, x + 14, y + 62, 340, "Unsaved work in this process will be lost.", t->foreground);
-        } else {
-            const ciel_memory_info_t *m = &r->task.memory;
-            const char *state = r->info.state == CIEL_PROC_RUNNING ? "Running" :
-                                r->info.state == CIEL_PROC_BLOCKED ? "Waiting" : "Ready";
-            ciel_canvas_text(c, x + 14, y + 60, 242,
-                             *r->info.app_id ? r->info.app_id : r->info.executable, t->muted);
-            right(c, x + 254, y + 60, 98, state, t->foreground);
-            metric(c, x + 14, y + 84, 338, "Parent PID", r->info.parent_pid, "");
-            metric(c, x + 14, y + 105, 338, "CPU time", r->info.cpu_ms, " ms");
-            metric(c, x + 14, y + 126, 338, "Private", m->private_kib, " KiB");
-            metric(c, x + 14, y + 147, 338, "Shared", m->shared_kib, " KiB");
-            metric(c, x + 14, y + 168, 338, "Graphics", m->graphics_kib, " KiB");
-            metric(c, x + 14, y + 189, 338, "Compositor cache", m->cache_kib, " KiB");
-        }
+        const ciel_memory_info_t *m = &r->task.memory;
+        const char *state = r->info.state == CIEL_PROC_RUNNING ? "Running" :
+                            r->info.state == CIEL_PROC_BLOCKED ? "Waiting" : "Ready";
+        ciel_canvas_text(c, x + 14, y + 60, 242,
+                         *r->info.app_id ? r->info.app_id : r->info.executable, t->muted);
+        right(c, x + 254, y + 60, 98, state, t->foreground);
+        metric(c, x + 14, y + 84, 338, "Parent PID", r->info.parent_pid, "");
+        metric(c, x + 14, y + 105, 338, "CPU time", r->info.cpu_ms, " ms");
+        metric(c, x + 14, y + 126, 338, "Private", m->private_kib, " KiB");
+        metric(c, x + 14, y + 147, 338, "Shared", m->shared_kib, " KiB");
+        metric(c, x + 14, y + 168, 338, "Graphics", m->graphics_kib, " KiB");
+        metric(c, x + 14, y + 189, 338, "Compositor cache", m->cache_kib, " KiB");
     }
 }
 

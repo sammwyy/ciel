@@ -1,4 +1,6 @@
 #include "taskmgr.h"
+#include <ciel/msgbox.h>
+#include <ciel/string.h>
 
 static ciel_widget_view_t ui;
 static bool closing;
@@ -53,7 +55,15 @@ static void action(ciel_widget_view_t *v, unsigned id, void *context)
     switch (id) {
     case CLOSE: closing = true; break;
     case REFRESH: sample(); break;
-    case SHOW_HELP: tm.modal = HELP; break;
+    case SHOW_HELP:
+        ciel_msgbox("Task Manager Help",
+                    "Click a column to sort. F5 refreshes.\n"
+                    "Tab: change view   Enter: properties\n"
+                    "Del: end process   F10: menus\n"
+                    "Memory includes private pages, graphics\n"
+                    "and cache. Shared pages are separate.",
+                    CIEL_MB_OK, CIEL_MB_ICON_INFO);
+        break;
     case PAUSE:
         if (ciel_gui_timer(ui.handle, tm.paused ? 1000 : 0))
             break;
@@ -69,11 +79,29 @@ static void action(ciel_widget_view_t *v, unsigned id, void *context)
     case END:
         if (tm.tab != PROCESSES || tm.selected < 0)
             break;
-        if (id == END && tm.rows[tm.selected].info.pid == tm.self) {
-            tm.message = "Use File > Close to exit Task Manager";
+        if (id == END) {
+            const row_t *r = &tm.rows[tm.selected];
+            unsigned pid = r->info.pid;
+            if (pid == tm.self) {
+                tm.message = "Use File > Close to exit Task Manager";
+                break;
+            }
+            char body[160];
+            size_t n = 0;
+            ciel_strlcpy(body, "End process ", sizeof(body));
+            n = strlen(body);
+            ciel_strlcpy(body + n, r->name, sizeof(body) - n);
+            n = strlen(body);
+            ciel_strlcpy(body + n, "?\n\nUnsaved work in this process will be lost.", sizeof(body) - n);
+            if (ciel_msgbox("End Process", body, CIEL_MB_ACCEPT | CIEL_MB_CANCEL,
+                            CIEL_MB_ICON_WARNING) == CIEL_MB_ACCEPT) {
+                if (ciel_terminate(pid) < 0)
+                    tm.message = "Could not end the process";
+                sample();
+            }
             break;
         }
-        tm.modal = id == END ? CONFIRM : PROPERTIES;
+        tm.modal = PROPERTIES;
         break;
     default:
         tm.tab = id - FIRST_TAB;
@@ -92,13 +120,6 @@ static void dialog_event(const ciel_gui_event_t *e)
     int result = ciel_dialog_event(manager_dialog(ui.width, ui.height), e);
     if (result == CIEL_DIALOG_CANCEL)
         tm.modal = NONE;
-    else if (result == CIEL_DIALOG_ACCEPT && tm.modal == CONFIRM && tm.selected >= 0) {
-        unsigned pid = tm.rows[tm.selected].info.pid;
-        tm.modal = NONE;
-        if (pid == tm.self || ciel_terminate(pid) < 0)
-            tm.message = "Could not end the process";
-        sample();
-    }
 }
 
 static void key(const ciel_gui_event_t *e)

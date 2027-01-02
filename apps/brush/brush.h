@@ -35,7 +35,7 @@ enum {
     PALETTE,
     TOOL = 100
 };
-enum modal { NONE, PICKING, DISCARD, OVERWRITE, DIMENSIONS, MIXER, LABEL, GUIDE, FLATTEN };
+enum modal { NONE, PICKING, DISCARD, OVERWRITE, DIMENSIONS, MIXER, LABEL, FLATTEN };
 enum { TOP = 58, LEFT = 72, FOOT = 78, CUSTOM = 12, SCALE = 256 };
 typedef struct {
     ciel_widget_view_t ui;

@@ -237,8 +237,10 @@ static void activate(ciel_widget_view_t *v)
         return;
     b->open = b->item = b->hot = -1;
     v->dirty = true;
-    if (v->on_action)
+    if (v->on_action) {
+        ciel_widget_flush(v);
         v->on_action(v, entry->action, v->context);
+    }
 }
 
 bool menu_event(ciel_widget_view_t *v, const ciel_gui_event_t *e)

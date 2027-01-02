@@ -36,6 +36,7 @@ int main(void)
     ciel_sysinfo(&system_info);
     if (ciel_widget_open(&ui, "About Ciel", 432, 256) < 0)
         return 1;
+    ciel_gui_set_type(ui.handle, CIEL_WIN_DIALOG, -1, -1);
     ui.on_paint = paint;
     if (ciel_widget_flush(&ui) < 0) {
         ciel_widget_close(&ui);
