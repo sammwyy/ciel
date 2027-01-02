@@ -12,8 +12,15 @@
 typedef struct {
     char name[FS_NAME_MAX];
     const char *icon;
-    bool link, broken, file;
+    bool link, broken, file, selected;
+    int col, row;
 } desktop_item_t;
+
+#define MAX_CUSTOM_POS 32
+typedef struct {
+    char name[FS_NAME_MAX];
+    int col, row;
+} icon_pos_t;
 
 static desktop_item_t *desktop_icons;
 static size_t desktop_icon_count, capacity, page, page_size;
@@ -23,16 +30,63 @@ static uint64_t next_refresh;
 static int      desktop_selected = -1;
 static int      desktop_last_click = -1;
 static uint64_t desktop_last_click_time;
+static icon_pos_t custom_pos[MAX_CUSTOM_POS];
+static size_t     custom_pos_count;
+static bool       rubber_active;
+static int        rubber_x0, rubber_y0, rubber_x1, rubber_y1;
 
 /* Desktop icons */
 
+static rect_t grid_cell_rect(int col, int row)
+{
+    return rect_make(10 + col * (DESKTOP_CELL_W + 6), 12 + row * DESKTOP_CELL_H,
+                     DESKTOP_CELL_W, DESKTOP_CELL_H - 6);
+}
+
+static bool find_custom_pos(const char *name, int *col, int *row)
+{
+    for (size_t i = 0; i < custom_pos_count; i++) {
+        if (!strcmp(custom_pos[i].name, name)) {
+            *col = custom_pos[i].col;
+            *row = custom_pos[i].row;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void save_custom_pos(const char *name, int col, int row)
+{
+    for (size_t i = 0; i < custom_pos_count; i++) {
+        if (!strcmp(custom_pos[i].name, name)) {
+            custom_pos[i].col = col;
+            custom_pos[i].row = row;
+            return;
+        }
+    }
+    if (custom_pos_count < MAX_CUSTOM_POS) {
+        strlcpy(custom_pos[custom_pos_count].name, name, sizeof(custom_pos[0].name));
+        custom_pos[custom_pos_count].col = col;
+        custom_pos[custom_pos_count].row = row;
+        custom_pos_count++;
+    }
+}
+
 static rect_t desktop_icon_rect(size_t index)
 {
+    if (index < desktop_icon_count && desktop_icons[index].col >= 0 && desktop_icons[index].row >= 0)
+        return grid_cell_rect(desktop_icons[index].col, desktop_icons[index].row);
     rect_t space = wm_workspace();
     int rows = MAX(1, (space.h - 16) / DESKTOP_CELL_H);
     int col = (int)index / rows, row = (int)index % rows;
-    return rect_make(10 + col * (DESKTOP_CELL_W + 6), 12 + row * DESKTOP_CELL_H,
-                     DESKTOP_CELL_W, DESKTOP_CELL_H - 6);
+    return grid_cell_rect(col, row);
+}
+
+static rect_t rubber_rect(void)
+{
+    int x0 = MIN(rubber_x0, rubber_x1), y0 = MIN(rubber_y0, rubber_y1);
+    int x1 = MAX(rubber_x0, rubber_x1), y1 = MAX(rubber_y0, rubber_y1);
+    return rect_make(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
 }
 
 static const char *item_icon(const fs_node_t *node)
@@ -85,17 +139,30 @@ static bool load_page(void)
                 desktop_icons = items;
                 capacity += 8;
             }
-            desktop_item_t item = {.link = n->type == FS_SYMLINK};
+            desktop_item_t item = {.link = n->type == FS_SYMLINK, .col = -1, .row = -1};
             strlcpy(item.name, n->name, sizeof(item.name));
             /* fs_next lends a transient entry, not a catalog bundle node. */
             if (item.link || (n->type == FS_DIR && path_has_suffix(n->name, ".app")))
                 item.broken = fs_walk(dir, item.name, true, &n) != FS_OK;
             item.icon = item.broken ? "warning" : item_icon(n);
             item.file = !item.broken && n->type == FS_FILE;
+            rect_t space = wm_workspace();
+            int rows = MAX(1, (space.h - 16) / DESKTOP_CELL_H);
+            int cols = MAX(1, (space.w - 4) / (DESKTOP_CELL_W + 6));
+            int cc = -1, cr = -1;
+            if (find_custom_pos(item.name, &cc, &cr) && cc >= 0 && cc < cols && cr >= 0 && cr < rows) {
+                item.col = cc;
+                item.row = cr;
+            } else {
+                item.col = (int)count / rows;
+                item.row = (int)count % rows;
+            }
             desktop_item_t *old = &desktop_icons[count];
             if (count >= desktop_icon_count || old->icon != item.icon || old->link != item.link ||
-                old->broken != item.broken || old->file != item.file || strcmp(old->name, item.name))
+                old->broken != item.broken || old->file != item.file ||
+                old->col != item.col || old->row != item.row || strcmp(old->name, item.name))
                 changed = true;
+            item.selected = (count < desktop_icon_count && !strcmp(old->name, item.name)) ? old->selected : false;
             *old = item;
             count++;
         }
@@ -201,7 +268,7 @@ void shell_draw_desktop_icons(void)
         rect_t cell = desktop_icon_rect(i);
         if (rect_empty(rect_intersect(cell, gfx_clip_current())))
             continue;
-        bool selected = (int)i == desktop_selected;
+        bool selected = (int)i == desktop_selected || desktop_icons[i].selected;
         if (selected)
             gfx_blend_rect(cell.x + (cell.w - 46) / 2, cell.y + 1, 46, 44,
                            desktop_colors->bevel, 85);
@@ -221,6 +288,13 @@ void shell_draw_desktop_icons(void)
         }
         draw_desktop_label(cell, item->name, selected);
     }
+    if (rubber_active) {
+        rect_t r = rubber_rect();
+        if (r.w > 2 && r.h > 2) {
+            gfx_blend_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, COLOR_ACCENT, 55);
+            gfx_rect(r.x, r.y, r.w, r.h, COLOR_ACCENT);
+        }
+    }
 }
 
 int shell_desktop_icon_at(int x, int y)
@@ -233,13 +307,65 @@ int shell_desktop_icon_at(int x, int y)
 
 void shell_desktop_select(int index)
 {
+    for (size_t i = 0; i < desktop_icon_count; i++) {
+        bool want = (int)i == index;
+        if (desktop_icons[i].selected != want) {
+            desktop_icons[i].selected = want;
+            wm_expose_rect(desktop_icon_rect(i));
+        }
+    }
     if (index == desktop_selected)
         return;
-    if (desktop_selected >= 0)
+    if (desktop_selected >= 0 && (size_t)desktop_selected < desktop_icon_count)
         wm_expose_rect(desktop_icon_rect((size_t)desktop_selected));
-    if (index >= 0)
+    if (index >= 0 && (size_t)index < desktop_icon_count)
         wm_expose_rect(desktop_icon_rect((size_t)index));
     desktop_selected = index;
+}
+
+static void trash_selected_icons(void)
+{
+    char trash_dir[FS_PATH_MAX];
+    const char *home = known_path(CIEL_PATH_HOME);
+    const char *desktop = known_path(CIEL_PATH_DESKTOP);
+    if (!home || !*home || !desktop || !*desktop)
+        return;
+    path_join(home, ".trash", trash_dir, sizeof(trash_dir));
+    fs_node_t *tdir = NULL, *ddir = NULL;
+    if (fs_resolve(fs_root(), desktop, &ddir) || ddir->type != FS_DIR)
+        return;
+    if (fs_resolve(fs_root(), trash_dir, &tdir) && fs_mkdir_p(fs_root(), trash_dir, &tdir))
+        return;
+
+    size_t moved = 0;
+    for (size_t i = 0; i < desktop_icon_count; i++) {
+        if ((int)i != desktop_selected && !desktop_icons[i].selected)
+            continue;
+        char src_path[FS_PATH_MAX], dst_path[FS_PATH_MAX];
+        char dst_name[FS_NAME_MAX];
+        path_join(desktop, desktop_icons[i].name, src_path, sizeof(src_path));
+        strlcpy(dst_name, desktop_icons[i].name, sizeof(dst_name));
+        fs_node_t *existing = NULL;
+        if (!fs_lookup(tdir, dst_name, &existing)) {
+            char alt[FS_NAME_MAX];
+            size_t len = strlen(dst_name);
+            size_t keep = len < sizeof(alt) - 5 ? len : sizeof(alt) - 5;
+            memcpy(alt, dst_name, keep);
+            alt[keep] = '_';
+            alt[keep + 1] = '1';
+            alt[keep + 2] = '\0';
+            strlcpy(dst_name, alt, sizeof(dst_name));
+        }
+        path_join(trash_dir, dst_name, dst_path, sizeof(dst_path));
+        if (!fs_move(fs_root(), src_path, dst_path))
+            moved++;
+    }
+    if (moved) {
+        shell_build_desktop_icons();
+        wm_expose_rect(wm_workspace());
+        desktop_notify(moved == 1 ? "Moved 1 item to Trash" : "Moved %u items to Trash",
+                       (unsigned)moved);
+    }
 }
 
 void shell_open_selected(void)
@@ -271,10 +397,31 @@ bool shell_drop_folder(int x, int y, char *path)
 
 void shell_icon_release(int x, int y, bool moved)
 {
-    if (moved)
+    if (moved) {
         desktop_last_click = -1;
-    else if ((preferences_shell() & CIEL_SINGLE_CLICK) && desktop_selected >= 0 &&
-             shell_desktop_icon_at(x, y) == desktop_selected)
+        /* Reposition desktop icon on the desktop grid when dropped on empty space. */
+        if (desktop_selected >= 0 && (size_t)desktop_selected < desktop_icon_count &&
+            rect_contains(wm_workspace(), x, y) && shell_desktop_icon_at(x, y) < 0) {
+            rect_t space = wm_workspace();
+            int cols = MAX(1, (space.w - 4) / (DESKTOP_CELL_W + 6));
+            int rows = MAX(1, (space.h - 16) / DESKTOP_CELL_H);
+            int col = CLAMP((x - 10) / (DESKTOP_CELL_W + 6), 0, cols - 1);
+            int row = CLAMP((y - 12) / DESKTOP_CELL_H, 0, rows - 1);
+            bool occupied = false;
+            for (size_t i = 0; i < desktop_icon_count; i++)
+                if ((int)i != desktop_selected &&
+                    desktop_icons[i].col == col && desktop_icons[i].row == row)
+                    occupied = true;
+            if (!occupied) {
+                wm_expose_rect(desktop_icon_rect((size_t)desktop_selected));
+                desktop_icons[desktop_selected].col = col;
+                desktop_icons[desktop_selected].row = row;
+                save_custom_pos(desktop_icons[desktop_selected].name, col, row);
+                wm_expose_rect(desktop_icon_rect((size_t)desktop_selected));
+            }
+        }
+    } else if ((preferences_shell() & CIEL_SINGLE_CLICK) && desktop_selected >= 0 &&
+               shell_desktop_icon_at(x, y) == desktop_selected)
         shell_open_selected();
 }
 
@@ -282,10 +429,48 @@ void shell_handle_desktop_click(const mouse_event_t *ev)
 {
     if (ev->wheel)
         switch_page(ev->wheel < 0);
+    if (rubber_active) {
+        rect_t prev = rubber_rect();
+        rubber_x1 = ev->x;
+        rubber_y1 = ev->y;
+        rect_t cur = rubber_rect();
+        if (ev->released & MOUSE_LEFT) {
+            rubber_active = false;
+            wm_expose_rect(prev);
+            wm_expose_rect(cur);
+            return;
+        }
+        if (ev->moved) {
+            desktop_selected = -1;
+            for (size_t i = 0; i < desktop_icon_count; i++) {
+                bool hit = !rect_empty(rect_intersect(cur, desktop_icon_rect(i)));
+                if (desktop_icons[i].selected != hit) {
+                    desktop_icons[i].selected = hit;
+                    wm_expose_rect(desktop_icon_rect(i));
+                }
+                if (hit && desktop_selected < 0)
+                    desktop_selected = (int)i;
+            }
+            wm_expose_rect(prev);
+            wm_expose_rect(cur);
+        }
+        return;
+    }
     if (!ev->pressed)
         return;
     int icon = shell_desktop_icon_at(ev->x, ev->y);
-    shell_desktop_select(icon);
+    if (icon < 0 && (ev->pressed & MOUSE_LEFT)) {
+        shell_desktop_select(-1);
+        rubber_active = true;
+        rubber_x0 = rubber_x1 = ev->x;
+        rubber_y0 = rubber_y1 = ev->y;
+        return;
+    }
+    if (icon >= 0 && (ev->pressed & MOUSE_RIGHT) && desktop_icons[icon].selected) {
+        desktop_selected = icon;
+    } else {
+        shell_desktop_select(icon);
+    }
     if (ev->pressed & MOUSE_RIGHT) {
         if (icon >= 0)
             shell_open_icon_menu(ev->x, ev->y, desktop_icons[icon].name, desktop_icons[icon].file);
@@ -319,6 +504,15 @@ bool shell_desktop_icon_key(const key_event_t *ev)
     const char *name = desktop_selected >= 0 ? shell_desktop_label(desktop_selected) : NULL;
     if (ev->mods & KMOD_CTRL) {
         unsigned key = ev->ch | 32;
+        if (key == 'a') {
+            for (size_t i = 0; i < desktop_icon_count; i++) {
+                desktop_icons[i].selected = true;
+                wm_expose_rect(desktop_icon_rect(i));
+            }
+            if (desktop_icon_count && desktop_selected < 0)
+                desktop_selected = 0;
+            return true;
+        }
         if (key == 'v' || key == 'n' || key == 't') {
             shell_file_action(key == 'v' ? CIEL_FM_PASTE : key == 't' ? CIEL_FM_NEW_FILE :
                               CIEL_FM_NEW_DIR, NULL);
@@ -329,9 +523,18 @@ bool shell_desktop_icon_key(const key_event_t *ev)
             return true;
         }
     }
-    if (name && (ev->code == KEY_F2 || ev->code == KEY_DELETE)) {
-        shell_file_action(ev->code == KEY_F2 ? CIEL_FM_RENAME : CIEL_FM_DELETE, name);
+    if (name && ev->code == KEY_F2) {
+        shell_file_action(CIEL_FM_RENAME, name);
         return true;
+    }
+    if (ev->code == KEY_DELETE) {
+        bool any = desktop_selected >= 0;
+        for (size_t i = 0; i < desktop_icon_count && !any; i++)
+            any = desktop_icons[i].selected;
+        if (any) {
+            trash_selected_icons();
+            return true;
+        }
     }
     if (ev->code == KEY_PAGEUP || ev->code == KEY_PAGEDOWN) {
         switch_page(ev->code == KEY_PAGEDOWN);

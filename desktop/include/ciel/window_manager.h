@@ -15,6 +15,7 @@
 #define RESIZE_GRIP 20
 #define WINDOW_MIN_W 180
 #define WINDOW_MIN_H 120
+#define WM_WORKSPACES 4
 
 /* Windows */
 
@@ -46,6 +47,7 @@ struct window {
     bool                minimized;
     bool                desktop_hidden; /* minimised by "show desktop" */
     uint8_t             type;           /* CIEL_WIN_NORMAL, CIEL_WIN_DIALOG, CIEL_WIN_POPUP */
+    uint8_t             workspace;      /* 0 .. WM_WORKSPACES-1 */
     const char         *icon_name;      /* titlebar/taskbar icon, or NULL */
     bool                needs_redraw;
     bool                awaiting_frame, retained;
@@ -93,6 +95,12 @@ void      wm_set_title(window_t *win, const char *title);
 void      wm_set_type(window_t *win, uint8_t type);
 bool      wm_in_taskbar(const window_t *win);
 size_t    wm_taskbar_count(void);
+bool      wm_on_workspace(const window_t *win);
+unsigned  wm_workspace_index(void);
+void      wm_workspace_switch(unsigned index);
+void      wm_window_move_workspace(window_t *win, unsigned index);
+bool      wm_workspace_has_windows(unsigned index);
+void      wm_set_taskbar_reserved(int height);
 void      wm_cycle_focus(void);
 void      wm_toggle_minimize(window_t *win);
 void      wm_toggle_maximize(window_t *win);

@@ -299,7 +299,7 @@ static void cursor_restore(void)
 static void repair(rect_t damage, window_t *first)
 {
     for (window_t *w = wm_top(); w != first; w = w->below) {
-        if (w->minimized || w->awaiting_frame || damage.y < w->frame.y + 2)
+        if (w->minimized || w->awaiting_frame || !wm_on_workspace(w) || damage.y < w->frame.y + 2)
             continue;
         rect_t r = rect_intersect(w->frame, damage);
         if (r.w == damage.w && r.h == damage.h) {
@@ -314,7 +314,8 @@ static void repair(rect_t damage, window_t *first)
         first = wm_bottom();
     }
     for (window_t *w = first; w; w = w->above) {
-        if (w->minimized || w->awaiting_frame || rect_empty(rect_intersect(w->frame, damage)))
+        if (w->minimized || w->awaiting_frame || !wm_on_workspace(w) ||
+            rect_empty(rect_intersect(w->frame, damage)))
             continue;
         if (w->needs_redraw || !wm_window_cached(w))
             wm_draw_window(w, damage);
@@ -335,13 +336,14 @@ static void composite(bool full)
         gfx_clip_reset();
         shell_draw_wallpaper();
         for (window_t *w = wm_bottom(); w; w = w->above)
-            wm_draw_window(w, w->frame);
+            if (wm_on_workspace(w))
+                wm_draw_window(w, w->frame);
         shell_draw_overlays(true);
         return;
     }
 
     for (window_t *w = wm_bottom(); w; w = w->above) {
-        if (w->minimized || w->awaiting_frame || !w->needs_redraw)
+        if (w->minimized || w->awaiting_frame || !wm_on_workspace(w) || !w->needs_redraw)
             continue;
         rect_t strips[4];
         unsigned n = rect_subtract(w->frame, w->preserved, strips);

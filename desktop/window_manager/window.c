@@ -9,6 +9,8 @@ static window_t *order_head;
 static window_t *order_tail;
 static size_t    window_count;
 static int       next_id = 1;
+static unsigned  current_workspace;
+static int       taskbar_reserved = TASKBAR_HEIGHT;
 static bool      any_dirty;
 static bool      full_redraw;
 
@@ -18,9 +20,30 @@ static bool      full_redraw;
 static rect_t exposed_rects[WM_MAX_EXPOSED];
 static size_t exposed_count;
 
+void wm_set_taskbar_reserved(int height)
+{
+    if (height < 0)
+        height = 0;
+    if (height == taskbar_reserved)
+        return;
+    taskbar_reserved = height;
+    rect_t space = wm_workspace();
+    for (window_t *w = bottom_window; w; w = w->above) {
+        if (w->maximized && w->type == CIEL_WIN_NORMAL) {
+            if (w->frame.w == space.w)
+                w->frame = space;
+            else
+                w->frame.h = space.h;
+            if (w->cls->on_resize)
+                w->cls->on_resize(w, wm_client_rect(w));
+        }
+    }
+    wm_invalidate_all();
+}
+
 rect_t wm_workspace(void)
 {
-    return rect_make(0, 0, gfx_width(), gfx_height() - TASKBAR_HEIGHT);
+    return rect_make(0, 0, gfx_width(), MAX(120, gfx_height() - taskbar_reserved));
 }
 
 window_t *wm_bottom(void)
@@ -49,6 +72,8 @@ void wm_init(void)
     order_head = order_tail   = NULL;
     window_count              = 0;
     next_id                   = 1;
+    current_workspace         = 0;
+    taskbar_reserved          = TASKBAR_HEIGHT;
     exposed_count             = 0;
     any_dirty                 = true;
 }
@@ -103,9 +128,47 @@ static void insert_in_layer(window_t *win)
         bottom_window = win;
 }
 
+bool wm_on_workspace(const window_t *win)
+{
+    return win && (win->type == CIEL_WIN_POPUP || win->workspace == current_workspace);
+}
+
+unsigned wm_workspace_index(void)
+{
+    return current_workspace;
+}
+
+bool wm_workspace_has_windows(unsigned index)
+{
+    if (index >= WM_WORKSPACES)
+        return false;
+    for (window_t *w = bottom_window; w; w = w->above)
+        if (w->type != CIEL_WIN_POPUP && w->workspace == index)
+            return true;
+    return false;
+}
+
+void wm_workspace_switch(unsigned index)
+{
+    if (index >= WM_WORKSPACES || index == current_workspace)
+        return;
+    current_workspace = index;
+    wm_invalidate_all();
+}
+
+void wm_window_move_workspace(window_t *win, unsigned index)
+{
+    if (!win || index >= WM_WORKSPACES || win->type == CIEL_WIN_POPUP)
+        return;
+    if (win->workspace == index)
+        return;
+    win->workspace = (uint8_t)index;
+    wm_invalidate_all();
+}
+
 bool wm_in_taskbar(const window_t *win)
 {
-    return win && win->type != CIEL_WIN_POPUP;
+    return win && win->type != CIEL_WIN_POPUP && wm_on_workspace(win);
 }
 
 size_t wm_taskbar_count(void)
@@ -284,16 +347,20 @@ size_t wm_take_exposed(rect_t *out, size_t max)
 
 window_t *wm_focused(void)
 {
-    /* The focused window is the topmost visible one. */
+    /* The focused window is the topmost visible one on the active workspace. */
     for (window_t *w = top_window; w; w = w->below)
-        if (!w->minimized)
+        if (!w->minimized && wm_on_workspace(w))
             return w;
     return NULL;
 }
 
 void wm_focus(window_t *win)
 {
-    if (!win || win == wm_focused())
+    if (!win)
+        return;
+    if (win->type != CIEL_WIN_POPUP && win->workspace != current_workspace)
+        current_workspace = win->workspace;
+    if (win == wm_focused())
         return;
     win->minimized = false;
     unlink_window(win);
@@ -386,11 +453,11 @@ void wm_show_desktop(void)
 {
     bool any_visible = false;
     for (window_t *w = bottom_window; w; w = w->above)
-        if (w->type == CIEL_WIN_NORMAL)
+        if (w->type == CIEL_WIN_NORMAL && wm_on_workspace(w))
             any_visible |= !w->minimized;
     /* Keep the stacking order intact; focus follows the top visible window. */
     for (window_t *w = bottom_window; w; w = w->above) {
-        if (w->type != CIEL_WIN_NORMAL)
+        if (w->type != CIEL_WIN_NORMAL || !wm_on_workspace(w))
             continue;
         if (any_visible && !w->minimized) {
             w->minimized = true;
@@ -415,6 +482,7 @@ window_t *wm_open(const app_class_t *cls, int width, int height,
     rect_t space = wm_workspace();
     int    step   = (int)(window_count % 6) * 26;
     win->id       = next_id++;
+    win->workspace = (uint8_t)current_workspace;
     win->cls      = cls;
     win->frame    = rect_make(48 + step, 40 + step,
                               MIN(width, space.w), MIN(height, space.h));

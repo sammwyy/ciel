@@ -45,7 +45,8 @@ enum {
     CIEL_UX_FAST_REPEAT = 4,
     CIEL_UX_DARK_MODE = 8,
     CIEL_UX_TASKBAR_ICONS_ONLY = 16,
-    CIEL_UX_MASK = 31
+    CIEL_UX_TASKBAR_AUTOHIDE = 32,
+    CIEL_UX_MASK = 63
 };
 
 /* IPv4 addresses use network-order bit significance, as in net_config_t. */

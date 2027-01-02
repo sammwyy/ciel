@@ -694,16 +694,18 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         }
     } else if (current == TASKBAR) {
         ciel_canvas_checkbox(c, x, 50, w - 44, "Hide pinned Quick Launch apps", value & CIEL_HIDE_QUICK, false);
-        ciel_canvas_checkbox(c, x, 78, w - 44, "Show seconds in the clock", value & CIEL_CLOCK_SECONDS, false);
-        ciel_canvas_checkbox(c, x, 106, w - 44, "Show icons only for open windows",
+        ciel_canvas_checkbox(c, x, 76, w - 44, "Show seconds in the clock", value & CIEL_CLOCK_SECONDS, false);
+        ciel_canvas_checkbox(c, x, 102, w - 44, "Show icons only for open windows",
                              (ux_flags & CIEL_UX_TASKBAR_ICONS_ONLY) != 0, false);
-        ciel_canvas_text(c, x, 143, w - 44, "Show in the notification area", t->foreground);
-        ciel_canvas_fill(c, x, 164, w - 44, 1, t->border);
+        ciel_canvas_checkbox(c, x, 128, w - 44, "Auto-hide taskbar",
+                             (ux_flags & CIEL_UX_TASKBAR_AUTOHIDE) != 0, false);
+        ciel_canvas_text(c, x, 162, w - 44, "Show in the notification area", t->foreground);
+        ciel_canvas_fill(c, x, 182, w - 44, 1, t->border);
         int col = (w - 44) / 2;
         for (unsigned i = 0; i < sizeof(indicators)/sizeof(*indicators); i++)
-            ciel_canvas_checkbox(c, x + (i%2)*col, 174 + 28*(i/2), col,
+            ciel_canvas_checkbox(c, x + (i%2)*col, 190 + 26*(i/2), col,
                                  indicators[i].label, !(value & indicators[i].bit), false);
-        ciel_canvas_text(c, x, 294, w - 44, "3-9, 0: toggle icons   I: icons-only mode", t->muted);
+        ciel_canvas_text(c, x, 300, w - 44, "3-9, 0: toggle icons   I: icons-only   A: auto-hide", t->muted);
     } else if (current >= SHORTCUTS) {
         int i = current - SHORTCUTS;
         ciel_canvas_icon(c, symbol, x, 52, 32);
@@ -803,12 +805,14 @@ static void click(ciel_gui_event_t e)
     if (x < 0 || x >= w)
         return;
     if (current == TASKBAR) {
-        if (y >= 46 && y < 102)
-            value ^= shell_bit((y - 46)/28);
-        else if (y >= 102 && y < 130)
+        if (y >= 46 && y < 98)
+            value ^= shell_bit((y - 46)/26);
+        else if (y >= 98 && y < 124)
             ux_flags ^= CIEL_UX_TASKBAR_ICONS_ONLY;
-        if (y >= 170 && y < 282) {
-            unsigned i = (y - 170)/28 * 2 + (x >= w/2);
+        else if (y >= 124 && y < 152)
+            ux_flags ^= CIEL_UX_TASKBAR_AUTOHIDE;
+        if (y >= 186 && y < 294) {
+            unsigned i = (y - 186)/26 * 2 + (x >= w/2);
             if (i < sizeof(indicators)/sizeof(*indicators))
                 value ^= indicators[i].bit;
         }
@@ -969,6 +973,8 @@ static bool handle(ciel_gui_event_t e)
             value ^= indicators[e.ch - '3'].bit;
         else if (current == TASKBAR && (e.ch == 'i' || e.ch == 'I'))
             ux_flags ^= CIEL_UX_TASKBAR_ICONS_ONLY;
+        else if (current == TASKBAR && (e.ch == 'a' || e.ch == 'A'))
+            ux_flags ^= CIEL_UX_TASKBAR_AUTOHIDE;
         else if (current == TASKBAR && e.ch == '0')
             value ^= CIEL_HIDE_BATTERY;
         else if (screen() && page == 3)

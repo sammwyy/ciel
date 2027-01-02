@@ -94,7 +94,8 @@ bool wm_handle_key(const key_event_t *ev)
 window_t *wm_window_at(int x, int y)
 {
     for (window_t *w = wm_top(); w; w = w->below)
-        if (!w->minimized && !w->awaiting_frame && rect_contains(w->frame, x, y))
+        if (!w->minimized && !w->awaiting_frame && wm_on_workspace(w) &&
+            rect_contains(w->frame, x, y))
             return w;
     return NULL;
 }

@@ -87,6 +87,7 @@ void shell_preferences_changed(void)
     shell_popup_close();
     if (shell_menu_visible())
         shell_menu_toggle();
+    shell_taskbar_sync_autohide();
     shell_build_desktop_icons();
     wm_invalidate_all();
 }
@@ -94,6 +95,7 @@ void shell_preferences_changed(void)
 void shell_build_desktop(void)
 {
     previous_flags = preferences_shell();
+    shell_taskbar_sync_autohide();
     battery_warning = 0;
     last_focused = NULL;
     last_window_count = 0;

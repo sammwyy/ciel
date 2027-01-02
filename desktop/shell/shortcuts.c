@@ -87,6 +87,30 @@ bool shell_handle_shortcut(const key_event_t *ev)
         shell_launch_id(APP_SETTINGS);
         return true;
     }
+    if (super && (ev->mods & KMOD_CTRL) &&
+        (ev->code == KEY_LEFT || ev->code == KEY_RIGHT)) {
+        unsigned cur = wm_workspace_index();
+        unsigned next = (cur + (ev->code == KEY_RIGHT ? 1u : WM_WORKSPACES - 1u)) % WM_WORKSPACES;
+        if (ev->mods & KMOD_SHIFT) {
+            window_t *w = wm_focused();
+            if (w && w->type != CIEL_WIN_POPUP)
+                wm_window_move_workspace(w, next);
+        }
+        wm_workspace_switch(next);
+        shell_damage.taskbar = true;
+        return true;
+    }
+    if (super && (ev->mods & KMOD_CTRL) && ev->ch >= '1' && ev->ch < '1' + WM_WORKSPACES) {
+        unsigned idx = (unsigned)(ev->ch - '1');
+        if (ev->mods & KMOD_SHIFT) {
+            window_t *w = wm_focused();
+            if (w && w->type != CIEL_WIN_POPUP)
+                wm_window_move_workspace(w, idx);
+        }
+        wm_workspace_switch(idx);
+        shell_damage.taskbar = true;
+        return true;
+    }
     if (super && (ev->code == KEY_LEFT || ev->code == KEY_RIGHT)) {
         wm_snap(wm_focused(), ev->code == KEY_LEFT ? -1 : 1);
         return true;

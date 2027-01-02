@@ -54,8 +54,10 @@ void shell_handle_mouse_event(const mouse_event_t *ev)
     if (shell_power_mouse(ev) || shell_guide_mouse(ev) || shell_props_mouse(ev) ||
         shell_switcher_mouse(ev) || shell_notify_panel_mouse(ev))
         return;
-    if (ev->moved)
+    if (ev->moved) {
+        shell_taskbar_autohide_update(ev->x, ev->y);
         shell_track_hover(ev->x, ev->y);
+    }
     if (ev->pressed)
         shell_tooltip_hide();
 
@@ -64,7 +66,7 @@ void shell_handle_mouse_event(const mouse_event_t *ev)
         return;
     }
 
-    if (rect_contains(shell_taskbar_rect(), ev->x, ev->y)) {
+    if (!shell_taskbar_hidden() && rect_contains(shell_taskbar_rect(), ev->x, ev->y)) {
         desktop_pointer_target(NULL, 0, 0, ev->pressed != 0);
         shell_handle_taskbar_click(ev);
         return;

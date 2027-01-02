@@ -22,8 +22,10 @@ typedef enum {
     ACT_WIN_MAXIMIZE,
     ACT_WIN_SNAP_LEFT,
     ACT_WIN_SNAP_RIGHT,
+    ACT_WIN_NEXT_WS,
     ACT_WIN_CLOSE,
     ACT_TASKBAR_ICONS_ONLY,
+    ACT_TASKBAR_AUTOHIDE,
     ACT_APP_OPEN,
     ACT_APP_PIN,
     ACT_APP_SHORTCUT,
@@ -175,6 +177,7 @@ void shell_open_window_menu(int x, int y, window_t *win)
                   ACT_WIN_MAXIMIZE, NULL);
         popup_add("Snap left", "back", ACT_WIN_SNAP_LEFT, NULL);
         popup_add("Snap right", "forward", ACT_WIN_SNAP_RIGHT, NULL);
+        popup_add("Move to next workspace", "forward", ACT_WIN_NEXT_WS, NULL);
         popup_add(NULL, NULL, ACT_NONE, NULL);
     }
     const char *app_id = process_app_id(desktop_user_window_pid(win));
@@ -226,6 +229,7 @@ void shell_open_tray_menu(int x, int y)
     }
     popup_add(NULL, NULL, ACT_NONE, NULL);
     popup_add("Icons only", NULL, ACT_TASKBAR_ICONS_ONLY, NULL);
+    popup_add("Auto-hide taskbar", NULL, ACT_TASKBAR_AUTOHIDE, NULL);
     popup_add("Taskbar settings...", "settings", ACT_SETTINGS, "taskbar");
     popup_add("Notifications", "info", ACT_NOTIFICATIONS, NULL);
     popup_add("Take screenshot", "image", ACT_SCREENSHOT, NULL);
@@ -435,12 +439,23 @@ static void run_action(popup_item_t item, window_t *win)
             wm_snap(win, 1);
         }
         break;
+    case ACT_WIN_NEXT_WS:
+        if (win) {
+            unsigned next = (win->workspace + 1u) % WM_WORKSPACES;
+            wm_window_move_workspace(win, next);
+            desktop_notify("Moved to workspace %u", next + 1u);
+        }
+        break;
     case ACT_WIN_CLOSE:
         if (win)
             wm_request_close(win);
         break;
     case ACT_TASKBAR_ICONS_ONLY:
         preferences_set_ux(preferences_ux() ^ CIEL_UX_TASKBAR_ICONS_ONLY);
+        break;
+    case ACT_TASKBAR_AUTOHIDE:
+        preferences_set_ux(preferences_ux() ^ CIEL_UX_TASKBAR_AUTOHIDE);
+        shell_taskbar_sync_autohide();
         break;
     case ACT_APP_OPEN:
         shell_launch_id(context_app_id);
@@ -561,7 +576,9 @@ void shell_draw_popup(void)
                 (popup_items[i].action == ACT_INDICATOR &&
                  !(preferences_shell() & shell_tray_mask(popup_items[i].indicator))) ||
                 (popup_items[i].action == ACT_TASKBAR_ICONS_ONLY &&
-                 (preferences_ux() & CIEL_UX_TASKBAR_ICONS_ONLY));
+                 (preferences_ux() & CIEL_UX_TASKBAR_ICONS_ONLY)) ||
+                (popup_items[i].action == ACT_TASKBAR_AUTOHIDE &&
+                 (preferences_ux() & CIEL_UX_TASKBAR_AUTOHIDE));
             if (checked) {
                 color_t ink = hot ? COLOR_ACCENT_TEXT : COLOR_TEXT;
                 for (int j = 0; j < 11; j++)
