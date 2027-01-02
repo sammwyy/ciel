@@ -152,15 +152,17 @@ void shell_open_window_menu(int x, int y, window_t *win)
 {
     shell_popup_close();
     popup_count = 0;
-    if (win->minimized)
-        popup_add("Restore", "up", ACT_WIN_RESTORE, NULL);
-    else
-        popup_add("Minimize", "down", ACT_WIN_MINIMIZE, NULL);
-    popup_add(win->maximized ? "Restore size" : "Maximize", "desktop",
-              ACT_WIN_MAXIMIZE, NULL);
-    popup_add("Snap left", "back", ACT_WIN_SNAP_LEFT, NULL);
-    popup_add("Snap right", "forward", ACT_WIN_SNAP_RIGHT, NULL);
-    popup_add(NULL, NULL, ACT_NONE, NULL);
+    if (win->type == CIEL_WIN_NORMAL) {
+        if (win->minimized)
+            popup_add("Restore", "up", ACT_WIN_RESTORE, NULL);
+        else
+            popup_add("Minimize", "down", ACT_WIN_MINIMIZE, NULL);
+        popup_add(win->maximized ? "Restore size" : "Maximize", "desktop",
+                  ACT_WIN_MAXIMIZE, NULL);
+        popup_add("Snap left", "back", ACT_WIN_SNAP_LEFT, NULL);
+        popup_add("Snap right", "forward", ACT_WIN_SNAP_RIGHT, NULL);
+        popup_add(NULL, NULL, ACT_NONE, NULL);
+    }
     popup_add("Close", "close", ACT_WIN_CLOSE, NULL);
     popup_show_menu(x, y);
     popup_window = win;

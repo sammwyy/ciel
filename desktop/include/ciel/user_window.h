@@ -21,6 +21,7 @@ struct window;
 uint32_t desktop_user_window_pid(const struct window *window);
 int desktop_user_window_open(uint32_t pid, const char *title, int width, int height);
 int desktop_user_window_dialog(uint32_t pid, const char *icon);
+int desktop_user_window_type(uint32_t pid, const ciel_window_type_t *req);
 int desktop_user_window_hover(uint32_t pid, int handle, unsigned height);
 int desktop_user_tray(uint32_t pid, const ciel_tray_item_t *item);
 void desktop_tray_activate(struct window *win, unsigned flags, int x, int y, unsigned button);

@@ -62,6 +62,19 @@ typedef struct {
 #define CIEL_GUI_KEY_RELEASE 18u /* opt-in: code and ch from the matching key press */
 
 enum {
+    CIEL_WIN_NORMAL = 0, /* standard resizable, minimizable, maximizable window */
+    CIEL_WIN_DIALOG = 1, /* always-on-top, fixed size, close button only */
+    CIEL_WIN_POPUP  = 2, /* undecorated borderless, always-on-top, hidden from taskbar and Alt+Tab */
+};
+
+typedef struct {
+    int32_t handle;
+    uint32_t type; /* CIEL_WIN_* */
+    int32_t x, y;  /* optional placement (-1 = auto) */
+    char icon[CIEL_ICON_KEY_MAX]; /* optional titlebar icon, empty = unchanged */
+} ciel_window_type_t;
+
+enum {
     CIEL_TRAY_ANCHOR = 1, /* place the restored window above the icon */
     CIEL_TRAY_NOTIFY = 2, /* only deliver an event, do not raise the window */
     CIEL_TRAY_REMOVE = 4

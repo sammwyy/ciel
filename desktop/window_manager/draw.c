@@ -77,7 +77,8 @@ void wm_draw_window(window_t *win, rect_t damage)
         gfx_mark_dirty(fx, fy, fw, fh);
     rect_t client = wm_client_rect(win);
     rect_t content = rect_intersect(client, visible_damage);
-    if (content.w == visible_damage.w && content.h == visible_damage.h)
+    if (win->type == CIEL_WIN_POPUP ||
+        (content.w == visible_damage.w && content.h == visible_damage.h))
         goto draw_content;
 
     /* Retained clients cover their entire content, including empty tiles. */
@@ -113,7 +114,8 @@ void wm_draw_window(window_t *win, rect_t damage)
     gfx_hline(fx + 1, fy + TITLEBAR_HEIGHT - 1, fw - 2, border);
 
     /* Center the caption in the frame, independently of the controls. */
-    rect_t title_area = rect_make(fx + 26, fy, fw - 26 - 3 * BUTTON_SIZE - 4,
+    int btn_count = win->type == CIEL_WIN_NORMAL ? 3 : 1;
+    rect_t title_area = rect_make(fx + 26, fy, fw - 26 - btn_count * BUTTON_SIZE - 4,
                                   TITLEBAR_HEIGHT);
     if (win->icon_name)
         widget_icon_name(fx + 6, fy + (TITLEBAR_HEIGHT - 16) / 2, 16,
@@ -129,11 +131,13 @@ void wm_draw_window(window_t *win, rect_t damage)
 
     /* Minimalist flat early-2000s caption buttons like ref.png */
     rect_t  close = wm_close_button_rect(win);
-    rect_t  mini  = wm_minimize_button_rect(win);
-    rect_t  maxi  = wm_maximize_button_rect(win);
-    draw_maximize_glyph(maxi, glyph, focused);
     draw_button_glyph(close, true, glyph, focused);
-    draw_button_glyph(mini, false, glyph, focused);
+    if (win->type == CIEL_WIN_NORMAL) {
+        rect_t mini = wm_minimize_button_rect(win);
+        rect_t maxi = wm_maximize_button_rect(win);
+        draw_maximize_glyph(maxi, glyph, focused);
+        draw_button_glyph(mini, false, glyph, focused);
+    }
 
     /* Client area */
 draw_content:
@@ -143,12 +147,14 @@ draw_content:
     gfx_clip_pop();
 
     /* Resize grip: 3x3 diagonal dot triangle in bottom-right corner */
-    rect_t  grip = wm_resize_grip_rect(win);
-    color_t dot  = focused ? COLOR_TEXT_DIM : COLOR_BORDER;
-    for (int row = 0; row < 3; row++)
-        for (int col = 0; col <= row; col++)
-            gfx_fill_rect(grip.x + grip.w - 5 - col * 4,
-                          grip.y + grip.h - 5 - (2 - row) * 4, 2, 2, dot);
+    if (win->type == CIEL_WIN_NORMAL) {
+        rect_t  grip = wm_resize_grip_rect(win);
+        color_t dot  = focused ? COLOR_TEXT_DIM : COLOR_BORDER;
+        for (int row = 0; row < 3; row++)
+            for (int col = 0; col <= row; col++)
+                gfx_fill_rect(grip.x + grip.w - 5 - col * 4,
+                              grip.y + grip.h - 5 - (2 - row) * 4, 2, 2, dot);
+    }
 
     gfx_clip_pop();
     gfx_clip_reset();

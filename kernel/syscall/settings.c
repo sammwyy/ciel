@@ -171,6 +171,13 @@ void sys_ioctl(regs_t *frame)
         frame->eax = desktop_user_window_dialog(process_current_pid(), icon);
         return;
     }
+    case CIEL_IOCTL_WINDOW_TYPE: {
+        ciel_window_type_t req;
+        if (!copy_from_user(&req, frame->edx, sizeof(req)))
+            break;
+        frame->eax = desktop_user_window_type(process_current_pid(), &req);
+        return;
+    }
 #endif
     case CIEL_IOCTL_MOUSE_SPEED_GET:
         frame->eax = mouse_speed();

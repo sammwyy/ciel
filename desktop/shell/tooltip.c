@@ -37,9 +37,13 @@ static int hover_target_at(int x, int y)
             if (rect_contains(shell_quick_button_rect(i), x, y))
                 return HOVER_QUICK + (int)i;
         size_t index = 0;
-        for (window_t *w = wm_bottom(); w; w = w->above, index++)
+        for (window_t *w = wm_bottom(); w; w = w->above) {
+            if (!wm_in_taskbar(w))
+                continue;
             if (rect_contains(shell_task_button_rect(index), x, y))
                 return HOVER_TASK + (int)index;
+            index++;
+        }
         return HOVER_NONE;
     }
     rect_t space = wm_workspace();
@@ -69,11 +73,15 @@ static bool tooltip_build(int target)
     }
     if (target >= HOVER_TASK) {
         size_t index = 0;
-        for (window_t *w = wm_bottom(); w; w = w->above, index++)
+        for (window_t *w = wm_bottom(); w; w = w->above) {
+            if (!wm_in_taskbar(w))
+                continue;
             if ((int)index == target - HOVER_TASK) {
                 strlcpy(tooltip_text, w->title, sizeof(tooltip_text));
                 return true;
             }
+            index++;
+        }
         return false;
     }
     if (target >= HOVER_QUICK) {

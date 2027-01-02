@@ -71,6 +71,62 @@ static void push_to_top(window_t *win)
         bottom_window = win;
 }
 
+static void insert_in_layer(window_t *win)
+{
+    /* Maintain strict z-order tiers: NORMAL < DIALOG < POPUP. */
+    window_t *above = NULL;
+    for (window_t *w = top_window; w; w = w->below) {
+        if (w->type > win->type)
+            above = w;
+        else
+            break;
+    }
+    if (!above) {
+        push_to_top(win);
+        return;
+    }
+    window_t *below = above->below;
+    win->above = above;
+    win->below = below;
+    above->below = win;
+    if (below)
+        below->above = win;
+    else
+        bottom_window = win;
+}
+
+bool wm_in_taskbar(const window_t *win)
+{
+    return win && win->type != CIEL_WIN_POPUP;
+}
+
+size_t wm_taskbar_count(void)
+{
+    size_t n = 0;
+    for (window_t *w = bottom_window; w; w = w->above)
+        if (wm_in_taskbar(w))
+            n++;
+    return n;
+}
+
+void wm_set_type(window_t *win, uint8_t type)
+{
+    if (!win || type > CIEL_WIN_POPUP)
+        return;
+    if (type != CIEL_WIN_NORMAL) {
+        if (win->maximized) {
+            win->frame = win->restore_frame;
+            win->maximized = false;
+        }
+        win->minimized = false;
+        win->desktop_hidden = false;
+    }
+    win->type = type;
+    unlink_window(win);
+    insert_in_layer(win);
+    wm_invalidate_all();
+}
+
 void wm_invalidate(window_t *win)
 {
     if (!win)
@@ -233,7 +289,7 @@ void wm_focus(window_t *win)
         return;
     win->minimized = false;
     unlink_window(win);
-    push_to_top(win);
+    insert_in_layer(win);
     wm_invalidate_all();
 }
 
@@ -245,7 +301,7 @@ void wm_set_title(window_t *win, const char *title)
 
 void wm_toggle_minimize(window_t *win)
 {
-    if (!win)
+    if (!win || win->type != CIEL_WIN_NORMAL)
         return;
     if (win->minimized) {
         win->desktop_hidden = false;
@@ -271,7 +327,7 @@ void wm_toggle_minimize(window_t *win)
 
 void wm_toggle_maximize(window_t *win)
 {
-    if (!win)
+    if (!win || win->type != CIEL_WIN_NORMAL)
         return;
     if (win->maximized) {
         win->frame = win->restore_frame;
@@ -288,7 +344,7 @@ void wm_toggle_maximize(window_t *win)
 
 void wm_maximize(window_t *win)
 {
-    if (!win)
+    if (!win || win->type != CIEL_WIN_NORMAL)
         return;
     rect_t space = wm_workspace();
     if (!win->maximized)
@@ -304,7 +360,7 @@ void wm_maximize(window_t *win)
 
 void wm_snap(window_t *win, int side)
 {
-    if (!win || !side)
+    if (!win || !side || win->type != CIEL_WIN_NORMAL)
         return;
     rect_t space = wm_workspace();
     if (!win->maximized)
@@ -322,9 +378,12 @@ void wm_show_desktop(void)
 {
     bool any_visible = false;
     for (window_t *w = bottom_window; w; w = w->above)
-        any_visible |= !w->minimized;
+        if (w->type == CIEL_WIN_NORMAL)
+            any_visible |= !w->minimized;
     /* Keep the stacking order intact; focus follows the top visible window. */
     for (window_t *w = bottom_window; w; w = w->above) {
+        if (w->type != CIEL_WIN_NORMAL)
+            continue;
         if (any_visible && !w->minimized) {
             w->minimized = true;
             w->desktop_hidden = true;
@@ -359,7 +418,7 @@ window_t *wm_open(const app_class_t *cls, int width, int height,
     strlcpy(win->title, title, sizeof(win->title));
 
     wm_invalidate(wm_focused());
-    push_to_top(win);
+    insert_in_layer(win);
     window_count++;
 
     if (cls->on_open)

@@ -32,9 +32,10 @@ static bool quick_visible(void)
 
 static size_t task_capacity(void)
 {
+    size_t total = wm_taskbar_count();
     int available = gfx_width() - TASK_START_X - shell_tray_width() - 8;
-    if (available >= (int)wm_count() * TASK_MIN_STEP)
-        return wm_count();
+    if (available >= (int)total * TASK_MIN_STEP)
+        return total;
     return MAX(1, (available - 2 * TASK_ARROW_W) / TASK_MIN_STEP);
 }
 
@@ -66,9 +67,10 @@ rect_t shell_task_button_rect(size_t index)
     int    start = TASK_START_X;
     int    width = TASK_BUTTON_W;
     int    avail = bar.w - start - shell_tray_width() - 8;
+    size_t total = wm_taskbar_count();
     size_t count = task_capacity();
-    if (count < wm_count()) {
-        size_t first = wm_count() - count - MIN(task_offset, wm_count() - count);
+    if (count < total) {
+        size_t first = total - count - MIN(task_offset, total - count);
         if (index < first || index >= first + count)
             return (rect_t){0};
         index -= first;
@@ -190,7 +192,8 @@ void shell_draw_taskbar(void)
     if (last_focus != focus)
         task_offset = 0;
     last_focus = focus;
-    size_t overflow = wm_count() - task_capacity();
+    size_t total = wm_taskbar_count();
+    size_t overflow = total - task_capacity();
     task_offset = MIN(task_offset, overflow);
     if (overflow) {
         for (int i = 0; i < 2; i++) {
@@ -202,8 +205,10 @@ void shell_draw_taskbar(void)
         }
     }
     size_t    index   = 0;
-    for (window_t *w = wm_bottom(); w; w = w->above, index++) {
-        rect_t r = shell_task_button_rect(index);
+    for (window_t *w = wm_bottom(); w; w = w->above) {
+        if (!wm_in_taskbar(w))
+            continue;
+        rect_t r = shell_task_button_rect(index++);
         if (!r.w)
             continue;
         bool active = (w == focused) && !w->minimized;
@@ -240,14 +245,15 @@ bool shell_handle_taskbar_click(const mouse_event_t *ev)
             shell_handle_tray_click(ev, (tray_item_t)i);
             return true;
         }
+    size_t total = wm_taskbar_count();
     size_t capacity = task_capacity();
-    if (capacity < wm_count() && ev->x >= TASK_START_X &&
+    if (capacity < total && ev->x >= TASK_START_X &&
         ev->x < gfx_width() - shell_tray_width() - 8) {
         bool prev = rect_contains(task_arrow(false), ev->x, ev->y);
         bool next = rect_contains(task_arrow(true), ev->x, ev->y);
         if (ev->wheel || ((prev || next) && (ev->pressed & MOUSE_LEFT))) {
             if (ev->wheel ? ev->wheel > 0 : prev)
-                task_offset = MIN(task_offset + capacity, wm_count() - capacity);
+                task_offset = MIN(task_offset + capacity, total - capacity);
             else
                 task_offset = task_offset > capacity ? task_offset - capacity : 0;
             shell_damage.taskbar = true;
@@ -272,8 +278,10 @@ bool shell_handle_taskbar_click(const mouse_event_t *ev)
     }
 
     size_t index = 0;
-    for (window_t *w = wm_bottom(); w; w = w->above, index++) {
-        rect_t r = shell_task_button_rect(index);
+    for (window_t *w = wm_bottom(); w; w = w->above) {
+        if (!wm_in_taskbar(w))
+            continue;
+        rect_t r = shell_task_button_rect(index++);
         if (!rect_contains(r, ev->x, ev->y))
             continue;
         if (ev->pressed & MOUSE_RIGHT) {

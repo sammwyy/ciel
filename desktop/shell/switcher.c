@@ -71,7 +71,8 @@ bool shell_switcher_key(const key_event_t *ev)
             return false;
         count = 0;
         for (window_t *w = wm_top(); w && count < SWITCHER_MAX; w = w->below)
-            list[count++] = w;
+            if (wm_in_taskbar(w))
+                list[count++] = w;
         if (count < 2)
             return false;
         shell_popup_close();

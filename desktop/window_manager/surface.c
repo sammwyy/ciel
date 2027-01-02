@@ -66,7 +66,7 @@ void wm_blit_window(window_t *win)
     for (int y = visible.y; y < visible.y + visible.h; y++) {
         int sy = y - win->frame.y;
         int sx = visible.x - win->frame.x;
-        if (sy < 2) {
+        if (sy < 2 && win->type != CIEL_WIN_POPUP) {
             uint32_t *dst = fb->back + (size_t)y * fb->width + visible.x;
             const uint32_t *src =
                 win->surface + (size_t)sy * win->frame.w + sx;

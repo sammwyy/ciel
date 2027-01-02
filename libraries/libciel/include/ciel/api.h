@@ -124,6 +124,11 @@ static inline int ciel_battery_status(ciel_battery_t *out)
 }
 int ciel_file_size(int fd, uint64_t *size);
 int ciel_gui_open(const char *title, unsigned width, unsigned height);
+static inline int ciel_gui_set_type(int handle, unsigned type, int x, int y)
+{
+    ciel_window_type_t req = { handle, type, x, y, {0} };
+    return ciel_ioctl(0, CIEL_IOCTL_WINDOW_TYPE, (unsigned)(uintptr_t)&req);
+}
 int ciel_gui_present(int handle, const char *cells, unsigned columns,
                       unsigned rows);
 int ciel_gui_event(int handle, ciel_gui_event_t *event);

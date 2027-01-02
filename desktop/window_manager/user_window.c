@@ -458,7 +458,8 @@ rect_t wm_solid_content(window_t *win)
     rect_t solid = tiles_solid_area(client->surface);
     solid.x += area.x;
     solid.y += area.y;
-    area.h -= RESIZE_GRIP;
+    if (win->type == CIEL_WIN_NORMAL)
+        area.h -= RESIZE_GRIP;
     return rect_intersect(area, solid);
 }
 
@@ -551,6 +552,43 @@ int desktop_user_window_dialog(uint32_t pid, const char *icon)
     }
     if (!client->window->awaiting_frame)
         wm_invalidate_all();
+    return 0;
+}
+
+int desktop_user_window_type(uint32_t pid, const ciel_window_type_t *req)
+{
+    if (!req || req->type > CIEL_WIN_POPUP)
+        return -1;
+    gui_client_t *client = lookup(pid, req->handle);
+    if (!client || !client->window)
+        return -1;
+    window_t *win = client->window;
+    if (req->icon[0] && req->icon[0] != '@') {
+        char name[CIEL_ICON_KEY_MAX];
+        uint32_t sample;
+        strlcpy(name, req->icon, sizeof(name));
+        if (icon_render(name, 1, &sample))
+            strlcpy(client->icon, name, sizeof(client->icon));
+    }
+    rect_t old = win->frame;
+    rect_t old_client = wm_client_rect(win);
+    wm_set_type(win, (uint8_t)req->type);
+    rect_t space = wm_workspace();
+    if (req->x >= 0 && req->y >= 0) {
+        win->frame.x = CLAMP(req->x, 0, MAX(0, space.w - win->frame.w));
+        win->frame.y = CLAMP(req->y, 0, MAX(0, space.h - win->frame.h));
+    } else if (req->type == CIEL_WIN_DIALOG) {
+        win->frame.x = MAX(0, (space.w - win->frame.w) / 2);
+        win->frame.y = MAX(0, (space.h - win->frame.h) / 2);
+    }
+    rect_t new_client = wm_client_rect(win);
+    if ((old_client.w != new_client.w || old_client.h != new_client.h) &&
+        win->cls->on_resize && !win->awaiting_frame)
+        win->cls->on_resize(win, new_client);
+    if (!win->awaiting_frame) {
+        wm_expose(old);
+        wm_invalidate_all();
+    }
     return 0;
 }
 
@@ -767,9 +805,12 @@ int desktop_user_window_surface_config(uint32_t pid, int handle,
 int desktop_user_window_resize(uint32_t pid, int handle, unsigned width, unsigned height)
 {
     gui_client_t *client = lookup(pid, handle);
-    if (!client || !client->window || client->surface_updating ||
-        width < WINDOW_MIN_W || width > CIEL_GUI_SURFACE_MAX_WIDTH ||
-        height < WINDOW_MIN_H || height > CIEL_GUI_SURFACE_MAX_HEIGHT)
+    if (!client || !client->window || client->surface_updating)
+        return -1;
+    unsigned min_w = client->window->type == CIEL_WIN_POPUP ? 48u : WINDOW_MIN_W;
+    unsigned min_h = client->window->type == CIEL_WIN_POPUP ? 24u : WINDOW_MIN_H;
+    if (width < min_w || width > CIEL_GUI_SURFACE_MAX_WIDTH ||
+        height < min_h || height > CIEL_GUI_SURFACE_MAX_HEIGHT)
         return -1;
     window_t *win = client->window;
     rect_t old = win->frame, space = wm_workspace();

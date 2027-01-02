@@ -152,7 +152,9 @@ void wm_flush_drag(void)
     rect_t old = dragging->frame;
     int nx = CLAMP(drag_x - drag_offset_x, -old.w + 80, space.w - 80);
     int ny = CLAMP(drag_y - drag_offset_y, 0, space.h - TITLEBAR_HEIGHT);
-    int zone = drag_x <= 4 ? -1 : drag_x >= space.w - 5 ? 1 : drag_y <= 2 ? 2 : 0;
+    int zone = dragging->type == CIEL_WIN_NORMAL
+                   ? (drag_x <= 4 ? -1 : drag_x >= space.w - 5 ? 1 : drag_y <= 2 ? 2 : 0)
+                   : 0;
     set_snap_zone(zone);
     if (nx == old.x && ny == old.y)
         return;
@@ -244,7 +246,7 @@ bool wm_handle_mouse(const mouse_event_t *ev)
         }
         if (rect_contains(wm_titlebar_rect(win), ev->x, ev->y)) {
             uint64_t now = timer_ticks();
-            if (last_title_window == win &&
+            if (win->type == CIEL_WIN_NORMAL && last_title_window == win &&
                 now - last_title_click < DOUBLE_CLICK_MS) {
                 last_title_window = NULL;
                 wm_toggle_maximize(win);
@@ -252,7 +254,7 @@ bool wm_handle_mouse(const mouse_event_t *ev)
             }
             last_title_window = win;
             last_title_click  = now;
-            if (win->maximized) {
+            if (win->maximized && win->type == CIEL_WIN_NORMAL) {
                 /* Dragging a maximised window restores it under the
                  * cursor, keeping the grab point proportional. */
                 rect_t restored = win->restore_frame;
