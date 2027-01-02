@@ -74,7 +74,8 @@ static uint32_t notify_length, multiplier;
 static dma_buffer_t rings, sprite, staging;
 static dma_buffer_t v3d_cmd, v3d_vbo, v3d_rt;
 static bool v3d_ready, v3d_failed;
-static uint32_t v3d_rt_w, v3d_rt_h, v3d_rs_key;
+static uint32_t v3d_rt_w, v3d_rt_h;
+static uint16_t v3d_rs_created;
 static const gpu3d_driver_t virgl_gpu3d;
 static flush_t deferred;
 static uint32_t gpu_staged, fence_id;
@@ -152,7 +153,7 @@ static void v3d_free_local(void)
     v3d_ready = false;
     v3d_failed = false;
     v3d_rt_w = v3d_rt_h = 0;
-    v3d_rs_key = ~0u;
+    v3d_rs_created = 0;
     dma_free(&v3d_rt);
     dma_free(&v3d_vbo);
     dma_free(&v3d_cmd);
@@ -438,7 +439,7 @@ enum {
     VCCMD_CREATE = 1, VCCMD_BIND = 2, VCCMD_DESTROY = 3, VCCMD_VIEWPORT = 4,
     VCCMD_FB = 5, VCCMD_VBUFS = 6, VCCMD_CLEAR = 7, VCCMD_DRAW = 8, VCCMD_BIND_SHADER = 31,
     VH_VS = 1, VH_FS = 2, VH_VE = 3, VH_BLEND_OPAQUE = 4, VH_BLEND_ALPHA = 5,
-    VH_DSA_BASE = 6, VH_RS = 10, VH_SURF_COLOR = 11, VH_SURF_DEPTH = 12
+    VH_DSA_BASE = 6, VH_SURF_COLOR = 11, VH_SURF_DEPTH = 12, VH_RS_BASE = 16
 };
 
 static bool submit_3d_dma(const uint32_t *words, size_t nwords)
@@ -536,7 +537,15 @@ static size_t v3d_emit_shader(uint32_t *out, uint32_t handle, uint32_t stage, co
     return p + dwords;
 }
 
-static size_t v3d_emit_rs(uint32_t *out, uint32_t flags)
+static inline unsigned v3d_rs_index(uint32_t flags)
+{
+    return ((flags & CIEL_GPU3D_F_CULL_FRONT) ? 1u : 0u) |
+           ((flags & CIEL_GPU3D_F_CULL_BACK)  ? 2u : 0u) |
+           ((flags & CIEL_GPU3D_F_FRONT_CW)   ? 4u : 0u) |
+           ((flags & CIEL_GPU3D_F_WIREFRAME)  ? 8u : 0u);
+}
+
+static size_t v3d_emit_rs(uint32_t *out, uint32_t handle, uint32_t flags)
 {
     uint32_t cull = ((flags & CIEL_GPU3D_F_CULL_FRONT) ? 1u : 0u) |
                     ((flags & CIEL_GPU3D_F_CULL_BACK)  ? 2u : 0u);
@@ -546,7 +555,7 @@ static size_t v3d_emit_rs(uint32_t *out, uint32_t flags)
                   (ccw << 15) | (1u << 29);
     size_t p = 0;
     out[p++] = VCMD0(VCCMD_CREATE, VOBJ_RS, 9u);
-    out[p++] = VH_RS;
+    out[p++] = handle;
     out[p++] = s0;
     out[p++] = 0x3f800000u; /* point_size = 1.0f */
     out[p++] = 0u;
@@ -616,16 +625,16 @@ static bool v3d_init_pipeline(void)
         uint32_t dt = d & 1u, dw = (d >> 1) & 1u;
         w[n++] = VCMD0(VCCMD_CREATE, VOBJ_DSA, 5u);
         w[n++] = VH_DSA_BASE + d;
-        w[n++] = (dt << 0) | (dw << 1) | (1u /* PIPE_FUNC_LESS */ << 2);
+        w[n++] = (dt << 0) | (dw << 1) | (3u /* PIPE_FUNC_LEQUAL */ << 2);
         w[n++] = 0u;
         w[n++] = 0u;
         w[n++] = 0u;
     }
 
-    n += v3d_emit_rs(&w[n], 0u);
+    n += v3d_emit_rs(&w[n], VH_RS_BASE, 0u);
     if (!submit_3d_dma(w, n))
         goto fail;
-    v3d_rs_key = 0u;
+    v3d_rs_created = 1u;
     v3d_ready = true;
     return true;
 fail:
@@ -741,13 +750,11 @@ static bool virgl_gpu3d_submit(const ciel_gpu3d_submit_t *req,
     }
 
     if (req->vertex_count) {
-        uint32_t rs_key = req->flags & (CIEL_GPU3D_F_CULL_BACK | CIEL_GPU3D_F_CULL_FRONT |
-                                        CIEL_GPU3D_F_FRONT_CW | CIEL_GPU3D_F_WIREFRAME);
-        if (rs_key != v3d_rs_key) {
-            w[n++] = VCMD0(VCCMD_DESTROY, VOBJ_RS, 1u);
-            w[n++] = VH_RS;
-            n += v3d_emit_rs(&w[n], rs_key);
-            v3d_rs_key = rs_key;
+        unsigned rs_idx = v3d_rs_index(req->flags);
+        uint32_t rs_handle = VH_RS_BASE + rs_idx;
+        if (!(v3d_rs_created & (1u << rs_idx))) {
+            n += v3d_emit_rs(&w[n], rs_handle, req->flags);
+            v3d_rs_created |= (uint16_t)(1u << rs_idx);
         }
         w[n++] = VCMD0(VCCMD_BIND_SHADER, 0u, 2u);
         w[n++] = VH_VS;
@@ -759,7 +766,7 @@ static bool virgl_gpu3d_submit(const ciel_gpu3d_submit_t *req,
         w[n++] = VCMD0(VCCMD_BIND, VOBJ_VE, 1u);
         w[n++] = VH_VE;
         w[n++] = VCMD0(VCCMD_BIND, VOBJ_RS, 1u);
-        w[n++] = VH_RS;
+        w[n++] = rs_handle;
         w[n++] = VCMD0(VCCMD_BIND, VOBJ_BLEND, 1u);
         w[n++] = (req->flags & CIEL_GPU3D_F_BLEND) ? VH_BLEND_ALPHA : VH_BLEND_OPAQUE;
         uint32_t dsa_idx = ((req->flags & CIEL_GPU3D_F_DEPTH_TEST) ? 1u : 0u) |
@@ -797,9 +804,18 @@ static bool virgl_gpu3d_submit(const ciel_gpu3d_submit_t *req,
     return true;
 }
 
+static uint32_t virgl_vram_used_kib(void)
+{
+    uint32_t bytes = (uint32_t)v3d_vbo.size + (uint32_t)v3d_cmd.size;
+    if (v3d_rt_w && v3d_rt_h)
+        bytes += v3d_rt_w * v3d_rt_h * 8u; /* color + depth surfaces */
+    return (bytes + 1023u) / 1024u;
+}
+
 static const gpu3d_driver_t virgl_gpu3d = {
     .name = "VirGL 3D",
     .submit = virgl_gpu3d_submit,
+    .vram_used_kib = virgl_vram_used_kib,
 };
 
 static bool virgl_init(rect_t full)
@@ -941,8 +957,9 @@ static bool present(const fb_info_t *fb, const rect_t *areas, size_t count)
         pixels += b.w * b.h;
         r = cover(r, b);
     }
-    flush_t flush =
-        { {.type = FLUSH}, copied.w ? cover(r, copied) : r, SCREEN, 0 };
+    rect_t flush_rect = gpu.copy ? rect_make(0, 0, fb->width, fb->height)
+                                 : (copied.w ? cover(r, copied) : r);
+    flush_t flush = { {.type = FLUSH}, flush_rect, SCREEN, 0 };
     copied = (rect_t){0};
     /* Do not upload the space between an isolated clock and a window. */
     bool async = staging.virt && r.h * fb->width * sizeof(uint32_t) <= staging.size &&

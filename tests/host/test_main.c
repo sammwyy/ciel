@@ -1417,11 +1417,13 @@ static void test_svga_fifo(void)
           dma[8] == SVGA3D_READ_HOST_VRAM && dma[18] == 12 && dma[19] == 307200);
 
     uint32_t draw[30];
-    CHECK(svga3d_pack_draw_positiont(draw, 1, 3, 36) == 30);
+    CHECK(svga3d_pack_draw_clip(draw, 1, 3, 36) == 30);
     CHECK(draw[0] == SVGA_3D_CMD_DRAW_PRIMITIVES && draw[1] == 112 &&
           draw[3] == 2 && draw[4] == 1 &&
-          draw[7] == SVGA3D_DECLUSAGE_POSITIONT && draw[11] == 20 &&
+          draw[7] == SVGA3D_DECLUSAGE_POSITION && draw[11] == 32 &&
+          draw[14] == SVGA3D_DECLTYPE_FLOAT4 &&
           draw[16] == SVGA3D_DECLUSAGE_COLOR && draw[19] == 16 &&
+          draw[20] == 32 &&
           draw[23] == SVGA3D_PRIM_TRIANGLELIST && draw[24] == 12 &&
           draw[25] == 0xffffffffu);
 }

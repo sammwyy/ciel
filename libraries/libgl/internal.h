@@ -5,8 +5,9 @@
 #include <ciel/gpu3d.h>
 
 #define GL_STACK_MAX 16
-#define GL_IMM_MAX   64
-#define GL_HW_BATCH_MAX 512u
+#define GL_IMM_MAX   96
+#define GL_HW_BATCH_MAX 3072u
+#define GL_HW_BATCH_MIN 512u
 
 typedef struct {
     gl_vec4_t clip;
@@ -76,6 +77,7 @@ struct gl_context {
     bool hw_accel;
     char hw_renderer[24];
     ciel_gpu3d_vert_t *hw_verts;
+    unsigned hw_cap;
     unsigned hw_count;
     uint32_t hw_state_flags;
     bool hw_clear_color;

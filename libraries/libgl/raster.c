@@ -477,7 +477,7 @@ static bool hw_queue_triangle(gl_context_t *ctx, const gl_xvert_t *v0,
         return false;
     uint32_t flags = gl_hw_current_flags(ctx);
     if ((ctx->hw_count && ctx->hw_state_flags != flags) ||
-        ctx->hw_count + 3u > GL_HW_BATCH_MAX)
+        ctx->hw_count + 3u > ctx->hw_cap)
         gl_hw_flush_ex(ctx, false);
     if (!ctx->hw_accel)
         return false;

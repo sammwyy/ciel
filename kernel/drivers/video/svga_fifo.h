@@ -98,12 +98,17 @@ enum {
     SVGA_3D_CMD_SURFACE_DMA       = 1044,
     SVGA_3D_CMD_CONTEXT_DEFINE    = 1045,
     SVGA_3D_CMD_CONTEXT_DESTROY   = 1046,
+    SVGA_3D_CMD_SETTRANSFORM      = 1047,
     SVGA_3D_CMD_SETZRANGE         = 1048,
     SVGA_3D_CMD_SETRENDERSTATE    = 1049,
     SVGA_3D_CMD_SETRENDERTARGET   = 1050,
     SVGA_3D_CMD_SETVIEWPORT       = 1055,
     SVGA_3D_CMD_CLEAR             = 1057,
     SVGA_3D_CMD_DRAW_PRIMITIVES   = 1063,
+
+    SVGA3D_TRANSFORM_WORLD        = 1,
+    SVGA3D_TRANSFORM_VIEW         = 2,
+    SVGA3D_TRANSFORM_PROJECTION   = 3,
 
     SVGA3D_FMT_A8R8G8B8           = 2,
     SVGA3D_FMT_Z_D16              = 8,
@@ -126,6 +131,7 @@ enum {
     SVGA3D_PRIM_TRIANGLELIST      = 1,
     SVGA3D_DECLTYPE_FLOAT4        = 3,
     SVGA3D_DECLTYPE_D3DCOLOR      = 4,
+    SVGA3D_DECLUSAGE_POSITION     = 0,
     SVGA3D_DECLUSAGE_POSITIONT    = 9,
     SVGA3D_DECLUSAGE_COLOR        = 10,
 
@@ -190,32 +196,32 @@ static inline unsigned svga3d_pack_surface_dma(uint32_t *out, uint32_t sid,
     return 21u;
 }
 
-static inline unsigned svga3d_pack_draw_positiont(uint32_t *out, uint32_t cid,
-                                                  uint32_t vbo_sid, uint32_t vertex_count)
+static inline unsigned svga3d_pack_draw_clip(uint32_t *out, uint32_t cid,
+                                             uint32_t vbo_sid, uint32_t vertex_count)
 {
     out[0] = SVGA_3D_CMD_DRAW_PRIMITIVES;
     out[1] = 28u * 4u;
     out[2] = cid;
     out[3] = 2u; /* numVertexDecls */
     out[4] = 1u; /* numRanges */
-    /* Decl 0: POSITIONT (FLOAT4 @ offset 0, stride 20) */
+    /* Decl 0: clip-space POSITION (FLOAT4 @ offset 0, stride 32) */
     out[5]  = SVGA3D_DECLTYPE_FLOAT4;
     out[6]  = 0u;
-    out[7]  = SVGA3D_DECLUSAGE_POSITIONT;
+    out[7]  = SVGA3D_DECLUSAGE_POSITION;
     out[8]  = 0u;
     out[9]  = vbo_sid;
     out[10] = 0u;
-    out[11] = 20u;
+    out[11] = 32u;
     out[12] = 0u;
     out[13] = vertex_count;
-    /* Decl 1: COLOR (D3DCOLOR @ offset 16, stride 20) */
-    out[14] = SVGA3D_DECLTYPE_D3DCOLOR;
+    /* Decl 1: RGBA COLOR (FLOAT4 @ offset 16, stride 32) */
+    out[14] = SVGA3D_DECLTYPE_FLOAT4;
     out[15] = 0u;
     out[16] = SVGA3D_DECLUSAGE_COLOR;
     out[17] = 0u;
     out[18] = vbo_sid;
     out[19] = 16u;
-    out[20] = 20u;
+    out[20] = 32u;
     out[21] = 0u;
     out[22] = vertex_count;
     /* Range 0: non-indexed TRIANGLELIST */

@@ -124,6 +124,7 @@ typedef struct {
     bool (*submit)(const ciel_gpu3d_submit_t *req,
                    const ciel_gpu3d_vert_t *verts,
                    uint32_t *pixels);
+    uint32_t (*vram_used_kib)(void);
 } gpu3d_driver_t;
 void gfx_register_gpu3d(const gpu3d_driver_t *driver);
 void gfx_unregister_gpu3d(const gpu3d_driver_t *driver);

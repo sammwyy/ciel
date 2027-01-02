@@ -182,7 +182,8 @@ void gfx_gpu_info(ciel_gpu_info_t *out)
     out->backbuffer_kib = gfx_backbuffer_kib();
     out->fb_phys = (uint32_t)fb.phys;
     uint32_t scanout_kib = fb.active ? (uint32_t)(((uint64_t)fb.height * fb.pitch + 1023u) / 1024u) : 0;
-    out->vram_used_kib = scanout_kib;
+    uint32_t gpu3d_kib = (gpu3d && gpu3d->vram_used_kib) ? gpu3d->vram_used_kib() : 0;
+    out->vram_used_kib = scanout_kib + gpu3d_kib;
     out->vram_total_kib = drv && drv->vram_kib ? drv->vram_kib : scanout_kib;
     if (out->vram_total_kib && out->vram_used_kib > out->vram_total_kib)
         out->vram_used_kib = out->vram_total_kib;

@@ -46,6 +46,15 @@ void gl_hw_mark_cpu_write(gl_context_t *ctx)
 {
     if (!ctx || !ctx->hw_accel)
         return;
+    if (!ctx->hw_count && !ctx->hw_dirty_rt && ctx->hw_clear_color) {
+        size_t n = (size_t)ctx->width * ctx->height;
+        uint32_t cc = ctx->clear_color;
+        for (size_t i = 0; i < n; i++)
+            ctx->color[i] = cc;
+        ctx->hw_clear_color = false;
+        ctx->hw_need_upload = true;
+        return;
+    }
     if (ctx->hw_count || ctx->hw_clear_color || ctx->hw_dirty_rt)
         gl_hw_flush(ctx);
     ctx->hw_need_upload = true;
@@ -179,7 +188,12 @@ gl_context_t *glCreateContext(unsigned width, unsigned height, unsigned flags)
     ciel_gpu_info_t ginfo;
     if (ciel_ioctl(0, CIEL_IOCTL_GPU_INFO, (uintptr_t)&ginfo) == 0 &&
         (ginfo.flags & CIEL_GPU_FLAG_ACCEL_3D)) {
-        ctx->hw_verts = malloc(GL_HW_BATCH_MAX * sizeof(ciel_gpu3d_vert_t));
+        ctx->hw_cap = GL_HW_BATCH_MAX;
+        ctx->hw_verts = malloc(ctx->hw_cap * sizeof(ciel_gpu3d_vert_t));
+        if (!ctx->hw_verts) {
+            ctx->hw_cap = GL_HW_BATCH_MIN;
+            ctx->hw_verts = malloc(ctx->hw_cap * sizeof(ciel_gpu3d_vert_t));
+        }
         if (ctx->hw_verts) {
             ctx->hw_accel = true;
             ctx->hw_need_upload = true;
@@ -564,14 +578,32 @@ void glVertex3f(GLfloat x, GLfloat y, GLfloat z)
     v->uv = c->cur_uv;
     v->color = gl_pack_rgba(c->cur_color.x, c->cur_color.y, c->cur_color.z, c->cur_color.w);
     if (c->imm_count == GL_IMM_MAX) {
-        if (c->prim_mode == GL_TRIANGLES && (c->imm_count % 3) == 0)
+        if (c->prim_mode == GL_TRIANGLES || c->prim_mode == GL_QUADS ||
+            c->prim_mode == GL_LINES) {
             flush_imm();
-        else if (c->prim_mode == GL_QUADS && (c->imm_count % 4) == 0)
+        } else if (c->prim_mode == GL_TRIANGLE_STRIP) {
+            /* GL_IMM_MAX is even, so preserving the last 2 vertices preserves winding parity. */
+            gl_vertex_t v1 = c->imm[GL_IMM_MAX - 2];
+            gl_vertex_t v2 = c->imm[GL_IMM_MAX - 1];
             flush_imm();
-        else if (c->prim_mode == GL_LINES && (c->imm_count % 2) == 0)
+            c->imm[0] = v1;
+            c->imm[1] = v2;
+            c->imm_count = 2;
+        } else if (c->prim_mode == GL_TRIANGLE_FAN) {
+            gl_vertex_t v0 = c->imm[0];
+            gl_vertex_t vlast = c->imm[GL_IMM_MAX - 1];
             flush_imm();
-        else
+            c->imm[0] = v0;
+            c->imm[1] = vlast;
+            c->imm_count = 2;
+        } else if (c->prim_mode == GL_LINE_STRIP) {
+            gl_vertex_t vlast = c->imm[GL_IMM_MAX - 1];
+            flush_imm();
+            c->imm[0] = vlast;
+            c->imm_count = 1;
+        } else {
             c->imm_count = GL_IMM_MAX - 1;
+        }
     }
 }
 

@@ -14,7 +14,7 @@ enum {
     CAP_3D = 0x00004000, CAP_EXTENDED_FIFO = 0x00008000, CAP_TRACES = 0x00200000,
     FIFO_SIZE = 65536,
     S3D_CID = 1, S3D_SID_COLOR = 1, S3D_SID_DEPTH = 2, S3D_SID_VBO = 3,
-    S3D_VBO_BYTES = CIEL_GPU3D_MAX_VERTICES * 20u,
+    S3D_VBO_BYTES = CIEL_GPU3D_MAX_VERTICES * 32u,
     S3D_RT_MAX_BYTES = CIEL_GPU3D_MAX_PIXELS * 4u,
     S3D_SCRATCH_BYTES = S3D_RT_MAX_BYTES + S3D_VBO_BYTES
 };
@@ -224,7 +224,7 @@ static bool svga3d_ensure_rt(uint32_t w, uint32_t h)
     unsigned zn = svga3d_pack_surface_define(
         z, S3D_SID_DEPTH,
         SVGA3D_SURF_HINT_DEPTHSTENCIL,
-        SVGA3D_FMT_Z_D24X8, w, h);
+        SVGA3D_FMT_Z_D24S8, w, h);
     if (!svga3d_emit(c, cn) || !svga3d_emit(z, zn))
         return false;
     s3d_rt_w = w;
@@ -261,14 +261,17 @@ static bool svga3d_submit(const ciel_gpu3d_submit_t *req,
     if (req->vertex_count) {
         volatile uint32_t *vdst = (volatile uint32_t *)(base + vbo_off);
         for (uint32_t i = 0; i < req->vertex_count; i++) {
-            vdst[i * 5u + 0u] = verts[i].sx;
-            vdst[i * 5u + 1u] = verts[i].sy;
-            vdst[i * 5u + 2u] = verts[i].sz;
-            vdst[i * 5u + 3u] = verts[i].rhw;
-            vdst[i * 5u + 4u] = verts[i].color;
+            vdst[i * 8u + 0u] = verts[i].x;
+            vdst[i * 8u + 1u] = verts[i].y;
+            vdst[i * 8u + 2u] = verts[i].z;
+            vdst[i * 8u + 3u] = verts[i].w;
+            vdst[i * 8u + 4u] = verts[i].r;
+            vdst[i * 8u + 5u] = verts[i].g;
+            vdst[i * 8u + 6u] = verts[i].b;
+            vdst[i * 8u + 7u] = verts[i].a;
         }
         __atomic_thread_fence(__ATOMIC_RELEASE);
-        uint32_t vbytes = req->vertex_count * 20u;
+        uint32_t vbytes = req->vertex_count * 32u;
         uint32_t dma[21];
         unsigned dn = svga3d_pack_surface_dma(
             dma, S3D_SID_VBO, vbo_off, vbytes,
@@ -281,8 +284,32 @@ static bool svga3d_submit(const ciel_gpu3d_submit_t *req,
     uint32_t rt_z[7] = { SVGA_3D_CMD_SETRENDERTARGET, 20u, S3D_CID, SVGA3D_RT_DEPTH,  S3D_SID_DEPTH, 0u, 0u };
     uint32_t vp[7]   = { SVGA_3D_CMD_SETVIEWPORT, 20u, S3D_CID, 0u, 0u, req->width, req->height };
     uint32_t zr[5]   = { SVGA_3D_CMD_SETZRANGE, 12u, S3D_CID, 0x00000000u, 0x3f800000u };
+    static const uint32_t xf_world[20] = {
+        SVGA_3D_CMD_SETTRANSFORM, 72u, S3D_CID, SVGA3D_TRANSFORM_WORLD,
+        0x3f800000u, 0u, 0u, 0u,
+        0u, 0x3f800000u, 0u, 0u,
+        0u, 0u, 0x3f800000u, 0u,
+        0u, 0u, 0u, 0x3f800000u,
+    };
+    static const uint32_t xf_view[20] = {
+        SVGA_3D_CMD_SETTRANSFORM, 72u, S3D_CID, SVGA3D_TRANSFORM_VIEW,
+        0x3f800000u, 0u, 0u, 0u,
+        0u, 0x3f800000u, 0u, 0u,
+        0u, 0u, 0x3f800000u, 0u,
+        0u, 0u, 0u, 0x3f800000u,
+    };
+    /* Map OpenGL clip-space z in [-w, +w] to D3D9/SVGA3D [0, +w]. */
+    static const uint32_t xf_proj[20] = {
+        SVGA_3D_CMD_SETTRANSFORM, 72u, S3D_CID, SVGA3D_TRANSFORM_PROJECTION,
+        0x3f800000u, 0u, 0u, 0u,
+        0u, 0x3f800000u, 0u, 0u,
+        0u, 0u, 0x3f000000u, 0u,
+        0u, 0u, 0x3f000000u, 0x3f800000u,
+    };
     if (!svga3d_emit(rt_c, 7u) || !svga3d_emit(rt_z, 7u) ||
-        !svga3d_emit(vp, 7u) || !svga3d_emit(zr, 5u))
+        !svga3d_emit(vp, 7u) || !svga3d_emit(zr, 5u) ||
+        !svga3d_emit(xf_world, 20u) || !svga3d_emit(xf_view, 20u) ||
+        !svga3d_emit(xf_proj, 20u))
         goto fail;
 
     uint32_t cflag = 0;
@@ -311,7 +338,7 @@ static bool svga3d_submit(const ciel_gpu3d_submit_t *req,
             SVGA_3D_CMD_SETRENDERSTATE, 4u + 14u * 8u, S3D_CID,
             SVGA3D_RS_ZENABLE,          (req->flags & CIEL_GPU3D_F_DEPTH_TEST) ? 1u : 0u,
             SVGA3D_RS_ZWRITEENABLE,     (req->flags & CIEL_GPU3D_F_DEPTH_WRITE) ? 1u : 0u,
-            SVGA3D_RS_ZFUNC,            2u, /* LESS */
+            SVGA3D_RS_ZFUNC,            4u, /* LESSEQUAL */
             SVGA3D_RS_LIGHTINGENABLE,   0u,
             SVGA3D_RS_SHADEMODE,        2u, /* SMOOTH */
             SVGA3D_RS_FILLMODE,         fill,
@@ -322,10 +349,10 @@ static bool svga3d_submit(const ciel_gpu3d_submit_t *req,
             SVGA3D_RS_DSTBLEND,         6u, /* INVSRCALPHA */
             SVGA3D_RS_BLENDEQUATION,    1u, /* ADD */
             SVGA3D_RS_COLORWRITEENABLE, 0xfu,
-            SVGA3D_RS_CLIPPING,         0u,
+            SVGA3D_RS_CLIPPING,         1u,
         };
         uint32_t draw[30];
-        unsigned dn = svga3d_pack_draw_positiont(draw, S3D_CID, S3D_SID_VBO, req->vertex_count);
+        unsigned dn = svga3d_pack_draw_clip(draw, S3D_CID, S3D_SID_VBO, req->vertex_count);
         if (!svga3d_emit(rs, ARRAY_SIZE(rs)) || !svga3d_emit(draw, dn))
             goto fail;
     }
@@ -352,9 +379,18 @@ fail:
     return false;
 }
 
+static uint32_t svga3d_vram_used_kib(void)
+{
+    uint32_t bytes = s3d_scratch_off ? S3D_SCRATCH_BYTES : 0u;
+    if (s3d_rt_w && s3d_rt_h)
+        bytes += s3d_rt_w * s3d_rt_h * 8u; /* color + depth surfaces */
+    return (bytes + 1023u) / 1024u;
+}
+
 static const gpu3d_driver_t svga3d_driver = {
     .name = "SVGA3D",
     .submit = svga3d_submit,
+    .vram_used_kib = svga3d_vram_used_kib,
 };
 
 static bool set_mode(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pitch)
