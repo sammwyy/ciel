@@ -8,9 +8,13 @@
 #define MB_MAX_LINES   16u
 #define MB_MAX_BUTTONS 15u
 #define MB_LINE_H      18
-#define MB_BTN_H       26
+#define MB_BTN_H       25
 #define MB_BTN_GAP     8
-#define MB_ICON_SIZE   48
+#define MB_ICON_SIZE   32
+#define MB_PAD_X       18
+#define MB_PAD_TOP     16
+#define MB_PAD_BOTTOM  14
+#define MB_BODY_GAP    18
 #define MB_CHIME_RATE  11025u
 
 typedef struct {
@@ -51,8 +55,9 @@ typedef struct {
     mb_button_t buttons[MB_MAX_BUTTONS];
     unsigned button_count;
     unsigned focused;
+    int hovered;
     int pressed;
-    int footer_y;
+    int btn_top;
     bool has_icon;
     unsigned result;
     bool done;
@@ -169,16 +174,6 @@ static const char *default_icon_name(ciel_msgbox_icon_t icon)
     }
 }
 
-static uint32_t icon_accent_color(const ciel_gui_theme_t *t, ciel_msgbox_icon_t icon)
-{
-    switch (icon) {
-    case CIEL_MB_ICON_WARNING:  return 0xd97706u;
-    case CIEL_MB_ICON_CRITICAL: return t->danger;
-    case CIEL_MB_ICON_SUCCESS:  return 0x16a34au;
-    default:                    return t->accent;
-    }
-}
-
 static void wrap_body(msgbox_state_t *st, const char *body, int max_px)
 {
     st->line_count = 0;
@@ -233,24 +228,23 @@ static bool point_in_box(ciel_box_t b, int x, int y)
 
 static void draw_success_badge(ciel_canvas_t *c, int ox, int oy)
 {
-    const int r = 20;
-    const int cx = ox + 24;
-    const int cy = oy + 24;
+    const int r = 13;
+    const int cx = ox + 16;
+    const int cy = oy + 16;
     for (int dy = -r; dy <= r; dy++) {
         for (int dx = -r; dx <= r; dx++) {
             int d2 = dx * dx + dy * dy;
-            if (d2 <= (r - 2) * (r - 2))
+            if (d2 <= (r - 1) * (r - 1))
                 ciel_canvas_fill(c, cx + dx, cy + dy, 1, 1,
-                                 dy < 0 ? 0x22c55eu : 0x16a34au);
+                                 dy < 0 ? 0x38b757u : 0x249642u);
             else if (d2 <= r * r)
-                ciel_canvas_fill(c, cx + dx, cy + dy, 1, 1, 0x15803du);
+                ciel_canvas_fill(c, cx + dx, cy + dy, 1, 1, 0x1a7432u);
         }
     }
-    /* Crisp white checkmark */
-    for (int i = 0; i <= 6; i++)
-        ciel_canvas_fill(c, cx - 9 + i, cy + 1 + i, 3, 3, 0xffffffu);
-    for (int i = 0; i <= 12; i++)
-        ciel_canvas_fill(c, cx - 3 + i, cy + 7 - i, 3, 3, 0xffffffu);
+    for (int i = 0; i <= 4; i++)
+        ciel_canvas_fill(c, cx - 6 + i, cy + i, 2, 2, 0xffffffu);
+    for (int i = 0; i <= 8; i++)
+        ciel_canvas_fill(c, cx - 2 + i, cy + 4 - i, 2, 2, 0xffffffu);
 }
 
 static void msgbox_layout(ciel_widget_view_t *view, void *ctx)
@@ -260,19 +254,18 @@ static void msgbox_layout(ciel_widget_view_t *view, void *ctx)
     int h = (int)view->height;
     const font_t *f = font_ui();
 
-    /* Compute button widths and place them right-aligned in 1 or 2 rows */
     int widths[MB_MAX_BUTTONS];
     int total_row_w = 0;
     for (unsigned i = 0; i < st->button_count; i++) {
         int tw = (int)font_measure(f, st->buttons[i].label, strlen(st->buttons[i].label));
         int bw = tw + 24;
-        if (bw < 74)
-            bw = 74;
+        if (bw < 72)
+            bw = 72;
         widths[i] = bw;
         total_row_w += bw + (i ? MB_BTN_GAP : 0);
     }
 
-    int pad = 14;
+    int pad = MB_PAD_X;
     int max_row_w = w - pad * 2;
     unsigned row_split = st->button_count;
     int row_count = 1;
@@ -281,8 +274,8 @@ static void msgbox_layout(ciel_widget_view_t *view, void *ctx)
         row_split = (st->button_count + 1u) / 2u;
     }
 
-    int footer_h = 12 + row_count * MB_BTN_H + (row_count - 1) * 6 + 12;
-    st->footer_y = h - footer_h;
+    int btns_h = row_count * MB_BTN_H + (row_count - 1) * 6;
+    st->btn_top = h - MB_PAD_BOTTOM - btns_h;
 
     for (int row = 0; row < row_count; row++) {
         unsigned start = row == 0 ? 0u : row_split;
@@ -293,7 +286,7 @@ static void msgbox_layout(ciel_widget_view_t *view, void *ctx)
         int x = w - pad - rw;
         if (x < pad)
             x = pad;
-        int y = st->footer_y + 12 + row * (MB_BTN_H + 6);
+        int y = st->btn_top + row * (MB_BTN_H + 6);
         for (unsigned i = start; i < end; i++) {
             st->buttons[i].box = (ciel_box_t){ x, y, widths[i], MB_BTN_H };
             x += widths[i] + MB_BTN_GAP;
@@ -308,47 +301,42 @@ static void msgbox_paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *ctx)
     int w = (int)view->width;
     int h = (int)view->height;
 
-    /* Upper body surface */
-    ciel_canvas_fill(c, 0, 0, w, st->footer_y, t->surface);
+    /* Unified native dialog panel background */
+    ciel_canvas_fill(c, 0, 0, w, h, t->panel);
 
-    /* Subtle left severity stripe */
-    if (st->icon != CIEL_MB_ICON_NONE)
-        ciel_canvas_fill(c, 0, 0, 3, st->footer_y, icon_accent_color(t, st->icon));
+    int text_x = MB_PAD_X;
+    int text_h = (int)st->line_count * MB_LINE_H;
+    int area_h = st->btn_top - MB_PAD_TOP - MB_BODY_GAP + MB_PAD_TOP;
+    int content_h = text_h > (st->has_icon ? MB_ICON_SIZE : 0)
+                        ? text_h : (st->has_icon ? MB_ICON_SIZE : 0);
+    int content_top = (area_h - content_h) / 2;
+    if (content_top < MB_PAD_TOP)
+        content_top = MB_PAD_TOP;
 
-    int text_x = 18;
-    int body_top = 18;
     if (st->has_icon) {
-        int icon_x = 18;
-        int icon_y = (st->footer_y - MB_ICON_SIZE) / 2;
-        if (icon_y < 14)
-            icon_y = 14;
+        int icon_y = st->line_count <= 2
+                         ? content_top + (content_h - MB_ICON_SIZE) / 2
+                         : content_top;
         if (st->icon == CIEL_MB_ICON_SUCCESS && (!st->icon_name || !*st->icon_name))
-            draw_success_badge(c, icon_x, icon_y);
+            draw_success_badge(c, MB_PAD_X, icon_y);
         else
-            ciel_canvas_icon(c, st->icon_name, icon_x, icon_y, MB_ICON_SIZE);
-        text_x = icon_x + MB_ICON_SIZE + 16;
+            ciel_canvas_icon(c, st->icon_name, MB_PAD_X, icon_y, MB_ICON_SIZE);
+        text_x = MB_PAD_X + MB_ICON_SIZE + 14;
     }
 
-    int text_h = (int)st->line_count * MB_LINE_H;
-    int y = (st->footer_y - text_h) / 2;
-    if (y < body_top)
-        y = body_top;
-    int max_tw = w - text_x - 16;
+    int y = content_top + (content_h - text_h) / 2;
+    if (y < MB_PAD_TOP)
+        y = MB_PAD_TOP;
+    int max_tw = w - text_x - MB_PAD_X;
     for (unsigned i = 0; i < st->line_count; i++) {
         ciel_canvas_text(c, text_x, y, max_tw, st->lines[i], t->foreground);
         y += MB_LINE_H;
     }
 
-    /* Footer bar with 1px divider */
-    ciel_canvas_fill(c, 0, st->footer_y, w, h - st->footer_y, t->panel);
-    ciel_canvas_fill(c, 0, st->footer_y, w, 1, t->border);
-
     for (unsigned i = 0; i < st->button_count; i++) {
         ciel_box_t b = st->buttons[i].box;
-        bool active = (i == st->focused) || ((int)i == st->pressed);
+        bool active = (i == st->focused) || ((int)i == st->hovered) || ((int)i == st->pressed);
         ciel_canvas_button(c, b.x, b.y, b.width, b.height, st->buttons[i].label, active);
-        if (i == st->focused)
-            ciel_canvas_frame(c, b.x + 2, b.y + 2, b.width - 4, b.height - 4, t->accent);
     }
 }
 
@@ -369,6 +357,7 @@ unsigned ciel_msgbox_ex(const char *title, const char *body,
 
     st->title = (title && *title) ? title : "Message";
     st->icon = icon;
+    st->hovered = -1;
     st->pressed = -1;
     if (custom_icon && *custom_icon) {
         st->icon_name = custom_icon;
@@ -394,44 +383,45 @@ unsigned ciel_msgbox_ex(const char *title, const char *body,
         st->button_count = 1;
     }
 
-    /* Size dialog cleanly around wrapped body text and button strip */
     const font_t *f = font_ui();
-    int btn_row_w = 28;
+    int btn_row_w = MB_PAD_X * 2;
     for (unsigned i = 0; i < st->button_count; i++) {
         int bw = (int)font_measure(f, st->buttons[i].label, strlen(st->buttons[i].label)) + 24;
-        if (bw < 74)
-            bw = 74;
+        if (bw < 72)
+            bw = 72;
         btn_row_w += bw + (i ? MB_BTN_GAP : 0);
     }
 
-    int win_w = 368;
-    if (btn_row_w > win_w)
-        win_w = btn_row_w <= 480 ? btn_row_w : 480;
+    int text_pad_left = st->has_icon ? (MB_PAD_X + MB_ICON_SIZE + 14) : MB_PAD_X;
+    int max_win_w = 456;
+    wrap_body(st, body ? body : "", max_win_w - text_pad_left - MB_PAD_X - 4);
 
-    int text_pad_left = st->has_icon ? (18 + MB_ICON_SIZE + 16) : 18;
-    int text_max_w = win_w - text_pad_left - 20;
-    wrap_body(st, body ? body : "", text_max_w);
-
-    /* Expand width slightly if wrapped body needs more room up to 460px */
     int widest = 0;
     for (unsigned i = 0; i < st->line_count; i++) {
         int lw = (int)font_measure(f, st->lines[i], strlen(st->lines[i]));
         if (lw > widest)
             widest = lw;
     }
-    if (widest + text_pad_left + 24 > win_w && win_w < 460)
-        win_w = widest + text_pad_left + 24;
-    if (win_w > 480)
-        win_w = 480;
+    int title_w = (int)font_measure(f, st->title, strlen(st->title)) + 64;
+    int win_w = widest + text_pad_left + MB_PAD_X + 8;
+    if (win_w < 296)
+        win_w = 296;
+    if (win_w < btn_row_w + 4)
+        win_w = btn_row_w + 4;
+    if (win_w < title_w)
+        win_w = title_w;
+    if (win_w > max_win_w)
+        win_w = max_win_w;
 
-    int btn_rows = (btn_row_w > win_w && st->button_count > 1) ? 2 : 1;
-    int footer_h = 12 + btn_rows * MB_BTN_H + (btn_rows - 1) * 6 + 12;
-    int body_h = (int)st->line_count * MB_LINE_H + 34;
-    if (st->has_icon && body_h < MB_ICON_SIZE + 32)
-        body_h = MB_ICON_SIZE + 32;
-    int win_h = body_h + footer_h + 26; /* account for titlebar + borders */
-    if (win_h < 148)
-        win_h = 148;
+    int btn_rows = (btn_row_w > win_w - 4 && st->button_count > 1) ? 2 : 1;
+    int btns_h = btn_rows * MB_BTN_H + (btn_rows - 1) * 6;
+    int text_h = (int)st->line_count * MB_LINE_H;
+    int content_h = text_h > (st->has_icon ? MB_ICON_SIZE : 0)
+                        ? text_h : (st->has_icon ? MB_ICON_SIZE : 0);
+    int client_h = MB_PAD_TOP + content_h + MB_BODY_GAP + btns_h + MB_PAD_BOTTOM;
+    int win_h = client_h + 26;
+    if (win_h < 126)
+        win_h = 126;
     if (win_h > 340)
         win_h = 340;
 
@@ -453,6 +443,7 @@ unsigned ciel_msgbox_ex(const char *title, const char *body,
     if (tb_icon && *tb_icon)
         ciel_strlcpy(wtype.icon, tb_icon, sizeof(wtype.icon));
     ciel_ioctl(0, CIEL_IOCTL_WINDOW_TYPE, (unsigned)(uintptr_t)&wtype);
+    ciel_gui_hover(view->handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
 
     view->on_layout = msgbox_layout;
     view->on_paint = msgbox_paint;
@@ -467,6 +458,20 @@ unsigned ciel_msgbox_ex(const char *title, const char *body,
         if (ev.type == CIEL_GUI_CLOSE) {
             st->result = (buttons & CIEL_MB_CANCEL) ? CIEL_MB_CANCEL : CIEL_MB_NONE;
             st->done = true;
+        } else if (ev.type == CIEL_GUI_HOVER || ev.type == CIEL_GUI_BLUR) {
+            int hit = -1;
+            if (ev.type == CIEL_GUI_HOVER) {
+                for (unsigned i = 0; i < st->button_count; i++) {
+                    if (point_in_box(st->buttons[i].box, ev.x, ev.y)) {
+                        hit = (int)i;
+                        break;
+                    }
+                }
+            }
+            if (hit != st->hovered) {
+                st->hovered = hit;
+                view->dirty = true;
+            }
         } else if (ev.type == CIEL_GUI_KEY) {
             if (ev.code == CIEL_KEY_ESCAPE) {
                 st->result = (buttons & CIEL_MB_CANCEL) ? CIEL_MB_CANCEL : CIEL_MB_NONE;
