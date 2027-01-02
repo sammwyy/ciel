@@ -6,6 +6,11 @@ package_t *available, *installed;
 char pkg_error[192], receipts[PATH];
 static int lock = -1;
 
+package_t **pkg_available_ptr(void) { return &available; }
+package_t **pkg_installed_ptr(void) { return &installed; }
+pkg_repo_t **pkg_repositories_ptr(void) { return &repositories; }
+char *pkg_error_buf(void) { return pkg_error; }
+
 int fail(const char *format, ...)
 {
     va_list args;

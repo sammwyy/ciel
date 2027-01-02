@@ -90,8 +90,8 @@ $(STAGE)/apps/winrun.app/main.elf: $(USER_OBJ)/apps/winrun/entry.o $(USER_OBJ)/a
                                    $(SHARED)/libpe32.so.1
 GAME_ASSETS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets,$(GAMES)))
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
-    $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(SHARED)/libmidi.so.1
-$(foreach name,$(GAMES) arcade,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/arcade -Ilibraries/libc/standard
+    $(SHARED)/libarcade.so.1 $(SHARED)/libmidi.so.1
+$(foreach name,$(GAMES),$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/arcade -Ilibraries/libc/standard
 SKY_BANK := $(STAGE)/system/sounds/sky.sf2
 $(SKY_BANK): third_party/2mgm/2MGM.sf2
 	@mkdir -p $(@D)
@@ -116,17 +116,14 @@ $(BOARD_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
 	cp $< $@
 ARCADE_FILES += $(BOARD_ICONS)
 $(USER_OBJ)/apps/control_panel/wireless.o: private USER_CFLAGS += -Ithird_party/bearssl/inc
+$(USER_OBJ)/apps/control_panel/background.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
                                          $(USER_OBJ)/apps/control_panel/wireless.o $(SHARED)/libcrypto.so.1 \
                                          $(USER_OBJ)/apps/control_panel/panel.o $(USER_OBJ)/apps/control_panel/power.o \
                                          $(USER_OBJ)/apps/control_panel/background.o $(USER_OBJ)/apps/control_panel/taskbar.o $(SHARED)/libimage.so.1
-FAT_FORMAT := $(USER_OBJ)/apps/diskman/exfat.o $(USER_OBJ)/third_party/fatfs/ff.o $(USER_OBJ)/third_party/fatfs/ffunicode.o
-$(FAT_FORMAT): private USER_CFLAGS += -DCIEL_FORMATTER -Ithird_party/fatfs -Os -ffunction-sections -fdata-sections
-ROOT_FORMAT := $(addprefix $(USER_OBJ)/apps/diskman/,ext2.o fat.o ntfs.o)
-$(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o cli.o view.o) $(ROOT_FORMAT) $(FAT_FORMAT)
-$(USER_OBJ)/apps/installer/setup.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard
-$(STAGE)/apps/installer.app/main.elf: $(USER_OBJ)/apps/installer/setup.o $(ROOT_FORMAT) $(FAT_FORMAT)
-$(STAGE)/apps/updater.app/main.elf: $(USER_OBJ)/apps/installer/setup.o
+$(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o cli.o view.o) $(SHARED)/libdiskfmt.so.1
+$(STAGE)/apps/installer.app/main.elf: $(SHARED)/libdiskfmt.so.1
+$(STAGE)/apps/updater.app/main.elf: $(SHARED)/libdiskfmt.so.1
 $(USER_OBJ)/apps/taskmgr/stats.o: private USER_CFLAGS += -Ilibraries/libc/standard
 $(STAGE)/apps/taskmgr.app/main.elf: $(USER_OBJ)/apps/taskmgr/stats.o $(USER_OBJ)/apps/taskmgr/view.o
 $(STAGE)/apps/explorer.app/main.elf: $(USER_OBJ)/apps/explorer/view.o $(USER_OBJ)/apps/explorer/details.o
@@ -203,14 +200,8 @@ $(STAGE)/apps/archiver.app/main.elf: $(USER_OBJ)/apps/archiver/archive_ops.o $(U
 $(STAGE)/apps/editor.app/main.elf: $(USER_OBJ)/apps/editor/draft.o $(SHARED)/libtext.so.1
 $(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libaudio.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libmedia.so.1 \
     $(addprefix $(USER_OBJ)/apps/media_player/,library.o playback.o view.o)
-PKG_OBJECTS := $(addprefix $(USER_OBJ)/libraries/libpkg/,config.o registry.o install.o)
-$(PKG_OBJECTS) $(USER_OBJ)/apps/library/main.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard -Ilibraries/libpkg -DCIEL_TARGET='"$(ARCH)"'
-$(USER_LIB)/libpkg.a: $(PKG_OBJECTS)
-	@mkdir -p $(@D)
-	# Replacing members in place preserves stale link order after list changes.
-	$(AR) rcsD $@.tmp $^
-	mv $@.tmp $@
-$(STAGE)/apps/library.app/main.elf: $(USER_LIB)/libpkg.a $(SHARED)/libarchive.so.1 $(HTTP_LINK) \
+$(USER_OBJ)/apps/library/main.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard -Ilibraries/libpkg -DCIEL_TARGET='"$(ARCH)"'
+$(STAGE)/apps/library.app/main.elf: $(SHARED)/libpkg.so.1 $(SHARED)/libarchive.so.1 $(HTTP_LINK) \
     $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
 $(APP_ELFS) $(UTIL_ELFS): HASH_STYLE := sysv
 

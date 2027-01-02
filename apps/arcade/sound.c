@@ -1,6 +1,11 @@
+#define ARCADE_IMPL 1
 #include "arcade.h"
 #include <midi.h>
 #include <stdlib.h>
+
+#define music (arcade_state()->music)
+#define effects (arcade_state()->effects)
+#define muted (arcade_state()->muted)
 
 static midi_bank_t bank;
 static uint8_t *bank_data;
@@ -8,8 +13,6 @@ static midi_player_t player;
 static uint8_t song[4096];
 static int song_size, audio = -1, pending, tail;
 static int16_t pcm[512];
-unsigned music = 70, effects = 85;
-bool muted;
 
 static int load(const char *path, void *data, unsigned cap)
 {
@@ -119,7 +122,7 @@ void sound_start(bool restart)
 
 void sound_finish(bool won)
 {
-    if (game.continuous)
+    if (arcade_state()->continuous)
         cue(won ? VICTORY : FINISH);
     else {
         sound(4, won ? 76 : 45, 470);

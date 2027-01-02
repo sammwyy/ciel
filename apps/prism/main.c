@@ -455,3 +455,5 @@ void game_paint(ciel_canvas_t *c, int u, int v, int w, int h)
         }
     }
 }
+
+ARCADE_MAIN()

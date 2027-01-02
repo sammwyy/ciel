@@ -1,4 +1,5 @@
 #pragma once
+#define LIBPKG_IMPL 1
 #include "pkg.h"
 #include <ciel/api.h>
 #include <ciel/crypto.h>

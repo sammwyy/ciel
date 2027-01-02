@@ -17,9 +17,21 @@ typedef struct package {
     char row[];
 } package_t;
 
+package_t **pkg_available_ptr(void);
+package_t **pkg_installed_ptr(void);
+pkg_repo_t **pkg_repositories_ptr(void);
+char *pkg_error_buf(void);
+
+#ifndef LIBPKG_IMPL
+#define available (*pkg_available_ptr())
+#define installed (*pkg_installed_ptr())
+#define repositories (*pkg_repositories_ptr())
+#define pkg_error (pkg_error_buf())
+#else
 extern package_t *available, *installed;
 extern pkg_repo_t *repositories;
 extern char pkg_error[192];
+#endif
 
 int pkg_load(bool offline);
 void pkg_close(void);

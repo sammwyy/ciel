@@ -205,3 +205,5 @@ void game_paint(ciel_canvas_t *c, int x, int y, int w, int h)
     if (state != WON)
         sprite(c, x+apple%COLS*s, y+apple/COLS*s, s, fruit, 16, palette, 0);
 }
+
+ARCADE_MAIN()

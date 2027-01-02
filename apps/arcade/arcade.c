@@ -1,3 +1,4 @@
+#define ARCADE_IMPL 1
 #include "arcade.h"
 #include <ciel/msgbox.h>
 #include <ciel/string.h>
@@ -10,8 +11,18 @@ static bool quit;
 static unsigned held;
 static int slider = -1;
 static char config[CIEL_PATH_MAX];
-unsigned score, level, state;
-char status[40];
+static arcade_state_t st = { .music = 70, .effects = 85 };
+static const arcade_app_t *cur;
+
+arcade_state_t *arcade_state(void) { return &st; }
+
+#define score (st.score)
+#define level (st.level)
+#define state (st.state)
+#define status (st.status)
+#define music (st.music)
+#define effects (st.effects)
+#define muted (st.muted)
 
 #define ITEM(label, id) {label, id, false, false}
 static ciel_menu_item_t games[] = {
@@ -113,17 +124,17 @@ static void play(bool restart)
 {
     clear_motion();
     bool fresh = restart || state == READY || state == LOST || state == WON;
-    if (fresh && game.campaign) {
+    if (fresh && cur->game->campaign) {
         sound_stop();
         dialog = START;
-        slider = !restart && game.campaign->resume ? 0 : 2;
+        slider = !restart && cur->game->campaign->resume ? 0 : 2;
         ui.dirty = true;
         return;
     }
     if (fresh && state != READY) {
         score = 0;
         level = 1;
-        game_reset();
+        cur->reset();
     }
     state = !fresh && state == PLAYING ? PAUSED : PLAYING;
     ui.dirty = true;
@@ -148,26 +159,26 @@ static void action(ciel_widget_view_t *v, unsigned id, void *unused)
     case HELP: {
         char body[320];
         size_t n = 0;
-        ciel_strlcpy(body, game.goal ? game.goal : "", sizeof(body));
+        ciel_strlcpy(body, cur->game->goal ? cur->game->goal : "", sizeof(body));
         n = strlen(body);
         ciel_strlcpy(body + n, "\n", sizeof(body) - n);
         n = strlen(body);
-        ciel_strlcpy(body + n, game.controls ? game.controls : "", sizeof(body) - n);
+        ciel_strlcpy(body + n, cur->game->controls ? cur->game->controls : "", sizeof(body) - n);
         n = strlen(body);
         ciel_strlcpy(body + n, "\nF2: new game   P: pause   M: mute", sizeof(body) - n);
-        if (game.track && *game.track) {
+        if (cur->game->track && *cur->game->track) {
             n = strlen(body);
             ciel_strlcpy(body + n, "\n\n", sizeof(body) - n);
             n = strlen(body);
-            ciel_strlcpy(body + n, game.track, sizeof(body) - n);
+            ciel_strlcpy(body + n, cur->game->track, sizeof(body) - n);
         }
-        ciel_msgbox(game.name, body, CIEL_MB_OK, CIEL_MB_ICON_INFO);
+        ciel_msgbox(cur->game->name, body, CIEL_MB_OK, CIEL_MB_ICON_INFO);
         break;
     }
     case RECORD: {
         char body[96], num[12];
         ciel_u32(num, best);
-        ciel_strlcpy(body, game.name, sizeof(body));
+        ciel_strlcpy(body, cur->game->name, sizeof(body));
         size_t n = strlen(body);
         ciel_strlcpy(body + n, "\nBest score: ", sizeof(body) - n);
         n = strlen(body);
@@ -199,7 +210,7 @@ static void dialog_event(const ciel_gui_event_t *e)
     int choice = e->type == CIEL_GUI_KEY && e->code == CIEL_KEY_ENTER ?
                  CIEL_DIALOG_ACCEPT : ciel_dialog_event(box(), e);
     if (dialog == START) {
-        int first = game.campaign->resume ? 0 : 1;
+        int first = cur->game->campaign->resume ? 0 : 1;
         if (e->type == CIEL_GUI_KEY) {
             if (e->code == CIEL_KEY_UP)
                 slider = slider == first ? 3 : slider-1;
@@ -216,7 +227,7 @@ static void dialog_event(const ciel_gui_event_t *e)
             dialog = 0;
             if (choice == CIEL_DIALOG_ACCEPT) {
                 state = PLAYING;
-                game.campaign->begin(slider);
+                cur->game->campaign->begin(slider);
                 ui.dirty = true;
                 ciel_widget_flush(&ui);
                 sound_start(true);
@@ -257,7 +268,7 @@ static void paint_dialog(ciel_canvas_t *c)
     unsigned ink = c->theme->foreground;
     char n[12];
     if (dialog == START) {
-        const char *items[] = {game.campaign->resume, "New game - Easy",
+        const char *items[] = {cur->game->campaign->resume, "New game - Easy",
                                "New game - Normal", "New game - Hard"};
         for (int i = 0; i < 4; i++) {
             int row = b.y+30+i*24;
@@ -293,7 +304,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *unused)
     if (c->ty < bottom+2) {
         bevel(c, EDGE-2, TOP-2, width+4, height+4, 0x686868, 0xffffff);
         bevel(c, EDGE-1, TOP-1, width+2, height+2, 0x282828, 0xc0c0c0);
-        game_paint(c, EDGE, TOP, width, height);
+        cur->paint(c, EDGE, TOP, width, height);
     }
     if (c->ty+c->height > bottom) {
         char value[22] = "Score: ";
@@ -315,7 +326,7 @@ static void tick(void)
 {
     if (ui.menu.open >= 0 || dialog)
         return;
-    if (state == PLAYING && game_step())
+    if (state == PLAYING && cur->step())
         damage(0, TOP, ui.width, ui.height-TOP);
     if (!sound_tick() && state != PLAYING)
         ciel_gui_timer(ui.handle, 0);
@@ -356,7 +367,7 @@ static void input(const ciel_gui_event_t *e)
             e->y < TOP || e->y >= (int)ui.height-FOOT)
             return;
         if (state == PLAYING) {
-            game_pointer(e->x-EDGE, ui.width-2*EDGE, press);
+            cur->pointer(e->x-EDGE, ui.width-2*EDGE, press);
             if (press)
                 damage(0, ui.height-FOOT, ui.width, FOOT);
         } else if (press)
@@ -381,31 +392,33 @@ static void input(const ciel_gui_event_t *e)
         else if (key == CIEL_KEY_ESCAPE)
             quit = true;
         else if (state == PLAYING) {
-            if (game.continuous)
+            if (cur->game->continuous)
                 held |= direction(key);
-            game_key(key);
+            cur->key(key);
             damage(0, TOP, ui.width, ui.height-TOP);
         }
     }
 }
 
-int main(void)
+int arcade_main(const arcade_app_t *app)
 {
+    cur = app;
+    st.continuous = app->game->continuous;
     ciel_system_info_t info;
     seed = !ciel_sysinfo(&info) ? info.uptime_ms | 1u : 1;
     if (!ciel_path(CIEL_APP_CONFIG, "arcade", config, sizeof(config)))
         preferences(false);
-    if (ciel_widget_open(&ui, game.name, game.width+2*EDGE+4, game.height+TOP+FOOT+24) < 0)
+    if (ciel_widget_open(&ui, cur->game->name, cur->game->width+2*EDGE+4, cur->game->height+TOP+FOOT+24) < 0)
         return 1;
     ui.on_paint = paint;
     ui.on_action = action;
     level = 1;
-    game_reset();
+    cur->reset();
     sound_init();
-    if (game.campaign)
+    if (cur->game->campaign)
         play(false);
     ciel_widget_menus(&ui, menus, 3);
-    if (game.continuous)
+    if (cur->game->continuous)
         ciel_ioctl(0, CIEL_IOCTL_WINDOW_KEY_EDGES, ui.handle);
     ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
     while (!quit) {
@@ -434,8 +447,8 @@ int main(void)
         }
     }
     sound_stop();
-    if (game.campaign && (state == PLAYING || state == PAUSED))
-        game.campaign->save();
+    if (cur->game->campaign && (state == PLAYING || state == PAUSED))
+        cur->game->campaign->save();
     if (dialog == VOLUME) {
         music = previous_music;
         effects = previous_fx;

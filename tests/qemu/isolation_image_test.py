@@ -58,7 +58,8 @@ def main():
             assert {"system/lib/libimage.so.1", "system/lib/libaudio.so.1",
                     "system/lib/libbmp.so.1", "system/lib/libwav.so.1",
                     "system/lib/libui.so.1", "system/lib/libgfx.so.1",
-                    "system/lib/libfont.so.1",
+                    "system/lib/libfont.so.1", "system/lib/libpkg.so.1",
+                    "system/lib/libdiskfmt.so.1",
                     "system/registry/libraries.idx"} <= names
         assert {n for n in names if n.startswith("system/bin/")} == tools
         for name in names:

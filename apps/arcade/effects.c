@@ -1,3 +1,4 @@
+#define ARCADE_IMPL 1
 #include "arcade.h"
 #include <midi.h>
 

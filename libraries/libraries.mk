@@ -178,7 +178,10 @@ PUBLIC += pe32
 endif
 ifneq ($(PROFILE),minimal)
 AUDIO_CODECS += vorbis mp3 flac
-PUBLIC += cielstb webp tls http bzip2 lzma zstd gameng midi archive text xml html pdf office
+PUBLIC += cielstb webp tls http bzip2 lzma zstd gameng midi archive text xml html pdf office pkg diskfmt
+ifeq ($(filter desktop,$(PROFILE)),)
+PUBLIC += arcade
+endif
 CODEC_LINK := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(CODECS)))
 else
 CODEC_LINK := $(CODEC_LIBS)
@@ -258,9 +261,26 @@ $(SHARED)/libpdf.so.1: $(addprefix $(PIC)/libpdf/,objects.o render.o) \
 $(SHARED)/liboffice.so.1: $(addprefix $(PIC)/liboffice/,office.o pictures.o) \
                           $(SHARED)/libarchive.so.1 $(SHARED)/libxml.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
 $(SHARED)/libpe32.so.1: $(PIC)/libpe32/pe32.o $(SHARED)/libc.so.1
+PKG_PIC := $(addprefix $(PIC)/libpkg/,config.o registry.o install.o)
+$(PKG_PIC): private USER_CFLAGS += -Os -Ilibraries/libc/standard -Ilibraries/libpkg -DCIEL_TARGET='"$(ARCH)"'
+$(SHARED)/libpkg.so.1: $(PKG_PIC) $(SHARED)/libarchive.so.1 $(HTTP_LINK) \
+                       $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1 \
+                       $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+DISKFMT_FAT_PIC := $(USER_OBJ)/pic/apps/diskman/exfat.o $(USER_OBJ)/pic/third_party/fatfs/ff.o $(USER_OBJ)/pic/third_party/fatfs/ffunicode.o
+$(DISKFMT_FAT_PIC): private USER_CFLAGS += -DCIEL_FORMATTER -Ithird_party/fatfs -Os -ffunction-sections -fdata-sections
+$(USER_OBJ)/pic/apps/installer/setup.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard -ffunction-sections -fdata-sections
+$(addprefix $(USER_OBJ)/pic/apps/diskman/,ext2.o fat.o ntfs.o): private USER_CFLAGS += -Os -ffunction-sections -fdata-sections
+$(SHARED)/libdiskfmt.so.1: $(addprefix $(USER_OBJ)/pic/apps/diskman/,ext2.o fat.o ntfs.o) $(DISKFMT_FAT_PIC) \
+                           $(USER_OBJ)/pic/apps/installer/setup.o $(UI_SHARED) \
+                           $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+ARCADE_PIC := $(addprefix $(USER_OBJ)/pic/apps/arcade/,arcade.o sound.o effects.o)
+$(ARCADE_PIC): private USER_CFLAGS += -Os -Iapps/arcade -Ilibraries/libc/standard -ffunction-sections -fdata-sections
+$(SHARED)/libarcade.so.1: $(ARCADE_PIC) $(UI_SHARED) $(SHARED)/libmidi.so.1 \
+                          $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
 $(SHARED)/libfont.so.1 $(SHARED)/libgfx.so.1 $(SHARED)/libui.so.1 $(SHARED)/libmidi.so.1 \
-$(SHARED)/libgameng.so.1 $(SHARED)/libarchive.so.1 $(SHARED)/libpdf.so.1 $(SHARED)/liboffice.so.1: \
-    private USER_LDFLAGS += --exclude-libs ALL
+$(SHARED)/libgameng.so.1 $(SHARED)/libarchive.so.1 $(SHARED)/libpdf.so.1 $(SHARED)/liboffice.so.1 \
+$(SHARED)/libpkg.so.1 $(SHARED)/libdiskfmt.so.1 $(SHARED)/libarcade.so.1: \
+    private USER_LDFLAGS += --gc-sections --exclude-libs ALL
 $(SHARED)/libmath.so.1: $(addprefix $(USER_OBJ)/pic/,$(MATH_OBJECTS))
 SDK_NAMES := $(patsubst $(SHARED)/%.so.1,$(USER_LIB)/%.so,$(filter-out $(SHARED)/libc.so.1 $(SHARED)/libciel.so.1,$(MEDIA_LIBS)))
 $(SDK_NAMES): $(USER_LIB)/%.so: $(SHARED)/%.so.1 libraries/libraries.mk
