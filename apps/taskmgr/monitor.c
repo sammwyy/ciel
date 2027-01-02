@@ -678,26 +678,74 @@ void graphics_paint(ciel_canvas_t *c, int w, int h)
     }
     y += bar_h + (roomy ? 9 : 6);
 
-    /* 3. Presentation FPS / upload bandwidth graph. */
+    /* 3. GPU Engine % utilization & Presentation FPS live graphs. */
     int info_h = roomy ? 156 : 114;
     int chart_h = bottom - y - info_h - 8;
     if (chart_h < 42) chart_h = 42;
-    if (intersects(c, pad, y, inner, 15)) {
-        char gl[64] = "Desktop presentations: ";
-        append_u32(gl, sizeof(gl), tm.samples ? tm.fps[cur] : 0);
-        append(gl, sizeof(gl), " fps");
-        ciel_canvas_text(c, pad, y, inner / 2 + 20, gl, t->foreground);
+    uint32_t fl = tm.has_gpu ? g->flags : 0;
+    bool has_3d = (fl & CIEL_GPU_FLAG_ACCEL_3D) != 0;
+    uint8_t cur_gpu = tm.samples ? tm.gpu_util[cur] : 0;
+    uint8_t cur_3d = tm.samples ? tm.gpu3d_util[cur] : 0;
+    uint8_t cur_fps = tm.samples ? tm.fps[cur] : 0;
 
-        char gr[64] = "Upload ";
-        char ub[20];
-        fmt_rate_kibs(ub, sizeof(ub), tm.gpu_upload_kibs);
-        append(gr, sizeof(gr), ub);
-        append(gr, sizeof(gr), "  |  ");
-        append_u32(gr, sizeof(gr), tm.gpu_presents_sec);
-        append(gr, sizeof(gr), " presents/s");
-        right_text(c, pad, y, inner, gr, t->muted);
+    if (inner >= 380) {
+        int gap = 8;
+        int gw = (inner - gap) / 2;
+        int rx = pad + gw + gap;
+        int rw_g = inner - gw - gap;
+
+        /* Left chart: GPU Engine % */
+        if (intersects(c, pad, y, gw, 15)) {
+            char gl[48] = "GPU engine: ";
+            append_u32(gl, sizeof(gl), cur_gpu);
+            append(gl, sizeof(gl), "%");
+            ciel_canvas_text(c, pad, y, gw - 64, gl, t->foreground);
+            char gr[32] = "";
+            if (has_3d) {
+                append(gr, sizeof(gr), "3D ");
+                append_u32(gr, sizeof(gr), cur_3d);
+                append(gr, sizeof(gr), "%");
+            } else if (fl & (CIEL_GPU_FLAG_ACCEL_2D | CIEL_GPU_FLAG_DMA)) {
+                append(gr, sizeof(gr), "2D/DMA");
+            } else {
+                append(gr, sizeof(gr), "SW/FB");
+            }
+            right_text(c, pad, y, gw, gr, t->muted);
+        }
+        paint_pct_graph(c, pad, y + 16, gw, chart_h - 16, tm.gpu_util, 0x3a9488u, true);
+
+        /* Right chart: Presentations / Upload */
+        if (intersects(c, rx, y, rw_g, 15)) {
+            char pl[48] = "Presents: ";
+            append_u32(pl, sizeof(pl), cur_fps);
+            append(pl, sizeof(pl), " fps");
+            ciel_canvas_text(c, rx, y, rw_g - 74, pl, t->foreground);
+            char ub[24];
+            fmt_rate_kibs(ub, sizeof(ub), tm.gpu_upload_kibs);
+            right_text(c, rx, y, rw_g, ub, t->muted);
+        }
+        paint_pct_graph(c, rx, y + 16, rw_g, chart_h - 16, tm.fps, 0x7a68a6u, true);
+    } else {
+        if (intersects(c, pad, y, inner, 15)) {
+            char gl[64] = "GPU engine: ";
+            append_u32(gl, sizeof(gl), cur_gpu);
+            append(gl, sizeof(gl), "%");
+            if (has_3d) {
+                append(gl, sizeof(gl), " (3D ");
+                append_u32(gl, sizeof(gl), cur_3d);
+                append(gl, sizeof(gl), "%)");
+            }
+            ciel_canvas_text(c, pad, y, inner / 2 + 20, gl, t->foreground);
+            char gr[48] = "";
+            append_u32(gr, sizeof(gr), cur_fps);
+            append(gr, sizeof(gr), " fps | ");
+            char ub[20];
+            fmt_rate_kibs(ub, sizeof(ub), tm.gpu_upload_kibs);
+            append(gr, sizeof(gr), ub);
+            right_text(c, pad, y, inner, gr, t->muted);
+        }
+        paint_pct_graph(c, pad, y + 16, inner, chart_h - 16, tm.gpu_util, 0x3a9488u, true);
     }
-    paint_pct_graph(c, pad, y + 16, inner, chart_h - 16, tm.fps, 0x7a68a6u, true);
 
     /* 4. Bottom unified 2-column Video Device & Render Pipeline panel. */
     int iy = bottom - info_h;
@@ -717,29 +765,30 @@ void graphics_paint(ciel_canvas_t *c, int w, int h)
     int rows = roomy ? 6 : 5;
 
     char buf[64];
-    /* Left column: Video device & memory details. */
+    /* Left column: Video device & acceleration capabilities. */
     kv_row(c, pad + 8, ry, lw, "Adapter",
            tm.has_gpu && g->adapter[0] ? g->adapter : "VBE Firmware");
 
-    kv_row(c, pad + 8, ry + rstep, lw, "Renderer",
+    kv_row(c, pad + 8, ry + rstep, lw, "2D / Scanout",
            tm.has_gpu && g->renderer[0] ? g->renderer : (d->renderer[0] ? d->renderer : "VBE"));
 
-    buf[0] = 0;
-    append_hex32(buf, sizeof(buf), tm.has_gpu ? g->fb_phys : 0);
-    kv_row(c, pad + 8, ry + 2 * rstep, lw, "FB address", buf);
+    kv_row(c, pad + 8, ry + 2 * rstep, lw, "3D engine",
+           (tm.has_gpu && g->renderer_3d[0]) ? g->renderer_3d : "Software (CPU)");
 
     buf[0] = 0;
-    append_u32(buf, sizeof(buf), tm.has_gpu ? g->pitch : 0);
-    append(buf, sizeof(buf), " B/line");
-    kv_row(c, pad + 8, ry + 3 * rstep, lw, "Stride", buf);
-
-    buf[0] = 0;
-    uint32_t fl = tm.has_gpu ? g->flags : 0;
-    append(buf, sizeof(buf), (fl & CIEL_GPU_FLAG_HW_CURSOR) ? "HW cursor" : "SW cursor");
+    append(buf, sizeof(buf), (fl & CIEL_GPU_FLAG_HW_CURSOR) ? "HW cur" : "SW cur");
     if (fl & CIEL_GPU_FLAG_WC) append(buf, sizeof(buf), ", WC");
     if (fl & CIEL_GPU_FLAG_ACCEL_2D) append(buf, sizeof(buf), ", 2D");
     if (fl & CIEL_GPU_FLAG_DMA) append(buf, sizeof(buf), ", DMA");
-    kv_row(c, pad + 8, ry + 4 * rstep, lw, "Features", buf);
+    if (fl & CIEL_GPU_FLAG_ACCEL_3D) append(buf, sizeof(buf), ", 3D");
+    kv_row(c, pad + 8, ry + 3 * rstep, lw, "Features", buf);
+
+    buf[0] = 0;
+    append_hex32(buf, sizeof(buf), tm.has_gpu ? g->fb_phys : 0);
+    append(buf, sizeof(buf), " (");
+    append_u32(buf, sizeof(buf), tm.has_gpu ? g->pitch : 0);
+    append(buf, sizeof(buf), " B)");
+    kv_row(c, pad + 8, ry + 4 * rstep, lw, "FB / Stride", buf);
 
     if (rows >= 6) {
         buf[0] = 0;
@@ -748,49 +797,62 @@ void graphics_paint(ciel_canvas_t *c, int w, int h)
         kv_row(c, pad + 8, ry + 5 * rstep, lw, "Total presents", buf);
     }
 
-    /* Right column: Live compositor & scanout pipeline. */
+    /* Right column: Live GPU engine, 3D throughput & compositor pipeline. */
+    buf[0] = 0;
+    append_u32(buf, sizeof(buf), cur_gpu);
+    append(buf, sizeof(buf), "% total");
+    if (has_3d) {
+        append(buf, sizeof(buf), " / ");
+        append_u32(buf, sizeof(buf), cur_3d);
+        append(buf, sizeof(buf), "% 3D");
+    } else {
+        append(buf, sizeof(buf), " (SW 3D)");
+    }
+    kv_row(c, mid + 8, ry, rw, "GPU activity", buf);
+
+    buf[0] = 0;
+    if (has_3d) {
+        append_u32(buf, sizeof(buf), tm.gpu3d_draws_sec);
+        append(buf, sizeof(buf), " draw/s (");
+        append_u32(buf, sizeof(buf), tm.gpu3d_tris_sec);
+        append(buf, sizeof(buf), " tri/s)");
+    } else {
+        append(buf, sizeof(buf), "Software (CPU)");
+    }
+    kv_row(c, mid + 8, ry + rstep, rw, "3D throughput", buf);
+
     buf[0] = 0;
     append_u32(buf, sizeof(buf), s->compose_ms);
     append(buf, sizeof(buf), " / ");
     append_u32(buf, sizeof(buf), s->present_ms);
     append(buf, sizeof(buf), " ms");
-    kv_row(c, mid + 8, ry, rw, "Compose / present", buf);
+    kv_row(c, mid + 8, ry + 2 * rstep, rw, "Compose / present", buf);
 
     buf[0] = 0;
     append_u32(buf, sizeof(buf), s->paint_ms);
     append(buf, sizeof(buf), " ms (");
     append_u32(buf, sizeof(buf), s->commits);
     append(buf, sizeof(buf), " commits)");
-    kv_row(c, mid + 8, ry + rstep, rw, "App paint", buf);
+    kv_row(c, mid + 8, ry + 3 * rstep, rw, "App paint", buf);
 
     buf[0] = 0;
     append_u32(buf, sizeof(buf), s->uploaded);
     append(buf, sizeof(buf), " (");
     append_u32(buf, sizeof(buf), s->upload_bytes / 1024u);
-    append(buf, sizeof(buf), " KiB)");
-    kv_row(c, mid + 8, ry + 2 * rstep, rw, "Tiles uploaded", buf);
-
-    buf[0] = 0;
-    append_u32(buf, sizeof(buf), s->slow_frames);
-    append(buf, sizeof(buf), " slow / ");
+    append(buf, sizeof(buf), "K), ");
     append_u32(buf, sizeof(buf), s->cancelled);
     append(buf, sizeof(buf), " drop");
-    kv_row(c, mid + 8, ry + 3 * rstep, rw, "Frame drops", buf);
-
-    buf[0] = 0;
-    append_u32(buf, sizeof(buf), d->copies);
-    append(buf, sizeof(buf), " copy / ");
-    append_u32(buf, sizeof(buf), d->fills);
-    append(buf, sizeof(buf), " fill");
-    kv_row(c, mid + 8, ry + 4 * rstep, rw, "GPU blits", buf);
+    kv_row(c, mid + 8, ry + 4 * rstep, rw, "Tiles / drops", buf);
 
     if (rows >= 6) {
         buf[0] = 0;
+        append_u32(buf, sizeof(buf), d->copies);
+        append(buf, sizeof(buf), " cp / ");
+        append_u32(buf, sizeof(buf), d->fills);
+        append(buf, sizeof(buf), " fl, ");
         append_u32(buf, sizeof(buf), d->dma_pixels / 256u);
-        append(buf, sizeof(buf), " KiB (");
-        append_u32(buf, sizeof(buf), d->commands);
-        append(buf, sizeof(buf), " cmd)");
-        kv_row(c, mid + 8, ry + 5 * rstep, rw, "GPU DMA", buf);
+        append(buf, sizeof(buf), "K DMA");
+        kv_row(c, mid + 8, ry + 5 * rstep, rw, "GPU blits / DMA", buf);
     }
 
     ciel_canvas_frame(c, pad, iy, inner, info_h, t->border);

@@ -511,18 +511,41 @@ static void sample_graphics(unsigned elapsed)
     ciel_gpu_info_t gpu;
     tm.interval = 0;
     tm.fps[tm.samples] = 0;
+    tm.gpu_util[tm.samples] = 0;
+    tm.gpu3d_util[tm.samples] = 0;
     if (!ciel_ioctl(0, CIEL_IOCTL_GPU_INFO, (uintptr_t)&gpu)) {
         tm.gpu = gpu;
         tm.has_gpu = true;
-        if (have_prev_gpu && elapsed) {
+        uint32_t dt_ms = have_prev_gpu ? (gpu.uptime_ms - previous_gpu.uptime_ms) : elapsed;
+        if (!dt_ms)
+            dt_ms = elapsed;
+        if (have_prev_gpu && dt_ms) {
             uint32_t dpix = gpu.present_pixels - previous_gpu.present_pixels;
             uint32_t dpre = gpu.present_count - previous_gpu.present_count;
             uint32_t drec = gpu.present_rects - previous_gpu.present_rects;
             uint32_t bytes_per_pixel = gpu.bpp >= 24 ? 4u : 2u;
             tm.gpu_upload_kibs = (uint32_t)(((uint64_t)dpix * bytes_per_pixel * 1000u) /
-                                            ((uint64_t)elapsed * 1024u));
-            tm.gpu_presents_sec = (dpre * 1000u + elapsed / 2u) / elapsed;
-            tm.gpu_rects_sec = (drec * 1000u + elapsed / 2u) / elapsed;
+                                            ((uint64_t)dt_ms * 1024u));
+            tm.gpu_presents_sec = (dpre * 1000u + dt_ms / 2u) / dt_ms;
+            tm.gpu_rects_sec = (drec * 1000u + dt_ms / 2u) / dt_ms;
+
+            uint64_t dt_us = (uint64_t)dt_ms * 1000ULL;
+            uint64_t dbusy = gpu.gpu_busy_us >= previous_gpu.gpu_busy_us
+                                 ? (gpu.gpu_busy_us - previous_gpu.gpu_busy_us) : 0;
+            uint64_t d3d = gpu.gpu3d_busy_us >= previous_gpu.gpu3d_busy_us
+                               ? (gpu.gpu3d_busy_us - previous_gpu.gpu3d_busy_us) : 0;
+            unsigned gpct = (unsigned)((dbusy * 100ULL + dt_us / 2ULL) / dt_us);
+            unsigned d3pct = (unsigned)((d3d * 100ULL + dt_us / 2ULL) / dt_us);
+            if (gpct > 100u) gpct = 100u;
+            if (d3pct > 100u) d3pct = 100u;
+            if (d3pct > gpct) gpct = d3pct;
+            tm.gpu_util[tm.samples] = (uint8_t)gpct;
+            tm.gpu3d_util[tm.samples] = (uint8_t)d3pct;
+
+            uint32_t ddraws = gpu.gpu3d_draws - previous_gpu.gpu3d_draws;
+            uint32_t dtris = gpu.gpu3d_triangles - previous_gpu.gpu3d_triangles;
+            tm.gpu3d_draws_sec = (ddraws * 1000u + dt_ms / 2u) / dt_ms;
+            tm.gpu3d_tris_sec = (dtris * 1000u + dt_ms / 2u) / dt_ms;
         }
         previous_gpu = gpu;
         have_prev_gpu = true;
@@ -654,6 +677,8 @@ void sample(void)
         memmove(tm.cpu, tm.cpu + 1, HISTORY - 1);
         memmove(tm.mem, tm.mem + 1, HISTORY - 1);
         memmove(tm.fps, tm.fps + 1, HISTORY - 1);
+        memmove(tm.gpu_util, tm.gpu_util + 1, HISTORY - 1);
+        memmove(tm.gpu3d_util, tm.gpu3d_util + 1, HISTORY - 1);
         for (unsigned i = 0; i < CIEL_MAX_STATS_CPUS; i++)
             memmove(tm.core_cpu[i], tm.core_cpu[i] + 1, HISTORY - 1);
         memmove(tm.disk_read_kibs, tm.disk_read_kibs + 1, (HISTORY - 1) * sizeof(uint32_t));

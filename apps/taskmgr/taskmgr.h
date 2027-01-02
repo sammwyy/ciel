@@ -52,8 +52,10 @@ typedef struct {
     ciel_gpu_info_t gpu;
     bool has_gpu;
     uint32_t gpu_upload_kibs, gpu_presents_sec, gpu_rects_sec;
+    uint32_t gpu3d_draws_sec, gpu3d_tris_sec;
     unsigned interval;
     uint8_t fps[HISTORY];
+    uint8_t gpu_util[HISTORY], gpu3d_util[HISTORY];
     uint8_t cpu[HISTORY], mem[HISTORY];
     int samples;
     int tab, sort, scroll, modal;
