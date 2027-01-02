@@ -34,7 +34,8 @@ static const char *suffix_type(const char *ext)
 {
     static const struct { const char *extensions, *mime; } types[] = {
         { "html,htm", "text/html" },
-        { "txt,md,log,conf,c,h,ini,cfg,csv,json,xml,yml,yaml,toml,sh,py,js,css,rs,cpp,hpp,asm,s,mk",
+        { "sh", "text/x-shellscript" },
+        { "txt,md,log,conf,c,h,ini,cfg,csv,json,xml,yml,yaml,toml,py,js,css,rs,cpp,hpp,asm,s,mk",
           "text/plain" }, { "bmp", "image/bmp" },
         { "jpg,jpeg", "image/jpeg" }, { "png", "image/png" }, { "webp", "image/webp" },
         { "wav", "audio/wav" }, { "ogg", "audio/ogg" },
@@ -110,6 +111,8 @@ static int target(unsigned kind, const char *key, target_t *t)
         strcpy(t->mime, suffix_type(t->ext));
     if (!strcmp(t->mime, "text/html"))
         strcpy(t->role, "web_browser");
+    else if (!strcmp(t->mime, "text/x-shellscript"))
+        strcpy(t->role, "terminal");
     else if (!strncmp(t->mime, "text/", 5))
         strcpy(t->role, "text_editor");
     else if (!strncmp(t->mime, "image/", 6))

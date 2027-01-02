@@ -177,7 +177,7 @@ static int settings(int argc, char **argv)
     return assign(argv[1], p, alias);
 }
 
-static int source(const char *path)
+int source_script(const char *path)
 {
     if (sourcing)
         return error("source", "nested source is not supported");
@@ -190,9 +190,14 @@ static int source(const char *path)
     char line[LINE], c;
     while (!leaving && (r = read(fd, &c, 1)) >= 0) {
         if (!r || c == '\n') {
+            while (n && line[n - 1] == '\r')
+                n--;
             line[n] = 0;
-            if (n && *line != '#')
-                result = execute(line);
+            const char *p = line;
+            while (*p == ' ' || *p == '\t')
+                p++;
+            if (*p && *p != '#')
+                result = execute(p);
             n = 0;
             if (!r)
                 break;
@@ -213,8 +218,19 @@ void source_rc(void)
     ciel_dirent_t info;
     if (ciel_path_join(home, ".shrc", path, sizeof(path)))
         return;
-    if (ciel_stat(path, &info) == 1 && info.type == CIEL_DIRENT_FILE)
-        source(path);
+    if (ciel_stat(path, &info) != 1) {
+        int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+        if (fd >= 0) {
+            static const char tmpl[] =
+                "# Ciel shell startup script (~/.shrc)\n"
+                "# Commands here run automatically when an interactive shell opens.\n";
+            write_all(fd, tmpl, sizeof(tmpl) - 1);
+            close(fd);
+        }
+        return;
+    }
+    if (info.type == CIEL_DIRENT_FILE)
+        source_script(path);
 }
 
 int help(const char *name)
@@ -353,7 +369,7 @@ int builtin(int argc, char **argv)
         return 0;
     }
     if (eq(name, "source"))
-        return argc == 2 ? source(a) : error("usage", "source file");
+        return argc == 2 ? source_script(a) : error("usage", "source file");
     if (eq(name, "refresh"))
         return ciel_app_refresh() ? error(name, "catalog refresh failed") : 0;
     if (eq(name, "open"))

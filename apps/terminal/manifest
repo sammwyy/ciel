@@ -10,3 +10,7 @@ icon=system:terminal
 category=Utilities
 shortcut=1
 roles=terminal
+
+[files]
+extensions=sh
+mime=application/x-sh,text/x-shellscript

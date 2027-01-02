@@ -210,18 +210,35 @@ restore:
     return result;
 }
 
+static bool ends_with_sh(const char *path)
+{
+    size_t len = strlen(path);
+    return len > 3 && path[len - 3] == '.' &&
+           (path[len - 2] == 's' || path[len - 2] == 'S') &&
+           (path[len - 1] == 'h' || path[len - 1] == 'H');
+}
+
 static int spawn_command(const sh_command_t *cmd, const ciel_spawn_io_t *io)
 {
     const char *path = cmd->argv[0];
     ciel_runner_t runner;
     /* Only explicit paths opt into file recognition. Never search the
      * working directory for a bare command or rebuild a shell command line. */
-    if (strchr(path, '/') && ciel_runner_find(path, &runner)) {
-        const char *args[16] = {runner.command};
-        if (cmd->argc >= 16)
-            return CIEL_APP_REFUSED;
-        memcpy(args + 1, cmd->argv, cmd->argc * sizeof(*args));
-        return ciel_spawn_io(runner.command, cmd->argc + 1, args, io);
+    if (strchr(path, '/')) {
+        if (ends_with_sh(path)) {
+            const char *args[16] = {"/system/bin/shell.elf"};
+            if (cmd->argc >= 16)
+                return CIEL_APP_REFUSED;
+            memcpy(args + 1, cmd->argv, cmd->argc * sizeof(*args));
+            return ciel_spawn_io(args[0], cmd->argc + 1, args, io);
+        }
+        if (ciel_runner_find(path, &runner)) {
+            const char *args[16] = {runner.command};
+            if (cmd->argc >= 16)
+                return CIEL_APP_REFUSED;
+            memcpy(args + 1, cmd->argv, cmd->argc * sizeof(*args));
+            return ciel_spawn_io(runner.command, cmd->argc + 1, args, io);
+        }
     }
     return ciel_spawn_io(path, cmd->argc, (const char *const *)cmd->argv, io);
 }
@@ -383,15 +400,21 @@ int main(int argc, char **argv)
     if (ciel_path(CIEL_PATH_HOME, NULL, home, sizeof(home)))
         return 1;
     bool initial = argc == 3 && eq(argv[1], "-i");
-    if (argc != 1 && !initial && !(argc == 3 && eq(argv[1], "-c")))
-        return error("usage", "shell [-c line | -i initial-line]");
+    bool cmdline = argc == 3 && eq(argv[1], "-c");
+    bool script = argc >= 2 && argv[1][0] != '-';
+    if (argc != 1 && !initial && !cmdline && !script)
+        return error("usage", "shell [-c line | -i initial-line | script.sh]");
     interactive = (argc == 1 || initial) && ciel_job(CIEL_JOB_SESSION, 0) == 0;
     variables();
-    if (interactive)
+    if (interactive) {
+        history_init();
         source_rc();
+    }
+    if (script)
+        return source_script(argv[1]);
     if (initial)
         execute(argv[2]);
-    else if (argc == 3)
+    else if (cmdline)
         return execute(argv[2]);
     char line[LINE];
     while (!leaving) {

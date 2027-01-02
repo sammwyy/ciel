@@ -587,14 +587,38 @@ int main(int argc, char **argv)
     rows = win_rows;
 
     ciel_dirent_t dinfo;
-    if (argc == 2 && ciel_stat(argv[1], &dinfo) == 1 && dinfo.type == CIEL_DIRENT_DIR)
-        ciel_strlcpy(initial_cwd, argv[1], sizeof(initial_cwd));
-    else if (!ciel_path(CIEL_PATH_CWD, NULL, initial_cwd, sizeof(initial_cwd)) &&
-             !strcmp(initial_cwd, "/"))
+    char script_cmd[CIEL_PATH_MAX + 16];
+    const char *launch_cmd = NULL;
+    if (argc == 2 && ciel_stat(argv[1], &dinfo) == 1) {
+        if (dinfo.type == CIEL_DIRENT_DIR) {
+            ciel_strlcpy(initial_cwd, argv[1], sizeof(initial_cwd));
+        } else if (dinfo.type == CIEL_DIRENT_FILE) {
+            char full[CIEL_PATH_MAX];
+            if (ciel_path(CIEL_PATH_CWD, argv[1], full, sizeof(full)) != 0)
+                ciel_strlcpy(full, argv[1], sizeof(full));
+            ciel_strlcpy(initial_cwd, full, sizeof(initial_cwd));
+            char *slash = NULL;
+            for (char *p = initial_cwd; *p; p++)
+                if (*p == '/')
+                    slash = p;
+            if (slash)
+                *(slash == initial_cwd ? slash + 1 : slash) = '\0';
+            size_t pos = ciel_strlcpy(script_cmd, "source '", sizeof(script_cmd));
+            for (const char *p = full; *p && pos + 2 < sizeof(script_cmd); p++)
+                if (*p != '\'')
+                    script_cmd[pos++] = *p;
+            if (pos + 2 <= sizeof(script_cmd)) {
+                script_cmd[pos++] = '\'';
+                script_cmd[pos] = '\0';
+            }
+            launch_cmd = script_cmd;
+        }
+    } else if (!ciel_path(CIEL_PATH_CWD, NULL, initial_cwd, sizeof(initial_cwd)) &&
+               !strcmp(initial_cwd, "/"))
         ciel_path(CIEL_PATH_HOME, NULL, initial_cwd, sizeof(initial_cwd));
 
     bool execute = argc == 3 && !strcmp(argv[1], "-e");
-    if (!open_tab(execute ? argv[2] : NULL))
+    if (!open_tab(execute ? argv[2] : launch_cmd))
         return 1;
 
     while (tab_count > 0) {

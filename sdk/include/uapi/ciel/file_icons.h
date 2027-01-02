@@ -6,6 +6,8 @@ static const struct {
     const char *suffix, *icon, *type;
 } ciel_file_icons[] = {
     {".txt", "text", "Text file"}, {".md", "text", "Markdown"},
+    {".sh", "terminal", "Shell script"}, {".shrc", "settings", "Shell config"},
+    {".shlog", "text", "Shell history"},
     {".log", "text", "Log file"}, {".ini", "settings", "INI config"},
     {".conf", "settings", "Config"}, {".c", "text", "C source"},
     {".h", "text", "C header"}, {".pdf", "file", "PDF document"},
