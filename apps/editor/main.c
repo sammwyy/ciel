@@ -1,5 +1,6 @@
 #include <ciel/document.h>
 #include <ciel/file_dialog.h>
+#include <ciel/msgbox.h>
 #include <ciel/string.h>
 #include <ciel/text.h>
 #include <ciel/widgets.h>
@@ -28,11 +29,11 @@ static bool dragging, closing;
 static ciel_file_portal_t picker;
 static char target[CIEL_PATH_MAX];
 static int replacement = -1;
-enum { EDITING, PICKING, DISCARD, OVERWRITE };
+enum { EDITING, PICKING };
 enum { NEW = 1, OPEN, SAVE, SAVE_AS, UNDO, REDO, CUT, COPY, PASTE, FIND, SELECT_ALL,
        CLOSE, NEXT_MATCH, NUMBERS, SUBSTITUTE, GO_LINE, WRAP, HIGHLIGHT, CLOSE_TAB };
 enum { BAR = CIEL_MENU_HEIGHT, DOC = BAR + 60, FOOT = 22 };
-static unsigned mode, pending;
+static unsigned mode;
 static bool numbers = true, second_field;
 static unsigned finding;
 static char query[96], substitute[96], line_number[10];
@@ -654,34 +655,10 @@ static void paint_document(ciel_widget_view_t *view, ciel_canvas_t *canvas)
     }
 }
 
-static ciel_dialog_t confirmation(void)
-{
-    int width = ui.width > 420 ? 400 : (int)ui.width - 12;
-    int height = ui.height > 146 ? 134 : (int)ui.height - 8;
-    bool overwrite = mode == OVERWRITE;
-    return (ciel_dialog_t){{((int)ui.width - width) / 2, ((int)ui.height - height) / 2, width, height},
-                           overwrite ? "Replace existing file?" : "Discard unsaved edits?",
-                           overwrite ? "Replace" : "Discard", "Cancel"};
-}
-
 static void paint(ciel_widget_view_t *view, ciel_canvas_t *canvas, void *context)
 {
     (void)context;
     paint_document(view, canvas);
-    if (mode == DISCARD || mode == OVERWRITE) {
-        ciel_dialog_t d = confirmation();
-        ciel_box_t b = d.box;
-        ciel_canvas_dialog(canvas, d);
-        const char *name = mode == OVERWRITE ? target : document_name(active);
-        int columns = (b.width - 28) / 8;
-        int skip = (int)strlen(name) - columns;
-        ciel_canvas_text(canvas, b.x + 14, b.y + (b.height > 110 ? 36 : 26), b.width - 28,
-                         name + (skip > 0 ? skip : 0), canvas->theme->foreground);
-        if (b.height > 120)
-            ciel_canvas_text(canvas, b.x + 14, b.y + 64, b.width - 28,
-                             mode == OVERWRITE ? "Ctrl+R replaces this file. Esc cancels." :
-                             "Ctrl+D discards edits. Esc keeps them.", canvas->theme->danger);
-    }
 }
 
 static void render(void)
@@ -730,15 +707,30 @@ static bool save_to(const char *name, int expected)
 
 static void open_document(const char *name, bool initial);
 
+static bool confirm_discard(void)
+{
+    char body[256];
+    const char *name = document_name(active);
+    size_t n = ciel_strlcpy(body, name, sizeof(body));
+    if (n < sizeof(body))
+        ciel_strlcpy(body + n, "\n\nUnsaved edits will be lost.", sizeof(body) - n);
+    return ciel_msgbox("Discard unsaved edits?", body,
+                       CIEL_MB_DISCARD | CIEL_MB_CANCEL,
+                       CIEL_MB_ICON_WARNING) == CIEL_MB_DISCARD;
+}
+
 static void proceed(unsigned action)
 {
     if (action == CLOSE || action == CLOSE_TAB) {
         close_tab();
-        while (action == CLOSE && !closing && !active->modified)
+        while (action == CLOSE && !closing) {
+            if (active->modified) {
+                ui.dirty = true;
+                ciel_widget_flush(&ui);
+                if (!confirm_discard())
+                    break;
+            }
             close_tab();
-        if (action == CLOSE && !closing) {
-            pending = CLOSE;
-            mode = DISCARD;
         }
     } else if (action == OPEN)
         open_document(target, false);
@@ -756,8 +748,8 @@ static void request(unsigned action)
             return;
     }
     if (active->modified) {
-        pending = action;
-        mode = DISCARD;
+        if (confirm_discard())
+            proceed(action);
     } else
         proceed(action);
 }
@@ -779,6 +771,7 @@ static void pick_file(bool save)
 
 static void modal_event(const ciel_gui_event_t *e)
 {
+    (void)e;
     if (mode == PICKING) {
         int choice = ciel_portal_poll(&picker);
         if (choice == CIEL_DIALOG_WAIT)
@@ -805,26 +798,20 @@ static void modal_event(const ciel_gui_event_t *e)
                 ciel_strlcpy(active->message, ciel_strerror(fd), sizeof(active->message));
             else {
                 replacement = fd;
-                mode = OVERWRITE;
+                char body[320];
+                size_t n = ciel_strlcpy(body, target, sizeof(body));
+                if (n < sizeof(body))
+                    ciel_strlcpy(body + n, "\n\nThis file already exists. Replace it?", sizeof(body) - n);
+                if (ciel_msgbox("Replace existing file?", body,
+                                CIEL_MB_REPLACE | CIEL_MB_CANCEL,
+                                CIEL_MB_ICON_WARNING) != CIEL_MB_REPLACE ||
+                    !save_to(target, replacement))
+                    ciel_close(replacement);
+                replacement = -1;
             }
         }
         return;
     }
-    bool overwrite = mode == OVERWRITE;
-    int choice = ciel_dialog_event(confirmation(), e);
-    if (e->type == CIEL_GUI_KEY && (e->mods & CIEL_MOD_CTRL) &&
-        (e->ch | 32u) == (overwrite ? 'r' : 'd'))
-        choice = CIEL_DIALOG_ACCEPT;
-    if (choice == CIEL_DIALOG_WAIT)
-        return;
-    ui.dirty = true;
-    mode = EDITING;
-    if (overwrite) {
-        if (choice != CIEL_DIALOG_ACCEPT || !save_to(target, replacement))
-            ciel_close(replacement);
-        replacement = -1;
-    } else if (choice == CIEL_DIALOG_ACCEPT)
-        proceed(pending);
 }
 
 static void action(ciel_widget_view_t *view, unsigned id, void *context)

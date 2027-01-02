@@ -137,8 +137,15 @@ static void save(bool flatten)
     if (output_format(app.target) == BMP && !flatten)
         for (int i = 0; i < im.w * im.h; i++)
             if ((im.pixels[i] >> 24) != 255) {
-                app.modal = FLATTEN;
-                return;
+                if (ciel_msgbox("BMP does not support transparency",
+                                "Transparent pixels will appear on white.\nContinue saving as BMP?",
+                                CIEL_MB_ACCEPT | CIEL_MB_CANCEL,
+                                CIEL_MB_ICON_INFO) != CIEL_MB_ACCEPT) {
+                    release_target();
+                    return;
+                }
+                flatten = true;
+                break;
             }
     int rc = write_image(app.target, replacement, im);
     release_target();
@@ -177,9 +184,16 @@ static void save_as(void)
         return;
     }
     replacement = ciel_open(app.target);
-    if (replacement >= 0)
-        app.modal = OVERWRITE;
-    else if (replacement == CIEL_ERR_NOT_FOUND) {
+    if (replacement >= 0) {
+        char body[320];
+        snprintf(body, sizeof(body), "%s\n\nThis file already exists. Replace it?", app.target);
+        if (ciel_msgbox("Replace existing file?", body,
+                        CIEL_MB_REPLACE | CIEL_MB_CANCEL,
+                        CIEL_MB_ICON_WARNING) == CIEL_MB_REPLACE)
+            save(false);
+        else
+            release_target();
+    } else if (replacement == CIEL_ERR_NOT_FOUND) {
         replacement = -1;
         save(false);
     } else
@@ -223,9 +237,13 @@ static void dimensions(int id)
 static void request(int id, bool confirmed)
 {
     if (!confirmed && app.doc.revision != app.doc.saved) {
-        app.command = id;
-        app.modal = DISCARD;
-    } else if (id == OPEN)
+        if (ciel_msgbox("Discard unsaved changes?",
+                        "Changes since the last save will be lost.",
+                        CIEL_MB_DISCARD | CIEL_MB_CANCEL,
+                        CIEL_MB_ICON_WARNING) != CIEL_MB_DISCARD)
+            return;
+    }
+    if (id == OPEN)
         open_image();
     else if (id == NEW)
         dimensions(NEW);
@@ -513,9 +531,6 @@ static void modal_event(const ciel_gui_event_t *e)
     }
     switch (mode) {
     case DIMENSIONS: apply_size(); break;
-    case DISCARD: request(app.command, true); break;
-    case OVERWRITE:
-    case FLATTEN: save(mode == FLATTEN); break;
     case LABEL: label(); break;
     case MIXER: accept_mixer(); break;
     default: break;

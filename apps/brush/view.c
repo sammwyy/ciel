@@ -266,18 +266,6 @@ ciel_dialog_t dialog(void)
         title = app.command == NEW ? "New image" : "Canvas size";
         h = 185;
         break;
-    case DISCARD:
-        title = "Discard unsaved changes?";
-        accept = "Discard";
-        break;
-    case OVERWRITE:
-        title = "Replace existing file?";
-        accept = "Replace";
-        break;
-    case FLATTEN:
-        title = "BMP does not support transparency";
-        accept = "Continue";
-        break;
     default: break;
     }
     return (ciel_dialog_t){
@@ -313,12 +301,6 @@ static void modal(ciel_canvas_t *c)
         }
         for (int i = 0; i < (app.modal == LABEL ? 1 : 2); i++)
             ciel_canvas_input(c, field_box(i), app.input[i], &app.edit[i], app.field == i);
-    } else {
-        const char *message = app.modal == DISCARD   ? "Changes since the last save will be lost."
-                              : app.modal == FLATTEN ? "Transparent pixels will appear on white."
-                                                     : app.target;
-        int skip = max(0, (int)strlen(message) - (b.width - 32) / 8);
-        ciel_canvas_text(c, x, y, b.width - 32, message + skip, ink);
     }
 }
 

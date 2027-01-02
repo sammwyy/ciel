@@ -1,5 +1,7 @@
 #include "diskman.h"
 #include "view.h"
+#include <ciel/msgbox.h>
+#include <ciel/string.h>
 
 enum { OPEN = 100, PARENT, PROPERTIES, CLOSE, RESCAN, MAP, MEDIA };
 static ciel_widget_view_t ui;
@@ -12,7 +14,6 @@ static unsigned checked, total;
 static const char *message;
 static unsigned form, field;
 static format_t format;
-static bool confirm_quick;
 static char name[32], size[11];
 static ciel_input_edit_t edit[2];
 enum { FORM_W = 574, FORM_H = 328, INPUT_W = FORM_W - 144, INPUT_X = 124 - FORM_W / 2 };
@@ -195,12 +196,6 @@ static ciel_radios_t choice(unsigned index)
                              (int)index * 32, INPUT_W, 26}, index ? 2 : FORMAT_COUNT, 6};
 }
 
-static ciel_dialog_t warning(void)
-{
-    return (ciel_dialog_t){{(int)ui.width / 2 - 202, (int)ui.height / 2 - 78, 404, 156},
-                           "Quick format?", "Format", "Cancel"};
-}
-
 static unsigned usable_mib(void)
 {
     if (format.gpt && rows[selected].blank)
@@ -283,12 +278,6 @@ static void paint_form(ciel_canvas_t *c, int x, int y)
                            create ? "Create" : remove ? "Erase disk" : "Save", true);
 }
 
-static ciel_dialog_t deletion(void)
-{
-    return (ciel_dialog_t){{(int)ui.width / 2 - 188, (int)ui.height / 2 - 76, 376, 152},
-                           "Delete partition?", "Delete", "Cancel"};
-}
-
 static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
 {
     (void)context;
@@ -323,23 +312,9 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         ciel_canvas_progress(c, x + 15, y + 40, 310, 18, checked, total);
         ciel_canvas_text(c, x + 15, y + 72, 310, formatting ? "Do not disconnect the disk." :
                          "Esc to cancel before writing", t->muted);
-    } else if (confirm_quick) {
-        ciel_dialog_t dialog = warning();
-        ciel_canvas_dialog(c, dialog);
-        int x = dialog.box.x + 14, y = dialog.box.y + 35;
-        ciel_canvas_text(c, x, y, 360, d->name, t->foreground);
-        ciel_canvas_text(c, x, y + 22, 372, "Unchecked data may be lost.", t->danger);
-        ciel_canvas_text(c, x, y + 44, 372, "Ctrl+Enter to format. Esc to go back.", t->muted);
     } else if (form == PROPERTIES)
         disk_properties(c, rows + selected, gap_length);
-    else if (form == DELETE_VOLUME) {
-        ciel_dialog_t dialog = deletion();
-        ciel_canvas_dialog(c, dialog);
-        int x = dialog.box.x + 14, y = dialog.box.y + 36;
-        ciel_canvas_text(c, x, y, 340, d->name, t->foreground);
-        ciel_canvas_text(c, x, y + 21, 340, "Files on this partition will be lost.", t->danger);
-        ciel_canvas_text(c, x, y + 42, 340, "Ctrl+Enter to delete. Esc to cancel.", t->muted);
-    } else if (form)
+    else if (form)
         paint_form(c, w / 2 - (form == CREATE ? FORM_W / 2 : 182),
                    h / 2 - (form == CREATE ? FORM_H / 2 : 107));
 }
@@ -419,13 +394,20 @@ static void request(unsigned action)
                           "Need 4-2047 MiB within free space.";
                 return;
             }
-            if (format.quick && !confirm_quick) {
-                confirm_quick = true;
-                return;
+            if (format.quick) {
+                char body[192];
+                size_t n = ciel_strlcpy(body, current()->name, sizeof(body));
+                if (n < sizeof(body))
+                    ciel_strlcpy(body + n,
+                                 "\n\nQuick format skips disk verification and may destroy unchecked data.",
+                                 sizeof(body) - n);
+                if (ciel_msgbox("Quick format?", body,
+                                CIEL_MB_ACCEPT | CIEL_MB_CANCEL,
+                                CIEL_MB_ICON_WARNING) != CIEL_MB_ACCEPT)
+                    return;
             }
         }
     }
-    confirm_quick = false;
     form = 0;
     if (action == CREATE) {
         message = format.quick ? "Creating volume..." : "Checking disk and creating volume...";
@@ -461,9 +443,18 @@ static void activate(unsigned action)
         if (ciel_path(CIEL_PATH_VOLUMES, current()->mount, path, sizeof(path)) ||
             ciel_launch_default("file_manager", path) < 0)
             message = "Cannot open the volume.";
-    } else if (action == DELETE_VOLUME)
-        form = action;
-    else if (action == CIEL_DISK_REMOVE_INSTALL) {
+    } else if (action == DELETE_VOLUME) {
+        char body[192];
+        size_t n = ciel_strlcpy(body, current()->name, sizeof(body));
+        if (n < sizeof(body))
+            ciel_strlcpy(body + n,
+                         "\n\nAll files on this partition will be permanently lost.",
+                         sizeof(body) - n);
+        if (ciel_msgbox("Delete partition?", body,
+                        CIEL_MB_YES | CIEL_MB_NO,
+                        CIEL_MB_ICON_CRITICAL) == CIEL_MB_YES)
+            request(DELETE_VOLUME);
+    } else if (action == CIEL_DISK_REMOVE_INSTALL) {
         form = action;
         name[0] = 0;
         focus(0);
@@ -523,13 +514,7 @@ static bool handle(ciel_gui_event_t e)
     bool key = e.type == CIEL_GUI_KEY;
     bool click = e.type == CIEL_GUI_MOUSE && e.code == CIEL_GUI_MOUSE_LEFT;
     int w = ui.width, h = ui.height;
-    if (confirm_quick) {
-        int response = ciel_dialog_event(warning(), &e);
-        if (response == CIEL_DIALOG_ACCEPT || (key && e.code == CIEL_KEY_ENTER && (e.mods & CIEL_MOD_CTRL)))
-            request(CREATE);
-        else if (response == CIEL_DIALOG_CANCEL)
-            confirm_quick = false;
-    } else if (key && e.code == CIEL_KEY_ESCAPE) {
+    if (key && e.code == CIEL_KEY_ESCAPE) {
         if (!form)
             return false;
         form = 0;
@@ -539,13 +524,7 @@ static bool handle(ciel_gui_event_t e)
             form = 0;
     } else if (w < MIN_WIDTH || h < MIN_HEIGHT)
         return true;
-    else if (form == DELETE_VOLUME) {
-        int response = ciel_dialog_event(deletion(), &e);
-        if (response == CIEL_DIALOG_ACCEPT || (key && e.code == CIEL_KEY_ENTER && (e.mods & CIEL_MOD_CTRL)))
-            request(form);
-        else if (response == CIEL_DIALOG_CANCEL)
-            form = 0;
-    } else if (form) {
+    else if (form) {
         int height = form == CREATE ? FORM_H : 214, width = form == CREATE ? FORM_W : 364;
         int x = e.x - w / 2 + width / 2, y = e.y - h / 2 + height / 2;
         bool button = click && y >= height - 43 && y < height - 14;
