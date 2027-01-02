@@ -632,13 +632,6 @@ int main(void)
             int sc = (rw >= 200 && rh >= 130) ? 3 : 2;
             int frame = ((int)(anim_t * 14.0f)) % 6;
 
-            /* Sparkling scrolling pixel stars */
-            int star_sz = (sc >= 3) ? 2 : 1;
-            for (int i = 0; i < 18; i++) {
-                int ph = (stars[i].phase + (int)(anim_t * 11.0f)) % 6;
-                draw_nyan_star(stars[i].x, stars[i].y, ph, star_sz);
-            }
-
             /* Iconic 6-frame bounce offsets */
             static const int body_dy_tbl[6] = { 0, 0, 1, 1, 0, 0 };
             static const int head_dx_tbl[6] = { 0, 1, 1, 1, 0, 0 };
@@ -648,11 +641,14 @@ int main(void)
             int base_x = (int)rw / 2 - 14 * sc;
             int base_y = (int)rh / 2 - 10 * sc;
             int body_y = base_y + body_dy_tbl[frame] * sc;
+            int star_sz = (sc >= 3) ? 2 : 1;
 
             if (mode3d) {
-                /* 3D perspective waving GL rainbow ribbon */
+                /* 3D perspective waving GL rainbow ribbon (drawn on GPU before CPU sprites -> zero upload!) */
                 glDisable(GL_DEPTH_TEST);
                 glDisable(GL_CULL_FACE);
+                glDisable(GL_LIGHTING);
+                glDisable(GL_BLEND);
                 glMatrixMode(GL_PROJECTION);
                 glLoadIdentity();
                 glPerspective(52.0f, (GLfloat)rw / (GLfloat)rh, 0.1f, 30.0f);
@@ -679,7 +675,17 @@ int main(void)
                     }
                     glEnd();
                 }
+                /* Sparkling scrolling pixel stars */
+                for (int i = 0; i < 18; i++) {
+                    int ph = (stars[i].phase + (int)(anim_t * 11.0f)) % 6;
+                    draw_nyan_star(stars[i].x, stars[i].y, ph, star_sz);
+                }
             } else {
+                /* Sparkling scrolling pixel stars */
+                for (int i = 0; i < 18; i++) {
+                    int ph = (stars[i].phase + (int)(anim_t * 11.0f)) % 6;
+                    draw_nyan_star(stars[i].x, stars[i].y, ph, star_sz);
+                }
                 /* Authentic stepped 6-stripe Nyan Cat rainbow trail */
                 int seg_w = sc * 9;
                 int band_h = sc * 3; /* 6 * 3 = 18px = exact Pop-Tart height! */

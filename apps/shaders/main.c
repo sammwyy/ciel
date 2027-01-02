@@ -280,6 +280,351 @@ static void render_warp(uint32_t *fb, unsigned w, unsigned h, GLfloat time)
     }
 }
 
+/* =========================================================================
+ *  Hardware GPU 3D paths for all 4 Shader Toy effects (VirGL 3D / SVGA3D)
+ * ========================================================================= */
+
+static void unpack_rgb(uint32_t c, GLfloat *r, GLfloat *g, GLfloat *b)
+{
+    *r = ((c >> 16) & 255u) * (1.0f / 255.0f);
+    *g = ((c >> 8)  & 255u) * (1.0f / 255.0f);
+    *b = (c & 255u) * (1.0f / 255.0f);
+}
+
+static void render_plasma_hw(GLfloat time, bool fast_mode)
+{
+    int gx = fast_mode ? 24 : 32;
+    int gy = fast_mode ? 18 : 24;
+    static GLfloat vr[25][33], vg[25][33], vb[25][33];
+    int t1 = (int)(time * 48.0f);
+    int t2 = (int)(time * 36.0f);
+    int t3 = (int)(time * 28.0f);
+    GLfloat cx = 0.5f + sin_i8[t3 & 255] * (1.0f / 360.0f);
+    GLfloat cy = 0.5f + sin_i8[(t2 + 64) & 255] * (1.0f / 360.0f);
+    for (int j = 0; j <= gy; j++) {
+        GLfloat uy = (GLfloat)j / (GLfloat)gy;
+        int fy = (int)(uy * 220.0f);
+        int vy = sin_i8[(fy + t2) & 255];
+        GLfloat dy = (uy - cy) * 180.0f;
+        for (int i = 0; i <= gx; i++) {
+            GLfloat ux = (GLfloat)i / (GLfloat)gx;
+            int fx = (int)(ux * 240.0f);
+            GLfloat dx = (ux - cx) * 240.0f;
+            int d2 = ((int)(dx * dx + dy * dy)) >> 5;
+            int v = sin_i8[(fx + t1) & 255] + vy +
+                    sin_i8[(((fx + fy) >> 1) + t3) & 255] +
+                    sin_i8[(d2 - t1) & 255];
+            unpack_rgb(plasma_pal[((v >> 2) + 128 + t3) & 255],
+                       &vr[j][i], &vg[j][i], &vb[j][i]);
+        }
+    }
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_BLEND);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glBegin(GL_TRIANGLES);
+    for (int j = 0; j < gy; j++) {
+        GLfloat y0 = 1.0f - 2.0f * (GLfloat)j / (GLfloat)gy;
+        GLfloat y1 = 1.0f - 2.0f * (GLfloat)(j + 1) / (GLfloat)gy;
+        for (int i = 0; i < gx; i++) {
+            GLfloat x0 = -1.0f + 2.0f * (GLfloat)i / (GLfloat)gx;
+            GLfloat x1 = -1.0f + 2.0f * (GLfloat)(i + 1) / (GLfloat)gx;
+            glColor3f(vr[j][i],     vg[j][i],     vb[j][i]);     glVertex3f(x0, y0, 0.0f);
+            glColor3f(vr[j+1][i],   vg[j+1][i],   vb[j+1][i]);   glVertex3f(x0, y1, 0.0f);
+            glColor3f(vr[j+1][i+1], vg[j+1][i+1], vb[j+1][i+1]); glVertex3f(x1, y1, 0.0f);
+            glColor3f(vr[j][i],     vg[j][i],     vb[j][i]);     glVertex3f(x0, y0, 0.0f);
+            glColor3f(vr[j+1][i+1], vg[j+1][i+1], vb[j+1][i+1]); glVertex3f(x1, y1, 0.0f);
+            glColor3f(vr[j][i+1],   vg[j][i+1],   vb[j][i+1]);   glVertex3f(x1, y0, 0.0f);
+        }
+    }
+    glEnd();
+}
+
+static void render_tunnel_hw(unsigned w, unsigned h, GLfloat time)
+{
+    glClearColor(0.85f, 0.94f, 1.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_BLEND);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glPerspective(60.0f, (GLfloat)w / (GLfloat)h, 0.15f, 40.0f);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    enum { SLICES = 24, RINGS = 18 };
+    GLfloat scroll = time * 4.5f;
+    GLfloat twist  = time * 0.55f;
+    GLfloat ring_len = 1.65f;
+    GLfloat z_off = scroll - (GLfloat)(int)scroll;
+    int base_ring = (int)scroll;
+
+    glBegin(GL_TRIANGLES);
+    for (int r = 0; r < RINGS; r++) {
+        GLfloat z0 = -((GLfloat)r - z_off) * ring_len - 0.10f;
+        GLfloat z1 = z0 - ring_len;
+        GLfloat d0 = clamp01(-z0 / ((GLfloat)RINGS * ring_len));
+        GLfloat d1 = clamp01(-z1 / ((GLfloat)RINGS * ring_len));
+        GLfloat fog0 = 1.0f - d0;
+        GLfloat fog1 = 1.0f - d1;
+        GLfloat sway0x = gl_fast_sin(-z0 * 0.18f + time * 1.1f) * 0.65f * d0;
+        GLfloat sway0y = gl_fast_cos(-z0 * 0.15f + time * 0.9f) * 0.50f * d0;
+        GLfloat sway1x = gl_fast_sin(-z1 * 0.18f + time * 1.1f) * 0.65f * d1;
+        GLfloat sway1y = gl_fast_cos(-z1 * 0.15f + time * 0.9f) * 0.50f * d1;
+        int ring_id = r + base_ring;
+        for (int s = 0; s < SLICES; s++) {
+            GLfloat a0 = twist + (GLfloat)s * (6.2831853f / (GLfloat)SLICES);
+            GLfloat a1 = twist + (GLfloat)(s + 1) * (6.2831853f / (GLfloat)SLICES);
+            GLfloat c0 = gl_fast_cos(a0), s0 = gl_fast_sin(a0);
+            GLfloat c1 = gl_fast_cos(a1), s1 = gl_fast_sin(a1);
+            bool cell = ((ring_id + s) & 1) != 0;
+            GLfloat pulse = 0.5f + 0.5f * gl_fast_sin((GLfloat)ring_id * 0.7f + time * 3.0f);
+            GLfloat cr = cell ? (0.15f + pulse * 0.72f) : 0.06f;
+            GLfloat cg = cell ? (0.86f - pulse * 0.36f) : (0.18f + pulse * 0.35f);
+            GLfloat cb = cell ? 0.98f : (0.44f + pulse * 0.45f);
+            GLfloat g0 = (1.0f - fog0) * (1.0f - fog0);
+            GLfloat g1 = (1.0f - fog1) * (1.0f - fog1);
+            GLfloat r0 = clamp01(cr * fog0 + g0 * 0.88f);
+            GLfloat gr0 = clamp01(cg * fog0 + g0 * 0.94f);
+            GLfloat b0 = clamp01(cb * fog0 + g0 * 1.00f);
+            GLfloat r1 = clamp01(cr * fog1 + g1 * 0.88f);
+            GLfloat gr1 = clamp01(cg * fog1 + g1 * 0.94f);
+            GLfloat b1 = clamp01(cb * fog1 + g1 * 1.00f);
+            GLfloat rad = 2.10f;
+            glColor3f(r0, gr0, b0); glVertex3f(sway0x + c0 * rad, sway0y + s0 * rad, z0);
+            glColor3f(r0, gr0, b0); glVertex3f(sway0x + c1 * rad, sway0y + s1 * rad, z0);
+            glColor3f(r1, gr1, b1); glVertex3f(sway1x + c1 * rad, sway1y + s1 * rad, z1);
+            glColor3f(r0, gr0, b0); glVertex3f(sway0x + c0 * rad, sway0y + s0 * rad, z0);
+            glColor3f(r1, gr1, b1); glVertex3f(sway1x + c1 * rad, sway1y + s1 * rad, z1);
+            glColor3f(r1, gr1, b1); glVertex3f(sway1x + c0 * rad, sway1y + s0 * rad, z1);
+        }
+    }
+    glEnd();
+}
+
+static void draw_chrome_sphere_hw(gl_vec3_t center, GLfloat radius, const GLfloat tint[3],
+                                  gl_vec3_t ro, gl_vec3_t ldir)
+{
+    enum { STACKS = 10, SLICES = 16 };
+    glBegin(GL_TRIANGLES);
+    for (int st = 0; st < STACKS; st++) {
+        GLfloat p0 = -1.5707963f + 3.1415926f * (GLfloat)st / (GLfloat)STACKS;
+        GLfloat p1 = -1.5707963f + 3.1415926f * (GLfloat)(st + 1) / (GLfloat)STACKS;
+        GLfloat cp0 = gl_fast_cos(p0), sp0 = gl_fast_sin(p0);
+        GLfloat cp1 = gl_fast_cos(p1), sp1 = gl_fast_sin(p1);
+        for (int sl = 0; sl < SLICES; sl++) {
+            GLfloat t0 = 6.2831853f * (GLfloat)sl / (GLfloat)SLICES;
+            GLfloat t1 = 6.2831853f * (GLfloat)(sl + 1) / (GLfloat)SLICES;
+            GLfloat ct0 = gl_fast_cos(t0), st0 = gl_fast_sin(t0);
+            GLfloat ct1 = gl_fast_cos(t1), st1 = gl_fast_sin(t1);
+            gl_vec3_t n[4] = {
+                {cp0 * ct0, sp0, cp0 * st0},
+                {cp0 * ct1, sp0, cp0 * st1},
+                {cp1 * ct1, sp1, cp1 * st1},
+                {cp1 * ct0, sp1, cp1 * st0},
+            };
+            gl_vec3_t p[4];
+            GLfloat cr[4], cg[4], cb[4];
+            for (int k = 0; k < 4; k++) {
+                p[k] = gl_vec3(center.x + n[k].x * radius,
+                               center.y + n[k].y * radius,
+                               center.z + n[k].z * radius);
+                gl_vec3_t rd = gl_vec3_norm(gl_vec3_sub(p[k], ro));
+                GLfloat ddn = 2.0f * gl_vec3_dot(rd, n[k]);
+                gl_vec3_t rf = gl_vec3(rd.x - ddn * n[k].x, rd.y - ddn * n[k].y, rd.z - ddn * n[k].z);
+                GLfloat er, eg, eb;
+                if (rf.y < -0.02f) {
+                    GLfloat ft = (-0.95f - p[k].y) / rf.y;
+                    bool ck = ((fast_floor_i((p[k].x + rf.x * ft) * 1.4f) +
+                                fast_floor_i((p[k].z + rf.z * ft) * 1.4f)) & 1) != 0;
+                    er = ck ? 0.15f : 0.78f; eg = ck ? 0.22f : 0.84f; eb = ck ? 0.35f : 0.92f;
+                } else {
+                    GLfloat sy = clamp01(rf.y * 1.6f);
+                    er = 0.70f * (1.0f - sy) + 0.10f * sy;
+                    eg = 0.84f * (1.0f - sy) + 0.28f * sy;
+                    eb = 0.98f * (1.0f - sy) + 0.78f * sy;
+                }
+                GLfloat diff = gl_vec3_dot(n[k], ldir);
+                if (diff < 0.0f) diff = 0.0f;
+                GLfloat sp = gl_vec3_dot(rf, ldir);
+                GLfloat spec = 0.0f;
+                if (sp > 0.0f) { GLfloat s2 = sp * sp; GLfloat s4 = s2 * s2; spec = s4 * s4 * 1.15f; }
+                GLfloat kk = 0.22f + 0.45f * diff;
+                cr[k] = clamp01(tint[0] * kk + er * 0.48f + spec);
+                cg[k] = clamp01(tint[1] * kk + eg * 0.48f + spec);
+                cb[k] = clamp01(tint[2] * kk + eb * 0.48f + spec);
+            }
+            static const int idx[6] = {0, 1, 2, 0, 2, 3};
+            for (int k = 0; k < 6; k++) {
+                int m = idx[k];
+                glColor3f(cr[m], cg[m], cb[m]);
+                glVertex3f(p[m].x, p[m].y, p[m].z);
+            }
+        }
+    }
+    glEnd();
+}
+
+static void render_spheres_hw(unsigned w, unsigned h, GLfloat time)
+{
+    gl_vec3_t centers[3] = {
+        {gl_fast_sin(time * 1.15f) * 1.25f, 0.15f + gl_fast_cos(time * 1.45f) * 0.35f, gl_fast_cos(time * 1.15f) * 0.90f},
+        {gl_fast_cos(time * 0.85f) * 1.10f, 0.05f + gl_fast_sin(time * 1.25f) * 0.38f, gl_fast_sin(time * 0.85f) * 1.00f - 0.35f},
+        {gl_fast_sin(time * 0.65f + 2.1f) * 0.70f, 0.48f + gl_fast_cos(time * 1.05f) * 0.25f, gl_fast_cos(time * 0.65f + 2.1f) * 0.75f - 0.45f},
+    };
+    static const GLfloat tint[3][3] = {
+        {0.95f, 0.35f, 0.42f},
+        {0.32f, 0.92f, 0.65f},
+        {0.36f, 0.65f, 1.00f},
+    };
+    const gl_vec3_t ro = {0.0f, 0.35f, 3.3f};
+    const gl_vec3_t ldir = gl_vec3_norm(gl_vec3(0.55f, 0.82f, 0.45f));
+
+    glClear(GL_DEPTH_BUFFER_BIT);
+    /* Sky backdrop quad */
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_BLEND);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glBegin(GL_TRIANGLES);
+    glColor3f(0.08f, 0.24f, 0.72f); glVertex3f(-1.0f,  1.0f, 0.999f);
+    glColor3f(0.68f, 0.84f, 0.98f); glVertex3f(-1.0f, -1.0f, 0.999f);
+    glColor3f(0.68f, 0.84f, 0.98f); glVertex3f( 1.0f, -1.0f, 0.999f);
+    glColor3f(0.08f, 0.24f, 0.72f); glVertex3f(-1.0f,  1.0f, 0.999f);
+    glColor3f(0.68f, 0.84f, 0.98f); glVertex3f( 1.0f, -1.0f, 0.999f);
+    glColor3f(0.08f, 0.24f, 0.72f); glVertex3f( 1.0f,  1.0f, 0.999f);
+    glEnd();
+
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glPerspective(56.0f, (GLfloat)w / (GLfloat)h, 0.2f, 40.0f);
+    gl_mat4_t view = gl_mat4_lookat(ro, gl_vec3(0.0f, 0.05f, 0.0f), gl_vec3(0.0f, 1.0f, 0.0f));
+    gl_mat4_t proj;
+    glGetMatrixf(GL_PROJECTION, proj.m);
+    gl_mat4_t vp = gl_mat4_mul(proj, view);
+    glLoadMatrixf(vp.m);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    /* Checkerboard floor with contact shadows */
+    enum { N = 12 };
+    GLfloat cell = 0.72f, half = (GLfloat)N * 0.5f * cell;
+    glBegin(GL_TRIANGLES);
+    for (int iz = 0; iz < N; iz++) {
+        GLfloat z0 = -half + (GLfloat)iz * cell, z1 = z0 + cell;
+        for (int ix = 0; ix < N; ix++) {
+            GLfloat x0 = -half + (GLfloat)ix * cell, x1 = x0 + cell;
+            bool ck = ((ix + iz) & 1) != 0;
+            GLfloat br = ck ? 0.16f : 0.78f, bg = ck ? 0.24f : 0.84f, bb = ck ? 0.36f : 0.92f;
+            GLfloat vx[4] = {x0, x1, x1, x0}, vz[4] = {z1, z1, z0, z0};
+            GLfloat cr[4], cg[4], cb[4];
+            for (int k = 0; k < 4; k++) {
+                GLfloat sh = 1.0f;
+                for (int s = 0; s < 3; s++) {
+                    GLfloat dx = vx[k] - centers[s].x, dz = vz[k] - centers[s].z;
+                    GLfloat d2 = dx * dx + dz * dz;
+                    if (d2 < 0.55f) sh *= 0.35f + d2 * 1.18f;
+                }
+                GLfloat d = gl_fast_sqrt(vx[k]*vx[k] + vz[k]*vz[k]);
+                GLfloat fog = clamp01(1.0f - d * 0.14f);
+                cr[k] = br * sh * fog + 0.56f * (1.0f - fog);
+                cg[k] = bg * sh * fog + 0.72f * (1.0f - fog);
+                cb[k] = bb * sh * fog + 0.90f * (1.0f - fog);
+            }
+            static const int idx[6] = {0, 1, 2, 0, 2, 3};
+            for (int k = 0; k < 6; k++) {
+                int m = idx[k];
+                glColor3f(cr[m], cg[m], cb[m]);
+                glVertex3f(vx[m], -0.95f, vz[m]);
+            }
+        }
+    }
+    glEnd();
+
+    for (int i = 0; i < 3; i++)
+        draw_chrome_sphere_hw(centers[i], 0.58f, tint[i], ro, ldir);
+}
+
+static void render_warp_hw(unsigned w, unsigned h, GLfloat time)
+{
+    glClearColor(0.02f, 0.03f, 0.09f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_BLEND);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glPerspective(65.0f, (GLfloat)w / (GLfloat)h, 0.1f, 40.0f);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    /* Swirling nebula fan */
+    enum { SEGS = 28, RINGS = 10 };
+    glBegin(GL_TRIANGLES);
+    for (int r = 0; r < RINGS; r++) {
+        GLfloat r0 = 0.08f + (GLfloat)r * 0.42f;
+        GLfloat r1 = r0 + 0.42f;
+        GLfloat z0 = -8.0f + (GLfloat)r * 0.55f;
+        GLfloat z1 = z0 + 0.55f;
+        GLfloat f0 = clamp01((GLfloat)r / (GLfloat)RINGS);
+        GLfloat f1 = clamp01((GLfloat)(r + 1) / (GLfloat)RINGS);
+        for (int s = 0; s < SEGS; s++) {
+            GLfloat a0 = (GLfloat)s * (6.2831853f / (GLfloat)SEGS) + time * 0.35f;
+            GLfloat a1 = (GLfloat)(s + 1) * (6.2831853f / (GLfloat)SEGS) + time * 0.35f;
+            GLfloat w0 = 0.5f + 0.25f * (gl_fast_sin(a0 * 3.0f + (GLfloat)r * 0.55f - time * 2.2f) +
+                                         gl_fast_sin((GLfloat)r * 0.9f - time * 3.4f));
+            GLfloat w1 = 0.5f + 0.25f * (gl_fast_sin(a1 * 3.0f + (GLfloat)r * 0.55f - time * 2.2f) +
+                                         gl_fast_sin((GLfloat)r * 0.9f - time * 3.4f));
+            GLfloat c0x = gl_fast_cos(a0), c0y = gl_fast_sin(a0);
+            GLfloat c1x = gl_fast_cos(a1), c1y = gl_fast_sin(a1);
+            glColor3f((0.05f + w0 * 0.60f) * f0, (0.08f + w0 * 0.28f) * f0, (0.18f + w0 * 0.78f) * f0);
+            glVertex3f(c0x * r0, c0y * r0, z0);
+            glColor3f((0.05f + w1 * 0.60f) * f0, (0.08f + w1 * 0.28f) * f0, (0.18f + w1 * 0.78f) * f0);
+            glVertex3f(c1x * r0, c1y * r0, z0);
+            glColor3f((0.05f + w1 * 0.60f) * f1, (0.08f + w1 * 0.28f) * f1, (0.18f + w1 * 0.78f) * f1);
+            glVertex3f(c1x * r1, c1y * r1, z1);
+            glColor3f((0.05f + w0 * 0.60f) * f0, (0.08f + w0 * 0.28f) * f0, (0.18f + w0 * 0.78f) * f0);
+            glVertex3f(c0x * r0, c0y * r0, z0);
+            glColor3f((0.05f + w1 * 0.60f) * f1, (0.08f + w1 * 0.28f) * f1, (0.18f + w1 * 0.78f) * f1);
+            glVertex3f(c1x * r1, c1y * r1, z1);
+            glColor3f((0.05f + w0 * 0.60f) * f1, (0.08f + w0 * 0.28f) * f1, (0.18f + w0 * 0.78f) * f1);
+            glVertex3f(c0x * r1, c0y * r1, z1);
+        }
+    }
+    /* Glowing 3D hyperspace star streaks flying toward the camera */
+    for (int i = 0; i < 96; i++) {
+        unsigned h0 = (unsigned)(i * 2654435761u);
+        GLfloat ang = (GLfloat)(h0 & 1023u) * (6.2831853f / 1024.0f) + time * 0.12f;
+        GLfloat rad = 0.35f + (GLfloat)((h0 >> 10) & 255u) * (3.4f / 255.0f);
+        GLfloat phase = (GLfloat)((h0 >> 18) & 255u) * (18.0f / 255.0f);
+        GLfloat pz = phase + time * 14.0f;
+        pz -= (GLfloat)(int)(pz * (1.0f / 17.5f)) * 17.5f;
+        GLfloat z = -18.0f + pz;
+        GLfloat ztail = z - 1.35f;
+        GLfloat bx = gl_fast_cos(ang) * rad, by = gl_fast_sin(ang) * rad;
+        GLfloat tx = -gl_fast_sin(ang) * 0.025f, ty = gl_fast_cos(ang) * 0.025f;
+        GLfloat br = clamp01((z + 18.0f) / 14.0f);
+        glColor3f(0.82f * br, 0.92f * br, 1.0f * br); glVertex3f(bx - tx, by - ty, z);
+        glColor3f(0.82f * br, 0.92f * br, 1.0f * br); glVertex3f(bx + tx, by + ty, z);
+        glColor3f(0.18f * br, 0.35f * br, 0.85f * br); glVertex3f(bx, by, ztail);
+    }
+    glEnd();
+}
+
 int main(void)
 {
     bool low_mem = glIsLowMemory();
@@ -299,10 +644,16 @@ int main(void)
     unsigned max_rh = low_mem ? 135u : 180u;
     unsigned rw = w, rh = h;
     glFitResolution(w, h, max_rw, max_rh, &rw, &rh);
-    gl_context_t *ctx = glCreateContext(rw, rh, 0);
+    gl_context_t *ctx = glCreateContext(rw, rh, GL_CTX_DEPTH);
     if (!ctx) {
         ciel_gui_close(win);
         return 1;
+    }
+    if (glIsHardwareAccelerated(ctx) && !low_mem) {
+        max_rw = 440u;
+        max_rh = 330u;
+        glFitResolution(w, h, max_rw, max_rh, &rw, &rh);
+        glResizeContext(ctx, rw, rh);
     }
 
     init_luts();
@@ -359,15 +710,27 @@ int main(void)
             if (!paused)
                 sim_t += dt;
 
-            uint32_t *fb = glGetColorBuffer(ctx);
-            if (mode == 0)
-                render_plasma(fb, rw, rh, sim_t);
-            else if (mode == 1)
-                render_tunnel(fb, rw, rh, sim_t);
-            else if (mode == 2)
-                render_spheres(fb, rw, rh, sim_t, fast_mode ? 2u : 1u);
-            else
-                render_warp(fb, rw, rh, sim_t);
+            bool hw3d = glIsHardwareAccelerated(ctx);
+            if (hw3d) {
+                if (mode == 0)
+                    render_plasma_hw(sim_t, fast_mode);
+                else if (mode == 1)
+                    render_tunnel_hw(rw, rh, sim_t);
+                else if (mode == 2)
+                    render_spheres_hw(rw, rh, sim_t);
+                else
+                    render_warp_hw(rw, rh, sim_t);
+            } else {
+                uint32_t *fb = glGetColorBuffer(ctx);
+                if (mode == 0)
+                    render_plasma(fb, rw, rh, sim_t);
+                else if (mode == 1)
+                    render_tunnel(fb, rw, rh, sim_t);
+                else if (mode == 2)
+                    render_spheres(fb, rw, rh, sim_t, fast_mode ? 2u : 1u);
+                else
+                    render_warp(fb, rw, rh, sim_t);
+            }
 
             frames++;
             if (now - fps_tick >= 500) {
@@ -376,7 +739,8 @@ int main(void)
                 fps_tick = now;
             }
             char hud[96];
-            snprintf(hud, sizeof(hud), "%s | %uFPS", names[mode], fps);
+            snprintf(hud, sizeof(hud), "%s | %uFPS [%s]",
+                     names[mode], fps, hw3d ? glGetRendererString(ctx) : "SW");
             glDrawText(4, 4, hud, 0xFFF4FAFFu, 0xA80A1020u);
             glDrawText(4, (int)rh - 12, "[1-4]Shader [H]Qual [Space]",
                        0xFFD0E4FAu, 0x980A1020u);

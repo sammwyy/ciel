@@ -377,6 +377,249 @@ static const gl_vertex_t floor_verts[4] = {
 };
 static const uint16_t floor_indices[6] = { 0, 1, 2, 0, 2, 3 };
 
+static void unpack_rgb(uint32_t c, GLfloat *r, GLfloat *g, GLfloat *b)
+{
+    *r = ((c >> 16) & 255u) * (1.0f / 255.0f);
+    *g = ((c >> 8)  & 255u) * (1.0f / 255.0f);
+    *b = (c & 255u) * (1.0f / 255.0f);
+}
+
+static gl_vec3_t mat4_xform_point(const gl_mat4_t *m, gl_vec3_t p)
+{
+    return gl_vec3(
+        m->m[0]*p.x + m->m[4]*p.y + m->m[8]*p.z  + m->m[12],
+        m->m[1]*p.x + m->m[5]*p.y + m->m[9]*p.z  + m->m[13],
+        m->m[2]*p.x + m->m[6]*p.y + m->m[10]*p.z + m->m[14]);
+}
+
+static gl_vec3_t mat4_xform_dir(const gl_mat4_t *m, gl_vec3_t v)
+{
+    return gl_vec3_norm(gl_vec3(
+        m->m[0]*v.x + m->m[4]*v.y + m->m[8]*v.z,
+        m->m[1]*v.x + m->m[5]*v.y + m->m[9]*v.z,
+        m->m[2]*v.x + m->m[6]*v.y + m->m[10]*v.z));
+}
+
+/* Hardware 3D skybox backdrop rendered directly on GPU (zero CPU pixel upload). */
+static void draw_hw_skybox(const scene_uniforms_t *u,
+                           gl_vec3_t cam_right, gl_vec3_t cam_up, gl_vec3_t cam_fwd,
+                           GLfloat tan_half, GLfloat aspect)
+{
+    enum { GX = 16, GY = 12 };
+    GLfloat r[GY + 1][GX + 1], g[GY + 1][GX + 1], b[GY + 1][GX + 1];
+    GLfloat sx = tan_half * aspect, sy = tan_half;
+    for (int j = 0; j <= GY; j++) {
+        GLfloat ny = 1.0f - 2.0f * (GLfloat)j / (GLfloat)GY;
+        for (int i = 0; i <= GX; i++) {
+            GLfloat nx = -1.0f + 2.0f * (GLfloat)i / (GLfloat)GX;
+            gl_vec3_t d = gl_vec3_add(
+                gl_vec3_add(cam_fwd, gl_vec3_scale(cam_right, nx * sx)),
+                gl_vec3_scale(cam_up, ny * sy));
+            unpack_rgb(sample_skybox(d, u), &r[j][i], &g[j][i], &b[j][i]);
+        }
+    }
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_BLEND);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glBegin(GL_TRIANGLES);
+    for (int j = 0; j < GY; j++) {
+        GLfloat y0 = 1.0f - 2.0f * (GLfloat)j / (GLfloat)GY;
+        GLfloat y1 = 1.0f - 2.0f * (GLfloat)(j + 1) / (GLfloat)GY;
+        for (int i = 0; i < GX; i++) {
+            GLfloat x0 = -1.0f + 2.0f * (GLfloat)i / (GLfloat)GX;
+            GLfloat x1 = -1.0f + 2.0f * (GLfloat)(i + 1) / (GLfloat)GX;
+            glColor4f(r[j][i],     g[j][i],     b[j][i],     1.0f); glVertex3f(x0, y0, 0.999f);
+            glColor4f(r[j+1][i],   g[j+1][i],   b[j+1][i],   1.0f); glVertex3f(x0, y1, 0.999f);
+            glColor4f(r[j+1][i+1], g[j+1][i+1], b[j+1][i+1], 1.0f); glVertex3f(x1, y1, 0.999f);
+            glColor4f(r[j][i],     g[j][i],     b[j][i],     1.0f); glVertex3f(x0, y0, 0.999f);
+            glColor4f(r[j+1][i+1], g[j+1][i+1], b[j+1][i+1], 1.0f); glVertex3f(x1, y1, 0.999f);
+            glColor4f(r[j][i+1],   g[j][i+1],   b[j][i+1],   1.0f); glVertex3f(x1, y0, 0.999f);
+        }
+    }
+    glEnd();
+    glDepthMask(GL_TRUE);
+}
+
+/* Hardware 3D reflective checkerboard floor with soft contact shadow & distance fog. */
+static void draw_hw_floor(const scene_uniforms_t *u, const gl_mat4_t *vp)
+{
+    GLfloat dark_r = (u->sky_theme == 2) ? 0.14f : 0.17f;
+    GLfloat dark_g = (u->sky_theme == 2) ? 0.09f : 0.21f;
+    GLfloat dark_b = (u->sky_theme == 2) ? 0.26f : 0.28f;
+    GLfloat lite_r = (u->sky_theme == 2) ? 0.42f : 0.80f;
+    GLfloat lite_g = (u->sky_theme == 2) ? 0.20f : 0.85f;
+    GLfloat lite_b = (u->sky_theme == 2) ? 0.64f : 0.91f;
+    GLfloat floor_y = -1.35f;
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glMatrixMode(GL_PROJECTION);
+    glLoadMatrixf(vp->m);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    enum { TILES = 12 };
+    GLfloat tile = 0.80f;
+    GLfloat half = (GLfloat)TILES * 0.5f * tile;
+    glBegin(GL_TRIANGLES);
+    for (int iz = 0; iz < TILES; iz++) {
+        GLfloat z0 = -half + (GLfloat)iz * tile;
+        GLfloat z1 = z0 + tile;
+        for (int ix = 0; ix < TILES; ix++) {
+            GLfloat x0 = -half + (GLfloat)ix * tile;
+            GLfloat x1 = x0 + tile;
+            bool dark = ((ix + iz) & 1) != 0;
+            GLfloat br = dark ? dark_r : lite_r;
+            GLfloat bg = dark ? dark_g : lite_g;
+            GLfloat bb = dark ? dark_b : lite_b;
+            GLfloat vx[4] = {x0, x1, x1, x0};
+            GLfloat vz[4] = {z1, z1, z0, z0};
+            GLfloat cr[4], cg[4], cb[4], ca[4];
+            for (int k = 0; k < 4; k++) {
+                GLfloat wx = vx[k], wz = vz[k];
+                GLfloat dist2 = wx * wx + wz * wz;
+                GLfloat sh = 1.0f;
+                if (u->shadows) {
+                    GLfloat sx = wx + u->light_dir.x * 0.65f;
+                    GLfloat sz = wz + u->light_dir.z * 0.65f;
+                    GLfloat sd2 = sx * sx + sz * sz;
+                    if (sd2 < 2.25f)
+                        sh = 0.34f + 0.66f * clamp01((sd2 - 0.55f) * 0.58f);
+                }
+                GLfloat lit = 0.34f + 0.66f * sh;
+                GLfloat rr = br * lit, gg = bg * lit, bb2 = bb * lit;
+                if (u->reflections) {
+                    gl_vec3_t vd = gl_vec3_norm(gl_vec3(wx - u->eye.x, floor_y - u->eye.y, wz - u->eye.z));
+                    GLfloat ry = -vd.y;
+                    GLfloat rdotl = vd.x * u->light_dir.x + ry * u->light_dir.y + vd.z * u->light_dir.z;
+                    GLfloat er, eg, eb;
+                    sample_sky_env(ry, rdotl, u->sky_theme, &er, &eg, &eb);
+                    GLfloat om = 1.0f - clamp01(ry);
+                    GLfloat fres = 0.16f + 0.38f * om * om;
+                    if (fres > 0.52f) fres = 0.52f;
+                    GLfloat fsh = fres * (0.45f + 0.55f * sh);
+                    rr = rr * (1.0f - fres) + er * fsh;
+                    gg = gg * (1.0f - fres) + eg * fsh;
+                    bb2 = bb2 * (1.0f - fres) + eb * fsh;
+                }
+                cr[k] = clamp01(rr);
+                cg[k] = clamp01(gg);
+                cb[k] = clamp01(bb2);
+                ca[k] = (dist2 <= 11.0f) ? 1.0f : clamp01(1.0f - (dist2 - 11.0f) * 0.085f);
+            }
+            static const int idx[6] = {0, 1, 2, 0, 2, 3};
+            for (int k = 0; k < 6; k++) {
+                int j = idx[k];
+                glColor4f(cr[j], cg[j], cb[j], ca[j]);
+                glVertex3f(vx[j], floor_y, vz[j]);
+            }
+        }
+    }
+    glEnd();
+    glDisable(GL_BLEND);
+}
+
+static void shade_hw_cube_point(const scene_uniforms_t *u, gl_vec3_t wp, gl_vec3_t wn,
+                                GLfloat br, GLfloat bg, GLfloat bb, bool border,
+                                GLfloat *or_, GLfloat *og, GLfloat *ob)
+{
+    gl_vec3_t v = gl_vec3_norm(gl_vec3_sub(u->eye, wp));
+    gl_vec3_t l = u->light_dir;
+    if (border) {
+        br = br * 0.45f + 0.45f;
+        bg = bg * 0.45f + 0.48f;
+        bb = bb * 0.45f + 0.54f;
+    }
+    GLfloat ndotl = gl_vec3_dot(wn, l);
+    if (ndotl < 0.0f) ndotl = 0.0f;
+    GLfloat ndotv = gl_vec3_dot(wn, v);
+    if (ndotv < 0.0f) ndotv = 0.0f;
+    GLfloat rx = 2.0f * ndotv * wn.x - v.x;
+    GLfloat ry = 2.0f * ndotv * wn.y - v.y;
+    GLfloat rz = 2.0f * ndotv * wn.z - v.z;
+    GLfloat rdotl = rx * l.x + ry * l.y + rz * l.z;
+    GLfloat spec = 0.0f;
+    if (rdotl > 0.0f) {
+        GLfloat s2 = rdotl * rdotl;
+        GLfloat s4 = s2 * s2;
+        spec = s4 * s4 * 0.85f;
+    }
+    GLfloat diff = 0.28f + 0.72f * ndotl;
+    GLfloat r = br * diff + spec;
+    GLfloat g = bg * diff + spec;
+    GLfloat b = bb * diff + spec;
+    if (u->reflections) {
+        GLfloat er, eg, eb;
+        sample_sky_env(ry, rdotl, u->sky_theme, &er, &eg, &eb);
+        GLfloat omv = 1.0f - ndotv;
+        GLfloat fres = 0.22f + 0.46f * omv * omv + (border ? 0.14f : 0.0f);
+        if (fres > 0.76f) fres = 0.76f;
+        r = r * (1.0f - fres) + er * fres;
+        g = g * (1.0f - fres) + eg * fres;
+        b = b * (1.0f - fres) + eb * fres;
+    }
+    *or_ = clamp01(r);
+    *og  = clamp01(g);
+    *ob  = clamp01(b);
+}
+
+/* Hardware 3D beveled glossy cube (6 faces x 6x6 bevel+panel grid, Phong+Fresnel+Specular). */
+static void draw_hw_cube(const scene_uniforms_t *u, const gl_mat4_t *model, GLfloat alpha)
+{
+    static const GLfloat knots[7] = {0.0f, 0.08f, 0.29f, 0.50f, 0.71f, 0.92f, 1.0f};
+    glDisable(GL_LIGHTING);
+    glBegin(GL_TRIANGLES);
+    for (int f = 0; f < 6; f++) {
+        const gl_vertex_t *q = &cube_verts[f * 4];
+        gl_vec3_t p00 = q[0].pos;
+        gl_vec3_t du  = gl_vec3_sub(q[1].pos, q[0].pos);
+        gl_vec3_t dv  = gl_vec3_sub(q[3].pos, q[0].pos);
+        gl_vec3_t wn  = mat4_xform_dir(model, q[0].normal);
+        GLfloat c0r, c0g, c0b, c1r, c1g, c1b;
+        unpack_rgb(q[0].color, &c0r, &c0g, &c0b);
+        unpack_rgb(q[3].color, &c1r, &c1g, &c1b);
+
+        for (int j = 0; j < 6; j++) {
+            GLfloat v0 = knots[j], v1 = knots[j + 1];
+            for (int i = 0; i < 6; i++) {
+                GLfloat u0 = knots[i], u1 = knots[i + 1];
+                bool border = (i == 0 || i == 5 || j == 0 || j == 5);
+                bool checker = (!border && (((i - 1) + (j - 1)) & 1) != 0);
+                GLfloat scale = checker ? 0.91f : 1.0f;
+                GLfloat us[4] = {u0, u1, u1, u0};
+                GLfloat vs[4] = {v0, v0, v1, v1};
+                gl_vec3_t lp[4];
+                GLfloat cr[4], cg[4], cb[4];
+                for (int k = 0; k < 4; k++) {
+                    lp[k] = gl_vec3_add(p00, gl_vec3_add(gl_vec3_scale(du, us[k]),
+                                                         gl_vec3_scale(dv, vs[k])));
+                    gl_vec3_t wp = mat4_xform_point(model, lp[k]);
+                    GLfloat br = (c0r * (1.0f - vs[k]) + c1r * vs[k]) * scale;
+                    GLfloat bg = (c0g * (1.0f - vs[k]) + c1g * vs[k]) * scale;
+                    GLfloat bb = (c0b * (1.0f - vs[k]) + c1b * vs[k]) * scale;
+                    shade_hw_cube_point(u, wp, wn, br, bg, bb, border, &cr[k], &cg[k], &cb[k]);
+                }
+                static const int idx[6] = {0, 1, 2, 0, 2, 3};
+                for (int k = 0; k < 6; k++) {
+                    int m = idx[k];
+                    glColor4f(cr[m], cg[m], cb[m], alpha);
+                    glVertex3f(lp[m].x, lp[m].y, lp[m].z);
+                }
+            }
+        }
+    }
+    glEnd();
+}
+
 int main(void)
 {
     unsigned w = 480, h = 360;
@@ -403,6 +646,12 @@ int main(void)
     if (!ctx) {
         ciel_gui_close(win);
         return 1;
+    }
+    if (glIsHardwareAccelerated(ctx) && !low_mem) {
+        max_w = 480u;
+        max_h = 360u;
+        glFitResolution(w, h, max_w, max_h, &rw, &rh);
+        glResizeContext(ctx, rw, rh);
     }
     ciel_gui_timer(win, 16);
 
@@ -519,8 +768,10 @@ int main(void)
                 .is_mirror_pass = false,
             };
 
-            /* 1. Shadow Map Depth Pass from light point of view */
-            if (shadows) {
+            bool hw3d = glIsHardwareAccelerated(ctx);
+
+            /* 1. Shadow Map Depth Pass from light point of view (CPU software path) */
+            if (shadows && !hw3d) {
                 gl_mat4_t lproj = gl_mat4_ortho(-2.6f, 2.6f, -2.6f, 2.6f, 0.5f, 11.0f);
                 gl_mat4_t lview = gl_mat4_lookat(gl_vec3_scale(light_dir, 5.2f),
                                                  gl_vec3(0.0f, -0.4f, 0.0f),
@@ -543,7 +794,12 @@ int main(void)
             GLfloat fovy = 52.0f;
             GLfloat tan_half = gl_fast_sin(fovy * 0.5f * 0.01745329f) /
                                gl_fast_cos(fovy * 0.5f * 0.01745329f);
-            glDrawSkybox(sample_skybox, &uni, cam_right, cam_up, cam_fwd, tan_half);
+            GLfloat aspect = (GLfloat)w / (GLfloat)h;
+            if (hw3d) {
+                draw_hw_skybox(&uni, cam_right, cam_up, cam_fwd, tan_half, aspect);
+            } else {
+                glDrawSkybox(sample_skybox, &uni, cam_right, cam_up, cam_fwd, tan_half);
+            }
 
             glEnable(GL_DEPTH_TEST);
             glEnable(GL_CULL_FACE);
@@ -551,33 +807,37 @@ int main(void)
 
             glMatrixMode(GL_PROJECTION);
             glLoadIdentity();
-            glPerspective(fovy, (GLfloat)w / (GLfloat)h, 0.2f, 40.0f);
+            glPerspective(fovy, aspect, 0.2f, 40.0f);
             gl_mat4_t view = gl_mat4_lookat(eye, target, gl_vec3(0.0f, 1.0f, 0.0f));
             gl_mat4_t proj;
             glGetMatrixf(GL_PROJECTION, proj.m);
             gl_mat4_t vp = gl_mat4_mul(proj, view);
             glLoadMatrixf(vp.m);
 
-            /* 3. Reflective Checkerboard Floor (with real-time shadows & reflections!) */
+            /* 3. Reflective Checkerboard Floor (GPU 3D mesh when HW accelerated, ray-plane on CPU) */
             if (wireframe) {
                 glMatrixMode(GL_MODELVIEW);
                 glLoadIdentity();
                 glDisable(GL_BLEND);
                 glUseFragmentShader(NULL, NULL);
                 glDrawMesh(floor_verts, 4, floor_indices, 6);
+            } else if (hw3d) {
+                draw_hw_floor(&uni, &vp);
             } else {
                 render_floor_fast(ctx, &uni, cam_right, cam_up, cam_fwd,
-                                  tan_half, (GLfloat)w / (GLfloat)h);
+                                  tan_half, aspect);
             }
 
             /* 4. Planar Mirror Reflection of the Cube on the Glossy Floor */
-            bool hw3d = glIsHardwareAccelerated(ctx);
             if (reflections && !wireframe) {
                 uni.is_mirror_pass = true;
                 glDepthMask(GL_FALSE);
                 glDisable(GL_DEPTH_TEST);
+                glEnable(GL_CULL_FACE);
                 glCullFace(GL_FRONT); /* mirrored winding flips front/back */
                 glEnable(GL_BLEND);
+                glMatrixMode(GL_PROJECTION);
+                glLoadMatrixf(vp.m);
                 glMatrixMode(GL_MODELVIEW);
                 glLoadIdentity();
                 glTranslatef(0.0f, -2.70f - (0.15f + bob), 0.0f);
@@ -585,14 +845,10 @@ int main(void)
                 glRotatef(rot_y, 0.0f, 1.0f, 0.0f);
                 glRotatef(rot_x, 1.0f, 0.0f, 0.0f);
                 if (hw3d) {
-                    gl_vertex_t refl_verts[24];
-                    for (unsigned i = 0; i < 24; i++) {
-                        refl_verts[i] = cube_verts[i];
-                        refl_verts[i].color = (cube_verts[i].color & 0x00FFFFFFu) | 0x60000000u;
-                    }
-                    glEnable(GL_LIGHTING);
+                    gl_mat4_t mv;
+                    glGetMatrixf(GL_MODELVIEW, mv.m);
                     glUseFragmentShader(NULL, NULL);
-                    glDrawMesh(refl_verts, 24, cube_indices, 36);
+                    draw_hw_cube(&uni, &mv, 0.34f);
                 } else {
                     glUseFragmentShader(cube_frag_shader, &uni);
                     glDrawMesh(cube_verts, 24, cube_indices, 36);
@@ -600,23 +856,28 @@ int main(void)
                 uni.is_mirror_pass = false;
             }
 
-            /* 5. Main Rotating 3D Cube (GPU 3D Gouraud when HW accelerated, Phong shader on CPU) */
+            /* 5. Main Rotating 3D Cube (GPU 3D beveled glossy mesh when HW, Phong shader on CPU) */
             glEnable(GL_DEPTH_TEST);
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);
+            glEnable(GL_CULL_FACE);
             glCullFace(GL_BACK);
+            glMatrixMode(GL_PROJECTION);
+            glLoadMatrixf(vp.m);
             glMatrixMode(GL_MODELVIEW);
             glLoadIdentity();
             glTranslatef(0.0f, 0.15f + bob, 0.0f);
             glRotatef(rot_y, 0.0f, 1.0f, 0.0f);
             glRotatef(rot_x, 1.0f, 0.0f, 0.0f);
             if (hw3d) {
-                glEnable(GL_LIGHTING);
+                gl_mat4_t mv;
+                glGetMatrixf(GL_MODELVIEW, mv.m);
                 glUseFragmentShader(NULL, NULL);
+                draw_hw_cube(&uni, &mv, 1.0f);
             } else {
                 glUseFragmentShader(cube_frag_shader, &uni);
+                glDrawMesh(cube_verts, 24, cube_indices, 36);
             }
-            glDrawMesh(cube_verts, 24, cube_indices, 36);
             glUseFragmentShader(NULL, NULL);
 
             /* HUD */
