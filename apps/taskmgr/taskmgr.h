@@ -28,6 +28,9 @@ typedef struct {
     int count, total_count, app_count, user_count, system_count, device_count, selected;
     unsigned threads, bound, self;
     ciel_load_info_t load;
+    ciel_memory_map_t memmap;
+    bool has_memmap;
+    int mem_selected;
     ciel_frame_stats_t graphics;
     ciel_scanout_stats_t scanout;
     unsigned interval;
@@ -53,5 +56,7 @@ int visible_rows(int height);
 ciel_scrollbar_t table_scrollbar(int width, int height);
 ciel_dialog_t manager_dialog(int width, int height);
 void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context);
+void memory_paint(ciel_canvas_t *c, int w, int h);
+void memory_click(int x, int y, int w, int h);
 
 #endif

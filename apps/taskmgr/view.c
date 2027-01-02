@@ -354,24 +354,11 @@ static void graphics(ciel_canvas_t *c, int w, int h)
 static void charts(ciel_canvas_t *c, int w, int h)
 {
     int x = 20, y = TABLE + 8, width = w - 40, space = h - FOOTER - y;
-    const ciel_load_info_t *l = &tm.load;
-    if (tm.tab == PERFORMANCE) {
-        int half = space / 2;
-        for (int i = 0; i < 2; i++, y += half) {
-            const uint8_t *data = i ? tm.mem : tm.cpu;
-            metric(c, x, y, width, i ? "Physical memory" : "CPU usage", data[tm.samples - 1], "%");
-            graph(c, x, y + 21, width, half - 32, data);
-        }
-    } else {
-        metric(c, x, y, width, "Physical memory", l->memory_total_kib, " KiB");
-        graph(c, x, y + 22, width, space - 125, tm.mem);
-        y += space - 90;
-        int col = (width - 32) / 2;
-        metric(c, x, y, col, "Used", l->memory_total_kib - l->memory_free_kib, " KiB");
-        metric(c, x, y + 26, col, "Free", l->memory_free_kib, " KiB");
-        metric(c, x + col + 32, y, col, "Heap used", l->heap_used_kib, " KiB");
-        metric(c, x + col + 32, y + 26, col, "Heap size", l->heap_total_kib, " KiB");
-        metric(c, x, y + 54, width, "Mapped user pages (including shared)", l->user_kib, " KiB");
+    int half = space / 2;
+    for (int i = 0; i < 2; i++, y += half) {
+        const uint8_t *data = i ? tm.mem : tm.cpu;
+        metric(c, x, y, width, i ? "Physical memory" : "CPU usage", data[tm.samples - 1], "%");
+        graph(c, x, y + 21, width, half - 32, data);
     }
 }
 
@@ -526,6 +513,8 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             table(c, w, h);
         else if (tm.tab == GRAPHICS)
             graphics(c, w, h);
+        else if (tm.tab == MEMORY)
+            memory_paint(c, w, h);
         else
             charts(c, w, h);
     }

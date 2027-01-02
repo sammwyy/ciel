@@ -125,7 +125,7 @@ $(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volume
 $(STAGE)/apps/installer.app/main.elf: $(SHARED)/libdiskfmt.so.1
 $(STAGE)/apps/updater.app/main.elf: $(SHARED)/libdiskfmt.so.1
 $(USER_OBJ)/apps/taskmgr/stats.o: private USER_CFLAGS += -Ilibraries/libc/standard
-$(STAGE)/apps/taskmgr.app/main.elf: $(USER_OBJ)/apps/taskmgr/stats.o $(USER_OBJ)/apps/taskmgr/view.o
+$(STAGE)/apps/taskmgr.app/main.elf: $(USER_OBJ)/apps/taskmgr/stats.o $(USER_OBJ)/apps/taskmgr/view.o $(USER_OBJ)/apps/taskmgr/memory.o
 $(STAGE)/apps/explorer.app/main.elf: $(USER_OBJ)/apps/explorer/view.o $(USER_OBJ)/apps/explorer/details.o
 $(USER_OBJ)/system/%.o: USER_CFLAGS += -Os -Isystem/shell/include -Ilibraries/libc/standard \
     -nostdinc -isystem $(CC_HEADERS) -ffunction-sections -fdata-sections

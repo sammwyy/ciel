@@ -172,7 +172,16 @@ static void key(const ciel_gui_event_t *e)
         case CIEL_KEY_END: index = tm.tab == DEVICES ? tm.device_count : tm.count; break;
         default: return;
         }
-        if (tm.tab == DEVICES)
+        if (tm.tab == MEMORY) {
+            if (e->code == CIEL_KEY_UP)
+                tm.mem_selected = (tm.mem_selected + 7) % 8;
+            else if (e->code == CIEL_KEY_DOWN)
+                tm.mem_selected = (tm.mem_selected + 1) % 8;
+            else if (e->code == CIEL_KEY_HOME)
+                tm.mem_selected = 0;
+            else if (e->code == CIEL_KEY_END)
+                tm.mem_selected = 7;
+        } else if (tm.tab == DEVICES)
             scroll_to(index);
         else if ((tm.tab == APPS || tm.tab == PROCESSES) && tm.count) {
             int dir = index >= tm.selected ? 1 : -1;
@@ -200,6 +209,10 @@ static void click(int x, int y)
         int tab = ciel_tab_at(tab_edges(w), TABS, x);
         if (tab >= 0)
             action(&ui, FIRST_TAB + tab, NULL);
+        return;
+    }
+    if (tm.tab == MEMORY) {
+        memory_click(x, y, w, ui.height);
         return;
     }
     bool proc_tab = tm.tab == APPS || tm.tab == PROCESSES;

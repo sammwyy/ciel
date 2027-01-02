@@ -549,6 +549,11 @@ void sample(void)
     if (ciel_loadinfo(&load) < 0)
         return;
     tm.load = load;
+    ciel_memory_map_t map;
+    if (!ciel_ioctl(0, CIEL_IOCTL_MEMORY_MAP, (uintptr_t)&map)) {
+        tm.memmap = map;
+        tm.has_memmap = true;
+    }
     uint32_t elapsed = load.uptime_ms - last_load.uptime_ms;
 
     unsigned cpu = 0;
