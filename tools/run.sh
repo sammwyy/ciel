@@ -110,27 +110,32 @@ if [[ -z ${VGA:-} ]]; then
     fi
 fi
 
-# Choose a local display backend that scales pointer coordinates accurately
-# (including under Wayland HiDPI) and avoids GTK GL flicker: prefer SDL,
-# falling back to GTK with zoom-to-fit=on. Override with QEMU_DISPLAY=gtk|sdl.
+# Choose a local display backend with accurate pointer scaling at any window
+# size: prefer GTK with zoom-to-fit=on (QEMU's SDL2 backend passes raw window
+# coordinates against surface_width/height, which desyncs clicks on resize and
+# with VirGL GL scanouts). Under Wayland, GTK3's GtkGLArea flickers with
+# gl=on, so route GTK through XWayland (GDK_BACKEND=x11) when DISPLAY is set.
+# Override with QEMU_DISPLAY=gtk|sdl or GDK_BACKEND=wayland.
+use_gtk_gl=0
 pick_local_display() {
     local gl=$1
     local want=${QEMU_DISPLAY:-}
     local has_sdl=0 has_gtk=0
     "$QEMU" -display help 2>&1 | grep -qx sdl && has_sdl=1
     "$QEMU" -display help 2>&1 | grep -qx gtk && has_gtk=1
-    if [[ $want == gtk ]] || { [[ -z $want ]] && [[ $has_sdl -eq 0 && $has_gtk -eq 1 ]]; }; then
-        if [[ $gl -eq 1 ]]; then
-            args+=(-display gtk,gl=on,zoom-to-fit=on)
-        else
-            args+=(-display gtk,zoom-to-fit=on)
-        fi
-        return 0
-    elif [[ $want == sdl ]] || [[ $has_sdl -eq 1 ]]; then
+    if [[ $want == sdl ]] || { [[ -z $want ]] && [[ $has_gtk -eq 0 && $has_sdl -eq 1 ]]; }; then
         if [[ $gl -eq 1 ]]; then
             args+=(-display sdl,gl=on)
         else
             args+=(-display sdl)
+        fi
+        return 0
+    elif [[ $want == gtk ]] || [[ $has_gtk -eq 1 ]]; then
+        if [[ $gl -eq 1 ]]; then
+            use_gtk_gl=1
+            args+=(-display gtk,gl=on,zoom-to-fit=on)
+        else
+            args+=(-display gtk,zoom-to-fit=on)
         fi
         return 0
     fi
@@ -172,5 +177,8 @@ fi
 args+=(-serial "$serial")
 
 mkdir -p build
+if [[ $use_gtk_gl -eq 1 && -z ${GDK_BACKEND:-} && -n ${WAYLAND_DISPLAY:-} && -n ${DISPLAY:-} ]]; then
+    export GDK_BACKEND=x11
+fi
 echo "+ $QEMU ${args[*]} $*"
 exec "$QEMU" "${args[@]}" "$@"
