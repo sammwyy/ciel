@@ -65,41 +65,135 @@ static void prompt(void)
     out("$ ");
 }
 
+static unsigned common_prefix_len(const char *a, const char *b)
+{
+    unsigned n = 0;
+    while (a[n] && b[n] && a[n] == b[n])
+        n++;
+    return n;
+}
+
+static void add_candidate(char list[][CIEL_NAME_MAX], unsigned *hits, unsigned max_list,
+                          char lcp[CIEL_NAME_MAX], const char *name, bool is_dir,
+                          bool *single_is_dir)
+{
+    if (*hits == 0) {
+        strlcpy(lcp, name, CIEL_NAME_MAX);
+        *single_is_dir = is_dir;
+    } else {
+        unsigned n = common_prefix_len(lcp, name);
+        lcp[n] = '\0';
+        *single_is_dir = false;
+    }
+    if (*hits < max_list)
+        strlcpy(list[*hits], name, CIEL_NAME_MAX);
+    (*hits)++;
+}
+
 static void complete(char line[LINE])
 {
     char *word = line, *part = line;
+    bool escaped = false;
     for (char *p = line; *p; p++) {
-        if (*p == ' ')
+        if (*p == '\\' && !escaped) {
+            escaped = true;
+            continue;
+        }
+        if (*p == ' ' && !escaped)
             word = part = p + 1;
-        if (*p == '/')
+        else if (*p == '/')
             part = p + 1;
+        escaped = false;
     }
-    char match[CIEL_NAME_MAX], path[LINE];
+    static const char *const common_flags[] = {
+        "-a", "-f", "-h", "-i", "-l", "-n", "-r", "-v", "--help", "--info", "--warning", "--critical"
+    };
+    char lcp[CIEL_NAME_MAX] = "", cands[16][CIEL_NAME_MAX], dir_path[LINE];
     unsigned hits = 0, len = strlen(part);
-    if (part == line) {
+    bool is_dir = false;
+
+    if (word > line && word[0] == '-' && part == word) {
+        for (unsigned i = 0; i < sizeof(common_flags) / sizeof(*common_flags); i++)
+            if (!strncmp(common_flags[i], part, len))
+                add_candidate(cands, &hits, 16, lcp, common_flags[i], false, &is_dir);
+    } else if (part == line) {
         const char *name;
-        for (unsigned i = 0; (name = command_name(i)); i++) {
-            if (!strncmp(name, part, len)) {
-                hits++;
-                strlcpy(match, name, sizeof(match));
+        for (unsigned i = 0; (name = command_name(i)); i++)
+            if (!strncmp(name, part, len))
+                add_candidate(cands, &hits, 16, lcp, name, false, &is_dir);
+        /* Also search /system/bin executables */
+        int bfd = ciel_opendir("/system/bin");
+        ciel_dirent_t item;
+        while (bfd >= 0 && ciel_readdir(bfd, &item) == 1) {
+            size_t nl = strlen(item.name);
+            if (nl > 4 && !strcmp(item.name + nl - 4, ".elf"))
+                item.name[nl - 4] = '\0';
+            if (!strncmp(item.name, part, len)) {
+                bool dup = false;
+                for (unsigned j = 0; j < hits && j < 16; j++)
+                    if (!strcmp(cands[j], item.name))
+                        dup = true;
+                if (!dup)
+                    add_candidate(cands, &hits, 16, lcp, item.name, false, &is_dir);
             }
         }
+        if (bfd >= 0)
+            close(bfd);
     }
     if (!hits) {
-        memcpy(path, word, part - word);
-        path[part - word] = 0;
-        int fd = ciel_opendir(*path ? path : ".");
+        unsigned plen = (unsigned)(part - word);
+        if (plen >= sizeof(dir_path))
+            plen = sizeof(dir_path) - 1;
+        memcpy(dir_path, word, plen);
+        dir_path[plen] = '\0';
+        char open_dir[CIEL_PATH_MAX];
+        if (dir_path[0] == '~' && (dir_path[1] == '/' || !dir_path[1]) && *home) {
+            size_t hl = strlcpy(open_dir, home, sizeof(open_dir));
+            if (dir_path[1])
+                strlcpy(open_dir + hl, dir_path + 1, sizeof(open_dir) - hl);
+        } else {
+            strlcpy(open_dir, *dir_path ? dir_path : ".", sizeof(open_dir));
+        }
+        int fd = ciel_opendir(open_dir);
         ciel_dirent_t item;
-        while (fd >= 0 && ciel_readdir(fd, &item) == 1)
-            if (!strncmp(item.name, part, len)) {
-                hits++;
-                strlcpy(match, item.name, sizeof(match));
-            }
+        while (fd >= 0 && ciel_readdir(fd, &item) == 1) {
+            if (item.name[0] == '.' && part[0] != '.')
+                continue;
+            if (!strncmp(item.name, part, len))
+                add_candidate(cands, &hits, 16, lcp, item.name,
+                              item.type == CIEL_DIRENT_DIR, &is_dir);
+        }
         if (fd >= 0)
             close(fd);
     }
-    if (hits == 1 && part - line + strlen(match) < LINE)
-        strlcpy(part, match, LINE - (part - line));
+    if (!hits)
+        return;
+    if (strlen(lcp) > len || hits == 1) {
+        /* Write completion with space escaping if needed. */
+        char out_buf[CIEL_NAME_MAX * 2];
+        size_t o = 0;
+        for (const char *s = lcp; *s && o + 2 < sizeof(out_buf); s++) {
+            if (*s == ' ')
+                out_buf[o++] = '\\';
+            out_buf[o++] = *s;
+        }
+        if (hits == 1 && is_dir && o + 1 < sizeof(out_buf))
+            out_buf[o++] = '/';
+        out_buf[o] = '\0';
+        if ((size_t)(part - line) + o < LINE)
+            strlcpy(part, out_buf, LINE - (size_t)(part - line));
+    } else if (hits > 1) {
+        out("\r\n");
+        unsigned shown = hits < 16 ? hits : 16;
+        for (unsigned i = 0; i < shown; i++) {
+            out(cands[i]);
+            out(i + 1 < shown ? "  " : "");
+        }
+        if (hits > shown)
+            out("  ...");
+        out("\r\n");
+        prompt();
+    }
 }
 
 static bool contains_substr(const char *haystack, const char *needle)

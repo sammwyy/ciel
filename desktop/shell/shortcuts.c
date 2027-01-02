@@ -59,7 +59,7 @@ bool shell_handle_shortcut(const key_event_t *ev)
         shell_open_clipboard_menu();
         return true;
     }
-    if (super && (key == 'r' || key == 'f')) {
+    if (super && (key == 'r' || key == 'f' || key == ' ')) {
         shell_popup_close();
         shell_launch_tool(key == 'f' ? "find" : "run");
         return true;

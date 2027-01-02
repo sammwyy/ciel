@@ -25,6 +25,148 @@ static const char *commands[] = {
 
 static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
+/* Inline calculator for expressions prefixed with '=' (e.g. "= 25*4", "= (10+2)/3").
+ * Uses 1e4 scaled 64-bit fixed-point arithmetic (zero float library overhead). */
+enum { CALC_SCALE = 10000 };
+typedef struct {
+    const char *p;
+    bool ok;
+} calc_ctx_t;
+
+static void calc_ws(calc_ctx_t *c)
+{
+    while (*c->p == ' ' || *c->p == '\t')
+        c->p++;
+}
+
+static int64_t calc_expr(calc_ctx_t *c);
+
+static int64_t calc_factor(calc_ctx_t *c)
+{
+    calc_ws(c);
+    if (*c->p == '+') { c->p++; return calc_factor(c); }
+    if (*c->p == '-') { c->p++; return -calc_factor(c); }
+    if (*c->p == '(') {
+        c->p++;
+        int64_t v = calc_expr(c);
+        calc_ws(c);
+        if (*c->p == ')') c->p++;
+        else c->ok = false;
+        return v;
+    }
+    if (!(*c->p >= '0' && *c->p <= '9') && *c->p != '.') {
+        c->ok = false;
+        return 0;
+    }
+    int64_t whole = 0, frac = 0, fdiv = 1;
+    while (*c->p >= '0' && *c->p <= '9') {
+        whole = whole * 10 + (*c->p++ - '0');
+        if (whole > 100000000000LL) { c->ok = false; return 0; }
+    }
+    if (*c->p == '.') {
+        c->p++;
+        while (*c->p >= '0' && *c->p <= '9') {
+            if (fdiv < CALC_SCALE) {
+                frac = frac * 10 + (*c->p - '0');
+                fdiv *= 10;
+            }
+            c->p++;
+        }
+    }
+    return whole * CALC_SCALE + frac * (CALC_SCALE / fdiv);
+}
+
+static int64_t calc_term(calc_ctx_t *c)
+{
+    int64_t v = calc_factor(c);
+    for (;;) {
+        calc_ws(c);
+        char op = *c->p;
+        if (op != '*' && op != '/' && op != '%')
+            break;
+        c->p++;
+        int64_t r = calc_factor(c);
+        if (op == '*')
+            v = (v * r) / CALC_SCALE;
+        else if (r == 0) {
+            c->ok = false;
+            return 0;
+        } else if (op == '/')
+            v = (v * CALC_SCALE) / r;
+        else
+            v = ((v / CALC_SCALE) % (r / CALC_SCALE ? r / CALC_SCALE : 1)) * CALC_SCALE;
+    }
+    return v;
+}
+
+static int64_t calc_expr(calc_ctx_t *c)
+{
+    int64_t v = calc_term(c);
+    for (;;) {
+        calc_ws(c);
+        char op = *c->p;
+        if (op != '+' && op != '-')
+            break;
+        c->p++;
+        int64_t r = calc_term(c);
+        v = op == '+' ? v + r : v - r;
+    }
+    return v;
+}
+
+static bool eval_calc(const char *input, char out[64])
+{
+    if (!input || input[0] != '=')
+        return false;
+    calc_ctx_t c = {.p = input + 1, .ok = true};
+    calc_ws(&c);
+    if (!*c.p)
+        return false;
+    int64_t v = calc_expr(&c);
+    calc_ws(&c);
+    if (!c.ok || *c.p)
+        return false;
+    bool neg = v < 0;
+    uint64_t av = neg ? (uint64_t)(-v) : (uint64_t)v;
+    uint64_t whole = av / CALC_SCALE;
+    unsigned frac = (unsigned)(av % CALC_SCALE);
+    char buf[32];
+    int n = 0;
+    if (whole == 0)
+        buf[n++] = '0';
+    else {
+        char rev[24];
+        int rn = 0;
+        while (whole && rn < 23) {
+            rev[rn++] = (char)('0' + (whole % 10));
+            whole /= 10;
+        }
+        while (rn)
+            buf[n++] = rev[--rn];
+    }
+    buf[n] = '\0';
+    size_t o = 0;
+    if (neg) out[o++] = '-';
+    o += ciel_strlcpy(out + o, buf, 64 - o);
+    if (frac) {
+        char fbuf[5] = {
+            (char)('0' + (frac / 1000) % 10),
+            (char)('0' + (frac / 100) % 10),
+            (char)('0' + (frac / 10) % 10),
+            (char)('0' + frac % 10),
+            '\0'
+        };
+        int fl = 4;
+        while (fl > 0 && fbuf[fl - 1] == '0')
+            fbuf[--fl] = '\0';
+        if (fl > 0 && o + 1 < 64) {
+            out[o++] = '.';
+            ciel_strlcpy(out + o, fbuf, 64 - o);
+        }
+    }
+    return true;
+}
+
 static bool prefix(const char *s, const char *part)
 {
     while (*part)
@@ -129,6 +271,17 @@ static void search(void)
     partial = pending_open = false;
     first = count = root = 0;
     selected = -1;
+    if (query[0] == '=') {
+        char ans[64];
+        if (eval_calc(query, ans)) {
+            char label[80];
+            size_t o = ciel_strlcpy(label, "= ", sizeof(label));
+            ciel_strlcpy(label + o, ans, sizeof(label) - o);
+            add(ans, label, "calculator");
+            selected = 0;
+        }
+        return;
+    }
     if (run) {
         for (int i = 0; i < HISTORY; i++)
             if (*history[i] && matches(history[i]))
@@ -195,6 +348,14 @@ static int command(void)
 
 static int launch(void)
 {
+    if (query[0] == '=') {
+        char ans[64];
+        if (eval_calc(query, ans)) {
+            ciel_clipboard_set(ans, strlen(ans), CIEL_CLIPBOARD_TEXT);
+            return 0;
+        }
+        return CIEL_ERR_INVALID;
+    }
     if (selected >= 0)
         ciel_strlcpy(query, results[selected].value, sizeof(query));
     char path[CIEL_PATH_MAX];
@@ -227,8 +388,8 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *ctx)
     const ciel_gui_theme_t *t = c->theme;
     ciel_canvas_fill(c, 0, 0, w, h, t->panel);
     ciel_canvas_icon(c, run ? "terminal" : "search", 14, 9, 32);
-    ciel_canvas_text(c, 57, 18, w - 70, run ? "Enter a command, application or path." :
-                     "Search for applications, folders and files.", t->foreground);
+    ciel_canvas_text(c, 57, 18, w - 70, run ? "Enter a command, app, path, or = 2+2." :
+                     "Search apps, files, or type = 2+2 to calculate.", t->foreground);
     ciel_canvas_fill(c, 14, 49, w - 28, 28, t->surface);
     ciel_canvas_frame(c, 14, 49, w - 28, 28, t->accent);
     int len = strlen(query), cols = (w - 48) / 8;
