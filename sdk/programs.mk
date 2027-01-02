@@ -150,6 +150,7 @@ RAW_ELFS := $(TEST_STAGE)/hello.elf \
 $(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS) $(LIBGCC)
 
 $(USER_OBJ)/apps/image_viewer/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_OBJ)/apps/font_viewer/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(STAGE)/apps/image_viewer.app/main.elf: $(USER_OBJ)/apps/image_viewer/picture.o $(SHARED)/libimage.so.1
 $(USER_OBJ)/apps/document_viewer/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(STAGE)/apps/document_viewer.app/main.elf: $(USER_OBJ)/apps/document_viewer/document.o \

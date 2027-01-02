@@ -1,0 +1,18 @@
+[app]
+id=org.ciel.font_viewer
+name=Fonts
+version=1.0.0
+summary=View, install and manage system and user fonts
+
+[desktop]
+exec=main.elf
+icon=system:text
+category=System
+roles=font_viewer
+
+[files]
+extensions=ttf,otf,psf,psfu
+mime=font/ttf,font/otf,application/x-font-psf
+
+[commands]
+fonts=main.elf

@@ -625,10 +625,11 @@ static void preview_palette(ciel_canvas_t *c, int width, int height)
         }
     }
 
-    /* Independent Light / Dark appearance switch */
+    /* Independent Light / Dark appearance switch + Fonts manager shortcut */
     int ay = height - 214;
-    ciel_canvas_text(c, 22, ay + 5, 110, "Appearance", c->theme->foreground);
+    ciel_canvas_text(c, 22, ay + 5, 92, "Appearance", c->theme->foreground);
     int seg_x = 22 + w - 184;
+    ciel_canvas_button(c, seg_x - 94, ay, 86, 26, "Fonts...", false);
     ciel_canvas_button(c, seg_x, ay, 88, 26, "Light", !dark);
     ciel_canvas_button(c, seg_x + 96, ay, 88, 26, "Dark", dark != 0);
 
@@ -829,7 +830,9 @@ static void click(ciel_gui_event_t e)
         int ay = h - 214, seg_x = w - 184;
         int gy = h - 180, row_h = 54, gap_y = 6;
         if (y >= ay && y < ay + 26) {
-            if (x >= seg_x && x < seg_x + 88)
+            if (x >= seg_x - 94 && x < seg_x - 8)
+                ciel_app_launch("org.ciel.font_viewer", NULL);
+            else if (x >= seg_x && x < seg_x + 88)
                 ux_flags &= ~CIEL_UX_DARK_MODE;
             else if (x >= seg_x + 96 && x < seg_x + 184)
                 ux_flags |= CIEL_UX_DARK_MODE;

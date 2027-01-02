@@ -369,10 +369,14 @@ $(SURFTABLE_APP)/assets/%: $(SURFTABLE_DIR)/% $(SURFTABLE_SOURCE)
 	@mkdir -p $(@D)
 	cp $< $@
 LIVE_FILES += $(addprefix $(SURFTABLE_APP)/assets/,home.html help.html portal.css surftable.png badge.png)
-$(STAGE)/system/fonts/%: apps/surftable/%
+$(STAGE)/system/fonts/reader.bin: apps/surftable/reader.bin
 	@mkdir -p $(@D)
 	cp $< $@
-LIVE_FILES += $(STAGE)/system/fonts/reader.bin $(STAGE)/system/fonts/OFL.txt
+$(STAGE)/system/fonts/%: resources/fonts/%
+	@mkdir -p $(@D)
+	cp $< $@
+SYSTEM_FONTS := LiberationSans-Regular.ttf LiberationMono-Regular.ttf LiberationSerif-Regular.ttf ciel-8x16.psf OFL.txt
+LIVE_FILES += $(STAGE)/system/fonts/reader.bin $(addprefix $(STAGE)/system/fonts/,$(SYSTEM_FONTS))
 LIVE_FILES += $(STAGE)/apps/document_viewer.app/assets/icon.bmp
 ifeq ($(DESKTOP),0)
 LIVE_FILES := $(filter-out $(STAGE)/apps/% $(STAGE)/system/fonts/% $(MEDIA_LIBS) $(REGISTRY),$(LIVE_FILES)) $(APP_ELFS) $(MANIFESTS)

@@ -17,7 +17,9 @@ static const struct {
     {".ogg", "audio_file", "Ogg audio"}, {".elf", "app", "Program"},
     {".so", "chip", "Library"}, {".so.1", "chip", "Library"},
     {".iso", "disk", "ISO image"}, {".img", "drive", "Disk image"},
-    {".zip", "file", "ZIP archive"}, {".tar", "file", "TAR archive"}
+    {".zip", "file", "ZIP archive"}, {".tar", "file", "TAR archive"},
+    {".ttf", "text", "TrueType font"}, {".otf", "text", "OpenType font"},
+    {".psf", "text", "PSF bitmap font"}, {".psfu", "text", "PSF bitmap font"}
 };
 
 /* Horizontal runs of a 7x7 northeast arrow, inside a contrasting tile. */

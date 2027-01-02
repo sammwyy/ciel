@@ -97,6 +97,7 @@ $(USER_LIB)/libgfx.a: $(USER_OBJ)/libraries/libgfx/canvas.o $(USER_OBJ)/librarie
                       $(USER_OBJ)/libraries/libgfx/icons.o
 $(USER_LIB)/libfont.a: $(USER_OBJ)/libraries/libfont/font.o \
                        $(USER_OBJ)/libraries/libfont/truetype.o \
+                       $(USER_OBJ)/libraries/libfont/library.o \
                        $(USER_OBJ)/resources/font8x16.o
 $(USER_OBJ)/libraries/%.o: USER_CFLAGS += -ffunction-sections -fdata-sections
 $(USER_LIB)/libciel.a: $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \

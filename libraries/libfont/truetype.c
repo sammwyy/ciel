@@ -1,5 +1,6 @@
 #include <ciel/api.h>
 #include <ciel/string.h>
+#include <ciel/text.h>
 #include <font.h>
 #include <stdbool.h>
 
@@ -299,8 +300,8 @@ static const uint8_t *render(void *context, uint32_t scalar)
 int font_truetype(font_t *font, truetype_t *face, int fd,
                        glyph_cache_t *cache, unsigned slots)
 {
-    enum { HEAD, HHEA, MAXP, CMAP, LOCA, GLYF, TABLES };
-    static const char tags[][5] = {"head", "hhea", "maxp", "cmap", "loca", "glyf"};
+    enum { HEAD, HHEA, MAXP, CMAP, LOCA, GLYF, HMTX, POST, TABLES };
+    static const char tags[][5] = {"head", "hhea", "maxp", "cmap", "loca", "glyf", "hmtx", "post"};
     table_t tables[TABLES] = {0};
     uint8_t b[54];
     uint64_t bytes;
@@ -320,20 +321,26 @@ int font_truetype(font_t *font, truetype_t *face, int fd,
             if (!memcmp(tags[j], b, 4))
                 tables[j] = (table_t){at, size};
     }
-    if (tables[HEAD].bytes < 54 || tables[HHEA].bytes < 8 || tables[MAXP].bytes < 6 ||
+    if (tables[HEAD].bytes < 54 || tables[HHEA].bytes < 36 || tables[MAXP].bytes < 6 ||
         !tables[GLYF].bytes || !read_at(fd, tables[HEAD].at, b, 54) || u16(b+50) > 1)
         return CIEL_ERR_INVALID;
+    unsigned upem = u16(b + 18);
     truetype_t f = {.fd = fd, .long_offsets = u16(b+50), .loca = tables[LOCA].at,
                          .glyf = tables[GLYF].at, .size = tables[GLYF].bytes,
+                         .hmtx = tables[HMTX].at, .hmtx_size = tables[HMTX].bytes,
+                         .units_per_em = upem ? upem : 1000,
                          .cache = cache, .slots = slots};
     if (!read_at(fd, tables[MAXP].at, b, 6))
         return CIEL_ERR_IO;
     f.count = u16(b + 4);
     if (!f.count || tables[LOCA].bytes < (f.count + 1) * (f.long_offsets ? 4 : 2) ||
-        !read_at(fd, tables[HHEA].at, b, 8))
+        !read_at(fd, tables[HHEA].at, b, 36))
         return CIEL_ERR_INVALID;
     f.ascent = s16(b + 4);
     f.height = f.ascent - s16(b + 6);
+    f.num_hmetrics = u16(b + 34);
+    if (tables[POST].bytes >= 16 && read_at(fd, tables[POST].at + 12, b, 4))
+        f.is_fixed_pitch = u32(b) != 0;
     if (f.height < 16 || !character_map(&f, tables[CMAP]))
         return CIEL_ERR_UNSUPPORTED;
     memset(cache, 0, sizeof(*cache) * slots);
@@ -342,22 +349,348 @@ int font_truetype(font_t *font, truetype_t *face, int fd,
     return 0;
 }
 
+/* Scalable analytical anti-aliased TrueType rasterizer (8..48 px). */
+enum { AA_MAX = 48 };
+typedef struct {
+    int16_t delta[AA_MAX][AA_MAX + 1];
+    int px_w, px_h, x_shift, px_size;
+    unsigned budget;
+} aa_raster_t;
+
+static unsigned glyph_advance_fu(truetype_t *f, unsigned id)
+{
+    if (!f->hmtx || !f->num_hmetrics)
+        return (unsigned)(f->height * 6 / 10);
+    unsigned idx = id < f->num_hmetrics ? id : f->num_hmetrics - 1;
+    uint8_t b[2];
+    if (idx * 4 + 2 > f->hmtx_size || !read_at(f->fd, f->hmtx + idx * 4, b, 2))
+        return (unsigned)(f->height * 6 / 10);
+    return u16(b);
+}
+
+static void aa_edge(aa_raster_t *r, point_t a, point_t b)
+{
+    int sign = 1;
+    if (a.y > b.y) {
+        point_t swap = a;
+        a = b;
+        b = swap;
+        sign = -1;
+    }
+    if (a.y == b.y)
+        return;
+    int max_sy = r->px_h * 4;
+    int y0 = a.y > 0 ? (a.y >> 2) : 0;
+    int y1 = (b.y >> 2) + 1;
+    if (y1 > max_sy)
+        y1 = max_sy;
+    for (int sy = y0; sy < y1; sy++) {
+        int scan = sy * 4 + 2;
+        if (scan < a.y || scan >= b.y)
+            continue;
+        int x = a.x + (b.x - a.x) * (scan - a.y) / (b.y - a.y);
+        int py = sy >> 2;
+        if (x < 0) {
+            r->delta[py][0] += (int16_t)(sign * 16);
+        } else {
+            int px = x >> 4;
+            int fx = x & 15;
+            if (px < r->px_w) {
+                r->delta[py][px] += (int16_t)(sign * (16 - fx));
+                r->delta[py][px + 1] += (int16_t)(sign * fx);
+            }
+        }
+    }
+}
+
+static void aa_contour(aa_raster_t *r, point_t *p, uint8_t *flags, unsigned n)
+{
+    point_t a = flags[n - 1] & 1 ? p[n - 1] : flags[0] & 1 ? p[0] : midpoint(p[n - 1], p[0]);
+    for (unsigned i = 0; i < n; i++) {
+        if (flags[i] & 1) {
+            aa_edge(r, a, p[i]);
+            a = p[i];
+            continue;
+        }
+        unsigned j = (i + 1) % n;
+        point_t c = flags[j] & 1 ? p[j] : midpoint(p[i], p[j]);
+        point_t prev = a;
+        for (int t = 1; t <= 6; t++) {
+            int u = 6 - t;
+            point_t next = {
+                (u * u * a.x + 2 * u * t * p[i].x + t * t * c.x) / 36,
+                (u * u * a.y + 2 * u * t * p[i].y + t * t * c.y) / 36
+            };
+            aa_edge(r, prev, next);
+            prev = next;
+        }
+        a = c;
+    }
+}
+
+static bool aa_simple(truetype_t *f, aa_raster_t *r, uint8_t *b, unsigned bytes,
+                      unsigned contours, int dx, int dy)
+{
+    point_t points[POINTS];
+    uint8_t flags[POINTS];
+    unsigned pos = 10 + 2 * contours;
+    if (!contours || pos + 2 > bytes)
+        return false;
+    unsigned count = 1 + u16(b + pos - 2);
+    if (count > POINTS)
+        return false;
+    pos += 2 + u16(b + pos);
+    for (unsigned i = 0; i < count;) {
+        if (pos >= bytes)
+            return false;
+        unsigned flag = b[pos++], repeat = 1;
+        if (flag & 8) {
+            if (pos >= bytes)
+                return false;
+            repeat += b[pos++];
+        }
+        if (repeat > count - i)
+            return false;
+        memset(flags + i, flag, repeat);
+        i += repeat;
+    }
+    int scale = r->px_size * 16;
+    for (int axis = 0; axis < 2; axis++) {
+        int value = axis ? dy : dx;
+        for (unsigned i = 0; i < count; i++) {
+            bool positive = flags[i] & (16 << axis);
+            if (flags[i] & (2 << axis)) {
+                if (pos >= bytes)
+                    return false;
+                value += (positive ? 1 : -1) * b[pos++];
+            } else if (!positive) {
+                if (pos + 2 > bytes)
+                    return false;
+                value += s16(b + pos);
+                pos += 2;
+            }
+            if (value < -32768 || value > 32767)
+                return false;
+            int scaled = axis
+                ? (f->ascent - value) * scale / f->height
+                : (value - r->x_shift) * scale / f->height + 16;
+            if (axis)
+                points[i].y = scaled;
+            else
+                points[i].x = scaled;
+        }
+    }
+    unsigned start = 0;
+    for (unsigned i = 0; i < contours; i++) {
+        unsigned next = 1 + u16(b + 10 + 2 * i);
+        if (next <= start || next > count)
+            return false;
+        aa_contour(r, points + start, flags + start, next - start);
+        start = next;
+    }
+    return true;
+}
+
+static bool aa_outline(truetype_t *f, aa_raster_t *r, unsigned id, int x, int y, unsigned depth)
+{
+    uint8_t b[GLYPH_BYTES];
+    unsigned step = f->long_offsets ? 4 : 2;
+    if (depth > 3 || !r->budget || id >= f->count || !read_at(f->fd, f->loca + id * step, b, 2 * step))
+        return false;
+    r->budget--;
+    unsigned start = step == 4 ? u32(b) : u16(b) * 2;
+    unsigned end = step == 4 ? u32(b + 4) : u16(b + 2) * 2;
+    if (end < start || end > f->size || end - start > sizeof(b))
+        return false;
+    if (end == start)
+        return true;
+    if (end - start < 10 || !read_at(f->fd, f->glyf + start, b, end - start))
+        return false;
+    if (s16(b) >= 0)
+        return aa_simple(f, r, b, end - start, u16(b), x, y);
+    unsigned pos = 10, flags;
+    do {
+        if (pos + 6 > end - start)
+            return false;
+        flags = u16(b + pos);
+        unsigned child = u16(b + pos + 2);
+        pos += 4;
+        if (!(flags & 2) || (flags & (8 | 64 | 128)) || ((flags & 1) && pos + 4 > end - start))
+            return false;
+        int dx = flags & 1 ? s16(b + pos) : (int8_t)b[pos];
+        int dy = flags & 1 ? s16(b + pos + 2) : (int8_t)b[pos + 1];
+        if (!aa_outline(f, r, child, x + dx, y + dy, depth + 1))
+            return false;
+        pos += flags & 1 ? 4 : 2;
+    } while (flags & 32);
+    return true;
+}
+
+static inline uint32_t aa_blend(uint32_t bg, uint32_t fg, unsigned alpha)
+{
+    unsigned rb = ((bg & 0xff00ffu) * (256u - alpha) + (fg & 0xff00ffu) * alpha + 0x800080u) >> 8;
+    unsigned g = ((bg & 0x00ff00u) * (256u - alpha) + (fg & 0x00ff00u) * alpha + 0x008000u) >> 8;
+    return (rb & 0xff00ffu) | (g & 0x00ff00u);
+}
+
+static aa_raster_t aa_scratch;
+
+int font_ttf_draw_glyph(truetype_t *face, const font_surface_t *surface,
+                        int x, int y, unsigned pixel_size,
+                        uint32_t scalar, uint32_t color)
+{
+    if (!face || !surface || !surface->pixels || !face->height)
+        return 0;
+    if (pixel_size < 8)
+        pixel_size = 8;
+    if (pixel_size > AA_MAX)
+        pixel_size = AA_MAX;
+    int x0 = surface->tx;
+    int y0 = surface->ty;
+    int x1 = x0 + surface->width;
+    int y1 = y0 + surface->height;
+    if (y >= y1 || y + (int)pixel_size <= y0)
+        return 0;
+
+    unsigned id = glyph_id(face, scalar);
+    unsigned adv_fu = glyph_advance_fu(face, id);
+    int adv_px = (int)(((int)adv_fu * (int)pixel_size + face->height / 2) / face->height);
+    if (adv_px < 1)
+        adv_px = (int)(pixel_size / 3);
+    if (!id || scalar == ' ')
+        return adv_px;
+
+    int draw_x = x - 1;
+    if (draw_x >= x1 || draw_x + adv_px + 4 <= x0)
+        return adv_px;
+
+    aa_raster_t *r = &aa_scratch;
+    memset(r, 0, sizeof(*r));
+    r->px_size = (int)pixel_size;
+    r->px_h = (int)pixel_size;
+    r->px_w = adv_px + 4;
+    if (r->px_w > AA_MAX)
+        r->px_w = AA_MAX;
+    r->x_shift = 0;
+    r->budget = COMPONENTS;
+
+    if (!aa_outline(face, r, id, 0, 0, 0))
+        return adv_px;
+
+    for (int py = 0; py < r->px_h; py++) {
+        int dy = y + py;
+        if (dy < y0 || dy >= y1)
+            continue;
+        uint32_t *row = surface->pixels + (dy - y0) * surface->stride;
+        int sum = 0;
+        for (int px = 0; px < r->px_w; px++) {
+            sum += r->delta[py][px];
+            int cov = sum < 0 ? -sum : sum;
+            if (!cov)
+                continue;
+            int dx = draw_x + px;
+            if (dx < x0 || dx >= x1 || dx < 0 || dx >= surface->surface_width)
+                continue;
+            int tx_col = dx - x0;
+            if (cov >= 64) {
+                row[tx_col] = color;
+            } else {
+                unsigned alpha = (unsigned)(cov * 4);
+                row[tx_col] = aa_blend(row[tx_col], color, alpha);
+            }
+        }
+    }
+    return adv_px;
+}
+
+int font_ttf_measure(truetype_t *face, unsigned pixel_size, const char *utf8)
+{
+    if (!face || !utf8 || !face->height)
+        return 0;
+    if (pixel_size < 8)
+        pixel_size = 8;
+    if (pixel_size > AA_MAX)
+        pixel_size = AA_MAX;
+    size_t len = strlen(utf8), pos = 0;
+    int total = 0;
+    while (pos < len) {
+        uint32_t scalar = 0;
+        size_t n = ciel_utf8_decode((const uint8_t *)utf8 + pos, len - pos, &scalar);
+        if (!n)
+            break;
+        pos += n;
+        unsigned id = glyph_id(face, scalar);
+        unsigned adv_fu = glyph_advance_fu(face, id);
+        int adv_px = (int)(((int)adv_fu * (int)pixel_size + face->height / 2) / face->height);
+        total += adv_px > 0 ? adv_px : (int)(pixel_size / 3);
+    }
+    return total;
+}
+
+int font_ttf_draw(truetype_t *face, const font_surface_t *surface,
+                  int x, int y, int max_width, unsigned pixel_size,
+                  const char *utf8, uint32_t color)
+{
+    if (!face || !surface || !utf8)
+        return 0;
+    if (pixel_size < 8)
+        pixel_size = 8;
+    if (pixel_size > AA_MAX)
+        pixel_size = AA_MAX;
+    if (y >= surface->ty + surface->height || y + (int)pixel_size <= surface->ty)
+        return 0;
+    if (x >= surface->tx + surface->width)
+        return 0;
+    size_t len = strlen(utf8), pos = 0;
+    int cx = x;
+    int tile_right = surface->tx + surface->width;
+    while (pos < len) {
+        uint32_t scalar = 0;
+        size_t n = ciel_utf8_decode((const uint8_t *)utf8 + pos, len - pos, &scalar);
+        if (!n)
+            break;
+        pos += n;
+        if (cx >= tile_right)
+            break;
+        if (max_width > 0 && cx - x + (int)(pixel_size / 3) > max_width)
+            break;
+        cx += font_ttf_draw_glyph(face, surface, cx, y, pixel_size, scalar, color);
+    }
+    return cx - x;
+}
+
+static truetype_t mono_face;
+static font_t mono_font;
+static glyph_cache_t mono_cache[128];
+static int mono_loaded;
+
+void font_monospace_reload(void)
+{
+    if (mono_font.render && mono_face.fd >= 0)
+        ciel_close(mono_face.fd);
+    memset(&mono_face, 0, sizeof(mono_face));
+    memset(&mono_font, 0, sizeof(mono_font));
+    mono_face.fd = -1;
+    mono_loaded = 0;
+}
+
 const font_t *font_monospace(void)
 {
-    static truetype_t face;
-    static font_t font;
-    static glyph_cache_t cache[128];
-    if (font.render)
-        return &font;
-    char path[CIEL_PATH_MAX];
-    if (ciel_path(CIEL_PATH_USER_CONFIG, "mono.ttf", path, sizeof(path)))
-        return NULL;
+    if (mono_loaded)
+        return mono_font.render ? &mono_font : NULL;
+    mono_loaded = 1;
+    char path[512];
+    if (ciel_font_get_mono(path, sizeof(path)) != 0 || !path[0]) {
+        if (ciel_path(CIEL_PATH_USER_CONFIG, "mono.ttf", path, sizeof(path)))
+            return NULL;
+    }
     int fd = ciel_open(path);
     if (fd < 0)
         return NULL;
-    if (font_truetype(&font, &face, fd, cache, 128)) {
+    if (font_truetype(&mono_font, &mono_face, fd, mono_cache, 128)) {
         ciel_close(fd);
+        memset(&mono_font, 0, sizeof(mono_font));
         return NULL;
     }
-    return &font;
+    return &mono_font;
 }

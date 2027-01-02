@@ -36,7 +36,7 @@ fs_result_t fs_seed_home(fs_node_t *home)
 {
     static const char *const profile[] = {
         "desktop", "documents", "downloads", "pictures", "music", "videos",
-        ".apps", ".bin", ".config", ".data", ".cache"
+        ".apps", ".bin", ".config", ".data", ".cache", ".fonts"
     };
     if (!home)
         return FS_ERR_NOMEM;
@@ -56,7 +56,9 @@ void fs_init(void)
 
     seed_dir(root, "apps");
     seed_dir(root, "config");
-    seed_dir(root, "data");
+    fs_node_t *data = seed_dir(root, "data");
+    if (data)
+        seed_dir(data, "fonts");
     seed_dir(root, "volumes");
     seed_dir(root, "run");
     seed_dir(root, "tmp");
