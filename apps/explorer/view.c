@@ -320,24 +320,25 @@ static void draw_tabs(ciel_canvas_t *c, const browser_t *b, int start, int w)
     if (tw < 48) tw = 48;
     ciel_canvas_fill(c, start, y, w - start, TAB_H, c->theme->panel);
     ciel_canvas_fill(c, start, y + TAB_H - 1, w - start, 1, c->theme->border);
+    int edges[MAX_TABS + 1];
+    const char *empty[MAX_TABS];
     for (int i = 0; i < b->tab_count; i++) {
-        int tx = start + i * tw;
+        edges[i] = start + i * tw;
+        empty[i] = "";
+    }
+    edges[b->tab_count] = start + b->tab_count * tw;
+    ciel_canvas_tabs(c, edges, y + 2, TAB_H - 2, empty, b->tab_count, b->active_tab);
+    for (int i = 0; i < b->tab_count; i++) {
+        int tx = edges[i];
         bool act = (i == b->active_tab);
-        ciel_canvas_fill(c, tx, y + (act ? 1 : 3), tw - 1, TAB_H - (act ? 1 : 4),
-                         act ? c->theme->surface : c->theme->panel_light);
-        ciel_canvas_frame(c, tx, y + (act ? 1 : 3), tw - 1, TAB_H - (act ? 1 : 4), c->theme->border);
-        if (act)
-            ciel_canvas_fill(c, tx + 1, y + TAB_H - 1, tw - 3, 1, c->theme->surface);
         const char *lbl = b->tab_titles[i] ? b->tab_titles[i] : "/";
-        ciel_canvas_text(c, tx + 7, y + 5, tw - 26, lbl,
+        ciel_canvas_text(c, tx + 7, y + (act ? 5 : 7), tw - 26, lbl,
                          act ? c->theme->foreground : c->theme->muted);
-        ciel_canvas_text(c, tx + tw - 14, y + 5, 12, "x", c->theme->muted);
+        ciel_canvas_text(c, tx + tw - 14, y + (act ? 5 : 7), 12, "x", c->theme->muted);
     }
     if (b->tab_count < MAX_TABS) {
-        int px = start + b->tab_count * tw + 3;
-        ciel_canvas_fill(c, px, y + 3, 22, TAB_H - 6, c->theme->panel_light);
-        ciel_canvas_frame(c, px, y + 3, 22, TAB_H - 6, c->theme->border);
-        ciel_canvas_text(c, px + 7, y + 5, 12, "+", c->theme->foreground);
+        int px = edges[b->tab_count] + 4;
+        ciel_canvas_button(c, px, y + 3, 22, TAB_H - 5, "+", false);
     }
 }
 

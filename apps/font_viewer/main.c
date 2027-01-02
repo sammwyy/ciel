@@ -92,9 +92,10 @@ static glyph_map_t *psf_map;
 static font_t psf_font;
 static bool psf_ready;
 
-static ciel_box_t tab_boxes[3];
+static int scope_tab_edges[4], mode_tab_edges[3];
+static int scope_tab_y, mode_tab_y;
 static ciel_box_t btn_install_user, btn_install_sys, btn_uninstall;
-static ciel_box_t btn_use_mono, btn_reset_mono, btn_open, btn_mode;
+static ciel_box_t btn_use_mono, btn_reset_mono, btn_open;
 static ciel_box_t sample_box, list_box, glyph_grid_box;
 
 static bool in_box(ciel_box_t b, int x, int y)
@@ -466,20 +467,23 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *context)
     ciel_canvas_fill(c, 0, body_y, SIDEBAR_W, body_h, t->panel);
     ciel_canvas_fill(c, SIDEBAR_W, body_y, 1, body_h, t->border);
 
-    /* Scope filter tabs */
+    /* Native scope filter tabs connected to the font list panel */
     static const char *const tabs[3] = {"All", "System", "User"};
-    int tab_w = (SIDEBAR_W - 16) / 3;
-    for (int i = 0; i < 3; i++) {
-        tab_boxes[i] = (ciel_box_t){8 + i * tab_w, body_y + 8, tab_w - 2, 22};
-        ciel_canvas_button(c, tab_boxes[i].x, tab_boxes[i].y,
-                           tab_boxes[i].width, tab_boxes[i].height,
-                           tabs[i], scope_filter == (unsigned)i);
-    }
+    scope_tab_y = body_y + 6;
+    int tab_h = 24;
+    int tw = (SIDEBAR_W - 16) / 3;
+    scope_tab_edges[0] = 8;
+    scope_tab_edges[1] = 8 + tw;
+    scope_tab_edges[2] = 8 + tw * 2;
+    scope_tab_edges[3] = SIDEBAR_W - 8;
 
-    /* Font list */
-    list_box = (ciel_box_t){8, body_y + 36, SIDEBAR_W - 16, body_h - 44};
+    /* Font list panel sits directly below the native tabs */
+    list_box = (ciel_box_t){8, scope_tab_y + tab_h - 1, SIDEBAR_W - 16, body_h - (tab_h + 13)};
     ciel_canvas_fill(c, list_box.x, list_box.y, list_box.width, list_box.height, t->surface);
     ciel_canvas_frame(c, list_box.x, list_box.y, list_box.width, list_box.height, t->border);
+    ciel_canvas_tabs(c, scope_tab_edges, scope_tab_y, tab_h, tabs, 3, (int)scope_filter);
+    ciel_canvas_fill(c, scope_tab_edges[scope_filter] + 1, list_box.y,
+                     scope_tab_edges[scope_filter + 1] - scope_tab_edges[scope_filter] - 2, 3, t->surface);
 
     int row_h = 26;
     int max_rows = (list_box.height - 4) / row_h;
@@ -526,8 +530,9 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *context)
     const ciel_font_info_t *f = current_font();
 
     btn_install_user = btn_install_sys = btn_uninstall = (ciel_box_t){0};
-    btn_use_mono = btn_reset_mono = btn_open = btn_mode = (ciel_box_t){0};
+    btn_use_mono = btn_reset_mono = btn_open = (ciel_box_t){0};
     sample_box = glyph_grid_box = (ciel_box_t){0};
+    mode_tab_y = -1;
 
     if (f) {
         int hy = body_y + 8;
@@ -593,33 +598,41 @@ static void paint(ciel_widget_view_t *view, ciel_canvas_t *c, void *context)
             ciel_canvas_button(c, bx, by, 76, 22, "Uninstall", false);
             bx += 82;
         }
-        if (f->format == CIEL_FONT_FMT_TTF && f->supported && bx + 104 < rx + rw - 150) {
+        if (f->format == CIEL_FONT_FMT_TTF && f->supported && bx + 104 < rx + rw - 82) {
             bool is_mono = active_mono[0] && !strcmp(active_mono, f->path);
             btn_use_mono = (ciel_box_t){bx, by, 104, 22};
             ciel_canvas_button(c, bx, by, 104, 22,
                                is_mono ? "Active Mono" : "Set Mono Font", is_mono);
             bx += 110;
-            if (is_mono && bx + 60 < rx + rw - 146) {
+            if (is_mono && bx + 60 < rx + rw - 78) {
                 btn_reset_mono = (ciel_box_t){bx, by, 58, 22};
                 ciel_canvas_button(c, bx, by, 58, 22, "Reset", false);
             }
         }
 
-        btn_mode = (ciel_box_t){rx + rw - 78, by, 68, 22};
-        ciel_canvas_button(c, btn_mode.x, btn_mode.y, btn_mode.width, btn_mode.height,
-                           view_mode == VIEW_WATERFALL ? "Glyphs" : "Waterfall", false);
-        btn_open = (ciel_box_t){btn_mode.x - 74, by, 68, 22};
+        btn_open = (ciel_box_t){rx + rw - 78, by, 68, 22};
         ciel_canvas_button(c, btn_open.x, btn_open.y, btn_open.width, btn_open.height,
                            "Open...", false);
 
-        /* Preview area */
-        int py = hy + hh + 8;
+        /* Native preview mode tabs (Waterfall / Glyphs) */
+        static const char *const mode_tabs[2] = {"Waterfall", "Glyphs"};
+        mode_tab_y = hy + hh + 8;
+        int mtab_h = 24;
+        mode_tab_edges[0] = rx + 4;
+        mode_tab_edges[1] = rx + 104;
+        mode_tab_edges[2] = rx + 196;
+
+        /* Preview area framed right under the tabs */
+        int py = mode_tab_y + mtab_h - 1;
         int meta_h = 42;
         int ph = H - FOOT_H - py - meta_h - 8;
         if (ph < 80)
             ph = 80;
         ciel_canvas_fill(c, rx, py, rw, ph, t->surface);
         ciel_canvas_frame(c, rx, py, rw, ph, t->border);
+        ciel_canvas_tabs(c, mode_tab_edges, mode_tab_y, mtab_h, mode_tabs, 2, (int)view_mode);
+        ciel_canvas_fill(c, mode_tab_edges[view_mode] + 1, py,
+                         mode_tab_edges[view_mode + 1] - mode_tab_edges[view_mode] - 2, 3, t->surface);
 
         if (!f->supported) {
             const font_t *old = c->font;
@@ -838,10 +851,20 @@ int main(int argc, char **argv)
                 ui.dirty = true;
                 continue;
             }
-            for (int i = 0; i < 3; i++) {
-                if (in_box(tab_boxes[i], mx, my)) {
-                    scope_filter = (unsigned)i;
+            if (my >= scope_tab_y && my < scope_tab_y + 24) {
+                int st = ciel_tab_at(scope_tab_edges, 3, mx);
+                if (st >= 0) {
+                    scope_filter = (unsigned)st;
                     rebuild_visible(NULL);
+                    goto next_ev;
+                }
+            }
+            if (mode_tab_y >= 0 && my >= mode_tab_y && my < mode_tab_y + 24) {
+                int mt = ciel_tab_at(mode_tab_edges, 2, mx);
+                if (mt >= 0) {
+                    view_mode = (unsigned)mt;
+                    sync_menus();
+                    ui.dirty = true;
                     goto next_ev;
                 }
             }
@@ -864,12 +887,6 @@ int main(int argc, char **argv)
             if (in_box(btn_use_mono, mx, my))     { do_set_mono();     goto next_ev; }
             if (in_box(btn_reset_mono, mx, my))   { do_reset_mono();   goto next_ev; }
             if (in_box(btn_open, mx, my))         { start_open_picker(); goto next_ev; }
-            if (in_box(btn_mode, mx, my)) {
-                view_mode = (view_mode == VIEW_WATERFALL) ? VIEW_GLYPHS : VIEW_WATERFALL;
-                sync_menus();
-                ui.dirty = true;
-                goto next_ev;
-            }
             if (view_mode == VIEW_GLYPHS && in_box(glyph_grid_box, mx, my)) {
                 int cell = 28;
                 int cols = glyph_grid_box.width / cell;
