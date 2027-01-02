@@ -2,9 +2,11 @@
 #define CIEL_LIBGL_INTERNAL_H
 
 #include <GL/gl.h>
+#include <ciel/gpu3d.h>
 
 #define GL_STACK_MAX 16
 #define GL_IMM_MAX   64
+#define GL_HW_BATCH_MAX 512u
 
 typedef struct {
     gl_vec4_t clip;
@@ -70,6 +72,17 @@ struct gl_context {
     gl_vertex_t imm[GL_IMM_MAX];
     unsigned imm_count;
 
+    /* Hardware 3D batcher */
+    bool hw_accel;
+    char hw_renderer[24];
+    ciel_gpu3d_vert_t *hw_verts;
+    unsigned hw_count;
+    uint32_t hw_state_flags;
+    bool hw_clear_color;
+    bool hw_clear_depth;
+    bool hw_need_upload;
+    bool hw_dirty_rt;
+
     /* Stats */
     unsigned last_triangles;
     unsigned frame_triangles;
@@ -77,6 +90,11 @@ struct gl_context {
 
 extern gl_context_t *gl_cur;
 
+void gl_hw_flush_ex(gl_context_t *ctx, bool readback);
+void gl_hw_flush(gl_context_t *ctx);
+void gl_hw_mark_cpu_write(gl_context_t *ctx);
+uint32_t gl_hw_current_flags(const gl_context_t *ctx);
+bool gl_hw_can_raster(const gl_context_t *ctx);
 void gl_submit_triangle(gl_context_t *ctx, const gl_vertex_t *a,
                         const gl_vertex_t *b, const gl_vertex_t *c,
                         const gl_mat4_t *mv, const gl_mat4_t *mvp);

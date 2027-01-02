@@ -114,6 +114,8 @@ uint16_t     *glGetDepthBuffer(gl_context_t *ctx);
 int           glSwapBuffers(int gui_handle);
 int           glSwapBuffersScaled(int gui_handle, unsigned dst_w, unsigned dst_h);
 unsigned      glGetLastTriangles(const gl_context_t *ctx);
+bool          glIsHardwareAccelerated(const gl_context_t *ctx);
+const char   *glGetRendererString(const gl_context_t *ctx);
 uint32_t      glGetTicksMs(void);
 bool          glIsLowMemory(void);
 

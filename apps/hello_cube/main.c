@@ -571,6 +571,7 @@ int main(void)
             }
 
             /* 4. Planar Mirror Reflection of the Cube on the Glossy Floor */
+            bool hw3d = glIsHardwareAccelerated(ctx);
             if (reflections && !wireframe) {
                 uni.is_mirror_pass = true;
                 glDepthMask(GL_FALSE);
@@ -583,12 +584,23 @@ int main(void)
                 glScalef(1.0f, -1.0f, 1.0f);
                 glRotatef(rot_y, 0.0f, 1.0f, 0.0f);
                 glRotatef(rot_x, 1.0f, 0.0f, 0.0f);
-                glUseFragmentShader(cube_frag_shader, &uni);
-                glDrawMesh(cube_verts, 24, cube_indices, 36);
+                if (hw3d) {
+                    gl_vertex_t refl_verts[24];
+                    for (unsigned i = 0; i < 24; i++) {
+                        refl_verts[i] = cube_verts[i];
+                        refl_verts[i].color = (cube_verts[i].color & 0x00FFFFFFu) | 0x60000000u;
+                    }
+                    glEnable(GL_LIGHTING);
+                    glUseFragmentShader(NULL, NULL);
+                    glDrawMesh(refl_verts, 24, cube_indices, 36);
+                } else {
+                    glUseFragmentShader(cube_frag_shader, &uni);
+                    glDrawMesh(cube_verts, 24, cube_indices, 36);
+                }
                 uni.is_mirror_pass = false;
             }
 
-            /* 5. Main Rotating 3D Cube (Phong + Blinn Specular + Skybox Fresnel Reflection!) */
+            /* 5. Main Rotating 3D Cube (GPU 3D Gouraud when HW accelerated, Phong shader on CPU) */
             glEnable(GL_DEPTH_TEST);
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);
@@ -598,7 +610,12 @@ int main(void)
             glTranslatef(0.0f, 0.15f + bob, 0.0f);
             glRotatef(rot_y, 0.0f, 1.0f, 0.0f);
             glRotatef(rot_x, 1.0f, 0.0f, 0.0f);
-            glUseFragmentShader(cube_frag_shader, &uni);
+            if (hw3d) {
+                glEnable(GL_LIGHTING);
+                glUseFragmentShader(NULL, NULL);
+            } else {
+                glUseFragmentShader(cube_frag_shader, &uni);
+            }
             glDrawMesh(cube_verts, 24, cube_indices, 36);
             glUseFragmentShader(NULL, NULL);
 
@@ -610,10 +627,11 @@ int main(void)
                 fps_tick = now;
             }
             static const char *const sky_names[3] = {"Day", "Sunset", "Synth"};
-            char hud[112];
-            snprintf(hud, sizeof(hud), "3D %uFPS %s S:%s R:%s",
+            char hud[96];
+            snprintf(hud, sizeof(hud), "%uFPS %s S:%s R:%s [%s]",
                      fps, sky_names[sky_theme],
-                     shadows ? "ON" : "OFF", reflections ? "ON" : "OFF");
+                     shadows ? "ON" : "OFF", reflections ? "ON" : "OFF",
+                     hw3d ? glGetRendererString(ctx) : "SW");
             glDrawText(4, 4, hud, 0xFFF4F8FFu, 0xA80A1020u);
             glDrawText(4, (int)rh - 12, "Drag [B]Sky [S]Sh [R]Refl [H]",
                        0xFFD0E0FAu, 0x980A1020u);

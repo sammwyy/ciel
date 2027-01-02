@@ -1,9 +1,125 @@
 #include "internal.h"
 #include <ciel/api.h>
+#include <ciel/desktop.h>
+#include <ciel/syscall.h>
 #include <stdlib.h>
 #include <string.h>
 
 gl_context_t *gl_cur = NULL;
+
+static inline uint32_t f32_bits(GLfloat f)
+{
+    uint32_t u;
+    memcpy(&u, &f, sizeof(u));
+    return u;
+}
+
+uint32_t gl_hw_current_flags(const gl_context_t *ctx)
+{
+    uint32_t f = 0;
+    if (ctx->depth_test && ctx->depth) f |= CIEL_GPU3D_F_DEPTH_TEST;
+    if (ctx->depth_write && ctx->depth) f |= CIEL_GPU3D_F_DEPTH_WRITE;
+    if (ctx->cull_face) {
+        if (ctx->cull_mode == GL_BACK) f |= CIEL_GPU3D_F_CULL_BACK;
+        else if (ctx->cull_mode == GL_FRONT) f |= CIEL_GPU3D_F_CULL_FRONT;
+    }
+    if (ctx->front_face == GL_CW) f |= CIEL_GPU3D_F_FRONT_CW;
+    if (ctx->blend) f |= CIEL_GPU3D_F_BLEND;
+    if (ctx->wireframe) f |= CIEL_GPU3D_F_WIREFRAME;
+    return f;
+}
+
+bool gl_hw_can_raster(const gl_context_t *ctx)
+{
+    return ctx && ctx->hw_accel && ctx->color && !ctx->shadow_pass &&
+           !ctx->frag_shader && !(ctx->texture_2d && ctx->bound_tex) &&
+           ctx->width <= CIEL_GPU3D_MAX_WIDTH &&
+           ctx->height <= CIEL_GPU3D_MAX_HEIGHT &&
+           (uint64_t)ctx->width * ctx->height <= CIEL_GPU3D_MAX_PIXELS &&
+           ctx->vp_x == 0 && ctx->vp_y == 0 &&
+           ctx->vp_w == (int)ctx->width && ctx->vp_h == (int)ctx->height &&
+           (!ctx->blend || (ctx->blend_src == GL_SRC_ALPHA &&
+                            ctx->blend_dst == GL_ONE_MINUS_SRC_ALPHA));
+}
+
+void gl_hw_mark_cpu_write(gl_context_t *ctx)
+{
+    if (!ctx || !ctx->hw_accel)
+        return;
+    if (ctx->hw_count || ctx->hw_clear_color || ctx->hw_dirty_rt)
+        gl_hw_flush(ctx);
+    ctx->hw_need_upload = true;
+}
+
+void gl_hw_flush_ex(gl_context_t *ctx, bool readback)
+{
+    if (!ctx || !ctx->hw_accel)
+        return;
+    bool has_work = ctx->hw_count || ctx->hw_clear_color || ctx->hw_clear_depth;
+    if (!has_work && !(readback && ctx->hw_dirty_rt))
+        return;
+
+    uint32_t flags = ctx->hw_state_flags;
+    if (ctx->hw_clear_color)
+        flags |= CIEL_GPU3D_F_CLEAR_COLOR;
+    else if (ctx->hw_need_upload)
+        flags |= CIEL_GPU3D_F_UPLOAD_COLOR;
+    if (ctx->hw_clear_depth)
+        flags |= CIEL_GPU3D_F_CLEAR_DEPTH;
+    if (!readback)
+        flags |= CIEL_GPU3D_F_NO_READBACK;
+
+    uint32_t cc = ctx->clear_color;
+    GLfloat hw = (GLfloat)ctx->width * 0.5f;
+    GLfloat hh = (GLfloat)ctx->height * 0.5f;
+    ciel_gpu3d_submit_t req = {
+        .width = ctx->width,
+        .height = ctx->height,
+        .clear_color = cc,
+        .clear_rgba = {
+            f32_bits(((cc >> 16) & 255u) * (1.0f / 255.0f)),
+            f32_bits(((cc >> 8)  & 255u) * (1.0f / 255.0f)),
+            f32_bits((cc & 255u) * (1.0f / 255.0f)),
+            f32_bits(((cc >> 24) & 255u) * (1.0f / 255.0f)),
+        },
+        .vp_scale = { f32_bits(hw), f32_bits(-hh), f32_bits(0.5f) },
+        .vp_trans = { f32_bits(hw), f32_bits(hh),  f32_bits(0.5f) },
+        .flags = flags,
+        .vertex_count = ctx->hw_count,
+        .vertices_addr = (uint32_t)(uintptr_t)ctx->hw_verts,
+        .pixels_addr = (uint32_t)(uintptr_t)ctx->color,
+    };
+
+    bool had_clear_c = ctx->hw_clear_color;
+    bool had_clear_d = ctx->hw_clear_depth;
+    ctx->hw_count = 0;
+    ctx->hw_clear_color = false;
+    ctx->hw_clear_depth = false;
+
+    if (ciel_ioctl(0, CIEL_IOCTL_GPU3D_SUBMIT, (uintptr_t)&req) == 0) {
+        ctx->hw_need_upload = false;
+        ctx->hw_dirty_rt = !readback;
+        return;
+    }
+
+    /* Hardware 3D failed at runtime: drop back cleanly to CPU software rasterizer. */
+    ctx->hw_accel = false;
+    ctx->hw_need_upload = false;
+    ctx->hw_dirty_rt = false;
+    strcpy(ctx->hw_renderer, "Software (CPU)");
+    size_t n = (size_t)ctx->width * ctx->height;
+    if (had_clear_c && ctx->color) {
+        for (size_t i = 0; i < n; i++)
+            ctx->color[i] = cc;
+    }
+    if (had_clear_d && ctx->depth)
+        memset(ctx->depth, 0xFF, n * sizeof(uint16_t));
+}
+
+void gl_hw_flush(gl_context_t *ctx)
+{
+    gl_hw_flush_ex(ctx, true);
+}
 
 gl_context_t *glCreateContext(unsigned width, unsigned height, unsigned flags)
 {
@@ -59,6 +175,20 @@ gl_context_t *glCreateContext(unsigned width, unsigned height, unsigned flags)
     ctx->proj_stack[0] = gl_mat4_identity();
     ctx->cur_color = (gl_vec4_t){1.0f, 1.0f, 1.0f, 1.0f};
     ctx->cur_normal = (gl_vec3_t){0.0f, 0.0f, 1.0f};
+    strcpy(ctx->hw_renderer, "Software (CPU)");
+    ciel_gpu_info_t ginfo;
+    if (ciel_ioctl(0, CIEL_IOCTL_GPU_INFO, (uintptr_t)&ginfo) == 0 &&
+        (ginfo.flags & CIEL_GPU_FLAG_ACCEL_3D)) {
+        ctx->hw_verts = malloc(GL_HW_BATCH_MAX * sizeof(ciel_gpu3d_vert_t));
+        if (ctx->hw_verts) {
+            ctx->hw_accel = true;
+            ctx->hw_need_upload = true;
+            strncpy(ctx->hw_renderer,
+                    ginfo.renderer_3d[0] ? ginfo.renderer_3d : "GPU 3D",
+                    sizeof(ctx->hw_renderer) - 1);
+            ctx->hw_renderer[sizeof(ctx->hw_renderer) - 1] = '\0';
+        }
+    }
     gl_cur = ctx;
     return ctx;
 }
@@ -69,6 +199,7 @@ void glDestroyContext(gl_context_t *ctx)
         return;
     if (gl_cur == ctx)
         gl_cur = NULL;
+    free(ctx->hw_verts);
     free(ctx->color);
     free(ctx->depth);
     free(ctx->tile_buf);
@@ -80,9 +211,19 @@ void glMakeCurrent(gl_context_t *ctx) { gl_cur = ctx; }
 gl_context_t *glGetCurrentContext(void) { return gl_cur; }
 unsigned glGetWidth(const gl_context_t *ctx) { return ctx ? ctx->width : 0; }
 unsigned glGetHeight(const gl_context_t *ctx) { return ctx ? ctx->height : 0; }
-uint32_t *glGetColorBuffer(gl_context_t *ctx) { return ctx ? ctx->color : NULL; }
+uint32_t *glGetColorBuffer(gl_context_t *ctx)
+{
+    if (ctx && ctx->hw_accel)
+        gl_hw_mark_cpu_write(ctx);
+    return ctx ? ctx->color : NULL;
+}
 uint16_t *glGetDepthBuffer(gl_context_t *ctx) { return ctx ? ctx->depth : NULL; }
 unsigned glGetLastTriangles(const gl_context_t *ctx) { return ctx ? ctx->last_triangles : 0; }
+bool glIsHardwareAccelerated(const gl_context_t *ctx) { return ctx && ctx->hw_accel; }
+const char *glGetRendererString(const gl_context_t *ctx)
+{
+    return (ctx && ctx->hw_renderer[0]) ? ctx->hw_renderer : "Software (CPU)";
+}
 
 uint32_t glGetTicksMs(void)
 {
@@ -123,6 +264,11 @@ int glResizeContext(gl_context_t *ctx, unsigned width, unsigned height)
     ctx->vp_y = 0;
     ctx->vp_w = (int)width;
     ctx->vp_h = (int)height;
+    ctx->hw_count = 0;
+    ctx->hw_clear_color = false;
+    ctx->hw_clear_depth = false;
+    ctx->hw_need_upload = true;
+    ctx->hw_dirty_rt = false;
     return 0;
 }
 
@@ -164,6 +310,7 @@ int glSwapBuffers(int gui_handle)
 {
     if (!gl_cur || !gl_cur->color || !gl_cur->tile_buf || gui_handle < 0)
         return -1;
+    gl_hw_flush(gl_cur);
     gl_cur->last_triangles = gl_cur->frame_triangles;
     gl_cur->frame_triangles = 0;
     return upload_context_tiles(gl_cur, gui_handle, CIEL_FRAME_COMMIT);
@@ -173,6 +320,7 @@ int glSwapBuffersScaled(int gui_handle, unsigned dst_w, unsigned dst_h)
 {
     if (!gl_cur || !gl_cur->color || !gl_cur->tile_buf || gui_handle < 0 || !dst_w || !dst_h)
         return -1;
+    gl_hw_flush(gl_cur);
     gl_cur->last_triangles = gl_cur->frame_triangles;
     gl_cur->frame_triangles = 0;
     unsigned sw = gl_cur->width, sh = gl_cur->height;
@@ -225,6 +373,19 @@ void glClear(GLbitfield mask)
 {
     if (!gl_cur)
         return;
+    if (gl_cur->hw_accel && gl_hw_can_raster(gl_cur)) {
+        if (gl_cur->hw_count)
+            gl_hw_flush_ex(gl_cur, false);
+        if (mask & GL_COLOR_BUFFER_BIT) {
+            gl_cur->hw_clear_color = true;
+            gl_cur->hw_need_upload = false;
+            gl_cur->hw_dirty_rt = false;
+        }
+        if (mask & GL_DEPTH_BUFFER_BIT)
+            gl_cur->hw_clear_depth = true;
+        return;
+    }
+    gl_hw_flush(gl_cur);
     size_t n = (size_t)gl_cur->width * gl_cur->height;
     if ((mask & GL_COLOR_BUFFER_BIT) && gl_cur->color) {
         uint32_t cc = gl_cur->clear_color;
@@ -240,6 +401,7 @@ void glClear(GLbitfield mask)
 void glEnable(GLenum cap)
 {
     if (!gl_cur) return;
+    if (gl_cur->hw_count) gl_hw_flush_ex(gl_cur, false);
     switch (cap) {
     case GL_DEPTH_TEST: gl_cur->depth_test = true; break;
     case GL_CULL_FACE:  gl_cur->cull_face = true; break;
@@ -254,6 +416,7 @@ void glEnable(GLenum cap)
 void glDisable(GLenum cap)
 {
     if (!gl_cur) return;
+    if (gl_cur->hw_count) gl_hw_flush_ex(gl_cur, false);
     switch (cap) {
     case GL_DEPTH_TEST: gl_cur->depth_test = false; break;
     case GL_CULL_FACE:  gl_cur->cull_face = false; break;
@@ -265,15 +428,17 @@ void glDisable(GLenum cap)
     }
 }
 
-void glCullFace(GLenum mode) { if (gl_cur) gl_cur->cull_mode = mode; }
-void glFrontFace(GLenum mode) { if (gl_cur) gl_cur->front_face = mode; }
-void glBlendFunc(GLenum s, GLenum d) { if (gl_cur) { gl_cur->blend_src = s; gl_cur->blend_dst = d; } }
-void glDepthMask(GLboolean flag) { if (gl_cur) gl_cur->depth_write = (flag != 0); }
-void glBindTexture2D(const gl_texture_t *tex) { if (gl_cur) gl_cur->bound_tex = tex; }
+void glCullFace(GLenum mode) { if (gl_cur) { if (gl_cur->hw_count) gl_hw_flush_ex(gl_cur, false); gl_cur->cull_mode = mode; } }
+void glFrontFace(GLenum mode) { if (gl_cur) { if (gl_cur->hw_count) gl_hw_flush_ex(gl_cur, false); gl_cur->front_face = mode; } }
+void glBlendFunc(GLenum s, GLenum d) { if (gl_cur) { if (gl_cur->hw_count) gl_hw_flush_ex(gl_cur, false); gl_cur->blend_src = s; gl_cur->blend_dst = d; } }
+void glDepthMask(GLboolean flag) { if (gl_cur) { if (gl_cur->hw_count) gl_hw_flush_ex(gl_cur, false); gl_cur->depth_write = (flag != 0); } }
+void glBindTexture2D(const gl_texture_t *tex) { if (gl_cur) { if (gl_cur->hw_count) gl_hw_flush_ex(gl_cur, false); gl_cur->bound_tex = tex; } }
 
 void glUseFragmentShader(gl_frag_shader_t shader, const void *uniforms)
 {
     if (!gl_cur) return;
+    if (gl_cur->hw_count || (shader && gl_cur->hw_dirty_rt))
+        gl_hw_flush_ex(gl_cur, shader != NULL);
     gl_cur->frag_shader = shader;
     gl_cur->frag_uniforms = uniforms;
 }

@@ -1,6 +1,19 @@
 #include "internal.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
+
+static inline uint32_t f32_bits(GLfloat f)
+{
+    uint32_t u;
+    memcpy(&u, &f, sizeof(u));
+    return u;
+}
+
+static inline GLfloat clamp01(GLfloat v)
+{
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
 
 static inline gl_vec4_t unpack_color(uint32_t c)
 {
@@ -427,6 +440,55 @@ static void raster_triangle(gl_context_t *ctx, const gl_xvert_t *v0,
     }
 }
 
+static void hw_pack_vert(const gl_context_t *ctx, const gl_xvert_t *v, ciel_gpu3d_vert_t *out)
+{
+    GLfloat r = v->color.x, g = v->color.y, b = v->color.z, a = v->color.w;
+    if (ctx->lighting) {
+        GLfloat d = gl_vec3_dot(v->normal, ctx->light_dir);
+        GLfloat l = (d > 0.0f ? d : 0.0f) * 0.78f + ctx->ambient.x;
+        if (l > 1.0f) l = 1.0f;
+        r *= l; g *= l; b *= l;
+    }
+    r = clamp01(r); g = clamp01(g); b = clamp01(b); a = clamp01(a);
+    GLfloat iw = 1.0f / v->clip.w;
+    GLfloat sx = (v->clip.x * iw * 0.5f + 0.5f) * (GLfloat)ctx->width;
+    GLfloat sy = (0.5f - v->clip.y * iw * 0.5f) * (GLfloat)ctx->height;
+    GLfloat sz = clamp01(v->clip.z * iw * 0.5f + 0.5f);
+    out->x = f32_bits(v->clip.x);
+    out->y = f32_bits(v->clip.y);
+    out->z = f32_bits(v->clip.z);
+    out->w = f32_bits(v->clip.w);
+    out->r = f32_bits(r);
+    out->g = f32_bits(g);
+    out->b = f32_bits(b);
+    out->a = f32_bits(a);
+    out->sx = f32_bits(sx);
+    out->sy = f32_bits(sy);
+    out->sz = f32_bits(sz);
+    out->rhw = f32_bits(iw);
+    out->color = gl_pack_rgba(r, g, b, a);
+    out->_pad[0] = out->_pad[1] = out->_pad[2] = 0;
+}
+
+static bool hw_queue_triangle(gl_context_t *ctx, const gl_xvert_t *v0,
+                              const gl_xvert_t *v1, const gl_xvert_t *v2)
+{
+    if (!gl_hw_can_raster(ctx))
+        return false;
+    uint32_t flags = gl_hw_current_flags(ctx);
+    if ((ctx->hw_count && ctx->hw_state_flags != flags) ||
+        ctx->hw_count + 3u > GL_HW_BATCH_MAX)
+        gl_hw_flush_ex(ctx, false);
+    if (!ctx->hw_accel)
+        return false;
+    ctx->hw_state_flags = flags;
+    hw_pack_vert(ctx, v0, &ctx->hw_verts[ctx->hw_count++]);
+    hw_pack_vert(ctx, v1, &ctx->hw_verts[ctx->hw_count++]);
+    hw_pack_vert(ctx, v2, &ctx->hw_verts[ctx->hw_count++]);
+    ctx->frame_triangles++;
+    return true;
+}
+
 void gl_submit_triangle(gl_context_t *ctx, const gl_vertex_t *a,
                         const gl_vertex_t *b, const gl_vertex_t *c,
                         const gl_mat4_t *mv, const gl_mat4_t *mvp)
@@ -446,10 +508,20 @@ void gl_submit_triangle(gl_context_t *ctx, const gl_vertex_t *a,
 
     gl_xvert_t clipped[4];
     int n = clip_near(tri, clipped);
-    if (n >= 3)
-        raster_triangle(ctx, &clipped[0], &clipped[1], &clipped[2]);
-    if (n == 4)
-        raster_triangle(ctx, &clipped[0], &clipped[2], &clipped[3]);
+    if (n >= 3) {
+        if (!hw_queue_triangle(ctx, &clipped[0], &clipped[1], &clipped[2])) {
+            if (ctx->hw_accel && !ctx->shadow_pass)
+                gl_hw_mark_cpu_write(ctx);
+            raster_triangle(ctx, &clipped[0], &clipped[1], &clipped[2]);
+        }
+    }
+    if (n == 4) {
+        if (!hw_queue_triangle(ctx, &clipped[0], &clipped[2], &clipped[3])) {
+            if (ctx->hw_accel && !ctx->shadow_pass)
+                gl_hw_mark_cpu_write(ctx);
+            raster_triangle(ctx, &clipped[0], &clipped[2], &clipped[3]);
+        }
+    }
 }
 
 void gl_submit_line(gl_context_t *ctx, const gl_vertex_t *a,
@@ -508,6 +580,7 @@ void glDrawSkybox(gl_skybox_shader_t shader, const void *uniforms,
 {
     if (!gl_cur || !gl_cur->color || !shader)
         return;
+    gl_hw_mark_cpu_write(gl_cur);
     int w = (int)gl_cur->width, h = (int)gl_cur->height;
     GLfloat aspect = (GLfloat)w / (GLfloat)(h > 0 ? h : 1);
     GLfloat scale_x = tan_half_fov * aspect;
@@ -541,6 +614,7 @@ void glRunFullscreenShader(gl_screen_shader_t shader, const void *uniforms, unsi
 {
     if (!gl_cur || !gl_cur->color || !shader)
         return;
+    gl_hw_mark_cpu_write(gl_cur);
     int w = (int)gl_cur->width, h = (int)gl_cur->height;
     int s = (step <= 1) ? 1 : (int)step;
     if (s == 1) {
@@ -570,6 +644,7 @@ void glDrawRect(int x, int y, int w, int h, uint32_t argb)
 {
     if (!gl_cur || !gl_cur->color || w <= 0 || h <= 0)
         return;
+    gl_hw_mark_cpu_write(gl_cur);
     int bw = (int)gl_cur->width, bh = (int)gl_cur->height;
     int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
     int x1 = x + w > bw ? bw : x + w;
@@ -586,6 +661,7 @@ void glDrawRectBlend(int x, int y, int w, int h, uint32_t argb)
 {
     if (!gl_cur || !gl_cur->color || w <= 0 || h <= 0)
         return;
+    gl_hw_mark_cpu_write(gl_cur);
     int bw = (int)gl_cur->width, bh = (int)gl_cur->height;
     int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
     int x1 = x + w > bw ? bw : x + w;
@@ -601,6 +677,7 @@ void glDrawLine2D(int x0, int y0, int x1, int y1, uint32_t argb)
 {
     if (!gl_cur || !gl_cur->color)
         return;
+    gl_hw_mark_cpu_write(gl_cur);
     int bw = (int)gl_cur->width, bh = (int)gl_cur->height;
     int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
     int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
@@ -621,6 +698,7 @@ void glDrawSprite(int x, int y, int scale, const uint32_t *pixels, int sw, int s
 {
     if (!gl_cur || !gl_cur->color || !pixels || scale <= 0 || sw <= 0 || sh <= 0)
         return;
+    gl_hw_mark_cpu_write(gl_cur);
     int bw = (int)gl_cur->width, bh = (int)gl_cur->height;
     for (int sy = 0; sy < sh; sy++) {
         for (int sx = 0; sx < sw; sx++) {
@@ -730,6 +808,7 @@ void glDrawText(int x, int y, const char *text, uint32_t argb, uint32_t bg_argb)
 {
     if (!gl_cur || !gl_cur->color || !text)
         return;
+    gl_hw_mark_cpu_write(gl_cur);
     int len = 0;
     while (text[len]) len++;
     if (bg_argb >> 24)

@@ -721,9 +721,15 @@ int main(void)
 
             /* Minimal clean HUD (no big boxy overlay) */
             unsigned secs = (now - start_tick) / 1000u;
-            char hud[48];
-            snprintf(hud, sizeof(hud), "%u:%02u%s",
-                     secs / 60u, secs % 60u, muted ? " [MUTE]" : "");
+            char hud[80];
+            if (mode3d) {
+                snprintf(hud, sizeof(hud), "%u:%02u [3D:%s]%s",
+                         secs / 60u, secs % 60u, glGetRendererString(ctx),
+                         muted ? " [MUTE]" : "");
+            } else {
+                snprintf(hud, sizeof(hud), "%u:%02u%s",
+                         secs / 60u, secs % 60u, muted ? " [MUTE]" : "");
+            }
             glDrawText(4, 3, hud, 0xFFFFFFFFu, 0x00000000u);
             glDrawText(4, (int)rh - 10, "[3]3D [M]Mute [Space]Pause",
                        0xFFB8DCFFu, 0x00000000u);

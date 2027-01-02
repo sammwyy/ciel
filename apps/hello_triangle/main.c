@@ -167,10 +167,11 @@ int main(void)
                 frames = 0;
                 fps_tick = now;
             }
-            char hud[96];
-            snprintf(hud, sizeof(hud), "%u FPS | %u tris | %s",
+            char hud[112];
+            snprintf(hud, sizeof(hud), "%u FPS | %u tris | %s | %s",
                      fps, glGetLastTriangles(ctx),
-                     mode == 0 ? "Triangle" : mode == 1 ? "Pyramid" : "Color Fan");
+                     mode == 0 ? "Triangle" : mode == 1 ? "Pyramid" : "Color Fan",
+                     glGetRendererString(ctx));
             glDrawText(6, 6, hud, 0xFFEAF2FFu, 0xA0080E1Cu);
             glDrawText(6, (int)rh - 13, "[1-3]Mode [W]Wire [Space]Pause",
                        0xFFC4D4F0u, 0x90080E1Cu);
