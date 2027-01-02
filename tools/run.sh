@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Launch Ciel in QEMU.
 #
-#   tools/run.sh                 graphical window, serial log to ciel-serial.log
+#   tools/run.sh                 limited early-2000s PC profile (256 MiB, 1 CPU, 8 MiB VRAM)
+#   tools/run.sh --high          maxed-out workstation profile (4 GiB, all cores, VirGL 3D+2D)
 #   tools/run.sh --serial-stdio  serial log multiplexed onto the terminal
 #   tools/run.sh --headless      no display (used by the automated tests)
 #   tools/run.sh --vnc           no local window, serve the display over VNC
@@ -13,7 +14,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ISO=${ISO:-build/ciel.iso}
-MEM=${MEM:-256}
 QEMU=${QEMU:-qemu-system-i386}
 USB_IMAGE=${USB_IMAGE:-build/ciel-usb.img}
 USB_SOURCE=${USB_SOURCE:-build/usb-root}
@@ -24,6 +24,34 @@ if [[ ! -f $ISO ]]; then
     exit 1
 fi
 
+display="default"
+serial="file:build/ciel-serial.log"
+high=0
+
+for arg in "$@"; do
+    case "$arg" in
+        --high)         high=1; shift ;;
+        --serial-stdio) serial="stdio"; shift ;;
+        --headless)     display="none"; shift ;;
+        --vnc)          display="vnc"; shift ;;
+        *) break ;;
+    esac
+done
+
+if [[ $high -eq 1 ]]; then
+    host_cpus=$(nproc 2>/dev/null || echo 4)
+    (( host_cpus > 32 )) && host_cpus=32
+    MEM=${MEM:-4096}
+    CPUS=${CPUS:-$host_cpus}
+    VRAM=${VRAM:-64}
+    CPU_DEFAULT=""
+else
+    MEM=${MEM:-256}
+    CPUS=${CPUS:-1}
+    VRAM=${VRAM:-8}
+    CPU_DEFAULT="pentium3"
+fi
+
 USB_IMAGE="$USB_IMAGE" USB_SOURCE="$USB_SOURCE" tools/make_usb_image.sh
 
 # X.509 validity intervals use the UTC hardware clock.
@@ -31,10 +59,10 @@ args=(
     -cdrom "$ISO"
     -boot order=d
     -m "$MEM"
-    -smp "${CPUS:-1}"
+    -smp "$CPUS"
     -machine "pc,pcspk-audiodev=ciel-audio"
     -rtc base=utc
-    -name "Ciel"
+    -name "$([[ $high -eq 1 ]] && echo 'Ciel (High)' || echo 'Ciel')"
     -audiodev "$AUDIODEV"
     -device AC97,audiodev=ciel-audio
     -netdev user,id=cielnet
@@ -45,46 +73,61 @@ args=(
     -device usb-storage,id=ciel-storage,bus=ciel-usb.0,drive=ciel-usb-disk
 )
 
-display="default"
-serial="file:build/ciel-serial.log"
-
-for arg in "$@"; do
-    case "$arg" in
-        --serial-stdio) serial="stdio"; shift ;;
-        --headless)     display="none"; shift ;;
-        --vnc)          display="vnc"; shift ;;
-        *) break ;;
-    esac
-done
-
-# QEMU's max CPU follows the host under KVM. Keep TCG available if the
+# QEMU's max/host CPU follows the host under KVM. Keep TCG available if the
 # device exists but virtualization is busy or unavailable for this VM.
+cpu_model=${CPU:-$CPU_DEFAULT}
 case ${ACCEL:-auto} in
     auto)
         if [[ -r /dev/kvm && -w /dev/kvm ]] && "$QEMU" -accel help 2>&1 | grep -qx kvm; then
-            args+=(-accel kvm -accel tcg -cpu max)
+            args+=(-accel kvm -accel tcg -cpu "${cpu_model:-max}")
         else
-            args+=(-accel tcg -cpu max)
+            args+=(-accel tcg -cpu "${cpu_model:-max}")
         fi ;;
-    kvm) args+=(-accel kvm -cpu host) ;;
-    tcg) args+=(-accel tcg -cpu max) ;;
+    kvm) args+=(-accel kvm -cpu "${cpu_model:-host}") ;;
+    tcg) args+=(-accel tcg -cpu "${cpu_model:-max}") ;;
     *) echo "ACCEL must be auto, kvm or tcg" >&2; exit 1 ;;
 esac
 
-# Keep the legacy console for unattended and VNC runs. Local windows
-# benefit from explicit frame notifications instead of VGA polling.
+# Default graphics selection:
+# - `make runhigh` prefers hardware VirGL 3D + 2D (`virtio-vga-gl`) when supported.
+# - `make run` keeps a classic limited early-2000s profile (8 MiB VRAM, no 3D).
 if [[ -z ${VGA:-} ]]; then
-    VGA=std
-    if [[ $display == default ]] && "$QEMU" -vga help 2>&1 | grep -q '^virtio '; then
-        VGA=virtio
+    if [[ $high -eq 1 ]] && "$QEMU" -device help 2>&1 | grep -q '"virtio-vga-gl"'; then
+        if [[ $display == default ]] && "$QEMU" -display help 2>&1 | grep -Eqx 'gtk|sdl'; then
+            VGA=virgl
+        elif [[ $display == none ]] && "$QEMU" -display help 2>&1 | grep -qx egl-headless; then
+            VGA=virgl
+        else
+            VGA=virtio
+        fi
+    else
+        VGA=std
+        if [[ $display == default ]] && "$QEMU" -vga help 2>&1 | grep -q '^virtio '; then
+            VGA=virtio
+        fi
     fi
 fi
+
 if [[ $VGA == virgl ]]; then
-    if [[ $display != default ]]; then
-        echo "VGA=virgl requires a local OpenGL window; use VGA=virtio instead" >&2
+    if [[ $display == vnc ]]; then
+        echo "VGA=virgl requires an OpenGL display; use VGA=virtio for VNC" >&2
         exit 1
     fi
-    args+=(-vga none -device virtio-vga-gl -display gtk,gl=on,zoom-to-fit=off)
+    args+=(-vga none -device "virtio-vga-gl,max_hostmem=536870912")
+    if [[ $display == none ]]; then
+        args+=(-display egl-headless)
+    elif "$QEMU" -display help 2>&1 | grep -qx gtk; then
+        args+=(-display gtk,gl=on,zoom-to-fit=off)
+    elif "$QEMU" -display help 2>&1 | grep -qx sdl; then
+        args+=(-display sdl,gl=on)
+    else
+        echo "VGA=virgl requires GTK or SDL OpenGL support in QEMU" >&2
+        exit 1
+    fi
+elif [[ $VGA == std ]]; then
+    args+=(-vga none -device "VGA,vgamem_mb=$VRAM")
+elif [[ $VGA == vmware ]]; then
+    args+=(-vga none -device "vmware-svga,vgamem_mb=$VRAM")
 else
     args+=(-vga "$VGA")
     if [[ $display == default && $VGA == virtio ]] &&
@@ -96,7 +139,7 @@ if [[ $display == default && ( $VGA == virtio || $VGA == virgl || $VGA == vmware
     args+=(-device usb-tablet,bus=ciel-usb.0,port=2)
 fi
 
-if [[ $display == none ]]; then
+if [[ $display == none && $VGA != virgl ]]; then
     args+=(-display none)
 elif [[ $display == vnc ]]; then
     VNC=${VNC:-0.0.0.0:100}

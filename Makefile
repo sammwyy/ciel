@@ -2,7 +2,8 @@
 #  Ciel - top level build
 #
 #  make            build the kernel and the bootable ISO image
-#  make run        build and launch Ciel in QEMU (graphical window)
+#  make run        launch Ciel in QEMU (limited early-2000s profile: 256 MiB, 1 CPU, 8 MiB VRAM)
+#  make runhigh    launch Ciel in QEMU (max profile: 4 GiB, all cores, KVM, VirGL 3D+2D)
 #  make run-serial launch with the kernel log multiplexed onto stdout
 #  make runvnc     launch QEMU serving the display over VNC (127.0.0.1:0)
 #  make vncweb     launch QEMU with password-protected VNC in a web browser
@@ -171,7 +172,7 @@ $(BUILD)/kernel/core/digest.c.o: CFLAGS += -O2
 $(BUILD)/desktop/window_manager/tiles.c.o: CFLAGS += -O2
 HOST_CFLAGS += -DCIEL_TARGET='"$(ARCH)"'
 
-.PHONY: all iso kernel resources run run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
+.PHONY: all iso kernel resources run runhigh run-serial run-headless runvnc vncweb usb-image test check verify-reproducible clean distclean
 
 RUN_ISO := $(if $(filter test,$(PROFILE)),$(TEST_ISO),$(ISO))
 all: $(RUN_ISO) $(BUILD)/compile_commands.json
@@ -453,13 +454,16 @@ $(BUILD)/compile_commands.json: tools/compile_commands.py Makefile $(USER_RULES)
 	mv $@.tmp $@
 
 # --- running ----------------------------------------------------------
-run run-serial run-headless runvnc vncweb: export ISO := $(RUN_ISO)
+run runhigh run-serial run-headless runvnc vncweb: export ISO := $(RUN_ISO)
 # Keep Live sessions disposable, but back the home directory with a private
 # EXT2 image when e2fsprogs is available. Never select a host disk by probing.
 DATA ?= auto
 RUNNER = python3 tools/run_profile.py $(if $(filter test,$(PROFILE)),$(TEST_KERNEL) $(TEST_MEMBERS),$(KERNEL) $(MEMBERS)) $(BOOT_OPTIONS) --data "$(DATA)"
 run: $(RUN_ISO)
 	$(RUNNER)
+
+runhigh: $(RUN_ISO)
+	$(RUNNER) --high
 
 run-serial: $(RUN_ISO)
 	$(RUNNER) --serial-stdio
