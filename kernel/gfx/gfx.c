@@ -53,20 +53,18 @@ static void resolve_buffer(int width, int height, int hw_bpp, bool has_lfb,
         return;
     }
     uint64_t total_ram = pmm_total_bytes();
-    uint64_t full32 = (uint64_t)width * (uint64_t)height * 4ull;
 
     bool use_band = false;
     if (opt_band_mode == CIEL_OPT_ENABLED)
         use_band = true;
     else if (opt_band_mode == CIEL_OPT_AUTO)
-        use_band = (full32 * 8ull > total_ram) || (total_ram < 24ull * 1024 * 1024);
+        use_band = (total_ram <= 17ull * 1024 * 1024);
 
     bool use_16 = false;
     if (opt_buf16_mode == CIEL_OPT_ENABLED)
         use_16 = true;
     else if (opt_buf16_mode == CIEL_OPT_AUTO)
-        use_16 = (hw_bpp == 16) || (total_ram < 12ull * 1024 * 1024) ||
-                 (!use_band && full32 * 6ull > total_ram);
+        use_16 = (hw_bpp == 16) || (total_ram <= 10ull * 1024 * 1024);
 
     *out_band_h = use_band ? pick_band_height(width, height) : 0;
     *out_buf_bpp = use_16 ? 16 : 32;
