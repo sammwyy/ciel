@@ -56,7 +56,7 @@ MAIN_MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,\
 MANIFESTS := $(MAIN_MANIFESTS) $(SURFTABLE_APP)/manifest
 MAIN_ELFS := $(patsubst %/manifest,%/main.elf,$(MAIN_MANIFESTS))
 APP_ELFS := $(MAIN_ELFS) $(SURFTABLE_APP)/surftable.elf $(SURFTABLE_APP)/fetch.elf
-COREUTILS := corebox netutils shell file_dialog
+COREUTILS := corebox netutils shell file_dialog dialog
 GAMES := snake prism floe
 CARD_GAMES := klondike spider freecell
 BOARD_GAMES := minefield boxshift mahjong chess $(CARD_GAMES)
@@ -139,6 +139,7 @@ $(USER_OBJ)/system/netutils/wifi.o: private USER_CFLAGS += -Ithird_party/bearssl
 $(STAGE)/system/bin/netutils.elf: $(addprefix $(USER_OBJ)/system/netutils/,main.o http.o wifi.o) \
                                  $(HTTP_LINK) $(if $(filter-out minimal,$(PROFILE)),$(SHARED)/libcrypto.so.1)
 $(STAGE)/system/bin/file_dialog.elf: $(USER_OBJ)/system/file_dialog.o $(UI_LIBS)
+$(STAGE)/system/bin/dialog.elf: $(USER_OBJ)/system/dialog.o $(UI_LIBS)
 $(STAGE)/system/bin/shell.elf: $(addprefix $(USER_OBJ)/system/shell/,shell.o parse.o commands.o stream.o)
 $(EXAMPLE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/sdk/examples/%.o
 $(PROBE_ELFS): $(TEST_STAGE)/%.elf: $(USER_OBJ)/tests/userspace/%.o

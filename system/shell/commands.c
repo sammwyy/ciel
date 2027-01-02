@@ -50,6 +50,14 @@ static const struct {
 #include "../commands.def"
 #undef NET
 #undef LOCAL
+    {Desktop, false, {"dialog", "[-t TITLE] [-i ICON] [-b BUTTONS] MESSAGE",
+        "Open a dialog window and print the chosen button.\n"
+        "  -t, --title TITLE     window title (default: Ciel)\n"
+        "  -i, --icon TYPE       none, info, warning, critical, error, question, success\n"
+        "  --icon-name NAME      override system icon name\n"
+        "  -b, --buttons LIST    ok, accept, cancel, yes, no, retry, skip, skip-all,\n"
+        "                        replace, replace-all, all, ignore, save, discard, abort\n\n"
+        "  dialog -t \"Confirm\" --question -b yes,no \"Continue?\""}},
     {Shell, false, {"shell", "[-c LINE]", "Start a shell or execute one command line."}},
     {Shell, false, {"corebox", "COMMAND [ARG]...", "Use corebox --help to list local tools."}},
     {Network, false, {"netutils", "COMMAND [ARG]...", "Use netutils --help to list network tools."}},
