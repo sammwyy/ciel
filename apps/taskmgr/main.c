@@ -5,7 +5,7 @@
 static ciel_widget_view_t ui;
 static bool closing;
 
-enum { CLOSE, REFRESH, PAUSE, PRIVATE, SHOW_PROPERTIES, END, SHOW_HELP, FIRST_TAB };
+enum { CLOSE, REFRESH, PAUSE, PRIVATE, TREE, SHOW_PROPERTIES, END, END_TREE, SHOW_HELP, FIRST_TAB };
 static const ciel_menu_item_t file_items[] = {{.label = "Close", .action = CLOSE}};
 static ciel_menu_item_t view_items[] = {
     {.label = "Processes", .action = FIRST_TAB + PROCESSES},
@@ -17,11 +17,13 @@ static ciel_menu_item_t view_items[] = {
 };
 static ciel_menu_item_t process_items[] = {
     {.label = "Properties", .action = SHOW_PROPERTIES},
-    {.label = "End Process", .action = END}
+    {.label = "End Process", .action = END},
+    {.label = "End Process Tree", .action = END_TREE}
 };
 static ciel_menu_item_t options[] = {
     {.label = "Pause updates", .action = PAUSE},
-    {.label = "Private memory only", .action = PRIVATE}
+    {.label = "Private memory only", .action = PRIVATE},
+    {.label = "Process tree", .action = TREE}
 };
 static const ciel_menu_item_t help_items[] = {{.label = "Task Manager help", .action = SHOW_HELP}};
 static const ciel_menu_t menus[] = {
@@ -75,27 +77,39 @@ static void action(ciel_widget_view_t *v, unsigned id, void *context)
         tm.private_only = !tm.private_only;
         sort_rows();
         break;
+    case TREE:
+        tm.tree_view = !tm.tree_view;
+        sort_rows();
+        reveal();
+        break;
     case SHOW_PROPERTIES:
     case END:
+    case END_TREE:
         if (tm.tab != PROCESSES || tm.selected < 0)
             break;
-        if (id == END) {
+        if (id == END || id == END_TREE) {
             const row_t *r = &tm.rows[tm.selected];
             unsigned pid = r->info.pid;
             if (pid == tm.self) {
                 tm.message = "Use File > Close to exit Task Manager";
                 break;
             }
-            char body[160];
+            char body[192];
             size_t n = 0;
-            ciel_strlcpy(body, "End process ", sizeof(body));
+            ciel_strlcpy(body, id == END_TREE ? "End process tree " : "End process ", sizeof(body));
             n = strlen(body);
             ciel_strlcpy(body + n, r->name, sizeof(body) - n);
             n = strlen(body);
-            ciel_strlcpy(body + n, "?\n\nUnsaved work in this process will be lost.", sizeof(body) - n);
-            if (ciel_msgbox("End Process", body, CIEL_MB_ACCEPT | CIEL_MB_CANCEL,
+            ciel_strlcpy(body + n,
+                         id == END_TREE
+                             ? " and all child processes?\n\nUnsaved work in these processes will be lost."
+                             : "?\n\nUnsaved work in this process will be lost.",
+                         sizeof(body) - n);
+            if (ciel_msgbox(id == END_TREE ? "End Process Tree" : "End Process",
+                            body, CIEL_MB_ACCEPT | CIEL_MB_CANCEL,
                             CIEL_MB_ICON_WARNING) == CIEL_MB_ACCEPT) {
-                if (ciel_terminate(pid) < 0)
+                int err = id == END_TREE ? terminate_tree(pid) : ciel_terminate(pid);
+                if (err < 0)
                     tm.message = "Could not end the process";
                 sample();
             }
@@ -134,7 +148,15 @@ static void key(const ciel_gui_event_t *e)
         action(&ui, FIRST_TAB + (tm.tab + (back ? TABS - 1 : 1)) % TABS, NULL);
     } else if (e->code == CIEL_KEY_ENTER || e->code == CIEL_KEY_DELETE)
         action(&ui, e->code == CIEL_KEY_ENTER ? SHOW_PROPERTIES : END, NULL);
-    else {
+    else if (tm.tab == PROCESSES && tm.tree_view && tm.selected >= 0 &&
+             (e->ch == ' ' || e->ch == '+' || e->ch == '-') &&
+             tm.rows[tm.selected].has_children) {
+        bool want = e->ch == '+' ? false : e->ch == '-' ? true : !tm.rows[tm.selected].collapsed;
+        if (want != tm.rows[tm.selected].collapsed) {
+            toggle_collapse(tm.rows[tm.selected].info.pid);
+            reveal();
+        }
+    } else {
         int index = tm.tab == DEVICES ? tm.scroll : tm.selected;
         switch (e->code) {
         case CIEL_KEY_UP: index--; break;
@@ -189,8 +211,14 @@ static void click(int x, int y)
     } else if (tm.tab == PROCESSES) {
         ciel_rows_t rows = {TABLE + HEADER + 2, ROW, tm.scroll, visible_rows(ui.height), tm.count};
         int row = ciel_row_at(rows, y);
-        if (row >= 0)
+        if (row >= 0) {
             tm.selected = row;
+            if (tm.tree_view && tm.rows[row].has_children) {
+                int gx = column_x(w, NAME) + 6 + (int)tm.rows[row].depth * 16;
+                if (x >= gx - 2 && x < gx + 14)
+                    toggle_collapse(tm.rows[row].info.pid);
+            }
+        }
     }
 }
 
@@ -247,6 +275,7 @@ int main(void)
     tm.selected = -1;
     tm.descending = true;
     tm.sort = CPU;
+    tm.tree_view = true;
     tm.self = ciel_getpid();
     if (ciel_widget_menus(&ui, menus, sizeof(menus) / sizeof(menus[0])) ||
         ciel_gui_timer(ui.handle, 1000))
@@ -259,8 +288,10 @@ int main(void)
             view_items[i].checked = i == tm.tab;
         process_items[0].disabled = tm.tab != PROCESSES || tm.selected < 0;
         process_items[1].disabled = process_items[0].disabled || tm.rows[tm.selected].info.pid == tm.self;
+        process_items[2].disabled = process_items[1].disabled || !tm.rows[tm.selected].has_children;
         options[0].checked = tm.paused;
         options[1].checked = tm.private_only;
+        options[2].checked = tm.tree_view;
         scroll_to(tm.scroll);
         ciel_gui_event_t event;
         if (ciel_widget_pump(&ui, &event) != 1 ||

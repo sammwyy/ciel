@@ -15,12 +15,16 @@ typedef struct {
     ciel_task_info_t task;
     char name[CIEL_NAME_MAX], icon[CIEL_ICON_KEY_MAX];
     unsigned cpu_percent;
+    unsigned group_cpu, group_ram, group_threads;
+    uint16_t ancestor_mask;
+    uint8_t depth, child_count;
+    bool has_children, collapsed, is_last;
 } row_t;
 
 typedef struct {
-    row_t *rows;
+    row_t *rows, *all_rows;
     ciel_pci_info_t devices[MAX_DEVICES];
-    int count, device_count, selected;
+    int count, total_count, device_count, selected;
     unsigned threads, bound, self;
     ciel_load_info_t load;
     ciel_frame_stats_t graphics;
@@ -30,7 +34,7 @@ typedef struct {
     uint8_t cpu[HISTORY], mem[HISTORY];
     int samples;
     int tab, sort, scroll, modal;
-    bool descending, paused, private_only;
+    bool descending, paused, private_only, tree_view;
     const char *message;
 } manager_t;
 
@@ -39,6 +43,9 @@ const int *tab_edges(int width);
 void sample(void);
 void sample_devices(void);
 void sort_rows(void);
+void toggle_collapse(uint32_t pid);
+const row_t *find_process(uint32_t pid);
+int terminate_tree(uint32_t pid);
 unsigned usage(const row_t *row);
 int column_x(int width, int index);
 int visible_rows(int height);

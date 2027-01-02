@@ -135,23 +135,72 @@ static void header(ciel_canvas_t *c, int x, int w, const char *label, bool sorte
         triangle(c, x + w - 12, TABLE + 10, tm.descending);
 }
 
+static void disclosure(ciel_canvas_t *c, int x, int y, bool expanded, uint32_t ink)
+{
+    if (expanded) {
+        for (int i = 0; i < 4; i++)
+            ciel_canvas_fill(c, x + i, y + 1 + i, 7 - 2 * i, 1, ink);
+    } else {
+        for (int i = 0; i < 4; i++)
+            ciel_canvas_fill(c, x + 2 + i, y + i, 1, 7 - 2 * i, ink);
+    }
+}
+
 static void process_cell(ciel_canvas_t *c, ciel_cell_t cell, const void *context)
 {
     const row_t *row = &((const row_t *)context)[cell.row];
     uint32_t ink = cell.selected ? c->theme->accent_text : c->theme->foreground;
+    uint32_t guide = cell.selected ? c->theme->accent_text : c->theme->border;
     int x = cell.x, y = cell.y + 4, w = cell.width;
-    char text[32];
+    char text[64];
     switch (cell.column) {
     case NAME:
-        ciel_canvas_icon(c, row->icon, x + 8, y - 1, 16);
-        ciel_canvas_text(c, x + 32, y, w - 35, row->name, ink);
+        if (tm.tree_view) {
+            const int step = 16;
+            int base = x + 6;
+            int mid = cell.y + ROW / 2;
+            for (int d = 0; d < (int)row->depth; d++) {
+                int gx = base + d * step + 5;
+                if (d + 1 < (int)row->depth) {
+                    if (row->ancestor_mask & (1u << d))
+                        ciel_canvas_fill(c, gx, cell.y, 1, ROW, guide);
+                } else {
+                    int vh = row->is_last ? (mid - cell.y + 1) : ROW;
+                    int hw = row->has_children ? 9 : 18;
+                    ciel_canvas_fill(c, gx, cell.y, 1, vh, guide);
+                    ciel_canvas_fill(c, gx, mid, hw, 1, guide);
+                }
+            }
+            int ix = base + (int)row->depth * step;
+            if (row->has_children)
+                disclosure(c, ix + 1, cell.y + 8, !row->collapsed, ink);
+            int icon_x = ix + 13;
+            int text_x = icon_x + 21;
+            int avail = x + w - text_x - 3;
+            if (icon_x + 16 < x + w)
+                ciel_canvas_icon(c, row->icon, icon_x, y - 1, 16);
+            if (avail > 8) {
+                if (row->collapsed && row->child_count > 0) {
+                    ciel_strlcpy(text, row->name, sizeof(text));
+                    append(text, sizeof(text), " (");
+                    append_u32(text, sizeof(text), row->child_count);
+                    append(text, sizeof(text), ")");
+                    ciel_canvas_text(c, text_x, y, avail, text, ink);
+                } else {
+                    ciel_canvas_text(c, text_x, y, avail, row->name, ink);
+                }
+            }
+        } else {
+            ciel_canvas_icon(c, row->icon, x + 8, y - 1, 16);
+            ciel_canvas_text(c, x + 32, y, w - 35, row->name, ink);
+        }
         return;
     case USER:
         ciel_canvas_text(c, x + 6, y, w - 8, row->task.username, ink);
         return;
-    case CPU: number(text, row->cpu_percent, "%"); break;
-    case RAM: number(text, usage(row), " KiB"); break;
-    case THREADS: ciel_u32(text, row->task.threads); break;
+    case CPU: number(text, row->collapsed ? row->group_cpu : row->cpu_percent, "%"); break;
+    case RAM: number(text, row->collapsed ? row->group_ram : usage(row), " KiB"); break;
+    case THREADS: ciel_u32(text, row->collapsed ? row->group_threads : row->task.threads); break;
     default: ciel_u32(text, row->info.pid); break;
     }
     right(c, x, y, w - 8, text, ink);
@@ -368,8 +417,9 @@ static void footer(ciel_canvas_t *c, int w, int h)
         metric(c, 11, h - 19, 201, "Sample interval", tm.interval, " ms");
     else {
         bool pci = tm.tab == DEVICES;
-        number(text, pci ? tm.device_count : tm.count, pci ? " devices" :
-               tm.count == 1 ? " process" : " processes");
+        int nproc = tm.total_count ? tm.total_count : tm.count;
+        number(text, pci ? tm.device_count : nproc, pci ? " devices" :
+               nproc == 1 ? " process" : " processes");
         ciel_canvas_text(c, 11, h - 19, 120, text, t->foreground);
         number(text, pci ? tm.bound : tm.threads, pci ? " bound" :
                tm.threads == 1 ? " thread" : " threads");
@@ -412,7 +462,19 @@ static void dialog(ciel_canvas_t *c, int w, int h)
         ciel_canvas_text(c, x + 14, y + 60, 242,
                          *r->info.app_id ? r->info.app_id : r->info.executable, t->muted);
         right(c, x + 254, y + 60, 98, state, t->foreground);
-        metric(c, x + 14, y + 84, 338, "Parent PID", r->info.parent_pid, "");
+        const row_t *par = find_process(r->info.parent_pid);
+        char ptext[64] = "None";
+        if (par) {
+            ciel_strlcpy(ptext, par->name, sizeof(ptext));
+            append(ptext, sizeof(ptext), " (PID ");
+            append_u32(ptext, sizeof(ptext), par->info.pid);
+            append(ptext, sizeof(ptext), ")");
+        } else if (r->info.parent_pid) {
+            ciel_strlcpy(ptext, "PID ", sizeof(ptext));
+            append_u32(ptext, sizeof(ptext), r->info.parent_pid);
+        }
+        ciel_canvas_text(c, x + 14, y + 84, 120, "Parent", t->muted);
+        right(c, x + 14, y + 84, 338, ptext, t->foreground);
         metric(c, x + 14, y + 105, 338, "CPU time", r->info.cpu_ms, " ms");
         metric(c, x + 14, y + 126, 338, "Private", m->private_kib, " KiB");
         metric(c, x + 14, y + 147, 338, "Shared", m->shared_kib, " KiB");
