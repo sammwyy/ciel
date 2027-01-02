@@ -23,6 +23,7 @@ typedef struct {
     int depth;
     uint64_t deadline;
     void (*activate)(const menu_item_t *);
+    void (*context)(const menu_item_t *, int x, int y);
 } cascade_t;
 
 int cascade_height(const menu_item_t *items, int count);

@@ -38,6 +38,9 @@ static const struct {
 typedef struct {
     unsigned present;
     uint16_t value[PREF_COUNT];
+    bool has_pins;
+    size_t pin_count;
+    char pins[PREF_MAX_PINS][CIEL_NAME_MAX];
 } preferences_t;
 
 static preferences_t pending;
@@ -50,6 +53,77 @@ static unsigned ux_flags;
 static unsigned media_policy;
 static ciel_idle_t idle;
 static unsigned power_plan = CIEL_POWER_BALANCED;
+static char pinned_apps[PREF_MAX_PINS][CIEL_NAME_MAX];
+static size_t pinned_count;
+static bool pins_dirty;
+
+static void reset_default_pins(void)
+{
+    static const char *const defaults[] = {
+        "org.ciel.explorer", "org.ciel.terminal", "org.ciel.media_player"
+    };
+    pinned_count = ARRAY_SIZE(defaults);
+    for (size_t i = 0; i < pinned_count; i++)
+        strlcpy(pinned_apps[i], defaults[i], sizeof(pinned_apps[i]));
+}
+
+static fs_result_t flush(void);
+
+size_t preferences_pinned_count(void)
+{
+    return pinned_count;
+}
+
+const char *preferences_pinned_at(size_t index)
+{
+    return index < pinned_count ? pinned_apps[index] : NULL;
+}
+
+bool preferences_is_pinned(const char *app_id)
+{
+    if (!app_id || !*app_id)
+        return false;
+    for (size_t i = 0; i < pinned_count; i++)
+        if (!strcmp(pinned_apps[i], app_id))
+            return true;
+    return false;
+}
+
+void preferences_unpin(const char *app_id)
+{
+    if (!app_id || !*app_id)
+        return;
+    for (size_t i = 0; i < pinned_count; i++) {
+        if (!strcmp(pinned_apps[i], app_id)) {
+            for (size_t j = i + 1; j < pinned_count; j++)
+                strlcpy(pinned_apps[j - 1], pinned_apps[j], sizeof(pinned_apps[0]));
+            pinned_count--;
+            pins_dirty = true;
+            flush();
+            shell_preferences_changed();
+            return;
+        }
+    }
+}
+
+bool preferences_pin_toggle(const char *app_id)
+{
+    if (!app_id || !*app_id)
+        return false;
+    if (preferences_is_pinned(app_id)) {
+        preferences_unpin(app_id);
+        return false;
+    }
+    if (pinned_count >= PREF_MAX_PINS) {
+        desktop_notify("Taskbar pin limit reached (%u max)", (unsigned)PREF_MAX_PINS);
+        return false;
+    }
+    strlcpy(pinned_apps[pinned_count++], app_id, sizeof(pinned_apps[0]));
+    pins_dirty = true;
+    flush();
+    shell_preferences_changed();
+    return true;
+}
 
 unsigned preferences_power(void) { return power_plan; }
 
@@ -115,12 +189,34 @@ static void put(preferences_t *p, unsigned key, unsigned value)
     p->value[key] = value;
 }
 
+static void parse_pins(preferences_t *p, char *list)
+{
+    p->has_pins = true;
+    p->pin_count = 0;
+    while (*list && p->pin_count < PREF_MAX_PINS) {
+        char *comma = strchr(list, ',');
+        if (comma)
+            *comma++ = 0;
+        if (*list && strlen(list) < CIEL_NAME_MAX)
+            strlcpy(p->pins[p->pin_count++], list, sizeof(p->pins[0]));
+        if (!comma)
+            break;
+        list = comma;
+    }
+}
+
 static void parse_line(preferences_t *p, char *line)
 {
     char *digits = strchr(line, '=');
-    if (!digits || !digits[1])
+    if (!digits)
         return;
     *digits++ = 0;
+    if (!strcmp(line, "pinned")) {
+        parse_pins(p, digits);
+        return;
+    }
+    if (!*digits)
+        return;
     unsigned n = 0;
     for (; *digits; digits++) {
         if (*digits < '0' || *digits > '9')
@@ -138,7 +234,7 @@ static void parse_line(preferences_t *p, char *line)
 
 static fs_result_t read_profile(fs_node_t *node, preferences_t *p)
 {
-    char text[256];
+    char text[640];
     if (node->type != FS_FILE || node->vnode.multiple_links || node->size >= sizeof(text))
         return FS_ERR_FORMAT;
     size_t n = node->size;
@@ -167,7 +263,7 @@ static fs_result_t read_profile(fs_node_t *node, preferences_t *p)
  * by the VFS after login, so RAMFS and disk profiles follow the same path. */
 static fs_result_t profile(preferences_t *p, bool save)
 {
-    char path[FS_PATH_MAX], text[256];
+    char path[FS_PATH_MAX], text[640];
     const char *config = known_path(CIEL_PATH_USER_CONFIG);
     path_join(config, "desktop.conf", path, sizeof(path));
     fs_node_t *node;
@@ -181,7 +277,7 @@ static fs_result_t profile(preferences_t *p, bool save)
         for (unsigned i = 0; i < PREF_COUNT; i++)
             if ((p->present & (1u << i)) && pending.value[i] == p->value[i])
                 changes &= ~(1u << i);
-        if (!changes)
+        if (!changes && !pins_dirty)
             return FS_OK;
         if ((result = file_open(node, 0, &expected)))
             return result;
@@ -207,6 +303,29 @@ static fs_result_t profile(preferences_t *p, bool save)
         }
         used += n;
     }
+    if (pins_dirty || p->has_pins) {
+        const char (*src)[CIEL_NAME_MAX] = pins_dirty ? pinned_apps : p->pins;
+        size_t cnt = pins_dirty ? pinned_count : p->pin_count;
+        int n = ksnprintf(text + used, sizeof(text) - used, "pinned=");
+        if (n < 0 || (size_t)n >= sizeof(text) - used) {
+            file_close(expected);
+            return FS_ERR_NOSPACE;
+        }
+        used += n;
+        for (size_t i = 0; i < cnt; i++) {
+            n = ksnprintf(text + used, sizeof(text) - used, "%s%s", i ? "," : "", src[i]);
+            if (n < 0 || (size_t)n >= sizeof(text) - used) {
+                file_close(expected);
+                return FS_ERR_NOSPACE;
+            }
+            used += n;
+        }
+        if (used + 1 >= sizeof(text)) {
+            file_close(expected);
+            return FS_ERR_NOSPACE;
+        }
+        text[used++] = '\n';
+    }
     result = fs_replace(path, expected, text, used);
     file_close(expected);
     return result;
@@ -214,11 +333,12 @@ static fs_result_t profile(preferences_t *p, bool save)
 
 static fs_result_t flush(void)
 {
-    if (!pending.present)
+    if (!pending.present && !pins_dirty)
         return FS_OK;
     preferences_t p = {0};
     fs_result_t r = profile(&p, true);
     pending.present = 0;
+    pins_dirty = false;
     audio_due = 0;
     if (r) {
         klog("[prefs] save failed: %s\n", fs_strerror(r));
@@ -289,6 +409,14 @@ void preferences_load(void)
         klog("[prefs] using defaults: %s\n", fs_strerror(r));
     shell_flags = p.value[PREF_SHELL];
     ux_flags = p.value[PREF_UX] & CIEL_UX_MASK;
+    pins_dirty = false;
+    if (p.has_pins) {
+        pinned_count = p.pin_count;
+        for (size_t i = 0; i < pinned_count; i++)
+            strlcpy(pinned_apps[i], p.pins[i], sizeof(pinned_apps[i]));
+    } else {
+        reset_default_pins();
+    }
     apply_ux_flags(ux_flags);
     idle = (ciel_idle_t){p.value[PREF_SAVER], p.value[PREF_SAVER_START], p.value[PREF_SCREEN_SLEEP]};
     power_plan = p.present & (1u << PREF_POWER) ? p.value[PREF_POWER] : CIEL_POWER_BALANCED;
@@ -326,6 +454,8 @@ void preferences_logout(void)
 {
     shell_media_cancel();
     pending.present = 0;
+    pins_dirty = false;
+    reset_default_pins();
     audio_due = 0;
     desktop_load_theme(CIEL_THEME_SKY, false);
     desktop_set_wallpaper(DESKTOP_WALLPAPER_DEFAULT);

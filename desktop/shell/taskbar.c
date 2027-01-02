@@ -3,40 +3,40 @@
 #define START_BUTTON_W  78
 
 #define QUICK_ITEM_W    24
-#define TASK_START_X    (START_BUTTON_W + 18 + (quick_visible() ? QUICK_COUNT * QUICK_ITEM_W + 10 : 0))
+#define TASK_START_X    (START_BUTTON_W + 18 + (quick_visible() ? (int)shell_quick_count() * QUICK_ITEM_W + 10 : 0))
 #define TASK_BUTTON_W   148
+#define TASK_ICON_W     30
 #define TASK_MIN_STEP   26
 #define TASK_ARROW_W    20
 
-/* Count back from the top of the stack so new windows stay visible. */
+/* Scroll offset over the stable creation-ordered window list. */
 static size_t task_offset;
-
-typedef struct {
-    const char *role;
-    const char *icon;
-    const char *label;
-} quick_item_t;
-
-static const quick_item_t quick_items[QUICK_COUNT] = {
-    { "file_manager", "folder",   "Files" },
-    { "terminal",     "terminal", "Terminal" },
-    { "media_player", "music",    "Music Player" },
-};
 
 /* Taskbar */
 
+size_t shell_quick_count(void)
+{
+    return preferences_pinned_count();
+}
+
 static bool quick_visible(void)
 {
-    return !(preferences_shell() & CIEL_HIDE_QUICK);
+    return !(preferences_shell() & CIEL_HIDE_QUICK) && shell_quick_count() > 0;
+}
+
+static bool icons_only(void)
+{
+    return (preferences_ux() & CIEL_UX_TASKBAR_ICONS_ONLY) != 0;
 }
 
 static size_t task_capacity(void)
 {
     size_t total = wm_taskbar_count();
+    int step = icons_only() ? (TASK_ICON_W + 4) : TASK_MIN_STEP;
     int available = gfx_width() - TASK_START_X - shell_tray_width() - 8;
-    if (available >= (int)total * TASK_MIN_STEP)
+    if (available >= (int)total * step)
         return total;
-    return MAX(1, (available - 2 * TASK_ARROW_W) / TASK_MIN_STEP);
+    return MAX(1, (available - 2 * TASK_ARROW_W) / step);
 }
 
 rect_t shell_taskbar_rect(void)
@@ -54,7 +54,7 @@ rect_t shell_start_button_rect(void)
 
 rect_t shell_quick_button_rect(size_t index)
 {
-    if (!quick_visible())
+    if (!quick_visible() || index >= shell_quick_count())
         return rect_make(0, 0, 0, 0);
     rect_t bar = shell_taskbar_rect();
     int x = START_BUTTON_W + 18 + (int)index * QUICK_ITEM_W;
@@ -65,7 +65,7 @@ rect_t shell_task_button_rect(size_t index)
 {
     rect_t bar   = shell_taskbar_rect();
     int    start = TASK_START_X;
-    int    width = TASK_BUTTON_W;
+    int    width = icons_only() ? TASK_ICON_W : TASK_BUTTON_W;
     int    avail = bar.w - start - shell_tray_width() - 8;
     size_t total = wm_taskbar_count();
     size_t count = task_capacity();
@@ -175,23 +175,25 @@ void shell_draw_taskbar(void)
     gfx_text_bold(start.x + 27, start.y + (start.h - FONT_H) / 2, "Start",
                   shell_menu_visible() ? COLOR_ACCENT_TEXT : COLOR_TEXT_DARK);
 
-    /* Early-2000s grip dots + Quick Launch icons + divider */
-    if (quick_visible())
+    /* Early-2000s grip dots + Pinned Quick Launch icons + divider */
+    size_t qcount = quick_visible() ? shell_quick_count() : 0;
+    if (qcount)
         draw_grip_dots(start.x + start.w + 5, bar.y + 7);
-    for (size_t i = 0; quick_visible() && i < QUICK_COUNT; i++) {
+    for (size_t i = 0; i < qcount; i++) {
         rect_t q = shell_quick_button_rect(i);
-        widget_icon_name(q.x + (q.w - 16) / 2, q.y + (q.h - 16) / 2, 16,
-                         quick_items[i].icon);
+        const char *id = preferences_pinned_at(i);
+        const app_entry_t *app = id ? catalog_find(id) : NULL;
+        int ix = q.x + (q.w - 16) / 2;
+        int iy = q.y + (q.h - 16) / 2;
+        if (app)
+            app_icon_draw(ix, iy, 16, app);
+        else
+            widget_icon(ix, iy, 16, ICON_APP);
     }
     shell_draw_bevel_divider(TASK_START_X - 6, bar.y + 5, bar.h - 10);
 
-    /* One rounded glossy button per window, highlighting the focused one. */
+    /* One rounded glossy button per window in stable creation order. */
     window_t *focused = wm_focused();
-    static int last_focus;
-    int focus = focused ? focused->id : 0;
-    if (last_focus != focus)
-        task_offset = 0;
-    last_focus = focus;
     size_t total = wm_taskbar_count();
     size_t overflow = total - task_capacity();
     task_offset = MIN(task_offset, overflow);
@@ -204,8 +206,9 @@ void shell_draw_taskbar(void)
             widget_text_centered(arrow, i ? ">" : "<", enabled ? COLOR_TEXT_DARK : COLOR_TEXT_DIM);
         }
     }
+    bool compact_mode = icons_only();
     size_t    index   = 0;
-    for (window_t *w = wm_bottom(); w; w = w->above) {
+    for (window_t *w = wm_order_first(); w; w = w->order_next) {
         if (!wm_in_taskbar(w))
             continue;
         rect_t r = shell_task_button_rect(index++);
@@ -217,12 +220,18 @@ void shell_draw_taskbar(void)
         else
             shell_draw_glossy_pill(r, dark ? t->bar_top : COLOR_PANEL_LIGHT, COLOR_PANEL,
                                    pill_shine, COLOR_BORDER);
-        bool compact = r.w < 62;
+        bool compact = compact_mode || r.w < 62;
         int x = r.x + (compact ? (r.w - 16) / 2 : 5);
-        if (!w->icon_name || !widget_icon_name(x, r.y + (r.h - 16) / 2, 16, w->icon_name))
-            widget_icon(x, r.y + (r.h - 16) / 2, 16, ICON_APP);
-        if (compact)
+        int iy = r.y + (r.h - 16) / 2;
+        if (!w->icon_name || !widget_icon_name(x, iy, 16, w->icon_name))
+            widget_icon(x, iy, 16, ICON_APP);
+        if (compact) {
+            if (active)
+                gfx_fill_rect(r.x + 5, r.y + r.h - 3, r.w - 10, 2, COLOR_ACCENT);
+            else if (!w->minimized)
+                gfx_fill_rect(r.x + r.w / 2 - 3, r.y + r.h - 3, 6, 2, COLOR_TEXT_DIM);
             continue;
+        }
 
         gfx_clip_push(rect_make(r.x + 25, r.y, r.w - 30, r.h));
         if (active)
@@ -269,16 +278,22 @@ bool shell_handle_taskbar_click(const mouse_event_t *ev)
         return true;
     }
 
-    for (size_t i = 0; i < QUICK_COUNT; i++) {
+    size_t qcount = quick_visible() ? shell_quick_count() : 0;
+    for (size_t i = 0; i < qcount; i++) {
         if (rect_contains(shell_quick_button_rect(i), ev->x, ev->y)) {
+            const char *id = preferences_pinned_at(i);
+            if (!id)
+                return true;
             if (ev->pressed & MOUSE_LEFT)
-                shell_launch_role(quick_items[i].role);
+                shell_launch_id(id);
+            else if (ev->pressed & MOUSE_RIGHT)
+                shell_open_app_menu(ev->x, shell_taskbar_rect().y - 1, id);
             return true;
         }
     }
 
     size_t index = 0;
-    for (window_t *w = wm_bottom(); w; w = w->above) {
+    for (window_t *w = wm_order_first(); w; w = w->order_next) {
         if (!wm_in_taskbar(w))
             continue;
         rect_t r = shell_task_button_rect(index++);
@@ -304,5 +319,7 @@ bool shell_handle_taskbar_click(const mouse_event_t *ev)
 
 const char *shell_quick_label(size_t index)
 {
-    return quick_items[index].label;
+    const char *id = preferences_pinned_at(index);
+    const app_entry_t *app = id ? catalog_find(id) : NULL;
+    return app ? app->name : (id ? id : "");
 }

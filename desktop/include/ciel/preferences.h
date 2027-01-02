@@ -10,7 +10,14 @@ enum preference {
     PREF_SAVER, PREF_SAVER_START, PREF_SCREEN_SLEEP, PREF_COUNT
 };
 
+#define PREF_MAX_PINS 8
+
 void preferences_load(void);
+size_t preferences_pinned_count(void);
+const char *preferences_pinned_at(size_t index);
+bool preferences_is_pinned(const char *app_id);
+bool preferences_pin_toggle(const char *app_id);
+void preferences_unpin(const char *app_id);
 unsigned preferences_shell(void);
 unsigned preferences_ux(void);
 void preferences_set_ux(unsigned flags);

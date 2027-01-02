@@ -83,6 +83,16 @@ static void activate(const menu_item_t *item)
     }
 }
 
+static void open_context(const menu_item_t *item, int x, int y)
+{
+    if (item->action != LAUNCH || !item->argument || !*item->argument)
+        return;
+    char app_id[CIEL_NAME_MAX];
+    strlcpy(app_id, item->argument, sizeof(app_id));
+    close_menu();
+    shell_open_app_menu(x, y, app_id);
+}
+
 static int recent_rows(menu_item_t *items)
 {
     if (preferences_shell() & CIEL_HIDE_RECENT) {
@@ -162,6 +172,7 @@ void shell_menu_toggle(void)
         main_count = 4 + ARRAY_SIZE(system);
     }
     cascade_open(&menu, rows, main_count, 2, bottom, activate);
+    menu.context = open_context;
     shell_damage.taskbar = shell_damage.menu = true;
 }
 

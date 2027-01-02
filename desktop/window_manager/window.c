@@ -5,6 +5,8 @@
 
 static window_t *bottom_window;
 static window_t *top_window;
+static window_t *order_head;
+static window_t *order_tail;
 static size_t    window_count;
 static int       next_id = 1;
 static bool      any_dirty;
@@ -31,6 +33,11 @@ window_t *wm_top(void)
     return top_window;
 }
 
+window_t *wm_order_first(void)
+{
+    return order_head;
+}
+
 size_t wm_count(void)
 {
     return window_count;
@@ -39,6 +46,7 @@ size_t wm_count(void)
 void wm_init(void)
 {
     bottom_window = top_window = NULL;
+    order_head = order_tail   = NULL;
     window_count              = 0;
     next_id                   = 1;
     exposed_count             = 0;
@@ -419,6 +427,13 @@ window_t *wm_open(const app_class_t *cls, int width, int height,
 
     wm_invalidate(wm_focused());
     insert_in_layer(win);
+    win->order_prev = order_tail;
+    win->order_next = NULL;
+    if (order_tail)
+        order_tail->order_next = win;
+    else
+        order_head = win;
+    order_tail = win;
     window_count++;
 
     if (cls->on_open)
@@ -443,6 +458,14 @@ void wm_close(window_t *win)
     bool focused = win == wm_focused();
     bool visible = !win->awaiting_frame && !win->minimized;
     unlink_window(win);
+    if (win->order_prev)
+        win->order_prev->order_next = win->order_next;
+    else
+        order_head = win->order_next;
+    if (win->order_next)
+        win->order_next->order_prev = win->order_prev;
+    else
+        order_tail = win->order_prev;
     window_count--;
     if (win->surface)
         kfree(win->surface);

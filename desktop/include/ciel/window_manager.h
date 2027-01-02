@@ -55,8 +55,10 @@ struct window {
     bool                surface_valid;
     const app_class_t  *cls;
     void               *priv;
-    window_t           *below; /* z-order: NULL for the bottom window */
-    window_t           *above; /* NULL for the top window             */
+    window_t           *below;      /* z-order: NULL for the bottom window */
+    window_t           *above;      /* NULL for the top window             */
+    window_t           *order_prev; /* creation order: stable taskbar order */
+    window_t           *order_next;
 };
 
 void      wm_init(void);
@@ -101,9 +103,10 @@ void      wm_snap(window_t *win, int side);
 /* Minimise every window, or restore the ones that call minimised. */
 void      wm_show_desktop(void);
 
-/* Iteration in z-order, bottom first. */
+/* Iteration in z-order, bottom first, or stable creation order. */
 window_t *wm_bottom(void);
 window_t *wm_top(void);
+window_t *wm_order_first(void);
 size_t    wm_count(void);
 
 /* Event routing (called by the desktop loop). Returns true when consumed. */

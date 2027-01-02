@@ -3,9 +3,10 @@
 #include <ciel/lib/printf.h>
 #include <ciel/preferences.h>
 #include <ciel/proc/process.h>
+#include <ciel/user_window.h>
 #include <uapi/ciel/file_menu.h>
 
-#define POPUP_MAX_ITEMS 16
+#define POPUP_MAX_ITEMS 20
 #define POPUP_ITEM_H    22
 
 typedef enum {
@@ -22,6 +23,13 @@ typedef enum {
     ACT_WIN_SNAP_LEFT,
     ACT_WIN_SNAP_RIGHT,
     ACT_WIN_CLOSE,
+    ACT_TASKBAR_ICONS_ONLY,
+    ACT_APP_OPEN,
+    ACT_APP_PIN,
+    ACT_APP_SHORTCUT,
+    ACT_APP_LOCATION,
+    ACT_APP_PROPERTIES,
+    ACT_APP_UNINSTALL,
     ACT_INDICATOR,
     ACT_MOVE_ICON,
     ACT_TRAY_COMMAND,
@@ -51,8 +59,14 @@ static int          popup_hot = -1;
 static rect_t       popup_rect;
 static window_t    *popup_window;
 static char file_name[FS_NAME_MAX];
+static char context_app_id[CIEL_NAME_MAX];
 static char clip_labels[8][48];
 static tray_item_t indicator = TRAY_COUNT;
+
+/* App Properties modal overlay */
+static bool props_open;
+static char props_app_id[CIEL_NAME_MAX];
+static rect_t props_rect, props_open_btn, props_close_btn;
 
 /* Popups: context menus and the calendar */
 
@@ -163,9 +177,37 @@ void shell_open_window_menu(int x, int y, window_t *win)
         popup_add("Snap right", "forward", ACT_WIN_SNAP_RIGHT, NULL);
         popup_add(NULL, NULL, ACT_NONE, NULL);
     }
+    const char *app_id = process_app_id(desktop_user_window_pid(win));
+    if (app_id && *app_id && catalog_find(app_id)) {
+        strlcpy(context_app_id, app_id, sizeof(context_app_id));
+        popup_add(preferences_is_pinned(app_id) ? "Unpin from taskbar" : "Pin to taskbar",
+                  "desktop", ACT_APP_PIN, NULL);
+        popup_add(NULL, NULL, ACT_NONE, NULL);
+    }
     popup_add("Close", "close", ACT_WIN_CLOSE, NULL);
     popup_show_menu(x, y);
     popup_window = win;
+}
+
+void shell_open_app_menu(int x, int y, const char *app_id)
+{
+    if (!app_id || !*app_id)
+        return;
+    const app_entry_t *app = catalog_find(app_id);
+    if (!app)
+        return;
+    shell_popup_close();
+    popup_count = 0;
+    strlcpy(context_app_id, app_id, sizeof(context_app_id));
+    popup_add("Open", app->icon_name ? app->icon_name : "app", ACT_APP_OPEN, NULL);
+    popup_add(preferences_is_pinned(app_id) ? "Unpin from taskbar" : "Pin to taskbar",
+              "desktop", ACT_APP_PIN, NULL);
+    popup_add("Create desktop shortcut", "new", ACT_APP_SHORTCUT, NULL);
+    popup_add("Open location", "folder", ACT_APP_LOCATION, NULL);
+    popup_add(NULL, NULL, ACT_NONE, NULL);
+    popup_add("Properties", "info", ACT_APP_PROPERTIES, NULL);
+    popup_add("Uninstall", "delete", ACT_APP_UNINSTALL, NULL);
+    popup_show_menu(x, y);
 }
 
 void shell_open_tray_menu(int x, int y)
@@ -183,6 +225,7 @@ void shell_open_tray_menu(int x, int y)
         popup_items[popup_count-1].indicator = items[i];
     }
     popup_add(NULL, NULL, ACT_NONE, NULL);
+    popup_add("Icons only", NULL, ACT_TASKBAR_ICONS_ONLY, NULL);
     popup_add("Taskbar settings...", "settings", ACT_SETTINGS, "taskbar");
     popup_add("Notifications", "info", ACT_NOTIFICATIONS, NULL);
     popup_add("Take screenshot", "image", ACT_SCREENSHOT, NULL);
@@ -263,6 +306,84 @@ static bool window_alive(window_t *target)
     return false;
 }
 
+static void create_app_shortcut(const app_entry_t *app)
+{
+    if (!app || !app->name || !app->bundle)
+        return;
+    fs_node_t *desktop = NULL;
+    const char *desk_path = known_path(CIEL_PATH_DESKTOP);
+    if (fs_resolve(fs_root(), desk_path, &desktop) &&
+        fs_mkdir_p(fs_root(), desk_path, &desktop)) {
+        desktop_notify("Could not access Desktop folder");
+        return;
+    }
+    fs_result_t r = fs_symlink(desktop, app->name, app->bundle);
+    if (r == FS_ERR_EXIST) {
+        desktop_notify("Desktop shortcut for %s already exists", app->name);
+    } else if (r) {
+        desktop_notify("Could not create shortcut: %s", fs_strerror(r));
+    } else {
+        shell_build_desktop_icons();
+        wm_invalidate_all();
+        desktop_notify("Created desktop shortcut for %s", app->name);
+    }
+}
+
+static void open_app_props(const char *app_id)
+{
+    if (!app_id || !*app_id || !catalog_find(app_id))
+        return;
+    strlcpy(props_app_id, app_id, sizeof(props_app_id));
+    rect_t space = wm_workspace();
+    int w = MIN(420, space.w - 24);
+    int h = MIN(252, space.h - 24);
+    props_rect = rect_make(space.x + (space.w - w) / 2,
+                           space.y + (space.h - h) / 2, w, h);
+    props_close_btn = rect_make(props_rect.x + w - 92, props_rect.y + h - 38, 78, 26);
+    props_open_btn = rect_make(props_close_btn.x - 86, props_close_btn.y, 78, 26);
+    props_open = true;
+    wm_expose_rect(rect_make(props_rect.x - 8, props_rect.y - 8,
+                             props_rect.w + 16, props_rect.h + 16));
+}
+
+static void close_app_props(void)
+{
+    if (!props_open)
+        return;
+    props_open = false;
+    wm_expose_rect(rect_make(props_rect.x - 8, props_rect.y - 8,
+                             props_rect.w + 16, props_rect.h + 16));
+}
+
+static void uninstall_app(const app_entry_t *app)
+{
+    if (!app)
+        return;
+    if (!app->personal) {
+        desktop_notify("%s is a built-in system app", app->name);
+        return;
+    }
+    char name[CIEL_NAME_MAX], id[CIEL_NAME_MAX], bundle[FS_PATH_MAX];
+    strlcpy(name, app->name, sizeof(name));
+    strlcpy(id, app->id, sizeof(id));
+    strlcpy(bundle, app->bundle, sizeof(bundle));
+
+    fs_result_t r = fs_remove(fs_root(), bundle, true);
+    if (r) {
+        desktop_notify("Could not uninstall %s: %s", name, fs_strerror(r));
+        return;
+    }
+    fs_node_t *desktop = NULL;
+    if (!fs_resolve(fs_root(), known_path(CIEL_PATH_DESKTOP), &desktop))
+        fs_remove(desktop, name, false);
+    preferences_unpin(id);
+    catalog_refresh();
+    shell_build_menu();
+    shell_build_desktop_icons();
+    wm_invalidate_all();
+    desktop_notify("Uninstalled %s", name);
+}
+
 static void run_action(popup_item_t item, window_t *win)
 {
     const char *arg = item.arg;
@@ -317,6 +438,35 @@ static void run_action(popup_item_t item, window_t *win)
     case ACT_WIN_CLOSE:
         if (win)
             wm_request_close(win);
+        break;
+    case ACT_TASKBAR_ICONS_ONLY:
+        preferences_set_ux(preferences_ux() ^ CIEL_UX_TASKBAR_ICONS_ONLY);
+        break;
+    case ACT_APP_OPEN:
+        shell_launch_id(context_app_id);
+        break;
+    case ACT_APP_PIN: {
+        const app_entry_t *app = catalog_find(context_app_id);
+        bool pinned = preferences_pin_toggle(context_app_id);
+        if (app)
+            desktop_notify(pinned ? "Pinned %s to taskbar" : "Unpinned %s from taskbar",
+                           app->name);
+        break;
+    }
+    case ACT_APP_SHORTCUT:
+        create_app_shortcut(catalog_find(context_app_id));
+        break;
+    case ACT_APP_LOCATION: {
+        const app_entry_t *app = catalog_find(context_app_id);
+        if (app && app->bundle)
+            shell_open_path(app->bundle);
+        break;
+    }
+    case ACT_APP_PROPERTIES:
+        open_app_props(context_app_id);
+        break;
+    case ACT_APP_UNINSTALL:
+        uninstall_app(catalog_find(context_app_id));
         break;
     case ACT_INDICATOR:
         preferences_set_shell(preferences_shell() ^ shell_tray_mask(item.indicator));
@@ -407,8 +557,12 @@ void shell_draw_popup(void)
                                COLOR_SELECTION, COLOR_ACCENT_DARK);
                 gfx_rect(item.x, item.y, item.w, item.h, desktop_colors->frame);
             }
-            if (popup_items[i].action == ACT_INDICATOR &&
-                !(preferences_shell() & shell_tray_mask(popup_items[i].indicator))) {
+            bool checked =
+                (popup_items[i].action == ACT_INDICATOR &&
+                 !(preferences_shell() & shell_tray_mask(popup_items[i].indicator))) ||
+                (popup_items[i].action == ACT_TASKBAR_ICONS_ONLY &&
+                 (preferences_ux() & CIEL_UX_TASKBAR_ICONS_ONLY));
+            if (checked) {
                 color_t ink = hot ? COLOR_ACCENT_TEXT : COLOR_TEXT;
                 for (int j = 0; j < 11; j++)
                     gfx_vline(item.x + 8 + j, item.y + (j < 4 ? 10+j : 18-j), 2, ink);
@@ -442,7 +596,7 @@ bool shell_handle_popup_mouse(const mouse_event_t *ev)
                 popup_hot = hot;
                 shell_damage.popup = true;
             }
-            if (ev->released & (MOUSE_LEFT | MOUSE_RIGHT) && hot >= 0)
+            if ((ev->released & MOUSE_LEFT) && hot >= 0)
                 popup_activate(hot);
         }
         return true;
@@ -494,5 +648,102 @@ popup_kind_t shell_popup_current(void)
 
 bool shell_popup_overlaps(rect_t area)
 {
-    return popup_kind != POPUP_NONE && !rect_empty(rect_intersect(popup_rect, area));
+    return (popup_kind != POPUP_NONE && !rect_empty(rect_intersect(popup_rect, area))) ||
+           (props_open && !rect_empty(rect_intersect(props_rect, area)));
+}
+
+bool shell_props_key(const key_event_t *ev)
+{
+    if (!props_open)
+        return false;
+    if (ev->code == KEY_ESCAPE || ev->code == KEY_ENTER) {
+        bool launch = ev->code == KEY_ENTER;
+        char id[CIEL_NAME_MAX];
+        strlcpy(id, props_app_id, sizeof(id));
+        close_app_props();
+        if (launch)
+            shell_launch_id(id);
+    }
+    return true;
+}
+
+bool shell_props_mouse(const mouse_event_t *ev)
+{
+    if (!props_open)
+        return false;
+    if (ev->pressed & MOUSE_LEFT) {
+        if (rect_contains(props_open_btn, ev->x, ev->y)) {
+            char id[CIEL_NAME_MAX];
+            strlcpy(id, props_app_id, sizeof(id));
+            close_app_props();
+            shell_launch_id(id);
+        } else if (rect_contains(props_close_btn, ev->x, ev->y) ||
+                   !rect_contains(props_rect, ev->x, ev->y)) {
+            close_app_props();
+        }
+    }
+    return true;
+}
+
+void shell_draw_props(void)
+{
+    if (!props_open)
+        return;
+    const app_entry_t *app = catalog_find(props_app_id);
+    if (!app) {
+        close_app_props();
+        return;
+    }
+    const desktop_palette_t *t = desktop_colors;
+    bool dark = desktop_dark_mode();
+    rect_t r = props_rect;
+
+    gfx_clip_reset();
+    gfx_drop_shadow(r, 7, 130);
+    widget_panel(r, COLOR_WINDOW_BG, t->frame);
+
+    /* Title header bar */
+    gfx_gradient_v(r.x + 1, r.y + 1, r.w - 2, 26, t->gloss, t->title_base);
+    gfx_hline(r.x + 1, r.y + 27, r.w - 2, t->frame);
+    gfx_text_bold(r.x + 12, r.y + 6, "Application Properties", COLOR_ACCENT_TEXT);
+
+    /* App icon + heading */
+    app_icon_draw(r.x + 16, r.y + 40, 48, app);
+    gfx_clip_push(rect_make(r.x + 76, r.y + 38, r.w - 92, 54));
+    gfx_text_bold(r.x + 76, r.y + 42, app->name ? app->name : app->id, COLOR_TEXT);
+    gfx_text(r.x + 76, r.y + 62,
+             (app->summary && *app->summary) ? app->summary : "Ciel OS Application",
+             COLOR_TEXT_DIM);
+    gfx_clip_pop();
+
+    gfx_hline(r.x + 16, r.y + 98, r.w - 32, COLOR_BORDER);
+
+    /* Key-value details */
+    static const char *const labels[] = { "ID", "Version", "Category", "Type", "Location" };
+    const char *values[5] = {
+        app->id ? app->id : "-",
+        (app->version && *app->version) ? app->version : "1.0",
+        (app->category && *app->category) ? app->category : "Accessories",
+        app->personal ? "User-installed application" : "Built-in system application",
+        (app->bundle && *app->bundle) ? app->bundle : "-"
+    };
+    int ry = r.y + 108;
+    for (int i = 0; i < 5; i++) {
+        gfx_text_bold(r.x + 16, ry, labels[i], COLOR_TEXT_DIM);
+        gfx_clip_push(rect_make(r.x + 92, ry, r.w - 108, 18));
+        gfx_text(r.x + 92, ry, values[i], COLOR_TEXT);
+        gfx_clip_pop();
+        ry += 20;
+    }
+
+    /* Footer bar with Open & Close buttons */
+    int fy = r.y + r.h - 46;
+    gfx_fill_rect(r.x + 1, fy, r.w - 2, 45, COLOR_PANEL);
+    gfx_hline(r.x + 1, fy, r.w - 2, COLOR_BORDER);
+    shell_draw_glossy_pill(props_open_btn, t->bevel, t->button,
+                           dark ? t->frame : COLOR_PANEL_LIGHT, t->title);
+    widget_text_centered(props_open_btn, "Open", COLOR_TEXT_DARK);
+    shell_draw_glossy_pill(props_close_btn, dark ? t->bar_top : COLOR_PANEL_LIGHT,
+                           COLOR_PANEL, dark ? t->bevel : COLOR_ACCENT_TEXT, COLOR_BORDER);
+    widget_text_centered(props_close_btn, "Close", COLOR_TEXT_DARK);
 }

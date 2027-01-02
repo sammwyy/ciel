@@ -469,11 +469,19 @@ static bool apply(void)
         if (current == TASKBAR)
             mask |= CIEL_TRAY_MASK;
         mask &= value ^ saved;
-        if (ciel_ioctl(0, CIEL_IOCTL_SHELL_SET, (mask << 16) | (value & mask))) {
+        if (mask && ciel_ioctl(0, CIEL_IOCTL_SHELL_SET, (mask << 16) | (value & mask))) {
             status("Could not apply settings");
             return false;
         }
         saved = value;
+        if (ux_flags != saved_ux) {
+            unsigned umask = (unsigned)(ux_flags ^ saved_ux) & CIEL_UX_MASK;
+            if (umask && ciel_ioctl(0, CIEL_IOCTL_UX_SET, (umask << 16) | ((unsigned)ux_flags & umask)) < 0) {
+                status("Could not apply settings");
+                return false;
+            }
+            saved_ux = ux_flags;
+        }
         status("");
         return true;
     }
@@ -684,15 +692,17 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             display_paint(c, x, w - 44, h);
         }
     } else if (current == TASKBAR) {
-        ciel_canvas_checkbox(c, x, 52, w - 44, "Hide Quick Launch", value & CIEL_HIDE_QUICK, false);
-        ciel_canvas_checkbox(c, x, 80, w - 44, "Show seconds in the clock", value & CIEL_CLOCK_SECONDS, false);
-        ciel_canvas_text(c, x, 119, w - 44, "Show in the notification area", t->foreground);
-        ciel_canvas_fill(c, x, 140, w - 44, 1, t->border);
+        ciel_canvas_checkbox(c, x, 50, w - 44, "Hide pinned Quick Launch apps", value & CIEL_HIDE_QUICK, false);
+        ciel_canvas_checkbox(c, x, 78, w - 44, "Show seconds in the clock", value & CIEL_CLOCK_SECONDS, false);
+        ciel_canvas_checkbox(c, x, 106, w - 44, "Show icons only for open windows",
+                             (ux_flags & CIEL_UX_TASKBAR_ICONS_ONLY) != 0, false);
+        ciel_canvas_text(c, x, 143, w - 44, "Show in the notification area", t->foreground);
+        ciel_canvas_fill(c, x, 164, w - 44, 1, t->border);
         int col = (w - 44) / 2;
         for (unsigned i = 0; i < sizeof(indicators)/sizeof(*indicators); i++)
-            ciel_canvas_checkbox(c, x + (i%2)*col, 150 + 28*(i/2), col,
+            ciel_canvas_checkbox(c, x + (i%2)*col, 174 + 28*(i/2), col,
                                  indicators[i].label, !(value & indicators[i].bit), false);
-        ciel_canvas_text(c, x, 270, w - 44, "3-9, 0: toggle icons   ^: show hidden icons", t->muted);
+        ciel_canvas_text(c, x, 294, w - 44, "3-9, 0: toggle icons   I: icons-only mode", t->muted);
     } else if (current >= SHORTCUTS) {
         int i = current - SHORTCUTS;
         ciel_canvas_icon(c, symbol, x, 52, 32);
@@ -792,10 +802,12 @@ static void click(ciel_gui_event_t e)
     if (x < 0 || x >= w)
         return;
     if (current == TASKBAR) {
-        if (y >= 48 && y < 104)
-            value ^= shell_bit((y - 48)/28);
-        if (y >= 146 && y < 258) {
-            unsigned i = (y - 146)/28 * 2 + (x >= w/2);
+        if (y >= 46 && y < 102)
+            value ^= shell_bit((y - 46)/28);
+        else if (y >= 102 && y < 130)
+            ux_flags ^= CIEL_UX_TASKBAR_ICONS_ONLY;
+        if (y >= 170 && y < 282) {
+            unsigned i = (y - 170)/28 * 2 + (x >= w/2);
             if (i < sizeof(indicators)/sizeof(*indicators))
                 value ^= indicators[i].bit;
         }
@@ -952,6 +964,8 @@ static bool handle(ciel_gui_event_t e)
             value ^= shell_bit(e.ch - '1');
         else if (current == TASKBAR && e.ch >= '3' && e.ch <= '9')
             value ^= indicators[e.ch - '3'].bit;
+        else if (current == TASKBAR && (e.ch == 'i' || e.ch == 'I'))
+            ux_flags ^= CIEL_UX_TASKBAR_ICONS_ONLY;
         else if (current == TASKBAR && e.ch == '0')
             value ^= CIEL_HIDE_BATTERY;
         else if (screen() && page == 3)
@@ -987,7 +1001,7 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     int w = 368, h = 286;
     if (current >= SHORTCUTS) {
         w = 430;
-        h = current == TASKBAR ? 390 : 338;
+        h = current == TASKBAR ? 416 : 338;
         value = ciel_ioctl(0, CIEL_IOCTL_SHELL_GET, 0);
     } else if (screen()) {
         w = 456;

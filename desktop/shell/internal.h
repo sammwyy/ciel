@@ -8,8 +8,6 @@
 #include <ciel/window_manager.h>
 #include <ciel/lib/string.h>
 
-#define QUICK_COUNT     3
-
 #define APP_TERMINAL "org.ciel.terminal"
 #define APP_FILES    "org.ciel.explorer"
 #define APP_TASKMGR  "org.ciel.taskmgr"
@@ -52,6 +50,7 @@ void shell_icons_tick(void);
 void shell_open_selected(void);
 rect_t shell_taskbar_rect(void);
 rect_t shell_start_button_rect(void);
+size_t shell_quick_count(void);
 rect_t shell_quick_button_rect(size_t index);
 rect_t shell_task_button_rect(size_t index);
 void shell_draw_glossy_pill(rect_t r, color_t top, color_t bot,
@@ -132,7 +131,11 @@ void shell_open_desktop_menu(int x, int y);
 void shell_open_icon_menu(int x, int y, const char *name, bool file);
 void shell_file_action(unsigned action, const char *name);
 void shell_open_window_menu(int x, int y, window_t *win);
+void shell_open_app_menu(int x, int y, const char *app_id);
 void shell_open_tray_menu(int x, int y);
+bool shell_props_key(const key_event_t *ev);
+bool shell_props_mouse(const mouse_event_t *ev);
+void shell_draw_props(void);
 void shell_draw_popup(void);
 bool shell_handle_popup_mouse(const mouse_event_t *ev);
 popup_kind_t shell_popup_current(void);

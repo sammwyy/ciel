@@ -11,7 +11,7 @@ bool shell_handle_global_key(const key_event_t *ev)
     wm_drag_cancel();
 
     if (shell_disk_key(ev) || shell_power_key(ev) || shell_guide_key(ev) ||
-        shell_switcher_key(ev) || shell_notify_panel_key(ev) ||
+        shell_props_key(ev) || shell_switcher_key(ev) || shell_notify_panel_key(ev) ||
         shell_popup_key(ev) || shell_menu_key(ev) ||
         shell_handle_shortcut(ev))
         return true;
@@ -51,7 +51,7 @@ void shell_handle_mouse_event(const mouse_event_t *ev)
         wm_handle_mouse(ev);
         return;
     }
-    if (shell_power_mouse(ev) || shell_guide_mouse(ev) ||
+    if (shell_power_mouse(ev) || shell_guide_mouse(ev) || shell_props_mouse(ev) ||
         shell_switcher_mouse(ev) || shell_notify_panel_mouse(ev))
         return;
     if (ev->moved)

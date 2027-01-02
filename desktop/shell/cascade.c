@@ -194,7 +194,8 @@ bool cascade_mouse(cascade_t *m, const mouse_event_t *ev)
         menu_panel_t *p = m->panels + d;
         if (!rect_contains(p->frame, ev->x, ev->y))
             continue;
-        bool click = ev->pressed & MOUSE_LEFT;
+        bool click = (ev->pressed & MOUSE_LEFT) != 0;
+        bool rclick = (ev->pressed & MOUSE_RIGHT) != 0;
         int scroll = -ev->wheel;
         if (click && p->count > p->limit) {
             if (ev->y < row(p, p->first).y)
@@ -212,6 +213,11 @@ bool cascade_mouse(cascade_t *m, const mouse_event_t *ev)
         for (int i = p->first; i < p->first + p->limit; i++) {
             if (!rect_contains(row(p, i), ev->x, ev->y) || !selectable(p->items + i))
                 continue;
+            if (rclick && m->context && p->items[i].action) {
+                p->hot = i;
+                m->context(p->items + i, ev->x, ev->y);
+                return true;
+            }
             if (p->hot == i && !click)
                 break;
             p->hot = i;

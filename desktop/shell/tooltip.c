@@ -33,11 +33,12 @@ static int hover_target_at(int x, int y)
         for (int i = 0; i < TRAY_COUNT; i++)
             if (rect_contains(shell_tray_item_rect((tray_item_t)i), x, y))
                 return HOVER_TRAY + i;
-        for (size_t i = 0; i < QUICK_COUNT; i++)
+        size_t qcount = shell_quick_count();
+        for (size_t i = 0; i < qcount; i++)
             if (rect_contains(shell_quick_button_rect(i), x, y))
                 return HOVER_QUICK + (int)i;
         size_t index = 0;
-        for (window_t *w = wm_bottom(); w; w = w->above) {
+        for (window_t *w = wm_order_first(); w; w = w->order_next) {
             if (!wm_in_taskbar(w))
                 continue;
             if (rect_contains(shell_task_button_rect(index), x, y))
@@ -73,7 +74,7 @@ static bool tooltip_build(int target)
     }
     if (target >= HOVER_TASK) {
         size_t index = 0;
-        for (window_t *w = wm_bottom(); w; w = w->above) {
+        for (window_t *w = wm_order_first(); w; w = w->order_next) {
             if (!wm_in_taskbar(w))
                 continue;
             if ((int)index == target - HOVER_TASK) {
@@ -86,7 +87,7 @@ static bool tooltip_build(int target)
     }
     if (target >= HOVER_QUICK) {
         size_t i = (size_t)(target - HOVER_QUICK);
-        if (i >= QUICK_COUNT)
+        if (i >= shell_quick_count())
             return false;
         strlcpy(tooltip_text, shell_quick_label(i), sizeof(tooltip_text));
         return true;
