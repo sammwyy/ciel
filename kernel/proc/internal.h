@@ -36,7 +36,8 @@ typedef struct {
     elf_backing_t code;
     uintptr_t read_ahead;
     unsigned reclaim_cursor;
-    file_t *files[CIEL_FDS], *control;
+    file_t **files, *control;
+    unsigned fd_limit;
     void *blocked_io;
     channel_timer_t read_timer;
     wait_set_t *wait_set;
@@ -122,6 +123,7 @@ bool proc_signal_restart(process_t *p, unsigned sig);
 int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
                      const char *const argv[], const app_entry_t *app, bool graphical,
                      const ciel_spawn_io_t *io, bool separate);
+unsigned proc_fd_limit(void);
 file_t *proc_descriptor(int fd);
 void proc_unlock_files(process_t *p, fs_node_t *node);
 NORETURN void proc_retry_io(regs_t *frame, void *key);

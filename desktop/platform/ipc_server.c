@@ -15,7 +15,9 @@
 #include <ciel/window_manager.h>
 #include <uapi/ciel/desktop_ipc.h>
 
-#define MAX_IPC_CLIENTS 24
+#define IPC_CLIENTS_SMALL  24u
+#define IPC_CLIENTS_MEDIUM 40u
+#define IPC_CLIENTS_LARGE  56u
 
 typedef struct {
     bool     used;
@@ -29,7 +31,8 @@ typedef struct {
 } ipc_client_t;
 
 static int listen_fd = -1;
-static ipc_client_t clients[MAX_IPC_CLIENTS];
+static ipc_client_t *clients;
+static unsigned max_clients;
 
 static void track_handle(ipc_client_t *c, int handle)
 {
@@ -143,7 +146,7 @@ void r3_ipc_wake_client(uint32_t pid)
 {
     /* Defer event flushing until after desktop_step() / handle_message()
      * so desktop_user_window_next() never re-enters user_window.c mid-call. */
-    for (unsigned i = 0; i < MAX_IPC_CLIENTS; i++)
+    for (unsigned i = 0; i < max_clients; i++)
         if (clients[i].used && clients[i].pid == pid)
             clients[i].wake_pending = true;
 }
@@ -165,18 +168,18 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
                 status = -1;
                 break;
             }
-            /* Keep 16 KiB of desktop's 1 MiB shared VA window reserved for
+            /* Keep 16 KiB of desktop's 1.5 MiB shared VA window reserved for
              * every client slot plus 64 KiB for transient clipboard/image SHMs. */
             uint32_t mapped = 0;
             unsigned active = 0;
-            for (unsigned i = 0; i < MAX_IPC_CLIENTS; i++) {
+            for (unsigned i = 0; i < max_clients; i++) {
                 if (&clients[i] != c && clients[i].used && clients[i].shm) {
                     mapped += clients[i].shm_size;
                     active++;
                 }
             }
-            uint32_t reserve = (MAX_IPC_CLIENTS - 1u - active) * CIEL_DIPC_SHM_SIZE;
-            const uint32_t budget = 1024u * 1024u - 64u * 1024u;
+            uint32_t reserve = (max_clients - 1u - active) * CIEL_DIPC_SHM_SIZE;
+            const uint32_t budget = 1536u * 1024u - 64u * 1024u;
             if ((uint32_t)sz > CIEL_DIPC_SHM_SIZE && mapped + (uint32_t)sz + reserve > budget) {
                 status = -1;
                 break;
@@ -494,17 +497,41 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
 
 bool r3_ipc_init(void)
 {
-    for (unsigned i = 0; i < MAX_IPC_CLIENTS; i++) {
-        clients[i].fd = -1;
+    unsigned cap = IPC_CLIENTS_SMALL;
+    ciel_system_info_t si;
+    if (ciel_sysinfo(&si) == 0) {
+        if (si.memory_total_kib >= 30720u)
+            cap = IPC_CLIENTS_LARGE;
+        else if (si.memory_total_kib >= 14336u)
+            cap = IPC_CLIENTS_MEDIUM;
     }
+    clients = kcalloc(cap, sizeof(*clients));
+    if (!clients) {
+        cap = IPC_CLIENTS_SMALL;
+        clients = kcalloc(cap, sizeof(*clients));
+        if (!clients)
+            return false;
+    }
+    max_clients = cap;
+    for (unsigned i = 0; i < max_clients; i++)
+        clients[i].fd = -1;
     listen_fd = ciel_ipc_bind(CIEL_DESKTOP_IPC_NAME);
-    return listen_fd >= 0;
+    if (listen_fd < 0) {
+        kfree(clients);
+        clients = NULL;
+        max_clients = 0;
+        return false;
+    }
+    return true;
 }
 
 void r3_ipc_shutdown(void)
 {
-    for (unsigned i = 0; i < MAX_IPC_CLIENTS; i++)
+    for (unsigned i = 0; i < max_clients; i++)
         drop_client(&clients[i]);
+    kfree(clients);
+    clients = NULL;
+    max_clients = 0;
     if (listen_fd >= 0) {
         ciel_close(listen_fd);
         listen_fd = -1;
@@ -513,8 +540,8 @@ void r3_ipc_shutdown(void)
 
 bool r3_ipc_poll(int timeout_ms)
 {
-    ciel_wait_item_t items[2 + MAX_IPC_CLIENTS];
-    int slot_map[2 + MAX_IPC_CLIENTS];
+    ciel_wait_item_t items[CIEL_WAIT_MAX];
+    int slot_map[CIEL_WAIT_MAX];
     unsigned n = 0;
 
     items[n] = (ciel_wait_item_t){ .kind = CIEL_WAIT_DISPLAY, .handle = 0, .events = CIEL_EVENT };
@@ -523,7 +550,7 @@ bool r3_ipc_poll(int timeout_ms)
         items[n] = (ciel_wait_item_t){ .kind = CIEL_WAIT_FD, .handle = listen_fd, .events = CIEL_READABLE };
         slot_map[n++] = -1;
     }
-    for (unsigned i = 0; i < MAX_IPC_CLIENTS; i++) {
+    for (unsigned i = 0; i < max_clients && n < CIEL_WAIT_MAX; i++) {
         if (clients[i].used && clients[i].fd >= 0) {
             items[n] = (ciel_wait_item_t){ .kind = CIEL_WAIT_FD, .handle = clients[i].fd, .events = CIEL_READABLE };
             slot_map[n++] = (int)i;
@@ -547,10 +574,10 @@ bool r3_ipc_poll(int timeout_ms)
                 int cfd = ciel_ipc_accept(listen_fd);
                 if (cfd < 0)
                     break;
-                unsigned slot = MAX_IPC_CLIENTS;
-                for (unsigned k = 0; k < MAX_IPC_CLIENTS; k++)
+                unsigned slot = max_clients;
+                for (unsigned k = 0; k < max_clients; k++)
                     if (!clients[k].used) { slot = k; break; }
-                if (slot == MAX_IPC_CLIENTS) {
+                if (slot == max_clients) {
                     ciel_close(cfd);
                     continue;
                 }
@@ -591,7 +618,7 @@ bool r3_ipc_poll(int timeout_ms)
 
 void r3_ipc_flush_events(void)
 {
-    for (unsigned i = 0; i < MAX_IPC_CLIENTS; i++)
+    for (unsigned i = 0; i < max_clients; i++)
         if (clients[i].used && clients[i].pid && clients[i].wake_pending)
             push_events(&clients[i]);
 }

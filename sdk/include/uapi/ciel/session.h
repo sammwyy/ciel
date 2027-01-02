@@ -1,7 +1,7 @@
 #ifndef CIEL_SESSION_H
 #define CIEL_SESSION_H
 
-#define CIEL_FDS 32
+#define CIEL_FDS 64
 #define CIEL_ENV_MAX 1024
 #define CIEL_AGAIN (-2)
 #define CIEL_STOPPED (-3)
@@ -24,7 +24,7 @@ typedef struct {
     unsigned method; /* CIEL_NET_GET or CIEL_NET_HEAD */
 } ciel_http_request_t;
 
-#define CIEL_WAIT_MAX 32u
+#define CIEL_WAIT_MAX 64u
 #define CIEL_WAIT_FOREVER (-1)
 enum { CIEL_WAIT_FD = 1, CIEL_WAIT_PROCESS, CIEL_WAIT_WINDOW, CIEL_WAIT_TIMER, CIEL_WAIT_POLL, CIEL_WAIT_DISPLAY };
 enum {

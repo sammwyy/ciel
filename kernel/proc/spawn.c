@@ -98,9 +98,15 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
         proc_table[proc_slots++] = p;
     } else
         memset(p, 0, sizeof(*p));
-    p->kernel_stack = pmm_alloc_contig(PROCESS_KERNEL_STACK_FRAMES);
-    if (!p->kernel_stack)
+    p->fd_limit = proc_fd_limit();
+    p->files = kcalloc(p->fd_limit, sizeof(*p->files));
+    if (!p->files)
         return CIEL_ERR_NO_MEMORY;
+    p->kernel_stack = pmm_alloc_contig(PROCESS_KERNEL_STACK_FRAMES);
+    if (!p->kernel_stack) {
+        proc_release(p);
+        return CIEL_ERR_NO_MEMORY;
+    }
     p->libraries = kcalloc(1, sizeof(*p->libraries));
     if (!p->libraries || !user_space_init(&p->space)) {
         proc_release(p);

@@ -6,7 +6,7 @@
 
 static int fd_ready(process_t *p, int fd, unsigned events)
 {
-    if (fd < 0 || fd >= CIEL_FDS || !p->files[fd])
+    if (fd < 0 || fd >= (int)p->fd_limit || !p->files || !p->files[fd])
         return CIEL_ERR_BAD_DESCRIPTOR;
     if (!events || (events & ~(CIEL_READABLE | CIEL_WRITABLE)))
         return CIEL_ERR_INVALID;
@@ -39,7 +39,7 @@ static int item_ready(process_t *p, const ciel_wait_item_t *item, uint64_t elaps
     case CIEL_WAIT_POLL: {
         if (handle < 0)
             return 0;
-        if (handle >= CIEL_FDS || !p->files[handle])
+        if (handle >= (int)p->fd_limit || !p->files || !p->files[handle])
             return CIEL_INVALID_FD;
         file_t *f = p->files[handle];
         if (net_is_socket(f))

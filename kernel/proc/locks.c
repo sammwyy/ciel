@@ -21,7 +21,9 @@ static void changed(fs_node_t *node)
         process_t *p = proc_table[i];
         if ((!p->blocked_io && !p->threads) || p->state == PROCESS_EXITED || p->state == PROCESS_UNUSED)
             continue;
-        for (unsigned fd = 0; fd < CIEL_FDS; fd++) {
+        if (!p->files)
+            continue;
+        for (unsigned fd = 0; fd < p->fd_limit; fd++) {
             file_t *f = p->files[fd];
             if (!f || !fs_same_object(node, f->node))
                 continue;

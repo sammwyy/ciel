@@ -188,8 +188,13 @@ void proc_release(process_t *p)
     net_async_cancel(p->pid);
     kfree(p->reply);
     proc_unlock_files(p, NULL);
-    for (size_t i = 0; i < ARRAY_SIZE(p->files); i++)
-        file_close(p->files[i]);
+    if (p->files) {
+        for (size_t i = 0; i < p->fd_limit; i++)
+            file_close(p->files[i]);
+        kfree(p->files);
+        p->files = NULL;
+    }
+    p->fd_limit = 0;
     proc_unmap_all(p);
     proc_view_release(p, USER_MAP_BASE, USER_MAP_END);
     user_space_destroy(&p->space);

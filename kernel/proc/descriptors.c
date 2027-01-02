@@ -58,15 +58,26 @@ int process_file_open(const char *path, uint32_t flags)
     return result ? fs_public_error(result) : available;
 }
 
+unsigned proc_fd_limit(void)
+{
+    uint64_t ram = pmm_total_bytes();
+    if (ram >= 30u * 1024u * 1024u)
+        return CIEL_FDS;
+    if (ram >= 14u * 1024u * 1024u)
+        return 48u;
+    return 32u;
+}
+
 file_t *proc_descriptor(int fd)
 {
-    return proc_current && fd >= 0 && fd < (int)ARRAY_SIZE(proc_current->files) ?
-           proc_current->files[fd] : NULL;
+    return proc_current && proc_current->files && fd >= 0 &&
+           fd < (int)proc_current->fd_limit ? proc_current->files[fd] : NULL;
 }
 
 int proc_free_fd(void)
 {
-    for (int fd = 3; fd < CIEL_FDS; fd++)
+    int limit = proc_current ? (int)proc_current->fd_limit : 0;
+    for (int fd = 3; fd < limit; fd++)
         if (!proc_descriptor(fd))
             return fd;
     return CIEL_ERR_NO_DESCRIPTORS;
@@ -102,7 +113,7 @@ int process_dup(int from, int to)
         if (to < 0)
             return to;
     }
-    if (to < 0 || to >= CIEL_FDS || !file_share(file))
+    if (to < 0 || to >= (int)proc_current->fd_limit || !file_share(file))
         return CIEL_ERR_BAD_DESCRIPTOR;
     if (proc_current->files[to])
         process_file_close(to);
@@ -115,7 +126,8 @@ int process_pair(int pair[2], unsigned kind)
     if (kind > CIEL_PAIR_MESSAGES)
         return CIEL_ERR_INVALID;
     int a = -1;
-    for (int i = 3; i < CIEL_FDS; i++) {
+    int limit = (int)proc_current->fd_limit;
+    for (int i = 3; i < limit; i++) {
         if (proc_current->files[i])
             continue;
         if (a < 0) {
@@ -158,7 +170,7 @@ void proc_file_changed_events(file_t *file, channel_t *ch, unsigned events)
                     continue;
                 if (!(item->events & events))
                     continue;
-                if (item->handle < 0 || item->handle >= CIEL_FDS)
+                if (item->handle < 0 || item->handle >= (int)p->fd_limit || !p->files)
                     continue;
                 file_t *watched = p->files[item->handle];
                 if (watched && (file ? watched == file : watched->channel == ch)) {
@@ -437,8 +449,8 @@ int process_file_transfer(const char *source, const char *destination,
     fs_result_t result = copy ?
         fs_copy(fs_root(), source, destination, true) :
         fs_move(fs_root(), source, destination);
-    if (!result && !copy)
-        for (unsigned i = 0; i < CIEL_FDS; i++) {
+    if (!result && !copy && proc_current->files)
+        for (unsigned i = 0; i < proc_current->fd_limit; i++) {
             file_t *f = proc_current->files[i];
             if (f && f->node == node && f->release == discard_stage)
                 f->release = NULL;
