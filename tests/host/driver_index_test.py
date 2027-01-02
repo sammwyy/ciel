@@ -47,4 +47,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert index([f"ps2:alps={paths[0]}"])[-4:] == bytes.fromhex("ffff0c00")
     assert index([f"usb:audio={paths[0]}"])[-4:] == bytes.fromhex("ffff0d00")
     assert index([f"1000:0001,1000:0001={paths[0]}"]) == index([f"1000:0001={paths[0]}"])
+    vid = root / "video"
+    vid.mkdir()
+    svga, vbva = vid / "svga.ko", vid / "vbva.ko"
+    svga.write_bytes(b"svga")
+    vbva.write_bytes(b"vbva")
+    order = index([f"80ee:beef={vbva}", f"15ad:0405,80ee:beef={svga}"])
+    assert order.find(b"video/svga.ko") < order.find(b"video/vbva.ko")
     print("Driver directory limits, deterministic output, dependencies and aliases: OK")

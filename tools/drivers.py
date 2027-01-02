@@ -61,6 +61,7 @@ def index(specs):
     # Preserve the single-interface policy when moving fallback drivers
     # off the kernel's INIT_FALLBACK list.
     priority = {"network/e1000.ko": 0, "network/rtl8821ce.ko": 1,
+                "video/svga.ko": 1,
                 "network/cdc-ether.ko": 3, "network/asix.ko": 3, "network/rtl8152.ko": 3}
     for name in sorted(entries, key=lambda name: (priority.get(name, 2), name)):
         visit(name)

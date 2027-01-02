@@ -305,7 +305,7 @@ $(DRIVER_INDEX): $(NET_MODULES) $(PCM_MODULES) $(VIDEO_MODULES) $(INPUT_MODULES)
 	    usb:audio=$(DRIVERS)/audio/usb-audio.ko \
 	    ps2:synaptics=$(DRIVERS)/input/synaptics.ko \
 	    ps2:alps=$(DRIVERS)/input/alps.ko \
-	    1af4:1050=$(DRIVERS)/video/virtio-gpu.ko 15ad:0405=$(DRIVERS)/video/svga.ko \
+	    1af4:1050=$(DRIVERS)/video/virtio-gpu.ko 15ad:0405,80ee:beef=$(DRIVERS)/video/svga.ko \
 	    80ee:beef=$(DRIVERS)/video/vbva.ko \
 	    1002:5046@00=$(DRIVERS)/video/rage128.ko 1002:5159@00=$(DRIVERS)/video/radeon.ko \
 	    class:040300,15ad:1977,1002:4383,1002:437b,1022:780d=$(DRIVERS)/audio/hda.ko \

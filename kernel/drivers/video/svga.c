@@ -29,7 +29,7 @@ static int cursor_x, cursor_y;
 static unsigned accel_caps;
 static uint32_t svga_copies, svga_fills;
 static display_driver_t driver;
-static bool s3d_capable, s3d_ready, s3d_failed;
+static bool s3d_capable, s3d_ready, s3d_failed, extended_updates;
 static uint32_t s3d_scratch_off, s3d_rt_w, s3d_rt_h, s3d_fence;
 static const gpu3d_driver_t svga3d_driver;
 
@@ -168,9 +168,12 @@ static void svga3d_try_enable(uint16_t height, unsigned pitch)
 {
     if (!s3d_capable || !mode_fifo || s3d_failed)
         return;
-    uint32_t hwver = mode_fifo[FIFO_3D_HWVERSION];
+    uint32_t hwver = (mode_fifo[FIFO_CAPABILITIES] & (1u << 7))
+        ? mode_fifo[FIFO_3D_HWVERSION_REVISED]
+        : mode_fifo[FIFO_3D_HWVERSION];
     if (!hwver)
-        hwver = mode_fifo[FIFO_3D_HWVERSION_REVISED];
+        hwver = mode_fifo[FIFO_3D_HWVERSION] ? mode_fifo[FIFO_3D_HWVERSION]
+                                             : mode_fifo[FIFO_3D_HWVERSION_REVISED];
     if (hwver < 0x00020000u) {
         klog("[svga] 3D hwversion 0x%08x (< 2.0), using software 3D\n", hwver);
         return;
@@ -376,12 +379,14 @@ static bool set_mode(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pi
         __atomic_thread_fence(__ATOMIC_RELEASE);
         write_reg(CONFIG_DONE, 1);
     } else {
-        write_reg(TRACES, 1);
-        /* VMSVGA applies register changes on the FIFO thread. Kick an
+        if (!extended_updates)
+            write_reg(TRACES, 1);
+        /* VMSVGA/VBoxSVGA applies register changes on the FIFO thread. Kick an
          * empty queue, leaving the extended register area untouched. */
         if (mode_fifo) {
             mode_fifo[FIFO_MIN] = mode_fifo[FIFO_NEXT] = mode_fifo[FIFO_STOP] = PAGE_SIZE;
             mode_fifo[FIFO_MAX] = FIFO_SIZE;
+            retry_full = false;
             __atomic_thread_fence(__ATOMIC_RELEASE);
             write_reg(CONFIG_DONE, 1);
             write_reg(SYNC, 1);
@@ -397,15 +402,28 @@ static bool set_mode(uint16_t width, uint16_t height, uint16_t bpp, unsigned *pi
 
 static void update(const rect_t *areas, size_t count)
 {
-    if (!fifo || !online)
+    if (!online)
         return;
     /* The pixels are already in VRAM. If the ring is congested, notify
      * the device with one full refresh instead of dropping some rectangles. */
-    if (retry_full || !svga_fifo_updates(fifo, FIFO_SIZE, areas, count)) {
-        rect_t full = rect_make(0, 0, gfx_width(), gfx_height());
-        retry_full = !svga_fifo_updates(fifo, FIFO_SIZE, &full, 1);
+    if (fifo) {
+        if (retry_full || !svga_fifo_updates(fifo, FIFO_SIZE, areas, count)) {
+            rect_t full = rect_make(0, 0, gfx_width(), gfx_height());
+            retry_full = !svga_fifo_updates(fifo, FIFO_SIZE, &full, 1);
+        }
+        write_reg(SYNC, 1);
+    } else if (extended_updates && mode_fifo) {
+        bool ok = !retry_full;
+        for (size_t i = 0; ok && i < count; i++) {
+            const uint32_t words[5] = {1u, areas[i].x, areas[i].y, areas[i].w, areas[i].h};
+            ok = svga_fifo_cmd(mode_fifo, PAGE_SIZE, FIFO_SIZE, words, 5u);
+        }
+        if (!ok) {
+            const uint32_t full[5] = {1u, 0u, 0u, gfx_width(), gfx_height()};
+            retry_full = !svga_fifo_cmd(mode_fifo, PAGE_SIZE, FIFO_SIZE, full, 5u);
+        }
+        write_reg(SYNC, 1);
     }
-    write_reg(SYNC, 1);
 }
 
 static bool adopt(const boot_framebuffer_t *mode)
@@ -452,44 +470,68 @@ static bool accel(rect_t dst, const rect_t *src, color_t color)
 static bool match(const kernel_device_t *dev)
 {
     const pci_device_t *pci = dev->bus_data;
-    return pci->vendor_id == 0x15ad && pci->device_id == 0x0405 &&
-           pci->class_code == 3 && pci->subclass == 0;
+    if (pci->class_code != 3 || pci->subclass != 0)
+        return false;
+    return (pci->vendor_id == 0x15ad && pci->device_id == 0x0405) ||
+           (pci->vendor_id == 0x80ee && pci->device_id == 0xbeef);
 }
 
 static bool bind(kernel_device_t *dev)
 {
     if (base)
         return false;
+    const pci_device_t *pci = dev->bus_data;
+    bool vbox_svga = pci->vendor_id == 0x80ee && pci->device_id == 0xbeef;
     driver = (display_driver_t){
-        .name = "SVGA II", .virtual_modes = true,
+        .name = vbox_svga ? "VBoxSVGA" : "SVGA II", .virtual_modes = true,
         .probe = probe, .supports = supports, .set_mode = set_mode,
         .disable = disable, .update = update, .adopt = adopt, .cursor = cursor
     };
-    const pci_device_t *pci = dev->bus_data;
-    if (!(io = pci_io_bar(pci, 0, 16)))
-        return false;
+    unsigned vram_bar = 1;
+    io = pci_io_bar(pci, 0, 16);
+    if (!io && vbox_svga) {
+        /* VirtualBox 6.1+ VBoxSVGA keeps VRAM on BAR0 (DISPI compatible)
+         * and puts the SVGA II register ports on BAR1. */
+        io = pci_io_bar(pci, 1, 16);
+        vram_bar = 0;
+    }
+    if (!io)
+        goto fail;
     write_reg(ID, 0x90000002);
     if (read_reg(ID) != 0x90000002)
-        return false;
+        goto fail;
     unsigned caps = read_reg(CAPS);
+    bool has_3d = (caps & CAP_3D) && (caps & CAP_EXTENDED_FIFO);
+    if (vbox_svga && !has_3d)
+        goto fail; /* Leave 2D-only VBoxSVGA on DISPI/VBVA */
     max_width = read_reg(MAX_WIDTH);
     max_height = read_reg(MAX_HEIGHT);
     unsigned vram = read_reg(VRAM);
     if (vram < 2 * 1024 * 1024 || vram == UINT32_MAX)
-        return false;
+        goto fail;
     /* Traces cover the first 16 MiB. Keep the extra ULM mapping page
      * inside VRAM even for a manually selected display mode. */
     memory = MIN(vram - PAGE_SIZE, 16u * 1024 * 1024);
     if (!(caps & CAP_TRACES)) {
-        if ((caps & CAP_EXTENDED_FIFO) || read_reg(FIFO_BYTES) < FIFO_SIZE)
-            return false;
-        fifo = pci_mmio(pci, 2, FIFO_SIZE);
-        if (!fifo)
-            return false;
-        accel_caps = caps & (CAP_COPY | CAP_FILL);
-        cursor_capable = (caps & CAP_CURSOR) && (caps & CAP_BYPASS_2);
+        if (read_reg(FIFO_BYTES) < FIFO_SIZE)
+            goto fail;
+        if (caps & CAP_EXTENDED_FIFO) {
+            if (!has_3d)
+                goto fail;
+            mode_fifo = pci_mmio(pci, 2, FIFO_SIZE);
+            if (!mode_fifo)
+                goto fail;
+            s3d_capable = true;
+            extended_updates = true;
+        } else {
+            fifo = pci_mmio(pci, 2, FIFO_SIZE);
+            if (!fifo)
+                goto fail;
+            accel_caps = caps & (CAP_COPY | CAP_FILL);
+            cursor_capable = (caps & CAP_CURSOR) && (caps & CAP_BYPASS_2);
+        }
     } else if (read_reg(FIFO_BYTES) >= FIFO_SIZE) {
-        bool need_fifo = (caps & CAP_3D) && (caps & CAP_EXTENDED_FIFO);
+        bool need_fifo = has_3d;
         if (!need_fifo) {
             for (size_t i = 0; i < device_count(); i++) {
                 kernel_device_t *device = device_at(i);
@@ -503,23 +545,34 @@ static bool bind(kernel_device_t *dev)
         if (need_fifo) {
             mode_fifo = pci_mmio(pci, 2, FIFO_SIZE);
             if (!mode_fifo)
-                return false;
-            if ((caps & CAP_3D) && (caps & CAP_EXTENDED_FIFO))
+                goto fail;
+            if (has_3d)
                 s3d_capable = true;
         }
     }
-    base = (uintptr_t)pci_mmio(pci, 1, memory);
+    base = (uintptr_t)pci_mmio(pci, vram_bar, memory);
     if (!base)
-        return false;
+        goto fail;
     driver.vram_kib = vram / 1024u;
-    klog("[svga] SVGA II %ux%u maximum, %u KiB VRAM, %s%s\n",
-         max_width, max_height, vram / 1024, fifo ? "FIFO" : "traces",
+    klog("[svga] %s %ux%u maximum, %u KiB VRAM, %s%s\n",
+         driver.name, max_width, max_height, vram / 1024,
+         fifo ? "FIFO" : (extended_updates ? "extended FIFO" : "traces"),
          s3d_capable ? ", SVGA3D capable" : "");
     if (accel_caps)
         klog("[svga] legacy 2D:%s%s\n", accel_caps & CAP_COPY ? " copy" : "",
              accel_caps & CAP_FILL ? " fill" : "");
     gfx_register_display(&driver);
     return true;
+fail:
+    io = 0;
+    base = 0;
+    fifo = NULL;
+    mode_fifo = NULL;
+    accel_caps = 0;
+    cursor_capable = false;
+    s3d_capable = false;
+    extended_updates = false;
+    return false;
 }
 
 static kernel_driver_t svga_driver = {
