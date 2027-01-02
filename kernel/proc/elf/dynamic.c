@@ -23,7 +23,7 @@ static bool open_recursive(const char *name, user_space_t *space,
     if (slot < 0)
         return false;
     uint32_t bit = 1u << slot;
-    if ((visiting & bit) || __builtin_popcount(visiting) >= 8)
+    if ((visiting & bit) || __builtin_popcount(visiting) >= 12)
         return false;
     if (!(state->mask & bit)) {
         state->mask |= bit;
@@ -206,7 +206,7 @@ static bool link_library(unsigned slot, user_space_t *space,
     if (!elf_read_dynamic(library->base + dynamic->vaddr,
                       dynamic->filesz, &info) ||
         (!info.hash && !info.gnu_hash) || !info.strtab || !info.symtab ||
-        !info.strsz || info.strsz > 4096 ||
+        !info.strsz || info.strsz > ELF_DYNSTR_LIMIT ||
         info.syment != sizeof(symbol_t) ||
         !elf_dynamic_range(library->base, info.strtab, info.strsz) ||
         !mapped(space, library->base + info.strtab, info.strsz, false))
@@ -260,7 +260,7 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
         return false;
     dynamic_info_t info;
     if (!elf_read_dynamic(dynamic->vaddr, dynamic->filesz, &info) ||
-        !info.needed_count || info.strsz > 4096 || !info.strsz ||
+        !info.needed_count || info.strsz > ELF_DYNSTR_LIMIT || !info.strsz ||
         !info.strtab || !info.symtab || (!info.hash && !info.gnu_hash) ||
         info.syment != sizeof(symbol_t) ||
         !mapped(space, info.strtab, info.strsz, false) ||
@@ -291,7 +291,7 @@ bool dynlink_load(const void *image, size_t size, user_space_t *space,
         info.fini || info.fini_array || info.fini_array_size ||
         info.rel || info.relsz ||
         (info.pltrelsz && (info.pltrel != DT_REL || !info.jmprel)) ||
-        info.pltrelsz > 128 * sizeof(relocation_t) ||
+        info.pltrelsz > ELF_REL_LIMIT * sizeof(relocation_t) ||
         info.pltrelsz % sizeof(relocation_t) ||
         (info.pltrelsz &&
          !mapped(space, info.jmprel, info.pltrelsz, false)))

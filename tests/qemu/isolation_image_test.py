@@ -50,11 +50,15 @@ def main():
             manifest.read(apps / app / "manifest")
             entry = manifest["desktop"]["exec"]
             assert {f"apps/{app}.app/{file}" for file in ("manifest", entry)} <= names
-        tools = {"system/bin/corebox.elf", "system/bin/netutils.elf", "system/bin/shell.elf"}
+        tools = {"system/bin/corebox.elf", "system/bin/netutils.elf", "system/bin/shell.elf",
+                 "system/bin/svcmgr.elf", "system/bin/service.elf"}
         if not minimal:
-            tools.add("system/bin/file_dialog.elf")
+            tools |= {"system/bin/file_dialog.elf", "system/bin/dialog.elf",
+                      "system/bin/desktop.elf"}
             assert {"system/lib/libimage.so.1", "system/lib/libaudio.so.1",
                     "system/lib/libbmp.so.1", "system/lib/libwav.so.1",
+                    "system/lib/libui.so.1", "system/lib/libgfx.so.1",
+                    "system/lib/libfont.so.1",
                     "system/registry/libraries.idx"} <= names
         assert {n for n in names if n.startswith("system/bin/")} == tools
         for name in names:
@@ -71,6 +75,9 @@ def main():
                 continue
             if name in ("system/fonts/reader.bin", "system/fonts/OFL.txt"):
                 assert (Path(tmp) / path).read_bytes() == (apps / "surftable" / path.name).read_bytes()
+                continue
+            if name.startswith("system/fonts/") and path.suffix in (".ttf", ".psf"):
+                assert (Path(tmp) / path).read_bytes() == (Path("resources/fonts") / path.name).read_bytes()
                 continue
             if name == "system/sounds/sky.sf2":
                 bank = (Path(tmp) / path).read_bytes()
@@ -106,9 +113,8 @@ def main():
             assert header[:4] == b"\x7fELF", path
             assert struct.unpack_from("<H", header, 16)[0] == elf_type, path
     symbols = subprocess.check_output(["nm", "-g", args.kernel], text=True)
-    assert (" desktop_start\n" in symbols) == (not minimal)
-    for forbidden in ("selftest_run", "ciel_abi_build", "load_native_apps", "apps_register",
-                      "image_decode", "audio_decoder_open"):
+    for forbidden in ("desktop_start", "selftest_run", "ciel_abi_build", "load_native_apps",
+                      "apps_register", "image_decode", "audio_decoder_open"):
         assert forbidden not in symbols, forbidden
     print(f"{args.profile} image, WINRUN={args.winrun}: members and ELF isolation OK")
 

@@ -17,7 +17,12 @@ extern "C" {
 typedef struct __stream FILE;
 typedef off_t fpos_t;
 
-extern FILE *stdin, *stdout, *stderr;
+FILE *__ciel_stdin(void);
+FILE *__ciel_stdout(void);
+FILE *__ciel_stderr(void);
+#define stdin  (__ciel_stdin())
+#define stdout (__ciel_stdout())
+#define stderr (__ciel_stderr())
 FILE *fopen(const char *path, const char *mode);
 FILE *freopen(const char *path, const char *mode, FILE *stream);
 FILE *tmpfile(void);

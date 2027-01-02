@@ -1,6 +1,8 @@
 # Static runtime and shared media libraries for Ciel programs.
 UI_LIBS := $(USER_LIB)/libui.a $(USER_LIB)/libgfx.a $(USER_LIB)/libfont.a
+UI_SHARED := $(SHARED)/libui.so.1 $(SHARED)/libgfx.so.1 $(SHARED)/libfont.so.1
 STATIC_LIBS := $(USER_LIB)/libciel.a $(USER_LIB)/libc.a
+RUNTIME_SHARED := $(USER_OBJ)/libraries/libc/start.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
 $(USER_OBJ)/libraries/libciel/arch/$(ARCH)/syscall.o \
 $(USER_OBJ)/pic/libraries/libciel/arch/$(ARCH)/syscall.o: private USER_CFLAGS += -Ilibraries/libc/standard
 BEAR := third_party/bearssl
@@ -75,29 +77,27 @@ include libraries/codecs.mk
 USER_CFLAGS += $(CODEC_INCLUDES)
 PACK_LIBS := $(addprefix $(USER_LIB)/,libdeflate.a libzip.a libtar.a) $(CODEC_LIBS)
 $(USER_OBJ)/libraries/libdeflate/deflate.o $(USER_OBJ)/pic/libraries/libdeflate/deflate.o \
-$(USER_OBJ)/libraries/archive/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_OBJ)/libraries/archive/%.o $(USER_OBJ)/pic/libraries/archive/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libdeflate.a: $(USER_OBJ)/libraries/libdeflate/deflate.o
-$(USER_OBJ)/libraries/archive/%.o: private USER_CFLAGS += -I$(BEAR)/inc
+$(USER_OBJ)/libraries/archive/%.o $(USER_OBJ)/pic/libraries/archive/%.o: private USER_CFLAGS += -I$(BEAR)/inc
 $(USER_LIB)/libzip.a: $(addprefix $(USER_OBJ)/libraries/archive/,zip.o zip_write.o zip_codec.o reader.o codecs.o)
 $(USER_LIB)/libtar.a: $(addprefix $(USER_OBJ)/libraries/archive/,tar.o tar_write.o reader.o codecs.o)
 $(SHARED)/libdeflate.so.1: $(USER_OBJ)/pic/libraries/libdeflate/deflate.o $(SHARED)/libc.so.1
-$(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o $(USER_OBJ)/pic/libraries/libciel/runner.o
+$(SHARED)/libciel.so.1: $(USER_OBJ)/pic/libraries/libciel/transport.o $(USER_OBJ)/pic/libraries/libciel/runner.o \
+                       $(USER_OBJ)/pic/libraries/libciel/dl.o
 $(USER_LIB)/libhttp.a: $(USER_OBJ)/libraries/libhttp/client.o
 $(USER_LIB)/libtext.a: $(USER_OBJ)/libraries/libtext/document.o $(USER_OBJ)/libraries/libtext/pool.o
-$(USER_OBJ)/libraries/libui/msgbox.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
-$(USER_LIB)/libui.a: $(USER_OBJ)/libraries/libui/ui.o $(USER_OBJ)/libraries/libui/chooser.o \
-                     $(USER_OBJ)/libraries/libui/input.o $(USER_OBJ)/libraries/libui/file_dialog.o \
-                     $(USER_OBJ)/libraries/libui/file_portal.o \
-                     $(USER_OBJ)/libraries/libui/widgets.o $(USER_OBJ)/libraries/libui/menu.o \
-                     $(USER_OBJ)/libraries/libui/controls.o $(USER_OBJ)/libraries/libui/display.o \
-                     $(USER_OBJ)/libraries/libui/views.o $(USER_OBJ)/libraries/libui/choices.o \
-                     $(USER_OBJ)/libraries/libui/msgbox.o
-$(USER_OBJ)/libraries/libgfx/reader.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
-$(USER_LIB)/libgfx.a: $(USER_OBJ)/libraries/libgfx/canvas.o $(USER_OBJ)/libraries/libgfx/reader.o \
-                      $(USER_OBJ)/libraries/libgfx/icons.o
-$(USER_LIB)/libfont.a: $(USER_OBJ)/libraries/libfont/font.o \
-                       $(USER_OBJ)/libraries/libfont/truetype.o \
-                       $(USER_OBJ)/libraries/libfont/library.o \
+$(USER_OBJ)/libraries/libui/msgbox.o $(USER_OBJ)/pic/libraries/libui/msgbox.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_OBJ)/pic/libraries/libui/%.o $(USER_OBJ)/pic/libraries/libgfx/%.o \
+$(USER_OBJ)/pic/libraries/libfont/%.o $(USER_OBJ)/pic/libraries/libtext/%.o: private USER_CFLAGS += -Os
+UI_OBJECTS := ui.o chooser.o input.o file_dialog.o file_portal.o widgets.o menu.o \
+              controls.o display.o views.o choices.o msgbox.o
+GFX_OBJECTS := canvas.o reader.o icons.o
+FONT_OBJECTS := font.o truetype.o library.o
+$(USER_LIB)/libui.a: $(addprefix $(USER_OBJ)/libraries/libui/,$(UI_OBJECTS))
+$(USER_OBJ)/libraries/libgfx/reader.o $(USER_OBJ)/pic/libraries/libgfx/reader.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_LIB)/libgfx.a: $(addprefix $(USER_OBJ)/libraries/libgfx/,$(GFX_OBJECTS))
+$(USER_LIB)/libfont.a: $(addprefix $(USER_OBJ)/libraries/libfont/,$(FONT_OBJECTS)) \
                        $(USER_OBJ)/resources/font8x16.o
 $(USER_OBJ)/libraries/%.o: USER_CFLAGS += -ffunction-sections -fdata-sections
 $(USER_OBJ)/libraries/libciel/desktop_client.o $(USER_OBJ)/pic/libraries/libciel/desktop_client.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
@@ -128,17 +128,16 @@ $(USER_LIB)/libc.a: $(addprefix $(USER_OBJ)/libraries/libc/,$(LIBC_OBJECTS))
 # Recreate each archive so removed members cannot survive an incremental build.
 $(USER_LIB)/libdl.a: $(USER_OBJ)/libraries/libciel/dl.o
 $(USER_LIB)/libpe32.a: $(USER_OBJ)/libraries/libpe32/pe32.o
-$(USER_OBJ)/libraries/libpe32/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_OBJ)/libraries/libpe32/%.o $(USER_OBJ)/pic/libraries/libpe32/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 MATH_OBJECTS := $(patsubst %.c,%.o,$(sort $(wildcard third_party/musl/math/*.c))) libraries/libc/math.o
 $(USER_OBJ)/third_party/musl/%.o $(USER_OBJ)/pic/third_party/musl/%.o: private USER_CFLAGS += \
     -nostdinc -isystem $(CC_HEADERS) -Ilibraries/libc/math_port -Ilibraries/libc/standard \
     -include features.h -Os -fexcess-precision=standard -Wno-unused-but-set-variable -Wno-parentheses
 $(USER_LIB)/libmath.a: $(addprefix $(USER_OBJ)/,$(MATH_OBJECTS))
 $(USER_OBJ)/libraries/libpng/png.o $(USER_OBJ)/pic/libraries/libpng/png.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard
-$(USER_OBJ)/pic/libraries/libpng/png.o: private USER_CFLAGS += -fvisibility=hidden
 $(USER_OBJ)/libraries/libjpeg/jpeg.o $(USER_OBJ)/pic/libraries/libjpeg/jpeg.o \
 $(USER_OBJ)/third_party/tjpgd/tjpgd.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o: private USER_CFLAGS += -Os
-$(USER_OBJ)/pic/libraries/libjpeg/jpeg.o $(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o: private USER_CFLAGS += -fvisibility=hidden
+$(USER_OBJ)/pic/third_party/tjpgd/tjpgd.o: private USER_CFLAGS += -fvisibility=hidden
 $(USER_LIB)/libbmp.a: $(USER_OBJ)/libraries/libimage/bmp.o
 $(USER_LIB)/libpng.a: $(USER_OBJ)/libraries/libpng/png.o
 $(USER_LIB)/libjpeg.a: $(USER_OBJ)/libraries/libjpeg/jpeg.o $(USER_OBJ)/third_party/tjpgd/tjpgd.o
@@ -147,18 +146,20 @@ DATA_LIBS += $(USER_LIB)/libpdf.a $(USER_LIB)/liboffice.a
 ifeq ($(WINRUN),1)
 DATA_LIBS += $(USER_LIB)/libpe32.a
 endif
-$(USER_OBJ)/libraries/libpdf/%.o $(USER_OBJ)/libraries/liboffice/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_OBJ)/libraries/libpdf/%.o $(USER_OBJ)/pic/libraries/libpdf/%.o \
+$(USER_OBJ)/libraries/liboffice/%.o $(USER_OBJ)/pic/libraries/liboffice/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libpdf.a: $(addprefix $(USER_OBJ)/libraries/libpdf/,objects.o render.o)
 $(USER_LIB)/liboffice.a: $(addprefix $(USER_OBJ)/libraries/liboffice/,office.o pictures.o)
-$(USER_OBJ)/libraries/libmidi/%.o: private USER_CFLAGS += -Os
+$(USER_OBJ)/libraries/libmidi/%.o $(USER_OBJ)/pic/libraries/libmidi/%.o: private USER_CFLAGS += -Os
 $(USER_LIB)/libmidi.a: $(addprefix $(USER_OBJ)/libraries/libmidi/,bank.o midi.o)
-$(USER_OBJ)/libraries/libgameng/%.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard
+$(USER_OBJ)/libraries/libgameng/%.o $(USER_OBJ)/pic/libraries/libgameng/%.o: private USER_CFLAGS += -Os -Ilibraries/libc/standard
 $(USER_LIB)/libgameng.a: $(addprefix $(USER_OBJ)/libraries/libgameng/,engine.o gfx.o audio.o cards.o)
-$(USER_OBJ)/libraries/libhtml/%.o $(USER_OBJ)/libraries/libcss/%.o: private USER_CFLAGS += -Os
+$(USER_OBJ)/libraries/libhtml/%.o $(USER_OBJ)/pic/libraries/libhtml/%.o \
+$(USER_OBJ)/libraries/libcss/%.o $(USER_OBJ)/pic/libraries/libcss/%.o: private USER_CFLAGS += -Os
 $(USER_LIB)/libhtml.a: $(USER_OBJ)/libraries/libhtml/html.o
 $(USER_LIB)/libcss.a: $(USER_OBJ)/libraries/libcss/css.o
 $(USER_OBJ)/libraries/libini/%.o $(USER_OBJ)/libraries/libjson/%.o \
-$(USER_OBJ)/libraries/libxml/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_OBJ)/libraries/libxml/%.o $(USER_OBJ)/pic/libraries/libxml/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_LIB)/libini.a: $(USER_OBJ)/libraries/libini/ini.o
 $(USER_LIB)/libjson.a: $(USER_OBJ)/libraries/libjson/json.o
 $(USER_LIB)/libxml.a: $(USER_OBJ)/libraries/libxml/xml.o
@@ -170,10 +171,13 @@ $(USER_LIB)/libbmp.a $(USER_LIB)/libpng.a $(USER_LIB)/libjpeg.a: libraries/libra
 	$(AR) rcsD $@ $(filter %.o,$^)
 
 AUDIO_CODECS := wav
-PUBLIC := c ciel math media image audio bmp crypto deflate
+PUBLIC := c ciel math media image audio bmp crypto deflate font gfx ui
+ifeq ($(WINRUN),1)
+PUBLIC += pe32
+endif
 ifneq ($(PROFILE),minimal)
 AUDIO_CODECS += vorbis mp3 flac
-PUBLIC += cielstb webp tls http bzip2 lzma zstd
+PUBLIC += cielstb webp tls http bzip2 lzma zstd gameng midi archive text xml html pdf office
 CODEC_LINK := $(addprefix $(SHARED)/lib,$(addsuffix .so.1,$(CODECS)))
 else
 CODEC_LINK := $(CODEC_LIBS)
@@ -231,6 +235,31 @@ $(SHARED)/libimage.so.1: $(PIC)/libimage/thumbnail.o $(PIC)/libjpeg/jpeg.o \
 $(PIC)/libimage/image.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(SHARED)/libaudio.so.1: $(PIC)/libaudio/sound.o $(PIC)/libaudio/equalizer.o \
                         $(SHARED)/libmedia.so.1 $(SHARED)/libciel.so.1
+$(SHARED)/libfont.so.1: $(addprefix $(PIC)/libfont/,$(FONT_OBJECTS)) $(USER_OBJ)/pic/resources/font8x16.o \
+                        $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+$(SHARED)/libgfx.so.1: $(addprefix $(PIC)/libgfx/,$(GFX_OBJECTS)) \
+                       $(SHARED)/libfont.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+$(SHARED)/libui.so.1: $(addprefix $(PIC)/libui/,$(UI_OBJECTS)) \
+                      $(SHARED)/libgfx.so.1 $(SHARED)/libfont.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+$(SHARED)/libmidi.so.1: $(addprefix $(PIC)/libmidi/,bank.o midi.o) \
+                        $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+$(SHARED)/libgameng.so.1: $(addprefix $(PIC)/libgameng/,engine.o gfx.o audio.o cards.o) \
+                          $(SHARED)/libui.so.1 $(SHARED)/libgfx.so.1 $(SHARED)/libfont.so.1 \
+                          $(SHARED)/libmidi.so.1 $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+$(SHARED)/libarchive.so.1: $(addprefix $(PIC)/archive/,zip.o zip_write.o zip_codec.o tar.o tar_write.o reader.o codecs.o) \
+                           $(CODEC_LINK) $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1 \
+                           $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+$(SHARED)/libtext.so.1: $(PIC)/libtext/document.o $(PIC)/libtext/pool.o $(SHARED)/libciel.so.1 $(SHARED)/libc.so.1
+$(SHARED)/libxml.so.1: $(PIC)/libxml/xml.o $(SHARED)/libc.so.1
+$(SHARED)/libhtml.so.1: $(PIC)/libhtml/html.o $(PIC)/libcss/css.o $(SHARED)/libc.so.1
+$(SHARED)/libpdf.so.1: $(addprefix $(PIC)/libpdf/,objects.o render.o) \
+                       $(SHARED)/libdeflate.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+$(SHARED)/liboffice.so.1: $(addprefix $(PIC)/liboffice/,office.o pictures.o) \
+                          $(SHARED)/libarchive.so.1 $(SHARED)/libxml.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libc.so.1 $(LIBGCC)
+$(SHARED)/libpe32.so.1: $(PIC)/libpe32/pe32.o $(SHARED)/libc.so.1
+$(SHARED)/libfont.so.1 $(SHARED)/libgfx.so.1 $(SHARED)/libui.so.1 $(SHARED)/libmidi.so.1 \
+$(SHARED)/libgameng.so.1 $(SHARED)/libarchive.so.1 $(SHARED)/libpdf.so.1 $(SHARED)/liboffice.so.1: \
+    private USER_LDFLAGS += --exclude-libs ALL
 $(SHARED)/libmath.so.1: $(addprefix $(USER_OBJ)/pic/,$(MATH_OBJECTS))
 SDK_NAMES := $(patsubst $(SHARED)/%.so.1,$(USER_LIB)/%.so,$(filter-out $(SHARED)/libc.so.1 $(SHARED)/libciel.so.1,$(MEDIA_LIBS)))
 $(SDK_NAMES): $(USER_LIB)/%.so: $(SHARED)/%.so.1 libraries/libraries.mk

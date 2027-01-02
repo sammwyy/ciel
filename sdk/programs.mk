@@ -81,16 +81,16 @@ $(MAIN_MANIFESTS): $(STAGE)/apps/%.app/manifest: apps/%/manifest sdk/programs.mk
 	@mkdir -p $(@D)
 	$(if $(BASE_FORMAT),sed -e 's/^extensions=.*/extensions=$(BASE_FORMAT)/' -e 's|^mime=.*|mime=$(BASE_MIME)|' $< > $@,cp $< $@)
 
-$(MAIN_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_LIBS)
+$(MAIN_ELFS): $(STAGE)/apps/%.app/main.elf: $(USER_OBJ)/apps/%/main.o $(UI_SHARED)
 $(USER_OBJ)/apps/winrun/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_OBJ)/apps/winrun/entry.o: apps/winrun/entry.S
 	@mkdir -p $(@D)
 	$(CC) -m32 -c $< -o $@
 $(STAGE)/apps/winrun.app/main.elf: $(USER_OBJ)/apps/winrun/entry.o $(USER_OBJ)/apps/winrun/settings.o \
-                                   $(USER_LIB)/libpe32.a $(USER_LIB)/libdl.a
+                                   $(SHARED)/libpe32.so.1
 GAME_ASSETS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets,$(GAMES)))
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(GAMES))): \
-    $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(USER_LIB)/libmidi.a
+    $(addprefix $(USER_OBJ)/apps/arcade/,arcade.o sound.o effects.o) $(SHARED)/libmidi.so.1
 $(foreach name,$(GAMES) arcade,$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Iapps/arcade -Ilibraries/libc/standard
 SKY_BANK := $(STAGE)/system/sounds/sky.sf2
 $(SKY_BANK): third_party/2mgm/2MGM.sf2
@@ -108,7 +108,7 @@ $(addsuffix /icon.bmp,$(GAME_ASSETS)): $(STAGE)/apps/%.app/assets/icon.bmp: apps
 	cp $< $@
 ARCADE_FILES := $(SKY_BANK) $(SKY_LICENSE) $(addsuffix /theme.mid,$(GAME_ASSETS)) $(addsuffix /icon.bmp,$(GAME_ASSETS))
 $(addprefix $(STAGE)/apps/,$(addsuffix .app/main.elf,$(BOARD_GAMES))): \
-    $(USER_LIB)/libgameng.a $(USER_LIB)/libmidi.a
+    $(SHARED)/libgameng.so.1 $(SHARED)/libmidi.so.1
 $(foreach name,$(BOARD_GAMES),$(USER_OBJ)/apps/$(name)/%.o): private USER_CFLAGS += -Os -Ilibraries/libc/standard
 BOARD_ICONS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets/icon.bmp,$(BOARD_GAMES)))
 $(BOARD_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
@@ -138,8 +138,8 @@ $(STAGE)/system/bin/corebox.elf: $(patsubst %.c,$(USER_OBJ)/%.o,$(wildcard syste
 $(USER_OBJ)/system/netutils/wifi.o: private USER_CFLAGS += -Ithird_party/bearssl/inc
 $(STAGE)/system/bin/netutils.elf: $(addprefix $(USER_OBJ)/system/netutils/,main.o http.o wifi.o) \
                                  $(HTTP_LINK) $(if $(filter-out minimal,$(PROFILE)),$(SHARED)/libcrypto.so.1)
-$(STAGE)/system/bin/file_dialog.elf: $(USER_OBJ)/system/file_dialog.o $(UI_LIBS)
-$(STAGE)/system/bin/dialog.elf: $(USER_OBJ)/system/dialog.o $(UI_LIBS)
+$(STAGE)/system/bin/file_dialog.elf: $(USER_OBJ)/system/file_dialog.o $(UI_SHARED)
+$(STAGE)/system/bin/dialog.elf: $(USER_OBJ)/system/dialog.o $(UI_SHARED)
 $(STAGE)/system/bin/svcmgr.elf: $(USER_OBJ)/system/services/svcmgr.o
 $(STAGE)/system/bin/service.elf: $(USER_OBJ)/system/services/service.o
 DESKTOP_R3_SRCS := $(filter-out desktop/compositor/chrome.c desktop/session/login.c desktop/shell/disk_prompt.c,\
@@ -160,15 +160,16 @@ $(TEST_STAGE)/surfaceprobe.elf: $(UI_LIBS)
 
 RAW_ELFS := $(TEST_STAGE)/hello.elf \
             $(addprefix $(TEST_STAGE)/,$(addsuffix .elf,$(RAW_PROBES)))
-$(filter-out $(RAW_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS) $(LIBGCC)
+$(UTIL_ELFS) $(APP_ELFS): $(CRT) $(RUNTIME_SHARED) $(LIBGCC)
+$(filter-out $(RAW_ELFS) $(UTIL_ELFS) $(APP_ELFS),$(PROGRAMS)): $(CRT) $(STATIC_LIBS) $(LIBGCC)
 
 $(USER_OBJ)/apps/image_viewer/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(USER_OBJ)/apps/font_viewer/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(STAGE)/apps/image_viewer.app/main.elf: $(USER_OBJ)/apps/image_viewer/picture.o $(SHARED)/libimage.so.1
 $(USER_OBJ)/apps/document_viewer/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(STAGE)/apps/document_viewer.app/main.elf: $(USER_OBJ)/apps/document_viewer/document.o \
-    $(addprefix $(USER_LIB)/,libpdf.a liboffice.a libxml.a libzip.a libjpeg.a libpng.a) $(CODEC_LINK) \
-    $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
+    $(SHARED)/libpdf.so.1 $(SHARED)/liboffice.so.1 $(SHARED)/libxml.so.1 $(SHARED)/libarchive.so.1 \
+    $(SHARED)/libimage.so.1 $(CODEC_LINK) $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
 $(STAGE)/apps/document_viewer.app/assets/%: apps/document_viewer/%
 	@mkdir -p $(@D)
 	cp $< $@
@@ -193,13 +194,13 @@ $(SURFTABLE_OBJ)/%.o: $(SURFTABLE_DIR)/%.c $(SURFTABLE_SOURCE) $(USER_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections -fno-pic -fno-pie -c $< -o $@
 $(SURFTABLE_APP)/surftable.elf: $(addprefix $(SURFTABLE_OBJ)/,main.o document.o resource.o forms.o pictures.o player.o) \
-    $(UI_LIBS) $(USER_LIB)/libhtml.a $(USER_LIB)/libcss.a $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1
+    $(UI_SHARED) $(SHARED)/libhtml.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libaudio.so.1
 $(SURFTABLE_APP)/fetch.elf: $(SURFTABLE_OBJ)/fetch.o $(HTTP_LINK)
 $(USER_OBJ)/apps/archiver/%.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os -ffunction-sections -fdata-sections
 $(STAGE)/apps/archiver.app/main.elf: $(USER_OBJ)/apps/archiver/archive_ops.o $(USER_OBJ)/apps/archiver/view.o \
-                                     $(USER_LIB)/libzip.a $(USER_LIB)/libtar.a $(CODEC_LINK) \
+                                     $(SHARED)/libarchive.so.1 $(CODEC_LINK) \
                                      $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
-$(STAGE)/apps/editor.app/main.elf: $(USER_OBJ)/apps/editor/draft.o $(USER_LIB)/libtext.a
+$(STAGE)/apps/editor.app/main.elf: $(USER_OBJ)/apps/editor/draft.o $(SHARED)/libtext.so.1
 $(STAGE)/apps/media_player.app/main.elf: $(SHARED)/libaudio.so.1 $(SHARED)/libimage.so.1 $(SHARED)/libmedia.so.1 \
     $(addprefix $(USER_OBJ)/apps/media_player/,library.o playback.o view.o)
 PKG_OBJECTS := $(addprefix $(USER_OBJ)/libraries/libpkg/,config.o registry.o install.o)
@@ -209,9 +210,9 @@ $(USER_LIB)/libpkg.a: $(PKG_OBJECTS)
 	# Replacing members in place preserves stale link order after list changes.
 	$(AR) rcsD $@.tmp $^
 	mv $@.tmp $@
-$(STAGE)/apps/library.app/main.elf: $(USER_LIB)/libpkg.a $(USER_LIB)/libtar.a $(HTTP_LINK) \
+$(STAGE)/apps/library.app/main.elf: $(USER_LIB)/libpkg.a $(SHARED)/libarchive.so.1 $(HTTP_LINK) \
     $(SHARED)/libdeflate.so.1 $(SHARED)/libcrypto.so.1
-$(APP_ELFS): HASH_STYLE := sysv
+$(APP_ELFS) $(UTIL_ELFS): HASH_STYLE := sysv
 
 # The loader resolves imports from DSOs, never from the executable. Avoid
 # spending its bounded symbol table on archive definitions shared with DSOs.
@@ -219,7 +220,7 @@ $(PROGRAMS): private USER_LDFLAGS += --exclude-libs ALL
 $(PROGRAMS): $(USER_SCRIPT) $(STATIC_SCRIPT) $(USER_RULES)
 	@mkdir -p $(@D)
 	$(LD) $(USER_LDFLAGS) -T $(if $(shared_inputs),$(USER_SCRIPT),$(STATIC_SCRIPT)) -o $@ \
-		$(if $(shared_inputs),-z now --no-dynamic-linker --hash-style=$(HASH_STYLE) -rpath-link $(dir $(firstword $(shared_inputs)))) \
+		$(if $(shared_inputs),-z now --no-dynamic-linker --hash-style=$(HASH_STYLE) -rpath-link $(dir $(firstword $(shared_inputs))) -rpath-link $(SHARED)) \
 		$(filter $(CRT),$^) $(filter-out $(CRT),$(filter %.o,$^)) \
 		--start-group $(filter %.a,$^) --end-group $(shared_inputs)
 	$(save_debug)
@@ -228,7 +229,7 @@ HASH_STYLE := gnu
 $(SHARED_LIBS): $(USER_RULES)
 	@mkdir -p $(@D)
 	$(LD) $(USER_LDFLAGS) -shared -z now -z defs --hash-style=$(HASH_STYLE) \
-		-soname $(@F) $(addprefix --version-script=,$(filter %.map,$^)) \
+		-rpath-link $(SHARED) -soname $(@F) $(addprefix --version-script=,$(filter %.map,$^)) \
 		-o $@ $(filter %.o,$^) $(shared_inputs) $(filter %.a,$^)
 	$(save_debug)
 

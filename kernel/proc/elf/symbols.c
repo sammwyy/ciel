@@ -81,7 +81,7 @@ static bool prepare_exports(export_view_t *view, const shared_library_t *library
         dynamic_info_t info;
         if (!elf_read_dynamic(dyn, ph[i].filesz, &info) ||
             (!info.hash && !info.gnu_hash) || !info.strtab || !info.symtab ||
-            !info.strsz || info.strsz > 4096 ||
+            !info.strsz || info.strsz > ELF_DYNSTR_LIMIT ||
             info.syment != sizeof(symbol_t) ||
             !elf_dynamic_range(library->base, info.strtab, info.strsz) ||
             !elf_dynamic_range(library->base, info.symtab, sizeof(symbol_t)))

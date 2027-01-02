@@ -61,8 +61,8 @@ bool elf_link_relocations(const program_header_t *ph, unsigned phnum,
                           const dynamic_info_t *info,
                           const dynlink_state_t *state, unsigned slot)
 {
-    if (info->relsz > 128 * sizeof(relocation_t) ||
-        info->pltrelsz > 128 * sizeof(relocation_t) ||
+    if (info->relsz > ELF_REL_LIMIT * sizeof(relocation_t) ||
+        info->pltrelsz > ELF_REL_LIMIT * sizeof(relocation_t) ||
         info->relsz % sizeof(relocation_t) ||
         info->pltrelsz % sizeof(relocation_t) ||
         (info->relsz && (!info->rel ||

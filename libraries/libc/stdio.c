@@ -22,7 +22,13 @@ static FILE streams[] = {
     {.fd = 1, .pushed = EOF, .writable = 1},
     {.fd = 2, .pushed = EOF, .writable = 1},
 };
+#undef stdin
+#undef stdout
+#undef stderr
 FILE *stdin = streams, *stdout = streams + 1, *stderr = streams + 2;
+FILE *__ciel_stdin(void)  { return stdin; }
+FILE *__ciel_stdout(void) { return stdout; }
+FILE *__ciel_stderr(void) { return stderr; }
 static FILE *registry[FOPEN_MAX] = {streams, streams + 1, streams + 2};
 static pthread_mutex_t registry_lock;
 
