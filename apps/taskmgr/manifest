@@ -7,6 +7,6 @@ summary=Processes, CPU and memory
 [desktop]
 exec=main.elf
 icon=system:taskmgr
-category=System
+category=Utilities
 single_instance=true
 shortcut=1

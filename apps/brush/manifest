@@ -7,7 +7,7 @@ summary=Draw, paint and edit images
 [desktop]
 exec=main.elf
 icon=assets/icon.bmp
-category=Accessories
+category=Graphics
 
 [files]
 extensions=bmp,png,jpg,jpeg,webp

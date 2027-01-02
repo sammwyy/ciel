@@ -7,6 +7,6 @@ summary=Browse and manage files
 [desktop]
 exec=main.elf
 icon=system:folder
-category=System
+category=Utilities
 shortcut=1
 roles=file_manager

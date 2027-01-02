@@ -99,7 +99,11 @@ exclude the whole bundle.
   `org.ciel.*` is reserved for global software. A global ID takes precedence
   over the same personal ID; duplicate IDs in one scope are excluded.
 - `[desktop]` requires `exec`. Without it the bundle has no graphical entry.
-  `category` defaults to Programs. For global `org.ciel.*` applications,
+  `category` defaults to `Programs`. Standard desktop categories are
+  `Accessories`, `Demos`, `Development`, `Games`, `Graphics`, `Internet`,
+  `Multimedia`, `Office`, `System` and `Utilities` (categories appear in
+  the Start menu only when at least one installed app uses them). For global
+  `org.ciel.*` applications,
   `shortcut=1` requests a symlink to the bundle when the profile is first
   seeded, not a permanent icon. `refresh` never creates shortcuts.
   Use `system:<name>` from [the atlas](../desktop/icons.h) or a relative

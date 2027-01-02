@@ -41,9 +41,11 @@ size_t shell_build_menu(void)
 static const char *category_icon(const char *name)
 {
     static const struct { const char *category, *icon; } icons[] = {
-        {"Accessories", "menu_folder"}, {"System", "computer"},
-        {"Multimedia", "music"}, {"Graphics", "image"},
-        {"Development", "terminal"}, {"Games", "app"}, {"Internet", "network"}
+        {"Accessories", "menu_folder"}, {"Demos", "monitor"},
+        {"Development", "terminal"}, {"Games", "app"},
+        {"Graphics", "image"}, {"Internet", "network"},
+        {"Multimedia", "music"}, {"Office", "text"},
+        {"System", "computer"}, {"Utilities", "settings"}
     };
     for (size_t i = 0; i < ARRAY_SIZE(icons); i++)
         if (!strcmp(name, icons[i].category))

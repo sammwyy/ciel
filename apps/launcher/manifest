@@ -7,5 +7,5 @@ summary=Find documents, folders and applications
 [desktop]
 exec=main.elf
 icon=system:search
-category=System
+category=Utilities
 single_instance=argument

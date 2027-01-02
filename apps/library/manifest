@@ -7,7 +7,7 @@ summary=Browse and install Ciel packages
 [desktop]
 exec=main.elf
 icon=system:menu_folder
-category=System
+category=Utilities
 
 [commands]
 pkg=main.elf
