@@ -1681,7 +1681,7 @@ static void toolbar_click(int x)
     } else if (x >= 111 && x < ADDRESS_X)
         on_action(&ui, ACTION_HOME, NULL);
     else if (x >= ADDRESS_X && x < end) {
-        if (x < end - 41) {
+        if (x < end - 22) {
             char dest[PATH_CAP];
             if (mode != MODE_LOCATION && breadcrumb_hit(cwd, ui.width, x, dest)) {
                 if (strcmp(dest, cwd) != 0)
@@ -1770,7 +1770,7 @@ static void mouse(const ciel_gui_event_t *e)
             toolbar_click(x);
             if (mode == MODE_LOCATION)
                 ciel_input_event(&browser.edit, field(), form, sizeof(form), e);
-        } else if (x >= ADDRESS_X && x < address_end(w) - 41) {
+        } else if (x >= ADDRESS_X && x < address_end(w) - 22) {
             begin_prompt(MODE_LOCATION, cwd);
             ciel_input_popup(&ui, e, field(), &browser.edit, form, sizeof(form));
         }
@@ -2050,7 +2050,7 @@ int main(int argc, char **argv)
         }
         if (mode == MODE_LOCATION && event.type == CIEL_GUI_MOUSE && event.code &&
             (event.y < BAR || event.y >= BAR + TOOLBAR ||
-             event.x < ADDRESS_X || event.x >= address_end(ui.width) - 41)) {
+             event.x < ADDRESS_X || event.x >= address_end(ui.width) - 22)) {
             mode = MODE_BROWSE;
             ui.dirty = true;
         }
