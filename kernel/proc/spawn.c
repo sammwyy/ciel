@@ -217,6 +217,7 @@ int proc_spawn_image(fs_node_t *file, const char *cwd, int argc,
     if (p->held && !p->group)
         p->group = p->pid;
     p->state = PROCESS_READY;
+    proc_wake_notify(p);
     klog("[proc] spawned pid %u %s: %u KiB free\n", p->pid, p->executable,
          (unsigned)(pmm_free_bytes() / 1024));
     return (int)p->pid;

@@ -31,6 +31,13 @@ def main():
         vm.key("ctrl", "c")
         assert vm.wait_for_serial(f"killed pid {reader}"), vm.serial()
         vm.run_program("cat", args="/system/docs/README.txt")
+        if args.cpus > 1:
+            cpus = {
+                int(line.split("(cpu ")[1].split(")")[0])
+                for line in vm.serial().splitlines()
+                if "entering ring 3 at" in line and "(cpu " in line
+            }
+            assert len(cpus) >= 2, f"expected Ring-3 across >=2 CPUs, got {sorted(cpus)}"
         print(f"{args.mem} MiB, {args.cpus} CPU preemptive processes and TTY: OK")
     finally:
         vm.stop()

@@ -8,6 +8,7 @@
 #include <ciel/kernel.h>
 #include <arch/lapic.h>
 #include <ciel/mm/memory.h>
+#include <ciel/proc/process.h>
 #include <ciel/sched/smp.h>
 #include <ciel/lib/string.h>
 #include <ciel/sched/thread.h>
@@ -44,6 +45,14 @@ uint32_t smp_cpu_apic_id(size_t index)
     return index < cpus_online && index < ACPI_MAX_CPUS ? online_apic_ids[index] : bsp_apic_id;
 }
 
+uint32_t smp_cpu_index(void)
+{
+    if (cpus_online <= 1)
+        return 0;
+    uint32_t id = lapic_id();
+    return id < ACPI_MAX_CPUS ? id : 0;
+}
+
 /* Entered by trampoline.S once an AP has reached 32-bit protected mode
  * with paging still off and only the shared GDT loaded. Never returns. */
 void ap_entry(void)
@@ -55,15 +64,22 @@ void ap_entry(void)
     lapic_init(lapic_phys_base);
 
     uint32_t id = lapic_id();
+    gdt_load_ap(id);
+    lapic_timer_setup();
+
     uint32_t slot = __atomic_fetch_add(&cpus_online, 1, __ATOMIC_SEQ_CST);
     if (slot < ACPI_MAX_CPUS)
         online_apic_ids[slot] = (uint8_t)id;
     klog("[smp ] cpu apic=%u up (%u online)\n", id, cpus_online);
 
-    /* Wake IPIs do not preempt workers. The BSP still services deadlines. */
+    /* Run unpinned kernel workers first, then Ring-3 user processes in
+     * parallel with the BSP and other APs; sleep in HLT when idle. */
     for (;;) {
-        if (thread_run(4) == 0)
-            thread_idle_ap();
+        if (thread_run(4) > 0)
+            continue;
+        if (process_schedule_ap() > 0)
+            continue;
+        thread_idle_ap();
     }
 }
 
@@ -83,6 +99,8 @@ size_t smp_init(const boot_info_t *info)
     lapic_init(lapic_phys_base);
     bsp_apic_id = lapic_id();
     online_apic_ids[0] = (uint8_t)bsp_apic_id;
+    gdt_bind_bsp(bsp_apic_id);
+    process_cpu_init_bsp(bsp_apic_id);
 
     if (!has_madt) {
         klog("[smp ] no MADT, single-core (apic=%u)\n", bsp_apic_id);
@@ -105,6 +123,10 @@ size_t smp_init(const boot_info_t *info)
         if (id == bsp_id || id >= ACPI_MAX_CPUS || bsp_id >= ACPI_MAX_CPUS)
             continue;
 
+        if (!gdt_init_ap(id) || !process_cpu_init_ap(id)) {
+            klog("[smp ] OOM preparing per-CPU state for apic=%u\n", id);
+            break;
+        }
         uint8_t *stack = (uint8_t *)kmalloc(AP_STACK_SIZE);
         if (!stack) {
             klog("[smp ] OOM bringing up apic=%u\n", id);

@@ -12,6 +12,7 @@
 #include <ciel/mm/memory.h>
 #include <ciel/fs/vfs.h>
 #include <ciel/proc/process.h>
+#include <ciel/sched/kernel_lock.h>
 #include <ciel/sched/runloop.h>
 #include <ciel/sched/thread.h>
 #include <ciel/sched/timer.h>
@@ -23,6 +24,7 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
 {
     static uint64_t last_tick_poll;
     static uint64_t last_slow_poll;
+    kernel_lock_acquire();
     uint64_t now = timer_ticks();
 
     gfx_poll();
@@ -62,7 +64,9 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
         apm_poll(now);
 #endif
     }
-    return ui_tick && ui_tick(context);
+    bool done = ui_tick && ui_tick(context);
+    kernel_lock_release();
+    return done;
 }
 
 static uint32_t idle_ticks;
@@ -102,11 +106,13 @@ void kernel_loop_run(kernel_ui_tick_t ui_tick, void *context)
         uint32_t observed = device_interrupts();
         if (kernel_loop_step(ui_tick, context))
             return;
+        kernel_lock_acquire();
         if (!gfx_uploading() && !audio_needs_poll() && !fs_io_pending() &&
             (ui_tick != desktop_step || desktop_next_wakeup() > timer_ticks() + 4))
             process_prefetch_text();
         uint64_t now = timer_ticks();
         uint64_t deadline = idle_deadline(now, ui_tick);
+        kernel_lock_release();
         if (deadline <= now)
             continue;
         /* Don't sleep over input or a DMA completion that arrived after

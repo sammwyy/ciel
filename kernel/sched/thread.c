@@ -22,6 +22,7 @@
 #include <ciel/kernel.h>
 #include <arch/lapic.h>
 #include <ciel/sched/parallel.h>
+#include <ciel/proc/process.h>
 #include <ciel/sched/smp.h>
 #include <ciel/sched/spinlock.h>
 #include <ciel/lib/string.h>
@@ -222,7 +223,7 @@ static uint32_t ap_idle_since[SMP_MAX_CPUS];
 
 uint32_t thread_ap_jobs(void)
 {
-    return __atomic_load_n(&ap_jobs, __ATOMIC_RELAXED);
+    return __atomic_load_n(&ap_jobs, __ATOMIC_RELAXED) + process_ap_runs();
 }
 
 uint32_t thread_context_switches(void)
@@ -290,6 +291,24 @@ void parallel_for(unsigned count, unsigned helpers, parallel_fn fn, const void *
         __asm__ volatile("pause");
 }
 
+bool thread_wake_idle_ap(uint32_t preferred_apic)
+{
+    if (smp_cpu_count() <= 1 || !__atomic_load_n(&idle_aps, __ATOMIC_RELAXED))
+        return false;
+    bool saved = spin_lock_irqsave(&pool_lock);
+    uint32_t mask = idle_aps;
+    if (!mask) {
+        spin_unlock_irqrestore(&pool_lock, saved);
+        return false;
+    }
+    unsigned id = (preferred_apic < SMP_MAX_CPUS && (mask & (1u << preferred_apic)))
+                  ? preferred_apic : (unsigned)__builtin_ctz(mask);
+    idle_aps &= ~(1u << id);
+    spin_unlock_irqrestore(&pool_lock, saved);
+    lapic_wake(id);
+    return true;
+}
+
 void thread_idle_ap(void)
 {
     size_t idx = cpu_index();
@@ -300,6 +319,10 @@ void thread_idle_ap(void)
             spin_unlock_irqrestore(&pool_lock, saved);
             return;
         }
+    if (process_ap_has_work()) {
+        spin_unlock_irqrestore(&pool_lock, saved);
+        return;
+    }
     /* Keep interrupts masked from registration until STI;HLT, so a wake
      * racing the unlock remains pending rather than arriving too early. */
     uint32_t start = (uint32_t)timer_ticks();

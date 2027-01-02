@@ -15,8 +15,9 @@ typedef struct {
     uint32_t eip, cs, eflags, useresp, ss; /* pushed by the CPU */
 } regs_t;
 
-int arch_enter_user(uintptr_t entry, uintptr_t stack);
-int arch_resume_user(const regs_t *frame);
+int arch_enter_user(uintptr_t entry, uintptr_t stack, uint32_t *save_esp);
+int arch_resume_user(const regs_t *frame, uint32_t *save_esp);
+NORETURN void arch_leave_user_esp(uint32_t saved_esp, int status);
 NORETURN void arch_leave_user(int status);
 
 /* Global descriptor table */
@@ -28,6 +29,9 @@ NORETURN void arch_leave_user(int status);
 #define GDT_USER_FS     0x53
 
 void gdt_init(void);
+void gdt_bind_bsp(uint32_t apic_id);
+bool gdt_init_ap(uint32_t apic_id);
+void gdt_load_ap(uint32_t apic_id);
 const void *gdt_pointer(void); /* the 6-byte GDTR image, for AP bring-up */
 void gdt_set_kernel_stack(uintptr_t top);
 void gdt_set_user_tls(uintptr_t top);
@@ -60,6 +64,7 @@ void pic_send_eoi(int irq);
 
 void     timer_init(uint32_t frequency);
 void timer_try_lapic(void);
+unsigned timer_lapic_period(void);
 bool timer_lapic_interrupt(regs_t *regs);
 uint64_t timer_monotonic_us(void); /* BSP only, between idle intervals */
 unsigned timer_phase_us(void);   /* position within the periodic BSP tick */

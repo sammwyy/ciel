@@ -7,6 +7,7 @@
 #include <ciel/mm/heap.h>
 #include <ciel/mm/memory.h>
 #include <ciel/audio/user_audio.h>
+#include <ciel/sched/kernel_lock.h>
 #include <ciel/user_window.h>
 
 process_t **proc_table;
@@ -278,6 +279,7 @@ void proc_complete(process_t *p)
         parent->waiting_pid = 0;
         parent->wait_ready = true;
         parent->state = PROCESS_READY;
+        proc_wake_notify(parent);
         memset(p, 0, sizeof(*p));
         return;
     }
@@ -285,20 +287,33 @@ void proc_complete(process_t *p)
     process_t *parent = proc_live(p->parent_pid);
     if (parent && parent->threads)
         proc_thread_wake(parent, THREAD_CHILD, p->pid);
-    if (parent && parent->wait_set)
+    if (parent && parent->wait_set) {
         parent->wait_set->changed = true;
+        proc_wake_notify(parent);
+    }
     if (parent && parent->control && parent->state == PROCESS_BLOCKED &&
         parent->blocked_io == parent->control->channel && !parent->foreground) {
         parent->blocked_io = NULL;
         parent->frame.eip += 2;
         parent->frame.eax = CIEL_CHILD_CHANGED;
         parent->state = PROCESS_READY;
+        proc_wake_notify(parent);
     }
 }
 
 bool proc_terminate(process_t *p, unsigned status)
 {
-    if (!p || (p->state != PROCESS_READY && p->state != PROCESS_BLOCKED))
+    if (!p)
+        return false;
+    if (p->state == PROCESS_RUNNING && p != proc_current) {
+        p->pending_kill = true;
+        p->pending_kill_status = status;
+        if (!p->exit_reason)
+            p->exit_reason = CIEL_EXIT_KILLED;
+        proc_nudge_running(p);
+        return true;
+    }
+    if (p->state != PROCESS_READY && p->state != PROCESS_BLOCKED)
         return false;
     p->status = status;
     if (!p->exit_reason)
@@ -320,6 +335,8 @@ bool process_kill(uint32_t pid)
 
 void process_end_session(void)
 {
+    kernel_lock_acquire();
+    proc_drain_aps(true);
     proc_shm_clear();
     proc_ipc_clear();
     KASSERT(!proc_current);
@@ -336,6 +353,8 @@ void process_end_session(void)
     dynlink_reclaim();
     preview_reclaim();
     clipboard_clear();
+    proc_drain_aps(false);
+    kernel_lock_release();
 }
 
 bool process_reap(uint32_t pid, int *status)

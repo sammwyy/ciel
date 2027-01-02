@@ -1,6 +1,7 @@
 #ifndef CIEL_PROCESS_INTERNAL_H
 #define CIEL_PROCESS_INTERNAL_H
 
+#include <arch/acpi.h>
 #include <ciel/fs/catalog.h>
 #include <ciel/fs/disk.h>
 #include <ciel/tty/channel.h>
@@ -8,6 +9,7 @@
 #include <ciel/proc/elf.h>
 #include <ciel/net/net.h>
 #include <ciel/proc/process.h>
+#include <ciel/sched/smp.h>
 #include <ciel/lib/string.h>
 #include <uapi/ciel/syscall.h>
 
@@ -75,7 +77,12 @@ typedef struct {
     uint32_t audio_threshold;
     uintptr_t blocked_gui_address;
     uint64_t deadline;
+    uint64_t slice_start;
     uint32_t cpu_ticks;
+    uint8_t last_cpu;
+    uint8_t running_cpu;
+    bool pending_kill;
+    unsigned pending_kill_status;
     char executable[FS_NAME_MAX], app_id[FS_NAME_MAX];
     fs_node_t *bundle;
     bool graphical_entry, activation_notified, disk_prompt, disk_authorized;
@@ -84,13 +91,23 @@ typedef struct {
     char *cwd;
 } process_t;
 
-/* Only the BSP dispatches userspace. The scheduler alone changes the
- * current pointer; the table and task layout never leave this directory. */
+/* Every online CPU dispatches Ring-3 userspace independently with its own
+ * proc_current slot while Ring-0 kernel transitions serialize on kernel_lock. */
 /* Keep task addresses stable for locks and blocked I/O. Entries below
  * proc_slots are allocated once and reused until logout. */
 extern process_t **proc_table;
 extern unsigned proc_slots;
-extern process_t *proc_current;
+extern process_t *proc_current_by_cpu[ACPI_MAX_CPUS];
+
+static inline process_t **proc_current_slot(void)
+{
+    return &proc_current_by_cpu[smp_cpu_index()];
+}
+#define proc_current (*proc_current_slot())
+
+void proc_wake_notify(const process_t *p);
+void proc_nudge_running(const process_t *p);
+void proc_drain_aps(bool drain);
 
 process_t *proc_live(unsigned pid);
 void proc_release(process_t *p);

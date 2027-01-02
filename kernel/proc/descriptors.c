@@ -175,6 +175,7 @@ void proc_file_changed_events(file_t *file, channel_t *ch, unsigned events)
                 file_t *watched = p->files[item->handle];
                 if (watched && (file ? watched == file : watched->channel == ch)) {
                     p->wait_set->changed = true;
+                    proc_wake_notify(p);
                     break;
                 }
             }
@@ -182,6 +183,7 @@ void proc_file_changed_events(file_t *file, channel_t *ch, unsigned events)
         if (key && p->state == PROCESS_BLOCKED && p->blocked_io == key) {
             p->blocked_io = NULL;
             p->state = PROCESS_READY;
+            proc_wake_notify(p);
         }
     }
 }

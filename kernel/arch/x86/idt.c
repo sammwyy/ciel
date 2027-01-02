@@ -8,6 +8,8 @@
 #include <ciel/proc/process.h>
 #include <ciel/lib/string.h>
 #include <ciel/proc/syscall.h>
+#include <ciel/sched/kernel_lock.h>
+#include <ciel/sched/smp.h>
 #include <ciel/sched/thread.h>
 
 #define IDT_ENTRIES 256
@@ -170,14 +172,22 @@ regs_t *isr_dispatch(regs_t *regs)
 {
     if (regs->int_no < 32) {
         if ((regs->cs & 3) == 3 && process_active()) {
-            if (regs->int_no == 7 && process_fpu_fault())
-                return regs;
-            if (regs->int_no == 14) {
-                uintptr_t address;
+            uintptr_t address = 0;
+            if (regs->int_no == 14)
                 __asm__ volatile("movl %%cr2, %0" : "=r"(address));
+            kernel_lock_acquire();
+            if (regs->int_no == 7 && process_fpu_fault()) {
+                cli();
+                kernel_lock_release();
+                return regs;
+            }
+            if (regs->int_no == 14) {
                 if (!(regs->err_code & 1) && process_data_fault(address, regs->useresp,
-                                                              regs->err_code & 2))
+                                                              regs->err_code & 2)) {
+                    cli();
+                    kernel_lock_release();
                     return regs;
+                }
                 if ((regs->err_code & 5) == 4 ||
                     ((regs->err_code & 7) == 7 && address >= USER_MAP_BASE))
                     process_text_fault(regs, address);
@@ -202,9 +212,16 @@ regs_t *isr_dispatch(regs_t *regs)
     }
     if (regs->int_no == LAPIC_WAKE_VECTOR) {
         lapic_eoi();
+        if (smp_cpu_count() > 1 && lapic_id() != smp_bsp_apic_id())
+            process_on_ap_tick(regs);
         return regs;
     }
     if (regs->int_no == LAPIC_TIMER_VECTOR) {
+        if (smp_cpu_count() > 1 && lapic_id() != smp_bsp_apic_id()) {
+            lapic_eoi();
+            process_on_ap_tick(regs);
+            return regs;
+        }
         bool tick = timer_lapic_interrupt(regs);
         lapic_eoi();
         if (tick) {
@@ -214,8 +231,11 @@ regs_t *isr_dispatch(regs_t *regs)
         return regs;
     }
     if (regs->int_no == 128) {
+        kernel_lock_acquire();
         syscall_dispatch(regs);
         process_maybe_preempt(regs);
+        cli();
+        kernel_lock_release();
         return regs;
     }
 

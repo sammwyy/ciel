@@ -80,8 +80,10 @@ void proc_network_wake(void)
                 p->network == result.id && p->reply) {
                 *p->reply = result;
                 p->network = 0;
-                if (!p->network_async)
+                if (!p->network_async) {
                     p->state = PROCESS_READY;
+                    proc_wake_notify(p);
+                }
                 break;
             }
         }
@@ -105,11 +107,15 @@ void process_gui_wake(uint32_t pid)
         proc_thread_wake(p, THREAD_GUI, 0);
     if (!p || p->state != PROCESS_BLOCKED)
         return;
-    if (p->wait_set)
+    if (p->wait_set) {
         p->wait_set->changed = true;
+        proc_wake_notify(p);
+    }
     if (p->blocked_gui_address && ((p->activation && !p->activation_notified) ||
-        desktop_user_window_ready(pid, p->frame.ebx) == 1))
+        desktop_user_window_ready(pid, p->frame.ebx) == 1)) {
         p->state = PROCESS_READY;
+        proc_wake_notify(p);
+    }
 }
 
 int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)

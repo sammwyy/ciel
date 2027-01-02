@@ -103,6 +103,10 @@ static void notify(process_t *p, unsigned sig, sender_t sender)
     if (!(s->pending & (1u << sig)))
         s->sender[sig] = sender;
     s->pending |= 1u << sig;
+    if (p->state == PROCESS_RUNNING && p != proc_current) {
+        proc_nudge_running(p);
+        return;
+    }
     /* A group chooses the eligible thread at dispatch, not at arrival. */
     if (p->threads || p->state != PROCESS_BLOCKED)
         return;
@@ -128,6 +132,7 @@ static void notify(process_t *p, unsigned sig, sender_t sender)
     if (!restart)
         p->frame.eax = CIEL_ERR_INTERRUPTED;
     p->state = PROCESS_READY;
+    proc_wake_notify(p);
 }
 
 void proc_notify(process_t *p, unsigned sig)

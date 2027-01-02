@@ -43,6 +43,7 @@ static void timer_isr(regs_t *regs)
 
 uint32_t timer_interrupts(void) { return timer_irqs; }
 uint32_t timer_tick_step(void) { return last_step; }
+unsigned timer_lapic_period(void) { return local_period; }
 
 void timer_init(uint32_t frequency)
 {

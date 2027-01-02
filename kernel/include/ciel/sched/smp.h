@@ -22,5 +22,6 @@ size_t smp_init(const boot_info_t *info);
 uint32_t smp_bsp_apic_id(void);
 uint32_t smp_cpu_count(void);
 uint32_t smp_cpu_apic_id(size_t index);
+uint32_t smp_cpu_index(void);
 
 #endif /* CIEL_SMP_H */

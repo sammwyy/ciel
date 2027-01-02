@@ -63,6 +63,7 @@ kernel_thread_t *thread_current(void);
  * worker yields or exits. Must only be called from normal kernel context. */
 size_t thread_run(size_t budget);
 void thread_idle_ap(void);
+bool thread_wake_idle_ap(uint32_t preferred_apic);
 size_t thread_active(void);
 uint64_t thread_next_wakeup(void);
 uint32_t thread_ap_idle_ticks(uint32_t apic_id);

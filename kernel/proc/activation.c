@@ -61,8 +61,7 @@ static int start_image(fs_node_t *file, const char *cwd, int argc, const char *c
                  const ciel_spawn_io_t *io, bool separate)
 {
     if (!file || file->type != FS_FILE || !fs_size(file) ||
-        argc < 1 || argc > 16 || !argv || thread_current() ||
-        lapic_id() != smp_bsp_apic_id())
+        argc < 1 || argc > 16 || !argv || thread_current())
         return -1;
     const app_entry_t *app = catalog_owner(file);
     if (app && app->compatibility)
