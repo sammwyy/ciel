@@ -1,4 +1,5 @@
 #include <ciel/api.h>
+#include <ciel/apps.h>
 #include <deflate.h>
 #include <ciel/http.h>
 #include <ciel/string.h>
@@ -11,7 +12,8 @@ static char host[128], path[2048], location[2048], line[4096];
 static const char *form;
 static char block[CIEL_NET_BLOCK];
 static int pos, end, status;
-static bool secure, busy;
+static bool secure, busy, via_http_proxy;
+static ciel_http_proxy_t active_proxy;
 static unsigned expanded_limit;
 static int stream = -1;
 static ciel_tls_t *tls;
@@ -284,6 +286,103 @@ static int body(source_t *src)
     return n;
 }
 
+static void parse_proxy_file(const char *path, ciel_http_proxy_t *out)
+{
+    int fd = ciel_open(path);
+    if (fd < 0)
+        return;
+    char buf[1024];
+    int n = ciel_read(fd, buf, sizeof(buf) - 1);
+    ciel_close(fd);
+    if (n <= 0)
+        return;
+    buf[n] = 0;
+    char *p = buf;
+    while (*p) {
+        char *eol = p;
+        while (*eol && *eol != '\n' && *eol != '\r')
+            eol++;
+        char saved = *eol;
+        *eol = 0;
+        if (!strncmp(p, "proxy_enabled=", 14))
+            out->enabled = p[14] == '1';
+        else if (!strncmp(p, "proxy_http=", 11))
+            ciel_strlcpy(out->http_proxy, p + 11, sizeof(out->http_proxy));
+        else if (!strncmp(p, "proxy_https=", 12))
+            ciel_strlcpy(out->https_proxy, p + 12, sizeof(out->https_proxy));
+        else if (!strncmp(p, "proxy_bypass=", 13))
+            ciel_strlcpy(out->bypass, p + 13, sizeof(out->bypass));
+        if (!saved)
+            break;
+        p = eol + 1;
+        while (*p == '\n' || *p == '\r')
+            p++;
+    }
+}
+
+void ciel_http_proxy_load(ciel_http_proxy_t *out)
+{
+    if (!out)
+        return;
+    memset(out, 0, sizeof(*out));
+    char path[CIEL_PATH_MAX];
+    if (!ciel_path(CIEL_PATH_CONFIG, "network.conf", path, sizeof(path)))
+        parse_proxy_file(path, out);
+    if (!ciel_path(CIEL_PATH_USER_CONFIG, "network.conf", path, sizeof(path)))
+        parse_proxy_file(path, out);
+}
+
+int ciel_http_proxy_save(const ciel_http_proxy_t *cfg)
+{
+    if (!cfg)
+        return CIEL_ERR_INVALID;
+    char dir[CIEL_PATH_MAX], path[CIEL_PATH_MAX];
+    if (ciel_path(CIEL_PATH_USER_CONFIG, NULL, dir, sizeof(dir)) ||
+        ciel_path(CIEL_PATH_USER_CONFIG, "network.conf", path, sizeof(path)))
+        return CIEL_ERR_IO;
+    ciel_mkdir(dir);
+    char out[768];
+    unsigned used = 0;
+    const char *parts[] = {
+        "proxy_enabled=", cfg->enabled ? "1\n" : "0\n",
+        "proxy_http=", cfg->http_proxy, "\n",
+        "proxy_https=", cfg->https_proxy, "\n",
+        "proxy_bypass=", cfg->bypass, "\n"
+    };
+    for (unsigned i = 0; i < sizeof(parts) / sizeof(*parts); i++)
+        used += ciel_strlcpy(out + used, parts[i], sizeof(out) - used);
+    return ciel_replace_file(path, -1, out, used);
+}
+
+static bool host_bypassed(const char *name, const char *list)
+{
+    if (!list || !*list)
+        return false;
+    size_t nlen = strlen(name);
+    const char *p = list;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ',')
+            p++;
+        const char *start = p;
+        while (*p && *p != ',')
+            p++;
+        const char *endp = p;
+        while (endp > start && (endp[-1] == ' ' || endp[-1] == '\t'))
+            endp--;
+        size_t len = (size_t)(endp - start);
+        if (!len)
+            continue;
+        if (len == 1 && *start == '*')
+            return true;
+        if (*start == '.') {
+            if (nlen >= len && !strncmp(name + nlen - len, start, len))
+                return true;
+        } else if (nlen == len && !strncmp(name, start, len))
+            return true;
+    }
+    return false;
+}
+
 static void disconnect(void)
 {
     if (tls) {
@@ -292,10 +391,12 @@ static void disconnect(void)
     } else if (stream >= 0)
         ciel_stream_disconnect(stream);
     stream = -1;
+    via_http_proxy = false;
 }
 
 static int connect_host(void)
 {
+    via_http_proxy = false;
     char name[sizeof(host)], endpoint[sizeof(host)];
     ciel_strlcpy(name, host, sizeof(name));
     unsigned n = 0;
@@ -322,6 +423,65 @@ static int connect_host(void)
         if (!n || n + strlen(port) >= sizeof(endpoint))
             return problem("invalid address override");
         ciel_strlcpy(endpoint + n, port, sizeof(endpoint) - n);
+    } else if (active_proxy.enabled && !host_bypassed(name, active_proxy.bypass)) {
+        const char *proxy = secure && active_proxy.https_proxy[0]
+                                ? active_proxy.https_proxy
+                                : active_proxy.http_proxy;
+        if (proxy && *proxy) {
+            if (!secure) {
+                stream = ciel_stream_dial(proxy);
+                if (stream < 0)
+                    return problem("proxy connection failed");
+                via_http_proxy = true;
+                return 0;
+            }
+            int pfd = ciel_stream_dial(proxy);
+            if (pfd < 0)
+                return problem("proxy connection failed");
+            char creq[320];
+            unsigned clen = 0;
+            const char *cparts[] = {
+                "CONNECT ", endpoint, " HTTP/1.1\r\nHost: ", endpoint,
+                "\r\nProxy-Connection: Keep-Alive\r\n\r\n"
+            };
+            for (unsigned i = 0; i < sizeof(cparts) / sizeof(*cparts); i++)
+                clen += ciel_strlcpy(creq + clen, cparts[i], sizeof(creq) - clen);
+            unsigned sent = 0;
+            while (sent < clen) {
+                int w = ciel_stream_transmit(pfd, creq + sent, clen - sent);
+                if (w <= 0) {
+                    ciel_stream_disconnect(pfd);
+                    return problem("proxy CONNECT write failed");
+                }
+                sent += (unsigned)w;
+            }
+            /* Read CONNECT response headers until blank line (\r\n\r\n). */
+            char cresp[512];
+            unsigned rlen = 0;
+            bool ok200 = false, done_hdr = false;
+            while (!done_hdr && rlen + 1 < sizeof(cresp)) {
+                int got = ciel_stream_receive(pfd, cresp + rlen, 1);
+                if (got <= 0)
+                    break;
+                rlen++;
+                cresp[rlen] = 0;
+                if (rlen >= 4 && !memcmp(cresp + rlen - 4, "\r\n\r\n", 4))
+                    done_hdr = true;
+            }
+            if (done_hdr && rlen >= 12 &&
+                (!strncmp(cresp, "HTTP/1.1 200", 12) || !strncmp(cresp, "HTTP/1.0 200", 12)))
+                ok200 = true;
+            if (!ok200) {
+                ciel_stream_disconnect(pfd);
+                return problem("proxy CONNECT refused");
+            }
+            int r = ciel_tls_open_fd(&tls, name, pfd, opt.ca);
+            if (r) {
+                ciel_stream_disconnect(pfd);
+                return problem(ciel_tls_error(r));
+            }
+            return 0;
+        }
     }
     if (!secure) {
         stream = ciel_stream_dial(endpoint);
@@ -361,7 +521,10 @@ static int request(const char *agent, const ciel_http_range_t *range, bool keep,
     char length[11] = "";
     if (form)
         ciel_u32(length, strlen(form));
-    const char *parts[] = {form ? "POST " : opt.head ? "HEAD " : "GET ", path, " HTTP/1.1\r\nHost: ",
+    const char *parts[] = {form ? "POST " : opt.head ? "HEAD " : "GET ",
+                           via_http_proxy ? "http://" : "",
+                           via_http_proxy ? host : "",
+                           path, " HTTP/1.1\r\nHost: ",
                            host, "\r\nUser-Agent: ", agent,
                            form ? "\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: " : "", length,
                            expanded_limit && !range ? "\r\nAccept-Encoding: gzip" : "\r\nAccept-Encoding: identity",
@@ -502,6 +665,7 @@ static int fetch(const ciel_http_options_t *options, const ciel_http_range_t *ra
     opt = *options;
     failure = NULL;
     expanded_limit = limit;
+    ciel_http_proxy_load(&active_proxy);
     int result = transfer(range, count, retries, paths, extra);
     disconnect();
     if (error)

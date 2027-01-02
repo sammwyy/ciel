@@ -375,9 +375,13 @@ $(STAGE)/system/fonts/%: resources/fonts/%
 	cp $< $@
 SYSTEM_FONTS := LiberationSans-Regular.ttf LiberationMono-Regular.ttf LiberationSerif-Regular.ttf ciel-8x16.psf OFL.txt
 LIVE_FILES += $(STAGE)/system/fonts/reader.bin $(addprefix $(STAGE)/system/fonts/,$(SYSTEM_FONTS))
+$(STAGE)/system/certs/mozilla-roots.pem: libraries/libtls/cacert.pem
+	@mkdir -p $(@D)
+	cp $< $@
+LIVE_FILES += $(STAGE)/system/certs/mozilla-roots.pem
 LIVE_FILES += $(STAGE)/apps/document_viewer.app/assets/icon.bmp $(CUSTOM_APP_ICONS)
 ifeq ($(DESKTOP),0)
-LIVE_FILES := $(filter-out $(STAGE)/apps/% $(STAGE)/system/fonts/% $(MEDIA_LIBS) $(REGISTRY),$(LIVE_FILES)) $(APP_ELFS) $(MANIFESTS)
+LIVE_FILES := $(filter-out $(STAGE)/apps/% $(STAGE)/system/fonts/% $(STAGE)/system/certs/% $(MEDIA_LIBS) $(REGISTRY),$(LIVE_FILES)) $(APP_ELFS) $(MANIFESTS)
 LIVE_FILES += $(SHARED)/libc.so.1 $(SHARED)/libciel.so.1
 ifeq ($(WINRUN),1)
 LIVE_FILES += $(SHARED)/libdeflate.so.1

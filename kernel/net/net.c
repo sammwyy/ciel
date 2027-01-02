@@ -118,7 +118,19 @@ bool net_configure_manual(uint32_t address, uint32_t netmask,
     net.config.dns = dns;
     net.config.configured = true;
     net.arp_valid = false;
+    net_dns_cache_flush();
     bus_publish(&(bus_event_t){ BUS_NETWORK_CHANGED, 2, 0, 0 });
+    return true;
+}
+
+bool net_set_dns(uint32_t dns1, uint32_t dns2)
+{
+    if (!net_available() || net_async_busy())
+        return false;
+    net.config.dns = dns1;
+    net.config.dns2 = dns2;
+    net_dns_cache_flush();
+    bus_publish(&(bus_event_t){ BUS_NETWORK_CHANGED, 3, 0, 0 });
     return true;
 }
 

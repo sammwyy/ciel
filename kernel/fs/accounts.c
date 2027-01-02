@@ -96,6 +96,7 @@ static const char *const suffixes[] = {
     [CIEL_PATH_USER_BIN] = "/.bin", [CIEL_PATH_USER_CONFIG] = "/.config",
     [CIEL_PATH_USER_DATA] = "/.data", [CIEL_PATH_USER_CACHE] = "/.cache",
     [CIEL_PATH_USER_FONTS] = "/.fonts",
+    [CIEL_PATH_USER_CERTS] = "/.certs",
 };
 static const char *paths[ARRAY_SIZE(suffixes)] = {
     [CIEL_PATH_TEMP] = "/tmp", [CIEL_PATH_RUN] = "/run",
@@ -103,8 +104,10 @@ static const char *paths[ARRAY_SIZE(suffixes)] = {
     [CIEL_PATH_CONFIG] = "/config",
     [CIEL_PATH_FONTS] = "/system/fonts",
     [CIEL_PATH_GLOBAL_FONTS] = "/data/fonts",
+    [CIEL_PATH_CERTS] = "/system/certs",
+    [CIEL_PATH_GLOBAL_CERTS] = "/data/certs",
 };
-static char personal[13][64];
+static char personal[14][64];
 
 const char *known_path(unsigned kind)
 {

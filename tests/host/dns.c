@@ -7,6 +7,7 @@ static unsigned queries;
 
 uint64_t timer_ticks(void) { return ticks; }
 bool net_pause(void) { return false; }
+bool net_cancelled(void) { return false; }
 void net_poll(void) {}
 bool ip6_resolver(uint8_t peer[16], uint64_t deadline) { return false; }
 bool ip6_query(const uint8_t peer[16], const void *data, unsigned n) { return false; }
@@ -52,9 +53,18 @@ bool dns_cache_test(void)
         return false;
     net.config.dns++;
     uint8_t v6[16];
-    return net_dns_lookup("www.test", &address, 10) && queries == 3 &&
-           net_dns_lookup6("www.test", v6, 10) && queries == 4 &&
-           !memcmp(v6, (uint8_t[16]){0x20, 1, 0xd, 0xb8, [15] = 7}, 16) &&
-           net_dns_lookup6("WWW.TEST", v6, 10) && queries == 4 &&
-           net_dns_lookup("www.test", &address, 10) && address == 0xc0000207 && queries == 4;
+    if (!(net_dns_lookup("www.test", &address, 10) && queries == 3 &&
+          net_dns_lookup6("www.test", v6, 10) && queries == 4 &&
+          !memcmp(v6, (uint8_t[16]){0x20, 1, 0xd, 0xb8, [15] = 7}, 16) &&
+          net_dns_lookup6("WWW.TEST", v6, 10) && queries == 4 &&
+          net_dns_lookup("www.test", &address, 10) && address == 0xc0000207 && queries == 4))
+        return false;
+    ciel_dns_cache_t snap;
+    net_dns_cache_get(&snap);
+    if (snap.count < 2 || snap.hits < 3 || snap.misses < 4 || snap.capacity < 4)
+        return false;
+    if (net_dns_cache_flush() < 2)
+        return false;
+    net_dns_cache_get(&snap);
+    return snap.count == 0;
 }

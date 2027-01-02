@@ -121,11 +121,13 @@ $(CUSTOM_APP_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
 	@mkdir -p $(@D)
 	cp $< $@
 $(USER_OBJ)/apps/control_panel/wireless.o: private USER_CFLAGS += -Ithird_party/bearssl/inc
-$(USER_OBJ)/apps/control_panel/background.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
+$(USER_OBJ)/apps/control_panel/background.o $(USER_OBJ)/apps/control_panel/network.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
                                          $(USER_OBJ)/apps/control_panel/wireless.o $(SHARED)/libcrypto.so.1 \
                                          $(USER_OBJ)/apps/control_panel/panel.o $(USER_OBJ)/apps/control_panel/power.o \
-                                         $(USER_OBJ)/apps/control_panel/background.o $(USER_OBJ)/apps/control_panel/taskbar.o $(SHARED)/libimage.so.1
+                                         $(USER_OBJ)/apps/control_panel/background.o $(USER_OBJ)/apps/control_panel/taskbar.o \
+                                         $(USER_OBJ)/apps/control_panel/network.o $(SHARED)/libimage.so.1 \
+                                         $(SHARED)/libhttp.so.1 $(SHARED)/libtls.so.1
 $(STAGE)/apps/diskman.app/main.elf: $(addprefix $(USER_OBJ)/apps/diskman/,volumes.o cli.o view.o) $(SHARED)/libdiskfmt.so.1
 $(STAGE)/apps/installer.app/main.elf: $(SHARED)/libdiskfmt.so.1
 $(STAGE)/apps/updater.app/main.elf: $(SHARED)/libdiskfmt.so.1

@@ -13,9 +13,9 @@ typedef struct {
     uint64_t expires;
 } cached_t;
 
-static cached_t cache[4];
+static cached_t cache[CIEL_DNS_CACHE_MAX];
 static unsigned victim;
-static uint32_t answer_ttl;
+static uint32_t answer_ttl, dns_hits, dns_misses;
 static const uint8_t *question;
 static size_t question_size;
 static unsigned query_type;
@@ -103,27 +103,27 @@ void net_dns_receive(const uint8_t *payload, size_t length)
     }
 }
 
-static bool lookup(const char *name, void *address, unsigned type, uint32_t timeout_ms)
+static bool lookup_server(const char *name, void *address, unsigned type,
+                          uint32_t dns_v4, bool use_v6, uint64_t deadline)
 {
     unsigned bytes = type == 1 ? 4 : 16;
-    if (!name || !*name || !address)
-        return false;
-    uint64_t deadline = timer_ticks() + timeout_ms;
-    net.dns_ipv6 = !net.config.configured || !net.config.dns;
+    net.dns_ipv6 = use_v6;
     if (net.dns_ipv6) {
         if (!ip6_resolver(net.dns_peer, deadline))
             return false;
     } else {
         memset(net.dns_peer, 0, 12);
-        memcpy(net.dns_peer + 12, &net.config.dns, 4);
+        memcpy(net.dns_peer + 12, &dns_v4, 4);
     }
     for (unsigned i = 0; i < ARRAY_SIZE(cache); i++)
         if (cache[i].type == type && !memcmp(cache[i].server, net.dns_peer, 16) &&
             cache[i].expires > timer_ticks() &&
             !kstrcasecmp(cache[i].name, name)) {
+            dns_hits++;
             memcpy(address, cache[i].address, bytes);
             return true;
         }
+    dns_misses++;
     uint8_t query[256];
     memset(query, 0, sizeof(query));
     net.dns_id = (uint16_t)(timer_ticks() ^ 0x4E53);
@@ -156,7 +156,7 @@ static bool lookup(const char *name, void *address, unsigned type, uint32_t time
     net.dns_waiting = true;
     net.dns_received = false;
     bool sent = net.dns_ipv6 ? ip6_query(net.dns_peer, query, p - query) :
-                net_send_udp(net.config.dns, 49152, DNS_PORT, query, p - query);
+                net_send_udp(dns_v4, 49152, DNS_PORT, query, p - query);
     while (sent && timer_ticks() < deadline && net.dns_waiting && !net.dns_received) {
         net_poll();
         if (!net.dns_received && !net_pause())
@@ -176,6 +176,58 @@ static bool lookup(const char *name, void *address, unsigned type, uint32_t time
         entry->expires = timer_ticks() + answer_ttl * 1000;
     }
     return true;
+}
+
+static bool lookup(const char *name, void *address, unsigned type, uint32_t timeout_ms)
+{
+    if (!name || !*name || !address)
+        return false;
+    uint64_t now = timer_ticks();
+    if (!net.config.configured || (!net.config.dns && !net.config.dns2))
+        return lookup_server(name, address, type, 0, true, now + timeout_ms);
+    uint32_t primary = net.config.dns ? net.config.dns : net.config.dns2;
+    uint32_t secondary = (net.config.dns && net.config.dns2 && net.config.dns2 != net.config.dns)
+                             ? net.config.dns2 : 0;
+    uint32_t slice = secondary ? timeout_ms / 2 : timeout_ms;
+    if (lookup_server(name, address, type, primary, false, now + slice))
+        return true;
+    if (secondary && !net_cancelled())
+        return lookup_server(name, address, type, secondary, false, timer_ticks() + slice);
+    return false;
+}
+
+void net_dns_cache_get(ciel_dns_cache_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->capacity = ARRAY_SIZE(cache);
+    out->hits = dns_hits;
+    out->misses = dns_misses;
+    out->dns1 = net.config.dns;
+    out->dns2 = net.config.dns2;
+    uint64_t now = timer_ticks();
+    for (unsigned i = 0; i < ARRAY_SIZE(cache) && out->count < CIEL_DNS_CACHE_MAX; i++) {
+        if (!cache[i].type || !cache[i].name[0] || cache[i].expires <= now)
+            continue;
+        ciel_dns_entry_t *e = &out->entries[out->count++];
+        strlcpy(e->name, cache[i].name, sizeof(e->name));
+        memcpy(e->address, cache[i].address, sizeof(e->address));
+        e->type = cache[i].type;
+        e->ttl_sec = (uint32_t)((cache[i].expires - now + 999) / 1000);
+    }
+}
+
+unsigned net_dns_cache_flush(void)
+{
+    unsigned cleared = 0;
+    uint64_t now = timer_ticks();
+    for (unsigned i = 0; i < ARRAY_SIZE(cache); i++) {
+        if (cache[i].type && cache[i].expires > now)
+            cleared++;
+        cache[i].type = 0;
+        cache[i].name[0] = 0;
+        cache[i].expires = 0;
+    }
+    return cleared;
 }
 
 bool net_dns_lookup(const char *name, uint32_t *address, uint32_t timeout_ms)

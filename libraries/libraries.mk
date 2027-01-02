@@ -59,7 +59,7 @@ $(USER_OBJ)/pic/libraries/libtls/modern.o: $(BUILD)/generated/tls_roots.h
 # links without section GC. The private PSA driver supports records only.
 $(USER_OBJ)/libraries/libtls/client-static.o: $(TLS_PIC) libraries/libraries.mk
 	@mkdir -p $(@D)
-	$(LD) $(USER_LDFLAGS) -r --gc-sections $(addprefix -uciel_tls_,open read write close error) \
+	$(LD) $(USER_LDFLAGS) -r --gc-sections $(addprefix -uciel_tls_,open open_fd read write close error) \
 		-o $@.tmp $(TLS_PIC)
 	$(OBJCOPY) --strip-unneeded $@.tmp $@
 	$(RM) $@.tmp

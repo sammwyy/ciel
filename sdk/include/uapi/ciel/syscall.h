@@ -193,6 +193,9 @@
 #define CIEL_IOCTL_NET_START 0x4E06u /* DHCP or diagnostics, one per process */
 #define CIEL_IOCTL_NET_POLL  0x4E07u /* CIEL_AGAIN while pending */
 #define CIEL_IOCTL_NET_DNS6  0x4E08u
+#define CIEL_IOCTL_NET_DNS_CACHE 0x4E10u /* ciel_dns_cache_t * */
+#define CIEL_IOCTL_NET_DNS_FLUSH 0x4E11u /* returns count cleared */
+#define CIEL_IOCTL_NET_DNS_SET   0x4E12u /* const ciel_dns_servers_t * */
 #define CIEL_IOCTL_WALLPAPER 0x5701u
 #define CIEL_IOCTL_WALLPAPER_GET 0x5702u
 #define CIEL_IOCTL_WINDOW_DIALOG 0x5703u /* system icon name; place beside same-app window */

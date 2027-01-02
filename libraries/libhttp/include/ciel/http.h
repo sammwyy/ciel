@@ -35,3 +35,13 @@ int ciel_http_batch(const ciel_http_options_t *options, const char *const *paths
 typedef struct { unsigned first, last; } ciel_http_range_t;
 int ciel_http_ranges(const ciel_http_options_t *options, const ciel_http_range_t *ranges,
                      unsigned count, const char **error);
+
+typedef struct {
+    bool enabled;
+    char http_proxy[128];  /* host:port */
+    char https_proxy[128]; /* host:port (defaults to http_proxy if empty) */
+    char bypass[256];      /* comma-separated hostnames / .domain suffixes */
+} ciel_http_proxy_t;
+
+void ciel_http_proxy_load(ciel_http_proxy_t *out);
+int ciel_http_proxy_save(const ciel_http_proxy_t *cfg);

@@ -80,6 +80,9 @@ def main():
             if name.startswith("system/fonts/") and path.suffix in (".ttf", ".psf"):
                 assert (Path(tmp) / path).read_bytes() == (Path("resources/fonts") / path.name).read_bytes()
                 continue
+            if name == "system/certs/mozilla-roots.pem":
+                assert (Path(tmp) / path).read_bytes() == Path("libraries/libtls/cacert.pem").read_bytes()
+                continue
             if name == "system/sounds/sky.sf2":
                 bank = (Path(tmp) / path).read_bytes()
                 assert bank[:4] == b"RIFF" and bank[8:12] == b"sfbk"

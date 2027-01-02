@@ -74,7 +74,8 @@ static bool send_dhcp(uint8_t message, uint32_t requested, uint32_t server)
 
 static bool parse_dhcp(const uint8_t *payload, size_t length, uint8_t wanted,
                        uint32_t *address, uint32_t *mask,
-                       uint32_t *gateway, uint32_t *dns, uint32_t *server)
+                       uint32_t *gateway, uint32_t *dns, uint32_t *dns2,
+                       uint32_t *server)
 {
     const dhcp_pkt_t *pkt = (const dhcp_pkt_t *)payload;
     if (length < sizeof(*pkt) - sizeof(pkt->options) + 4 || pkt->op != 2)
@@ -99,9 +100,11 @@ static bool parse_dhcp(const uint8_t *payload, size_t length, uint8_t wanted,
             memcpy(mask, cursor + 2, 4);
         else if (*cursor == 3 && cursor[1] >= 4)
             memcpy(gateway, cursor + 2, 4);
-        else if (*cursor == 6 && cursor[1] >= 4)
+        else if (*cursor == 6 && cursor[1] >= 4) {
             memcpy(dns, cursor + 2, 4);
-        else if (*cursor == 54 && cursor[1] == 4)
+            if (cursor[1] >= 8)
+                memcpy(dns2, cursor + 6, 4);
+        } else if (*cursor == 54 && cursor[1] == 4)
             memcpy(server, cursor + 2, 4);
         cursor += 2 + cursor[1];
     }
@@ -115,22 +118,24 @@ void net_dhcp_receive(const uint8_t *payload, size_t length)
 {
     if (!net.dhcp_waiting)
         return;
-    uint32_t address = 0, mask = 0, gateway = 0, dns = 0, server = 0;
-    if (parse_dhcp(payload, length, 2, &address, &mask, &gateway, &dns,
+    uint32_t address = 0, mask = 0, gateway = 0, dns = 0, dns2 = 0, server = 0;
+    if (parse_dhcp(payload, length, 2, &address, &mask, &gateway, &dns, &dns2,
                    &server)) {
         net.dhcp_offer_received = true;
         net.dhcp_offer = net_be32(address);
         net.dhcp_mask = net_be32(mask);
         net.dhcp_gateway = net_be32(gateway);
         net.dhcp_dns = net_be32(dns);
+        net.dhcp_dns2 = net_be32(dns2);
         net.dhcp_server = net_be32(server);
     } else if (net.dhcp_offer_received &&
                parse_dhcp(payload, length, 5, &address, &mask, &gateway,
-                          &dns, &server) && address) {
+                          &dns, &dns2, &server) && address) {
         net.config.address = net_be32(address);
         net.config.netmask = net_be32(mask);
         net.config.gateway = net_be32(gateway);
         net.config.dns = net_be32(dns);
+        net.config.dns2 = net_be32(dns2);
         net.config.configured = true;
         net.arp_valid = false;
         net.dhcp_ack = true;

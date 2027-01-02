@@ -3,6 +3,7 @@
 #include <ciel/widgets.h>
 #include "background.h"
 #include "display.h"
+#include "network.h"
 #include "panel.h"
 #include "power.h"
 #include "taskbar.h"
@@ -40,12 +41,9 @@ static bool more_users;
 static char tip_path[CIEL_PATH_MAX], tip[CIEL_LOGIN_TIP_MAX + 1], saved_tip[sizeof(tip)];
 static int tip_fd = -1;
 static bool tip_selected;
-static int page, active_field = -1;
-static ciel_net_settings_t network;
-static unsigned network_request;
+static int page;
 static ciel_audio_settings_t audio;
-static bool field_select_all;
-static char fields[4][16], message[96];
+static char message[96];
 static const struct { const char *role, *label; } roles[] = {
     { "text_editor", "Text" }, { "image_viewer", "Images" },
     { "media_player", "Audio" }, { "terminal", "Terminal" },
@@ -57,49 +55,6 @@ static ciel_handler_t association;
 static unsigned association_index;
 static bool choosing, has_association, has_next;
 static ciel_chooser_t chooser;
-
-static void ip_text(uint32_t address, char out[16])
-{
-    out[0] = '\0';
-    for (int i = 3; i >= 0; i--) {
-        char digits[11];
-        ciel_u32(digits, (address >> (i * 8)) & 255u);
-        ciel_strlcpy(out + strlen(out), digits, 16 - strlen(out));
-        if (i)
-            ciel_strlcpy(out + strlen(out), ".", 16 - strlen(out));
-    }
-}
-
-static bool parse_ip(const char *text, uint32_t *address)
-{
-    uint32_t result = 0;
-    for (unsigned part = 0; part < 4; part++) {
-        if (*text < '0' || *text > '9')
-            return false;
-        unsigned value = 0, digits = 0;
-        while (*text >= '0' && *text <= '9') {
-            if (++digits > 3)
-                return false;
-            value = value * 10 + (unsigned)(*text++ - '0');
-        }
-        if (value > 255 || (part != 3 && *text++ != '.'))
-            return false;
-        result = result << 8 | value;
-    }
-    if (*text)
-        return false;
-    *address = result;
-    return true;
-}
-
-static void load_network_fields(void)
-{
-    ip_text(network.address, fields[0]);
-    ip_text(network.netmask, fields[1]);
-    ip_text(network.gateway, fields[2]);
-    ip_text(network.dns, fields[3]);
-    ui.dirty = true;
-}
 
 static void status(const char *text)
 {
@@ -204,196 +159,6 @@ static void defaults_click(int x, int y, int w)
         int result = ciel_chooser_begin(&chooser, kind, key);
         choosing = !result;
         status(result ? ciel_launch_message(result) : "");
-    }
-}
-
-static void paint_network(ciel_canvas_t *canvas, int x, int content, int h)
-{
-    const ciel_gui_theme_t *theme = &ui.theme;
-    if (page == 0) {
-        ciel_canvas_text(canvas, x, 84, content - 44,
-                          network.available ? "Adapter available" :
-                                              "Adapter unavailable",
-                          network.available ? theme->foreground :
-                                              theme->danger);
-        char address[16];
-        ip_text(network.address, address);
-        value_row(canvas, x, 120, content - 44, "address",
-                  network.configured ? address : "not configured", theme);
-        ip_text(network.netmask, address);
-        value_row(canvas, x, 144, content - 44, "netmask", address, theme);
-        ip_text(network.gateway, address);
-        value_row(canvas, x, 168, content - 44, "gateway", address, theme);
-        ip_text(network.dns, address);
-        value_row(canvas, x, 192, content - 44, "DNS", address, theme);
-        value_row(canvas, x, 216, content - 44, "mode",
-                  network.configured ? "configured" : "offline", theme);
-    } else if (page == 1) {
-        bool compact = h < 320;
-        ciel_canvas_button(canvas, x, compact ? 58 : 72, 115,
-                            compact ? 24 : 30, "DHCP", false);
-        ciel_canvas_button(canvas, x + 125, compact ? 58 : 72, 115,
-                            compact ? 24 : 30, "Manual", false);
-        static const char *const labels[4] = {
-            "IP address", "Netmask", "Gateway", "DNS",
-        };
-        static const char *const short_labels[4] = {
-            "IP", "Mask", "Gateway", "DNS",
-        };
-        int gap = compact ? 24 : h < 380 ? 34 : 42;
-        for (int i = 0; i < 4; i++) {
-            int y = (compact ? 86 : 112) + i * gap;
-            int input_x = x + (compact ? 68 : 102);
-            ciel_canvas_text(canvas, x, y + 6, compact ? 60 : 96,
-                              compact ? short_labels[i] : labels[i],
-                              theme->muted);
-            ciel_canvas_fill(canvas, input_x, y,
-                              content - (compact ? 84 : 152),
-                              compact ? 22 : 30,
-                              theme->surface);
-            ciel_canvas_frame(canvas, input_x, y,
-                               content - (compact ? 84 : 152),
-                               compact ? 22 : 30,
-                               active_field == i ? theme->accent :
-                                                   theme->border);
-            ciel_canvas_text(canvas, input_x + 4,
-                              y + (compact ? 3 : 6),
-                              content - (compact ? 92 : 164),
-                              fields[i], theme->foreground);
-        }
-        int buttons_y = (compact ? 86 : 112) + gap * 4 + 4;
-        ciel_canvas_button(canvas, x, buttons_y, 108,
-                            compact ? 24 : 28, "Apply", false);
-        ciel_canvas_button(canvas, x + 118, buttons_y, 108,
-                            compact ? 24 : 28,
-                            "Auto DHCP", false);
-    } else if (page == 2) {
-        ciel_canvas_text(canvas, x, 90, content - 44,
-                          "DNS example.com and ping gateway", theme->foreground);
-        ciel_canvas_button(canvas, x, 124, 150, 32,
-                            "Run diagnostics", false);
-    }
-}
-
-static void refresh_network(void)
-{
-    ciel_ioctl(0, CIEL_IOCTL_NET_GET, (unsigned)(uintptr_t)&network);
-}
-
-static void apply_manual(void)
-{
-    ciel_net_settings_t settings = network;
-    uint32_t *values[] = {
-        &settings.address, &settings.netmask,
-        &settings.gateway, &settings.dns,
-    };
-    for (unsigned i = 0; i < 4; i++)
-        if (!parse_ip(fields[i], values[i])) {
-            status("Invalid IPv4 address");
-            return;
-        }
-    if (ciel_ioctl(0, CIEL_IOCTL_NET_MANUAL,
-                    (unsigned)(uintptr_t)&settings) < 0)
-        status("Network unavailable or invalid netmask");
-    else {
-        status("Manual network configuration applied");
-        refresh_network();
-    }
-}
-
-static void start_network(unsigned request)
-{
-    if (network_request)
-        return;
-    if (ciel_gui_timer(ui.handle, 100) < 0 || ciel_ioctl(0, CIEL_IOCTL_NET_START, request) < 0) {
-        ciel_gui_timer(ui.handle, 0);
-        status("Network unavailable");
-        return;
-    }
-    network_request = request;
-    status(request == CIEL_IOCTL_NET_DHCP ? "Requesting DHCP lease..." : "Checking DNS and gateway...");
-}
-
-static void poll_network(void)
-{
-    int result = ciel_ioctl(0, CIEL_IOCTL_NET_POLL, 0);
-    if (result == CIEL_AGAIN)
-        return;
-    ciel_gui_timer(ui.handle, 0);
-    unsigned request = network_request;
-    network_request = 0;
-    if (request == CIEL_IOCTL_NET_DNS)
-        status(result == 3 ? "DNS OK, gateway ping OK" :
-               result == 1 ? "DNS OK, gateway ping failed" :
-               result == 2 ? "DNS failed, gateway ping OK" : "DNS and gateway ping failed");
-    else if (result < 0)
-        status("DHCP request failed");
-    else {
-        status("DHCP lease acquired");
-        refresh_network();
-        load_network_fields();
-    }
-}
-
-static void network_click(ciel_gui_event_t event, int x)
-{
-    bool compact = ui.height < 320;
-    int gap = compact ? 24 :
-                              ui.height < 380 ? 34 : 42;
-    if (event.y >= (compact ? 58 : 72) &&
-        event.y < (compact ? 82 : 102)) {
-        if (event.x >= x && event.x < x + 115)
-            start_network(CIEL_IOCTL_NET_DHCP);
-        else if (event.x >= x + 125 && event.x < x + 240)
-            status("Enter IPv4 values, then Apply");
-    }
-    for (int i = 0; i < 4; i++)
-        if (event.x >= x + (compact ? 68 : 102) &&
-            event.x < (int)ui.width - 12 &&
-            event.y >= (compact ? 86 : 112) + i * gap &&
-            event.y < (compact ? 108 : 142) + i * gap) {
-            active_field = i;
-            field_select_all = true;
-        }
-    int buttons_y = (compact ? 86 : 112) + gap * 4 + 4;
-    if (event.y >= buttons_y &&
-        event.y < buttons_y + (compact ? 24 : 28)) {
-        if (event.x >= x && event.x < x + 108)
-            apply_manual();
-        else if (event.x >= x + 118 && event.x < x + 226)
-            start_network(CIEL_IOCTL_NET_DHCP);
-    }
-}
-
-static void edit_address(ciel_gui_event_t event)
-{
-    if (event.code == CIEL_KEY_ESCAPE)
-        active_field = -1;
-    else if (event.code == CIEL_KEY_TAB) {
-        active_field = (active_field + 1) % 4;
-        field_select_all = true;
-    } else if ((event.mods & CIEL_MOD_CTRL) &&
-               (event.ch == 'a' || event.ch == 'A')) {
-        field_select_all = true;
-    } else if (event.code == CIEL_KEY_ENTER)
-        apply_manual();
-    else if (event.code == CIEL_KEY_BACKSPACE) {
-        size_t len = strlen(fields[active_field]);
-        if (field_select_all)
-            fields[active_field][0] = '\0';
-        else if (len)
-            fields[active_field][len - 1] = '\0';
-        field_select_all = false;
-    } else if ((event.ch >= '0' && event.ch <= '9') ||
-               event.ch == '.') {
-        if (field_select_all)
-            fields[active_field][0] = '\0';
-        field_select_all = false;
-        size_t len = strlen(fields[active_field]);
-        if (len + 1 < sizeof(fields[0])) {
-            fields[active_field][len] = event.ch;
-            fields[active_field][len + 1] = '\0';
-        }
     }
 }
 
@@ -546,16 +311,22 @@ static void read_user(unsigned index)
 }
 
 static const int tab_edges[] = {9, 115, 221, 327, 433};
+static const int net_tab_edges[] = {9, 89, 179, 281, 365, 487};
+
+static const int *active_tab_edges(void)
+{
+    return current == NETWORK ? net_tab_edges : tab_edges;
+}
 
 static int tab_count(void)
 {
-    return screen() ? 4 : (current == NETWORK || current == TASKBAR) ? 3 :
-           current == USERS && *tip_path ? 2 : 1;
+    return screen() ? 4 : current == NETWORK ? NET_TAB_COUNT :
+           current == TASKBAR ? 3 : current == USERS && *tip_path ? 2 : 1;
 }
 
 static void draw_tabs(ciel_canvas_t *c, int w, int h)
 {
-    static const char *const network_tabs[] = {"Status", "IP settings", "Diagnostics"};
+    static const char *const network_tabs[] = {"Status", "IP & DNS", "DNS Cache", "Proxy", "Certificates"};
     static const char *const screen_tabs[] = {"Screen", "Background", "Theme", "Power"};
     static const char *const taskbar_tabs[] = {"General", "Layout", "Tray"};
     const ciel_gui_theme_t *t = c->theme;
@@ -563,7 +334,7 @@ static void draw_tabs(ciel_canvas_t *c, int w, int h)
     ciel_canvas_frame(c, 6, 34, w - 12, h - 77, t->border);
     ciel_canvas_frame(c, 7, 35, w - 14, h - 79, t->panel_light);
     const char *other[] = {heading, "My tip"};
-    ciel_canvas_tabs(c, tab_edges, 8, 27, screen() ? screen_tabs :
+    ciel_canvas_tabs(c, active_tab_edges(), 8, 27, screen() ? screen_tabs :
                      current == NETWORK ? network_tabs :
                      current == TASKBAR ? taskbar_tabs : other, tab_count(), page);
     if (editable()) {
@@ -714,7 +485,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         ciel_canvas_text(c, x, 186, w - 44, shell_pages[i].detail, t->muted);
         ciel_canvas_text(c, x, 208, w - 44, "1 / 2: toggle    Enter: save    Esc: cancel", t->muted);
     } else if (current == NETWORK)
-        paint_network(c, x, w, h);
+        network_settings_paint(c, w, h, page);
     else if (current == DEFAULTS)
         paint_defaults(c, x, w - 44);
     else if (current == USERS && page) {
@@ -793,8 +564,9 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
                                  (ux_flags & CIEL_UX_CLOCK_12H) != 0, false);
         }
     }
-    if (*message)
-        ciel_canvas_text(c, x, h - 66, w - 44, message, t->muted);
+    const char *msg = current == NETWORK ? network_settings_status() : message;
+    if (*msg)
+        ciel_canvas_text(c, x, h - 66, w - 44, msg, t->muted);
     if (choosing)
         ciel_chooser_paint(&chooser, v, c);
 }
@@ -819,10 +591,7 @@ static void click(ciel_gui_event_t e)
         if (!choosing)
             load_defaults();
     } else if (current == NETWORK) {
-        if (page == 1)
-            network_click(e, 22);
-        if (page == 2 && y >= 124 && y < 156 && x < 150)
-            start_network(CIEL_IOCTL_NET_DNS);
+        network_settings_event(&ui, e, page);
     } else if (screen() && page == 3)
         power_event(e, w);
     else if (screen() && page == 2) {
@@ -911,6 +680,17 @@ static bool handle(ciel_gui_event_t e)
             power_refresh();
         return true;
     }
+    if (current == NETWORK && e.type == CIEL_GUI_KEY && e.code == CIEL_KEY_TAB && (e.mods & CIEL_MOD_CTRL)) {
+        page = (page + ((e.mods & CIEL_MOD_SHIFT) ? NET_TAB_COUNT - 1 : 1)) % NET_TAB_COUNT;
+        network_settings_tab(page);
+        return true;
+    }
+    if (current == NETWORK &&
+        (e.type == CIEL_GUI_CHILD_EXIT ||
+         (e.type == CIEL_GUI_MOUSE && (int32_t)e.ch != 0))) {
+        network_settings_event(&ui, e, page);
+        return true;
+    }
     if (e.type == CIEL_GUI_HANDLERS_CHANGED && current == DEFAULTS) {
         if (choosing)
             status("Applications changed. Choose again.");
@@ -931,21 +711,20 @@ static bool handle(ciel_gui_event_t e)
         return true;
     } else if (e.type == CIEL_GUI_TIMER && current == DATETIME)
         ciel_sysinfo(&system_info);
-    else if (e.type == CIEL_GUI_TIMER && network_request)
-        poll_network();
+    else if (e.type == CIEL_GUI_TIMER && current == NETWORK)
+        network_settings_timer(&ui);
     else if (e.type == CIEL_GUI_MOUSE && e.code == CIEL_GUI_MOUSE_LEFT) {
         int x = e.x, y = e.y, w = ui.width, h = ui.height;
-        int tab = ciel_tab_at(tab_edges, tab_count(), x);
+        int tab = ciel_tab_at(active_tab_edges(), tab_count(), x);
         if (y >= 8 && y < 35 && tab >= 0) {
             page = tab;
             if (screen() && page == 3)
                 power_refresh();
-            active_field = -1;
             display_collapse();
             background_collapse();
             status("");
-            if (current == NETWORK && !page)
-                refresh_network();
+            if (current == NETWORK)
+                network_settings_tab(page);
         } else if (y >= h - 34 && y < h - 6) {
             if (x >= w - 88 && x < w - 12) {
                 if (!editable())
@@ -969,8 +748,8 @@ static bool handle(ciel_gui_event_t e)
             return true;
     }
     if (e.type == CIEL_GUI_KEY) {
-        if (active_field >= 0)
-            edit_address(e);
+        if (current == NETWORK && network_settings_event(&ui, e, page))
+            return true;
         else if (e.code == CIEL_KEY_ESCAPE)
             return false;
         else if (e.code == CIEL_KEY_ENTER)
@@ -1036,10 +815,10 @@ int settings_dialog(enum section section, const char *title, const char *icon)
         w = 436;
         h = 372;
     } else if (current == NETWORK) {
-        w = 406;
-        h = 392;
-        refresh_network();
-        load_network_fields();
+        w = 500;
+        h = 446;
+        page = 0;
+        network_settings_load();
     } else if (current == MOUSE) {
         h = 312;
         value = ciel_ioctl(0, CIEL_IOCTL_MOUSE_SPEED_GET, 0);
@@ -1106,6 +885,7 @@ int settings_dialog(enum section section, const char *title, const char *icon)
     }
     if (tip_fd >= 0)
         ciel_close(tip_fd);
+    network_settings_close();
     background_close();
     ciel_widget_close(&ui);
     return 0;

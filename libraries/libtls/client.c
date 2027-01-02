@@ -137,7 +137,7 @@ void ciel_tls_close(ciel_tls_t *t)
     }
 }
 
-int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, const char *ca)
+int ciel_tls_open_fd(ciel_tls_t **out, const char *name, int stream_fd, const char *ca)
 {
     static const uint16_t suites[] = {
         BR_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
@@ -147,7 +147,7 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
         BR_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
         BR_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
     };
-    if (!out || !name || !endpoint)
+    if (!out || !name || stream_fd < 0)
         return CIEL_ERR_INVALID;
     *out = NULL;
     if (!dns_name(name))
@@ -185,21 +185,29 @@ int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, cons
         release_client(t);
         return error == BR_ERR_NO_RANDOM ? NO_ENTROPY : HANDSHAKE;
     }
-    int r = ciel_stream_dial(endpoint);
-    if (r < 0) {
-        release_client(t);
-        return r;
-    }
-    t->fd = r;
+    t->fd = stream_fd;
     br_sslio_init(&t->io, engine, receive, t, transmit, t);
     if (br_sslio_flush(&t->io)) {
         int error = br_ssl_engine_last_error(engine);
-        ciel_tls_close(t);
+        release_client(t);
         return error >= BR_ERR_X509_INVALID_VALUE && error <= BR_ERR_X509_NOT_TRUSTED ?
                BAD_CERT : HANDSHAKE;
     }
     *out = t;
     return 0;
+}
+
+int ciel_tls_open(ciel_tls_t **out, const char *name, const char *endpoint, const char *ca)
+{
+    if (!out || !name || !endpoint)
+        return CIEL_ERR_INVALID;
+    int r = ciel_stream_dial(endpoint);
+    if (r < 0)
+        return r;
+    int err = ciel_tls_open_fd(out, name, r, ca);
+    if (err)
+        ciel_stream_disconnect(r);
+    return err;
 }
 
 int ciel_tls_write(ciel_tls_t *t, const void *data, unsigned n)

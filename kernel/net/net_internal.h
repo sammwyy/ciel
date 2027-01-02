@@ -80,7 +80,7 @@ typedef struct {
     uint16_t dns_id;
     uint8_t dns_answer[16];
     bool dhcp_waiting, dhcp_offer_received, dhcp_ack;
-    uint32_t dhcp_offer, dhcp_mask, dhcp_gateway, dhcp_dns, dhcp_server;
+    uint32_t dhcp_offer, dhcp_mask, dhcp_gateway, dhcp_dns, dhcp_dns2, dhcp_server;
 } net_state_t;
 
 extern net_state_t net;

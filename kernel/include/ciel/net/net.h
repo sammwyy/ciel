@@ -4,12 +4,14 @@
 
 #include <ciel/types.h>
 #include <uapi/ciel/session.h>
+#include <uapi/ciel/settings.h>
 
 typedef struct {
     uint32_t address;
     uint32_t netmask;
     uint32_t gateway;
     uint32_t dns;
+    uint32_t dns2;
     bool configured;
 } net_config_t;
 
@@ -43,6 +45,9 @@ const net_config_t *net_config(void);
 bool net_request_dhcp(void);
 bool net_configure_manual(uint32_t address, uint32_t netmask,
                           uint32_t gateway, uint32_t dns);
+bool net_set_dns(uint32_t dns1, uint32_t dns2);
+void net_dns_cache_get(ciel_dns_cache_t *out);
+unsigned net_dns_cache_flush(void);
 void net_format_address(uint32_t address, char *out, size_t size);
 bool net_parse_address(const char *text, uint32_t *out);
 bool net_ping(uint32_t address, uint32_t timeout_ms, uint32_t *elapsed_ms);

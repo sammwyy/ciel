@@ -57,9 +57,28 @@ enum {
 
 /* IPv4 addresses use network-order bit significance, as in net_config_t. */
 typedef struct {
-    uint32_t address, netmask, gateway, dns;
+    uint32_t address, netmask, gateway, dns, dns2;
     uint32_t configured, available;
 } ciel_net_settings_t;
+
+#define CIEL_DNS_CACHE_MAX 16u
+
+typedef struct {
+    uint32_t dns1, dns2;
+} ciel_dns_servers_t;
+
+typedef struct {
+    char name[64];
+    uint8_t address[16];
+    uint32_t ttl_sec;
+    uint32_t type; /* 1 = A (IPv4), 28 = AAAA (IPv6) */
+} ciel_dns_entry_t;
+
+typedef struct {
+    uint32_t count, capacity, hits, misses;
+    uint32_t dns1, dns2;
+    ciel_dns_entry_t entries[CIEL_DNS_CACHE_MAX];
+} ciel_dns_cache_t;
 
 typedef struct {
     uint32_t volume, muted;

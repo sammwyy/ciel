@@ -29,7 +29,7 @@ uint32_t network_settings(regs_t *frame)
         const net_config_t *config = net_config();
         ciel_net_settings_t settings = {
             .address = config->address, .netmask = config->netmask,
-            .gateway = config->gateway, .dns = config->dns,
+            .gateway = config->gateway, .dns = config->dns, .dns2 = config->dns2,
             .configured = config->configured, .available = net_available(),
         };
         return copy_to_user(arg, &settings, sizeof(settings)) ? 0 : -1;
@@ -39,9 +39,25 @@ uint32_t network_settings(regs_t *frame)
         if (!copy_from_user(&settings, arg, sizeof(settings)))
             return -1;
         uint32_t inverse = ~settings.netmask;
-        return settings.address && settings.netmask && !(inverse & (inverse + 1)) &&
-               net_configure_manual(settings.address, settings.netmask,
-                                    settings.gateway, settings.dns) ? 0 : -1;
+        if (!(settings.address && settings.netmask && !(inverse & (inverse + 1)) &&
+              net_configure_manual(settings.address, settings.netmask,
+                                   settings.gateway, settings.dns)))
+            return -1;
+        net_set_dns(settings.dns, settings.dns2);
+        return 0;
+    }
+    case CIEL_IOCTL_NET_DNS_CACHE: {
+        ciel_dns_cache_t snapshot;
+        net_dns_cache_get(&snapshot);
+        return copy_to_user(arg, &snapshot, sizeof(snapshot)) ? 0 : -1;
+    }
+    case CIEL_IOCTL_NET_DNS_FLUSH:
+        return net_dns_cache_flush();
+    case CIEL_IOCTL_NET_DNS_SET: {
+        ciel_dns_servers_t servers;
+        if (!copy_from_user(&servers, arg, sizeof(servers)))
+            return -1;
+        return net_set_dns(servers.dns1, servers.dns2) ? 0 : -1;
     }
     case CIEL_IOCTL_NET_DHCP:
         return process_network(frame, NET_JOB_DHCP, "eth0", NULL, NULL);

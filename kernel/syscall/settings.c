@@ -238,6 +238,9 @@ void sys_ioctl(regs_t *frame)
     case CIEL_IOCTL_NET_DNS6:
     case CIEL_IOCTL_NET_START:
     case CIEL_IOCTL_NET_POLL:
+    case CIEL_IOCTL_NET_DNS_CACHE:
+    case CIEL_IOCTL_NET_DNS_FLUSH:
+    case CIEL_IOCTL_NET_DNS_SET:
         frame->eax = network_settings(frame);
         return;
     case CIEL_IOCTL_PROFILE_PERSISTENT: {
