@@ -12,8 +12,9 @@ static ciel_menu_item_t view_items[] = {
     {.label = "Processes", .action = FIRST_TAB + PROCESSES},
     {.label = "Performance", .action = FIRST_TAB + PERFORMANCE},
     {.label = "Memory", .action = FIRST_TAB + MEMORY},
-    {.label = "Devices", .action = FIRST_TAB + DEVICES},
+    {.label = "I/O", .action = FIRST_TAB + IO},
     {.label = "Graphics", .action = FIRST_TAB + GRAPHICS},
+    {.label = "Devices", .action = FIRST_TAB + DEVICES},
     {.label = "Refresh    F5", .action = REFRESH}
 };
 static ciel_menu_item_t process_items[] = {
@@ -174,9 +175,9 @@ static void key(const ciel_gui_event_t *e)
         }
         if (tm.tab == MEMORY) {
             if (e->code == CIEL_KEY_UP)
-                tm.mem_selected = (tm.mem_selected + 7) % 8;
+                tm.mem_selected = tm.mem_selected < 0 ? 7 : (tm.mem_selected + 7) % 8;
             else if (e->code == CIEL_KEY_DOWN)
-                tm.mem_selected = (tm.mem_selected + 1) % 8;
+                tm.mem_selected = tm.mem_selected < 0 ? 0 : (tm.mem_selected + 1) % 8;
             else if (e->code == CIEL_KEY_HOME)
                 tm.mem_selected = 0;
             else if (e->code == CIEL_KEY_END)
@@ -304,6 +305,7 @@ int main(void)
     ui.on_action = action;
     ciel_ioctl(0, CIEL_IOCTL_WINDOW_DIALOG, (unsigned)(uintptr_t)"taskmgr");
     tm.selected = -1;
+    tm.mem_selected = -1;
     tm.descending = true;
     tm.sort = CPU;
     tm.tree_view = true;

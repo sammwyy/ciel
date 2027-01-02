@@ -17,13 +17,13 @@ static void append_u32(char *out, size_t size, uint32_t value)
 
 const int *tab_edges(int width)
 {
-    static const int normal[] = {5, 105, 188, 286, 358, 428, 504};
-    static const int compact[] = {5, 60, 138, 186, 250, 312, 380};
-    return width < 515 ? compact : normal;
+    static const int normal[] = {5, 98, 178, 272, 340, 386, 460, 528};
+    static const int compact[] = {5, 58, 134, 182, 244, 286, 354, 418};
+    return width < 540 ? compact : normal;
 }
 
-static const char *const tabs[] = {"Applications", "Processes", "Performance", "Memory", "Devices", "Graphics"};
-static const char *const small_tabs[] = {"Apps", "Processes", "CPU", "Memory", "Devices", "Graphics"};
+static const char *const tabs[] = {"Applications", "Processes", "Performance", "Memory", "I/O", "Graphics", "Devices"};
+static const char *const small_tabs[] = {"Apps", "Processes", "CPU", "Memory", "I/O", "Graphics", "Devices"};
 static const char *const labels[] = {"Name", "PID", "User", "CPU", "Memory", "Threads"};
 
 static void number(char text[32], unsigned n, const char *suffix)
@@ -308,60 +308,6 @@ static void metric(ciel_canvas_t *c, int x, int y, int width, const char *label,
     right(c, x, y, width, text, c->theme->foreground);
 }
 
-static void graphics(ciel_canvas_t *c, int w, int h)
-{
-    int x = 14, width = w - 28, y = TABLE + 5;
-    if (!tm.interval) {
-        ciel_canvas_text(c, x, y, width, "Waiting for the next sample...", c->theme->muted);
-        return;
-    }
-    const ciel_frame_stats_t *s = &tm.graphics;
-    int room = h - FOOTER - y;
-    bool detail = room >= 170 && tm.scanout.renderer[0];
-    int step = detail && room < 210 ? room / 10 : room < 150 ? 17 : 21;
-    int chart = room - (detail ? 10 : 6) * step;
-    metric(c, x, y, width, "Desktop presentations", tm.fps[tm.samples - 1], " fps");
-    y += step;
-    if (chart > 30) {
-        graph(c, x, y, width, chart - 6, tm.fps);
-        y += chart;
-    }
-    int col = (width - 18) / 2, right_x = x + col + 18;
-    metric(c, x, y, col, "Compose", s->compose_ms, " ms");
-    metric(c, right_x, y, col, "Present", s->present_ms, " ms");
-    metric(c, x, y + step, col, "App paint", s->paint_ms, " ms");
-    metric(c, right_x, y + step, col, "Commits", s->commits, "");
-    metric(c, x, y + 2 * step, col, "Tiles sent", s->uploaded, "");
-    metric(c, right_x, y + 2 * step, col, "Changed", s->changed, "");
-    metric(c, x, y + 3 * step, col, "Upload", s->upload_bytes / 1024, " KiB");
-    metric(c, right_x, y + 3 * step, col, "Over 16 ms", s->slow_frames, "");
-    metric(c, x, y + 4 * step, col, "Cancelled", s->cancelled, "");
-    metric(c, right_x, y + 4 * step, col, "Moves merged", s->merged_moves, "");
-    if (detail) {
-        const ciel_scanout_stats_t *d = &tm.scanout;
-        metric(c, x, y + 5 * step, col, "DMA", d->dma_pixels / 256, " KiB");
-        metric(c, right_x, y + 5 * step, col, "GPU copies", d->copies, "");
-        metric(c, x, y + 6 * step, col, "Queue kicks", d->kicks, "");
-        metric(c, right_x, y + 6 * step, col, "Timer IRQs", d->timer_irqs, "");
-        metric(c, x, y + 7 * step, col, "Commands", d->commands, "");
-        metric(c, right_x, y + 7 * step, col, "GPU fills", d->fills, "");
-        ciel_canvas_text(c, x, y + 8 * step, col, d->renderer, c->theme->foreground);
-        right(c, right_x, y + 8 * step, col, d->hardware_cursor ? "Hardware cursor" :
-              "Software cursor", c->theme->foreground);
-    }
-}
-
-static void charts(ciel_canvas_t *c, int w, int h)
-{
-    int x = 20, y = TABLE + 8, width = w - 40, space = h - FOOTER - y;
-    int half = space / 2;
-    for (int i = 0; i < 2; i++, y += half) {
-        const uint8_t *data = i ? tm.mem : tm.cpu;
-        metric(c, x, y, width, i ? "Physical memory" : "CPU usage", data[tm.samples - 1], "%");
-        graph(c, x, y + 21, width, half - 32, data);
-    }
-}
-
 static void footer(ciel_canvas_t *c, int w, int h)
 {
     const ciel_gui_theme_t *t = c->theme;
@@ -506,17 +452,19 @@ void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     if (c->ty <= TABLE) {
         ciel_canvas_fill(c, 0, TABLE - 6, w, 1, t->border);
         ciel_canvas_fill(c, 0, TABLE - 5, w, 1, t->panel_light);
-        ciel_canvas_tabs(c, tab_edges(w), 31, 26, w < 515 ? small_tabs : tabs, TABS, tm.tab);
+        ciel_canvas_tabs(c, tab_edges(w), 31, 26, w < 540 ? small_tabs : tabs, TABS, tm.tab);
     }
     if (c->ty + c->height > TABLE && c->ty < h - FOOTER) {
         if (tm.tab == APPS || tm.tab == PROCESSES || tm.tab == DEVICES)
             table(c, w, h);
         else if (tm.tab == GRAPHICS)
-            graphics(c, w, h);
+            graphics_paint(c, w, h);
         else if (tm.tab == MEMORY)
             memory_paint(c, w, h);
+        else if (tm.tab == IO)
+            io_paint(c, w, h);
         else
-            charts(c, w, h);
+            performance_paint(c, w, h);
     }
     if (c->ty + c->height > h - FOOTER)
         footer(c, w, h);

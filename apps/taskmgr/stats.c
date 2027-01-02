@@ -504,10 +504,29 @@ static void sample_graphics(unsigned elapsed)
 {
     static ciel_frame_stats_t previous_frame;
     static ciel_scanout_stats_t previous;
+    static ciel_gpu_info_t previous_gpu;
+    static bool have_prev_gpu;
     ciel_scanout_stats_t device;
     ciel_frame_stats_t now;
+    ciel_gpu_info_t gpu;
     tm.interval = 0;
     tm.fps[tm.samples] = 0;
+    if (!ciel_ioctl(0, CIEL_IOCTL_GPU_INFO, (uintptr_t)&gpu)) {
+        tm.gpu = gpu;
+        tm.has_gpu = true;
+        if (have_prev_gpu && elapsed) {
+            uint32_t dpix = gpu.present_pixels - previous_gpu.present_pixels;
+            uint32_t dpre = gpu.present_count - previous_gpu.present_count;
+            uint32_t drec = gpu.present_rects - previous_gpu.present_rects;
+            uint32_t bytes_per_pixel = gpu.bpp >= 24 ? 4u : 2u;
+            tm.gpu_upload_kibs = (uint32_t)(((uint64_t)dpix * bytes_per_pixel * 1000u) /
+                                            ((uint64_t)elapsed * 1024u));
+            tm.gpu_presents_sec = (dpre * 1000u + elapsed / 2u) / elapsed;
+            tm.gpu_rects_sec = (drec * 1000u + elapsed / 2u) / elapsed;
+        }
+        previous_gpu = gpu;
+        have_prev_gpu = true;
+    }
     if (ciel_ioctl(0, CIEL_IOCTL_FRAME_STATS, (uintptr_t)&now))
         return;
     if (!ciel_ioctl(0, CIEL_IOCTL_SCANOUT_STATS, (uintptr_t)&device)) {
@@ -543,6 +562,73 @@ static void sample_graphics(unsigned elapsed)
     previous_frame = now;
 }
 
+static void sample_cpu_and_io(unsigned idx, unsigned elapsed)
+{
+    static ciel_cpu_stats_t prev_cpu;
+    static bool have_prev_cpu;
+    static ciel_io_stats_t prev_io;
+    static bool have_prev_io;
+
+    ciel_cpu_stats_t cs;
+    if (!ciel_ioctl(0, CIEL_IOCTL_CPU_STATS, (uintptr_t)&cs)) {
+        tm.cpu_stats = cs;
+        tm.has_cpu_stats = true;
+        uint32_t dt = have_prev_cpu ? cs.uptime_ms - prev_cpu.uptime_ms : elapsed;
+        if (have_prev_cpu && dt) {
+            uint32_t n = cs.cpu_count;
+            if (n < 1) n = 1;
+            if (n > CIEL_MAX_STATS_CPUS) n = CIEL_MAX_STATS_CPUS;
+            uint32_t sum = 0;
+            for (uint32_t i = 0; i < n; i++) {
+                uint32_t idle = cs.core_idle_ms[i] - prev_cpu.core_idle_ms[i];
+                unsigned pct = idle >= dt ? 0 : (dt - idle) * 100u / dt;
+                if (pct > 100u) pct = 100u;
+                tm.core_cpu[i][idx] = (uint8_t)pct;
+                sum += pct;
+            }
+            tm.cpu[idx] = (uint8_t)(sum / n);
+            uint32_t duser = cs.user_ms - prev_cpu.user_ms;
+            uint32_t total_dt = dt * n;
+            tm.user_cpu_pct = duser >= total_dt ? 100u : (duser * 100u) / total_dt;
+            if (tm.user_cpu_pct > tm.cpu[idx])
+                tm.user_cpu_pct = tm.cpu[idx];
+            tm.ctx_per_sec = ((cs.context_switches - prev_cpu.context_switches) * 1000u) / dt;
+            tm.irq_per_sec = ((cs.interrupts - prev_cpu.interrupts) * 1000u) / dt;
+        } else {
+            for (uint32_t i = 0; i < CIEL_MAX_STATS_CPUS; i++)
+                tm.core_cpu[i][idx] = 0;
+        }
+        prev_cpu = cs;
+        have_prev_cpu = true;
+    }
+
+    ciel_io_stats_t io;
+    if (!ciel_ioctl(0, CIEL_IOCTL_IO_STATS, (uintptr_t)&io)) {
+        tm.io_stats = io;
+        tm.has_io_stats = true;
+        uint32_t dt = have_prev_io ? io.uptime_ms - prev_io.uptime_ms : elapsed;
+        if (have_prev_io && dt) {
+            uint64_t dr = io.disk_read_bytes - prev_io.disk_read_bytes;
+            uint64_t dw = io.disk_write_bytes - prev_io.disk_write_bytes;
+            uint64_t nr = io.net_rx_bytes - prev_io.net_rx_bytes;
+            uint64_t nt = io.net_tx_bytes - prev_io.net_tx_bytes;
+            tm.disk_read_kibs[idx] = (uint32_t)((dr * 1000u + (uint64_t)dt * 512u) / ((uint64_t)dt * 1024u));
+            tm.disk_write_kibs[idx] = (uint32_t)((dw * 1000u + (uint64_t)dt * 512u) / ((uint64_t)dt * 1024u));
+            tm.net_rx_kibs[idx] = (uint32_t)((nr * 1000u + (uint64_t)dt * 512u) / ((uint64_t)dt * 1024u));
+            tm.net_tx_kibs[idx] = (uint32_t)((nt * 1000u + (uint64_t)dt * 512u) / ((uint64_t)dt * 1024u));
+            tm.disk_r_ops_sec = ((io.disk_read_ops - prev_io.disk_read_ops) * 1000u + dt / 2u) / dt;
+            tm.disk_w_ops_sec = ((io.disk_write_ops - prev_io.disk_write_ops) * 1000u + dt / 2u) / dt;
+            tm.net_rx_pkts_sec = ((io.net_rx_packets - prev_io.net_rx_packets) * 1000u + dt / 2u) / dt;
+            tm.net_tx_pkts_sec = ((io.net_tx_packets - prev_io.net_tx_packets) * 1000u + dt / 2u) / dt;
+        } else {
+            tm.disk_read_kibs[idx] = tm.disk_write_kibs[idx] = 0;
+            tm.net_rx_kibs[idx] = tm.net_tx_kibs[idx] = 0;
+        }
+        prev_io = io;
+        have_prev_io = true;
+    }
+}
+
 void sample(void)
 {
     ciel_load_info_t last_load = tm.load, load;
@@ -568,11 +654,20 @@ void sample(void)
         memmove(tm.cpu, tm.cpu + 1, HISTORY - 1);
         memmove(tm.mem, tm.mem + 1, HISTORY - 1);
         memmove(tm.fps, tm.fps + 1, HISTORY - 1);
+        for (unsigned i = 0; i < CIEL_MAX_STATS_CPUS; i++)
+            memmove(tm.core_cpu[i], tm.core_cpu[i] + 1, HISTORY - 1);
+        memmove(tm.disk_read_kibs, tm.disk_read_kibs + 1, (HISTORY - 1) * sizeof(uint32_t));
+        memmove(tm.disk_write_kibs, tm.disk_write_kibs + 1, (HISTORY - 1) * sizeof(uint32_t));
+        memmove(tm.net_rx_kibs, tm.net_rx_kibs + 1, (HISTORY - 1) * sizeof(uint32_t));
+        memmove(tm.net_tx_kibs, tm.net_tx_kibs + 1, (HISTORY - 1) * sizeof(uint32_t));
         tm.samples--;
     }
+    unsigned idx = (unsigned)tm.samples;
     sample_graphics(elapsed);
-    tm.cpu[tm.samples] = (uint8_t)cpu;
-    tm.mem[tm.samples++] = (uint8_t)mem;
+    tm.cpu[idx] = (uint8_t)cpu;
+    sample_cpu_and_io(idx, elapsed);
+    tm.mem[idx] = (uint8_t)mem;
+    tm.samples++;
 
     unsigned selected_pid = (tm.selected >= 0 && tm.selected < tm.count)
                                 ? tm.rows[tm.selected].info.pid : 0;

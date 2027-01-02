@@ -4,7 +4,7 @@
 #include <ciel/widgets.h>
 
 enum { HISTORY = 60, MAX_DEVICES = 64 };
-enum { APPS, PROCESSES, PERFORMANCE, MEMORY, DEVICES, GRAPHICS, TABS };
+enum { APPS, PROCESSES, PERFORMANCE, MEMORY, IO, GRAPHICS, DEVICES, TABS };
 enum { NAME, PID, USER, CPU, RAM, THREADS, COLUMNS };
 enum { NONE, PROPERTIES };
 enum { TABLE = 62, HEADER = 24, ROW = 23, FOOTER = 80, SCROLL = 18 };
@@ -31,8 +31,27 @@ typedef struct {
     ciel_memory_map_t memmap;
     bool has_memmap;
     int mem_selected;
+
+    /* CPU / Performance telemetry */
+    ciel_cpu_stats_t cpu_stats;
+    bool has_cpu_stats;
+    uint8_t core_cpu[CIEL_MAX_STATS_CPUS][HISTORY];
+    uint32_t ctx_per_sec, irq_per_sec, user_cpu_pct;
+
+    /* Disk & Network I/O telemetry */
+    ciel_io_stats_t io_stats;
+    bool has_io_stats;
+    uint32_t disk_read_kibs[HISTORY], disk_write_kibs[HISTORY];
+    uint32_t net_rx_kibs[HISTORY], net_tx_kibs[HISTORY];
+    uint32_t disk_r_ops_sec, disk_w_ops_sec;
+    uint32_t net_rx_pkts_sec, net_tx_pkts_sec;
+
+    /* Graphics / VRAM telemetry */
     ciel_frame_stats_t graphics;
     ciel_scanout_stats_t scanout;
+    ciel_gpu_info_t gpu;
+    bool has_gpu;
+    uint32_t gpu_upload_kibs, gpu_presents_sec, gpu_rects_sec;
     unsigned interval;
     uint8_t fps[HISTORY];
     uint8_t cpu[HISTORY], mem[HISTORY];
@@ -58,5 +77,8 @@ ciel_dialog_t manager_dialog(int width, int height);
 void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context);
 void memory_paint(ciel_canvas_t *c, int w, int h);
 void memory_click(int x, int y, int w, int h);
+void performance_paint(ciel_canvas_t *c, int w, int h);
+void io_paint(ciel_canvas_t *c, int w, int h);
+void graphics_paint(ciel_canvas_t *c, int w, int h);
 
 #endif
