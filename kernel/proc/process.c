@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/gfx/graphics.h>
 #include <ciel/mm/heap.h>
 #include <ciel/mm/memory.h>
 #include <ciel/audio/user_audio.h>
@@ -70,6 +71,8 @@ static void memory_usage(process_t *p, ciel_memory_info_t *info)
 {
     info->shared_kib = user_space_shared_pages(&p->space) * (PAGE_SIZE / 1024);
     info->private_kib = user_space_pages(&p->space) * (PAGE_SIZE / 1024) - info->shared_kib;
+    info->graphics_kib = (p->space.graphics + 1023) / 1024;
+    info->cache_kib = 0;
     desktop_user_window_memory(p->pid, info);
 }
 
@@ -117,6 +120,7 @@ void proc_release(process_t *p)
     p->cpu_ticks = 0;
     user_audio_release(p->pid);
     proc_disk_release(p);
+    display_dev_release_pid(p->pid);
     desktop_user_window_release(p->pid);
     if (p->control) {
         channel_detach(p->control->channel);
@@ -164,8 +168,42 @@ void proc_release(process_t *p)
     p->kernel_stack = NULL;
 }
 
+#define EXIT_HISTORY_SIZE 32u
+static struct {
+    uint32_t pid;
+    uint8_t reason;
+} exit_history[EXIT_HISTORY_SIZE];
+static unsigned exit_history_pos;
+
+static void record_exit_reason(uint32_t pid, uint8_t reason)
+{
+    if (!pid)
+        return;
+    exit_history[exit_history_pos].pid = pid;
+    exit_history[exit_history_pos].reason = reason ? reason : CIEL_EXIT_NORMAL;
+    exit_history_pos = (exit_history_pos + 1) % EXIT_HISTORY_SIZE;
+}
+
+unsigned process_exit_reason(uint32_t pid)
+{
+    if (!pid)
+        return CIEL_EXIT_UNKNOWN;
+    for (unsigned i = 0; i < proc_slots; i++) {
+        process_t *p = proc_table[i];
+        if (p->pid == pid && p->state == PROCESS_EXITED)
+            return p->exit_reason ? p->exit_reason : CIEL_EXIT_NORMAL;
+    }
+    for (unsigned i = 0; i < EXIT_HISTORY_SIZE; i++) {
+        unsigned idx = (exit_history_pos + EXIT_HISTORY_SIZE - 1 - i) % EXIT_HISTORY_SIZE;
+        if (exit_history[idx].pid == pid)
+            return exit_history[idx].reason;
+    }
+    return CIEL_EXIT_UNKNOWN;
+}
+
 void proc_complete(process_t *p)
 {
+    record_exit_reason(p->pid, p->exit_reason);
     for (size_t i = 0; i < proc_slots; i++)
         if (proc_table[i]->parent_pid == p->pid)
             proc_table[i]->parent_pid = 0;
@@ -204,6 +242,8 @@ bool proc_terminate(process_t *p, unsigned status)
     if (!p || (p->state != PROCESS_READY && p->state != PROCESS_BLOCKED))
         return false;
     p->status = status;
+    if (!p->exit_reason)
+        p->exit_reason = CIEL_EXIT_KILLED;
     p->state = PROCESS_EXITED;
     proc_release(p);
     klog("[proc] killed pid %u\n", p->pid);
@@ -213,12 +253,16 @@ bool proc_terminate(process_t *p, unsigned status)
 
 bool process_kill(uint32_t pid)
 {
-    return proc_terminate(proc_live(pid), 130);
+    process_t *p = proc_live(pid);
+    if (p)
+        p->exit_reason = CIEL_EXIT_KILLED;
+    return proc_terminate(p, 130);
 }
 
 void process_end_session(void)
 {
     proc_shm_clear();
+    proc_ipc_clear();
     KASSERT(!proc_current);
     for (unsigned i = 0; i < proc_slots; i++)
         if (proc_table[i]->state != PROCESS_UNUSED && proc_table[i]->state != PROCESS_EXITED)

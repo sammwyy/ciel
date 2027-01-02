@@ -42,6 +42,8 @@ bool process_fpu_fault(void)
 NORETURN void process_abort(int reason)
 {
     klog("[proc] user exception %d\n", reason);
+    if (proc_current)
+        proc_current->exit_reason = CIEL_EXIT_CRASH;
     arch_leave_user(128 + reason);
 }
 
@@ -119,6 +121,7 @@ void process_schedule(void)
         klog("[page] unable to page in pid %u\n", p->pid);
         p->state = PROCESS_EXITED;
         p->status = 142;
+        p->exit_reason = CIEL_EXIT_CRASH;
         proc_release(p);
         proc_complete(p);
         return;
@@ -157,6 +160,8 @@ void process_schedule(void)
     proc_threads_save(p);
     if (p->state == PROCESS_RUNNING) {
         p->status = status;
+        if (!p->exit_reason)
+            p->exit_reason = CIEL_EXIT_NORMAL;
         p->state = PROCESS_EXITED;
         klog("[proc] ring 3 exit status %d\n", status);
         unsigned pages = user_space_pages(&p->space);

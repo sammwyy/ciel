@@ -66,6 +66,7 @@ typedef struct {
     bool wait_ready;
     process_state_t state;
     int status;
+    uint8_t exit_reason;
     bool started;
     bool blocked_audio;
     uint32_t audio_threshold;
@@ -121,6 +122,9 @@ NORETURN void proc_retry_io(regs_t *frame, void *key);
 int proc_free_fd(void);
 bool proc_message_pair(file_t **a, file_t **b);
 int proc_message_ready(file_t *file, unsigned events);
+bool proc_ipc_is_listener(file_t *file);
+int proc_ipc_listener_ready(file_t *file, unsigned events);
+void proc_ipc_clear(void);
 void proc_file_changed(file_t *file, channel_t *channel);
 bool proc_inherit(process_t *p, process_t *parent, const ciel_spawn_io_t *io, bool separate);
 void proc_network_wake(void);

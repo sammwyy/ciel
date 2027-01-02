@@ -16,6 +16,7 @@
 #include <ciel/kernel.h>
 #include <ciel/lib/string.h>
 #include <ciel/mm/user_vm.h>
+#include <ciel/tty/console.h>
 #include "../../resources/font_aa.h"
 
 #define CLIP_STACK_DEPTH 16
@@ -23,6 +24,7 @@
 static fb_info_t fb;
 static const boot_info_t *firmware;
 static size_t back_pages;
+static const display_driver_t *registered_adapter;
 static const display_driver_t *adapter;
 static const display_scanout_t *scanout;
 static display_hint_fn window_hint;
@@ -63,6 +65,7 @@ bool gfx_uses_wc(void)
 
 void gfx_register_display(const display_driver_t *driver)
 {
+    registered_adapter = driver;
     adapter = driver;
 }
 
@@ -153,6 +156,62 @@ bool gfx_init(int width, int height, const boot_framebuffer_t *display)
         window_hint = guest_display_init();
     fit_window = window_hint != NULL;
     return true;
+}
+
+bool gfx_init_auto(void)
+{
+    if (fb.active)
+        return true;
+    if (!firmware)
+        return false;
+    adapter = registered_adapter;
+    const boot_framebuffer_t *display = gfx_firmware_mode();
+    const struct { uint16_t width, height; } modes[] = {
+        { firmware->preferred_width, firmware->preferred_height },
+        { firmware->suggested_width, firmware->suggested_height },
+        { 640, 480 },
+    };
+    uint64_t free_bytes = pmm_free_bytes();
+    for (size_t i = 0; i < (display ? 1 : ARRAY_SIZE(modes)); i++) {
+        int w = display ? (int)display->width : modes[i].width;
+        int h = display ? (int)display->height : modes[i].height;
+        if (w < 640 || h < 480 || w > 4096 || h > 4096 ||
+            (i && w == modes[i - 1].width && h == modes[i - 1].height))
+            continue;
+        size_t bytes = (size_t)w * (size_t)h * 4;
+        if (!display && !i && bytes > free_bytes / 3 &&
+            (w != firmware->suggested_width || h != firmware->suggested_height))
+            continue;
+        if (free_bytes < bytes + 3 * 1024 * 1024)
+            continue;
+        if (gfx_init(w, h, display))
+            return true;
+    }
+    return false;
+}
+
+void gfx_shutdown(bool restore_console)
+{
+    if (fb.active) {
+        gfx_hide_cursor();
+        gfx_stop_scanout();
+        if (fb.back && back_pages)
+            pmm_free_contig(fb.back, back_pages);
+        fb = (fb_info_t){0};
+        back_pages = 0;
+        dirty_count = 0;
+        scanout = NULL;
+        window_hint = NULL;
+        fit_window = false;
+    }
+    if (restore_console) {
+        const boot_framebuffer_t *display = gfx_firmware_mode();
+        if (!display && registered_adapter && registered_adapter->disable)
+            registered_adapter->disable();
+        adapter = registered_adapter;
+        console_init(display);
+        console_clear();
+    }
 }
 
 static bool usable(ciel_display_mode_t m)

@@ -16,8 +16,11 @@ static int fd_ready(process_t *p, int fd, unsigned events)
         return channel_ready(f, events, p->group);
     if (file_is_watch(f))
         return events == CIEL_READABLE ? file_watch_ready(f) : CIEL_ERR_ACCESS;
-    if (!f->node)
+    if (!f->node) {
+        if (proc_ipc_is_listener(f))
+            return proc_ipc_listener_ready(f, events);
         return proc_message_ready(f, events);
+    }
     if (f->directory)
         return CIEL_ERR_IS_DIRECTORY;
     if (((events & CIEL_READABLE) && (f->flags & 3) == CIEL_O_WRONLY) ||

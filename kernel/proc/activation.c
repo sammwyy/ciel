@@ -3,7 +3,7 @@
 #include <arch/lapic.h>
 #include <ciel/fs/path.h>
 #include <ciel/fs/recent.h>
-#include <ciel/preferences.h>
+#include <ciel/gfx/graphics.h>
 #include <ciel/sched/smp.h>
 #include <ciel/sched/thread.h>
 #include <ciel/user_window.h>
@@ -43,15 +43,17 @@ static int reactivate(process_t *p, const app_entry_t *app, const char *cwd,
         if (!*path || !(pending = kstrdup(path)))
             return CIEL_APP_FAILED;
     }
-    if (!desktop_activate(p->pid)) {
+    if (!display_dev_active()) {
         kfree(pending);
         return CIEL_APP_BUSY;
     }
     if (pending) {
         p->activation = pending;
-        p->activation_notified = false;
-        process_gui_wake(p->pid);
+        p->activation_notified = true;
     }
+    display_dev_post_event(CIEL_SEVT_ACTIVATE, p->pid, pending ? 1u : 0u, 0);
+    if (pending)
+        process_gui_wake(p->pid);
     return CIEL_APP_ACTIVATED;
 }
 
@@ -99,7 +101,7 @@ static int start(fs_node_t *file, const char *cwd, int argc, const char *const a
                  const ciel_spawn_io_t *io, bool separate)
 {
     int pid = start_image(file, cwd, argc, argv, io, separate);
-    if (pid >= 0 && argc == 2 && argv[1] && *argv[1] && !(preferences_shell() & CIEL_NO_HISTORY)) {
+    if (pid >= 0 && argc == 2 && argv[1] && *argv[1]) {
         const app_entry_t *app = catalog_owner(file);
         if (app && (app->extensions || app->mime) && catalog_desktop(app) == file) {
             char path[FS_PATH_MAX];

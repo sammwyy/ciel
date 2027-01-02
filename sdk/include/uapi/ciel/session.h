@@ -1,7 +1,7 @@
 #ifndef CIEL_SESSION_H
 #define CIEL_SESSION_H
 
-#define CIEL_FDS 16
+#define CIEL_FDS 32
 #define CIEL_ENV_MAX 1024
 #define CIEL_AGAIN (-2)
 #define CIEL_STOPPED (-3)
@@ -24,7 +24,7 @@ typedef struct {
     unsigned method; /* CIEL_NET_GET or CIEL_NET_HEAD */
 } ciel_http_request_t;
 
-#define CIEL_WAIT_MAX 16u
+#define CIEL_WAIT_MAX 32u
 #define CIEL_WAIT_FOREVER (-1)
 enum { CIEL_WAIT_FD = 1, CIEL_WAIT_PROCESS, CIEL_WAIT_WINDOW, CIEL_WAIT_TIMER, CIEL_WAIT_POLL };
 enum {
@@ -40,7 +40,7 @@ typedef struct {
 
 enum { CIEL_PAIR_PIPE, CIEL_PAIR_PTY, CIEL_PAIR_MESSAGES };
 #define CIEL_MESSAGE_MAX 256u
-#define CIEL_MESSAGE_DEPTH 4u
+#define CIEL_MESSAGE_DEPTH 16u
 typedef struct {
     unsigned size;
     int descriptor; /* -1 for no attachment */
@@ -97,6 +97,19 @@ enum {
     CIEL_FS_TOUCH, CIEL_FS_MKDIRS, CIEL_FS_REMOVE_TREE, CIEL_FS_UNMOUNT,
     CIEL_FS_MODIFIED, CIEL_FS_COPY, CIEL_FS_MOVE, CIEL_FS_GENERATION,
     CIEL_FS_SYMLINK, CIEL_FS_READLINK
+};
+
+enum {
+    CIEL_EXIT_UNKNOWN = 0,
+    CIEL_EXIT_NORMAL  = 1, /* voluntary exit / return from main */
+    CIEL_EXIT_KILLED  = 2, /* manual kill / SIGTERM / SIGINT / SIGKILL */
+    CIEL_EXIT_CRASH   = 3, /* CPU exception, page-in fault, or SIGABRT */
+};
+
+enum {
+    CIEL_ACTION_REBOOT   = 1,
+    CIEL_ACTION_SHUTDOWN = 2,
+    CIEL_ACTION_LOGOUT   = 3,
 };
 
 #endif

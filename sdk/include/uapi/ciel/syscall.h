@@ -222,6 +222,31 @@
 #define CIEL_IOCTL_REQUEST_FRAME 0x4406u
 #define CIEL_IOCTL_SCANOUT_STATS 0x4407u
 #define CIEL_IOCTL_WINDOW_KEY_EDGES 0x4408u /* window handle: press/release instead of typematic */
+#define CIEL_IOCTL_DISP_ACQUIRE 0x4410u /* ciel_disp_info_t * */
+#define CIEL_IOCTL_DISP_RELEASE 0x4411u /* uint32_t restore_console */
+#define CIEL_IOCTL_DISP_PRESENT 0x4412u /* ciel_disp_present_t * */
+#define CIEL_IOCTL_DISP_INPUT 0x4413u   /* ciel_disp_input_t * */
+#define CIEL_IOCTL_DISP_RESIZE 0x4414u  /* ciel_disp_resize_t * */
+#define CIEL_IOCTL_DISP_POLL_WIN 0x4415u /* ciel_disp_info_t *, returns 1 on resize */
+#define CIEL_IOCTL_DISP_SLEEP 0x4416u   /* uint32_t off */
+#define CIEL_IOCTL_DISP_CURSOR 0x4417u  /* const ciel_disp_cursor_t * */
+#define CIEL_IOCTL_DISP_GFX_BUDGET 0x4418u /* ciel_disp_gfx_budget_t * */
+#define CIEL_IOCTL_IPC_BIND 0x4901u     /* const char *name -> listener fd */
+#define CIEL_IOCTL_IPC_ACCEPT 0x4902u   /* int listen_fd -> server endpoint fd */
+#define CIEL_IOCTL_IPC_CONNECT 0x4903u  /* const char *name -> client endpoint fd */
+#define CIEL_IOCTL_EXIT_REASON 0x4904u  /* uint32_t pid -> CIEL_EXIT_* */
+#define CIEL_IOCTL_KLOG 0x4905u         /* const char *line */
+#define CIEL_IOCTL_CATALOG_LIST 0x4906u /* ciel_catalog_entry_t * */
+#define CIEL_IOCTL_POWER_ACTION 0x4907u /* CIEL_ACTION_* */
+#define CIEL_IOCTL_ACCOUNT_VERIFY 0x4908u /* const char *password -> 0 ok, -1 denied */
+#define CIEL_IOCTL_RECENT_LIST 0x4909u  /* ciel_recent_entry_t * */
+#define CIEL_IOCTL_RECENT_CLEAR 0x490Au /* clear recent files */
+#define CIEL_IOCTL_CLIP_HIST_GET 0x490Bu /* ciel_clip_entry_t * */
+#define CIEL_IOCTL_CLIP_HIST_SELECT 0x490Cu /* uint32_t index */
+#define CIEL_IOCTL_CONSOLE_HANDOFF 0x490Du /* 1 = activate text console, 0 = quiet */
+#define CIEL_IOCTL_KEY_HELD 0x490Eu /* (generation << 16) | scan -> 1/0 */
+#define CIEL_IOCTL_KBD_FAST_REPEAT 0x490Fu /* 1 = fast, 0 = normal */
+#define CIEL_IOCTL_CATALOG_REFRESH 0x4910u /* refresh catalog, returns generation */
 #define CIEL_KBD_US 0u
 #define CIEL_KBD_ES 1u
 

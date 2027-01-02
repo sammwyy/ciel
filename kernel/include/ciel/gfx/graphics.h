@@ -10,6 +10,7 @@
 #include <ciel/kernel.h>
 #include <ciel/types.h>
 #include <uapi/ciel/desktop.h>
+#include <uapi/ciel/display.h>
 #include <uapi/ciel/settings.h>
 
 typedef uint32_t color_t;
@@ -86,7 +87,27 @@ void gfx_scanout_stats(ciel_scanout_stats_t *out);
 const boot_framebuffer_t *gfx_boot_display(const boot_info_t *info);
 const boot_framebuffer_t *gfx_firmware_mode(void);
 bool             gfx_init(int width, int height, const boot_framebuffer_t *display);
+bool             gfx_init_auto(void);
+void             gfx_shutdown(bool restore_console);
 bool             gfx_modes(ciel_display_modes_t *list);
+
+/* Ring-3 display server device ownership */
+int  display_dev_acquire(ciel_disp_info_t *out);
+int  display_dev_release(bool restore_console);
+void display_dev_release_pid(uint32_t pid);
+int  display_dev_present(ciel_disp_present_t *req);
+int  display_dev_input(ciel_disp_input_t *out);
+int  display_dev_resize(ciel_disp_resize_t *req);
+int  display_dev_poll_window(ciel_disp_info_t *out);
+int  display_dev_sleep(bool off);
+int  display_dev_cursor(const ciel_disp_cursor_t *req);
+bool display_dev_active(void);
+uint32_t display_dev_owner(void);
+void display_dev_post_event(uint32_t kind, uint32_t pid, uint32_t arg1, int32_t arg2);
+void session_request_action(unsigned action);
+unsigned session_pending_action(void);
+void session_console_handoff(bool enable);
+bool session_console_requested(void);
 bool             gfx_resize(ciel_display_mode_t mode);
 typedef bool (*display_hint_fn)(unsigned *width, unsigned *height);
 display_hint_fn guest_display_init(void);

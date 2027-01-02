@@ -94,6 +94,7 @@ static void notify(process_t *p, unsigned sig, sender_t sender)
         return;
     if (!handler && (!s || sig == CIEL_SIGKILL ||
         (!p->threads && !(p->main_signals.mask & (1u << sig))))) {
+        p->exit_reason = sig == CIEL_SIGABRT ? CIEL_EXIT_CRASH : CIEL_EXIT_KILLED;
         if (p == proc_current)
             arch_leave_user(128 + sig);
         proc_terminate(p, 128 + sig);
@@ -191,8 +192,10 @@ int process_signal_call(regs_t *frame)
         if (ignored(sig, handler))
             return 0;
         thread_signals_t *thread = proc_thread_signals(p);
-        if (!handler && !(thread->mask & (1u << sig)))
+        if (!handler && !(thread->mask & (1u << sig))) {
+            p->exit_reason = sig == CIEL_SIGABRT ? CIEL_EXIT_CRASH : CIEL_EXIT_KILLED;
             arch_leave_user(128 + sig);
+        }
         thread->raised |= 1u << sig;
         return resume_after_delivery(p, frame, 0);
     }
@@ -234,17 +237,23 @@ int proc_signal_enter(process_t *p)
     uintptr_t handler = s->action[sig].handler;
     if (ignored(sig, handler))
         return 0;
-    if (!handler)
+    if (!handler) {
+        p->exit_reason = sig == CIEL_SIGABRT ? CIEL_EXIT_CRASH : CIEL_EXIT_KILLED;
         return 128 + sig;
+    }
     unsigned flags = s->action[sig].flags;
     unsigned bytes = flags & CIEL_SA_INFO ? 24 : 12;
     uintptr_t sp = ALIGN_DOWN(p->frame.useresp - (bytes - 4), 16u) - 4u;
     if (!process_user_buffer(sp, bytes, true) &&
-        (!process_data_fault(sp, sp, true) || !process_user_buffer(sp, bytes, true)))
+        (!process_data_fault(sp, sp, true) || !process_user_buffer(sp, bytes, true))) {
+        p->exit_reason = CIEL_EXIT_CRASH;
         return 139;
+    }
     signal_frame_t *entry = kmalloc(sizeof(*entry));
-    if (!entry)
+    if (!entry) {
+        p->exit_reason = CIEL_EXIT_CRASH;
         return 139;
+    }
     uint32_t *args = (uint32_t *)sp;
     args[0] = 0;
     args[1] = sig;

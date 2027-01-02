@@ -108,6 +108,47 @@ bool process_unmap(uintptr_t base, unsigned length)
     return user_space_release(&proc_current->space, base, length);
 }
 
+uintptr_t process_map_physical(void *phys_base, size_t bytes, bool writable)
+{
+    if (!proc_current || !phys_base || !bytes ||
+        ((uintptr_t)phys_base & (PAGE_SIZE - 1)))
+        return 0;
+    size_t aligned = ALIGN_UP(bytes, PAGE_SIZE);
+    unsigned pages = aligned / PAGE_SIZE;
+    proc_current->space.limit += pages;
+    uintptr_t va = user_space_reserve(&proc_current->space, aligned,
+                                      writable ? CIEL_MAP_PRIVATE_WRITE : 0);
+    if (!va) {
+        proc_current->space.limit -= pages;
+        return 0;
+    }
+    for (size_t off = 0; off < aligned; off += PAGE_SIZE)
+        user_space_fill(&proc_current->space, va + off,
+                        (uint8_t *)phys_base + off, true, false);
+    return va;
+}
+
+void process_unmap_physical(uint32_t pid, uintptr_t va, size_t bytes)
+{
+    if (!va || !bytes)
+        return;
+    process_t *p = proc_current && proc_current->pid == pid ? proc_current : proc_live(pid);
+    if (!p) {
+        for (unsigned i = 0; i < proc_slots; i++)
+            if (proc_table[i]->pid == pid) {
+                p = proc_table[i];
+                break;
+            }
+    }
+    if (!p || !p->space.directory)
+        return;
+    size_t aligned = ALIGN_UP(bytes, PAGE_SIZE);
+    unsigned pages = aligned / PAGE_SIZE;
+    user_space_release(&p->space, va, aligned);
+    if (p->space.limit >= pages)
+        p->space.limit -= pages;
+}
+
 bool process_data_fault(uintptr_t address, uintptr_t sp, bool write)
 {
     if (proc_current && address >= USER_MAP_BASE)
