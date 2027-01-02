@@ -6,7 +6,7 @@ summary=Browse and install Ciel packages
 
 [desktop]
 exec=main.elf
-icon=system:menu_folder
+icon=assets/icon.bmp
 category=Utilities
 
 [commands]

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f7dc88"/><stop offset=".55" stop-color="#dfa73a"/><stop offset="1" stop-color="#ab6e16"/></linearGradient>
+    <linearGradient id="lid" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff2bf"/><stop offset="1" stop-color="#e5b34c"/></linearGradient>
+    <linearGradient id="zip" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#607085"/><stop offset=".5" stop-color="#dce6f2"/><stop offset="1" stop-color="#4e5e73"/></linearGradient>
+    <linearGradient id="pull" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset=".5" stop-color="#c3d2e4"/><stop offset="1" stop-color="#6b7e96"/></linearGradient>
+  </defs>
+  <g stroke-linejoin="round">
+    <rect x="6" y="10" width="36" height="33" rx="3.5" fill="url(#body)" stroke="#75490b" stroke-width="1.7"/>
+    <path fill="url(#lid)" stroke="#75490b" stroke-width="1.7" d="M4.5 11.5Q4.5 6 9 6H39Q43.5 6 43.5 11.5V15H4.5Z"/>
+    <rect x="20.5" y="6" width="7" height="37" fill="url(#zip)" stroke="#394657" stroke-width="1.1"/>
+    <path stroke="#354252" stroke-width="1.6" d="M21.5 10H24M24 13H26.5M21.5 16H24M24 19H26.5M21.5 22H24M24 25H26.5M21.5 34H24M24 37H26.5M21.5 40H24"/>
+    <rect x="19" y="25.5" width="10" height="8.5" rx="2" fill="url(#pull)" stroke="#303e4f" stroke-width="1.3"/>
+    <circle cx="24" cy="30.5" r="1.7" fill="#46576c"/>
+  </g>
+</svg>

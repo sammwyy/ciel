@@ -6,7 +6,7 @@ summary=Run relocatable i386 PE32 programs
 
 [desktop]
 exec=main.elf
-icon=system:terminal
+icon=assets/icon.bmp
 category=System
 
 [commands]

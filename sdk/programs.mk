@@ -115,6 +115,11 @@ $(BOARD_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
 	@mkdir -p $(@D)
 	cp $< $@
 ARCADE_FILES += $(BOARD_ICONS)
+CUSTOM_ICON_APPS := library archiver font_viewer installer updater $(if $(filter 1,$(WINRUN)),winrun)
+CUSTOM_APP_ICONS := $(addprefix $(STAGE)/apps/,$(addsuffix .app/assets/icon.bmp,$(CUSTOM_ICON_APPS)))
+$(CUSTOM_APP_ICONS): $(STAGE)/apps/%.app/assets/icon.bmp: apps/%/icon.bmp
+	@mkdir -p $(@D)
+	cp $< $@
 $(USER_OBJ)/apps/control_panel/wireless.o: private USER_CFLAGS += -Ithird_party/bearssl/inc
 $(USER_OBJ)/apps/control_panel/background.o: private USER_CFLAGS += -Ilibraries/libc/standard -Os
 $(STAGE)/apps/control_panel.app/main.elf: $(USER_OBJ)/apps/control_panel/display.o \
@@ -225,7 +230,7 @@ $(SHARED_LIBS): $(USER_RULES)
 	$(save_debug)
 
 .PHONY: programs
-programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) $(if $(filter-out minimal desktop,$(PROFILE)),$(ARCADE_FILES)) sdk
+programs: $(PROGRAMS) $(MANIFESTS) $(SHARED_LIBS) $(CUSTOM_APP_ICONS) $(if $(filter-out minimal desktop,$(PROFILE)),$(ARCADE_FILES)) sdk
 
 .PHONY: sdk
 .PHONY: unicode-sdk

@@ -6,7 +6,7 @@ summary=Replace the installed system from this Live image
 
 [desktop]
 exec=main.elf
-icon=system:drive
+icon=assets/icon.bmp
 category=System
 
 [permissions]

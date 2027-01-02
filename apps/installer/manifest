@@ -6,7 +6,7 @@ summary=Install the Live system and a persistent home on a disk
 
 [desktop]
 exec=main.elf
-icon=system:disk
+icon=assets/icon.bmp
 category=System
 
 [permissions]

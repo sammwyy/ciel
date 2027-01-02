@@ -6,7 +6,7 @@ summary=View, install and manage system and user fonts
 
 [desktop]
 exec=main.elf
-icon=system:text
+icon=assets/icon.bmp
 category=Utilities
 roles=font_viewer
 
