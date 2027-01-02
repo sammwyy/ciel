@@ -321,7 +321,7 @@ int font_truetype(font_t *font, truetype_t *face, int fd,
             if (!memcmp(tags[j], b, 4))
                 tables[j] = (table_t){at, size};
     }
-    if (tables[HEAD].bytes < 54 || tables[HHEA].bytes < 36 || tables[MAXP].bytes < 6 ||
+    if (tables[HEAD].bytes < 54 || tables[HHEA].bytes < 8 || tables[MAXP].bytes < 6 ||
         !tables[GLYF].bytes || !read_at(fd, tables[HEAD].at, b, 54) || u16(b+50) > 1)
         return CIEL_ERR_INVALID;
     unsigned upem = u16(b + 18);
@@ -333,12 +333,13 @@ int font_truetype(font_t *font, truetype_t *face, int fd,
     if (!read_at(fd, tables[MAXP].at, b, 6))
         return CIEL_ERR_IO;
     f.count = u16(b + 4);
+    unsigned hhea_read = tables[HHEA].bytes >= 36 ? 36 : 8;
     if (!f.count || tables[LOCA].bytes < (f.count + 1) * (f.long_offsets ? 4 : 2) ||
-        !read_at(fd, tables[HHEA].at, b, 36))
+        !read_at(fd, tables[HHEA].at, b, hhea_read))
         return CIEL_ERR_INVALID;
     f.ascent = s16(b + 4);
     f.height = f.ascent - s16(b + 6);
-    f.num_hmetrics = u16(b + 34);
+    f.num_hmetrics = hhea_read >= 36 ? u16(b + 34) : 0;
     if (tables[POST].bytes >= 16 && read_at(fd, tables[POST].at + 12, b, 4))
         f.is_fixed_pitch = u32(b) != 0;
     if (f.height < 16 || !character_map(&f, tables[CMAP]))
