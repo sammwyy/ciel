@@ -330,38 +330,167 @@ static void cursor_draw_band(int cx, int cy, wm_cursor_t kind, bool copy,
     }
 }
 
-/* Start at the highest opaque window covering the entire damage. Its two
- * rounded corner rows are not opaque. Most client updates never need to
- * touch the procedural wallpaper or any other window. */
-static void repair(rect_t damage, window_t *first)
+#define OCC_MAX_RECTS 32
+#define OCC_MAX_WINS  32
+#define OCC_MAX_POOL  64
+
+static inline rect_t window_opaque_rect(const window_t *w)
 {
-    for (window_t *w = wm_top(); w != first; w = w->below) {
-        if (w->minimized || w->awaiting_frame || !wm_on_workspace(w) || damage.y < w->frame.y + 2)
-            continue;
-        rect_t r = rect_intersect(w->frame, damage);
-        if (r.w == damage.w && r.h == damage.h) {
-            first = w;
-            break;
+    if (w->type == CIEL_WIN_POPUP)
+        return w->frame;
+    if (w->frame.h <= 2)
+        return rect_make(0, 0, 0, 0);
+    return rect_make(w->frame.x, w->frame.y + 2, w->frame.w, w->frame.h - 2);
+}
+
+static void region_subtract(rect_t *list, unsigned *count, unsigned max, rect_t cut)
+{
+    if (rect_empty(cut) || *count == 0)
+        return;
+    rect_t next[OCC_MAX_RECTS];
+    unsigned nnext = 0;
+    for (unsigned i = 0; i < *count; i++) {
+        rect_t strips[4];
+        unsigned ns = rect_subtract(list[i], cut, strips);
+        if (nnext + ns + (*count - 1 - i) <= max) {
+            for (unsigned k = 0; k < ns; k++)
+                next[nnext++] = strips[k];
+        } else if (nnext < max) {
+            next[nnext++] = list[i];
         }
     }
-    if (!first) {
-        gfx_clip_push(damage);
-        shell_draw_wallpaper();
+    for (unsigned i = 0; i < nnext; i++)
+        list[i] = next[i];
+    *count = nnext;
+}
+
+static void draw_window_rect(window_t *w, rect_t area, bool force_redraw)
+{
+    if (force_redraw || w->needs_redraw || !wm_window_cached(w))
+        wm_draw_window(w, area);
+    else {
+        gfx_clip_push(area);
+        wm_blit_window(w);
         gfx_clip_pop();
-        first = wm_bottom();
     }
-    for (window_t *w = first; w; w = w->above) {
-        if (w->minimized || w->awaiting_frame || !wm_on_workspace(w) ||
-            rect_empty(rect_intersect(w->frame, damage)))
+}
+
+/* Clip wallpaper and lower windows against opaque higher windows so covered
+ * areas are never overdrawn. Top-down collects visible sub-rectangles while
+ * subtracting opaque bodies (below the 2px rounded corner rows); bottom-up
+ * paints each layer strictly inside its visible rectangles. */
+static void repair_layers(rect_t damage, window_t *first, bool force_redraw)
+{
+    if (rect_empty(damage))
+        return;
+
+    rect_t rem[OCC_MAX_RECTS];
+    rem[0] = damage;
+    unsigned nrem = 1;
+
+    window_t *wins[OCC_MAX_WINS];
+    uint16_t  win_off[OCC_MAX_WINS];
+    uint16_t  win_cnt[OCC_MAX_WINS];
+    rect_t    vis_pool[OCC_MAX_POOL];
+    unsigned  nwins = 0;
+    unsigned  npool = 0;
+    bool      overflow = false;
+
+    for (window_t *w = wm_top(); w && nrem > 0; w = w->below) {
+        if (w->minimized || w->awaiting_frame || !wm_on_workspace(w)) {
+            if (w == first)
+                break;
             continue;
-        if (w->needs_redraw || !wm_window_cached(w))
-            wm_draw_window(w, damage);
-        else {
+        }
+        rect_t hit = rect_intersect(w->frame, damage);
+        if (rect_empty(hit)) {
+            if (w == first)
+                break;
+            continue;
+        }
+
+        /* When repairing a single window onto an existing backbuffer, opaque
+         * windows above it are already valid; only their 2px non-opaque top
+         * corner strip needs repainting if touched. */
+        rect_t paint_bounds = w->frame;
+        bool need_paint = true;
+        if (first && w != first) {
+            if (w->type == CIEL_WIN_POPUP)
+                need_paint = false;
+            else
+                paint_bounds = rect_make(w->frame.x, w->frame.y,
+                                         w->frame.w, MIN(2, w->frame.h));
+        }
+
+        if (need_paint) {
+            unsigned start = npool;
+            for (unsigned i = 0; i < nrem; i++) {
+                rect_t vis = rect_intersect(rem[i], paint_bounds);
+                if (rect_empty(vis))
+                    continue;
+                if (npool < OCC_MAX_POOL) {
+                    vis_pool[npool++] = vis;
+                } else {
+                    overflow = true;
+                    break;
+                }
+            }
+            if (overflow)
+                break;
+            if (npool > start) {
+                if (nwins < OCC_MAX_WINS) {
+                    wins[nwins]    = w;
+                    win_off[nwins] = (uint16_t)start;
+                    win_cnt[nwins] = (uint16_t)(npool - start);
+                    nwins++;
+                } else {
+                    overflow = true;
+                    break;
+                }
+            }
+        }
+
+        region_subtract(rem, &nrem, OCC_MAX_RECTS, window_opaque_rect(w));
+        if (w == first)
+            break;
+    }
+
+    if (overflow) {
+        if (!first) {
             gfx_clip_push(damage);
-            wm_blit_window(w);
+            shell_draw_wallpaper();
+            gfx_clip_pop();
+            first = wm_bottom();
+        }
+        for (window_t *w = first; w; w = w->above) {
+            if (w->minimized || w->awaiting_frame || !wm_on_workspace(w) ||
+                rect_empty(rect_intersect(w->frame, damage)))
+                continue;
+            draw_window_rect(w, damage, force_redraw);
+        }
+        return;
+    }
+
+    if (!first && nrem > 0) {
+        for (unsigned i = 0; i < nrem; i++) {
+            gfx_clip_push(rem[i]);
+            shell_draw_wallpaper();
             gfx_clip_pop();
         }
     }
+
+    for (unsigned k = nwins; k > 0; k--) {
+        window_t *w = wins[k - 1];
+        unsigned off = win_off[k - 1];
+        unsigned cnt = win_cnt[k - 1];
+        for (unsigned j = 0; j < cnt; j++)
+            draw_window_rect(w, vis_pool[off + j], force_redraw);
+    }
+}
+
+static void repair(rect_t damage, window_t *first)
+{
+    repair_layers(damage, first, false);
     shell_damage_overlays(damage);
 }
 
@@ -370,11 +499,12 @@ static void composite(bool full)
     rect_t exposed[16];
     size_t nexposed = wm_take_exposed(exposed, ARRAY_SIZE(exposed));
     if (full) {
+        const fb_info_t *fb = gfx_info();
         gfx_clip_reset();
-        shell_draw_wallpaper();
+        repair_layers(rect_make(0, 0, fb->width, fb->height), NULL, true);
         for (window_t *w = wm_bottom(); w; w = w->above)
-            if (wm_on_workspace(w))
-                wm_draw_window(w, w->frame);
+            if (wm_on_workspace(w) && w->needs_redraw)
+                w->surface_valid = w->needs_redraw = false;
         shell_draw_overlays(true);
         return;
     }
