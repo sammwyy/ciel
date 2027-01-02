@@ -14,7 +14,8 @@ typedef struct {
     transfer_t transfer;
     transfer_t file;
     resource_t *pending;
-    bool direct;
+    bool direct, dl_prompted, dl_has_dest;
+    char dl_dest[CIEL_PATH_MAX];
     char notice[CIEL_NAME_MAX + 24];
     struct { char *url; int scroll; } history[HISTORY];
     ciel_input_edit_t edit;
@@ -30,6 +31,7 @@ static bool dragging, closing;
 static unsigned phase;
 static const char *hover;
 static bool saving_page;
+static tab_t *picker_tab;
 
 static void saved(resource_t *r, const char *path)
 {
@@ -49,20 +51,31 @@ static void discard_download(tab_t *t)
         free(t->pending);
         t->pending = NULL;
     }
+    t->dl_prompted = false;
+    t->dl_has_dest = false;
+    t->dl_dest[0] = 0;
 }
 
 static void offer_file(resource_t *r, bool direct)
 {
     char path[CIEL_PATH_MAX];
-    if (direct && !ciel_path(CIEL_PATH_DOWNLOADS, r->name, path, sizeof(path)) &&
-        ciel_file_current(path, -1) == 1) {
+    if (tab->dl_has_dest) {
+        saved(r, tab->dl_dest);
+        release(r);
+        tab->dl_has_dest = false;
+        tab->dl_prompted = false;
+        tab->dl_dest[0] = 0;
+    } else if (direct && !ciel_path(CIEL_PATH_DOWNLOADS, r->name, path, sizeof(path)) &&
+               ciel_file_current(path, -1) == 1) {
         saved(r, path);
         release(r);
-    } else if (!tab->pending && (tab->pending = malloc(sizeof(*r))))
+        tab->dl_prompted = false;
+    } else if (!tab->pending && (tab->pending = malloc(sizeof(*r)))) {
         *tab->pending = *r;
-    else {
+    } else {
         release(r);
         tab->error = "Cannot keep another download";
+        tab->dl_prompted = false;
     }
     ui.dirty = true;
 }
@@ -74,18 +87,30 @@ static void save_dialog(bool page)
         return;
     if (page)
         suggest_name(tab->page->source.url, NULL, name);
-    else
+    else if (tab->pending)
         strcpy(name, tab->pending->name);
+    else if (tab->file.pid > 0 && tab->file.job)
+        suggest_name(tab->file.job->effective[0] ? tab->file.job->effective : tab->file.job->url,
+                     tab->file.job->filename, name);
+    else
+        return;
     if (page && (!strchr(name, '.') || !strncmp(tab->page->source.url, "about:", 6)))
         strcpy(name, tab->page->source.plain ? "page.txt" : "page.html");
     if (ciel_path(CIEL_PATH_DOWNLOADS, NULL, folder, sizeof(folder)) ||
         ciel_portal_open(&picker, CIEL_FILE_SAVE, folder, NULL, name)) {
         tab->error = "Cannot open Save As";
-        if (!page) discard_download(tab);
+        if (!page) {
+            if (tab->file.pid > 0)
+                load_cancel(&tab->file);
+            discard_download(tab);
+        }
         ui.dirty_footer = STATUS;
         return;
     }
     saving_page = page;
+    picker_tab = tab;
+    if (!page)
+        tab->dl_prompted = true;
 }
 
 static void download(const char *url, bool direct)
@@ -96,8 +121,14 @@ static void download(const char *url, bool direct)
         tab->error = "A download is already running in this tab";
     else if (!load_start(&tab->file, url, NULL, UINT32_MAX - 1, LOAD_FILE))
         tab->error = tab->file.error;
-    else
+    else {
         tab->direct = direct;
+        tab->dl_prompted = false;
+        tab->dl_has_dest = false;
+        tab->dl_dest[0] = 0;
+        if (direct && tab->file.job)
+            tab->file.job->dl_decision = DL_DECISION_SAVE;
+    }
     ui.dirty = true;
 }
 
@@ -329,6 +360,10 @@ static bool open_tab(const char *url)
 static void close_tab(int index)
 {
     tab_t *t = tabs[index];
+    if (picker.pid && picker_tab == t) {
+        ciel_portal_cancel(&picker);
+        picker_tab = NULL;
+    }
     load_cancel(&t->transfer);
     load_cancel(&t->file);
     discard_download(t);
@@ -350,9 +385,14 @@ static void stop(void)
     while (m && !player_loading(m)) m = m->next;
     if (!tab->loading && m)
         player_close(m);
-    else if (!tab->loading && tab->file.pid)
+    else if (!tab->loading && tab->file.pid) {
+        if (picker.pid && picker_tab == tab && !saving_page) {
+            ciel_portal_cancel(&picker);
+            picker_tab = NULL;
+        }
         load_cancel(&tab->file);
-    else
+        discard_download(tab);
+    } else
         load_cancel(&tab->transfer);
     tab->loading = false;
     reset_address();
@@ -488,6 +528,81 @@ static void unavailable(ciel_canvas_t *c)
     ciel_canvas_button(c, x + 232, y + 141, 96, 29, tab->posted ? "Home" : "Go back", false);
 }
 
+static void format_bytes(char *out, size_t cap, uint32_t bytes)
+{
+    char num[16];
+    if (bytes >= 1024 * 1024) {
+        ciel_u32(num, bytes / (1024 * 1024));
+        ciel_strlcpy(out, num, cap);
+        size_t n = strlen(out);
+        if (n + 6 < cap) {
+            out[n++] = '.';
+            out[n++] = '0' + ((bytes / (1024 * 102)) % 10);
+            strcpy(out + n, " MiB");
+        }
+    } else if (bytes >= 1024) {
+        ciel_u32(num, bytes / 1024);
+        ciel_strlcpy(out, num, cap);
+        if (strlen(out) + 5 < cap) strcat(out, " KiB");
+    } else {
+        ciel_u32(num, bytes);
+        ciel_strlcpy(out, num, cap);
+        if (strlen(out) + 3 < cap) strcat(out, " B");
+    }
+}
+
+static void promote_downloads(void)
+{
+    for (int i = 0; i < count; i++) {
+        tab_t *t = tabs[i];
+        if (!t->loading || t->transfer.pid <= 0 || !t->transfer.job || !t->transfer.job->dl_ready)
+            continue;
+        if (t->file.pid > 0 || t->pending)
+            continue;
+        t->file = t->transfer;
+        t->transfer = (transfer_t){ .stage = -1 };
+        t->loading = false;
+        t->direct = false;
+        t->dl_prompted = false;
+        t->dl_has_dest = false;
+        t->dl_dest[0] = 0;
+        tab_t *saved_tab = tab;
+        tab = t;
+        reset_address();
+        if (!t->page)
+            navigate("about:home", -1, false, NULL);
+        tab = saved_tab;
+        ui.dirty = true;
+    }
+}
+
+static void download_status(const tab_t *t, char out[96])
+{
+    char got[24], tot[24];
+    const fetch_t *j = t->file.job;
+    format_bytes(got, sizeof(got), j ? j->size : 0);
+    if (j && j->dl_paused) {
+        ciel_strlcpy(out, "Download paused at ", 96);
+        if (strlen(out) + strlen(got) + 28 < 96) {
+            strcat(out, got);
+            strcat(out, " - Choose destination");
+        }
+        return;
+    }
+    ciel_strlcpy(out, "Downloading ", 96);
+    if (strlen(out) + strlen(got) + 24 < 96)
+        strcat(out, got);
+    if (j && j->content_length > 0) {
+        format_bytes(tot, sizeof(tot), j->content_length);
+        if (strlen(out) + strlen(tot) + 18 < 96) {
+            strcat(out, " / ");
+            strcat(out, tot);
+        }
+    }
+    if (strlen(out) + 16 < 96)
+        strcat(out, " (Esc to cancel)");
+}
+
 static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
 {
     (void)context;
@@ -518,8 +633,11 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
     if (c->ty + c->height > h - STATUS) {
         ciel_canvas_fill(c, 0, h - STATUS, w, STATUS, t->panel);
         ciel_canvas_fill(c, 0, h - STATUS, w, 1, t->border);
+        char dl_msg[96];
+        if (tab->file.pid)
+            download_status(tab, dl_msg);
         const char *label = tab->loading ? tab->request : hot >= 0 ? hints[hot] : hover ? hover :
-            tab->file.pid ? "Downloading... Esc to cancel" : tab->error ? tab->error :
+            tab->file.pid ? dl_msg : tab->error ? tab->error :
             *tab->notice ? tab->notice : tab->transfer.pid ? "Loading styles and images..." :
             *tab->failure ? "Page unavailable" : tab->focus ? tab->focus : !page ? "" : page->limited ? "Page truncated: layout limit" :
             page->partial ? "Some styles could not be loaded" : *page->title ? page->title : "Done";
@@ -898,7 +1016,10 @@ int main(int argc, char **argv)
     ciel_gui_event_t e;
     unsigned interval = 0;
     while (!closing) {
-        if (tab->pending && !picker.pid && !ui.popup.count)
+        promote_downloads();
+        bool dl_ready = tab->file.pid > 0 && tab->file.job && tab->file.job->dl_ready &&
+                        !tab->dl_prompted && !tab->direct;
+        if ((tab->pending || dl_ready) && !picker.pid && !ui.popup.count)
             save_dialog(false);
         unsigned next = 0;
         for (int i = 0; i < count; i++)
@@ -911,6 +1032,7 @@ int main(int argc, char **argv)
         if (ciel_widget_pump(&ui, &e) != 1 || e.type == CIEL_GUI_CLOSE)
             break;
         if (e.type == CIEL_GUI_TIMER) {
+            promote_downloads();
             media_t *changed = player_tick();
             if (changed && tab->page && !*tab->failure)
                 for (unsigned j = 0; j < tab->page->count; j++) {
@@ -922,6 +1044,8 @@ int main(int argc, char **argv)
             for (int i = 0; i < count; i++)
                 if (busy(tabs[i]))
                     ciel_widget_invalidate(&ui, 8 + i * tab_width(), 8, 16, 16);
+            if (tab->file.pid > 0)
+                ui.dirty_footer = STATUS;
             continue;
         }
         if (e.type == CIEL_GUI_CHILD_EXIT) {
@@ -936,8 +1060,14 @@ int main(int argc, char **argv)
                     int state = load_poll(&tab->file, &result);
                     if (state > 0)
                         offer_file(&result, tab->direct);
-                    else if (state < 0)
+                    else if (state < 0) {
+                        if (picker.pid && picker_tab == tab && !saving_page) {
+                            ciel_portal_cancel(&picker);
+                            picker_tab = NULL;
+                        }
+                        discard_download(tab);
                         tab->error = tab->file.error;
+                    }
                     tab = tabs[selected];
                     ui.dirty = true;
                     break;
@@ -957,16 +1087,42 @@ int main(int argc, char **argv)
             int choice = ciel_portal_poll(&picker);
             if (choice == CIEL_DIALOG_WAIT)
                 continue;
+            tab_t *target_tab = picker_tab ? picker_tab : tab;
+            picker_tab = NULL;
+            tab_t *saved_cur = tab;
+            tab = target_tab;
             char path[CIEL_PATH_MAX];
             if (choice == CIEL_DIALOG_ACCEPT && !ciel_portal_result(&picker, 0, path, sizeof(path))) {
-                if (save)
-                    saved(saving_page ? &tab->page->source : tab->pending, path);
-                else
+                if (save) {
+                    if (saving_page) {
+                        saved(&tab->page->source, path);
+                    } else if (tab->pending) {
+                        saved(tab->pending, path);
+                        discard_download(tab);
+                    } else if (tab->file.pid > 0 && tab->file.job) {
+                        if (ciel_file_current(path, -1) != 1) {
+                            tab->error = "Choose a different name: destination exists or is unavailable";
+                            load_cancel(&tab->file);
+                            discard_download(tab);
+                        } else {
+                            ciel_strlcpy(tab->dl_dest, path, sizeof(tab->dl_dest));
+                            tab->dl_has_dest = true;
+                            tab->file.job->dl_decision = DL_DECISION_SAVE;
+                        }
+                    }
+                } else {
                     visit(NULL, path);
-            } else if (choice < 0)
-                tab->error = "Could not choose the file";
-            if (save && !saving_page)
-                discard_download(tab);
+                }
+            } else {
+                if (choice < 0)
+                    tab->error = "Could not choose the file";
+                if (save && !saving_page) {
+                    if (tab->file.pid > 0)
+                        load_cancel(&tab->file);
+                    discard_download(tab);
+                }
+            }
+            tab = saved_cur;
             ui.dirty = true;
             continue;
         }

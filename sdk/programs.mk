@@ -49,7 +49,7 @@ include libraries/libraries.mk
 include tests/userspace/probes.mk
 
 # Source directories determine physical names, never application identities.
-SURFTABLE_DIR ?= $(if $(wildcard ../surftable/manifest),../surftable,apps/surftable)
+SURFTABLE_DIR ?= $(if $(wildcard apps/surftable/manifest),apps/surftable,../surftable)
 SURFTABLE_APP := $(STAGE)/apps/surftable.app
 MAIN_MANIFESTS := $(patsubst apps/%/manifest,$(STAGE)/apps/%.app/manifest,\
                     $(filter-out apps/surftable/manifest,$(wildcard apps/*/manifest)))

@@ -14,6 +14,7 @@ typedef struct {
     unsigned size;
     char url[URL_SIZE];
     char name[CIEL_NAME_MAX];
+    char partial_path[CIEL_PATH_MAX];
     bool plain, latin, bundled;
 } resource_t;
 
@@ -29,7 +30,7 @@ int load_poll(transfer_t *transfer, resource_t *out);
 void load_cancel(transfer_t *transfer);
 void release(resource_t *r);
 void suggest_name(const char *url, const char *provided, char name[CIEL_NAME_MAX]);
-const char *save_resource(const resource_t *r, const char *path);
+const char *save_resource(resource_t *r, const char *path);
 
 typedef struct {
     uint32_t *pixels;

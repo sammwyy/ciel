@@ -132,6 +132,10 @@ void release(resource_t *r)
         munmap(r->data, r->size + !r->bundled);
     if (r->fd >= 3)
         ciel_close(r->fd);
+    if (r->partial_path[0]) {
+        ciel_unlink(r->partial_path);
+        r->partial_path[0] = 0;
+    }
     r->fd = -1;
     r->data = NULL;
 }
@@ -139,12 +143,19 @@ void release(resource_t *r)
 void load_cancel(transfer_t *transfer)
 {
     if (transfer->pid > 0) {
+        if (transfer->job)
+            transfer->job->dl_decision = DL_DECISION_CANCEL;
         ciel_kill(transfer->pid);
         ciel_wait(transfer->pid, NULL);
     }
     transfer->pid = 0;
-    if (transfer->job)
+    if (transfer->job) {
+        if (transfer->job->partial_path[0]) {
+            ciel_unlink(transfer->job->partial_path);
+            transfer->job->partial_path[0] = 0;
+        }
         ciel_shared_unmap(transfer->job);
+    }
     transfer->job = NULL;
     if (transfer->stage >= 3)
         ciel_close(transfer->stage);
@@ -181,6 +192,7 @@ bool load_start(transfer_t *transfer, const char *url, const char *post, unsigne
     transfer->job = job;
     job->mode = mode;
     job->limit = limit;
+    job->pre_cap = (mode == LOAD_FILE || mode == LOAD_PAGE) ? DL_PRE_CAP : 0;
     job->post = post != NULL;
     if (post)
         ciel_strlcpy(job->form, post, sizeof(job->form));
@@ -239,10 +251,23 @@ int load_poll(transfer_t *transfer, resource_t *out)
     if (!pid)
         return 0;
     transfer->pid = 0;
-    uint64_t bytes;
+    uint64_t bytes = 0;
     bool file = job->mode == LOAD_FILE || job->mode == LOAD_MEDIA;
-    bool ok = pid > 0 && !status && !ciel_file_size(stage, &bytes) && bytes == job->size + !file;
-    if (ok && file) {
+    bool has_partial = job->mode == LOAD_FILE && job->partial_path[0] != '\0';
+    bool ok;
+    if (has_partial) {
+        ciel_dirent_t st;
+        ok = pid > 0 && !status && ciel_stat(job->partial_path, &st) == 1 && st.size == job->size;
+    } else {
+        ok = pid > 0 && !status && !ciel_file_size(stage, &bytes) && bytes == job->size + !file;
+    }
+    if (ok && has_partial) {
+        *out = (resource_t){.fd = -1, .size = job->size};
+        strcpy(out->url, job->effective);
+        suggest_name(out->url, job->filename, out->name);
+        ciel_strlcpy(out->partial_path, job->partial_path, sizeof(out->partial_path));
+        job->partial_path[0] = 0; /* ownership transferred to resource_t */
+    } else if (ok && file) {
         *out = (resource_t){.fd = stage, .size = job->size};
         transfer->stage = -1;
         strcpy(out->url, job->effective);
@@ -268,25 +293,22 @@ int load_poll(transfer_t *transfer, resource_t *out)
 
 void suggest_name(const char *url, const char *provided, char name[CIEL_NAME_MAX])
 {
-    const char *start = provided && *provided ? provided : url;
-    const char *end = start + (start == url ? strcspn(start, "?#") : strlen(start));
-    const char *base = end;
-    while (base > start && base[-1] != '/' && base[-1] != '\\')
-        base--;
-    unsigned n = 0;
-    while (base < end && n < CIEL_NAME_MAX - 1) {
-        unsigned char ch = *base++;
-        if (!n && (ch == '.' || ch == ' ')) continue;
-        name[n++] = ch < 32 || ch >= 127 || strchr(":*?\"<>|", ch) ? '_' : ch;
-    }
-    name[n] = 0;
-    if (!n)
-        strcpy(name, "download");
+    fetch_suggest_name(url, provided, name);
 }
 
 /* Publish only a complete file, and never replace an existing destination. */
-const char *save_resource(const resource_t *r, const char *path)
+const char *save_resource(resource_t *r, const char *path)
 {
+    if (ciel_file_current(path, -1) != 1)
+        return "Choose a different name: destination exists or is unavailable";
+    if (r->partial_path[0]) {
+        if (!strcmp(r->partial_path, path))
+            return "Choose a different name: destination exists or is unavailable";
+        if (!ciel_rename(r->partial_path, path)) {
+            r->partial_path[0] = 0;
+            return NULL;
+        }
+    }
     char temp[CIEL_PATH_MAX], buffer[4096];
     const char *slash = strrchr(path, '/');
     if (!slash || slash - path + 26 >= (int)sizeof(temp))
@@ -295,20 +317,26 @@ const char *save_resource(const resource_t *r, const char *path)
     memcpy(temp, path, dir);
     strcpy(temp + dir, ".surftable-");
     ciel_u32(temp + strlen(temp), ciel_getpid());
-    if (!strcmp(temp, path) || ciel_file_current(path, -1) != 1)
+    if (!strcmp(temp, path))
         return "Choose a different name: destination exists or is unavailable";
+    int src_fd = r->partial_path[0] ? ciel_open(r->partial_path) : r->fd;
+    if (!r->data && src_fd < 0)
+        return "Download source unavailable";
     int fd = ciel_open_flags(temp, CIEL_O_RDWR | CIEL_O_STAGED);
-    if (fd < 0)
+    if (fd < 0) {
+        if (r->partial_path[0] && src_fd >= 0)
+            ciel_close(src_fd);
         return ciel_strerror(fd);
+    }
     unsigned pos = 0;
-    if (!r->data && ciel_seek(r->fd, 0) < 0)
+    if (!r->data && ciel_seek(src_fd, 0) < 0)
         goto failed;
     while (pos < r->size) {
         unsigned want = r->size - pos;
         if (want > sizeof(buffer)) want = sizeof(buffer);
         const char *data = r->data ? r->data + pos : buffer;
         if (!r->data) {
-            int n = ciel_read(r->fd, buffer, want);
+            int n = ciel_read(src_fd, buffer, want);
             if (n <= 0) goto failed;
             want = n;
         }
@@ -320,9 +348,18 @@ const char *save_resource(const resource_t *r, const char *path)
             data += n;
         }
     }
-    if (!ciel_publish_file(path, -1, fd))
+    if (!ciel_publish_file(path, -1, fd)) {
+        if (r->partial_path[0]) {
+            if (src_fd >= 0)
+                ciel_close(src_fd);
+            ciel_unlink(r->partial_path);
+            r->partial_path[0] = 0;
+        }
         return NULL;
+    }
 failed:
+    if (r->partial_path[0] && src_fd >= 0)
+        ciel_close(src_fd);
     ciel_close(fd);
     return "Save failed: check available space and destination";
 }

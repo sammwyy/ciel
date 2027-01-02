@@ -83,6 +83,10 @@ class Handler(BaseHTTPRequestHandler):
                 <button name=go value=yes>Save</button></form>"""
         elif self.path == "/attachment":
             body = b'<a href="http://10.0.2.2:%d/from-file">Saved</a>' % self.server.server_port
+        elif self.path == "/My%20Cool%20File%20%281%29.html":
+            body = b'<a href="http://10.0.2.2:%d/from-decoded">Decoded</a>' % self.server.server_port
+        elif self.path == "/stream.bin":
+            typ, body = "application/octet-stream", b"S" * (200 * 1024)
         elif self.path == "/empty.bin":
             typ, body = "application/octet-stream", b""
         elif self.path == "/controls":
@@ -103,6 +107,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         if self.path == "/attachment":
             self.send_header("Content-Disposition", 'attachment; filename="../Saved.html"')
+        if self.path == "/My%20Cool%20File%20%281%29.html":
+            self.send_header("Content-Disposition", "attachment")
         if self.path in ("/guide/index.html", "/large"):
             body = gzip.compress(body)
             self.send_header("Content-Encoding", "gzip")
@@ -269,6 +275,35 @@ def run(iso):
         vm.key("ret")
         expect("/from-file")
         done(start, 2)
+        # Percent-encoded download URL must decode to "My Cool File (1).html".
+        start = len(vm.serial())
+        navigate("/My%20Cool%20File%20%281%29.html")
+        expect("/My%20Cool%20File%20%281%29.html")
+        assert vm.wait_for_serial("'Save as'", 8, start), vm.serial()[-600:]
+        time.sleep(.25)
+        vm.key("ret")
+        assert vm.wait_for_serial("exit file_dialog.elf", 8, start), vm.serial()[-600:]
+        time.sleep(.35)
+        start = len(vm.serial())
+        vm.key("ctrl", "l")
+        vm.line("/users/sammy/downloads/My Cool File (1).html")
+        done(start)
+        vm.key("tab")
+        vm.key("ret")
+        expect("/from-decoded")
+        done(start, 2)
+        # Large download (>128 KiB pre-decision cap) must pause fetch.elf until
+        # Save As is accepted, then resume and move .partialdownload to final path.
+        start = len(vm.serial())
+        navigate("/stream.bin")
+        expect("/stream.bin")
+        assert vm.wait_for_serial("'Save as'", 8, start), vm.serial()[-600:]
+        time.sleep(.35)
+        assert "exit fetch.elf:" not in vm.serial()[start:], "fetch should pause at pre-decision cap"
+        vm.key("ret")
+        assert vm.wait_for_serial("exit file_dialog.elf", 8, start), vm.serial()[-600:]
+        done(start)
+        time.sleep(.35)
         start = len(vm.serial())
         navigate("/controls")
         expect("/controls")
