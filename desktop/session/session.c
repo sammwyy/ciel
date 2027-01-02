@@ -55,7 +55,7 @@ uint64_t desktop_next_wakeup(void)
         return MIN(idle, timer);
     }
     if (pending_paint || pending_move || wm_pointer_captured())
-        return 0;
+        return next_frame;
     return desktop_client_deadline(next_tick);
 }
 
@@ -93,9 +93,13 @@ bool desktop_step(void *context)
     bool present = pending_paint || pending_move || full;
     /* A tick requests work for the next frame. Idle ticks do not throttle
      * the first input after an idle period or trigger framebuffer writes. */
+    static uint64_t next_mem_check;
     if (present || now >= next_tick) {
-        if (pmm_free_bytes() < 512 * 1024)
-            icon_cache_clear();
+        if (now >= next_mem_check) {
+            next_mem_check = now + 500;
+            if (pmm_free_bytes() < 512 * 1024)
+                icon_cache_clear();
+        }
         next_tick = advance(present ? next_frame : next_tick, now);
         desktop_frame_tick(now);
     }

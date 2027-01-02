@@ -103,6 +103,8 @@ int  display_dev_sleep(bool off);
 int  display_dev_cursor(const ciel_disp_cursor_t *req);
 bool display_dev_active(void);
 uint32_t display_dev_owner(void);
+bool display_dev_input_ready(uint32_t pid);
+void display_dev_wake(void);
 void display_dev_post_event(uint32_t kind, uint32_t pid, uint32_t arg1, int32_t arg2);
 void session_request_action(unsigned action);
 unsigned session_pending_action(void);

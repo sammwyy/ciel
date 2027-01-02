@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/gfx/graphics.h>
 #include <ciel/mm/heap.h>
 #include <arch/io.h>
 #include <arch/lapic.h>
@@ -78,7 +79,7 @@ uint64_t process_next_wakeup(void)
         if (p->blocked_io && p->read_timer.deadline)
             next = MIN(next, p->read_timer.deadline);
         if (p->wait_set) {
-            if (p->wait_set->changed)
+            if (p->wait_set->changed || display_dev_input_ready(p->pid))
                 return 0;
             next = MIN(next, p->wait_set->deadline);
         }

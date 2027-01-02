@@ -105,14 +105,22 @@ static uint32_t login_cursor_pixel(unsigned x, unsigned y)
     return 0;
 }
 
+static int login_prev_cx, login_prev_cy;
+static bool login_prev_sw;
+
 void compositor_present(bool cursor_only, bool show_fps)
 {
     (void)cursor_only; (void)show_fps;
-    if (!gfx_active())
+    if (!gfx_active()) {
+        login_prev_sw = false;
         return;
+    }
     int mx = 0, my = 0;
     mouse_get_position(&mx, &my);
+    if (login_prev_sw)
+        gfx_mark_dirty(login_prev_cx, login_prev_cy, 16, 16);
     if (gfx_cursor(mx, my, login_cursor_pixel, 16, 16)) {
+        login_prev_sw = false;
         gfx_present();
         return;
     }
@@ -120,6 +128,7 @@ void compositor_present(bool cursor_only, bool show_fps)
     int w = gfx_width(), h = gfx_height();
     uint32_t *fb = gfx_info()->back;
     if (!fb) {
+        login_prev_sw = false;
         gfx_present();
         return;
     }
@@ -146,4 +155,7 @@ void compositor_present(bool cursor_only, bool show_fps)
             fb[py * w + px] = saved[y * 16 + x];
         }
     }
+    login_prev_cx = mx;
+    login_prev_cy = my;
+    login_prev_sw = true;
 }

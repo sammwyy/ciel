@@ -419,6 +419,7 @@ void desktop_setup(account_setup_t *form)
                  .menu = NONE, .hot = NONE, .dirty = true, .background = true};
     s.y = (gfx_height() - height(&s)) / 2;
     mouse_set_bounds(gfx_width(), gfx_height());
+    gfx_hide_cursor();
     gfx_clip_reset();
     shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
     klog("[setup] administrator prompt (graphics)\n");
@@ -480,6 +481,7 @@ int desktop_login(fs_node_t *auth)
     if (!s.count)
         return -1;
     mouse_set_bounds(gfx_width(), gfx_height());
+    gfx_hide_cursor();
     gfx_clip_reset();
     shell_draw_wallpaper_art(rect_make(0, 0, gfx_width(), gfx_height()));
     draw(&s);

@@ -17,6 +17,17 @@ static bool console_requested;
 static ciel_session_event_t sevt_ring[SEVT_CAP];
 static unsigned sevt_head, sevt_count;
 
+void display_dev_wake(void)
+{
+    /* Wait-set checks display_dev_input_ready() directly on every wakeup/IRQ. */
+}
+
+bool display_dev_input_ready(uint32_t pid)
+{
+    return pid && owner_pid == pid &&
+           (mouse_pending() || keyboard_pending() || sevt_count > 0);
+}
+
 void display_dev_post_event(uint32_t kind, uint32_t pid, uint32_t arg1, int32_t arg2)
 {
     if (!owner_pid || sevt_count >= SEVT_CAP)
@@ -24,16 +35,18 @@ void display_dev_post_event(uint32_t kind, uint32_t pid, uint32_t arg1, int32_t 
     unsigned tail = (sevt_head + sevt_count) % SEVT_CAP;
     sevt_ring[tail] = (ciel_session_event_t){ kind, pid, arg1, arg2 };
     sevt_count++;
+    display_dev_wake();
 }
 
-static const uint32_t *cursor_buf;
+static uint32_t cursor_cache[32 * 32];
 static unsigned cursor_w, cursor_h;
+static bool cursor_cached;
 
 static uint32_t cursor_sample(unsigned x, unsigned y)
 {
-    if (!cursor_buf || x >= cursor_w || y >= cursor_h)
+    if (!cursor_cached || x >= cursor_w || y >= cursor_h)
         return 0;
-    return cursor_buf[y * cursor_w + x];
+    return cursor_cache[y * cursor_w + x];
 }
 
 static void fill_info(ciel_disp_info_t *out)
@@ -142,6 +155,7 @@ int display_dev_release(bool restore_console)
         return CIEL_ERR_ACCESS;
     unmap_owner_fb(pid);
     owner_pid = 0;
+    cursor_cached = false;
     gfx_shutdown(restore_console);
     klog("[disp] released by pid %u (console=%d)\n", pid, restore_console ? 1 : 0);
     return 0;
@@ -153,6 +167,7 @@ void display_dev_release_pid(uint32_t pid)
         return;
     unmap_owner_fb(pid);
     owner_pid = 0;
+    cursor_cached = false;
     /* Keep framebuffer memory freed immediately; console restoration is
      * triggered explicitly by svcmgr on manual stop so crash auto-restart
      * avoids flashing text mode. */
@@ -200,17 +215,33 @@ int display_dev_input(ciel_disp_input_t *out)
         dst->mods = ke.mods;
     }
     mouse_event_t me;
-    if (mouse_poll(&me)) {
-        out->has_mouse = 1;
-        out->mouse.x = me.x;
-        out->mouse.y = me.y;
-        out->mouse.dx = me.dx;
-        out->mouse.dy = me.dy;
-        out->mouse.wheel = me.wheel;
-        out->mouse.buttons = me.buttons;
-        out->mouse.pressed = me.pressed;
-        out->mouse.released = me.released;
-        out->mouse.moved = me.moved ? 1 : 0;
+    while (mouse_poll(&me)) {
+        if (!out->has_mouse) {
+            out->has_mouse = 1;
+            out->mouse.x = me.x;
+            out->mouse.y = me.y;
+            out->mouse.dx = me.dx;
+            out->mouse.dy = me.dy;
+            out->mouse.wheel = me.wheel;
+            out->mouse.buttons = me.buttons;
+            out->mouse.pressed = me.pressed;
+            out->mouse.released = me.released;
+            out->mouse.moved = me.moved ? 1 : 0;
+            if (me.pressed || me.released || me.wheel)
+                break;
+        } else {
+            out->mouse.x = me.x;
+            out->mouse.y = me.y;
+            out->mouse.dx += me.dx;
+            out->mouse.dy += me.dy;
+            out->mouse.wheel += me.wheel;
+            out->mouse.buttons = me.buttons;
+            out->mouse.pressed |= me.pressed;
+            out->mouse.released |= me.released;
+            out->mouse.moved |= me.moved ? 1 : 0;
+            if (me.pressed || me.released || me.wheel)
+                break;
+        }
     }
     out->mouse_present = mouse_present() ? 1 : 0;
     out->mods = keyboard_mods();
@@ -282,24 +313,23 @@ int display_dev_cursor(const ciel_disp_cursor_t *req)
         return CIEL_ERR_ACCESS;
     if (!req)
         return CIEL_ERR_INVALID;
-    if (req->hide || !req->pixels_addr || !req->w || !req->h) {
+    if (req->hide) {
         gfx_hide_cursor();
         return 0;
     }
-    if (req->w > 64 || req->h > 64)
-        return CIEL_ERR_INVALID;
-    size_t bytes = (size_t)req->w * (size_t)req->h * sizeof(uint32_t);
-    if (!process_user_buffer(req->pixels_addr, bytes, false))
-        return CIEL_ERR_INVALID;
-    uint32_t *buf = kmalloc(bytes);
-    if (!buf)
-        return CIEL_ERR_NO_MEMORY;
-    memcpy(buf, (const void *)(uintptr_t)req->pixels_addr, bytes);
-    cursor_buf = buf;
-    cursor_w = req->w;
-    cursor_h = req->h;
-    bool ok = gfx_cursor(req->x, req->y, cursor_sample, req->w, req->h);
-    cursor_buf = NULL;
-    kfree(buf);
+    if (req->pixels_addr) {
+        if (!req->w || !req->h || req->w > 32 || req->h > 32)
+            return CIEL_ERR_INVALID;
+        size_t bytes = (size_t)req->w * (size_t)req->h * sizeof(uint32_t);
+        if (!process_user_buffer(req->pixels_addr, bytes, false))
+            return CIEL_ERR_INVALID;
+        memcpy(cursor_cache, (const void *)(uintptr_t)req->pixels_addr, bytes);
+        cursor_w = req->w;
+        cursor_h = req->h;
+        cursor_cached = true;
+    } else if (!cursor_cached) {
+        return -1;
+    }
+    bool ok = gfx_cursor(req->x, req->y, cursor_sample, cursor_w, cursor_h);
     return ok ? 0 : -1;
 }

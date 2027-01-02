@@ -9,6 +9,7 @@
 #include <arch/platform.h>
 #include <ciel/device/driver.h>
 #include <ciel/device/input.h>
+#include <ciel/gfx/graphics.h>
 #include <arch/io.h>
 #include <ciel/kernel.h>
 #include "alps.h"
@@ -94,11 +95,26 @@ static int mouse_get_id(void)
 
 static void push_event(const mouse_event_t *ev)
 {
+    if (q_head != q_tail && !ev->pressed && !ev->released && !ev->wheel) {
+        uint32_t prev = (q_head + QUEUE_SIZE - 1) % QUEUE_SIZE;
+        volatile mouse_event_t *last = &queue[prev];
+        if (!last->pressed && !last->released && !last->wheel &&
+            last->buttons == ev->buttons) {
+            last->x = ev->x;
+            last->y = ev->y;
+            last->dx += ev->dx;
+            last->dy += ev->dy;
+            last->moved = last->moved || ev->moved;
+            display_dev_wake();
+            return;
+        }
+    }
     uint32_t next = (q_head + 1) % QUEUE_SIZE;
     if (next == q_tail)
         return;
     queue[q_head] = *ev;
     q_head        = next;
+    display_dev_wake();
 }
 
 static void motion(int dx, int dy, int wheel);
@@ -374,6 +390,11 @@ void mouse_set_bounds(int width, int height)
     reported_x = cursor_x = CLAMP(cursor_x, 0, bound_w - 1);
     reported_y = cursor_y = CLAMP(cursor_y, 0, bound_h - 1);
     irq_restore(saved);
+}
+
+bool mouse_pending(void)
+{
+    return q_tail != q_head;
 }
 
 bool mouse_poll(mouse_event_t *out)

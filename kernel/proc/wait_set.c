@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <ciel/gfx/graphics.h>
 #include <ciel/mm/heap.h>
 #include <ciel/user_window.h>
 #include <ciel/net/socket.h>
@@ -76,6 +77,10 @@ static int item_ready(process_t *p, const ciel_wait_item_t *item, uint64_t elaps
         if (handle < 0 || item->events != CIEL_EXPIRED)
             return CIEL_ERR_INVALID;
         return elapsed >= (unsigned)handle ? CIEL_EXPIRED : 0;
+    case CIEL_WAIT_DISPLAY:
+        if (item->events != CIEL_EVENT)
+            return CIEL_ERR_INVALID;
+        return display_dev_input_ready(p->pid) ? CIEL_EVENT : 0;
     default:
         return CIEL_ERR_INVALID;
     }
@@ -128,7 +133,7 @@ int process_wait_many(regs_t *frame, ciel_wait_item_t *items, unsigned count, in
 bool proc_wait_result(process_t *p, wait_set_t *set, regs_t *frame)
 {
     uint64_t now = timer_ticks();
-    if (!set->changed && now < set->deadline)
+    if (!set->changed && now < set->deadline && !display_dev_input_ready(p->pid))
         return false;
     set->changed = false;
     int result = scan(p, set->items, frame->ecx, now - set->start);

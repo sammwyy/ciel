@@ -68,14 +68,13 @@ int main(void)
 
         uint64_t next = desktop_next_wakeup();
         uint64_t now = timer_ticks();
-        int wait_ms = 8;
-        if (next == 0)
-            wait_ms = 0;
-        else if (next > now) {
+        int wait_ms = 0;
+        if (next > now) {
             uint64_t diff = next - now;
             wait_ms = diff > 16 ? 16 : (int)diff;
         }
-        r3_ipc_poll(wait_ms);
+        if (wait_ms > 0)
+            r3_ipc_poll(wait_ms);
     }
 
     klog("[desktop] shutting down cleanly (signal=%d logout=%d)",

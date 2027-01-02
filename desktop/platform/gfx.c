@@ -16,6 +16,11 @@ static rect_t clip;
 static ciel_disp_rect_t dirty_rects[MAX_DIRTY_RECTS];
 static unsigned dirty_count;
 static bool dirty_full;
+static cursor_pixel_fn cursor_last_fn;
+static unsigned cursor_last_w, cursor_last_h;
+static int cursor_last_x, cursor_last_y;
+static bool cursor_hw_active;
+static uint64_t next_window_poll;
 
 static void apply_disp_info(const ciel_disp_info_t *info)
 {
@@ -32,6 +37,8 @@ static void apply_disp_info(const ciel_disp_info_t *info)
     gfx_clip_reset();
     dirty_count = 0;
     dirty_full = true;
+    cursor_hw_active = false;
+    cursor_last_fn = NULL;
 }
 
 bool r3_gfx_acquire(void)
@@ -82,7 +89,9 @@ unsigned gfx_fit_status(void)
 
 bool gfx_poll_window(uint64_t now)
 {
-    (void)now;
+    if (now && now < next_window_poll)
+        return false;
+    next_window_poll = now + 250;
     ciel_disp_info_t info;
     if (ciel_disp_poll_window(&info) == 1) {
         apply_disp_info(&info);
@@ -111,6 +120,8 @@ void gfx_display_sleep(bool off)
 
 void gfx_hide_cursor(void)
 {
+    cursor_hw_active = false;
+    cursor_last_fn = NULL;
     ciel_disp_cursor_t req = {0};
     req.hide = 1;
     ciel_disp_cursor(&req);
@@ -118,19 +129,37 @@ void gfx_hide_cursor(void)
 
 bool gfx_cursor(int x, int y, cursor_pixel_fn pixel, unsigned w, unsigned h)
 {
-    if (!pixel || !w || !h || w > 64 || h > 64) {
+    if (!pixel || !w || !h || w > 32 || h > 32) {
         gfx_hide_cursor();
         return true;
     }
-    static uint32_t pixels[64 * 64];
-    for (unsigned py = 0; py < h; py++)
-        for (unsigned px = 0; px < w; px++)
-            pixels[py * w + px] = pixel(px, py);
+    bool same_shape = cursor_hw_active && pixel == cursor_last_fn &&
+                      w == cursor_last_w && h == cursor_last_h;
+    if (same_shape && x == cursor_last_x && y == cursor_last_y)
+        return true;
     ciel_disp_cursor_t req = {
         .x = x, .y = y, .w = w, .h = h,
-        .pixels_addr = (uint32_t)(uintptr_t)pixels, .hide = 0
+        .pixels_addr = 0, .hide = 0
     };
-    return ciel_disp_cursor(&req) == 0;
+    if (!same_shape) {
+        static uint32_t pixels[32 * 32];
+        for (unsigned py = 0; py < h; py++)
+            for (unsigned px = 0; px < w; px++)
+                pixels[py * w + px] = pixel(px, py);
+        req.pixels_addr = (uint32_t)(uintptr_t)pixels;
+    }
+    bool ok = ciel_disp_cursor(&req) == 0;
+    cursor_hw_active = ok;
+    if (ok) {
+        cursor_last_fn = pixel;
+        cursor_last_w = w;
+        cursor_last_h = h;
+        cursor_last_x = x;
+        cursor_last_y = y;
+    } else {
+        cursor_last_fn = NULL;
+    }
+    return ok;
 }
 
 void gfx_mark_dirty(int x, int y, int w, int h)

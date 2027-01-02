@@ -7,6 +7,7 @@
  */
 
 #include <ciel/device/input.h>
+#include <ciel/gfx/graphics.h>
 #include <arch/platform.h>
 #include <ciel/core/bus.h>
 #include <ciel/device/driver.h>
@@ -113,6 +114,7 @@ static void push_event(uint16_t code, char ch)
     q_head             = next;
     if (((mods | usb_mods) & KMOD_SUPER) && code != KEY_SUPER)
         super_combo = true;
+    display_dev_wake();
 }
 
 /* A press is delivered. The desktop reports key-up when this scan's
@@ -343,6 +345,11 @@ static void keyboard_init(void)
     irq_install(1, keyboard_isr);
 }
 INITCALL(INIT_INPUT, keyboard_init);
+
+bool keyboard_pending(void)
+{
+    return q_tail != q_head;
+}
 
 bool keyboard_poll(key_event_t *out)
 {

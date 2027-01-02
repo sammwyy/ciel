@@ -131,14 +131,20 @@ bool shell_poll_desktop(bool *moved)
 {
     bool dirty = false;
 
-    if (catalog_version != catalog_generation()) {
-        catalog_version = catalog_generation();
-        shell_tooltip_hide();
-        shell_popup_close();
-        shell_build_menu();
-        shell_build_desktop_icons();
-        wm_invalidate_all();
-        dirty = true;
+    static uint64_t next_catalog_check;
+    uint64_t now_ms = timer_ticks();
+    if (now_ms >= next_catalog_check) {
+        next_catalog_check = now_ms + 250;
+        uint32_t gen = catalog_generation();
+        if (catalog_version != gen) {
+            catalog_version = gen;
+            shell_tooltip_hide();
+            shell_popup_close();
+            shell_build_menu();
+            shell_build_desktop_icons();
+            wm_invalidate_all();
+            dirty = true;
+        }
     }
 
     shell_icons_tick();

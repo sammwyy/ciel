@@ -78,6 +78,7 @@ void keyboard_set_layout(keyboard_layout_t layout);
 keyboard_layout_t keyboard_get_layout(void);
 void keyboard_set_fast_repeat(bool fast);
 bool keyboard_poll(key_event_t *out);
+bool keyboard_pending(void);
 uint8_t keyboard_mods(void);
 
 bool mouse_present(void);
@@ -93,6 +94,7 @@ typedef struct {
 void mouse_hid_report(int dx, int dy, int wheel, uint8_t buttons);
 void mouse_tablet_report(unsigned x, unsigned y, int wheel, uint8_t buttons);
 bool mouse_poll(mouse_event_t *out);
+bool mouse_pending(void);
 void mouse_get_position(int *x, int *y);
 uint8_t mouse_buttons(void);
 void mouse_set_bounds(int width, int height);

@@ -106,7 +106,7 @@ static void push_events(ipc_client_t *c)
         int h = c->handles[i];
         ciel_gui_event_t ev;
         bool removed = false;
-        for (int burst = 0; burst < 4; burst++) {
+        for (int burst = 0; burst < 16; burst++) {
             int nr = desktop_user_window_next(c->pid, h, &ev);
             if (nr < 0) {
                 untrack_handle(c, h);
@@ -470,10 +470,14 @@ void r3_ipc_shutdown(void)
 
 void r3_ipc_poll(int timeout_ms)
 {
-    ciel_wait_item_t items[1 + MAX_IPC_CLIENTS];
-    int slot_map[1 + MAX_IPC_CLIENTS];
+    ciel_wait_item_t items[2 + MAX_IPC_CLIENTS];
+    int slot_map[2 + MAX_IPC_CLIENTS];
     unsigned n = 0;
 
+    if (timeout_ms != 0) {
+        items[n] = (ciel_wait_item_t){ .kind = CIEL_WAIT_DISPLAY, .handle = 0, .events = CIEL_EVENT };
+        slot_map[n++] = -2;
+    }
     if (listen_fd >= 0) {
         items[n] = (ciel_wait_item_t){ .kind = CIEL_WAIT_FD, .handle = listen_fd, .events = CIEL_READABLE };
         slot_map[n++] = -1;
@@ -490,7 +494,7 @@ void r3_ipc_poll(int timeout_ms)
         return;
 
     for (unsigned i = 0; i < n; i++) {
-        if (!items[i].ready)
+        if (!items[i].ready || slot_map[i] == -2)
             continue;
         if (slot_map[i] == -1) {
             for (;;) {
