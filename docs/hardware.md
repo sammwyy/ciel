@@ -28,8 +28,11 @@ After `make run`, inspect `build/ciel-serial.log` on the host. With
 ```
 
 `scalar` means Ciel chose the baseline implementation for that operation.
-Check **Task Manager > Graphics** for the current renderer, cursor, PAT
-mapping, DMA traffic, GPU copies, queue notifications and timer interrupts.
+Check **Task Manager > Performance** for per-core CPU utilization and AP
+dispatches, and **Task Manager > Graphics** for the active 2D/3D renderer
+(`VirGL 3D`, `SVGA3D` or `Software (CPU)`), GPU engine and 3D utilization %,
+draws/s, triangles/s, VRAM usage, cursor, PAT mapping, DMA traffic, GPU
+copies, queue notifications and timer interrupts.
 The boot log records initialization; a later mode change or device failure
 can switch the active path. To confirm KVM, use QMP `query-kvm` or the
 [visible drag benchmark](../tests/qemu/drag_display.py), which reports
@@ -56,9 +59,9 @@ the active accelerator.
 | RTC | UTC wall clock for X.509 validity checks | Invalid dates stop TLS; monotonic timers remain independent |
 | TSC | Measure loader, linker, page-in and optical read costs | Cycle timings report zero without TSC; the PIT still keeps time |
 | MSR + PAT | Enable write combining on eligible firmware framebuffer pages | Also needs SSE, SSE2 and memory for page tables; otherwise keep default caching |
-| Local APIC | Start secondary CPUs and wake idle workers with targeted interrupts | Single CPU and 8259 PIC without a local APIC |
+| Local APIC | Start secondary CPUs, run per-AP one-shot ring-3 preemption timers and wake idle cores with targeted IPIs | Single CPU and 8259 PIC without a local APIC |
 | ACPI MADT | Enumerate processors and locate the local APIC | Boot CPU only without a usable table |
-| PIT / LAPIC + `HLT` | Calibrate an always-running local timer against IRQ0; use one-shots up to 50 ms when idle | PIT if ARAT or calibration fails. Active preemption at 1 kHz; polled HID caps sleep at 4 ms |
+| PIT / LAPIC + `HLT` | Calibrate an always-running local timer against IRQ0; use one-shots up to 50 ms when idle on BSP and per-AP one-shots while running ring-3 code | PIT if ARAT or calibration fails. Active preemption at 1 kHz; polled HID caps sleep at 4 ms |
 | PCI INTx | UHCI input completions and staged VirtIO uploads wake the BSP | Polling for EHCI/xHCI, missing IRQ routing or direct DMA |
 
 The [kernel entropy collector](../kernel/core/entropy.c) combines complete
@@ -78,9 +81,13 @@ The latter require independent entropy and use SHA-256 policies, salted
 sessions and encrypted sensitive parameters. This
 does not establish compatibility with a particular physical TPM.
 
-Up to three idle CPUs can help decode and scale independent tile rows and
-render wallpaper stripes. The BSP retains filesystem, application and desktop
-ownership. The test ISO reports `preview TSC ticks/frame` for a clipped scale.
+Online application processors (APs) execute both ring-3 user processes in
+parallel (each with dynamically allocated GDT/TSS, FPU/SSE/AVX2 state and a
+one-shot LAPIC timer, using soft affinity and work stealing) and kernel worker
+batches (`parallel_for` for tile rows and wallpaper stripes). Single-core
+systems bypass the global kernel lock with zero overhead. Filesystem and
+driver I/O remain serialized via the kernel lock and BSP. The test ISO reports
+`preview TSC ticks/frame` for a clipped scale.
 
 Implementation: [CPU detection](../kernel/arch/x86/cpu.c),
 [pixel routines](../kernel/arch/x86/pixels.S),
@@ -233,16 +240,26 @@ and 1 or 2 to cycle timers. Enter applies the choices.
 ## QEMU launcher
 
 These settings apply to [the launcher](../tools/run.sh), not a direct
-`qemu-system-i386` invocation. Combine them, for example:
-`make run MEM=8 CPUS=2 ACCEL=kvm VGA=virtio`.
+`qemu-system-i386` invocation. Two presets are provided:
+
+- `make run`: constrained classic PC profile (`MEM=256`, `CPUS=1`, `pentium3`,
+  `VRAM=8` MiB, 2D/software).
+- `make runhigh`: high-resource host profile (`MEM=4096`, all host CPUs via
+  `nproc`, KVM `-cpu max`/`host`, `virtio-vga-gl` with `HOSTMEM=1 GiB` VirGL 3D
+  and GTK `gl=on,zoom-to-fit=on`; uses `GDK_BACKEND=x11` on Wayland hosts to
+  keep absolute pointer scaling aligned and avoid GL flicker).
+
+Overrides can be combined with either target, for example:
+`make run MEM=8 CPUS=2 ACCEL=kvm VGA=virtio` or `CPUS=8 make runhigh`.
 
 | Setting | Behavior |
 |---|---|
-| `ACCEL=auto` (default) | Try KVM when available, otherwise TCG. Use `-cpu max` in either case. |
+| `ACCEL=auto` (default) | Try KVM when available, otherwise TCG. `make run` defaults to `-cpu pentium3`; `make runhigh` uses `-cpu max`/`host`. |
 | `ACCEL=kvm` | Require KVM and use `-cpu host`. No TCG fallback. |
-| `ACCEL=tcg` | Force software CPU emulation with `-cpu max`, even on a KVM host. |
-| `CPUS=1` (default) | Number of virtual CPUs offered to Ciel. Check `CPUs online` for how many started. |
-| `VGA` unset | Prefer VirtIO VGA for local windows when advertised. Use standard VGA otherwise, including headless and VNC runs. |
+| `ACCEL=tcg` | Force software CPU emulation, even on a KVM host. |
+| `CPUS` | Number of virtual CPUs (`1` in `make run`, all host cores up to `32` in `make runhigh`). Check `CPUs online` in the serial log. |
+| `VRAM` / `HOSTMEM` | Video memory (`VRAM=8` MiB in `make run`; `HOSTMEM=1024` MiB VirGL host memory and `VRAM=256` MiB in `make runhigh`). |
+| `VGA` | `make run` prefers 2D VirtIO VGA for local windows (or `VGA=std`/`vmware` with 8 MiB VRAM); `make runhigh` uses `VGA=virgl` (`virtio-vga-gl`). |
 
 ## Display support
 
@@ -251,10 +268,10 @@ These settings apply to [the launcher](../tools/run.sh), not a direct
 | BIOS VBE / `VGA=std` | Firmware framebuffer or Bochs DISPI, CPU uploads and software cursor | QEMU, including XRGB8888 and RGB565 |
 | `VGA=virtio` | Batched direct DMA, optional fenced staging, asynchronous flush and hardware cursor | QEMU; 32-bit scanout with linear framebuffer fallback. |
 | `-vga none -device virtio-gpu-pci` | Same 32-bit scanout without a VGA aperture | Primary only, fixed boot geometry. Setup failure returns to text; no linear framebuffer on device loss. |
-| `VGA=virgl` | Texture copies, retained resize blits and solid tile fills | QEMU GTK with OpenGL. Software mirror, not a shader compositor or an application OpenGL API. |
-| `VGA=vmware` | SVGA II FIFO copies, fills and hardware cursor when advertised | QEMU emulation; not a VMware Workstation validation |
-| VBoxVGA / VBoxSVGA | DISPI plus VBVA dirty rectangles when HGSMI accepts the ring | VirtualBox 7.2.8; CPU still writes pixels. Falls back to DISPI. |
-| VMSVGA | SVGA II framebuffer write tracking | VirtualBox 7.2.8; not the QEMU FIFO path |
+| `VGA=virgl` / `make runhigh` | VirGL 2D texture copies, resize blits, solid fills and **VirGL 3D** hardware rasterizer (`CIEL_IOCTL_GPU3D_SUBMIT`) | QEMU `virtio-vga-gl` with host OpenGL. Drives `libgl.so.1` and 3D demos natively on host GPU; falls back cleanly to software CPU rendering if unavailable. |
+| `VGA=vmware` / VMware SVGA II | SVGA II Extended FIFO 2D copies, fills, hardware cursor and **SVGA3D** hardware rasterizer when `CAP_3D \| CAP_EXTENDED_FIFO` are advertised | QEMU SVGA II (2D FIFO + software 3D fallback) and VMware Workstation with 3D enabled (`SVGA3D`). |
+| VBoxVGA / VBoxSVGA (`80ee:beef`) | `svga.ko` probes hybrid PCI BAR layout (BAR0 VRAM, BAR1 I/O, BAR2 FIFO) for **SVGA3D** when 3D is enabled; otherwise hands off to `vbva.ko` (DISPI + VBVA dirty rectangles) | VirtualBox 7.2.8; automatically falls back to VBVA/DISPI 2D and software 3D when 3D is disabled. |
+| VMSVGA (`15ad:0405`) | SVGA II framebuffer tracking plus **SVGA3D** hardware acceleration when 3D is enabled in VM settings | VirtualBox 7.2.8 (`VMSVGA` + 3D on Linux VM type); falls back to software 3D when disabled. |
 | `VGA=qxl` | Primary QXL VGA aperture with DISPI mode changes | QEMU with SPICE; no native QXL drawing commands or secondary adapters |
 | ATI Rage 128 Pro PF `1002:5046`, Radeon RV100 QY `1002:5159` | `rage128.ko` and `radeon.ko` add local fills and overlapping copies to a linear 32-bit VBE mode | Revision 00 only; no mode setting, hardware cursor or 3D. Not a claim about other R100/R200 boards |
 | Intel GMA 950, Intel HD, other AMD Radeon | BIOS VBE only if the firmware provides a compatible mode | No native drivers or physical GPU validation |

@@ -12,9 +12,12 @@ sudo dnf install make gcc libgcc.i686 clang binutils nasm python3 xorriso \
     qemu-system-x86 qemu-img dosfstools mtools e2fsprogs
 ```
 
-Use `make run` for a window or `make run-serial` to also see the boot log
-in your terminal. Set `MEM=8` for an 8 MiB guest. If the host has no
-PipeWire backend, use `make run AUDIODEV=driver=none,id=ciel-audio`.
+Use `make run` for the classic constrained PC profile (256 MiB RAM, 1 Pentium III
+core, 8 MiB VRAM), `make runhigh` for the maxed-out profile (4 GiB RAM, all host
+CPU cores with KVM, and `virtio-vga-gl` with 1 GiB VirGL 3D host memory), or
+`make run-serial` to also see the boot log in your terminal. Set `MEM=8` for an
+8 MiB guest. If the host has no PipeWire backend, use
+`make run AUDIODEV=driver=none,id=ciel-audio`.
 
 | Build option | Effect |
 |---|---|
@@ -93,15 +96,30 @@ In Terminal, run `settings` by itself or with a section name:
 `taskbar`, `notices`, or `privacy`.
 For example, `settings network` opens just the Network window.
 
-**Settings > Appearance > Theme** changes your desktop colors. Click a
-swatch or use the arrows to preview Sky, Pine, Sand or Lavanda.
-Apply updates the taskbar, Start menu, window frames, graphical Terminal,
-dialogs and open system-themed applications. Previewing a color and
-pressing Esc leaves your saved choice unchanged.
+**Settings > Appearance > Theme** changes your desktop colors and light/dark
+mode independently. Choose between eight palettes (**Sky**, **Pine**,
+**Sunflare**, **Lavanda**, **Rose**, **Dune**, **Scarlet** and **Plate**) in
+either Light or Dark mode, adjust UI scale, and pick a background from the
+dropdown or galleries (Solid, Gradient, or Picture with fit modes). Apply
+updates the taskbar, Start menu, window frames, graphical Terminal, dialogs
+and open system-themed applications. Previewing a theme and pressing Esc
+leaves your saved choice unchanged. The desktop renders 4-bit antialiased
+TrueType fonts via **libfont**, and **Font Manager** lets you inspect, preview,
+install (system or per-user) and remove fonts.
 
-**Background > Follow theme** is the default. The desktop draws the
-Ciel waves in the active theme's colors. Choose Solid color, Gradient
-or Picture to keep the background independent of theme changes.
+The desktop supports multiple **virtual workspaces**, a three-zone configurable
+taskbar (pinned apps, icons-only mode and auto-hide), four-edge window resize
+with drag-snap, an **Alt+Tab** switcher, desktop icon rubber-band selection and
+grid placement, **Trash**, a **Screenshot** tool, a **Lock screen**,
+**Notification history** and **Clipboard history**. **File Explorer** supports
+multiple tabs, a breadcrumb bar, icon grid view, recursive subfolder search and
+dimmed hidden entries; **Terminal** supports multiple tabs, color themes,
+reverse search, streamed `~/.shlog` history and `~/.shrc` startup scripts;
+**Start > Demos** includes **Hello Triangle**, **Hello Cube**, **Shader Toy**
+(4 GPU 3D / CPU fallback modes), **Fractals** and **Nyancat** (with 3D rainbow
+mode and chiptune synth); and **Settings > Network** adds a custom CA
+certificate store, HTTP/HTTPS proxy settings, configurable DNS servers and DNS
+cache controls.
 
 **Background > Browse** opens the file picker in Pictures. Choose a
 baseline JPEG or noninterlaced 8-bit RGB/RGBA PNG up to 4096 x 4096
@@ -213,15 +231,18 @@ On installed profiles, `/tmp` and
 ### Task Manager
 
 Use **Ctrl+Shift+Esc** to open Task Manager. Click column headings to sort
-processes. Select a row and press Enter for its properties, including
-the memory breakdown. **End Process** or Delete asks for confirmation;
-Enter or Esc cancels. The table counts user processes and their execution
-contexts, not kernel workers.
+entries, or select a row and press Enter for its properties and memory
+breakdown. **End Process** or Delete asks for confirmation; Enter or Esc
+cancels.
 
-Tab or the arrow keys switch between Processes, Performance, Memory and
-Devices. The graphs show up to 60 samples. Options can pause sampling
-or restrict the Memory column to private pages. F5 refreshes even while
-paused. Devices lists PCI functions and drivers bound by the PCI registry.
+Switch between **Applications**, **Processes** (grouped nested process tree),
+**Performance** (overall and per-core CPU utilization graphs plus SMP AP
+dispatch counters), **Memory** (exact physical memory color map, category
+breakdown cards and top processes via `CIEL_IOCTL_MEMORY_MAP`), **I/O**,
+**Graphics** (VRAM usage, `presents/s`, `MiB/s`, real-time **GPU engine %** and
+**3D %**, active 3D backend such as `VirGL 3D`, `SVGA3D` or `Software (CPU)`,
+and `draws/s` / `tri/s` throughput) and **Devices** (PCI functions and bound
+drivers). The graphs show up to 60 samples; F5 refreshes even while paused.
 
 In Settings and Task Manager, hover over a menu title to highlight it.
 Click to open, then move across titles to switch menus. F10 opens the

@@ -33,15 +33,22 @@ disk and a serial log at `build/ciel-serial.log`. Install `qemu-img` and
 `dosfstools` for the disk image. The default audio backend is PipeWire.
 
 ```sh
-make run MEM=8
+make run              # Classic constrained PC profile (256 MiB, 1 core, 8 MiB VRAM)
+make run MEM=8        # Low-memory 8 MiB desktop test
+make runhigh          # High-resource profile (4 GiB, all host cores, VirGL 3D)
 make run ACCEL=kvm CPUS=2  # Require KVM and expose the host CPU
 make run VGA=std      # Original VGA / DISPI path
 make run-serial MEM=4
 ```
 
-`make run` prefers KVM and VirtIO VGA for local windows, with TCG and
-standard VGA as alternatives. Ciel detects AVX2 or SSE2 for graphics and ERMS for
-bulk memory operations at boot. Neither extension nor a 3D GPU is required.
+`make run` uses a constrained single-core classic PC profile (256 MiB RAM,
+Pentium III, 8 MiB VRAM, 2D/software) so low-end behavior stays easy to test,
+while `make runhigh` enables 4 GiB RAM, all host CPU cores with KVM, and
+`virtio-vga-gl` with 1 GiB VirGL 3D host memory. Ciel detects AVX2 or SSE2 for
+graphics, ERMS for bulk memory operations, SMP cores for parallel Ring-3
+scheduling, and optional hardware 3D acceleration (`VirGL 3D` in QEMU or
+`SVGA3D` in VMware and VirtualBox) with automatic software fallback. Neither
+SIMD extensions nor a 3D GPU are required.
 See the [hardware and acceleration matrix](docs/hardware.md) for CPU
 requirements, driver support and how to check which paths are active.
 
@@ -110,9 +117,10 @@ the volume is not encrypted.
 
 ## Development
 
-Ciel has its own BIOS and UEFI loaders, kernel and ELF32 runtime. Applications run
-in separate address spaces. The compositor and window manager run in the
-kernel. See the [source map](ARCHITECTURE.md#3-repository-layout) and
+Ciel has its own BIOS and UEFI loaders, kernel and ELF32 runtime. Applications,
+the desktop compositor and the window manager (`/system/bin/desktop.elf`) run
+in ring 3 in separate address spaces and schedule across available SMP cores.
+See the [source map](ARCHITECTURE.md#3-repository-layout) and
 [application guide](docs/programs.md) for the code layout and build rules.
 
 To port C source, build the [SDK sysroot](docs/programs.md#sdk-wrapper)

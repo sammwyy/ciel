@@ -14,14 +14,13 @@ before the dependent work starts.
 ## Remaining boundaries
 
 See [the source tree](ARCHITECTURE.md#3-repository-layout) for current
-locations. The shell runs in ring 3. The desktop compositor still executes
-in ring 0 and its migration requires runtime changes.
+locations. Both the shell and the desktop compositor (`/system/bin/desktop.elf`)
+now run in ring 3 under the service supervisor.
 
 | Component | Goal | Prerequisite |
 |-----------|------|--------------|
 | `kernel/lib/printf.c` and `kernel/fs/path.c` | Provide userspace equivalents in `libraries/libc/` | Public C interfaces |
-| `kernel/gfx/` | Retain a minimal console renderer | Framebuffer device and desktop process |
-| `desktop/` | Run as a compositor process | Display handoff, input devices and IPC |
+| `kernel/gfx/` | Retain a minimal console, scanout and GPU 3D driver layer | Framebuffer device and desktop process (done) |
 | `libraries/libimage/decoders/` and `libraries/codecs/` | Port more formats to ring 3 | Userspace allocation and file interfaces |
 | `resources/icons/atlas.bin` | image files in the root filesystem | Phase 3: desktop loads icons at runtime |
 | `kernel/drivers/video/vga_text.c` console logic | `kernel/tty/` | Phase 2: TTY core and console driver interface exist |
@@ -297,8 +296,9 @@ driver fallbacks and the environments tested.
 
 - [ ] IOAPIC support; the kernel routes device IRQs through the 8259 PIC
       while running multiple CPUs.
-- [x] BSP LAPIC calibration, idle one-shots, UHCI completion IRQs and XSAVE/AVX2.
-- [ ] AP scheduling timers and EHCI/xHCI completion IRQs.
+- [x] BSP LAPIC calibration, idle one-shots, per-AP one-shot LAPIC ring-3
+      preemption timers, UHCI completion IRQs and XSAVE/AVX2.
+- [ ] EHCI/xHCI completion IRQs.
 - [ ] HPET or TSC-based monotonic clock.
 
 ### PC platform boundaries

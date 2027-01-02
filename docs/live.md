@@ -121,18 +121,16 @@ On 2D devices with INTx and at least 6 MiB free, a 256 KiB staging region
 allows small updates to outlive the frame. Ciel checks the returned fence
 before flushing or reusing that region. Larger frames retain direct DMA.
 
-`make run VGA=virgl` requires QEMU `virtio-vga-gl`, GTK with GL support and
-a working host OpenGL renderer. A VirGL context copies clean window content
-through a temporary host texture to handle overlapping moves. A clean
-topmost resize with a hardware cursor can retain the original content there
-and issue scaled blits until a new client frame arrives. Outside a resize,
-the compositor can identify a large uniform region from its solid tiles.
-VirGL uploads one pixel and stretches it through the existing temporary
-texture instead of uploading the region. Overlapping damage cancels the
-hint and ordinary DMA handles the area. Ciel still
-draws widgets in software; this is not a user-space OpenGL implementation.
-If the host uses a software renderer such as llvmpipe, the default 2D mode
-can be faster. If QEMU cannot initialize GL, use `make run VGA=virtio`.
+`make run VGA=virgl` (and `make runhigh`, which defaults to `virtio-vga-gl`
+with 1 GiB host memory) requires QEMU `virtio-vga-gl`, GTK with GL support and
+a working host OpenGL renderer. In addition to 2D VirGL texture copies, resize
+blits and solid tile fills, `virtio-gpu.ko` initializes a **VirGL 3D** hardware
+rasterizer context (TGSI vertex/fragment shaders, color + 24-bit depth targets
+and DMA VBOs) exposed to userland `libgl.so.1` through `CIEL_IOCTL_GPU3D_SUBMIT`.
+Desktop widgets still compose in ring 3 without requiring 3D; if host GL is
+unavailable or a software renderer such as llvmpipe is used, `make run VGA=virtio`
+keeps the fast 2D DMA path and `libgl.so.1` falls back automatically to CPU
+rasterization.
 
 `make run VGA=qxl` uses the primary QXL adapter's VGA aperture, including
 DISPI runtime modes when available. This works with a SPICE display
@@ -386,16 +384,17 @@ Use legacy BIOS, an IDE optical drive and the Live ISO. VirtualBox 7.2.8
 on Linux reached the 800x600x32 desktop and opened Task Manager with
 8 MiB of RAM, 16 MiB of VRAM and 3D disabled on all three controllers:
 
-- VBoxVGA and VBoxSVGA (`80ee:beef`) use DISPI and probe for HGSMI.
-  When the host accepts VBVA, Ciel uses the last 128 KiB of available
-  VRAM for adapter information and a dirty-rectangle ring. The CPU still
-  writes pixels. Insufficient VRAM, rejected setup or ring congestion
-  leave conventional DISPI write tracking in place. The serial log should
-  report `16384 KiB VRAM`. A 32-bit data port read returns the byte
-  count; the Bochs size register instead counts monitors on these devices.
-- VMSVGA (`15ad:0405`) uses SVGA II with framebuffer write tracking
-  (`traces`). An empty FIFO sync makes the host apply new geometry; pixel
-  updates do not use the legacy rectangle FIFO tested with QEMU `-vga vmware`.
+- VBoxVGA and VBoxSVGA (`80ee:beef`): when **Enable 3D Acceleration** is
+  enabled on **VBoxSVGA**, `svga.ko` detects its hybrid PCI BAR layout (BAR0
+  VRAM, BAR1 SVGA I/O ports, BAR2 FIFO) and activates **SVGA3D** hardware
+  acceleration over the Extended FIFO. Without 3D (or on VBoxVGA), `svga.ko`
+  defers to `vbva.ko`, which uses DISPI and HGSMI/VBVA dirty-rectangle updates
+  (using the last 128 KiB of VRAM when accepted).
+- VMSVGA (`15ad:0405`, available with 3D on Linux VM types in VirtualBox) uses
+  `svga.ko` with SVGA II framebuffer tracking and activates **SVGA3D** hardware
+  acceleration whenever `CAP_3D | CAP_EXTENDED_FIFO` are advertised (32–64 MiB
+  VRAM recommended when 3D is enabled). With 3D disabled, `libgl.so.1` falls
+  back automatically to CPU rendering.
 
 Ciel registers graphics support on VMMDev (`80ee:cafe`) and polls for
 primary display size requests during login, setup and desktop use. Enable

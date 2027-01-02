@@ -1002,10 +1002,12 @@ and abnormal termination skip cleanup. The low-level hello example supplies
 its own `_start` and calls the ABI directly.
 
 The build links `libciel.a` and `libc.a` for programs using the startup
-object. GUI programs also link `libui.a`, `libgfx.a` and `libfont.a`. Only
-referenced archive members are pulled in. Use `<ciel/widgets.h>` for controls,
-`<ciel/canvas.h>` for tile drawing, `<font.h>` for font loading, metrics and
-text composition, and `<ciel/ui.h>` for text cells.
+object. GUI programs link shared system libraries (`libui.so.1`, `libgfx.so.1`,
+`libfont.so.1`, and optionally `libgl.so.1`, `libgameng.so.1`, `libarcade.so.1`,
+`libpkg.so.1` and `libfsfmt.so.1`) so code pages are shared across processes.
+Use `<ciel/widgets.h>` for controls, `<ciel/canvas.h>` for tile drawing,
+`<font.h>` for font loading, metrics and antialiased text composition,
+`<GL/gl.h>` for 3D rendering, and `<ciel/ui.h>` for text cells.
 
 ### Format libraries
 
@@ -1038,7 +1040,8 @@ reserved for formats shared across multiple processes or discovered dynamically.
 | `libbmp` | `<bmp.h>` | `-lbmp` | Static / Shared | Uncompressed BMP decoder (`libbmp.so.1`) |
 | `libwebp` | `<webp.h>` | `-lwebp` | Shared | WebP media provider and decoder (`libwebp.so.1`) |
 | `libunicode` | `<unicode.h>` | `-lunicode` | Optional static | Generated UCD NFC/NFD normalization and extended grapheme clusters |
-| `libfont` | `<font.h>` | `-lfont` | Static | PSF2, bounded TrueType rasterizer, fallback bitmap font, metrics and composition |
+| `libfont` | `<font.h>` | `-lfont` | Shared | PSF2, bounded 4-bit AA TrueType rasterizer (`libfont.so.1`), RAM-cached reads, fallback bitmap font, metrics and composition |
+| `libgl` | `<GL/gl.h>` | `-lgl` | Shared | OpenGL-style 3D library (`libgl.so.1`) with hardware `VirGL 3D` / `SVGA3D` backend (`CIEL_IOCTL_GPU3D_SUBMIT`, `glIsHardwareAccelerated()`, `glGetRendererString()`) and transparent CPU software fallback |
 | `libmp3` | `<mp3.h>` | `-lmp3` | Shared | Ciel streaming and indexing around scalar minimp3 (`libmp3.so.1`) |
 | `libcrypto` | `<crypto.h>`, `<ciel/crypto.h>` | `-lcrypto` | Static / Shared | BearSSL, Mbed TLS and Monocypher primitives and system entropy |
 

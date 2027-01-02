@@ -16,12 +16,15 @@ code.
 
 ### 1.1 Summary
 
-The desktop compositor still runs in ring 0. The console and Terminal
-each launch `/system/bin/shell.elf` in ring 3. Other programs run through
-a command, an explicit ELF path or the desktop menu.
-The boot processor schedules user processes from a growable table. Timer preemption keeps the
-console responsive when a user program loops. They have console I/O and filesystem access
-through private integer descriptors over RAM and mounted filesystems.
+The desktop compositor and window manager run as a standalone ring-3 server
+(`/system/bin/desktop.elf`) managed by the service supervisor. The console and
+Terminal each launch `/system/bin/shell.elf` in ring 3. Other programs run
+through a command, an explicit ELF path or the desktop menu.
+The scheduler runs ring-3 processes from a growable table across the boot
+processor and online application processors (APs). Timer preemption keeps the
+system responsive when a user program loops. Processes have console I/O and
+filesystem access through private integer descriptors (scaling dynamically from
+32 to 64 with RAM) over RAM and mounted filesystems.
 User programs can create child processes with `spawn` and wait for their
 exit without blocking the boot processor.
 
@@ -29,17 +32,17 @@ exit without blocking the boot processor.
 |---------------------|--------------------------------------------------------------|
 | CPU target          | i386 ABI (`-m32 -march=i586`), protected mode                |
 | Boot                | BIOS VGA/VBE or x64 UEFI GOP, shared i386 handoff |
-| Privilege           | Kernel/desktop ring 0; shell, utilities and apps ring 3     |
+| Privilege           | Kernel ring 0; desktop server, shell, utilities and apps ring 3 |
 | Paging              | Supervisor identity map (PSE); 4 KiB user pages per process  |
 | Memory isolation    | Ring-3 programs cannot access the kernel or each other       |
-| Processes           | On-demand slots, distinct address spaces and kernel stacks; BSP-only scheduling |
-| Threads             | 32 kernel slots; up to 8 preemptible user contexts per process on the BSP |
-| SMP                 | APs brought up via ACPI MADT + LAPIC INIT/SIPI               |
-| Interrupts          | 8259 PIC, PIT or calibrated BSP LAPIC timer                   |
-| Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, GUI handles/events/surfaces/theme/icons, sysinfo and load counters, keyboard ioctl, PCM audio |
+| Processes           | On-demand slots, distinct address spaces and kernel stacks; parallel SMP ring-3 scheduling with soft affinity and work stealing |
+| Threads             | 32 kernel slots; up to 8 preemptible user contexts per process |
+| SMP                 | APs brought up via ACPI MADT + LAPIC INIT/SIPI; per-CPU GDT/TSS/FPU and one-shot LAPIC timers |
+| Interrupts          | 8259 PIC, PIT or calibrated BSP LAPIC timer, per-AP one-shot LAPIC timers and wake IPIs |
+| Syscalls            | `int 0x80`: VFS I/O, process lifecycle and listing, display device and named IPC services, GPU 3D submit, telemetry ioctls, keyboard ioctl, PCM audio |
 | Filesystem          | RAM namespace, ISO9660 or EXT2 system, optional EXT2 profile, FAT16/32, exFAT, restricted EXT4 and NTFS, read-only UDF |
 | Network             | Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS in the kernel, TLS 1.3/1.2 in user space (1.2 only on minimal) |
-| Graphics            | VirtIO VGA, DISPI, SVGA II or firmware; optional VirGL copies and hardware cursors |
+| Graphics            | VirtIO VGA/GPU, DISPI, SVGA II, VBVA or firmware; optional 2D blits, hardware cursors and VirGL 3D / SVGA3D hardware acceleration |
 
 ### 1.2 Boot flow
 
@@ -164,10 +167,15 @@ include path is needed to build applications.
   Descriptors, sessions, paths, library handles and text faults have separate
   implementations. `execution.c` restores the address space before `wait.c`
   delivers deferred results.
-- `desktop/shell/desktop.c` coordinates polling and damage. Menu, tray,
-  icon, calendar, tooltip and notification state stays with the widgets.
-  The window manager separates stacking and lifetime from input, geometry,
-  decoration drawing and optional cached surfaces. These still run in ring 0.
+- `desktop/shell/desktop.c` coordinates polling, IPC tile uploads and damage
+  inside the standalone ring-3 `/system/bin/desktop.elf` server supervised by
+  the service manager. Menu, tray, icon, workspace, calendar, tooltip and
+  notification state stays with the desktop process. The window manager
+  separates stacking and lifetime from input, geometry, decoration drawing,
+  multi-rect opaque occlusion culling and optional band composition (automatic
+  at 16 MiB RAM or less). Clients connect over named IPC services with
+  dynamically negotiated shared-memory tile rings (`64/32/16 KiB`) and a
+  RAM-scaled client ceiling (`24/40/56` concurrent GUI apps).
 
 **Adding a built-in driver.** Add the source to the target's `drivers.mk`.
 Use `REGISTER_DRIVER(descriptor)` for a normal PCI driver, or
@@ -196,34 +204,46 @@ returning from the text loop and starting the desktop loop.
   restoring periodic preemption. Active playback, queued reads, runnable
   work and captured pointer motion retain the short tick. Idle time is
   elapsed guest milliseconds, not the number of timer interrupts.
-- The loop calls `process_schedule()` for one READY ring-3 job at a time
-  for at most 5 ms. Timer interrupts save the user register frame and resume
-  the kernel loop; a syscall that reaches the deadline also yields before
-  returning to ring 3. Each job retains its address space and kernel stack
-  across slices. Jobs cannot run on application processors.
-- Application processors run `thread_run(4)` cooperatively, then register
-  as idle under the pool lock and sleep with `sti; hlt`. Spawning or
-  waking an unpinned worker sends one targeted IPI. The BSP still polls
-  sleeping-thread deadlines; APs have no periodic local timer.
-  `parallel_for` lends idle AP stacks to a synchronous batch of disjoint
-  tile rows or wallpaper stripes. The BSP also claims work, cancels late
-  invitations under the pool lock and joins all active readers before return.
-- The BSP can preempt ring-3 jobs while an AP runs kernel workers; APs do not
-  enter ring 3 until they have their own TSS and privilege-transition stack.
+- The loop calls `process_schedule()` on the BSP for a READY ring-3 job for
+  at most 5 ms, while online APs independently dispatch READY ring-3 jobs via
+  `process_schedule_ap()`. Ring-3 user code executes in parallel across all
+  online cores without locking; syscalls, page faults and kernel-loop steps
+  serialize shared kernel state (VFS, drivers, IPC and process tables) behind
+  a fast-path global kernel lock (`kernel/core/kernel_lock.c`) that becomes a
+  no-op on single-core machines.
+- Each online AP owns a dynamically allocated GDT/TSS (`esp0` kernel stack and
+  user TLS `FS`/`GS` descriptors), per-CPU kernel return ESP, per-CPU
+  FPU/SSE/AVX2 save area, and a one-shot LAPIC preemption timer armed only
+  while running a ring-3 process (zero extra interrupts while idle in `HLT`).
+- Scheduling uses soft affinity (`last_cpu`) to preserve L1/L2 cache and TLB
+  locality, with work stealing when a core's local matches are exhausted.
+  Process spawns, IPC/wait wakeups, signals and remote kills send targeted
+  LAPIC wake IPIs to idle or running APs.
+- Application processors run `thread_run(4)` for kernel workers, then
+  `process_schedule_ap()` for ring-3 processes, and sleep with `sti; hlt`
+  when neither has work. `parallel_for` lends idle AP stacks to a synchronous
+  batch of disjoint tile rows or wallpaper stripes.
 - Timer preemption can transfer control to another worker before `thread_run()`
   resumes; its pending state is committed for the worker that actually
   returned to the scheduler.
-- `thread_spawn_pinned()` restricts a thread to the boot processor because the
-  filesystem and network stack have no SMP-safe locking.
+- `thread_spawn_pinned()` restricts a kernel worker to the boot processor for
+  subsystems that require BSP ownership.
 
-The loop still uses budgeted pull scheduling on the BSP, not per-CPU run
-queues. Trusted kernel UI callbacks remain ring 0: one that never returns
-can still stall this loop.
+Per-CPU run queues and fine-grained locks for hot syscall paths (private page
+faults, IPC and futex waits) remain future work.
 
 ### 1.5 Desktop, libraries and applications
 
-- `desktop/` supplies window management, the graphical launcher, the taskbar,
-  the start menu and the event loop. Its code links into the kernel.
+- `desktop/` builds `/system/bin/desktop.elf`, the standalone ring-3
+  compositor, window manager, taskbar, start menu and workspace shell,
+  communicating with the kernel through `/dev/display` and with apps over
+  named IPC channels and shared-memory tile rings.
+- `libraries/` provides shared userland libraries (`libui`, `libgfx`,
+  `libfont`, `libgl`, `libgameng`, `libpkg`, `libarcade`, `libfsfmt`,
+  `libimage`, `libaudio`, `libcrypto`, `libtls`) alongside static format
+  archives. `libgl.so.1` routes 3D rendering through `CIEL_IOCTL_GPU3D_SUBMIT`
+  (`VirGL 3D` or `SVGA3D`) when hardware acceleration is available, falling
+  back transparently to software CPU rasterization.
 - `apps/`, `system/coreutils/`, `sdk/examples/` and `tests/userspace/` supply
   separate ELF32 programs. The linker uses the SDK startup object for
   programs that define `main`. Low-level examples and probes can supply
@@ -421,17 +441,16 @@ can still stall this loop.
 
 ```
 apps/                  -> libui -> libgfx -> libciel + libc
+desktop/ (desktop.elf) -> libfont + libgfx -> libciel + libc -> /dev/display + IPC
 system/{shell,coreutils,netutils}/ -> libciel + libc
 libciel                -> sdk/include/uapi/ciel
-kernel/main.c          -> desktop + kernel loop
+kernel/main.c          -> service supervisor + kernel loop
 kernel/tty/            -> channels + process scheduler
-desktop/ + syscall     -> kernel/fs/catalog.c -> VFS and ELF header probes
-desktop/               -> kernel graphics, filesystem, input and processes
 ```
 
-The shell uses only the public ABI. `system/commands.def` supplies command
-names to the catalog and help and dispatch tables to the user programs.
-The desktop still depends on private kernel interfaces.
+The desktop server and shell both use the public ABI (`sdk/include/uapi/ciel/`).
+`system/commands.def` supplies command names to the catalog and help and
+dispatch tables to the user programs.
 
 ### 1.7 Build and test
 
