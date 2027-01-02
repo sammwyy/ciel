@@ -625,11 +625,15 @@ static void preview_palette(ciel_canvas_t *c, int width, int height)
         }
     }
 
-    /* Independent Light / Dark appearance switch + Fonts manager shortcut */
+    /* Independent Light / Dark appearance switch + UI scale + Fonts manager shortcut */
     int ay = height - 214;
-    ciel_canvas_text(c, 22, ay + 5, 92, "Appearance", c->theme->foreground);
+    unsigned ui_scale = ((unsigned)ux_flags & CIEL_UX_UI_SCALE_MASK) >> CIEL_UX_UI_SCALE_SHIFT;
+    static const char *const scale_labels[3] = {"S", "M", "L"};
+    ciel_canvas_text(c, 22, ay + 5, 52, "Scale:", c->theme->foreground);
+    for (int s = 0; s < 3; s++)
+        ciel_canvas_button(c, 76 + s * 30, ay, 26, 26, scale_labels[s], ui_scale == (unsigned)s);
     int seg_x = 22 + w - 184;
-    ciel_canvas_button(c, seg_x - 94, ay, 86, 26, "Fonts...", false);
+    ciel_canvas_button(c, seg_x - 86, ay, 78, 26, "Fonts...", false);
     ciel_canvas_button(c, seg_x, ay, 88, 26, "Light", !dark);
     ciel_canvas_button(c, seg_x + 96, ay, 88, 26, "Dark", dark != 0);
 
@@ -687,7 +691,7 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
         else if (page == 2)
             preview_palette(c, w, h);
         else if (page == 1)
-            background_paint(c, w, h, value);
+            background_paint(c, w, h, value, ux_flags);
         else {
             preview(c, w, h);
             display_paint(c, x, w - 44, h);
@@ -764,9 +768,16 @@ static void paint(ciel_widget_view_t *v, ciel_canvas_t *c, void *context)
             ciel_strlcpy(level + strlen(level), "%", 2);
             ciel_canvas_text(c, w - 70, 67, 48, level, t->foreground);
             ciel_canvas_slider(c, x, 123, w - 44, audio.volume, 100, 16);
-            ciel_canvas_button(c, x, 149, 60, 28, "-", false);
-            ciel_canvas_button(c, x + 66, 149, 60, 28, "+", false);
-            ciel_canvas_button(c, x + 132, 149, 100, 28, audio.muted ? "Unmute" : "Mute", audio.muted);
+            ciel_canvas_button(c, x, 149, 54, 28, "-", false);
+            ciel_canvas_button(c, x + 60, 149, 54, 28, "+", false);
+            ciel_canvas_button(c, x + 120, 149, 92, 28, audio.muted ? "Unmute" : "Mute", audio.muted);
+            ciel_canvas_button(c, x + 218, 149, 98, 28, "Test chime", false);
+            ciel_canvas_fill(c, x, 188, w - 44, 1, t->border);
+            ciel_canvas_fill(c, x, 189, w - 44, 1, t->panel_light);
+            ciel_canvas_checkbox(c, x, 198, w - 44, "Play dialog & alert chimes",
+                                 (ux_flags & CIEL_UX_NO_CHIMES) == 0, false);
+            ciel_canvas_checkbox(c, x, 226, w - 44, "Play notification & startup sounds",
+                                 (ux_flags & CIEL_UX_NO_NOTIFY_SFX) == 0, false);
         } else if (current == USERS) {
             value_row(c, x, 112, w - 44, "Name", user.display_name, t);
             value_row(c, x, 136, w - 44, "User", user.username, t);
@@ -834,7 +845,11 @@ static void click(ciel_gui_event_t e)
         int ay = h - 214, seg_x = w - 184;
         int gy = h - 180, row_h = 54, gap_y = 6;
         if (y >= ay && y < ay + 26) {
-            if (x >= seg_x - 94 && x < seg_x - 8)
+            if (x >= 54 && x < 144 && (x - 54) % 30 < 26) {
+                int s = (x - 54) / 30;
+                if (s >= 0 && s < 3)
+                    ux_flags = (ux_flags & ~CIEL_UX_UI_SCALE_MASK) | (s << CIEL_UX_UI_SCALE_SHIFT);
+            } else if (x >= seg_x - 86 && x < seg_x - 8)
                 ciel_app_launch("org.ciel.font_viewer", NULL);
             else if (x >= seg_x && x < seg_x + 88)
                 ux_flags &= ~CIEL_UX_DARK_MODE;
@@ -869,10 +884,16 @@ static void click(ciel_gui_event_t e)
         if (y >= 115 && y < 131)
             volume(x * 100 / (w - 1));
         if (y >= 149 && y < 177) {
-            if (x < 60) volume((int)audio.volume - 10);
-            if (x >= 66 && x < 126) volume(audio.volume + 10);
-            if (x >= 132 && x < 232) audio.muted = !audio.muted;
+            if (x < 54) volume((int)audio.volume - 10);
+            if (x >= 60 && x < 114) volume(audio.volume + 10);
+            if (x >= 120 && x < 212) audio.muted = !audio.muted;
+            if (x >= 218 && x < 316)
+                ciel_msgbox("Sound Test", "System chime preview.", CIEL_MB_OK, CIEL_MB_ICON_SUCCESS);
         }
+        if (y >= 194 && y < 222)
+            ux_flags ^= CIEL_UX_NO_CHIMES;
+        else if (y >= 222 && y < 250)
+            ux_flags ^= CIEL_UX_NO_NOTIFY_SFX;
     } else if (current == USERS && !page && y >= 190 && y < 216) {
         if (x < 96 && user_index) read_user(user_index - 1);
         if (x >= 106 && x < 202 && more_users) read_user(user_index + 1);
@@ -883,7 +904,7 @@ static bool handle(ciel_gui_event_t e)
 {
     if (e.type == CIEL_GUI_CLOSE)
         return false;
-    if (screen() && page == 1 && background_event(e, ui.width, ui.height, &value))
+    if (screen() && page == 1 && background_event(e, ui.width, ui.height, &value, &ux_flags))
         return true;
     if (screen() && e.type == CIEL_GUI_THEME_CHANGED) {
         bool pending = palette != saved_palette;

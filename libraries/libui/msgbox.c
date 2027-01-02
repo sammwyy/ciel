@@ -98,6 +98,9 @@ typedef struct {
 
 static int play_icon_chime(ciel_msgbox_icon_t icon)
 {
+    int ux = ciel_ioctl(0, CIEL_IOCTL_UX_GET, 0);
+    if (ux > 0 && (ux & CIEL_UX_NO_CHIMES))
+        return -1;
     static const chime_note_t info_seq[]     = { {523, 85, 34}, {659, 130, 32}, {0, 0, 0} };
     static const chime_note_t warn_seq[]     = { {440, 95, 42}, {0, 25, 0}, {370, 145, 40}, {0, 0, 0} };
     static const chime_note_t crit_seq[]     = { {246, 110, 50}, {0, 25, 0}, {185, 175, 48}, {0, 0, 0} };

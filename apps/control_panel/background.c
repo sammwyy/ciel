@@ -79,39 +79,53 @@ static void choose(int *mode)
 
 static ciel_radios_t option(int w, int h, int index)
 {
-    int step = (h - 176) / 4;
-    return (ciel_radios_t){{32, 76 + step * index, w - 64, step}, 1, 0};
+    int step = (h - 210) / (int)CIEL_WALLPAPER_COUNT;
+    if (step < 24) step = 24;
+    return (ciel_radios_t){{32, 74 + step * index, w - 64, step}, 1, 0};
 }
 
-void background_paint(ciel_canvas_t *c, int w, int h, unsigned mode)
+void background_paint(ciel_canvas_t *c, int w, int h, unsigned mode, int ux_flags)
 {
     const ciel_gui_theme_t *t = c->theme;
-    static const char *const names[] = {"Follow theme (default)", "Solid color", "Gradient", "Picture"};
+    static const char *const names[CIEL_WALLPAPER_COUNT] = {
+        "Follow theme (default)", "Solid color", "Gradient", "Picture",
+        "Aurora (procedural)", "Horizon (procedural)"
+    };
+    static const char *const fit_names[4] = {"Fill", "Fit", "Center", "Tile"};
     ciel_canvas_text(c, 22, 51, w - 44, "Desktop background", t->foreground);
-    ciel_canvas_fill(c, 22, 75, w - 44, h - 174, t->surface);
-    ciel_canvas_frame(c, 22, 75, w - 44, h - 174, t->border);
-    for (unsigned i = 0; i <= CIEL_WALLPAPER_PICTURE; i++) {
-        ciel_radios_t row = option(w, h, i);
+    ciel_canvas_fill(c, 22, 72, w - 44, h - 196, t->surface);
+    ciel_canvas_frame(c, 22, 72, w - 44, h - 196, t->border);
+    for (unsigned i = 0; i < CIEL_WALLPAPER_COUNT; i++) {
+        ciel_radios_t row = option(w, h, (int)i);
         int y = row.box.y + row.box.height / 2;
         ciel_canvas_radios(c, row, &names[i], mode == i ? 0 : -1);
         if (i == CIEL_WALLPAPER_DEFAULT)
-            ciel_canvas_icon(c, "wallpaper", w - 102, y - 16, 32);
+            ciel_canvas_icon(c, "wallpaper", w - 98, y - 12, 24);
         else if (i == CIEL_WALLPAPER_SOLID)
-            ciel_canvas_fill(c, w - 126, y - 10, 80, 20, CIEL_WALLPAPER_SOLID_COLOR);
+            ciel_canvas_fill(c, w - 122, y - 8, 76, 16, CIEL_WALLPAPER_SOLID_COLOR);
         else if (i == CIEL_WALLPAPER_GRADIENT)
-            ciel_canvas_gradient(c, w - 126, y - 10, 80, 20, CIEL_WALLPAPER_GRADIENT_TOP,
+            ciel_canvas_gradient(c, w - 122, y - 8, 76, 16, CIEL_WALLPAPER_GRADIENT_TOP,
                                  CIEL_WALLPAPER_GRADIENT_BOTTOM);
+        else if (i == CIEL_WALLPAPER_AURORA)
+            ciel_canvas_gradient(c, w - 122, y - 8, 76, 16, 0x105e62u, 0x1a1e46u);
+        else if (i == CIEL_WALLPAPER_HORIZON)
+            ciel_canvas_gradient(c, w - 122, y - 8, 76, 16, 0xd88864u, 0x1e1d30u);
         else {
             const char *name = pending ? pending->name : saved_name;
-            ciel_canvas_text(c, 126, y - 8, w - 274, name, t->muted);
-            ciel_canvas_button(c, w - 140, y - 13, 108, 27, "Browse...", false);
+            ciel_canvas_text(c, 126, y - 8, w - 270, name, t->muted);
+            ciel_canvas_button(c, w - 138, y - 12, 104, 24, "Browse...", false);
         }
     }
+    int fit_y = h - 118;
+    unsigned fit = ((unsigned)ux_flags & CIEL_UX_WP_FIT_MASK) >> CIEL_UX_WP_FIT_SHIFT;
+    ciel_canvas_text(c, 22, fit_y + 5, 92, "Picture fit:", t->muted);
+    for (int f = 0; f < 4; f++)
+        ciel_canvas_button(c, 118 + f * 78, fit_y, 72, 24, fit_names[f], fit == (unsigned)f);
     if (error)
-        ciel_canvas_text(c, 22, h - 92, w - 44, error, t->danger);
+        ciel_canvas_text(c, 22, h - 88, w - 44, error, t->danger);
 }
 
-bool background_event(ciel_gui_event_t e, int w, int h, int *mode)
+bool background_event(ciel_gui_event_t e, int w, int h, int *mode, int *ux_flags)
 {
     if (picker.pid) {
         int choice = ciel_portal_poll(&picker);
@@ -124,15 +138,23 @@ bool background_event(ciel_gui_event_t e, int w, int h, int *mode)
     int item = -1;
     bool browse = false;
     if (e.type == CIEL_GUI_MOUSE && e.code == CIEL_GUI_MOUSE_LEFT) {
-        for (unsigned i = 0; i <= CIEL_WALLPAPER_PICTURE; i++)
-            if (ciel_radio_at(option(w, h, i), e.x, e.y) >= 0)
-                item = i;
-        browse = item == CIEL_WALLPAPER_PICTURE && e.x >= w - 140;
+        int fit_y = h - 118;
+        if (e.y >= fit_y && e.y < fit_y + 24 && e.x >= 118 && e.x < 118 + 4 * 78) {
+            int f = (e.x - 118) / 78;
+            if ((e.x - 118) % 78 < 72 && f >= 0 && f < 4) {
+                *ux_flags = (*ux_flags & ~CIEL_UX_WP_FIT_MASK) | (f << CIEL_UX_WP_FIT_SHIFT);
+                return true;
+            }
+        }
+        for (unsigned i = 0; i < CIEL_WALLPAPER_COUNT; i++)
+            if (ciel_radio_at(option(w, h, (int)i), e.x, e.y) >= 0)
+                item = (int)i;
+        browse = item == CIEL_WALLPAPER_PICTURE && e.x >= w - 138;
     } else if (e.type == CIEL_GUI_KEY) {
         if (e.code == CIEL_KEY_RIGHT || e.code == CIEL_KEY_DOWN)
-            item = (*mode + 1) % 4;
+            item = (*mode + 1) % (int)CIEL_WALLPAPER_COUNT;
         if (e.code == CIEL_KEY_LEFT || e.code == CIEL_KEY_UP)
-            item = (*mode + 3) % 4;
+            item = (*mode + (int)CIEL_WALLPAPER_COUNT - 1) % (int)CIEL_WALLPAPER_COUNT;
         browse = (e.mods & CIEL_MOD_CTRL) && (e.ch | 32) == 'o';
     }
     if (item < 0 && !browse)

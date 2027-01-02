@@ -275,6 +275,157 @@ void shell_draw_wallpaper_art(rect_t space)
         shell_draw_logo(space.w - 154, space.h - 92);
 }
 
+static void draw_aurora(rect_t space)
+{
+    rect_t area = rect_intersect(space, gfx_clip_current());
+    if (rect_empty(area) || space.w <= 0 || space.h <= 0)
+        return;
+    const fb_info_t *fb = gfx_info();
+    int w = space.w, h = space.h;
+    for (int y = area.y; y < area.y + area.h; y++) {
+        uint32_t *row = fb->back + (size_t)y * fb->width;
+        int ty = (y * 256) / h;
+        int br = shade(8, 22, ty), bg = shade(14, 34, ty), bb = shade(34, 62, ty);
+        for (int x = area.x; x < area.x + area.w; x++) {
+            int tx = (x * 4096) / w;
+            int s1 = sin_lut_fine(tx + (y * 2)) * 55 / 1024;
+            int s2 = sin_lut_fine(1200 + (tx * 3) / 2 - y) * 42 / 1024;
+            int band1 = (h * 38 / 100) + s1;
+            int band2 = (h * 54 / 100) + s2;
+            int d1 = y - band1; if (d1 < 0) d1 = -d1;
+            int d2 = y - band2; if (d2 < 0) d2 = -d2;
+            int r = br, g = bg, b = bb;
+            if (d1 < 110) {
+                int f = (110 - d1) * (110 - d1) / 85;
+                if (f > 180) f = 180;
+                r += (36 * f) >> 8;
+                g += (210 * f) >> 8;
+                b += (165 * f) >> 8;
+            }
+            if (d2 < 95) {
+                int f = (95 - d2) * (95 - d2) / 72;
+                if (f > 160) f = 160;
+                r += (130 * f) >> 8;
+                g += (80 * f) >> 8;
+                b += (215 * f) >> 8;
+            }
+            /* Subtle deterministic starfield in upper sky */
+            if (y < h * 55 / 100) {
+                uint32_t hsh = (uint32_t)(x * 374761393u + y * 668265263u);
+                hsh = (hsh ^ (hsh >> 13)) * 1274126177u;
+                if ((hsh & 0xfffu) == 0) {
+                    r += 140; g += 150; b += 170;
+                }
+            }
+            if (r > 255) r = 255;
+            if (g > 255) g = 255;
+            if (b > 255) b = 255;
+            row[x] = RGB(r, g, b);
+        }
+    }
+    gfx_mark_dirty(area.x, area.y, area.w, area.h);
+}
+
+static void draw_horizon(rect_t space)
+{
+    rect_t area = rect_intersect(space, gfx_clip_current());
+    if (rect_empty(area) || space.w <= 0 || space.h <= 0)
+        return;
+    const fb_info_t *fb = gfx_info();
+    const desktop_palette_t *p = desktop_colors;
+    int w = space.w, h = space.h, mid = h * 62 / 100;
+    for (int y = area.y; y < area.y + area.h; y++) {
+        uint32_t *row = fb->back + (size_t)y * fb->width;
+        int r, g, b;
+        if (y < mid) {
+            int t = (y * 256) / (mid > 0 ? mid : 1);
+            r = shade(RGB_R(p->sky_left), 232, t);
+            g = shade(RGB_G(p->sky_left), 148, t);
+            b = shade(RGB_B(p->sky_left), 116, t);
+        } else {
+            int t = ((y - mid) * 256) / (h - mid > 0 ? h - mid : 1);
+            r = shade(46, 18, t);
+            g = shade(42, 22, t);
+            b = shade(66, 36, t);
+        }
+        for (int x = area.x; x < area.x + area.w; x++) {
+            int pr = r, pg = g, pb = b;
+            /* Soft sun glow centered near horizon */
+            int dx = x - w / 2, dy = y - mid;
+            int d2 = dx * dx + dy * dy;
+            if (d2 < 32000) {
+                int glow = (32000 - d2) * 120 / 32000;
+                pr += glow; pg += glow * 3 / 4; pb += glow / 3;
+            }
+            /* Subtle geometric ridge silhouette */
+            int ridge = mid - 12 - (sin_lut_fine((x * 4096) / w) * 24 / 1024)
+                                 - (sin_lut_fine((x * 9000) / w) * 10 / 1024);
+            if (y >= ridge && y < mid + 2) {
+                pr = 28; pg = 26; pb = 42;
+            }
+            if (pr > 255) pr = 255;
+            if (pg > 255) pg = 255;
+            if (pb > 255) pb = 255;
+            row[x] = RGB(pr, pg, pb);
+        }
+    }
+    gfx_mark_dirty(area.x, area.y, area.w, area.h);
+}
+
+static void draw_picture_fit(rect_t space, const ciel_wallpaper_t *pic, unsigned fit)
+{
+    if (fit == 0) {
+        gfx_cover_image(space, pic->pixels, pic->width, pic->height);
+        return;
+    }
+    gfx_fill_rect(space.x, space.y, space.w, space.h, RGB(0x14, 0x18, 0x22));
+    if (fit == 3) {
+        /* Tile */
+        rect_t area = rect_intersect(space, gfx_clip_current());
+        if (rect_empty(area)) return;
+        const fb_info_t *fb = gfx_info();
+        for (int y = area.y; y < area.y + area.h; y++) {
+            uint32_t *dst = fb->back + (size_t)y * fb->width;
+            const uint32_t *src = pic->pixels + ((unsigned)(y - space.y) % pic->height) * pic->width;
+            for (int x = area.x; x < area.x + area.w; x++)
+                dst[x] = src[(unsigned)(x - space.x) % pic->width];
+        }
+        gfx_mark_dirty(area.x, area.y, area.w, area.h);
+        return;
+    }
+    int dw = (int)pic->width, dh = (int)pic->height;
+    if (fit == 1) {
+        /* Fit preserving aspect ratio */
+        if ((int64_t)dw * space.h > (int64_t)space.w * dh) {
+            dw = space.w;
+            dh = (int)((int64_t)pic->height * space.w / pic->width);
+        } else {
+            dh = space.h;
+            dw = (int)((int64_t)pic->width * space.h / pic->height);
+        }
+    }
+    if (dw < 1) dw = 1;
+    if (dh < 1) dh = 1;
+    int ox = space.x + (space.w - dw) / 2;
+    int oy = space.y + (space.h - dh) / 2;
+    rect_t dst_box = rect_make(ox, oy, dw, dh);
+    rect_t area = rect_intersect(dst_box, rect_intersect(space, gfx_clip_current()));
+    if (rect_empty(area)) return;
+    const fb_info_t *fb = gfx_info();
+    for (int y = area.y; y < area.y + area.h; y++) {
+        unsigned sy = (unsigned)((int64_t)(y - oy) * pic->height / dh);
+        if (sy >= pic->height) sy = pic->height - 1;
+        uint32_t *dst = fb->back + (size_t)y * fb->width;
+        const uint32_t *src = pic->pixels + sy * pic->width;
+        for (int x = area.x; x < area.x + area.w; x++) {
+            unsigned sx = (unsigned)((int64_t)(x - ox) * pic->width / dw);
+            if (sx >= pic->width) sx = pic->width - 1;
+            dst[x] = src[sx];
+        }
+    }
+    gfx_mark_dirty(area.x, area.y, area.w, area.h);
+}
+
 /* Callers set the clip: the full workspace for a full repaint, or a single
  * exposed rect when repairing the area a moved/closed/minimised window
  * uncovered. */
@@ -282,13 +433,18 @@ void shell_draw_wallpaper(void)
 {
     rect_t space = wm_workspace();
 
-    if (picture)
-        gfx_cover_image(space, picture->pixels, picture->width, picture->height);
-    else if (wallpaper_mode == DESKTOP_WALLPAPER_SOLID)
+    if (picture) {
+        unsigned fit = (preferences_ux() & CIEL_UX_WP_FIT_MASK) >> CIEL_UX_WP_FIT_SHIFT;
+        draw_picture_fit(space, picture, fit);
+    } else if (wallpaper_mode == DESKTOP_WALLPAPER_SOLID)
         gfx_fill_rect(0, 0, space.w, space.h, CIEL_WALLPAPER_SOLID_COLOR);
     else if (wallpaper_mode == DESKTOP_WALLPAPER_GRADIENT)
         gfx_gradient_v(0, 0, space.w, space.h, CIEL_WALLPAPER_GRADIENT_TOP,
                        CIEL_WALLPAPER_GRADIENT_BOTTOM);
+    else if (wallpaper_mode == DESKTOP_WALLPAPER_AURORA)
+        draw_aurora(space);
+    else if (wallpaper_mode == DESKTOP_WALLPAPER_HORIZON)
+        draw_horizon(space);
     else
         shell_draw_wallpaper_art(space);
     shell_draw_desktop_icons();

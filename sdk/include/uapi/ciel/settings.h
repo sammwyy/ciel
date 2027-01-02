@@ -46,7 +46,13 @@ enum {
     CIEL_UX_DARK_MODE = 8,
     CIEL_UX_TASKBAR_ICONS_ONLY = 16,
     CIEL_UX_TASKBAR_AUTOHIDE = 32,
-    CIEL_UX_MASK = 63
+    CIEL_UX_NO_CHIMES = 64,
+    CIEL_UX_NO_NOTIFY_SFX = 128,
+    CIEL_UX_WP_FIT_SHIFT = 8,
+    CIEL_UX_WP_FIT_MASK = 0x300,
+    CIEL_UX_UI_SCALE_SHIFT = 10,
+    CIEL_UX_UI_SCALE_MASK = 0xC00,
+    CIEL_UX_MASK = 0x0FFF
 };
 
 /* IPv4 addresses use network-order bit significance, as in net_config_t. */
@@ -86,6 +92,9 @@ typedef struct {
 #define CIEL_WALLPAPER_SOLID    1u
 #define CIEL_WALLPAPER_GRADIENT 2u
 #define CIEL_WALLPAPER_PICTURE  3u
+#define CIEL_WALLPAPER_AURORA   4u
+#define CIEL_WALLPAPER_HORIZON  5u
+#define CIEL_WALLPAPER_COUNT    6u
 #define CIEL_WALLPAPER_FILE "wallpaper.bin"
 #define CIEL_WALLPAPER_SOLID_COLOR 0x243552u
 #define CIEL_WALLPAPER_GRADIENT_TOP 0x482f70u

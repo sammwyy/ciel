@@ -210,6 +210,8 @@ typedef enum {
     DESKTOP_WALLPAPER_SOLID,
     DESKTOP_WALLPAPER_GRADIENT,
     DESKTOP_WALLPAPER_PICTURE,
+    DESKTOP_WALLPAPER_AURORA,
+    DESKTOP_WALLPAPER_HORIZON,
 } desktop_wallpaper_mode_t;
 
 bool desktop_set_wallpaper(desktop_wallpaper_mode_t mode);

@@ -370,7 +370,7 @@ void sys_ioctl(regs_t *frame)
         return;
     }
     case CIEL_IOCTL_WALLPAPER:
-        if (frame->edx > CIEL_WALLPAPER_PICTURE || !desktop_set_wallpaper(frame->edx))
+        if (frame->edx > CIEL_WALLPAPER_HORIZON || !desktop_set_wallpaper(frame->edx))
             break;
         preferences_set(PREF_BACKGROUND, frame->edx);
         frame->eax = 0;

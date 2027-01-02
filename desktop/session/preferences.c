@@ -18,7 +18,7 @@ static const struct {
     unsigned min, max;
 } keys[PREF_COUNT] = {
     [PREF_THEME] = {"theme", 0, CIEL_THEME_COUNT - 1},
-    [PREF_BACKGROUND] = {"background", 0, CIEL_WALLPAPER_PICTURE},
+    [PREF_BACKGROUND] = {"background", 0, CIEL_WALLPAPER_HORIZON},
     [PREF_KEYBOARD] = {"keyboard", KEYBOARD_LAYOUT_US, KEYBOARD_LAYOUT_ES},
     [PREF_MOUSE] = {"mouse", 1, 4},
     [PREF_VOLUME] = {"volume", 0, 100},
@@ -177,10 +177,13 @@ void preferences_set_ux(unsigned flags)
     flags &= CIEL_UX_MASK;
     if (flags == ux_flags)
         return;
+    unsigned changed = flags ^ ux_flags;
     ux_flags = flags;
     apply_ux_flags(flags);
     preferences_set(PREF_UX, flags);
     shell_preferences_changed();
+    if (changed & CIEL_UX_WP_FIT_MASK)
+        wm_invalidate_all();
 }
 
 static void put(preferences_t *p, unsigned key, unsigned value)
