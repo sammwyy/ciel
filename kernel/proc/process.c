@@ -181,8 +181,10 @@ void proc_release(process_t *p)
         p->control = NULL;
     }
     kfree(p->environment);
-    kfree(p->wait_set);
-    p->wait_set = NULL;
+    proc_wait_set_release(p);
+    kfree(p->wait_buf);
+    p->wait_buf = NULL;
+    p->wait_buf_cap = 0;
     net_async_cancel(p->pid);
     kfree(p->reply);
     proc_unlock_files(p, NULL);

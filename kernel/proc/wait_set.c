@@ -110,9 +110,23 @@ int process_wait_many(regs_t *frame, ciel_wait_item_t *items, unsigned count, in
         proc_thread_sleep(frame, timeout);
 
     unsigned bytes = count * sizeof(*items);
-    wait_set_t *set = kmalloc(sizeof(*set) + bytes);
-    if (!set)
-        return CIEL_ERR_NO_MEMORY;
+    wait_set_t *set;
+    if (!p->threads) {
+        if (!p->wait_buf || p->wait_buf_cap < bytes) {
+            unsigned cap = MAX(bytes, (unsigned)(4u * sizeof(*items)));
+            wait_set_t *nb = kmalloc(sizeof(*set) + cap);
+            if (!nb)
+                return CIEL_ERR_NO_MEMORY;
+            kfree(p->wait_buf);
+            p->wait_buf = nb;
+            p->wait_buf_cap = cap;
+        }
+        set = p->wait_buf;
+    } else {
+        set = kmalloc(sizeof(*set) + bytes);
+        if (!set)
+            return CIEL_ERR_NO_MEMORY;
+    }
     set->changed = false;
     set->start = start;
     set->deadline = timeout < 0 ? ~(uint64_t)0 : start + timeout;

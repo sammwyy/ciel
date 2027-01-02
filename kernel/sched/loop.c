@@ -21,6 +21,10 @@
 
 bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
 {
+    static uint64_t last_tick_poll;
+    static uint64_t last_slow_poll;
+    uint64_t now = timer_ticks();
+
     gfx_poll();
     audio_poll();
     process_audio_wake();
@@ -28,29 +32,36 @@ bool kernel_loop_step(kernel_ui_tick_t ui_tick, void *context)
     bus_dispatch(16);
     async_run(8);
     thread_run(8);
-    usb_poll();
-    block_poll(timer_ticks());
+    block_poll(now);
     process_schedule();
     fs_io_poll();
-    fs_reclaim();
-    if (pmm_free_bytes() < 768 * 1024) {
-        preview_reclaim();
-        wm_reclaim_cache(768 * 1024);
+
+    if (now != last_tick_poll) {
+        last_tick_poll = now;
+        usb_poll();
+        fs_reclaim();
+        if (pmm_free_bytes() < 768 * 1024) {
+            preview_reclaim();
+            wm_reclaim_cache(768 * 1024);
+        }
+        if (pmm_free_bytes() < 512 * 1024) {
+            dynlink_reclaim();
+            process_reclaim_text();
+        }
+        bool pressure = pmm_free_bytes() < 128 * 1024;
+        block_writeback(fs_clock_ms(), pressure);
+        if (pressure)
+            block_reclaim();
+        ktimer_poll(4);
     }
-    if (pmm_free_bytes() < 512 * 1024) {
-        dynlink_reclaim();
-        process_reclaim_text();
-    }
-    bool pressure = pmm_free_bytes() < 128 * 1024;
-    block_writeback(fs_clock_ms(), pressure);
-    if (pressure)
-        block_reclaim();
-    ktimer_poll(4);
-    battery_poll(timer_ticks());
-    panel_poll(timer_ticks());
+    if (now >= last_slow_poll + 8) {
+        last_slow_poll = now;
+        battery_poll(now);
+        panel_poll(now);
 #ifndef CIEL_NO_MODULES
-    apm_poll(timer_ticks());
+        apm_poll(now);
 #endif
+    }
     return ui_tick && ui_tick(context);
 }
 
@@ -58,10 +69,14 @@ static uint32_t idle_ticks;
 
 static uint64_t idle_deadline(uint64_t now, kernel_ui_tick_t tick)
 {
-    if (audio_needs_poll() || fs_io_pending() || async_active() || gfx_uploading())
-        return 0;
-    /* Keep the short bound only for HID endpoints without an IRQ. */
-    uint64_t next = now + (usb_needs_poll() ? 4 : 50);
+    uint64_t next = now + (usb_needs_poll() ? 4 : 200);
+    if (fs_io_pending() || async_active() || gfx_uploading())
+        next = MIN(next, now + 1);
+    /* Keep the short bound only for HID endpoints without an IRQ, and
+     * pace cyclic audio DMA polling (~8 ms << 21 ms period) instead of
+     * hammering 1000 Hz timer IRQs while audio plays. */
+    if (audio_needs_poll())
+        next = MIN(next, now + 8);
     uint64_t due = process_next_wakeup();
     next = MIN(next, due);
     due = thread_next_wakeup();
@@ -82,6 +97,7 @@ uint32_t kernel_loop_idle_ticks(void)
 
 void kernel_loop_run(kernel_ui_tick_t ui_tick, void *context)
 {
+    timer_set_coarse(true);
     for (;;) {
         uint32_t observed = device_interrupts();
         if (kernel_loop_step(ui_tick, context))
@@ -91,6 +107,8 @@ void kernel_loop_run(kernel_ui_tick_t ui_tick, void *context)
             process_prefetch_text();
         uint64_t now = timer_ticks();
         uint64_t deadline = idle_deadline(now, ui_tick);
+        if (deadline <= now)
+            continue;
         /* Don't sleep over input or a DMA completion that arrived after
          * polling. Later interrupts stay pending until the atomic STI;HLT. */
         cli();

@@ -106,7 +106,7 @@ int process_message_send(int fd, const ciel_message_t *message)
         dest->first = packet;
     dest->last = packet;
     dest->count++;
-    proc_file_changed(&dest->file, NULL);
+    proc_file_changed_events(&dest->file, NULL, CIEL_READABLE);
     return 0;
 }
 
@@ -134,7 +134,7 @@ int process_message_receive(int fd, ciel_message_t *message)
         end->last = NULL;
     end->count--;
     kfree(packet);
-    if (end->peer)
-        proc_file_changed(&end->peer->file, NULL);
+    if (end->peer && end->count == CIEL_MESSAGE_DEPTH - 1)
+        proc_file_changed_events(&end->peer->file, NULL, CIEL_WRITABLE);
     return 1;
 }

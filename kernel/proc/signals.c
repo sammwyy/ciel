@@ -115,8 +115,7 @@ static void notify(process_t *p, unsigned sig, sender_t sender)
         if (!restart)
             p->frame.eip += 2;
     } else if (p->wait_set) {
-        kfree(p->wait_set);
-        p->wait_set = NULL;
+        proc_wait_set_release(p);
         restart = false;
     } else if (p->waiting_pid) {
         p->waiting_pid = p->waiting_status_address = 0;

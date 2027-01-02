@@ -8,13 +8,16 @@
 #include <arch/io.h>
 #include <arch/lapic.h>
 
-#define PIT_CHANNEL0 0x40
-#define PIT_COMMAND  0x43
-#define PIT_BASE_HZ  1193182u
+#define PIT_CHANNEL0   0x40
+#define PIT_COMMAND    0x43
+#define PIT_BASE_HZ    1193182u
+#define ACTIVE_TICK_MS 4u
 
 static volatile uint64_t ticks;
 static volatile uint32_t timer_irqs;
 static uint32_t          tick_hz = TIMER_HZ;
+static uint32_t          active_ms = 1;
+static volatile uint32_t last_step = 1;
 static volatile uint32_t idle_ms;
 static uint32_t fraction;
 static unsigned local_period;
@@ -31,12 +34,15 @@ static void program(uint8_t mode, uint16_t count)
 static void timer_isr(regs_t *regs)
 {
     UNUSED(regs);
-    ticks += idle_ms ? idle_ms : 1;
+    uint32_t step = idle_ms ? idle_ms : active_ms;
+    last_step = step;
+    ticks += step;
     idle_ms = 0;
     timer_irqs++;
 }
 
 uint32_t timer_interrupts(void) { return timer_irqs; }
+uint32_t timer_tick_step(void) { return last_step; }
 
 void timer_init(uint32_t frequency)
 {
@@ -66,11 +72,12 @@ bool timer_lapic_interrupt(regs_t *regs)
     /* Virtual LAPIC periodic expirations coalesce while a host renderer
      * blocks the vCPU. Recover whole lost intervals, not extra preemptions. */
     uint32_t now = arch_cycle_sample();
-    if (cycles_per_ms && !idle_ms) {
+    uint32_t step_cycles = cycles_per_ms * active_ms;
+    if (step_cycles && !idle_ms) {
         uint32_t elapsed = now - cycle_base;
-        unsigned intervals = (elapsed + cycles_per_ms / 2) / cycles_per_ms;
+        unsigned intervals = (elapsed + step_cycles / 2) / step_cycles;
         if (intervals > 1 && intervals <= 100)
-            ticks += intervals - 1;
+            ticks += (uint64_t)(intervals - 1) * active_ms;
     }
     cycle_base = now;
     timer_isr(regs);
@@ -129,19 +136,23 @@ static unsigned remaining(void)
 unsigned timer_phase_us(void)
 {
     bool saved = irq_save();
-    unsigned period = local_period ? local_period : PIT_BASE_HZ / tick_hz;
+    unsigned ms_counts = local_period ? local_period : PIT_BASE_HZ / tick_hz;
+    unsigned cur_period = ms_counts * (idle_ms ? idle_ms : active_ms);
     unsigned left = remaining();
     irq_restore(saved);
-    return (period - MIN(left, period)) * 1000 / period;
+    unsigned elapsed = cur_period - MIN(left, cur_period);
+    return (unsigned)(((uint64_t)elapsed * 1000u / ms_counts) % 1000u);
 }
 
 uint64_t timer_monotonic_us(void)
 {
     static uint64_t last;
     bool saved = irq_save();
-    unsigned period = local_period ? local_period : PIT_BASE_HZ / tick_hz;
+    unsigned ms_counts = local_period ? local_period : PIT_BASE_HZ / tick_hz;
+    unsigned cur_period = ms_counts * (idle_ms ? idle_ms : active_ms);
     unsigned left = remaining();
-    uint64_t us = ticks * 1000 + (fraction + period - MIN(left, period)) * 1000 / period;
+    uint64_t elapsed = (uint64_t)fraction + (cur_period - MIN(left, cur_period));
+    uint64_t us = ticks * 1000 + elapsed * 1000 / ms_counts;
     /* A periodic reload can precede delivery of its pending IRQ. */
     if (us > last)
         last = us;
@@ -150,31 +161,78 @@ uint64_t timer_monotonic_us(void)
     return us;
 }
 
+void timer_set_coarse(bool enable)
+{
+    if (tick_hz != TIMER_HZ)
+        return;
+    uint32_t want = enable ? ACTIVE_TICK_MS : 1u;
+    bool saved = irq_save();
+    if (active_ms != want) {
+        unsigned period = local_period ? local_period : PIT_BASE_HZ / TIMER_HZ;
+        unsigned cur_period = period * active_ms;
+        unsigned left = remaining();
+        if (left <= cur_period)
+            fraction += cur_period - left;
+        if (fraction >= period) {
+            ticks += fraction / period;
+            fraction %= period;
+        }
+        active_ms = want;
+        if (local_period) {
+            cycle_base = arch_cycle_sample();
+            lapic_timer_set(period * active_ms, true);
+        } else {
+            program(0x34, (uint16_t)(period * active_ms));
+        }
+    }
+    irq_restore(saved);
+}
+
 /* BSP scheduler stack only. Run a bounded one-shot while halted;
- * put the 1 ms preemption clock back before dispatching any work. */
+ * restore the active preemption clock before dispatching any work. */
 void timer_idle_until(uint64_t deadline)
 {
     cli();
     uint64_t now = ticks;
-    if (tick_hz != TIMER_HZ || deadline <= now + 1) {
+    if (tick_hz != TIMER_HZ || deadline <= now) {
         arch_idle();
         return;
     }
     unsigned period = local_period ? local_period : PIT_BASE_HZ / TIMER_HZ;
+    unsigned cur_period = period * active_ms;
     unsigned active = remaining();
-    if (active <= period)
-        fraction += period - active;
+    if (active <= cur_period)
+        fraction += cur_period - active;
     if (fraction >= period) {
-        ticks++;
-        fraction -= period;
-        now++;
+        unsigned whole = fraction / period;
+        ticks += whole;
+        fraction %= period;
+        now += whole;
     }
-    idle_ms = MIN(deadline - now, 50u);
+    if (deadline <= now) {
+        if (local_period) {
+            cycle_base = arch_cycle_sample();
+            lapic_timer_set(cur_period, true);
+        } else {
+            program(0x34, (uint16_t)cur_period);
+        }
+        sti();
+        return;
+    }
+    unsigned max_idle = local_period ? 200u : 50u;
+    if (local_period && period) {
+        unsigned cap = 0x7fffffffu / period;
+        if (max_idle > cap)
+            max_idle = cap;
+    }
+    idle_ms = MIN((uint32_t)(deadline - now), max_idle);
     unsigned count = period * idle_ms - fraction;
+    if (!count)
+        count = 1;
     if (local_period)
         lapic_timer_set(count, false);
     else
-        program(0x30, count);
+        program(0x30, (uint16_t)count);
     __asm__ volatile("sti; hlt; cli" ::: "memory");
     if (idle_ms) {
         /* An input IRQ beat IRQ0. Latch before reading the two bytes. */
@@ -189,9 +247,10 @@ void timer_idle_until(uint64_t deadline)
     }
     if (local_period) {
         cycle_base = arch_cycle_sample();
-        lapic_timer_set(period, true);
-    } else
-        program(0x34, period);
+        lapic_timer_set(cur_period, true);
+    } else {
+        program(0x34, (uint16_t)cur_period);
+    }
     sti();
 }
 

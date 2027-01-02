@@ -566,18 +566,25 @@ int main(int argc, char **argv)
         }
 
         uint32_t now = now_ms();
+        int has_timer = 0;
         for (unsigned i = 0; i < service_count; i++) {
             service_t *s = &services[i];
-            if (s->state == CIEL_SVC_STOPPING && s->pid &&
-                (int32_t)(now - s->stop_deadline_ms) >= 0) {
-                svc_logf("[svc ] %s stop timeout — terminating (pid=%u, rc=%d)",
-                         s->name, s->pid, 0);
-                ciel_terminate((int)s->pid);
+            if (s->state == CIEL_SVC_STOPPING && s->pid) {
+                if ((int32_t)(now - s->stop_deadline_ms) >= 0) {
+                    svc_logf("[svc ] %s stop timeout — terminating (pid=%u, rc=%d)",
+                             s->name, s->pid, 0);
+                    ciel_terminate((int)s->pid);
+                } else {
+                    has_timer = 1;
+                }
             }
-            if (s->restart_pending && !s->pid && !shutting_down &&
-                (int32_t)(now - s->restart_at_ms) >= 0) {
-                s->restart_pending = 0;
-                start_service(s);
+            if (s->restart_pending && !s->pid && !shutting_down) {
+                if ((int32_t)(now - s->restart_at_ms) >= 0) {
+                    s->restart_pending = 0;
+                    start_service(s);
+                } else {
+                    has_timer = 1;
+                }
             }
         }
 
@@ -604,7 +611,7 @@ int main(int argc, char **argv)
             }
         }
 
-        int n = ciel_wait_many(items, count, 100);
+        int n = ciel_wait_many(items, count, has_timer ? 100 : -1);
         if (n <= 0)
             continue;
 

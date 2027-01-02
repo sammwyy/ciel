@@ -8,11 +8,14 @@
 #include <ciel/sched/thread.h>
 #include <ciel/user_window.h>
 
-#define PROCESS_SLICE_TICKS 5
+#define PROCESS_SLICE_TICKS 10
+#define PROCESS_MAX_RUN_TICKS 20
+#define PROCESS_BURST_MAX 8
 
 process_t *proc_current;
 static uint8_t kernel_fx[FPU_MAX_BYTES] __attribute__((aligned(FPU_ALIGNMENT)));
 static bool user_fx_active;
+static uint64_t proc_run_limit;
 
 static size_t next_slot;
 
@@ -48,11 +51,41 @@ NORETURN void process_abort(int reason)
     arch_leave_user(128 + reason);
 }
 
+static bool proc_other_ready(const process_t *cur, uint64_t now)
+{
+    for (unsigned i = 0; i < proc_slots; i++) {
+        const process_t *c = proc_table[i];
+        if (c == cur || c->held || c->stopped || c->hungup ||
+            c->state == PROCESS_UNUSED || c->state == PROCESS_EXITED)
+            continue;
+        if (c->state == PROCESS_READY)
+            return true;
+        if (c->state == PROCESS_BLOCKED) {
+            if (c->blocked_audio || c->threads)
+                return true;
+            if (c->wait_set && (c->wait_set->changed || now >= c->wait_set->deadline ||
+                                display_dev_input_ready(c->pid)))
+                return true;
+            if (c->blocked_io && c->read_timer.deadline && now >= c->read_timer.deadline)
+                return true;
+        }
+    }
+    return false;
+}
+
 void process_maybe_preempt(regs_t *frame)
 {
-    if (!proc_current || (frame->cs & 3) != 3 ||
-        timer_ticks() < proc_current->deadline)
+    if (!proc_current || (frame->cs & 3) != 3)
         return;
+    uint64_t now = timer_ticks();
+    if (now < proc_current->deadline)
+        return;
+    /* Avoid pointless CR3 TLB flush + FPU save/restore when no other process
+     * needs the CPU yet, while still capping uninterrupted runs for kernel I/O. */
+    if (now < proc_run_limit && !proc_other_ready(proc_current, now)) {
+        proc_current->deadline = now + PROCESS_SLICE_TICKS;
+        return;
+    }
     memcpy(&proc_current->frame, frame, sizeof(*frame));
     proc_current->state = PROCESS_READY;
     arch_leave_user(0);
@@ -61,7 +94,7 @@ void process_maybe_preempt(regs_t *frame)
 void process_on_tick(regs_t *frame)
 {
     if (proc_current)
-        proc_current->cpu_ticks++;
+        proc_current->cpu_ticks += timer_tick_step();
     process_maybe_preempt(frame);
 }
 
@@ -102,83 +135,107 @@ void process_schedule(void)
     for (unsigned i = 0; i < proc_slots; i++)
         if (proc_table[i]->hungup && proc_table[i]->state != PROCESS_EXITED)
             process_kill(proc_table[i]->pid);
-    process_t *p = NULL;
-    for (size_t i = 0; i < proc_slots; i++) {
-        if (++next_slot >= proc_slots)
-            next_slot = 0;
-        process_t *candidate = proc_table[next_slot];
-        if (candidate->held || candidate->stopped || candidate->hungup)
-            continue;
-        if (candidate->state == PROCESS_BLOCKED && candidate->wait_set)
-            proc_check_wait_set(candidate);
-        if (candidate->state == PROCESS_BLOCKED && candidate->blocked_io && candidate->read_timer.deadline &&
-            timer_ticks() >= candidate->read_timer.deadline) {
-            candidate->blocked_io = NULL;
-            candidate->state = PROCESS_READY;
+
+    uint64_t burst_start = timer_ticks();
+    process_t *active_space = NULL;
+
+    for (unsigned burst = 0; burst < PROCESS_BURST_MAX; burst++) {
+        process_t *p = NULL;
+        for (size_t i = 0; i < proc_slots; i++) {
+            if (++next_slot >= proc_slots)
+                next_slot = 0;
+            process_t *candidate = proc_table[next_slot];
+            if (candidate->held || candidate->stopped || candidate->hungup)
+                continue;
+            if (candidate->state == PROCESS_BLOCKED && candidate->wait_set)
+                proc_check_wait_set(candidate);
+            if (candidate->state == PROCESS_BLOCKED && candidate->blocked_io &&
+                candidate->read_timer.deadline &&
+                timer_ticks() >= candidate->read_timer.deadline) {
+                candidate->blocked_io = NULL;
+                candidate->state = PROCESS_READY;
+            }
+            if ((candidate->state == PROCESS_READY || candidate->state == PROCESS_BLOCKED) &&
+                proc_threads_pick(candidate)) {
+                p = candidate;
+                break;
+            }
         }
-        if ((candidate->state == PROCESS_READY || candidate->state == PROCESS_BLOCKED) &&
-            proc_threads_pick(candidate)) {
-            p = candidate;
+        if (!p)
+            break;
+
+        if (p->code.pending && !proc_page_in(p)) {
+            if (active_space) {
+                user_space_kernel();
+                active_space = NULL;
+            }
+            klog("[page] unable to page in pid %u\n", p->pid);
+            p->state = PROCESS_EXITED;
+            p->status = 142;
+            p->exit_reason = CIEL_EXIT_CRASH;
+            proc_release(p);
+            proc_complete(p);
             break;
         }
-    }
-    if (!p)
-        return;
+        bool interrupts = irq_save();
+        proc_switches++;
+        proc_current = p;
+        p->state = PROCESS_RUNNING;
+        uint64_t now = timer_ticks();
+        p->deadline = now + PROCESS_SLICE_TICKS;
+        proc_run_limit = now + PROCESS_MAX_RUN_TICKS;
+        if (active_space != p) {
+            user_space_activate(&p->space);
+            active_space = p;
+        }
+        proc_finish_wait(p);
+        gdt_set_kernel_stack((uintptr_t)p->kernel_stack +
+                             PROCESS_KERNEL_STACK_FRAMES * 4096);
+        gdt_set_user_tls(proc_thread_tls(p));
+        gdt_set_user_fs(p->fs_base);
+        int status = proc_signal_enter(p);
+        if (p->fpu)
+            enter_fpu(p);
+        else
+            arch_user_fpu_disable();
+        if (!p->started) {
+            p->started = true;
+            klog("[proc] entering ring 3 at 0x%08x\n", (uint32_t)p->entry);
+            status = arch_enter_user(p->entry, p->user_sp);
+        } else if (!status) {
+            status = arch_resume_user(&p->frame);
+        }
+        arch_user_fpu_enable();
+        if (user_fx_active) {
+            arch_fpu_save((void *)ALIGN_UP((uintptr_t)p->fpu, FPU_ALIGNMENT));
+            arch_fpu_restore(kernel_fx);
+            user_fx_active = false;
+        }
+        proc_current = NULL;
+        proc_signal_restore(p);
+        proc_threads_save(p);
+        if (p->state == PROCESS_RUNNING) {
+            user_space_kernel();
+            active_space = NULL;
+            p->status = status;
+            if (!p->exit_reason)
+                p->exit_reason = CIEL_EXIT_NORMAL;
+            p->state = PROCESS_EXITED;
+            klog("[proc] ring 3 exit status %d\n", status);
+            unsigned pages = user_space_pages(&p->space);
+            proc_release(p);
+            klog("[mem ] exit %s: %u mapped pages, %u KiB free, %u KiB peak, libs %u active/%u idle pages\n",
+                 p->executable, pages, (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib(),
+                 dynlink_pages(true), dynlink_pages(false));
+            proc_complete(p);
+        }
+        irq_restore(interrupts);
 
-    if (p->code.pending && !proc_page_in(p)) {
-        klog("[page] unable to page in pid %u\n", p->pid);
-        p->state = PROCESS_EXITED;
-        p->status = 142;
-        p->exit_reason = CIEL_EXIT_CRASH;
-        proc_release(p);
-        proc_complete(p);
-        return;
+        /* Yield back to the kernel loop once a few ms pass so audio/gfx stay crisp. */
+        if (timer_ticks() - burst_start >= 4)
+            break;
     }
-    bool interrupts = irq_save();
-    proc_switches++;
-    proc_current = p;
-    p->state = PROCESS_RUNNING;
-    p->deadline = timer_ticks() + PROCESS_SLICE_TICKS;
-    user_space_activate(&p->space);
-    proc_finish_wait(p);
-    gdt_set_kernel_stack((uintptr_t)p->kernel_stack +
-                         PROCESS_KERNEL_STACK_FRAMES * 4096);
-    gdt_set_user_tls(proc_thread_tls(p));
-    gdt_set_user_fs(p->fs_base);
-    int status = proc_signal_enter(p);
-    if (p->fpu)
-        enter_fpu(p);
-    else
-        arch_user_fpu_disable();
-    if (!p->started) {
-        p->started = true;
-        klog("[proc] entering ring 3 at 0x%08x\n", (uint32_t)p->entry);
-        status = arch_enter_user(p->entry, p->user_sp);
-    } else if (!status) {
-        status = arch_resume_user(&p->frame);
-    }
-    arch_user_fpu_enable();
-    if (user_fx_active) {
-        arch_fpu_save((void *)ALIGN_UP((uintptr_t)p->fpu, FPU_ALIGNMENT));
-        arch_fpu_restore(kernel_fx);
-        user_fx_active = false;
-    }
-    user_space_kernel();
-    proc_current = NULL;
-    proc_signal_restore(p);
-    proc_threads_save(p);
-    if (p->state == PROCESS_RUNNING) {
-        p->status = status;
-        if (!p->exit_reason)
-            p->exit_reason = CIEL_EXIT_NORMAL;
-        p->state = PROCESS_EXITED;
-        klog("[proc] ring 3 exit status %d\n", status);
-        unsigned pages = user_space_pages(&p->space);
-        proc_release(p);
-        klog("[mem ] exit %s: %u mapped pages, %u KiB free, %u KiB peak, libs %u active/%u idle pages\n",
-             p->executable, pages, (unsigned)(pmm_free_bytes() / 1024), pmm_peak_kib(),
-             dynlink_pages(true), dynlink_pages(false));
-        proc_complete(p);
-    }
-    irq_restore(interrupts);
+
+    if (active_space)
+        user_space_kernel();
 }

@@ -123,47 +123,49 @@ static void mouse_isr(regs_t *regs)
 {
     UNUSED(regs);
 
-    uint8_t status = inb(PS2_STATUS);
-    if (!(status & 0x01) || !(status & 0x20))
-        return; /* not mouse data */
+    for (unsigned limit = 0; limit < 16; limit++) {
+        uint8_t status = inb(PS2_STATUS);
+        if (!(status & 0x01) || !(status & 0x20))
+            return; /* not mouse data */
 
-    uint8_t byte = inb(PS2_DATA);
-    if (extension) {
-        extension(byte);
-        return;
+        uint8_t byte = inb(PS2_DATA);
+        if (extension) {
+            extension(byte);
+            continue;
+        }
+
+        /* Bit 3 of the first byte is always set; use it to resynchronise. */
+        if (packet_index == 0 && !(byte & 0x08))
+            continue;
+
+        packet[packet_index++] = byte;
+        if (packet_index < packet_size)
+            continue;
+        packet_index = 0;
+
+        uint8_t flags = packet[0];
+        if (flags & 0xC0)
+            continue; /* X or Y overflow: discard the packet */
+
+        int dx = (int)packet[1];
+        int dy = (int)packet[2];
+        if (flags & 0x10)
+            dx -= 256;
+        if (flags & 0x20)
+            dy -= 256;
+
+        /* Wheel mice (IntelliMouse extension) put a signed notch count, two's
+         * complement, in the 4th byte. */
+        int wheel = has_wheel ? (int)(int8_t)packet[3] : 0;
+
+        ps2_buttons = flags & 7;
+        dy = -dy;
+        if (trackpoint) {
+            static int remainder;
+            wheel = trackpoint_scroll(&remainder, &dx, &dy, ps2_buttons);
+        }
+        motion(dx, dy, wheel);
     }
-
-    /* Bit 3 of the first byte is always set; use it to resynchronise. */
-    if (packet_index == 0 && !(byte & 0x08))
-        return;
-
-    packet[packet_index++] = byte;
-    if (packet_index < packet_size)
-        return;
-    packet_index = 0;
-
-    uint8_t flags = packet[0];
-    if (flags & 0xC0)
-        return; /* X or Y overflow: discard the packet */
-
-    int dx = (int)packet[1];
-    int dy = (int)packet[2];
-    if (flags & 0x10)
-        dx -= 256;
-    if (flags & 0x20)
-        dy -= 256;
-
-    /* Wheel mice (IntelliMouse extension) put a signed notch count, two's
-     * complement, in the 4th byte. */
-    int wheel = has_wheel ? (int)(int8_t)packet[3] : 0;
-
-    ps2_buttons = flags & 7;
-    dy = -dy;
-    if (trackpoint) {
-        static int remainder;
-        wheel = trackpoint_scroll(&remainder, &dx, &dy, ps2_buttons);
-    }
-    motion(dx, dy, wheel);
 }
 
 void mouse_hid_report(int dx, int dy, int wheel, uint8_t state)
@@ -330,8 +332,8 @@ static bool mouse_setup(void)
             return false;
     }
 
-    /* The wheel handshake leaves a real PS/2 mouse at just 80 Hz. */
-    mouse_set_rate(200);
+    /* 100 Hz stays well above 60 Hz display refresh while halving IRQ12 bursts. */
+    mouse_set_rate(100);
     if (!mouse_command(0xF4)) { /* enable data reporting */
         klog("[mous] device did not acknowledge 'enable reporting'\n");
         return false;

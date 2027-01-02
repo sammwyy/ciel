@@ -64,6 +64,8 @@ bool timer_lapic_interrupt(regs_t *regs);
 uint64_t timer_monotonic_us(void); /* BSP only, between idle intervals */
 unsigned timer_phase_us(void);   /* position within the periodic BSP tick */
 uint32_t timer_interrupts(void);
+uint32_t timer_tick_step(void);
+void timer_set_coarse(bool enable);
 void timer_idle_until(uint64_t deadline);
 uint64_t timer_ticks(void);       /* milliseconds since timer_init()      */
 uint32_t timer_seconds(void);     /* whole seconds since timer_init()     */

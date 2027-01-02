@@ -142,6 +142,13 @@ int process_wait(uint32_t pid, uintptr_t status_address, regs_t *frame)
     return -1;
 }
 
+void proc_wait_set_release(process_t *p)
+{
+    if (p->wait_set && p->wait_set != p->wait_buf)
+        kfree(p->wait_set);
+    p->wait_set = NULL;
+}
+
 /* The caller has restored this task's address space. A buffer validated
  * at syscall entry may have been evicted during the wait. */
 void proc_finish_wait(process_t *p)
@@ -154,8 +161,7 @@ void proc_finish_wait(process_t *p)
             else
                 p->frame.eax = CIEL_ERR_INVALID;
         }
-        kfree(p->wait_set);
-        p->wait_set = NULL;
+        proc_wait_set_release(p);
     }
     if (p->reply && !p->network_async) {
         net_job_result_t *reply = p->reply;

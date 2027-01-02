@@ -40,7 +40,7 @@ typedef struct {
 
 enum { CIEL_PAIR_PIPE, CIEL_PAIR_PTY, CIEL_PAIR_MESSAGES };
 #define CIEL_MESSAGE_MAX 256u
-#define CIEL_MESSAGE_DEPTH 16u
+#define CIEL_MESSAGE_DEPTH 24u
 typedef struct {
     unsigned size;
     int descriptor; /* -1 for no attachment */
@@ -48,7 +48,7 @@ typedef struct {
     unsigned char data[CIEL_MESSAGE_MAX];
 } ciel_message_t;
 
-#define CIEL_SHARED_MAX 65536u
+#define CIEL_SHARED_MAX 262144u
 enum { CIEL_MAP_READ = 1, CIEL_MAP_WRITE = 2 };
 
 #define CIEL_CURRENT_USER (~0u)

@@ -144,7 +144,7 @@ void process_socket_changed(file_t *file)
     proc_file_changed(file, NULL);
 }
 
-void proc_file_changed(file_t *file, channel_t *ch)
+void proc_file_changed_events(file_t *file, channel_t *ch, unsigned events)
 {
     void *key = file ? (void *)file : (void *)ch;
     for (unsigned i = 0; i < proc_slots; i++) {
@@ -155,6 +155,8 @@ void proc_file_changed(file_t *file, channel_t *ch)
             for (unsigned j = 0; j < p->frame.ecx; j++) {
                 const ciel_wait_item_t *item = p->wait_set->items + j;
                 if (item->kind != CIEL_WAIT_FD && item->kind != CIEL_WAIT_POLL)
+                    continue;
+                if (!(item->events & events))
                     continue;
                 if (item->handle < 0 || item->handle >= CIEL_FDS)
                     continue;
@@ -170,6 +172,11 @@ void proc_file_changed(file_t *file, channel_t *ch)
             p->state = PROCESS_READY;
         }
     }
+}
+
+void proc_file_changed(file_t *file, channel_t *ch)
+{
+    proc_file_changed_events(file, ch, CIEL_READABLE | CIEL_WRITABLE);
 }
 
 /* Retry in the owner's address space and revalidate all pointers, including
