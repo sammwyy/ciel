@@ -3,7 +3,7 @@
 
 const game_t game = {
     "Snowfall", "Korobeiniki - Night train", "Up/Z: rotate. Down/Space: drop.",
-    "Fill rows. Twist into tight gaps.", 368, 396, true, NULL
+    "Fill rows. Twist into tight gaps.", 368, 396, true, NULL, false
 };
 
 enum { W = 11, H = 18, CELLS = W*H, ROW_TARGET = 6, SHAPES = 7, BLOCKS = 4 };
@@ -147,6 +147,7 @@ static bool adjust(cluster_t p, int u, int row)
 
 void game_key(unsigned key)
 {
+    bool changed = false;
     if (key == CIEL_KEY_UP || key == 'w' || key == 'z' || key == 'x') {
         if (piece.color == 2)
             return;
@@ -165,6 +166,7 @@ void game_key(unsigned key)
             if (adjust(rotated, x+offsets[i][0], y+shift+offsets[i][1])) {
                 turned = true;
                 cue(TURN);
+                changed = true;
                 break;
             }
         }
@@ -175,6 +177,7 @@ void game_key(unsigned key)
             turned = false;
         }
         lock();
+        changed = true;
     } else if (key == CIEL_KEY_DOWN || key == 's') {
         if (!fits(&piece, x, y+1))
             lock();
@@ -184,16 +187,21 @@ void game_key(unsigned key)
             turned = false;
             timer = grounded = 0;
         }
+        changed = true;
     } else {
         int dx = key == CIEL_KEY_LEFT || key == 'a' ? -1 :
                  key == CIEL_KEY_RIGHT || key == 'd' ? 1 : 0;
         if (dx) {
             held_dir = dx;
             repeat = 5;
-            if (adjust(piece, x+dx, y))
+            if (adjust(piece, x+dx, y)) {
                 turned = false;
+                changed = true;
+            }
         }
     }
+    if (changed)
+        damage(0, 0, CIEL_GUI_SURFACE_MAX_WIDTH, CIEL_GUI_SURFACE_MAX_HEIGHT);
 }
 
 void game_pointer(int u, int w, bool pressed) { (void)u; (void)w; (void)pressed; }

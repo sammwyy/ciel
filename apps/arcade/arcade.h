@@ -15,6 +15,7 @@ typedef struct {
     int width, height;
     bool continuous;
     const campaign_t *campaign;
+    bool pointer;
 } game_t;
 
 typedef struct {

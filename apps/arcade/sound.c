@@ -12,7 +12,7 @@ static uint8_t *bank_data;
 static midi_player_t player;
 static uint8_t song[4096];
 static int song_size, audio = -1, pending, tail;
-static int16_t pcm[512];
+static int16_t pcm[1024];
 
 static int load(const char *path, void *data, unsigned cap)
 {
@@ -64,11 +64,11 @@ bool sound_tick(void)
     /* Two AC'97 periods. Never block game input waiting for the mixer. */
     while (queued >= 0 && queued < 4096) {
         if (!pending) {
-            midi_render(&player, pcm, 256, tail ? 0 : music, effects);
-            effects_mix(pcm, 256, effects);
-            pending = 256;
+            midi_render(&player, pcm, 512, tail ? 0 : music, effects);
+            effects_mix(pcm, 512, effects);
+            pending = 512;
         }
-        int sent = ciel_pcm_write(audio, pcm+2*(256-pending), pending);
+        int sent = ciel_pcm_write(audio, pcm+2*(512-pending), pending);
         if (sent <= 0)
             break;
         pending -= sent;

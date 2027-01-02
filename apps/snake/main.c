@@ -3,13 +3,23 @@
 
 const game_t game = {
     "Snake", "The Orchard", "Arrows or WASD to turn.",
-    "Eat apples. Avoid the fence.", 456, 312, false, NULL
+    "Eat apples. Avoid the fence.", 456, 312, false, NULL, false
 };
 
 enum { COLS = 24, ROWS = 16, CELLS = COLS*ROWS };
 static uint16_t body[CELLS];
 static int length, dir, turns[2], queued, apple, delay;
+static int board_x, board_y, cell_s;
 static const int dx[] = {1, 0, -1, 0}, dy[] = {0, 1, 0, -1};
+
+static void dirty_cell(int pos)
+{
+    if (cell_s <= 0)
+        return;
+    damage(board_x + (pos % COLS) * cell_s - 2,
+           board_y + (pos / COLS) * cell_s - 2,
+           cell_s + 4, cell_s + 4);
+}
 
 static bool occupied(int pos, int count)
 {
@@ -72,6 +82,10 @@ bool game_step(void)
         state = LOST;
         return true;
     }
+    int old_head = body[0];
+    int old_tail = body[length - 1];
+    int old_prev_tail = length > 1 ? body[length - 2] : old_tail;
+    int old_apple = apple;
     if (grow)
         length++;
     memmove(body+1, body, (length-1)*sizeof(*body));
@@ -88,7 +102,18 @@ bool game_step(void)
             place();
     }
     delay = 9-level;
-    return true;
+    if (cell_s <= 0 || state == WON)
+        return true;
+    if (!grow) {
+        dirty_cell(old_tail);
+        dirty_cell(old_prev_tail);
+    } else {
+        dirty_cell(old_apple);
+        dirty_cell(apple);
+    }
+    dirty_cell(old_head);
+    dirty_cell(body[0]);
+    return false;
 }
 
 static const unsigned palette[] = {
@@ -177,6 +202,9 @@ void game_paint(ciel_canvas_t *c, int x, int y, int w, int h)
     ciel_canvas_fill(c, x, y, w, h, 0x355d29);
     x += (w-s*COLS)/2;
     y += (h-s*ROWS)/2;
+    board_x = x;
+    board_y = y;
+    cell_s = s;
     fence(c, x-11, y-11, COLS*s+22, ROWS*s+22);
     ciel_canvas_fill(c, x, y, COLS*s, ROWS*s, 0xb3cf71);
     bevel(c, x, y, COLS*s, ROWS*s, 0x789943, 0xd2e694);

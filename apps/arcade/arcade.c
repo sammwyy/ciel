@@ -392,10 +392,13 @@ static void input(const ciel_gui_event_t *e)
         else if (key == CIEL_KEY_ESCAPE)
             quit = true;
         else if (state == PLAYING) {
-            if (cur->game->continuous)
-                held |= direction(key);
+            unsigned dir = cur->game->continuous ? direction(key) : 0;
+            if (dir) {
+                if (held & dir)
+                    return;
+                held |= dir;
+            }
             cur->key(key);
-            damage(0, TOP, ui.width, ui.height-TOP);
         }
     }
 }
@@ -420,7 +423,8 @@ int arcade_main(const arcade_app_t *app)
     ciel_widget_menus(&ui, menus, 3);
     if (cur->game->continuous)
         ciel_ioctl(0, CIEL_IOCTL_WINDOW_KEY_EDGES, ui.handle);
-    ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
+    if (cur->game->pointer)
+        ciel_gui_hover(ui.handle, CIEL_GUI_SURFACE_MAX_HEIGHT);
     while (!quit) {
         games[1].disabled = state != PLAYING && state != PAUSED;
         games[1].label = state == PAUSED ? "Resume       P" : "Pause        P";
@@ -428,7 +432,7 @@ int arcade_main(const arcade_app_t *app)
         options[1].checked = effects != 0;
         options[2].checked = muted;
         ciel_gui_event_t e;
-        if (ciel_widget_flush(&ui) || ciel_widget_read(&ui, &e) != 1 || e.type == CIEL_GUI_CLOSE)
+        if (ciel_widget_pump(&ui, &e) != 1 || e.type == CIEL_GUI_CLOSE)
             break;
         unsigned before = state, previous = score;
         bool modal = dialog != 0;

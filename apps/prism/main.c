@@ -7,7 +7,7 @@ static campaign_t campaign = {NULL, begin, save};
 const game_t game = {
     "Brickwave", "Dance of the Sugar Plum Fairy",
     "Mouse or arrows. Space to serve.",
-    "Catch W: wide, S: slow, +: life, B: bar.", 504, 336, true, &campaign
+    "Catch W: wide, S: slow, +: life, B: bar.", 504, 336, true, &campaign, true
 };
 
 enum { W = 504, H = 336, COLS = 12, ROWS = 7, PAD = 304, R = 5, STAGES = 8, RETRIES = 2 };
@@ -369,32 +369,53 @@ static void plate(ciel_canvas_t *c, int x, int y, int w, int h, unsigned base)
 
 static void space(ciel_canvas_t *c, int x, int y, int w, int h)
 {
+    static int cache_x, cache_y, cache_w, cache_h;
+    static int16_t sx[135], sy[135];
+    static uint8_t sflag[135];
+    if (cache_x != x || cache_y != y || cache_w != w || cache_h != h) {
+        cache_x = x; cache_y = y; cache_w = w; cache_h = h;
+        int mw = larger(1, w - 6), mh = larger(1, h - 6);
+        for (unsigned i = 1, r = 372; i <= 135; i++) {
+            r = r*1664525u+1013904223u;
+            sx[i-1] = (int16_t)(x + 3 + (int)((r >> 16) % (unsigned)mw));
+            sy[i-1] = (int16_t)(y + 3 + (int)((r & 65535u) % (unsigned)mh));
+            sflag[i-1] = (uint8_t)((i % 3 ? 1u : 0u) | (!(i % 21) ? 2u : 0u));
+        }
+    }
     /* A low-resolution ringed planet in the far corner of the star field. */
     ciel_canvas_fill(c, x, y, w, h, 0x000018);
-    for (unsigned i = 1, r = 372; i <= 135; i++) {
-        r = r*1664525u+1013904223u;
-        int px = x+3+(r>>16)%(w-6), py = y+3+(r&65535)%(h-6);
-        ciel_canvas_fill(c, px, py, 1, 1, i%3 ? 0x818bb8 : 0xc7ecff);
-        if (!(i%21)) {
+    int tx0 = c->tx - 2, ty0 = c->ty - 2;
+    int tx1 = c->tx + c->width + 2, ty1 = c->ty + c->height + 2;
+    for (unsigned i = 0; i < 135; i++) {
+        int px = sx[i], py = sy[i];
+        if (px < tx0 || px >= tx1 || py < ty0 || py >= ty1)
+            continue;
+        uint8_t f = sflag[i];
+        ciel_canvas_fill(c, px, py, 1, 1, (f & 1u) ? 0x818bb8 : 0xc7ecff);
+        if (f & 2u) {
             ciel_canvas_fill(c, px-2, py, 5, 1, 0x647fca);
             ciel_canvas_fill(c, px, py-2, 1, 5, 0x7396de);
             ciel_canvas_fill(c, px, py, 1, 1, 0xffffff);
         }
     }
     int r = smaller(w/11, h/8), cx = x+w*3/4, cy = y+h*2/3;
-    if (c->tx > cx+2*r || c->tx+c->width < cx-2*r)
+    if (r <= 0 || c->tx > cx+2*r || c->tx+c->width < cx-2*r ||
+        c->ty > cy+r || c->ty+c->height < cy-r)
         return;
     static const unsigned bands[] = {0x445194, 0x333581, 0x39488f, 0x424886,
                                      0x362973, 0x373379, 0x302963, 0x2f2a6b};
+    int scale = (40 << 12) / r;
     for (int j = larger(-r,c->ty-cy); j <= r && cy+j < c->ty+c->height; j++) {
         uint32_t *row = c->tile+(cy+j-c->ty)*c->width;
+        int b = (j * scale) >> 12;
+        int b2 = b * b;
         for (int i = larger(-2*r,c->tx-cx); i < 2*r && i+cx < c->tx+c->width; i++) {
-            int a = i*40/r, b = j*40/r, d = a*a+b*b, t = b+a/4;
+            int a = (i * scale) >> 12, d = a*a+b2, t = b+a/4;
             int ring = a*a+t*t*19;
             unsigned color = 0;
             if (d <= 1600) {
                 color = bands[bound((t+42)/11,0,7)];
-                if (a+10 > 0 && (a+10)*(a+10)+b*b >= 1200)
+                if (a+10 > 0 && (a+10)*(a+10)+b2 >= 1200)
                     color = ciel_color_midpoint(color, 0x000018);
                 if (a < 0 && d > 1440)
                     color = 0x727fc8;
