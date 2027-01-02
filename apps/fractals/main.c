@@ -12,6 +12,7 @@ typedef struct {
     int palette; /* 0 = Electric, 1 = Fire, 2 = Prism, 3 = Gold */
     int max_iter;
     GLfloat color_shift;
+    uint32_t pal_lut[256];
 } fractal_uni_t;
 
 static inline GLfloat fast_log2f(GLfloat x)
@@ -31,23 +32,19 @@ static uint32_t palette_color(GLfloat t, int pal)
 {
     GLfloat r, g, b;
     if (pal == 0) {
-        /* Electric Cyan / Sapphire / Gold */
         r = 0.5f + 0.5f * gl_fast_cos(6.28318f * (t + 0.00f));
         g = 0.5f + 0.5f * gl_fast_cos(6.28318f * (t + 0.14f));
         b = 0.5f + 0.5f * gl_fast_cos(6.28318f * (t + 0.34f));
     } else if (pal == 1) {
-        /* Molten Fire */
         GLfloat s = t - (GLfloat)fast_floor_i(t);
         r = s < 0.35f ? (s / 0.35f) : 1.0f;
         g = s < 0.25f ? 0.0f : (s < 0.72f ? (s - 0.25f) / 0.47f : 1.0f);
         b = s < 0.65f ? 0.05f : (s - 0.65f) / 0.35f;
     } else if (pal == 2) {
-        /* Neon Prism */
         r = 0.5f + 0.5f * gl_fast_sin(6.28318f * t);
         g = 0.5f + 0.5f * gl_fast_sin(6.28318f * t + 2.094f);
         b = 0.5f + 0.5f * gl_fast_sin(6.28318f * t + 4.188f);
     } else {
-        /* Classic Deep Indigo & Gold */
         GLfloat s = 0.5f - 0.5f * gl_fast_cos(6.28318f * t);
         r = 0.06f + 0.94f * s * s;
         g = 0.08f + 0.76f * s;
@@ -56,76 +53,127 @@ static uint32_t palette_color(GLfloat t, int pal)
     return gl_pack_rgba(r, g, b, 1.0f);
 }
 
+static void rebuild_palette(fractal_uni_t *u)
+{
+    for (int i = 0; i < 256; i++)
+        u->pal_lut[i] = palette_color((GLfloat)i * (1.0f / 256.0f) + u->color_shift, u->palette);
+}
+
 static uint32_t fractal_shader(int x, int y, int w, int h, const void *ud)
 {
     const fractal_uni_t *u = (const fractal_uni_t *)ud;
-    double aspect = (double)w / (double)(h > 0 ? h : 1);
-    double px = u->cx + (((double)x / (double)w) - 0.5) * u->scale * aspect;
-    double py = u->cy + (((double)y / (double)h) - 0.5) * u->scale;
-
-    double zx, zy, cx, cy;
-    if (u->mode == 1) {
-        zx = px; zy = py;
-        cx = u->jx; cy = u->jy;
-    } else {
-        zx = 0.0; zy = 0.0;
-        cx = px; cy = py;
-    }
-
     int iter = 0;
     int max_i = u->max_iter;
-    double r2 = 0.0;
-    if (u->mode == 0 || u->mode == 1) {
-        /* Quick cardioid/bulb interior skip for Mandelbrot */
-        if (u->mode == 0) {
-            double q = (cx - 0.25) * (cx - 0.25) + cy * cy;
-            if (q * (q + (cx - 0.25)) <= 0.25 * cy * cy ||
-                (cx + 1.0) * (cx + 1.0) + cy * cy <= 0.0625)
-                return 0xFF060914u;
+    GLfloat r2f = 0.0f;
+
+    if (u->scale > 1e-4) {
+        GLfloat aspect = (GLfloat)w / (GLfloat)(h > 0 ? h : 1);
+        GLfloat sc = (GLfloat)u->scale;
+        GLfloat px = (GLfloat)u->cx + (((GLfloat)x / (GLfloat)w) - 0.5f) * sc * aspect;
+        GLfloat py = (GLfloat)u->cy + (((GLfloat)y / (GLfloat)h) - 0.5f) * sc;
+        GLfloat zx, zy, cx, cy;
+        if (u->mode == 1) {
+            zx = px; zy = py;
+            cx = (GLfloat)u->jx; cy = (GLfloat)u->jy;
+        } else {
+            zx = 0.0f; zy = 0.0f;
+            cx = px; cy = py;
         }
-        while (iter < max_i) {
-            double x2 = zx * zx, y2 = zy * zy;
-            r2 = x2 + y2;
-            if (r2 > 16.0)
-                break;
-            zy = 2.0 * zx * zy + cy;
-            zx = x2 - y2 + cx;
-            iter++;
-        }
-    } else if (u->mode == 2) {
-        /* Burning Ship */
-        while (iter < max_i) {
-            double x2 = zx * zx, y2 = zy * zy;
-            r2 = x2 + y2;
-            if (r2 > 16.0)
-                break;
-            double ax = zx < 0.0 ? -zx : zx;
-            double ay = zy < 0.0 ? -zy : zy;
-            zy = 2.0 * ax * ay + cy;
-            zx = x2 - y2 + cx;
-            iter++;
+        if (u->mode == 0 || u->mode == 1) {
+            if (u->mode == 0) {
+                GLfloat q = (cx - 0.25f) * (cx - 0.25f) + cy * cy;
+                if (q * (q + (cx - 0.25f)) <= 0.25f * cy * cy ||
+                    (cx + 1.0f) * (cx + 1.0f) + cy * cy <= 0.0625f)
+                    return 0xFF060914u;
+            }
+            while (iter < max_i) {
+                GLfloat x2 = zx * zx, y2 = zy * zy;
+                r2f = x2 + y2;
+                if (r2f > 16.0f)
+                    break;
+                zy = 2.0f * zx * zy + cy;
+                zx = x2 - y2 + cx;
+                iter++;
+            }
+        } else if (u->mode == 2) {
+            while (iter < max_i) {
+                GLfloat x2 = zx * zx, y2 = zy * zy;
+                r2f = x2 + y2;
+                if (r2f > 16.0f)
+                    break;
+                GLfloat ax = zx < 0.0f ? -zx : zx;
+                GLfloat ay = zy < 0.0f ? -zy : zy;
+                zy = 2.0f * ax * ay + cy;
+                zx = x2 - y2 + cx;
+                iter++;
+            }
+        } else {
+            while (iter < max_i) {
+                GLfloat x2 = zx * zx, y2 = zy * zy;
+                r2f = x2 + y2;
+                if (r2f > 16.0f)
+                    break;
+                GLfloat nx = zx * (x2 - 3.0f * y2) + cx;
+                GLfloat ny = zy * (3.0f * x2 - y2) + cy;
+                zx = nx; zy = ny;
+                iter++;
+            }
         }
     } else {
-        /* Multibrot z^3 + c */
-        while (iter < max_i) {
-            double x2 = zx * zx, y2 = zy * zy;
-            r2 = x2 + y2;
-            if (r2 > 16.0)
-                break;
-            double nx = zx * (x2 - 3.0 * y2) + cx;
-            double ny = zy * (3.0 * x2 - y2) + cy;
-            zx = nx; zy = ny;
-            iter++;
+        double aspect = (double)w / (double)(h > 0 ? h : 1);
+        double px = u->cx + (((double)x / (double)w) - 0.5) * u->scale * aspect;
+        double py = u->cy + (((double)y / (double)h) - 0.5) * u->scale;
+        double zx, zy, cx, cy, r2 = 0.0;
+        if (u->mode == 1) {
+            zx = px; zy = py;
+            cx = u->jx; cy = u->jy;
+        } else {
+            zx = 0.0; zy = 0.0;
+            cx = px; cy = py;
         }
+        if (u->mode == 0 || u->mode == 1) {
+            while (iter < max_i) {
+                double x2 = zx * zx, y2 = zy * zy;
+                r2 = x2 + y2;
+                if (r2 > 16.0)
+                    break;
+                zy = 2.0 * zx * zy + cy;
+                zx = x2 - y2 + cx;
+                iter++;
+            }
+        } else if (u->mode == 2) {
+            while (iter < max_i) {
+                double x2 = zx * zx, y2 = zy * zy;
+                r2 = x2 + y2;
+                if (r2 > 16.0)
+                    break;
+                double ax = zx < 0.0 ? -zx : zx;
+                double ay = zy < 0.0 ? -zy : zy;
+                zy = 2.0 * ax * ay + cy;
+                zx = x2 - y2 + cx;
+                iter++;
+            }
+        } else {
+            while (iter < max_i) {
+                double x2 = zx * zx, y2 = zy * zy;
+                r2 = x2 + y2;
+                if (r2 > 16.0)
+                    break;
+                double nx = zx * (x2 - 3.0 * y2) + cx;
+                double ny = zy * (3.0 * x2 - y2) + cy;
+                zx = nx; zy = ny;
+                iter++;
+            }
+        }
+        r2f = (GLfloat)r2;
     }
 
     if (iter >= max_i)
         return 0xFF060914u;
 
-    /* Smooth escape-time coloring */
-    GLfloat smooth = (GLfloat)iter - fast_log2f(fast_log2f((GLfloat)r2) * 0.5f);
-    GLfloat t = smooth * 0.032f + u->color_shift;
-    return palette_color(t, u->palette);
+    GLfloat smooth = (GLfloat)iter - fast_log2f(fast_log2f(r2f) * 0.5f);
+    unsigned idx = ((unsigned)(int)(smooth * 8.192f)) & 255u;
+    return u->pal_lut[idx];
 }
 
 static void reset_view(fractal_uni_t *u)
@@ -145,7 +193,8 @@ static void reset_view(fractal_uni_t *u)
 int main(void)
 {
     unsigned w = 480, h = 360;
-    if (glIsLowMemory()) {
+    bool low_mem = glIsLowMemory();
+    if (low_mem) {
         w = 340;
         h = 260;
     }
@@ -158,19 +207,24 @@ int main(void)
         w = sz.width;
         h = sz.height;
     }
-    gl_context_t *ctx = glCreateContext(w, h, 0);
+    unsigned max_w = low_mem ? 260u : 360u;
+    unsigned max_h = low_mem ? 195u : 270u;
+    unsigned rw = w, rh = h;
+    glFitResolution(w, h, max_w, max_h, &rw, &rh);
+    gl_context_t *ctx = glCreateContext(rw, rh, 0);
     if (!ctx) {
         ciel_gui_close(win);
         return 1;
     }
-    ciel_gui_timer(win, 40);
+    ciel_gui_timer(win, 25);
 
     fractal_uni_t u = { .mode = 0, .palette = 0, .jx = -0.745, .jy = 0.186 };
     reset_view(&u);
+    rebuild_palette(&u);
 
     bool animate = false;
     GLfloat anim_t = 0.0f;
-    unsigned refine_step = 2; /* 2 = coarse preview, 1 = full 1:1 sharp, 0 = settled */
+    unsigned refine_step = 2; /* 2 = coarse preview, 1 = full sharp, 0 = settled */
     bool dirty = true;
     uint32_t last_tick = glGetTicksMs();
 
@@ -186,7 +240,8 @@ int main(void)
             if (!ciel_gui_surface_size(win, &nsz) && nsz.width >= 140 && nsz.height >= 100) {
                 w = nsz.width;
                 h = nsz.height;
-                glResizeContext(ctx, w, h);
+                glFitResolution(w, h, max_w, max_h, &rw, &rh);
+                glResizeContext(ctx, rw, rh);
                 refine_step = 2;
                 dirty = true;
             }
@@ -221,6 +276,7 @@ int main(void)
                 dirty = true;
             } else if (ev.ch == 'p' || ev.ch == 'P') {
                 u.palette = (u.palette + 1) % 4;
+                rebuild_palette(&u);
                 refine_step = 1;
                 dirty = true;
             } else if (ev.ch == 'r' || ev.ch == 'R') {
@@ -242,6 +298,7 @@ int main(void)
             if (animate) {
                 anim_t += dt;
                 u.color_shift += dt * 0.15f;
+                rebuild_palette(&u);
                 if (u.mode == 1) {
                     u.jx = -0.76 + 0.18 * (double)gl_fast_cos(anim_t * 0.7f);
                     u.jy =  0.12 + 0.16 * (double)gl_fast_sin(anim_t * 0.9f);
@@ -257,12 +314,12 @@ int main(void)
                 static const char *const pals[4] = {"Electric", "Fire", "Prism", "Gold"};
                 char hud[96];
                 double zoom = 2.6 / u.scale;
-                snprintf(hud, sizeof(hud), "%s | %s | %.1fx | iter:%d",
-                         names[u.mode], pals[u.palette], zoom, u.max_iter);
-                glDrawText(8, 8, hud, 0xFFF2F7FFu, 0xAA060A16u);
-                glDrawText(8, (int)h - 15, "Click:Zoom  [1-4]Type [P]Palette [Space]Anim [R]Reset",
+                snprintf(hud, sizeof(hud), "%s | %s | %.1fx",
+                         names[u.mode], pals[u.palette], zoom);
+                glDrawText(6, 6, hud, 0xFFF2F7FFu, 0xAA060A16u);
+                glDrawText(6, (int)rh - 13, "Click:Zoom [1-4] [P]Pal [Space]",
                            0xFFC8D8F4u, 0x96060A16u);
-                glSwapBuffers(win);
+                glSwapBuffersScaled(win, w, h);
                 dirty = false;
                 if (!animate)
                     refine_step = (step > 1) ? 1 : 0;

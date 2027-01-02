@@ -411,6 +411,10 @@ static void preview_row(const void *context, unsigned index)
             unsigned end = 0, index = 0;
             uint32_t color = img ? img->data[0] : 0;
             int last = -1;
+            uint32_t step_x = (uint32_t)((((uint64_t)s->width << 16) + (uint32_t)client.w - 1u) / (uint32_t)client.w);
+            uint32_t fx0 = (uint32_t)(((uint64_t)(r.x - client.x) * s->width << 16) / (uint32_t)client.w);
+            unsigned bx0 = (unsigned)b.x;
+            unsigned bx_end = (unsigned)(b.x + b.w - 1);
             for (int y = r.y; y < r.y + r.h; y++) {
                 size_t roff = fb_row_index(fb, y) * fb->width + r.x;
                 int sy = (y - client.y) * s->height / client.h - b.y;
@@ -435,34 +439,55 @@ static void preview_row(const void *context, unsigned index)
                     }
                     continue;
                 }
-                unsigned u = (r.x - client.x) * s->width;
+                uint32_t fx = fx0;
+                unsigned row_base = (unsigned)sy * (unsigned)b.w;
                 if (fb->buf_bpp == 16) {
                     uint16_t *dst16 = (uint16_t *)fb->back + roff;
-                    for (int x = 0; x < r.w; x++, u += s->width) {
-                        unsigned at = sy * b.w + u / client.w - b.x;
-                        if (img->words == (unsigned)(b.w * b.h))
-                            color = img->data[at];
-                        else
+                    if (img->words == (unsigned)(b.w * b.h)) {
+                        const uint32_t *srow = img->data + row_base;
+                        for (int x = 0; x < r.w; x++, fx += step_x) {
+                            unsigned sx = fx >> 16;
+                            if (sx < bx0) sx = bx0;
+                            else if (sx > bx_end) sx = bx_end;
+                            dst16[x] = rgb565(srow[sx - bx0]);
+                        }
+                    } else {
+                        for (int x = 0; x < r.w; x++, fx += step_x) {
+                            unsigned sx = fx >> 16;
+                            if (sx < bx0) sx = bx0;
+                            else if (sx > bx_end) sx = bx_end;
+                            unsigned at = row_base + (sx - bx0);
                             while (at >= end) {
                                 unsigned run = img->data[index++];
                                 color = run & 0xffffff;
                                 end += (run >> 24) + 1;
                             }
-                        dst16[x] = rgb565(color);
+                            dst16[x] = rgb565(color);
+                        }
                     }
                 } else {
                     uint32_t *dst = fb->back + roff;
-                    for (int x = 0; x < r.w; x++, u += s->width) {
-                        unsigned at = sy * b.w + u / client.w - b.x;
-                        if (img->words == (unsigned)(b.w * b.h))
-                            color = img->data[at];
-                        else
+                    if (img->words == (unsigned)(b.w * b.h)) {
+                        const uint32_t *srow = img->data + row_base;
+                        for (int x = 0; x < r.w; x++, fx += step_x) {
+                            unsigned sx = fx >> 16;
+                            if (sx < bx0) sx = bx0;
+                            else if (sx > bx_end) sx = bx_end;
+                            dst[x] = srow[sx - bx0];
+                        }
+                    } else {
+                        for (int x = 0; x < r.w; x++, fx += step_x) {
+                            unsigned sx = fx >> 16;
+                            if (sx < bx0) sx = bx0;
+                            else if (sx > bx_end) sx = bx_end;
+                            unsigned at = row_base + (sx - bx0);
                             while (at >= end) {
                                 unsigned run = img->data[index++];
                                 color = run & 0xffffff;
                                 end += (run >> 24) + 1;
                             }
-                        dst[x] = color;
+                            dst[x] = color;
+                        }
                     }
                 }
             }

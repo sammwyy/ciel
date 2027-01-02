@@ -33,6 +33,7 @@ static void draw_backdrop(gl_context_t *ctx)
 int main(void)
 {
     unsigned w = 480, h = 360;
+    bool low_mem = glIsLowMemory();
     choose_size(&w, &h);
     int win = ciel_gui_open("Hello Triangle", w, h);
     if (win < 0)
@@ -43,12 +44,16 @@ int main(void)
         w = sz.width;
         h = sz.height;
     }
-    gl_context_t *ctx = glCreateContext(w, h, GL_CTX_DEPTH);
+    unsigned max_w = low_mem ? 260u : 320u;
+    unsigned max_h = low_mem ? 195u : 240u;
+    unsigned rw = w, rh = h;
+    glFitResolution(w, h, max_w, max_h, &rw, &rh);
+    gl_context_t *ctx = glCreateContext(rw, rh, GL_CTX_DEPTH);
     if (!ctx) {
         ciel_gui_close(win);
         return 1;
     }
-    ciel_gui_timer(win, 25);
+    ciel_gui_timer(win, 16);
 
     GLfloat angle = 0.0f;
     bool paused = false;
@@ -70,7 +75,8 @@ int main(void)
             if (!ciel_gui_surface_size(win, &nsz) && nsz.width >= 120 && nsz.height >= 90) {
                 w = nsz.width;
                 h = nsz.height;
-                glResizeContext(ctx, w, h);
+                glFitResolution(w, h, max_w, max_h, &rw, &rh);
+                glResizeContext(ctx, rw, rh);
             }
         } else if (ev.type == CIEL_GUI_KEY) {
             if (ev.code == CIEL_KEY_ESCAPE || ev.ch == 'q' || ev.ch == 'Q')
@@ -162,13 +168,13 @@ int main(void)
                 fps_tick = now;
             }
             char hud[96];
-            snprintf(hud, sizeof(hud), "libgl | %u FPS | %u tris | %s",
+            snprintf(hud, sizeof(hud), "%u FPS | %u tris | %s",
                      fps, glGetLastTriangles(ctx),
                      mode == 0 ? "Triangle" : mode == 1 ? "Pyramid" : "Color Fan");
-            glDrawText(8, 8, hud, 0xFFEAF2FFu, 0xA0080E1Cu);
-            glDrawText(8, (int)h - 15, "[1-3] Mode  [W] Wire  [Space] Pause",
+            glDrawText(6, 6, hud, 0xFFEAF2FFu, 0xA0080E1Cu);
+            glDrawText(6, (int)rh - 13, "[1-3]Mode [W]Wire [Space]Pause",
                        0xFFC4D4F0u, 0x90080E1Cu);
-            glSwapBuffers(win);
+            glSwapBuffersScaled(win, w, h);
         }
     }
 

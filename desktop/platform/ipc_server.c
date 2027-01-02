@@ -225,7 +225,7 @@ static void handle_message(ipc_client_t *c, const ciel_dipc_msg_t *m, uint32_t s
     }
     case CIEL_DIPC_SURFACE_UPDATE:
         status = desktop_user_window_surface_update(pid, m->handle, m->a);
-        if (status == 0 && m->a == CIEL_FRAME_COMMIT)
+        if (status == 0 && (m->a == CIEL_FRAME_COMMIT || m->a == CIEL_FRAME_COMMIT_SCALED))
             ipc_frame_committed = true;
         break;
     case CIEL_DIPC_PRESENT: {

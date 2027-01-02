@@ -28,7 +28,7 @@ typedef struct gui_client {
     uint32_t pixel_width, pixel_height;
     tile_surface_t *surface, *previous;
     uint32_t surface_width, surface_height;
-    bool surface_updating, frame_requested, preview;
+    bool surface_updating, frame_requested, preview, scaled;
     uint32_t paint_start;
     uint32_t timer_interval;
     unsigned hover_height;
@@ -245,7 +245,9 @@ static void user_draw(window_t *window, rect_t area)
     gui_client_t *client = window->priv;
     if (client->surface) {
         rect_t clip = gfx_clip_current();
-        if (wm_resize_preview(window) || client->preview) {
+        if (wm_resize_preview(window) || client->preview ||
+            (client->scaled && (client->surface_width != (unsigned)area.w ||
+                                client->surface_height != (unsigned)area.h))) {
             tiles_preview(client->previous ? client->previous : client->surface,
                           area, clip, gfx_info());
             gfx_mark_dirty(clip.x, clip.y, clip.w, clip.h);
@@ -837,16 +839,20 @@ static void publish(gui_client_t *client)
     if (wm_resize_preview(w))
         gfx_end_preview();
     rect_t area = wm_client_rect(w);
+    bool scaled_draw = client->scaled &&
+                       (client->surface_width != (unsigned)area.w ||
+                        client->surface_height != (unsigned)area.h);
     bool full = w->awaiting_frame || client->previous || client->preview;
-    if (client->surface_width == (unsigned)area.w && client->surface_height == (unsigned)area.h)
+    if (client->scaled || (client->surface_width == (unsigned)area.w && client->surface_height == (unsigned)area.h))
         client->preview = false;
-    frame_stats.changed += tiles_commit(client->surface, wm_client_rect(w),
-                                        full || w->minimized ? NULL : wm_expose);
+    unsigned changed = tiles_commit(client->surface, area,
+                                    full || scaled_draw || w->minimized ? NULL : wm_expose);
+    frame_stats.changed += changed;
     frame_stats.commits++;
     tiles_free(client->previous);
     client->previous = NULL;
     w->awaiting_frame = false;
-    if (full)
+    if (full || (scaled_draw && changed))
         wm_invalidate(w);
 }
 
@@ -878,7 +884,7 @@ int desktop_user_window_surface_update(uint32_t pid, int handle,
 {
     gui_client_t *client = lookup(pid, handle);
     if (!client || !client->window || !client->surface ||
-        commit > CIEL_FRAME_CANCEL)
+        commit > CIEL_FRAME_COMMIT_SCALED)
         return -1;
     if (commit == CIEL_FRAME_BEGIN) {
         if (client->surface_updating)
@@ -894,6 +900,7 @@ int desktop_user_window_surface_update(uint32_t pid, int handle,
         frame_stats.cancelled++;
         tiles_cancel(client->surface);
     } else {
+        client->scaled = (commit == CIEL_FRAME_COMMIT_SCALED);
         frame_stats.paint_ms += (uint32_t)timer_ticks() - client->paint_start;
         publish(client);
     }
@@ -991,7 +998,7 @@ int desktop_user_window_timer(uint32_t pid, int handle, uint32_t interval_ms)
 {
     gui_client_t *client = lookup(pid, handle);
     if (!client || !client->window ||
-        (interval_ms && (interval_ms < 20 || interval_ms > 1000)))
+        (interval_ms && (interval_ms < 16 || interval_ms > 1000)))
         return -1;
     client->timer_interval = interval_ms;
     client->next_timer = timer_ticks() + interval_ms;

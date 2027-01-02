@@ -75,6 +75,25 @@ static int clip_near(const gl_xvert_t in[3], gl_xvert_t out[4])
     return count;
 }
 
+static inline int fast_floor_i(GLfloat x)
+{
+    int i = (int)x;
+    return (x < (GLfloat)i) ? (i - 1) : i;
+}
+
+static inline int fast_ceil_i(GLfloat x)
+{
+    int i = (int)x;
+    return (x > (GLfloat)i) ? (i + 1) : i;
+}
+
+static inline int clamp255_fp16(int32_t v)
+{
+    if (v <= 0) return 0;
+    int32_t i = v >> 16;
+    return i >= 255 ? 255 : (int)i;
+}
+
 static inline GLfloat edge_fn(GLfloat ax, GLfloat ay, GLfloat bx, GLfloat by, GLfloat px, GLfloat py)
 {
     return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
@@ -148,10 +167,10 @@ static void raster_triangle(gl_context_t *ctx, const gl_xvert_t *v0,
     GLfloat fminy = y0 < y1 ? (y0 < y2 ? y0 : y2) : (y1 < y2 ? y1 : y2);
     GLfloat fmaxy = y0 > y1 ? (y0 > y2 ? y0 : y2) : (y1 > y2 ? y1 : y2);
 
-    int minx = (int)floor((double)fminx);
-    int maxx = (int)ceil((double)fmaxx);
-    int miny = (int)floor((double)fminy);
-    int maxy = (int)ceil((double)fmaxy);
+    int minx = fast_floor_i(fminx);
+    int maxx = fast_ceil_i(fmaxx);
+    int miny = fast_floor_i(fminy);
+    int maxy = fast_ceil_i(fmaxy);
     int clx0 = ox < 0 ? 0 : ox;
     int cly0 = oy < 0 ? 0 : oy;
     int clx1 = (ox + tw > bw) ? bw - 1 : ox + tw - 1;
@@ -174,27 +193,34 @@ static void raster_triangle(gl_context_t *ctx, const gl_xvert_t *v0,
     GLfloat w1_row = edge_fn(x2, y2, x0, y0, px0, py0);
     GLfloat w2_row = edge_fn(x0, y0, x1, y1, px0, py0);
 
+    GLfloat db0_dx = dx12 * inv_area, db1_dx = dx20 * inv_area;
+    GLfloat db0_dy = dy12 * inv_area, db1_dy = dy20 * inv_area;
+    GLfloat dz_dx = (z0 - z2) * db0_dx + (z1 - z2) * db1_dx;
+    GLfloat dz_dy = (z0 - z2) * db0_dy + (z1 - z2) * db1_dy;
+
     /* Fast path 1: shadow depth-only pass */
     if (ctx->shadow_pass) {
         uint16_t *sd = ctx->shadow_depth;
+        GLfloat b0_r = w0_row * inv_area, b1_r = w1_row * inv_area;
+        GLfloat z_row = z2 + (z0 - z2) * b0_r + (z1 - z2) * b1_r;
         for (int y = miny; y <= maxy; y++) {
-            GLfloat e0 = w0_row, e1 = w1_row, e2 = w2_row;
+            GLfloat e0 = w0_row, e1 = w1_row, e2 = w2_row, z = z_row;
             uint16_t *drow = sd + y * bw;
+            bool entered = false;
             for (int x = minx; x <= maxx; x++) {
                 if (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f) {
-                    GLfloat b0 = e0 * inv_area;
-                    GLfloat b1 = e1 * inv_area;
-                    GLfloat b2 = 1.0f - b0 - b1;
-                    GLfloat z = z0 * b0 + z1 * b1 + z2 * b2;
+                    entered = true;
                     if (z >= 0.0f && z <= 1.0f) {
                         uint16_t dz = (uint16_t)(z * 65535.0f);
                         if (dz < drow[x])
                             drow[x] = dz;
                     }
+                } else if (entered) {
+                    break;
                 }
-                e0 += dx12; e1 += dx20; e2 += dx01;
+                e0 += dx12; e1 += dx20; e2 += dx01; z += dz_dx;
             }
-            w0_row += dy12; w1_row += dy20; w2_row += dy01;
+            w0_row += dy12; w1_row += dy20; w2_row += dy01; z_row += dz_dy;
         }
         return;
     }
@@ -204,59 +230,82 @@ static void raster_triangle(gl_context_t *ctx, const gl_xvert_t *v0,
     bool use_blend = ctx->blend;
     gl_frag_shader_t fsh = ctx->frag_shader;
 
-    /* Pre-multiply attributes by 1/w for perspective-correct interpolation */
-    gl_vec4_t c0 = {v0->color.x * iw0, v0->color.y * iw0, v0->color.z * iw0, v0->color.w * iw0};
-    gl_vec4_t c1 = {v1->color.x * iw1, v1->color.y * iw1, v1->color.z * iw1, v1->color.w * iw1};
-    gl_vec4_t c2 = {v2->color.x * iw2, v2->color.y * iw2, v2->color.z * iw2, v2->color.w * iw2};
-
-    /* Fast path 2: Gouraud shaded color triangle (no custom fragment shader, no texture) */
+    /* Fast path 2: fixed-point Gouraud color triangle (no shader, no texture) */
     if (!fsh && !(ctx->texture_2d && ctx->bound_tex)) {
-        GLfloat l0 = 1.0f, l1 = 1.0f, l2 = 1.0f;
+        GLfloat r0 = v0->color.x, g0 = v0->color.y, bl0 = v0->color.z, a0 = v0->color.w;
+        GLfloat r1 = v1->color.x, g1 = v1->color.y, bl1 = v1->color.z, a1 = v1->color.w;
+        GLfloat r2 = v2->color.x, g2 = v2->color.y, bl2 = v2->color.z, a2 = v2->color.w;
         if (ctx->lighting) {
             GLfloat d0 = gl_vec3_dot(v0->normal, ctx->light_dir);
             GLfloat d1 = gl_vec3_dot(v1->normal, ctx->light_dir);
             GLfloat d2 = gl_vec3_dot(v2->normal, ctx->light_dir);
-            l0 = (d0 > 0.0f ? d0 : 0.0f) * 0.78f + ctx->ambient.x;
-            l1 = (d1 > 0.0f ? d1 : 0.0f) * 0.78f + ctx->ambient.x;
-            l2 = (d2 > 0.0f ? d2 : 0.0f) * 0.78f + ctx->ambient.x;
+            GLfloat l0 = (d0 > 0.0f ? d0 : 0.0f) * 0.78f + ctx->ambient.x;
+            GLfloat l1 = (d1 > 0.0f ? d1 : 0.0f) * 0.78f + ctx->ambient.x;
+            GLfloat l2 = (d2 > 0.0f ? d2 : 0.0f) * 0.78f + ctx->ambient.x;
             if (l0 > 1.0f) l0 = 1.0f;
             if (l1 > 1.0f) l1 = 1.0f;
             if (l2 > 1.0f) l2 = 1.0f;
-            c0.x *= l0; c0.y *= l0; c0.z *= l0;
-            c1.x *= l1; c1.y *= l1; c1.z *= l1;
-            c2.x *= l2; c2.y *= l2; c2.z *= l2;
+            r0 *= l0; g0 *= l0; bl0 *= l0;
+            r1 *= l1; g1 *= l1; bl1 *= l1;
+            r2 *= l2; g2 *= l2; bl2 *= l2;
         }
+        const GLfloat s255 = 255.0f * 65536.0f;
+        GLfloat b0_r = w0_row * inv_area, b1_r = w1_row * inv_area;
+        int32_t dr_x = (int32_t)(((r0 - r2) * db0_dx + (r1 - r2) * db1_dx) * s255);
+        int32_t dg_x = (int32_t)(((g0 - g2) * db0_dx + (g1 - g2) * db1_dx) * s255);
+        int32_t db_x = (int32_t)(((bl0 - bl2) * db0_dx + (bl1 - bl2) * db1_dx) * s255);
+        int32_t dr_y = (int32_t)(((r0 - r2) * db0_dy + (r1 - r2) * db1_dy) * s255);
+        int32_t dg_y = (int32_t)(((g0 - g2) * db0_dy + (g1 - g2) * db1_dy) * s255);
+        int32_t db_y = (int32_t)(((bl0 - bl2) * db0_dy + (bl1 - bl2) * db1_dy) * s255);
+        int32_t r_row = (int32_t)((r2 + (r0 - r2) * b0_r + (r1 - r2) * b1_r) * s255);
+        int32_t g_row = (int32_t)((g2 + (g0 - g2) * b0_r + (g1 - g2) * b1_r) * s255);
+        int32_t b_row = (int32_t)((bl2 + (bl0 - bl2) * b0_r + (bl1 - bl2) * b1_r) * s255);
+        int32_t da_x = use_blend ? (int32_t)(((a0 - a2) * db0_dx + (a1 - a2) * db1_dx) * s255) : 0;
+        int32_t da_y = use_blend ? (int32_t)(((a0 - a2) * db0_dy + (a1 - a2) * db1_dy) * s255) : 0;
+        int32_t a_row = use_blend ? (int32_t)((a2 + (a0 - a2) * b0_r + (a1 - a2) * b1_r) * s255) : 0;
+        GLfloat z_row = z2 + (z0 - z2) * b0_r + (z1 - z2) * b1_r;
+
         for (int y = miny; y <= maxy; y++) {
-            GLfloat e0 = w0_row, e1 = w1_row, e2 = w2_row;
+            GLfloat e0 = w0_row, e1 = w1_row, e2 = w2_row, z = z_row;
+            int32_t cr = r_row, cg = g_row, cb = b_row, ca = a_row;
             uint32_t *crow = ctx->color + y * bw;
             uint16_t *drow = ctx->depth ? ctx->depth + y * bw : NULL;
+            bool entered = false;
             for (int x = minx; x <= maxx; x++) {
                 if (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f) {
-                    GLfloat b0 = e0 * inv_area;
-                    GLfloat b1 = e1 * inv_area;
-                    GLfloat b2 = 1.0f - b0 - b1;
-                    GLfloat z = z0 * b0 + z1 * b1 + z2 * b2;
+                    entered = true;
                     uint16_t dz = (z <= 0.0f) ? 0u : (z >= 1.0f ? 65535u : (uint16_t)(z * 65535.0f));
                     if (!use_depth || dz <= drow[x]) {
-                        GLfloat w = 1.0f / (iw0 * b0 + iw1 * b1 + iw2 * b2);
-                        uint32_t col = gl_pack_rgba(
-                            (c0.x * b0 + c1.x * b1 + c2.x * b2) * w,
-                            (c0.y * b0 + c1.y * b1 + c2.y * b2) * w,
-                            (c0.z * b0 + c1.z * b1 + c2.z * b2) * w,
-                            (c0.w * b0 + c1.w * b1 + c2.w * b2) * w);
-                        crow[x] = use_blend ? gl_blend_argb(crow[x], col) : (col | 0xFF000000u);
+                        uint32_t col = ((uint32_t)clamp255_fp16(cr) << 16) |
+                                       ((uint32_t)clamp255_fp16(cg) << 8)  |
+                                       (uint32_t)clamp255_fp16(cb);
+                        if (use_blend) {
+                            col |= ((uint32_t)clamp255_fp16(ca) << 24);
+                            crow[x] = gl_blend_argb(crow[x], col);
+                        } else {
+                            crow[x] = col | 0xFF000000u;
+                        }
                         if (write_depth && drow)
                             drow[x] = dz;
                     }
+                } else if (entered) {
+                    break;
                 }
                 e0 += dx12; e1 += dx20; e2 += dx01;
+                cr += dr_x; cg += dg_x; cb += db_x; ca += da_x;
+                z += dz_dx;
             }
             w0_row += dy12; w1_row += dy20; w2_row += dy01;
+            r_row += dr_y; g_row += dg_y; b_row += db_y; a_row += da_y;
+            z_row += dz_dy;
         }
         return;
     }
 
-    /* Full perspective-correct path: custom fragment shader or textured mesh */
+    /* Full perspective-correct path with incremental attribute stepping & scanline early-exit */
+    gl_vec4_t c0 = {v0->color.x * iw0, v0->color.y * iw0, v0->color.z * iw0, v0->color.w * iw0};
+    gl_vec4_t c1 = {v1->color.x * iw1, v1->color.y * iw1, v1->color.z * iw1, v1->color.w * iw1};
+    gl_vec4_t c2 = {v2->color.x * iw2, v2->color.y * iw2, v2->color.z * iw2, v2->color.w * iw2};
     gl_vec3_t wp0 = gl_vec3_scale(v0->world, iw0);
     gl_vec3_t wp1 = gl_vec3_scale(v1->world, iw1);
     gl_vec3_t wp2 = gl_vec3_scale(v2->world, iw2);
@@ -267,52 +316,114 @@ static void raster_triangle(gl_context_t *ctx, const gl_xvert_t *v0,
     gl_vec2_t uv1 = {v1->uv.x * iw1, v1->uv.y * iw1};
     gl_vec2_t uv2 = {v2->uv.x * iw2, v2->uv.y * iw2};
 
+    GLfloat b0_r = w0_row * inv_area, b1_r = w1_row * inv_area;
+    GLfloat diw_dx = (iw0 - iw2) * db0_dx + (iw1 - iw2) * db1_dx;
+    GLfloat diw_dy = (iw0 - iw2) * db0_dy + (iw1 - iw2) * db1_dy;
+    GLfloat iw_row = iw2 + (iw0 - iw2) * b0_r + (iw1 - iw2) * b1_r;
+    GLfloat z_row  = z2 + (z0 - z2) * b0_r + (z1 - z2) * b1_r;
+
+    gl_vec2_t duv_dx = {(uv0.x - uv2.x) * db0_dx + (uv1.x - uv2.x) * db1_dx,
+                        (uv0.y - uv2.y) * db0_dx + (uv1.y - uv2.y) * db1_dx};
+    gl_vec2_t duv_dy = {(uv0.x - uv2.x) * db0_dy + (uv1.x - uv2.x) * db1_dy,
+                        (uv0.y - uv2.y) * db0_dy + (uv1.y - uv2.y) * db1_dy};
+    gl_vec2_t uv_row = {uv2.x + (uv0.x - uv2.x) * b0_r + (uv1.x - uv2.x) * b1_r,
+                        uv2.y + (uv0.y - uv2.y) * b0_r + (uv1.y - uv2.y) * b1_r};
+
+    gl_vec3_t dwp_dx = gl_vec3((wp0.x - wp2.x) * db0_dx + (wp1.x - wp2.x) * db1_dx,
+                               (wp0.y - wp2.y) * db0_dx + (wp1.y - wp2.y) * db1_dx,
+                               (wp0.z - wp2.z) * db0_dx + (wp1.z - wp2.z) * db1_dx);
+    gl_vec3_t dwp_dy = gl_vec3((wp0.x - wp2.x) * db0_dy + (wp1.x - wp2.x) * db1_dy,
+                               (wp0.y - wp2.y) * db0_dy + (wp1.y - wp2.y) * db1_dy,
+                               (wp0.z - wp2.z) * db0_dy + (wp1.z - wp2.z) * db1_dy);
+    gl_vec3_t wp_row = gl_vec3(wp2.x + (wp0.x - wp2.x) * b0_r + (wp1.x - wp2.x) * b1_r,
+                               wp2.y + (wp0.y - wp2.y) * b0_r + (wp1.y - wp2.y) * b1_r,
+                               wp2.z + (wp0.z - wp2.z) * b0_r + (wp1.z - wp2.z) * b1_r);
+
+    gl_vec3_t dn_dx = gl_vec3((n0.x - n2.x) * db0_dx + (n1.x - n2.x) * db1_dx,
+                              (n0.y - n2.y) * db0_dx + (n1.y - n2.y) * db1_dx,
+                              (n0.z - n2.z) * db0_dx + (n1.z - n2.z) * db1_dx);
+    gl_vec3_t dn_dy = gl_vec3((n0.x - n2.x) * db0_dy + (n1.x - n2.x) * db1_dy,
+                              (n0.y - n2.y) * db0_dy + (n1.y - n2.y) * db1_dy,
+                              (n0.z - n2.z) * db0_dy + (n1.z - n2.z) * db1_dy);
+    gl_vec3_t n_row = gl_vec3(n2.x + (n0.x - n2.x) * b0_r + (n1.x - n2.x) * b1_r,
+                              n2.y + (n0.y - n2.y) * b0_r + (n1.y - n2.y) * b1_r,
+                              n2.z + (n0.z - n2.z) * b0_r + (n1.z - n2.z) * b1_r);
+
+    gl_vec4_t dc_dx = {(c0.x - c2.x) * db0_dx + (c1.x - c2.x) * db1_dx,
+                       (c0.y - c2.y) * db0_dx + (c1.y - c2.y) * db1_dx,
+                       (c0.z - c2.z) * db0_dx + (c1.z - c2.z) * db1_dx,
+                       (c0.w - c2.w) * db0_dx + (c1.w - c2.w) * db1_dx};
+    gl_vec4_t dc_dy = {(c0.x - c2.x) * db0_dy + (c1.x - c2.x) * db1_dy,
+                       (c0.y - c2.y) * db0_dy + (c1.y - c2.y) * db1_dy,
+                       (c0.z - c2.z) * db0_dy + (c1.z - c2.z) * db1_dy,
+                       (c0.w - c2.w) * db0_dy + (c1.w - c2.w) * db1_dy};
+    gl_vec4_t c_row = {c2.x + (c0.x - c2.x) * b0_r + (c1.x - c2.x) * b1_r,
+                       c2.y + (c0.y - c2.y) * b0_r + (c1.y - c2.y) * b1_r,
+                       c2.z + (c0.z - c2.z) * b0_r + (c1.z - c2.z) * b1_r,
+                       c2.w + (c0.w - c2.w) * b0_r + (c1.w - c2.w) * b1_r};
+
     for (int y = miny; y <= maxy; y++) {
         GLfloat e0 = w0_row, e1 = w1_row, e2 = w2_row;
-        uint32_t *crow = ctx->color + y * bw;
-        uint16_t *drow = ctx->depth ? ctx->depth + y * bw : NULL;
-        for (int x = minx; x <= maxx; x++) {
-            if (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f) {
-                GLfloat b0 = e0 * inv_area;
-                GLfloat b1 = e1 * inv_area;
-                GLfloat b2 = 1.0f - b0 - b1;
-                GLfloat z = z0 * b0 + z1 * b1 + z2 * b2;
+        /* Fast scanline entry: step only the 3 edge functions until inside triangle */
+        int x = minx;
+        while (x <= maxx && (e0 < 0.0f || e1 < 0.0f || e2 < 0.0f)) {
+            e0 += dx12; e1 += dx20; e2 += dx01;
+            x++;
+        }
+        if (x <= maxx) {
+            GLfloat xoff = (GLfloat)(x - minx);
+            GLfloat iw = iw_row + diw_dx * xoff;
+            GLfloat z  = z_row  + dz_dx  * xoff;
+            gl_vec2_t uv = {uv_row.x + duv_dx.x * xoff, uv_row.y + duv_dx.y * xoff};
+            gl_vec3_t wp = {wp_row.x + dwp_dx.x * xoff, wp_row.y + dwp_dx.y * xoff, wp_row.z + dwp_dx.z * xoff};
+            gl_vec3_t nn = {n_row.x  + dn_dx.x  * xoff, n_row.y  + dn_dx.y  * xoff, n_row.z  + dn_dx.z  * xoff};
+            gl_vec4_t cc = {c_row.x  + dc_dx.x  * xoff, c_row.y  + dc_dx.y  * xoff,
+                            c_row.z  + dc_dx.z  * xoff, c_row.w  + dc_dx.w  * xoff};
+            uint32_t *crow = ctx->color + y * bw;
+            uint16_t *drow = ctx->depth ? ctx->depth + y * bw : NULL;
+            for (; x <= maxx && e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f; x++) {
                 uint16_t dz = (z <= 0.0f) ? 0u : (z >= 1.0f ? 65535u : (uint16_t)(z * 65535.0f));
                 if (!use_depth || dz <= drow[x]) {
-                    GLfloat w = 1.0f / (iw0 * b0 + iw1 * b1 + iw2 * b2);
+                    GLfloat w = 1.0f / iw;
                     uint32_t col;
                     if (fsh) {
                         gl_frag_in_t fin;
                         fin.x = x;
                         fin.y = y;
                         fin.depth = z;
-                        fin.world_pos = gl_vec3((wp0.x * b0 + wp1.x * b1 + wp2.x * b2) * w,
-                                                (wp0.y * b0 + wp1.y * b1 + wp2.y * b2) * w,
-                                                (wp0.z * b0 + wp1.z * b1 + wp2.z * b2) * w);
-                        fin.normal    = gl_vec3((n0.x * b0 + n1.x * b1 + n2.x * b2) * w,
-                                                (n0.y * b0 + n1.y * b1 + n2.y * b2) * w,
-                                                (n0.z * b0 + n1.z * b1 + n2.z * b2) * w);
-                        fin.uv        = (gl_vec2_t){(uv0.x * b0 + uv1.x * b1 + uv2.x * b2) * w,
-                                                    (uv0.y * b0 + uv1.y * b1 + uv2.y * b2) * w};
-                        fin.color     = (gl_vec4_t){(c0.x * b0 + c1.x * b1 + c2.x * b2) * w,
-                                                    (c0.y * b0 + c1.y * b1 + c2.y * b2) * w,
-                                                    (c0.z * b0 + c1.z * b1 + c2.z * b2) * w,
-                                                    (c0.w * b0 + c1.w * b1 + c2.w * b2) * w};
+                        fin.world_pos = gl_vec3(wp.x * w, wp.y * w, wp.z * w);
+                        fin.normal    = gl_vec3(nn.x * w, nn.y * w, nn.z * w);
+                        fin.uv        = (gl_vec2_t){uv.x * w, uv.y * w};
+                        fin.color     = (gl_vec4_t){cc.x * w, cc.y * w, cc.z * w, cc.w * w};
                         fin.uniforms  = ctx->frag_uniforms;
                         col = fsh(&fin);
                     } else {
-                        GLfloat u = (uv0.x * b0 + uv1.x * b1 + uv2.x * b2) * w;
-                        GLfloat v = (uv0.y * b0 + uv1.y * b1 + uv2.y * b2) * w;
-                        col = gl_sample_tex2d(ctx->bound_tex, u, v);
+                        col = gl_sample_tex2d(ctx->bound_tex, uv.x * w, uv.y * w);
                     }
-                    crow[x] = use_blend ? gl_blend_argb(crow[x], col) : (col | 0xFF000000u);
-                    if (write_depth && drow)
-                        drow[x] = dz;
+                    if (!use_blend || (col >> 24) != 0u) {
+                        crow[x] = use_blend ? gl_blend_argb(crow[x], col) : (col | 0xFF000000u);
+                        if (write_depth && drow)
+                            drow[x] = dz;
+                    }
+                }
+                e0 += dx12; e1 += dx20; e2 += dx01;
+                iw += diw_dx; z += dz_dx;
+                uv.x += duv_dx.x; uv.y += duv_dx.y;
+                if (fsh) {
+                    wp.x += dwp_dx.x; wp.y += dwp_dx.y; wp.z += dwp_dx.z;
+                    nn.x += dn_dx.x;  nn.y += dn_dx.y;  nn.z += dn_dx.z;
+                    cc.x += dc_dx.x;  cc.y += dc_dx.y;  cc.z += dc_dx.z; cc.w += dc_dx.w;
                 }
             }
-            e0 += dx12; e1 += dx20; e2 += dx01;
         }
         w0_row += dy12; w1_row += dy20; w2_row += dy01;
+        iw_row += diw_dy; z_row += dz_dy;
+        uv_row.x += duv_dy.x; uv_row.y += duv_dy.y;
+        if (fsh) {
+            wp_row.x += dwp_dy.x; wp_row.y += dwp_dy.y; wp_row.z += dwp_dy.z;
+            n_row.x  += dn_dy.x;  n_row.y  += dn_dy.y;  n_row.z  += dn_dy.z;
+            c_row.x  += dc_dy.x;  c_row.y  += dc_dy.y;  c_row.z  += dc_dy.z; c_row.w += dc_dy.w;
+        }
     }
 }
 
@@ -357,38 +468,39 @@ void gl_submit_line(gl_context_t *ctx, const gl_vertex_t *a,
     glDrawLine2D(x0, y0, x1, y1, a->color);
 }
 
-/* 2x2 PCF shadow map sampling: returns 1.0 = lit, 0.0 = fully shadowed */
+/* Fast shadow map sampling: returns 1.0 = lit, 0.0 = shadowed */
 GLfloat glSampleShadow(const gl_context_t *ctx, gl_vec3_t world_pos, GLfloat bias)
 {
     if (!ctx || !ctx->has_shadow_map || !ctx->shadow_depth || !ctx->shadow_size)
         return 1.0f;
-    gl_vec4_t lp = gl_mat4_mul_vec4(ctx->shadow_vp, (gl_vec4_t){world_pos.x, world_pos.y, world_pos.z, 1.0f});
-    if (lp.w <= 1e-4f)
+    const GLfloat *m = ctx->shadow_vp.m;
+    GLfloat wx = world_pos.x, wy = world_pos.y, wz = world_pos.z;
+    GLfloat lx = m[0]*wx + m[4]*wy + m[8]*wz  + m[12];
+    GLfloat ly = m[1]*wx + m[5]*wy + m[9]*wz  + m[13];
+    GLfloat lz = m[2]*wx + m[6]*wy + m[10]*wz + m[14];
+    GLfloat lw = m[3]*wx + m[7]*wy + m[11]*wz + m[15];
+    if (lw <= 1e-4f)
         return 1.0f;
-    GLfloat invw = 1.0f / lp.w;
-    GLfloat u = lp.x * invw * 0.5f + 0.5f;
-    GLfloat v = 0.5f - lp.y * invw * 0.5f;
-    GLfloat z = lp.z * invw * 0.5f + 0.5f - bias;
+    if (lw != 1.0f) {
+        GLfloat invw = 1.0f / lw;
+        lx *= invw; ly *= invw; lz *= invw;
+    }
+    GLfloat u = lx * 0.5f + 0.5f;
+    GLfloat v = 0.5f - ly * 0.5f;
+    GLfloat z = lz * 0.5f + 0.5f - bias;
     if (u < 0.0f || u >= 1.0f || v < 0.0f || v >= 1.0f || z <= 0.0f || z >= 1.0f)
         return 1.0f;
     int sz = (int)ctx->shadow_size;
-    GLfloat fx = u * (GLfloat)(sz - 1);
-    GLfloat fy = v * (GLfloat)(sz - 1);
-    int ix = (int)fx, iy = (int)fy;
+    int ix = (int)(u * (GLfloat)(sz - 1));
+    int iy = (int)(v * (GLfloat)(sz - 1));
     uint16_t dz = (uint16_t)(z * 65535.0f);
-    int lit = 0;
-    for (int dy = 0; dy <= 1; dy++) {
-        int sy = iy + dy;
-        if (sy >= sz) sy = sz - 1;
-        const uint16_t *row = ctx->shadow_depth + sy * sz;
-        for (int dx = 0; dx <= 1; dx++) {
-            int sx = ix + dx;
-            if (sx >= sz) sx = sz - 1;
-            if (dz <= row[sx])
-                lit++;
-        }
-    }
-    return (GLfloat)lit * 0.25f;
+    const uint16_t *row = ctx->shadow_depth + iy * sz;
+    int lit = (dz <= row[ix]);
+    if (ix + 1 < sz)
+        lit += (dz <= row[ix + 1]);
+    else
+        lit += lit;
+    return (GLfloat)lit * 0.5f;
 }
 
 void glDrawSkybox(gl_skybox_shader_t shader, const void *uniforms,

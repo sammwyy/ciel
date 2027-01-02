@@ -143,12 +143,47 @@ static uint32_t sample_skybox(gl_vec3_t d, const void *ud)
     return gl_pack_rgba(r, g, b, 1.0f);
 }
 
-/* Glossy cube fragment shader: Phong + Blinn specular + Fresnel skybox reflection + shadow */
+/* Fast inline sky environment lookup for reflections (zero sin/cos/rsqrt!) */
+static inline void sample_sky_env(GLfloat y, GLfloat sun_dot, int theme,
+                                  GLfloat *or_, GLfloat *og, GLfloat *ob)
+{
+    GLfloat r, g, b;
+    if (theme == 0) {
+        GLfloat t = clamp01(y * 1.45f);
+        r = 0.62f * (1.0f - t) + 0.11f * t;
+        g = 0.82f * (1.0f - t) + 0.34f * t;
+        b = 0.96f * (1.0f - t) + 0.78f * t;
+    } else if (theme == 1) {
+        GLfloat t = clamp01(y * 1.8f);
+        r = 0.98f * (1.0f - t) + 0.14f * t;
+        g = 0.48f * (1.0f - t) + 0.12f * t;
+        b = 0.26f * (1.0f - t) + 0.34f * t;
+    } else {
+        GLfloat t = clamp01(y * 1.7f);
+        r = 0.58f * (1.0f - t) + 0.04f * t;
+        g = 0.14f * (1.0f - t) + 0.05f * t;
+        b = 0.52f * (1.0f - t) + 0.18f * t;
+    }
+    if (sun_dot > 0.90f) {
+        GLfloat h = (sun_dot - 0.90f) * 8.0f;
+        r = clamp01(r + h * 0.75f);
+        g = clamp01(g + h * 0.55f);
+        b = clamp01(b + h * 0.35f);
+    }
+    *or_ = r; *og = g; *ob = b;
+}
+
+/* Glossy cube fragment shader: Phong + Blinn specular + Fresnel skybox reflection */
 static uint32_t cube_frag_shader(const gl_frag_in_t *in)
 {
     const scene_uniforms_t *u = (const scene_uniforms_t *)in->uniforms;
-    gl_vec3_t n = gl_vec3_norm(in->normal);
-    gl_vec3_t v = gl_vec3_norm(gl_vec3_sub(u->eye, in->world_pos));
+    /* Cube faces are flat: interpolated normal is already near unit length */
+    gl_vec3_t n = in->normal;
+    GLfloat vx = u->eye.x - in->world_pos.x;
+    GLfloat vy = u->eye.y - in->world_pos.y;
+    GLfloat vz = u->eye.z - in->world_pos.z;
+    GLfloat inv_v = gl_fast_inv_sqrt(vx * vx + vy * vy + vz * vz);
+    vx *= inv_v; vy *= inv_v; vz *= inv_v;
     gl_vec3_t l = u->light_dir;
 
     /* Procedural metallic panel + subtle bevel border per face */
@@ -164,100 +199,131 @@ static uint32_t cube_frag_shader(const gl_frag_in_t *in)
         br = br * 0.45f + 0.45f;
         bg = bg * 0.45f + 0.48f;
         bb = bb * 0.45f + 0.54f;
-    } else {
-        /* Subtle brushed diagonal sheen */
-        GLfloat grid = (fast_floor_i(in->uv.x * 4.0f) + fast_floor_i(in->uv.y * 4.0f)) & 1 ? 0.96f : 1.04f;
-        br *= grid; bg *= grid; bb *= grid;
+    } else if (((int)(in->uv.x * 4.0f) + (int)(in->uv.y * 4.0f)) & 1) {
+        br *= 0.94f; bg *= 0.94f; bb *= 0.94f;
     }
 
-    GLfloat ndotl = gl_vec3_dot(n, l);
+    GLfloat ndotl = n.x * l.x + n.y * l.y + n.z * l.z;
     if (ndotl < 0.0f) ndotl = 0.0f;
 
-    /* Half-vector Blinn-Phong specular */
-    gl_vec3_t h = gl_vec3_norm(gl_vec3_add(l, v));
-    GLfloat ndoth = gl_vec3_dot(n, h);
+    GLfloat ndotv = n.x * vx + n.y * vy + n.z * vz;
+    if (ndotv < 0.0f) ndotv = 0.0f;
+    GLfloat rx = 2.0f * ndotv * n.x - vx;
+    GLfloat ry = 2.0f * ndotv * n.y - vy;
+    GLfloat rz = 2.0f * ndotv * n.z - vz;
+    GLfloat rdotl = rx * l.x + ry * l.y + rz * l.z;
     GLfloat spec = 0.0f;
-    if (ndoth > 0.0f) {
-        GLfloat s2 = ndoth * ndoth;
+    if (rdotl > 0.0f) {
+        GLfloat s2 = rdotl * rdotl;
         GLfloat s4 = s2 * s2;
-        GLfloat s8 = s4 * s4;
-        spec = s8 * s8 * 0.85f; /* pow(ndoth, 16) */
+        spec = s4 * s4 * 0.80f;
     }
 
-    GLfloat diff = 0.24f + 0.76f * ndotl;
+    GLfloat diff = 0.26f + 0.74f * ndotl;
     GLfloat r = br * diff + spec;
     GLfloat g = bg * diff + spec;
     GLfloat b = bb * diff + spec;
 
     /* Real-time environment reflection from the 3D Skybox (Fresnel weighted!) */
     if (u->reflections) {
-        gl_vec3_t refl_dir = gl_vec3_reflect(gl_vec3_scale(v, -1.0f), n);
-        uint32_t env = sample_skybox(refl_dir, u);
-        GLfloat er = ((env >> 16) & 255u) * (1.0f / 255.0f);
-        GLfloat eg = ((env >> 8)  & 255u) * (1.0f / 255.0f);
-        GLfloat eb = (env & 255u) * (1.0f / 255.0f);
-        GLfloat ndotv = gl_vec3_dot(n, v);
-        if (ndotv < 0.0f) ndotv = 0.0f;
-        GLfloat fresnel = 0.22f + 0.48f * (1.0f - ndotv) * (1.0f - ndotv);
-        if (border) fresnel += 0.16f;
-        if (fresnel > 0.78f) fresnel = 0.78f;
-        r = r * (1.0f - fresnel) + er * fresnel;
-        g = g * (1.0f - fresnel) + eg * fresnel;
-        b = b * (1.0f - fresnel) + eb * fresnel;
+        GLfloat er, eg, eb;
+        sample_sky_env(ry, rdotl, u->sky_theme, &er, &eg, &eb);
+        GLfloat omv = 1.0f - ndotv;
+        GLfloat fresnel = 0.22f + 0.46f * omv * omv;
+        if (border) fresnel += 0.14f;
+        if (fresnel > 0.76f) fresnel = 0.76f;
+        GLfloat invf = 1.0f - fresnel;
+        r = r * invf + er * fresnel;
+        g = g * invf + eg * fresnel;
+        b = b * invf + eb * fresnel;
     }
 
     GLfloat alpha = u->is_mirror_pass ? 0.34f : 1.0f;
     return gl_pack_rgba(r, g, b, alpha);
 }
 
-/* Reflective checkerboard floor with real-time PCF shadow map + skybox reflection */
-static uint32_t floor_frag_shader(const gl_frag_in_t *in)
+/* Fast scanline ray-plane reflective floor: constant t & Fresnel per row, linear wx/wz stepping! */
+static void render_floor_fast(gl_context_t *ctx, const scene_uniforms_t *u,
+                              gl_vec3_t cam_right, gl_vec3_t cam_up, gl_vec3_t cam_fwd,
+                              GLfloat tan_half, GLfloat aspect)
 {
-    const scene_uniforms_t *u = (const scene_uniforms_t *)in->uniforms;
-    GLfloat wx = in->world_pos.x;
-    GLfloat wz = in->world_pos.z;
-    GLfloat dist2 = wx * wx + wz * wz;
-    if (dist2 >= 16.6f)
-        return 0u;
-    int cx = fast_floor_i(wx * 1.25f);
-    int cz = fast_floor_i(wz * 1.25f);
-    bool dark = ((cx + cz) & 1) != 0;
+    uint32_t *fb = glGetColorBuffer(ctx);
+    unsigned w = glGetWidth(ctx), h = glGetHeight(ctx);
+    if (!fb || !w || !h)
+        return;
+    GLfloat scale_x = tan_half * aspect;
+    GLfloat inv_w = 2.0f / (GLfloat)w;
+    GLfloat inv_h = 2.0f / (GLfloat)h;
+    GLfloat floor_y = -1.35f;
+    GLfloat dy_eye = floor_y - u->eye.y;
+    if (dy_eye >= -0.02f)
+        return;
 
-    GLfloat br, bg, bb;
-    if (u->sky_theme == 2) {
-        br = dark ? 0.10f : 0.18f;
-        bg = dark ? 0.12f : 0.26f;
-        bb = dark ? 0.24f : 0.42f;
-    } else {
-        br = dark ? 0.24f : 0.76f;
-        bg = dark ? 0.28f : 0.79f;
-        bb = dark ? 0.35f : 0.84f;
+    GLfloat dark_r = (u->sky_theme == 2) ? 0.10f : 0.24f;
+    GLfloat dark_g = (u->sky_theme == 2) ? 0.12f : 0.28f;
+    GLfloat dark_b = (u->sky_theme == 2) ? 0.24f : 0.35f;
+    GLfloat lite_r = (u->sky_theme == 2) ? 0.18f : 0.76f;
+    GLfloat lite_g = (u->sky_theme == 2) ? 0.26f : 0.79f;
+    GLfloat lite_b = (u->sky_theme == 2) ? 0.42f : 0.84f;
+
+    for (unsigned y = 0; y < h; y++) {
+        GLfloat ndcy = (1.0f - ((GLfloat)y + 0.5f) * inv_h) * tan_half;
+        GLfloat rdy = cam_fwd.y + cam_up.y * ndcy;
+        if (rdy >= -0.004f)
+            continue;
+        GLfloat t = dy_eye / rdy;
+        if (t <= 0.2f || t > 26.0f)
+            continue;
+        GLfloat sx0 = (0.5f * inv_w - 1.0f) * scale_x;
+        GLfloat rdx0 = cam_fwd.x + cam_up.x * ndcy + cam_right.x * sx0;
+        GLfloat rdz0 = cam_fwd.z + cam_up.z * ndcy + cam_right.z * sx0;
+        GLfloat wx = u->eye.x + rdx0 * t;
+        GLfloat wz = u->eye.z + rdz0 * t;
+        GLfloat dwx = cam_right.x * (inv_w * scale_x * t);
+        GLfloat dwz = cam_right.z * (inv_w * scale_x * t);
+
+        /* Row-constant Fresnel sky reflection */
+        GLfloat er = 0.0f, eg = 0.0f, eb = 0.0f, fres = 0.0f, invf = 1.0f;
+        if (u->reflections) {
+            GLfloat ry = clamp01(-rdy);
+            sample_sky_env(ry, 0.0f, u->sky_theme, &er, &eg, &eb);
+            fres = 0.16f + 0.22f * (1.0f - ry);
+            invf = 1.0f - fres;
+        }
+
+        uint32_t *row = fb + y * w;
+        for (unsigned x = 0; x < w; x++, wx += dwx, wz += dwz) {
+            GLfloat dist2 = wx * wx + wz * wz;
+            if (dist2 >= 16.6f)
+                continue;
+            int cx = fast_floor_i(wx * 1.25f);
+            int cz = fast_floor_i(wz * 1.25f);
+            bool dark = ((cx + cz) & 1) != 0;
+            GLfloat br = dark ? dark_r : lite_r;
+            GLfloat bg = dark ? dark_g : lite_g;
+            GLfloat bb = dark ? dark_b : lite_b;
+
+            GLfloat sh = (u->shadows && dist2 < 6.8f)
+                             ? glSampleShadow(u->ctx, gl_vec3(wx, floor_y, wz), 0.008f)
+                             : 1.0f;
+            GLfloat lit = 0.32f + 0.68f * sh;
+            GLfloat r = br * lit;
+            GLfloat g = bg * lit;
+            GLfloat b = bb * lit;
+            if (u->reflections) {
+                GLfloat fsh = fres * (0.45f + 0.55f * sh);
+                r = r * invf + er * fsh;
+                g = g * invf + eg * fsh;
+                b = b * invf + eb * fsh;
+            }
+            if (dist2 <= 7.5f) {
+                row[x] = gl_pack_rgba(r, g, b, 1.0f);
+            } else {
+                GLfloat alpha = 1.0f - clamp01((dist2 - 7.5f) * 0.11f);
+                row[x] = gl_blend_argb(row[x], gl_pack_rgba(r, g, b, alpha));
+            }
+        }
     }
-
-    GLfloat sh = (u->shadows && dist2 < 9.5f) ? glSampleShadow(u->ctx, in->world_pos, 0.008f) : 1.0f;
-    GLfloat lit = 0.32f + 0.68f * sh;
-    GLfloat r = br * lit;
-    GLfloat g = bg * lit;
-    GLfloat b = bb * lit;
-
-    /* Subtle skybox Fresnel reflection on the polished tiles */
-    if (u->reflections) {
-        gl_vec3_t n = gl_vec3(0.0f, 1.0f, 0.0f);
-        gl_vec3_t v = gl_vec3_norm(gl_vec3_sub(u->eye, in->world_pos));
-        gl_vec3_t refl = gl_vec3_reflect(gl_vec3_scale(v, -1.0f), n);
-        uint32_t env = sample_skybox(refl, u);
-        GLfloat er = ((env >> 16) & 255u) * (1.0f / 255.0f);
-        GLfloat eg = ((env >> 8)  & 255u) * (1.0f / 255.0f);
-        GLfloat eb = (env & 255u) * (1.0f / 255.0f);
-        GLfloat fres = 0.16f + 0.22f * (1.0f - clamp01(v.y));
-        r = r * (1.0f - fres) + er * fres * (0.45f + 0.55f * sh);
-        g = g * (1.0f - fres) + eg * fres * (0.45f + 0.55f * sh);
-        b = b * (1.0f - fres) + eb * fres * (0.45f + 0.55f * sh);
-    }
-
-    /* Soft circular vignette fade into horizon */
-    GLfloat alpha = 1.0f - clamp01((dist2 - 7.5f) * 0.11f);
-    return gl_pack_rgba(r, g, b, alpha);
 }
 
 /* 24-vertex unit cube with per-face normals, UVs and rich jewel-tone colors */
@@ -329,14 +395,16 @@ int main(void)
         h = sz.height;
     }
     bool hires = false;
-    unsigned rw = hires ? w : (low_mem ? 180u : 240u);
-    unsigned rh = hires ? h : (low_mem ? 136u : 180u);
+    unsigned max_w = low_mem ? 160u : 200u;
+    unsigned max_h = low_mem ? 120u : 150u;
+    unsigned rw = w, rh = h;
+    glFitResolution(w, h, max_w, max_h, &rw, &rh);
     gl_context_t *ctx = glCreateContext(rw, rh, GL_CTX_DEPTH | GL_CTX_SHADOW_128);
     if (!ctx) {
         ciel_gui_close(win);
         return 1;
     }
-    ciel_gui_timer(win, 28);
+    ciel_gui_timer(win, 16);
 
     GLfloat cam_yaw = 0.55f, cam_pitch = 0.34f, cam_dist = 4.5f;
     GLfloat rot_y = 25.0f, rot_x = 18.0f, sim_time = 0.0f;
@@ -360,8 +428,9 @@ int main(void)
             if (!ciel_gui_surface_size(win, &nsz) && nsz.width >= 140 && nsz.height >= 100) {
                 w = nsz.width;
                 h = nsz.height;
-                rw = hires ? w : (w / 2u);
-                rh = hires ? h : (h / 2u);
+                unsigned mw = hires ? (low_mem ? 240u : 320u) : max_w;
+                unsigned mh = hires ? (low_mem ? 180u : 240u) : max_h;
+                glFitResolution(w, h, mw, mh, &rw, &rh);
                 glResizeContext(ctx, rw, rh);
             }
         } else if (ev.type == CIEL_GUI_MOUSE) {
@@ -400,8 +469,9 @@ int main(void)
                 wireframe = !wireframe;
             else if (ev.ch == 'h' || ev.ch == 'H') {
                 hires = !hires;
-                rw = hires ? w : (w / 2u);
-                rh = hires ? h : (h / 2u);
+                unsigned mw = hires ? (low_mem ? 240u : 320u) : max_w;
+                unsigned mh = hires ? (low_mem ? 180u : 240u) : max_h;
+                glFitResolution(w, h, mw, mh, &rw, &rh);
                 glResizeContext(ctx, rw, rh);
             }
             else if (ev.ch == '+' || ev.ch == '=') {
@@ -488,14 +558,17 @@ int main(void)
             gl_mat4_t vp = gl_mat4_mul(proj, view);
             glLoadMatrixf(vp.m);
 
-            /* 3. Reflective Checkerboard Floor (with real-time PCF shadows!) */
-            glMatrixMode(GL_MODELVIEW);
-            glLoadIdentity();
-            glEnable(GL_BLEND);
-            glDepthMask(GL_TRUE);
-            glCullFace(GL_BACK);
-            glUseFragmentShader(floor_frag_shader, &uni);
-            glDrawMesh(floor_verts, 4, floor_indices, 6);
+            /* 3. Reflective Checkerboard Floor (with real-time shadows & reflections!) */
+            if (wireframe) {
+                glMatrixMode(GL_MODELVIEW);
+                glLoadIdentity();
+                glDisable(GL_BLEND);
+                glUseFragmentShader(NULL, NULL);
+                glDrawMesh(floor_verts, 4, floor_indices, 6);
+            } else {
+                render_floor_fast(ctx, &uni, cam_right, cam_up, cam_fwd,
+                                  tan_half, (GLfloat)w / (GLfloat)h);
+            }
 
             /* 4. Planar Mirror Reflection of the Cube on the Glossy Floor */
             if (reflections && !wireframe) {

@@ -22,9 +22,10 @@
 #define CIEL_GUI_SURFACE_MAX_HEIGHT 4096u
 #define CIEL_GUI_TILE_MAX_WIDTH 64u
 #define CIEL_GUI_TILE_MAX_HEIGHT 64u
-#define CIEL_FRAME_BEGIN  0u
-#define CIEL_FRAME_COMMIT 1u
-#define CIEL_FRAME_CANCEL 2u
+#define CIEL_FRAME_BEGIN         0u
+#define CIEL_FRAME_COMMIT        1u
+#define CIEL_FRAME_CANCEL        2u
+#define CIEL_FRAME_COMMIT_SCALED 3u
 
 /* Cumulative since desktop start. Subtract unsigned samples across wrap. */
 typedef struct {

@@ -128,19 +128,36 @@ int glResizeContext(gl_context_t *ctx, unsigned width, unsigned height)
 
 static int ensure_surface(gl_context_t *ctx, int gui_handle, unsigned w, unsigned h)
 {
-    if (ciel_gui_surface_update(gui_handle, CIEL_FRAME_BEGIN) < 0)
-        return -1;
     if (ctx->configured_handle != gui_handle ||
         ctx->configured_w != w || ctx->configured_h != h) {
-        if (ciel_gui_surface_config(gui_handle, w, h) < 0) {
-            ciel_gui_surface_update(gui_handle, CIEL_FRAME_CANCEL);
+        if (ciel_gui_surface_config(gui_handle, w, h) < 0)
             return -1;
-        }
         ctx->configured_handle = gui_handle;
         ctx->configured_w = w;
         ctx->configured_h = h;
     }
-    return 0;
+    return ciel_gui_surface_update(gui_handle, CIEL_FRAME_BEGIN);
+}
+
+static int upload_context_tiles(gl_context_t *ctx, int gui_handle, unsigned commit_cmd)
+{
+    unsigned w = ctx->width, h = ctx->height;
+    if (ensure_surface(ctx, gui_handle, w, h) < 0)
+        return -1;
+    uint32_t *tile = ctx->tile_buf;
+    for (unsigned ty = 0; ty < h; ty += 64) {
+        unsigned th = (ty + 64 <= h) ? 64u : (h - ty);
+        for (unsigned tx = 0; tx < w; tx += 64) {
+            unsigned tw = (tx + 64 <= w) ? 64u : (w - tx);
+            for (unsigned r = 0; r < th; r++)
+                memcpy(tile + r * tw, ctx->color + (ty + r) * w + tx, tw * sizeof(uint32_t));
+            if (ciel_gui_surface_tile(gui_handle, tx, ty, tw, th, tile) < 0) {
+                ciel_gui_surface_update(gui_handle, CIEL_FRAME_CANCEL);
+                return -1;
+            }
+        }
+    }
+    return ciel_gui_surface_update(gui_handle, commit_cmd);
 }
 
 int glSwapBuffers(int gui_handle)
@@ -149,35 +166,22 @@ int glSwapBuffers(int gui_handle)
         return -1;
     gl_cur->last_triangles = gl_cur->frame_triangles;
     gl_cur->frame_triangles = 0;
-    unsigned w = gl_cur->width, h = gl_cur->height;
-    if (ensure_surface(gl_cur, gui_handle, w, h) < 0)
-        return -1;
-    /* Stream 64x64 tiles through pipelined desktop IPC shared buffer (zero shm churn) */
-    uint32_t *tile = gl_cur->tile_buf;
-    for (unsigned ty = 0; ty < h; ty += 64) {
-        unsigned th = (ty + 64 <= h) ? 64u : (h - ty);
-        for (unsigned tx = 0; tx < w; tx += 64) {
-            unsigned tw = (tx + 64 <= w) ? 64u : (w - tx);
-            for (unsigned r = 0; r < th; r++)
-                memcpy(tile + r * tw, gl_cur->color + (ty + r) * w + tx, tw * sizeof(uint32_t));
-            if (ciel_gui_surface_tile(gui_handle, tx, ty, tw, th, tile) < 0) {
-                ciel_gui_surface_update(gui_handle, CIEL_FRAME_CANCEL);
-                return -1;
-            }
-        }
-    }
-    return ciel_gui_surface_update(gui_handle, CIEL_FRAME_COMMIT);
+    return upload_context_tiles(gl_cur, gui_handle, CIEL_FRAME_COMMIT);
 }
 
 int glSwapBuffersScaled(int gui_handle, unsigned dst_w, unsigned dst_h)
 {
     if (!gl_cur || !gl_cur->color || !gl_cur->tile_buf || gui_handle < 0 || !dst_w || !dst_h)
         return -1;
-    if (dst_w == gl_cur->width && dst_h == gl_cur->height)
-        return glSwapBuffers(gui_handle);
     gl_cur->last_triangles = gl_cur->frame_triangles;
     gl_cur->frame_triangles = 0;
     unsigned sw = gl_cur->width, sh = gl_cur->height;
+    if (sw <= dst_w && sh <= dst_h) {
+        unsigned cmd = (sw == dst_w && sh == dst_h)
+                           ? CIEL_FRAME_COMMIT
+                           : CIEL_FRAME_COMMIT_SCALED;
+        return upload_context_tiles(gl_cur, gui_handle, cmd);
+    }
     if (ensure_surface(gl_cur, gui_handle, dst_w, dst_h) < 0)
         return -1;
     uint32_t *tile = gl_cur->tile_buf;

@@ -200,6 +200,50 @@ static inline GLfloat gl_fast_sqrt(GLfloat x)
     return x <= 0.0f ? 0.0f : x * gl_fast_inv_sqrt(x);
 }
 
+static inline GLfloat gl_fast_atan2(GLfloat y, GLfloat x)
+{
+    const GLfloat pi = 3.14159265f;
+    const GLfloat hpi = 1.57079632f;
+    if (x == 0.0f)
+        return y > 0.0f ? hpi : (y < 0.0f ? -hpi : 0.0f);
+    GLfloat ax = x < 0.0f ? -x : x;
+    GLfloat ay = y < 0.0f ? -y : y;
+    GLfloat a, r;
+    if (ax >= ay) {
+        r = ay / ax;
+        a = r * (0.97239411f - 0.19194795f * r * r);
+    } else {
+        r = ax / ay;
+        a = hpi - r * (0.97239411f - 0.19194795f * r * r);
+    }
+    if (x < 0.0f) a = pi - a;
+    if (y < 0.0f) a = -a;
+    return a;
+}
+
+static inline void glFitResolution(unsigned win_w, unsigned win_h,
+                                   unsigned max_w, unsigned max_h,
+                                   unsigned *out_w, unsigned *out_h)
+{
+    if (!win_w) win_w = 1;
+    if (!win_h) win_h = 1;
+    unsigned rw = win_w, rh = win_h;
+    if (rw > max_w) {
+        rh = (rh * max_w + rw / 2u) / rw;
+        rw = max_w;
+    }
+    if (rh > max_h) {
+        rw = (rw * max_h + rh / 2u) / rh;
+        rh = max_h;
+    }
+    if (rw > win_w) rw = win_w;
+    if (rh > win_h) rh = win_h;
+    if (rw < 64u) rw = win_w < 64u ? win_w : 64u;
+    if (rh < 48u) rh = win_h < 48u ? win_h : 48u;
+    *out_w = rw;
+    *out_h = rh;
+}
+
 static inline gl_vec3_t gl_vec3(GLfloat x, GLfloat y, GLfloat z) { return (gl_vec3_t){x, y, z}; }
 static inline gl_vec3_t gl_vec3_add(gl_vec3_t a, gl_vec3_t b) { return (gl_vec3_t){a.x + b.x, a.y + b.y, a.z + b.z}; }
 static inline gl_vec3_t gl_vec3_sub(gl_vec3_t a, gl_vec3_t b) { return (gl_vec3_t){a.x - b.x, a.y - b.y, a.z - b.z}; }
